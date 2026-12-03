@@ -193,4 +193,34 @@ describe("V2 notification tool approvals", () => {
     expect(screen.queryByRole("button", { name: /^allow/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /don't run/i })).toBeNull()
   })
+
+  it("never offers a 15m grant button without a verified target app or origin", () => {
+    seedApproval({
+      id: "srv:comp-untargeted",
+      serverId: "comp-untargeted",
+      title: "Take screenshot on MacBook",
+      body: "Ditto wants to inspect MacBook.",
+      approvalId: "apr-untargeted",
+      approvalTool: "capture_screen",
+      approvalCanGrantScoped: true,
+    })
+    seedApproval({
+      id: "srv:comp-targeted",
+      serverId: "comp-targeted",
+      title: "Click New Note in Notes on MacBook",
+      body: "Ditto wants to act in Notes on MacBook.",
+      timestamp: Date.now() - 1000,
+      approvalId: "apr-targeted",
+      approvalTool: "click",
+      approvalCanGrantScoped: true,
+      approvalTargetApp: "com.apple.Notes",
+    })
+    flush()
+    render(() => <NotificationList />)
+    // Targeted row gets its scoped 15m button; untargeted row does NOT get an unscoped "Allow 15m" button.
+    expect(
+      screen.getByRole("button", { name: /allow com\.apple\.notes 15m/i })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^allow 15m$/i })).toBeNull()
+  })
 })

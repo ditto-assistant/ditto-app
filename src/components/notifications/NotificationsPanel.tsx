@@ -265,7 +265,13 @@ export const NotificationApprovalActions: Component<{
         />
       </button>
       <Show
-        when={props.entry.approvalCanGrantScoped && !nativePasskeyBlocked()}
+        when={
+          props.entry.approvalCanGrantScoped &&
+          Boolean(
+            props.entry.approvalTargetApp || props.entry.approvalTargetOrigin
+          ) &&
+          !nativePasskeyBlocked()
+        }
       >
         <button
           type="button"
@@ -281,13 +287,12 @@ export const NotificationApprovalActions: Component<{
           }
         >
           <NotificationActionLabel
-            label={
-              props.entry.approvalTargetApp
-                ? t(msg("Allow {{app}} 15m"), {
-                    app: props.entry.approvalTargetApp,
-                  })
-                : t(msg("Allow 15m"))
-            }
+            label={t(msg("Allow {{app}} 15m"), {
+              app:
+                props.entry.approvalTargetApp ||
+                props.entry.approvalTargetOrigin ||
+                "",
+            })}
             pendingLabel={t(msg("Allowing…"))}
             pending={isNotificationActionPending(props.entry.id, "approve-15m")}
           />

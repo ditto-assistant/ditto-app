@@ -254,6 +254,10 @@ function toStoreEntry(
       decidableById?.get(row.resourceId)?.computerTargetApp ||
       (row.metadata?.targetApp as string | undefined) ||
       undefined,
+    approvalTargetOrigin:
+      decidableById?.get(row.resourceId)?.computerTargetOrigin ||
+      (row.metadata?.targetOrigin as string | undefined) ||
+      undefined,
     threadKey:
       row.agentId || row.kgId
         ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`

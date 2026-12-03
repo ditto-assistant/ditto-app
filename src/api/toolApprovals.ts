@@ -103,15 +103,26 @@ export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
  */
 export async function approveToolApproval(
   id: string,
-  options?: { passkeyProof?: string; grantDurationMinutes?: number }
+  options?: {
+    passkeyProof?: string
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  }
 ): Promise<ToolApproval> {
-  const body: { passkeyProof?: string; grantDurationMinutes?: number } = {}
+  const body: {
+    passkeyProof?: string
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  } = {}
   if (options?.passkeyProof) body.passkeyProof = options.passkeyProof
   if (
     typeof options?.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0
   ) {
     body.grantDurationMinutes = options.grantDurationMinutes
+  }
+  if (options?.fromNotification) {
+    body.fromNotification = true
   }
   return fetchDittoAPIOrThrow(
     () => `/api/v5/tool-approvals/${encodeURIComponent(id)}/approve`,

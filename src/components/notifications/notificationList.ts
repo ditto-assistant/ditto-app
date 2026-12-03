@@ -189,6 +189,7 @@ export type Notification = {
   approvalComputerName?: string
   approvalActionClass?: string
   approvalTargetApp?: string
+  approvalTargetOrigin?: string
   /**
    * Set on error entries: the client-safe facts behind the row's detail view
    * and its buttons. Never raw error text — only what the toast could show.

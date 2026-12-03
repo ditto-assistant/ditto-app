@@ -36,9 +36,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             options: [.destructive, .authenticationRequired]
         )
 
+        // Generic tool approvals (email, Telegram, MCP, or sealed rows) never
+        // offer lock-screen Approve because the notification may not show the
+        // full action; users open Ditto to review or tap Deny.
         let toolApprovalCategory = UNNotificationCategory(
             identifier: "TOOL_APPROVAL",
-            actions: [approveOnce, deny],
+            actions: [deny],
             intentIdentifiers: [],
             options: []
         )
@@ -48,9 +51,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             intentIdentifiers: [],
             options: []
         )
+        let computerApprovalOnceCategory = UNNotificationCategory(
+            identifier: "COMPUTER_APPROVAL_ONCE",
+            actions: [approveOnce, deny],
+            intentIdentifiers: [],
+            options: []
+        )
         UNUserNotificationCenter.current().setNotificationCategories([
             toolApprovalCategory,
             computerApprovalCategory,
+            computerApprovalOnceCategory,
         ])
     }
 

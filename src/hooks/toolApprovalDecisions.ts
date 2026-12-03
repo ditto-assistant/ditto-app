@@ -64,7 +64,11 @@ function passkeyErrorText(error: unknown): string {
  */
 export async function allowToolApproval(
   id: string,
-  options?: { requiresPasskey?: boolean; grantDurationMinutes?: number }
+  options?: {
+    requiresPasskey?: boolean
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  }
 ): Promise<boolean> {
   const revision = getNotificationScopeRevision()
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
@@ -80,10 +84,18 @@ export async function allowToolApproval(
       toast.error(passkeyErrorText(proof.err))
       return null
     }
-    return approveToolApproval(id, {
-      passkeyProof: proof.ok,
-      grantDurationMinutes: options?.grantDurationMinutes,
-    })
+    const approveOpts: {
+      passkeyProof?: string
+      grantDurationMinutes?: number
+      fromNotification?: boolean
+    } = { passkeyProof: proof.ok }
+    if (options?.grantDurationMinutes !== undefined) {
+      approveOpts.grantDurationMinutes = options.grantDurationMinutes
+    }
+    if (options?.fromNotification !== undefined) {
+      approveOpts.fromNotification = options.fromNotification
+    }
+    return approveToolApproval(id, approveOpts)
   }
   try {
     let approval: ToolApproval | null
@@ -91,10 +103,21 @@ export async function allowToolApproval(
       approval = await approveWithPasskey()
       if (!approval) return false
     } else {
+      const approveOpts: {
+        grantDurationMinutes?: number
+        fromNotification?: boolean
+      } = {}
+      if (options?.grantDurationMinutes !== undefined) {
+        approveOpts.grantDurationMinutes = options.grantDurationMinutes
+      }
+      if (options?.fromNotification !== undefined) {
+        approveOpts.fromNotification = options.fromNotification
+      }
       try {
-        approval = await approveToolApproval(id, {
-          grantDurationMinutes: options?.grantDurationMinutes,
-        })
+        approval =
+          Object.keys(approveOpts).length > 0
+            ? await approveToolApproval(id, approveOpts)
+            : await approveToolApproval(id)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()

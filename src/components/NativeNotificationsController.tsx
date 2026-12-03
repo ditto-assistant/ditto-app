@@ -30,6 +30,7 @@ import {
   useNotificationTapRouter,
 } from "@/hooks/useNotificationTapRouter"
 import { handleIncomingNotification } from "@/hooks/useNotifications"
+import { resolveNotificationApprovalAction } from "@/lib/notificationApprovalAction"
 import { setActivityIslandDynamicIslandCapability } from "@/lib/activityIslandDevice"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
@@ -306,55 +307,29 @@ export default function NativeNotificationsController() {
         await FirebaseMessaging.addListener(
           "notificationActionPerformed",
           (event) => {
-            const actionId = event.actionId
-            const data = notificationData(event.notification.data)
-            const approvalId =
-              dataString(data, "approvalId", "approval_id") ||
-              (dataString(data, "resourceType", "resource_type") ===
-              "tool_approval"
-                ? dataString(data, "resourceId", "resource_id")
-                : "")
-            const requiresPasskey =
-              data.requiresPasskey === true ||
-              dataString(data, "requiresPasskey", "requires_passkey") === "true"
-            if (
-              approvalId &&
-              !requiresPasskey &&
-              actionId === "APPROVE_ACTION"
-            ) {
-              void allowToolApproval(approvalId).finally(() => {
-                void refreshNotificationInbox()
-              })
-              return
-            }
-            if (
-              approvalId &&
-              !requiresPasskey &&
-              actionId === "APPROVE_15M_ACTION"
-            ) {
-              const rawMins = data.allowGrantMinutes ?? data.allow_grant_minutes
-              const parsedMins =
-                typeof rawMins === "number"
-                  ? Math.trunc(rawMins)
-                  : Number.parseInt(
-                      dataString(
-                        data,
-                        "allowGrantMinutes",
-                        "allow_grant_minutes"
-                      ),
-                      10
-                    )
-              const mins =
-                Number.isFinite(parsedMins) && parsedMins > 0 ? parsedMins : 15
-              void allowToolApproval(approvalId, {
-                grantDurationMinutes: Math.max(1, Math.min(60, mins)),
+            const resolved = resolveNotificationApprovalAction(
+              event.actionId,
+              notificationData(event.notification.data)
+            )
+            if (resolved?.kind === "approve") {
+              void allowToolApproval(resolved.approvalId, {
+                fromNotification: true,
               }).finally(() => {
                 void refreshNotificationInbox()
               })
               return
             }
-            if (approvalId && actionId === "DENY_ACTION") {
-              void declineToolApproval(approvalId).finally(() => {
+            if (resolved?.kind === "approve-15m") {
+              void allowToolApproval(resolved.approvalId, {
+                fromNotification: true,
+                grantDurationMinutes: resolved.grantDurationMinutes,
+              }).finally(() => {
+                void refreshNotificationInbox()
+              })
+              return
+            }
+            if (resolved?.kind === "deny") {
+              void declineToolApproval(resolved.approvalId).finally(() => {
                 void refreshNotificationInbox()
               })
               return
