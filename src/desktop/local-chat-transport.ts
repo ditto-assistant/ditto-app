@@ -367,7 +367,11 @@ export function useLocalConnectorMessages(
         return
       }
       if (event.event === "message.created") {
-        if (event.data.id && typeof event.data.timestamp === "string") {
+        if (
+          event.data.id &&
+          typeof event.data.timestamp === "string" &&
+          event.data.timestamp.length > 0
+        ) {
           const incoming = toConnector(event.data as LocalMessage)
           setMessages((current) =>
             dedupeAndSortMessages([...current, incoming])
@@ -470,6 +474,7 @@ export function useLocalConnectorMessages(
               }
             } else if (idx >= 0) {
               const cur = list[idx]
+              if (byMe && !cur.byMe) return msg
               const nextCount = Math.max(0, cur.count - 1)
               if (nextCount === 0) list.splice(idx, 1)
               else
@@ -545,7 +550,26 @@ export function useLocalConnectorMessages(
         scheduleRecovery()
       }
     }
+    let lastFocusRefreshAt = 0
+    const refreshOnResume = () => {
+      if (disposed || document.hidden) return
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false
+      if (offline) return
+      const now = Date.now()
+      if (now - lastFocusRefreshAt < 1_500) return
+      lastFocusRefreshAt = now
+      recoveryBackoffMs = INITIAL_RECOVERY_MS
+      clearTimeout(recoveryTimer)
+      recoveryTimer = undefined
+      void refresh(true).finally(scheduleRecovery)
+    }
+    const handleVisibilityChange = () => {
+      if (!document.hidden) refreshOnResume()
+    }
     window.addEventListener("online", onOnline)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    window.addEventListener("focus", refreshOnResume)
     scheduleRecovery()
     return () => {
       disposed = true
@@ -553,6 +577,8 @@ export function useLocalConnectorMessages(
       window.removeEventListener("online", onOnline)
       clearTimeout(recoveryTimer)
       clearTimeout(eventTimer)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+      window.removeEventListener("focus", refreshOnResume)
     }
   })
 

@@ -2,7 +2,11 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const crypto = require("node:crypto")
 const { EventEmitter } = require("node:events")
-const { ChannelRelay, channelRelayURL } = require("../src/channel-relay.cjs")
+const {
+  ChannelRelay,
+  channelRelayURL,
+  channelAttachmentURL,
+} = require("../src/channel-relay.cjs")
 
 function fakeJwt(uid, expSeconds = Math.floor(Date.now() / 1000) + 3600) {
   const header = Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url")
@@ -475,5 +479,251 @@ test("ChannelRelay supports edit, delete, typing, and blocks forCloudSync on exc
   })
   assert.equal(typingReply.result.ok, true)
 
+  relay.stop()
+})
+
+test("ChannelRelay downloads staged attachments, echoes cross-device mutations locally, and advertises capabilities", async () => {
+  FakeWebSocket.instances = []
+  const runtime = makeRuntime([
+    { accountId: "acct-1", displayName: "Owner", handle: "owner" },
+  ])
+  const clearedCaches = []
+  runtime.channels = {
+    clearConversationCache(service, accountId) {
+      clearedCaches.push({ service, accountId })
+    },
+  }
+  const origCall = runtime.call
+  runtime.call = async (method, service, ...args) => {
+    const res = await origCall(method, service, ...args)
+    if (method === "send") {
+      const opts = args[5] || {}
+      return {
+        ...res,
+        timestamp: "2026-12-02T12:00:00Z",
+        attachments: (opts.attachments || []).map((att, idx) => ({
+          id: `att-${idx}`,
+          filename: att.name,
+          contentType: att.contentType || "application/octet-stream",
+          size: att.bytes.byteLength,
+          url: `https://cdn.discordapp.com/attachments/ch-1/att-${idx}/${encodeURIComponent(att.name)}`,
+        })),
+      }
+    }
+    return res
+  }
+
+  const emitted = []
+  const fetched = []
+  const transferId = crypto.randomUUID()
+  const imageBytes = Buffer.from("\x89PNG\r\n\x1a\nfrom-mobile")
+  const token = fakeJwt("uid-att")
+
+  assert.equal(
+    channelAttachmentURL("https://api.heyditto.ai", transferId).href,
+    `https://api.heyditto.ai/api/v5/desktop/channels/attachments/${transferId}`,
+  )
+  assert.throws(() => channelAttachmentURL("https://api.heyditto.ai", "not-a-uuid"))
+  assert.throws(() => channelAttachmentURL("https://evil.example.com", transferId))
+
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+    emit: (ev) => emitted.push(ev),
+    fetchImpl: async (url, init) => {
+      fetched.push({ url, init })
+      if (url.endsWith("/" + transferId)) {
+        return new Response(imageBytes, {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        })
+      }
+      return new Response(null, { status: 302, headers: { location: "https://evil.example.com" } })
+    },
+  })
+
+  const linkPromise = relay.link("uid-att", token, "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  const presencePromise = socket.waitFor((m) => m.type === "presence")
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const presence = await presencePromise
+  assert.deepEqual(presence.capabilities, ["send_attachments"])
+
+  // Media sends carry deadlines up to 350s (aligned with backend defaultSendMediaTimeout) and may omit text content.
+  const mediaDeadline = Math.floor(Date.now() / 1000) + 350
+  const sendRpc = (action, params, deadline = mediaDeadline) => {
+    const id = crypto.randomUUID()
+    const replyPromise = socket.waitFor((m) => m.id === id)
+    socket.emit("message", JSON.stringify({ id, service: "discord", action, params, deadline }))
+    return replyPromise
+  }
+
+  const actionId = crypto.randomUUID()
+  const sendReply = await sendRpc("send_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    guildId: "g-1",
+    content: "",
+    actionId,
+    attachments: [
+      {
+        id: transferId,
+        name: "mobile-photo.png",
+        contentType: "image/png",
+        size: imageBytes.byteLength,
+      },
+    ],
+  })
+  assert.equal(sendReply.error, undefined)
+  assert.equal(sendReply.result.sent, true)
+  assert.equal(sendReply.result.message.attachments.length, 1)
+  assert.equal(sendReply.result.message.attachments[0].filename, "mobile-photo.png")
+
+  assert.equal(fetched.length, 1)
+  assert.equal(
+    fetched[0].url,
+    `http://127.0.0.1:8080/api/v5/desktop/channels/attachments/${transferId}`,
+  )
+  assert.equal(fetched[0].init.headers.Authorization, `Bearer ${token}`)
+  assert.equal(fetched[0].init.redirect, "manual")
+
+  const sendCall = runtime.calls.find((c) => c.method === "send")
+  assert.equal(sendCall.args[1], "")
+  assert.equal(sendCall.args[5].attachments.length, 1)
+  assert.equal(sendCall.args[5].attachments[0].name, "mobile-photo.png")
+  assert.equal(sendCall.args[5].attachments[0].contentType, "image/png")
+  assert.deepEqual(Buffer.from(sendCall.args[5].attachments[0].bytes), imageBytes)
+  assert.deepEqual(clearedCaches, [{ service: "discord", accountId: "acct-1" }])
+
+  // Immediate local echo emitted for the cross-device send.
+  const createdEvent = emitted.find((e) => e.event === "message.created")
+  assert.ok(createdEvent, "expected immediate local message.created echo")
+  assert.equal(createdEvent.service, "discord")
+  assert.equal(createdEvent.accountId, "acct-1")
+  assert.equal(createdEvent.data.id, "m-sent")
+  assert.equal(createdEvent.data.channelId, "ch-1")
+  assert.equal(createdEvent.data.guildId, "g-1")
+  assert.equal(createdEvent.data.author.isSelf, true)
+  assert.equal(createdEvent.data.attachments.length, 1)
+
+  // Redirect responses when fetching staged attachments must fail closed before calling send.
+  const redirectTransferId = crypto.randomUUID()
+  const redirectReply = await sendRpc("send_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    content: "should not send",
+    actionId: crypto.randomUUID(),
+    attachments: [{ id: redirectTransferId, name: "evil.png", size: 12 }],
+  })
+  assert.match(redirectReply.error, /redirect/i)
+  assert.equal(runtime.calls.filter((c) => c.method === "send").length, 1)
+
+  // Remote edit, react, and delete also emit immediate local events.
+  await sendRpc("edit_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    messageId: "m-sent",
+    content: "edited from mobile",
+  })
+  const updatedEvent = emitted.find((e) => e.event === "message.updated")
+  assert.ok(updatedEvent)
+  assert.equal(updatedEvent.data.id, "m-sent")
+  assert.equal(updatedEvent.data.content, "edited from mobile")
+
+  await sendRpc("react_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    messageId: "m-sent",
+    emoji: "party:123456789012345678",
+    remove: false,
+  })
+  const reactEvent = emitted.find((e) => e.event === "message.reaction.added")
+  assert.ok(reactEvent)
+  assert.equal(reactEvent.data.emoji, ":party:")
+  assert.equal(reactEvent.data.customEmojiId, "discord:party:123456789012345678")
+  assert.equal(reactEvent.data.isSelf, true)
+
+  await sendRpc("react_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    messageId: "m-sent",
+    emoji: "discord:a:parrot:123456789012345679",
+    remove: true,
+  })
+  const removeCustomEvent = emitted.find(
+    (e) => e.event === "message.reaction.removed",
+  )
+  assert.ok(removeCustomEvent)
+  assert.equal(removeCustomEvent.data.emoji, ":parrot:")
+  assert.equal(
+    removeCustomEvent.data.customEmojiId,
+    "discord:a:parrot:123456789012345679",
+  )
+  assert.equal(removeCustomEvent.data.isSelf, true)
+
+  await sendRpc("delete_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    messageId: "m-sent",
+  })
+  const deletedEvent = emitted.find((e) => e.event === "message.deleted")
+  assert.ok(deletedEvent)
+  assert.equal(deletedEvent.data.id, "m-sent")
+
+  relay.stop()
+})
+
+test("ChannelRelay aborts relayed attachment send when frame deadline expires during download", async () => {
+  FakeWebSocket.instances = []
+  let clockMs = Date.now()
+  const runtime = makeRuntime([
+    { accountId: "acct-1", displayName: "Owner", handle: "owner" },
+  ])
+  const transferId = crypto.randomUUID()
+  const token = fakeJwt("uid-deadline")
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+    now: () => clockMs,
+    fetchImpl: async () => {
+      // Simulate a slow download that finishes after the frame deadline passed.
+      clockMs += 20_000
+      return new Response(Buffer.from("\x89PNG\r\n\x1a\nlate"), {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" },
+      })
+    },
+  })
+
+  const linkPromise = relay.link("uid-deadline", token, "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const id = crypto.randomUUID()
+  const replyPromise = socket.waitFor((m) => m.id === id)
+  socket.emit(
+    "message",
+    JSON.stringify({
+      id,
+      service: "discord",
+      action: "send_message",
+      params: {
+        accountId: "acct-1",
+        channelId: "ch-1",
+        content: "late image",
+        actionId: crypto.randomUUID(),
+        attachments: [{ id: transferId, name: "late.png", contentType: "image/png", size: 12 }],
+      },
+      deadline: Math.floor(clockMs / 1000) + 10,
+    }),
+  )
+  const reply = await replyPromise
+  assert.match(reply.error, /timed out before sending/i)
+  assert.equal(runtime.calls.filter((c) => c.method === "send").length, 0)
   relay.stop()
 })

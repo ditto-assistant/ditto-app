@@ -275,7 +275,11 @@ class ChannelRuntime {
       googleMessagesDeps,
     })
     this.sync = new Sync(this.home, this.channels)
-    this.relay = new Relay({ channelRuntime: this, allowLocal })
+    this.relay = new Relay({
+      channelRuntime: this,
+      allowLocal,
+      emit: forwardEmit,
+    })
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
