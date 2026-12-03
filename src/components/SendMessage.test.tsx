@@ -13799,6 +13799,11 @@ describe("SendMessage", () => {
         expect(
           await screen.findByLabelText("notes.pdf uploads when you send")
         ).toBeInTheDocument()
+        expect(
+          screen
+            .getByTestId("composer-attachments")
+            .querySelector('[aria-live="polite"]')
+        ).toHaveTextContent("notes.pdf uploads when you send")
         expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
         expect(mockUploadFile).not.toHaveBeenCalled()
       })

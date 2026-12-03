@@ -50,6 +50,7 @@ export function AttachmentUploadStatus(props: {
       case "failed":
         return failedLabel()
       default:
+        if (!props.state && props.deferred) return label()
         return ""
     }
   }
