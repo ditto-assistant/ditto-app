@@ -987,6 +987,30 @@ export const MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES = 10 * 1024 * 1024
 export const MAX_GOOGLE_MESSAGES_TOTAL_BYTES = 25 * 1024 * 1024
 
 /** Captures the destination before awaiting IPC; a later chat switch cannot retarget a send. */
+const GOOGLE_MESSAGES_MIME_BY_EXT: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".pdf": "application/pdf",
+}
+
+function inferGoogleMessagesAttachmentMime(name: string): string {
+  const dot = name.lastIndexOf(".")
+  if (dot < 0) return ""
+  return GOOGLE_MESSAGES_MIME_BY_EXT[name.slice(dot).toLowerCase()] || ""
+}
+
 export async function sendLocalMessage(
   bridge: {
     channelSend: (
@@ -1026,7 +1050,11 @@ export async function sendLocalMessage(
   }
 ) {
   if (!canSendLocally(selection))
-    throw new Error("This conversation is read-only on this Mac.")
+    throw new Error(
+      selection.service === "googlemessages"
+        ? "This conversation is read-only on this computer."
+        : "This conversation is read-only on this Mac."
+    )
   const { service, conversation } = selection
   const files = options?.files ?? []
   if (service === "googlemessages") {
@@ -1050,16 +1078,23 @@ export async function sendLocalMessage(
       let total = 0
       attachments = []
       for (const file of files) {
+        const filename = file.name || "attachment"
+        if (file.size === 0)
+          throw new Error(`"${filename}" is empty and cannot be sent.`)
         if (file.size > MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES)
-          throw new Error(`"${file.name}" exceeds the 10 MB upload limit.`)
+          throw new Error(`"${filename}" exceeds the 10 MB upload limit.`)
         total += file.size
         if (total > MAX_GOOGLE_MESSAGES_TOTAL_BYTES)
           throw new Error("Attachments exceed the 25 MB total upload limit.")
         const buffer = await file.arrayBuffer()
+        if (buffer.byteLength === 0)
+          throw new Error(`"${filename}" is empty and cannot be sent.`)
+        const contentType =
+          file.type || inferGoogleMessagesAttachmentMime(filename)
         attachments.push({
-          name: file.name || "attachment",
+          name: filename,
           bytes: new Uint8Array(buffer),
-          ...(file.type ? { contentType: file.type } : {}),
+          ...(contentType ? { contentType } : {}),
         })
       }
     }

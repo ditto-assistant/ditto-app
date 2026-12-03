@@ -1491,7 +1491,7 @@ describe("Local Discord organized directory UI", () => {
 
     await waitFor(() => {
       expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
-      expect(surface.getByText("Disconnect this Mac")).toBeTruthy()
+      expect(surface.getByText("Disconnect this computer")).toBeTruthy()
     })
     // A subsequent healthy refresh clears the transient directory error;
     // if pollLogin had latched a login error, it would remain stuck here.

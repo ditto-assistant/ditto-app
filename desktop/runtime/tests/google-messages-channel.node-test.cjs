@@ -1206,3 +1206,295 @@ test("GoogleMessagesChannel skips caching thumbnail fallbacks, evicts bounded me
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel preserves localCached attachments across sync upserts, persists cache MIME, skips oversized cache writes, and drops dead local-media URLs after eviction", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-debt-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-debt",
+    displayName: "user@example.com",
+    session: "sealed-session-debt",
+  });
+
+  let downloadCalls = 0;
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    threadFetchMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 0,
+    maxMediaCacheBytes: 3 * 1024 * 1024,
+    maxMediaCacheFiles: 3,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        if (endpoint === "/v1/send") {
+          return {
+            message: {
+              threadId: "conv-1",
+              messageId: "m-sent-keyless",
+              timestamp: "2026-12-02T12:10:00.000Z",
+              text: body.text || "",
+              senderName: "You",
+              isFromSelf: true,
+              attachments: [
+                {
+                  id: "m-sent-keyless-att-0",
+                  type: "image",
+                  name: "photo",
+                },
+              ],
+            },
+          };
+        }
+        if (endpoint === "/v1/thread-messages") {
+          return {
+            messages: [
+              {
+                threadId: "conv-1",
+                messageId: "m-sent-keyless",
+                timestamp: "2026-12-02T12:10:00.000Z",
+                text: "caption",
+                senderName: "You",
+                isFromSelf: true,
+                attachments: [
+                  {
+                    id: "m-sent-keyless-att-0",
+                    type: "image",
+                    name: "photo",
+                  },
+                ],
+              },
+              {
+                threadId: "conv-1",
+                messageId: "m-wildcard",
+                timestamp: "2026-12-02T12:11:00.000Z",
+                text: "",
+                senderName: "Alex",
+                isFromSelf: false,
+                attachments: [
+                  {
+                    id: "att-wild",
+                    type: "image",
+                    name: "mystery",
+                    mediaId: "m-wild-id",
+                    decryptionKey: "d2lsZC1rZXk=",
+                  },
+                ],
+              },
+              {
+                threadId: "conv-1",
+                messageId: "m-huge",
+                timestamp: "2026-12-02T12:12:00.000Z",
+                text: "",
+                senderName: "Alex",
+                isFromSelf: false,
+                attachments: [
+                  {
+                    id: "att-huge",
+                    type: "file",
+                    name: "huge.bin",
+                    contentType: "application/octet-stream",
+                    mediaId: "m-huge-id",
+                    decryptionKey: "aHVnZS1rZXk=",
+                  },
+                ],
+              },
+            ],
+            nextCursor: "",
+            hasMore: false,
+          };
+        }
+        return { threads: [], messages: [], nextCursor: "" };
+      },
+      requestBinary: async (_endpoint, body) => {
+        downloadCalls += 1;
+        if (body.mediaId === "m-wild-id") {
+          return { bytes: Buffer.from("WEBP-BYTES"), contentType: "image/webp" };
+        }
+        if (body.mediaId === "m-huge-id") {
+          return {
+            bytes: Buffer.alloc(3.5 * 1024 * 1024, 0x55),
+            contentType: "application/octet-stream",
+          };
+        }
+        throw new Error(`unexpected mediaId ${body.mediaId}`);
+      },
+    },
+  });
+
+  try {
+    // 1. Send >2 MiB keyless attachment (localCached only, no inlineData) then refresh thread with keyless echo.
+    const sent = await channel.send("conv-1", "caption", "44444444-4444-4444-8444-444444444444", {
+      attachments: [
+        { name: "photo", bytes: Buffer.alloc(2.1 * 1024 * 1024, 0x33), contentType: "image/png" },
+      ],
+    });
+    assert.match(sent.attachments[0].url, /^local-media:\/\//);
+
+    // Trigger thread refresh which returns keyless metadata for m-sent-keyless.
+    await channel.fetchThreadMessages("conv-1", { force: true });
+    const afterRefresh = await channel.messages("conv-1", 20, "", "gm-acct-debt");
+    const refreshedSent = afterRefresh.find((m) => m.id === "m-sent-keyless");
+    assert.match(
+      refreshedSent.attachments[0].url,
+      /^local-media:\/\/googlemessages\/conv-1\/m-sent-keyless\//,
+      "ON CONFLICT upsert must preserve localCached attachment",
+    );
+    assert.equal(refreshedSent.attachments[0].contentType, "image/png");
+
+    // 2. Wildcard metadata attachment gets concrete MIME persisted for disk cache hits.
+    const wildAttId = afterRefresh.find((m) => m.id === "m-wildcard").attachments[0].id;
+    const hugeAttId = afterRefresh.find((m) => m.id === "m-huge").attachments[0].id;
+    const wild1 = await channel.fetchAttachment("conv-1", "m-wildcard", wildAttId, "gm-acct-debt");
+    assert.equal(wild1.contentType, "image/webp");
+    assert.equal(downloadCalls, 1);
+    const wild2 = await channel.fetchAttachment("conv-1", "m-wildcard", wildAttId, "gm-acct-debt");
+    assert.equal(wild2.contentType, "image/webp");
+    assert.equal(downloadCalls, 1, "second fetch must hit disk cache with persisted concrete MIME");
+
+    // 3. Oversized download (> maxMediaCacheBytes=3 MiB) must NOT wipe existing cached entries.
+    const huge = await channel.fetchAttachment("conv-1", "m-huge", hugeAttId, "gm-acct-debt");
+    assert.equal(huge.bytes.byteLength, 3.5 * 1024 * 1024);
+    const wild3 = await channel.fetchAttachment("conv-1", "m-wildcard", wildAttId, "gm-acct-debt");
+    assert.equal(wild3.contentType, "image/webp");
+    assert.equal(downloadCalls, 2, "oversized download must not evict prior cached entry");
+
+    // 4. If a localCached-only file is evicted from disk, sanitizer must omit the dead local-media:// URL.
+    const sentCachePath = channel.mediaCachePath(
+      "gm-acct-debt",
+      "conv-1",
+      "m-sent-keyless",
+      refreshedSent.attachments[0].id,
+    );
+    fs.rmSync(sentCachePath, { force: true });
+    const afterEvict = await channel.messages("conv-1", 20, "", "gm-acct-debt");
+    const evictedSent = afterEvict.find((m) => m.id === "m-sent-keyless");
+    assert.equal(
+      evictedSent.attachments[0].url,
+      undefined,
+      "evicted localCached attachment must not advertise dead local-media:// URL",
+    );
+    // sanitizeMessageForClient must also omit dead local-media:// URLs when the cache file is gone.
+    const sanitizedEvicted = channel.sanitizeMessageForClient(
+      {
+        id: "m-sent-keyless",
+        channelId: "conv-1",
+        content: "caption",
+        timestamp: "2026-12-02T12:10:00.000Z",
+        author: { displayName: "You", isSelf: true },
+        attachments: [
+          {
+            id: refreshedSent.attachments[0].id,
+            filename: "photo",
+            contentType: "image/png",
+            localCached: true,
+          },
+        ],
+      },
+      "gm-acct-debt",
+    );
+    assert.equal(
+      sanitizedEvicted.attachments[0].url,
+      undefined,
+      "sanitizeMessageForClient must check disk existence for localCached attachments",
+    );
+
+    // 5. Reordered or replaced attachments with synthetic IDs must never inherit bytes/MIME from a different file.
+    const multiSent = await channel.send(
+      "conv-1",
+      "two files",
+      "55555555-5555-4555-8555-555555555555",
+      {
+        attachments: [
+          { name: "first.png", bytes: Buffer.from("FIRST-PNG"), contentType: "image/png" },
+          { name: "second.pdf", bytes: Buffer.from("SECOND-PDF"), contentType: "application/pdf" },
+        ],
+      },
+    );
+    assert.ok(multiSent.id);
+    // Simulate SQLite having two locally cached attachments on m-reorder, then a sync returning
+    // (a) removed first.png leaving only second.pdf at index 0, and (b) a totally different third.txt at index 0.
+    channel.db
+      .prepare(
+        `INSERT INTO messages(id, conversation_id, content, timestamp, sender_id, sender_name, is_from_self, attachments_json, reply_to_id)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        "m-reorder",
+        "conv-1",
+        "docs",
+        "2026-12-02T12:15:00.000Z",
+        "",
+        "You",
+        1,
+        JSON.stringify([
+          {
+            id: "m-reorder-att-0",
+            filename: "first.png",
+            contentType: "image/png",
+            inlineData: Buffer.from("FIRST-PNG").toString("base64"),
+          },
+          {
+            id: "m-reorder-att-1",
+            filename: "second.pdf",
+            contentType: "application/pdf",
+            inlineData: Buffer.from("SECOND-PDF").toString("base64"),
+          },
+        ]),
+        "",
+      );
+    // Sync response removes first.png and replaces index 0 with unrelated third.txt (same synthetic id m-reorder-att-0).
+    const origReq = channel.sidecar.request;
+    channel.sidecar.request = async (endpoint, body) => {
+      if (endpoint === "/v1/thread-messages") {
+        return {
+          messages: [
+            {
+              threadId: "conv-1",
+              messageId: "m-reorder",
+              timestamp: "2026-12-02T12:15:00.000Z",
+              text: "docs",
+              senderName: "You",
+              isFromSelf: true,
+              attachments: [
+                { type: "file", name: "third.txt" },
+                { type: "file", name: "second.pdf" },
+              ],
+            },
+          ],
+          nextCursor: "",
+          hasMore: false,
+        };
+      }
+      return origReq(endpoint, body);
+    };
+    await channel.fetchThreadMessages("conv-1", { force: true });
+    const afterReorder = await channel.messages("conv-1", 20, "", "gm-acct-debt");
+    const reorderedMsg = afterReorder.find((m) => m.id === "m-reorder");
+    assert.equal(reorderedMsg.attachments[0].filename, "third.txt");
+    assert.equal(
+      reorderedMsg.attachments[0].url,
+      undefined,
+      "unrelated third.txt at index 0 must NOT inherit first.png inlineData",
+    );
+    assert.notEqual(
+      reorderedMsg.attachments[0].contentType,
+      "image/png",
+      "unrelated third.txt must NOT inherit first.png MIME type",
+    );
+    assert.equal(reorderedMsg.attachments[1].filename, "second.pdf");
+    assert.equal(reorderedMsg.attachments[1].contentType, "application/pdf");
+    assert.match(
+      reorderedMsg.attachments[1].url,
+      /^local-media:\/\/googlemessages\/conv-1\/m-reorder\//,
+      "matching second.pdf must retain its own preserved bytes",
+    );
+  } finally {
+    await channel.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

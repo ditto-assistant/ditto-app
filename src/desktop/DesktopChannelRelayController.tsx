@@ -104,7 +104,12 @@ export default function DesktopChannelRelayController() {
     }
 
     const offChannelEvent = api!.onChannelEvent?.((event) => {
-      if (disposed || !event || event.service !== "discord") return
+      if (
+        disposed ||
+        !event ||
+        (event.service !== "discord" && event.service !== "googlemessages")
+      )
+        return
       if (
         event.event === "login.completed" ||
         event.event === "connection.ready" ||

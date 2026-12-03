@@ -729,3 +729,68 @@ test("ChannelRelay aborts relayed attachment send when frame deadline expires du
   assert.equal(runtime.calls.filter((c) => c.method === "send").length, 0)
   relay.stop()
 })
+
+test("ChannelRelay enforces Google Messages attachment limits and provider-specific errors", async () => {
+  FakeWebSocket.instances = []
+  const runtime = makeRuntime([
+    { service: "googlemessages", accountId: "gm-1", displayName: "Peyton", handle: "+15551234567" },
+  ])
+  const token = fakeJwt("uid-gm")
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+    fetchImpl: async () => new Response(Buffer.from("ok"), { status: 200 }),
+  })
+
+  const linkPromise = relay.link("uid-gm", token, "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const deadline = Math.floor(Date.now() / 1000) + 60
+  const sendGm = (attachments) => {
+    const id = crypto.randomUUID()
+    const replyPromise = socket.waitFor((m) => m.id === id)
+    socket.emit(
+      "message",
+      JSON.stringify({
+        id,
+        service: "googlemessages",
+        action: "send_message",
+        params: {
+          accountId: "gm-1",
+          channelId: "conv-1",
+          content: "",
+          actionId: crypto.randomUUID(),
+          attachments,
+        },
+        deadline,
+      }),
+    )
+    return replyPromise
+  }
+
+  // >5 files must fail with Google Messages copy (not Discord's 10-file limit).
+  const sixFiles = Array.from({ length: 6 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    name: `img-${i}.png`,
+    contentType: "image/png",
+    size: 100,
+  }))
+  const countReply = await sendGm(sixFiles)
+  assert.match(countReply.error, /Google Messages messages support at most 5 attachments/i)
+
+  // >10 MiB single file must fail with Google Messages copy (not Discord's 25 MiB limit).
+  const sizeReply = await sendGm([
+    {
+      id: crypto.randomUUID(),
+      name: "huge.mp4",
+      contentType: "video/mp4",
+      size: 11 * 1024 * 1024,
+    },
+  ])
+  assert.match(sizeReply.error, /Google Messages upload size limit/i)
+  assert.equal(runtime.calls.filter((c) => c.method === "send").length, 0)
+  relay.stop()
+})

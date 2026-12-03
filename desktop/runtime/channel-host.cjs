@@ -439,6 +439,7 @@ class ChannelRuntime {
           throw new Error("Attachment data is invalid.")
         const name = safeAttachmentFilename(item.name, i)
         const buffer = toUploadBuffer(item.bytes)
+        if (buffer.byteLength === 0) throw new Error(`"${name}" is empty.`)
         if (buffer.byteLength > maxBytes)
           throw new Error(
             `"${name}" exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB local safety limit.`

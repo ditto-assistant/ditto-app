@@ -101,6 +101,9 @@ import {
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
+import { showChat } from "@/components/files/cardSurfaceState"
+import { setLocalSelection } from "@/desktop/local-chat-state"
+import { requestNewChat } from "@/hooks/useHomeScreen"
 import { track } from "@/lib/analytics"
 import {
   clearSettingsAppRequest,
@@ -379,7 +382,20 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           logoKey: app.logoKey,
           connected: app.connected,
           status: chatAppStatus(app),
-          onManage: () => setOpenAppId(app.id),
+          onManage: () => {
+            if (
+              app.id === "googlemessages" &&
+              (!app.connected || app.connection?.desktopOnly) &&
+              typeof window !== "undefined" &&
+              window.dittoDesktop?.channels
+            ) {
+              showChat()
+              requestNewChat()
+              setLocalSelection({ service: "googlemessages" })
+              return
+            }
+            setOpenAppId(app.id)
+          },
         }))
       : []
     // Unknown initial status is not evidence of a disconnected account.
