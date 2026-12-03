@@ -48,14 +48,14 @@ const ToolApprovalSchema = z.object({
   createdAt: z.string().optional().default(""),
   expiresAt: z.string().optional().default(""),
   executedAt: z.string().optional(),
-  requiresPasskey: z.boolean().optional().default(false),
-  computerId: z.string().optional().default(""),
-  computerName: z.string().optional().default(""),
-  computerActionClass: z.string().optional().default(""),
-  computerTargetApp: z.string().optional().default(""),
-  computerTargetOrigin: z.string().optional().default(""),
-  screenshotUrl: z.string().optional().default(""),
-  canGrantScoped: z.boolean().optional().default(false),
+  requiresPasskey: z.boolean().nullish().catch(false).default(false),
+  computerId: z.string().nullish().catch("").default(""),
+  computerName: z.string().nullish().catch("").default(""),
+  computerActionClass: z.string().nullish().catch("").default(""),
+  computerTargetApp: z.string().nullish().catch("").default(""),
+  computerTargetOrigin: z.string().nullish().catch("").default(""),
+  screenshotUrl: z.string().nullish().catch("").default(""),
+  canGrantScoped: z.boolean().nullish().catch(false).default(false),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

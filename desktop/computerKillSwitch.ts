@@ -163,7 +163,9 @@ export function registerComputerKillSwitch(
           label: "STOP Local Computer Control",
           accelerator: LOCAL_COMPUTER_STOP_HOTKEY,
           click: () => {
-            void triggerLocalStop("menu_bar")
+            void triggerLocalStop("menu_bar").catch((error) => {
+              options.logError("Tray STOP menu handler failed", error)
+            })
           },
         },
         ...(status.localStopped
@@ -202,31 +204,65 @@ export function registerComputerKillSwitch(
     return next
   }
 
+  let stopInFlight: Promise<ComputerLocalPolicyStatus> | null = null
+
   const triggerLocalStop = async (
     reason = "manual"
   ): Promise<ComputerLocalPolicyStatus> => {
-    // Persist STOP on disk FIRST so even if stopping the runtime throws or
-    // races with a reconnect, every new action is already refused locally.
-    options.getLocalPolicy().stop(reason)
+    if (stopInFlight) return stopInFlight
+    const run = (async () => {
+      // Persist STOP on disk FIRST so even if stopping the runtime throws or
+      // races with a reconnect, every new action is already refused locally.
+      // If disk persistence fails, still stop the runtime and surface a clear
+      // notice rather than aborting shutdown.
+      let persistError: unknown = null
+      try {
+        options.getLocalPolicy().stop(reason)
+      } catch (error) {
+        persistError = error
+        options.logError("Failed to persist Mac-local STOP policy", error)
+      }
+      try {
+        await options.stopComputerRuntime(reason)
+      } catch (error) {
+        options.logError("Stopping local computer runtime failed", error)
+      }
+      const next = emitStatus()
+      if (persistError) {
+        showNotice(
+          "Local computer stopped (could not save STOP flag)",
+          "Active sessions were stopped, but the STOP setting could not be saved to disk."
+        )
+        throw persistError
+      }
+      showNotice(
+        "Local computer control stopped",
+        "Ditto stopped local computer actions on this Mac. Resume directly on this Mac when ready."
+      )
+      return next
+    })()
+    stopInFlight = run
     try {
-      await options.stopComputerRuntime(reason)
-    } catch (error) {
-      options.logError("Stopping local computer runtime failed", error)
+      return await run
+    } finally {
+      if (stopInFlight === run) stopInFlight = null
     }
-    const next = emitStatus()
-    showNotice(
-      "Local computer control stopped",
-      "Ditto stopped local computer actions on this Mac. Resume directly on this Mac when ready."
-    )
-    return next
   }
 
   const ensureControlsInstalled = () => {
     if (closed || !supported) return
     if (!hotkeyRegistered) {
       hotkeyRegistered = registerShortcut(LOCAL_COMPUTER_STOP_HOTKEY, () => {
-        void triggerLocalStop("hotkey")
+        void triggerLocalStop("hotkey").catch((error) => {
+          options.logError("Global STOP hotkey handler failed", error)
+        })
       })
+      if (!hotkeyRegistered) {
+        options.logError(
+          `Could not register global STOP hotkey (${LOCAL_COMPUTER_STOP_HOTKEY}); another app may own it`,
+          new Error("globalShortcut.register returned false")
+        )
+      }
     }
     if (!tray) {
       try {

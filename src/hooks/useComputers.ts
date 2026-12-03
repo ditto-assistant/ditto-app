@@ -148,6 +148,8 @@ export function useStopAllComputers(
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["computerGrants"] }),
+        queryClient.invalidateQueries({ queryKey: ["computerActions"] }),
         queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
         queryClient.invalidateQueries({ queryKey: ["hosts"] }),
       ])
@@ -263,7 +265,7 @@ export function useComputerActions(
     url: () => buildComputerActionsUrl(computerId() ?? "", { limit: 50 }),
     schema: ComputerActionsListSchema,
     enabled: () => Boolean(computerId()?.trim()) && enabled(),
-    staleTime: 5_000,
+    staleTime: COMPUTERS_POLL_MS,
     retry: 1,
   })
   const actions = createMemo<ComputerActionRecord[]>(

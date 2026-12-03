@@ -178,7 +178,7 @@ let simGrants: SimComputerGrant[] = [
     grantedByUid: "sim-user",
     expiresAt: new Date(Date.now() + 25 * 60_000).toISOString(),
     useCount: 3,
-    createdAt: simulatorTimestamp,
+    createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
   },
 ]
 
@@ -392,6 +392,24 @@ export function updateSimulatorLocalHost(
     }
     if (typeof patch.computerEnabled === "boolean") {
       simCliHost.computerEnabled = patch.computerEnabled
+      if (!patch.computerEnabled) {
+        revokeSimGrantsForComputer(`host:${simCliHost.id}`, "device_disabled")
+      }
+    }
+    if (typeof patch.strictApprovalMode === "boolean") {
+      ;(simCliHost as { strictApprovalMode?: boolean }).strictApprovalMode =
+        patch.strictApprovalMode
+      if (patch.strictApprovalMode) {
+        revokeSimGrantsForComputer(
+          `host:${simCliHost.id}`,
+          "strict_approval_mode"
+        )
+      }
+    }
+    if (typeof patch.auditScreenshotsEnabled === "boolean") {
+      ;(
+        simCliHost as { auditScreenshotsEnabled?: boolean }
+      ).auditScreenshotsEnabled = patch.auditScreenshotsEnabled
     }
     return {
       ...simCliHost,
@@ -406,13 +424,13 @@ export function updateSimulatorLocalHost(
   if (typeof patch.computerEnabled === "boolean") {
     host.enabled = patch.computerEnabled
     if (!patch.computerEnabled) {
-      simGrants = simGrants.filter((g) => g.computerId !== `host:${host.id}`)
+      revokeSimGrantsForComputer(`host:${host.id}`, "device_disabled")
     }
   }
   if (typeof patch.strictApprovalMode === "boolean") {
     host.strictApprovalMode = patch.strictApprovalMode
     if (patch.strictApprovalMode) {
-      simGrants = simGrants.filter((g) => g.computerId !== `host:${host.id}`)
+      revokeSimGrantsForComputer(`host:${host.id}`, "strict_approval_mode")
     }
   }
   if (typeof patch.auditScreenshotsEnabled === "boolean") {
@@ -488,6 +506,28 @@ export function getSimulatorEnrolledHosts() {
   }))
 }
 
+function revokeSimGrantsForComputer(computerId: string, reason: string) {
+  const removed = simGrants.filter((g) => g.computerId === computerId)
+  if (removed.length === 0) return 0
+  simGrants = simGrants.filter((g) => g.computerId !== computerId)
+  const nowIso = new Date().toISOString()
+  for (const grant of removed) {
+    simActions.unshift({
+      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId,
+      toolName: "grant_revoked",
+      actionClass: "lifecycle",
+      targetApp: grant.appName,
+      summary: `Revoked ${grant.maxActionClass} grant (${reason})`,
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: nowIso,
+      createdAt: nowIso,
+    })
+  }
+  return removed.length
+}
+
 export function stopAllSimulatorComputers() {
   const disabledHostIds: string[] = []
   for (const host of simHosts) {
@@ -496,7 +536,14 @@ export function stopAllSimulatorComputers() {
       disabledHostIds.push(host.id)
     }
   }
-  const revokedGrantsCount = simGrants.length
+  const activeComputerIds = new Set(
+    simHosts.filter((h) => !h.revoked).map((h) => `host:${h.id}`)
+  )
+  activeComputerIds.add(`host:${simCliHost.id}`)
+  const now = Date.now()
+  const revokedGrantsCount = simGrants.filter(
+    (g) => activeComputerIds.has(g.computerId) && Date.parse(g.expiresAt) > now
+  ).length
   simGrants = []
   const cloudPaused = simCloudRunning
   simCloudRunning = false

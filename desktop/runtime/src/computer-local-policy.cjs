@@ -6,6 +6,9 @@ const LOG_FILENAME = "computer-actions.jsonl";
 const MAX_USER_DENIED_APPS = 100;
 const MAX_APP_ENTRY_LEN = 160;
 const MAX_LOG_STRING_LEN = 512;
+const MAX_LOG_BYTES = 512 * 1024;
+const TRIM_LOG_LINES = 500;
+const READ_TAIL_BYTES = 256 * 1024;
 
 // Hard-denied apps enforced locally on the Mac. The server cannot remove or
 // override these entries; actions targeting them are refused before dispatch.
@@ -181,11 +184,10 @@ class ComputerLocalPolicy {
 
   persist() {
     fs.mkdirSync(this.userDataDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(
-      this.policyFile,
-      `${JSON.stringify(this.state, null, 2)}\n`,
-      { mode: 0o600 },
-    );
+    const tmpFile = `${this.policyFile}.${process.pid}.${Date.now()}.tmp`;
+    const payload = `${JSON.stringify(this.state, null, 2)}\n`;
+    fs.writeFileSync(tmpFile, payload, { mode: 0o600 });
+    fs.renameSync(tmpFile, this.policyFile);
   }
 
   status() {
@@ -318,15 +320,50 @@ class ComputerLocalPolicy {
       fs.appendFileSync(this.logFile, `${JSON.stringify(record)}\n`, {
         mode: 0o600,
       });
+      this.trimLogIfNeeded();
     } catch {
       // Never block safety enforcement on log I/O failure.
+    }
+  }
+
+  trimLogIfNeeded() {
+    try {
+      const stat = fs.statSync(this.logFile);
+      if (stat.size <= MAX_LOG_BYTES) return;
+      const tail = this.readTailText(READ_TAIL_BYTES);
+      const lines = tail.split("\n").filter(Boolean).slice(-TRIM_LOG_LINES);
+      const tmpFile = `${this.logFile}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpFile, `${lines.join("\n")}\n`, { mode: 0o600 });
+      fs.renameSync(tmpFile, this.logFile);
+    } catch {
+      // Best-effort rotation; never block safety enforcement.
+    }
+  }
+
+  readTailText(maxBytes) {
+    const stat = fs.statSync(this.logFile);
+    if (stat.size === 0) return "";
+    const bytesToRead = Math.min(stat.size, maxBytes);
+    const start = stat.size - bytesToRead;
+    const fd = fs.openSync(this.logFile, "r");
+    try {
+      const buf = Buffer.alloc(bytesToRead);
+      fs.readSync(fd, buf, 0, bytesToRead, start);
+      let text = buf.toString("utf8");
+      if (start > 0) {
+        const nl = text.indexOf("\n");
+        if (nl >= 0) text = text.slice(nl + 1);
+      }
+      return text;
+    } finally {
+      fs.closeSync(fd);
     }
   }
 
   readLog(limit = 50) {
     const capped = Math.max(1, Math.min(200, Number(limit) || 50));
     try {
-      const content = fs.readFileSync(this.logFile, "utf8");
+      const content = this.readTailText(READ_TAIL_BYTES);
       const lines = content.trim().split("\n").filter(Boolean);
       const slice = lines.slice(-capped).reverse();
       const parsed = [];

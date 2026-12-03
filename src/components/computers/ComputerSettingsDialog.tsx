@@ -48,8 +48,8 @@ export interface ComputerSettingsDialogProps {
 
 type SettingsTab = "settings" | "grants" | "activity"
 
-function formatGrantExpiry(iso: string): string {
-  const diffMs = Date.parse(iso) - Date.now()
+function formatGrantExpiry(iso: string, nowMs: number): string {
+  const diffMs = Date.parse(iso) - nowMs
   if (!Number.isFinite(diffMs) || diffMs <= 0) return "Expired"
   const mins = Math.ceil(diffMs / 60_000)
   if (mins <= 1) return "Expires in <1m"
@@ -98,6 +98,18 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
     "act"
   )
   const [grantMinutesDraft, setGrantMinutesDraft] = createSignal<number>(30)
+  const [now, setNow] = createSignal(Date.now())
+  let actionInFlight = false
+
+  createEffect(
+    () => props.open && activeTab() === "grants",
+    (watching) => {
+      if (!watching) return
+      setNow(Date.now())
+      const timer = setInterval(() => setNow(Date.now()), 30_000)
+      return () => clearInterval(timer)
+    }
+  )
 
   const computerId = () => props.computer?.id ?? null
 
@@ -187,7 +199,8 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
 
   const handleToggleStrictMode = async (nextStrict: boolean) => {
     const hostId = props.computer?.hostId
-    if (!hostId || busy()) return
+    if (!hostId || busy() || actionInFlight) return
+    actionInFlight = true
     try {
       await updateMutation.mutate({
         hostId,
@@ -203,12 +216,15 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
         operation: t(msg("Couldn't update approval mode")),
         where: "Computers › Settings",
       })
+    } finally {
+      actionInFlight = false
     }
   }
 
   const handleToggleAuditScreenshots = async (nextEnabled: boolean) => {
     const hostId = props.computer?.hostId
-    if (!hostId || busy()) return
+    if (!hostId || busy() || actionInFlight) return
+    actionInFlight = true
     try {
       await updateMutation.mutate({
         hostId,
@@ -224,12 +240,15 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
         operation: t(msg("Couldn't update audit screenshot setting")),
         where: "Computers › Settings",
       })
+    } finally {
+      actionInFlight = false
     }
   }
 
   const handleCreateGrant = async (event: Event) => {
     event.preventDefault()
-    if (!computerId() || busy()) return
+    if (!computerId() || busy() || actionInFlight) return
+    actionInFlight = true
     try {
       const appName = grantAppDraft().trim()
       await createGrantMutation.mutate({
@@ -244,11 +263,14 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
         operation: t(msg("Couldn't create grant")),
         where: "Computers › Grants",
       })
+    } finally {
+      actionInFlight = false
     }
   }
 
   const handleRevokeGrant = async (grantId: string) => {
-    if (busy()) return
+    if (busy() || actionInFlight) return
+    actionInFlight = true
     try {
       await revokeGrantMutation.mutate(grantId)
       toast.success(t(msg("Grant revoked.")))
@@ -257,6 +279,8 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
         operation: t(msg("Couldn't revoke grant")),
         where: "Computers › Grants",
       })
+    } finally {
+      actionInFlight = false
     }
   }
 
@@ -330,11 +354,13 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                   aria-label={t(msg("Computer sections"))}
                 >
                   <button
+                    id="computer-tab-settings"
                     type="button"
                     role="tab"
                     aria-selected={
                       activeTab() === "settings" ? "true" : "false"
                     }
+                    aria-controls="computer-tabpanel-settings"
                     data-testid="computer-tab-settings"
                     class={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       activeTab() === "settings"
@@ -347,9 +373,11 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                     <T>Settings</T>
                   </button>
                   <button
+                    id="computer-tab-grants"
                     type="button"
                     role="tab"
                     aria-selected={activeTab() === "grants" ? "true" : "false"}
+                    aria-controls="computer-tabpanel-grants"
                     data-testid="computer-tab-grants"
                     class={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       activeTab() === "grants"
@@ -367,11 +395,13 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                     </Show>
                   </button>
                   <button
+                    id="computer-tab-activity"
                     type="button"
                     role="tab"
                     aria-selected={
                       activeTab() === "activity" ? "true" : "false"
                     }
+                    aria-controls="computer-tabpanel-activity"
                     data-testid="computer-tab-activity"
                     class={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       activeTab() === "activity"
@@ -387,7 +417,12 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
 
                 <Switch>
                   <Match when={activeTab() === "settings"}>
-                    <div class="grid gap-4">
+                    <div
+                      id="computer-tabpanel-settings"
+                      role="tabpanel"
+                      aria-labelledby="computer-tab-settings"
+                      class="grid gap-4"
+                    >
                       <form class="grid gap-2" onSubmit={handleRename}>
                         <label
                           for="computer-settings-name"
@@ -634,7 +669,13 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                   </Match>
 
                   <Match when={activeTab() === "grants"}>
-                    <div class="grid gap-4" data-testid="computer-grants-panel">
+                    <div
+                      id="computer-tabpanel-grants"
+                      role="tabpanel"
+                      aria-labelledby="computer-tab-grants"
+                      class="grid gap-4"
+                      data-testid="computer-grants-panel"
+                    >
                       <p class="text-xs text-muted-foreground">
                         <T>
                           Temporary grants are scoped to this Mac only and
@@ -760,7 +801,10 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                                   <span class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
                                     <Clock size={11} aria-hidden="true" />
                                     <span>
-                                      {formatGrantExpiry(grant.expiresAt)}
+                                      {formatGrantExpiry(
+                                        grant.expiresAt,
+                                        now()
+                                      )}
                                     </span>
                                     <Show when={grant.useCount > 0}>
                                       <span>
@@ -794,6 +838,9 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
 
                   <Match when={activeTab() === "activity"}>
                     <div
+                      id="computer-tabpanel-activity"
+                      role="tabpanel"
+                      aria-labelledby="computer-tab-activity"
                       class="grid gap-3"
                       data-testid="computer-activity-panel"
                     >

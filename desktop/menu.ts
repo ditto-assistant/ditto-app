@@ -53,7 +53,6 @@ export function buildDesktopMenuTemplate({
                 ? [
                     { type: "separator" as const },
                     {
-                      accelerator: "CmdOrCtrl+Shift+Esc",
                       click: onStopLocalComputer,
                       label: "STOP Local Computer Control",
                     },

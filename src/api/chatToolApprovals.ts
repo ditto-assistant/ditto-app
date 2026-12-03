@@ -68,13 +68,13 @@ export const ToolApprovalSchema = z.object({
   /** Narrow standing approval eligibility or active grant metadata. */
   standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
   /** Local computer approval metadata (DITTO-3258). */
-  surface: z.string().nullish(),
-  computerId: z.string().nullish(),
-  computerName: z.string().nullish(),
-  computerActionClass: z.string().nullish(),
-  computerTargetApp: z.string().nullish(),
-  computerTargetOrigin: z.string().nullish(),
-  screenshotUrl: z.string().nullish(),
+  surface: z.string().nullish().catch(undefined),
+  computerId: z.string().nullish().catch(undefined),
+  computerName: z.string().nullish().catch(undefined),
+  computerActionClass: z.string().nullish().catch(undefined),
+  computerTargetApp: z.string().nullish().catch(undefined),
+  computerTargetOrigin: z.string().nullish().catch(undefined),
+  screenshotUrl: z.string().nullish().catch(undefined),
   canGrantScoped: z.boolean().nullish().catch(undefined),
 })
 

@@ -37,22 +37,32 @@ export default function DesktopComputerSafety() {
   const [appDraft, setAppDraft] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   let statusSeq = 0
+  let logSeq = 0
 
   const applyStatus = (next: DesktopComputerLocalPolicyStatus) => {
     statusSeq += 1
     setStatus(next)
   }
 
+  const refreshLog = async () => {
+    const policyApi = api()
+    if (!policyApi) return
+    const seq = ++logSeq
+    const logRes = await policyApi.readLog(20).catch(() => undefined)
+    if (logRes?.ok && seq === logSeq) setLogEntries(logRes.value)
+  }
+
   const refresh = async () => {
     const policyApi = api()
     if (!policyApi) return
-    const seqAtStart = statusSeq
+    const statusAtStart = statusSeq
+    const logAtStart = ++logSeq
     const [statusRes, logRes] = await Promise.all([
       policyApi.status().catch(() => undefined),
       policyApi.readLog(20).catch(() => undefined),
     ])
-    if (statusRes?.ok && seqAtStart === statusSeq) setStatus(statusRes.value)
-    if (logRes?.ok) setLogEntries(logRes.value)
+    if (statusRes?.ok && statusAtStart === statusSeq) setStatus(statusRes.value)
+    if (logRes?.ok && logAtStart === logSeq) setLogEntries(logRes.value)
   }
 
   onSettled(() => {
@@ -61,12 +71,7 @@ export default function DesktopComputerSafety() {
     void refresh()
     const dispose = policyApi.onStatus((next) => {
       applyStatus(next)
-      void policyApi
-        .readLog(20)
-        .then((res) => {
-          if (res?.ok) setLogEntries(res.value)
-        })
-        .catch(() => undefined)
+      void refreshLog()
     })
     return () => dispose()
   })
@@ -80,7 +85,14 @@ export default function DesktopComputerSafety() {
       if (res.ok) {
         applyStatus(res.value)
         toast.success(t(msg("Local computer control stopped on this Mac.")))
+      } else {
+        toast.error(
+          res.message ||
+            t(msg("Could not stop local computer control on this Mac."))
+        )
       }
+    } catch {
+      toast.error(t(msg("Could not stop local computer control on this Mac.")))
     } finally {
       setBusy(false)
     }
@@ -95,7 +107,16 @@ export default function DesktopComputerSafety() {
       if (res.ok) {
         applyStatus(res.value)
         toast.success(t(msg("Local computer control resumed on this Mac.")))
+      } else {
+        toast.error(
+          res.message ||
+            t(msg("Could not resume local computer control on this Mac."))
+        )
       }
+    } catch {
+      toast.error(
+        t(msg("Could not resume local computer control on this Mac."))
+      )
     } finally {
       setBusy(false)
     }
@@ -115,7 +136,11 @@ export default function DesktopComputerSafety() {
         toast.success(
           t(msg("Added {{app}} to Mac-local denied apps."), { app: next })
         )
+      } else {
+        toast.error(res.message || t(msg("Could not add app to denied list.")))
       }
+    } catch {
+      toast.error(t(msg("Could not add app to denied list.")))
     } finally {
       setBusy(false)
     }
@@ -129,14 +154,22 @@ export default function DesktopComputerSafety() {
       const res = await policyApi.removeDeniedApp(appName)
       if (res.ok) {
         applyStatus(res.value)
+      } else {
+        toast.error(
+          res.message || t(msg("Could not remove app from denied list."))
+        )
       }
+    } catch {
+      toast.error(t(msg("Could not remove app from denied list.")))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Show when={localComputersEnabled() && api()}>
+    <Show
+      when={localComputersEnabled() && api() && status()?.supported === true}
+    >
       <SettingsGroup
         title={t(msg("Local safety & kill switch"))}
         data-testid="desktop-computer-safety"

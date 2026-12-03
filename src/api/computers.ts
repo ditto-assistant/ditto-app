@@ -143,7 +143,7 @@ export const ComputerGrantSchema = z.object({
   computerId: z.string(),
   hostId: z.string().optional(),
   threadId: z.string().optional(),
-  maxActionClass: z.enum(["observe", "act"]).catch("act"),
+  maxActionClass: z.enum(["observe", "act"]).catch("observe"),
   appBundleId: z.string().optional(),
   appName: z.string().optional(),
   origin: z.string().optional(),
@@ -257,7 +257,7 @@ export function buildComputerActionsUrl(
   options?: { before?: string; limit?: number }
 ): string {
   const params = new URLSearchParams()
-  if (options?.limit) params.set("limit", String(options.limit))
+  if (options?.limit !== undefined) params.set("limit", String(options.limit))
   if (options?.before) params.set("before", options.before)
   const qs = params.toString()
   return `/api/v5/computers/${encodeURIComponent(computerId)}/actions${qs ? `?${qs}` : ""}`

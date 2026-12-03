@@ -319,11 +319,20 @@ export default function NativeNotificationsController() {
               return
             }
             if (approvalId && actionId === "APPROVE_15M_ACTION") {
+              const rawMins = data.allowGrantMinutes ?? data.allow_grant_minutes
+              const parsedMins =
+                typeof rawMins === "number"
+                  ? Math.trunc(rawMins)
+                  : Number.parseInt(
+                      dataString(
+                        data,
+                        "allowGrantMinutes",
+                        "allow_grant_minutes"
+                      ),
+                      10
+                    )
               const mins =
-                Number.parseInt(
-                  dataString(data, "allowGrantMinutes", "allow_grant_minutes"),
-                  10
-                ) || 15
+                Number.isFinite(parsedMins) && parsedMins > 0 ? parsedMins : 15
               void allowToolApproval(approvalId, {
                 grantDurationMinutes: Math.max(1, Math.min(60, mins)),
               })
