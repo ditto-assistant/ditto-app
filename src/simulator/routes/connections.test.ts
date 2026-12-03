@@ -29,6 +29,7 @@ import {
   SecretsVocabularySchema,
   SetupKeyringResponseSchema,
 } from "@/api/secrets"
+import { checkDiscordCommandName } from "@/lib/discordCommandName"
 import { GITHUB_CALLBACK_CHANNEL_NAME } from "@/lib/githubOAuth"
 import { SLACK_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/slackOAuth"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
@@ -696,5 +697,66 @@ describe("simulated Discord own bot", () => {
     })
     expect(DiscordInstallSchema.parse(install.json).botIdentity).toBe("byob")
     expect(JSON.stringify(install.json)).not.toContain("bot-token")
+  })
+
+  // DITTO-3532: the same contract as the backend for choosing and changing
+  // the bot's slash command.
+  it("chooses, validates and renames the bot's slash command", async () => {
+    await fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
+      method: "PUT",
+      body: {
+        passphrase: "any",
+        name: "MY_DISCORD_BOT",
+        value: "synthetic.discord.bot-token-for-simulator-only",
+        provider: "discord",
+      },
+    })
+    const url = `/api/v2/users/${USER}/discord/byob/guilds?secret=MY_DISCORD_BOT`
+    await raw(url)
+    const listed = DiscordBYOBGuildsSchema.parse((await raw(url)).json)
+    expect(listed.commandName).toBe("ditto")
+    expect(checkDiscordCommandName(listed.suggestedCommandName ?? "").ok).toBe(
+      true
+    )
+    const post = (body: Record<string, unknown>) =>
+      raw(`/api/v2/users/${USER}/discord/byob/installs`, {
+        method: "POST",
+        body: JSON.stringify({
+          secret: "MY_DISCORD_BOT",
+          guildId: listed.guilds[0].id,
+          ...body,
+        }),
+      })
+
+    const invalid = await post({ commandName: "two words" })
+    expect(invalid.status).toBe(400)
+    expect(getErrorCode(invalid.json)).toBe("discord_command_name_invalid")
+
+    const chosen = DiscordInstallSchema.parse(
+      (await post({ commandName: " Northstar-Helper " })).json
+    )
+    expect(chosen.commandName).toBe("northstar-helper")
+    // Connecting again without a choice keeps the bot's command.
+    const again = DiscordInstallSchema.parse((await post({})).json)
+    expect(again.commandName).toBe("northstar-helper")
+
+    const rename = (commandName: string) =>
+      raw(`/api/v2/users/${USER}/discord/installs/${chosen.id}/command`, {
+        method: "PUT",
+        body: JSON.stringify({ commandName }),
+      })
+    const taken = await rename("roll")
+    expect(taken.status).toBe(409)
+    expect(getErrorCode(taken.json)).toBe("discord_command_name_taken")
+    expect((await rename("has space")).status).toBe(400)
+
+    const renamed = DiscordInstallSchema.parse((await rename("Helper")).json)
+    expect(renamed.commandName).toBe("helper")
+    const status = DiscordStatusSchema.parse(
+      (await raw(`/api/v2/users/${USER}/discord/status`)).json
+    )
+    expect(status.installs.find((i) => i.id === chosen.id)?.commandName).toBe(
+      "helper"
+    )
   })
 })

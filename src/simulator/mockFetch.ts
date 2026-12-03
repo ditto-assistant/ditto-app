@@ -129,6 +129,7 @@ let simulatorDiscordInstalls: {
   createdAt: string
   botIdentity?: "canonical" | "byob"
   botApplicationId?: string
+  commandName?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -192,6 +193,33 @@ export const addSimulatorDiscordInstall = (
   simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
   return install
 }
+
+/** The command an own bot answers to now (DITTO-3532); undefined if none. */
+export const simulatorDiscordCommand = (applicationId: string) =>
+  simulatorDiscordInstalls.find(
+    (install) =>
+      install.botIdentity === "byob" &&
+      install.botApplicationId === applicationId &&
+      install.commandName
+  )?.commandName
+
+/**
+ * Records an own bot's command on every server it is connected to, as the
+ * backend does: the command belongs to the bot, not the server.
+ */
+export const setSimulatorDiscordCommand = (
+  applicationId: string,
+  commandName: string
+) => {
+  simulatorDiscordInstalls = simulatorDiscordInstalls.map((install) =>
+    install.botIdentity === "byob" && install.botApplicationId === applicationId
+      ? { ...install, commandName }
+      : install
+  )
+}
+
+export const findSimulatorDiscordInstall = (id: string) =>
+  simulatorDiscordInstalls.find((install) => install.id === id)
 
 /**
  * Paths the legacy handlers in `fetchWithDittoHeadersForUser` below answer

@@ -25,8 +25,16 @@ import {
   renameSimulatorGoogleAccount,
 } from "../mockGoogleState"
 import {
+  checkDiscordCommandName,
+  DEFAULT_DISCORD_COMMAND,
+  suggestDiscordCommandName,
+} from "@/lib/discordCommandName"
+import {
   addSimulatorDiscordInstall,
   addSimulatorSlackInstall,
+  findSimulatorDiscordInstall,
+  setSimulatorDiscordCommand,
+  simulatorDiscordCommand,
 } from "../mockFetch"
 import {
   getSimulatorDittoCodeInstallation,
@@ -96,6 +104,32 @@ const byobSecretMissing = () =>
       status: 404,
     },
     404
+  )
+
+// The backend's answers for a bad or taken slash command name (DITTO-3532).
+const commandNameInvalid = () =>
+  reply(
+    {
+      message:
+        "Command names are 1-32 characters: lowercase letters, numbers, - or _, with no spaces.",
+      code: "discord_command_name_invalid",
+      action: "fix_input",
+      status: 400,
+    },
+    400
+  )
+// A demo bot's own command, so the "never replaced" refusal can be seen.
+const SIMULATOR_BOT_OWN_COMMANDS = new Set(["roll"])
+const commandNameTaken = () =>
+  reply(
+    {
+      message:
+        "Your bot already has its own command with that name, and Ditto won't replace it. Choose a different name.",
+      code: "discord_command_name_taken",
+      action: "fix_input",
+      status: 409,
+    },
+    409
   )
 
 export const appConnectionRoutes: SimulatorRoute[] = [
@@ -192,14 +226,26 @@ export const appConnectionRoutes: SimulatorRoute[] = [
     const key = `${bot.scope}\u0000${bot.name}\u0000${appId}\u0000${bot.createdAt}`
     const looks = (byobGuildLooks.get(key) ?? 0) + 1
     byobGuildLooks.set(key, looks)
+    const label = bot.providerAccount?.label ?? bot.name
     return {
-      bot: bot.providerAccount?.label ?? bot.name,
+      bot: label,
       inviteUrl: `https://discord.com/oauth2/authorize?client_id=${appId}&permissions=274878286848&scope=bot+applications.commands`,
+      commandName: simulatorDiscordCommand(appId) ?? DEFAULT_DISCORD_COMMAND,
+      suggestedCommandName: suggestDiscordCommandName(label),
       guilds: looks > 1 ? [BYOB_GUILD] : [],
     }
   }),
   route("POST", "/api/v2/users/:userId/discord/byob/installs", ({ body }) => {
     const b = parseSimulatorBody(body)
+    // Validated first, as the backend does, before the bot is looked at.
+    let chosen: string | undefined
+    if (b.commandName !== undefined) {
+      const check = checkDiscordCommandName(
+        typeof b.commandName === "string" ? b.commandName : ""
+      )
+      if (!check.ok) return commandNameInvalid()
+      chosen = check.name
+    }
     const bot = simulatorDiscordBot(
       typeof b.scope === "string" ? b.scope : "",
       typeof b.secret === "string" ? b.secret : ""
@@ -216,7 +262,12 @@ export const appConnectionRoutes: SimulatorRoute[] = [
         },
         404
       )
-    return addSimulatorDiscordInstall({
+    const appId = bot.providerAccount.id
+    // No choice keeps the bot's current command (/ditto when new).
+    const command =
+      chosen ?? simulatorDiscordCommand(appId) ?? DEFAULT_DISCORD_COMMAND
+    if (SIMULATOR_BOT_OWN_COMMANDS.has(command)) return commandNameTaken()
+    const install = addSimulatorDiscordInstall({
       id: "sim-discord-install-own-bot",
       provider: "discord",
       teamId: BYOB_GUILD.id,
@@ -224,9 +275,49 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       status: "active",
       createdAt: CONNECTED_AT,
       botIdentity: "byob",
-      botApplicationId: bot.providerAccount?.id ?? "",
+      botApplicationId: appId,
+      commandName: command,
     })
+    setSimulatorDiscordCommand(appId, command)
+    return findSimulatorDiscordInstall(install.id) ?? install
   }),
+  // Rename a connected own bot's command; every server of that bot follows.
+  route(
+    "PUT",
+    "/api/v2/users/:userId/discord/installs/:installId/command",
+    ({ params, body }) => {
+      const b = parseSimulatorBody(body)
+      const check = checkDiscordCommandName(
+        typeof b.commandName === "string" ? b.commandName : ""
+      )
+      if (!check.ok) return commandNameInvalid()
+      const install = findSimulatorDiscordInstall(params.installId ?? "")
+      if (!install)
+        return reply(
+          {
+            message:
+              "That Discord server isn't connected to your account anymore. Reload and try again.",
+            code: "discord_install_not_found",
+            status: 404,
+          },
+          404
+        )
+      if (install.botIdentity !== "byob" || !install.botApplicationId)
+        return reply(
+          {
+            message:
+              "Only a server connected through your own bot can change its command. The Ditto bot always uses /ditto.",
+            code: "discord_command_not_own_bot",
+            action: "fix_input",
+            status: 400,
+          },
+          400
+        )
+      if (SIMULATOR_BOT_OWN_COMMANDS.has(check.name)) return commandNameTaken()
+      setSimulatorDiscordCommand(install.botApplicationId, check.name)
+      return findSimulatorDiscordInstall(install.id) ?? install
+    }
+  ),
 
   // --- Google accounts --------------------------------------------------------
   route("GET", "/api/v4/users/:userId/google/auth-url", () => {
