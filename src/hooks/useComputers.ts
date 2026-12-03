@@ -101,7 +101,10 @@ export function useSelectChatComputer(
       // the previous computer.
       queryClient.setQueriesData<ComputersList>(
         {
-          queryKey: computersQueryKey(response.threadId, response.kgId),
+          queryKey: computersQueryKey(
+            response.threadId.trim() || "main",
+            response.kgId.trim()
+          ),
         },
         (prev) => {
           if (!prev) return prev

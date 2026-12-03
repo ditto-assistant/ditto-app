@@ -87,6 +87,13 @@ describe("computerStatus", () => {
     expect(computerSubtitle(cloud, identityT, { browserIsOpen: true })).toBe(
       "Open in a window · Via MacBook Pro"
     )
+    const recovering = makeComputer({
+      ...cloud,
+      presence: "recovering",
+    })
+    expect(
+      computerSubtitle(recovering, identityT, { browserIsOpen: true })
+    ).toBe("Open in a window · Recovering · Via MacBook Pro")
   })
 
   it("formats fingerprints and key algorithms", () => {

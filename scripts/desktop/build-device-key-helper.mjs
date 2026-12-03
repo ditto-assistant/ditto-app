@@ -22,10 +22,10 @@ if (process.platform === "darwin") {
   const out = join(outDir, "ditto-device-key")
   if (!existsSync("/usr/bin/swiftc")) {
     rmSync(out, { force: true })
-    console.warn(
-      "[device-key] /usr/bin/swiftc not found; removed any stale binary and skipping macOS helper build"
+    console.error(
+      "[device-key] /usr/bin/swiftc not found; install Xcode Command Line Tools before building macOS desktop helpers."
     )
-    process.exit(0)
+    process.exit(1)
   }
   execFileSync(
     "/usr/bin/swiftc",

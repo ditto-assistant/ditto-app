@@ -6012,52 +6012,46 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
-    const id = path.split("/").pop() || "sim-host-laptop"
+    const id = path.split("/").pop() || ""
     const body = (options.body ?? {}) as {
       displayName?: string
       computerEnabled?: boolean
     }
     const updated = updateSimulatorLocalHost(id, body)
+    if (!updated) {
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "computer_not_found",
+          message: "That computer is not available on your account.",
+        },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: {
-        host: updated ?? {
-          id,
-          name: "Peyton's MacBook Pro",
-          displayName: body.displayName || "Peyton's MacBook Pro",
-          kind: "desktop",
-          platform: "darwin",
-          online: true,
-          presence: "online",
-          enrolled: true,
-          revoked: false,
-          computerEnabled: body.computerEnabled ?? true,
-        },
-      },
+      body: { host: updated },
     }
   }
 
   if (/^\/api\/v5\/hosts\/[^/]+\/revoke$/.test(path) && method === "POST") {
-    const id = path.split("/")[4] || "sim-host-laptop"
+    const id = path.split("/")[4] || ""
     const revoked = revokeSimulatorLocalHost(id)
+    if (!revoked) {
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "computer_not_found",
+          message: "That computer is not available on your account.",
+        },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: {
-        host: revoked ?? {
-          id,
-          name: "Peyton's MacBook Pro",
-          displayName: "Peyton's MacBook Pro",
-          kind: "desktop",
-          platform: "darwin",
-          online: false,
-          presence: "revoked",
-          enrolled: true,
-          revoked: true,
-          computerEnabled: false,
-        },
-      },
+      body: { host: revoked },
     }
   }
 

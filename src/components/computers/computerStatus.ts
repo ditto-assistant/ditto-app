@@ -7,6 +7,25 @@ export interface ComputerPresenceMeta {
   tone: PresenceTone
   label: string
   detail?: string
+  /** True when `detail` is the idle cloud fallback ("Starts on demand") rather than active egress info. */
+  isOnDemandFallback?: boolean
+}
+
+function formatCloudEgressDetail(
+  computer: Computer,
+  t: TranslateFn
+): string | undefined {
+  const egress = computer.cloud?.egress
+  if (!egress) return undefined
+  if (egress.mode === "desktop") {
+    return egress.hostName
+      ? t(msg("Via {{host}}"), { host: egress.hostName })
+      : t(msg("Via Desktop"))
+  }
+  if (egress.fallback) {
+    return t(msg("Cloud egress"))
+  }
+  return undefined
 }
 
 /**
@@ -20,15 +39,7 @@ export function computerPresenceMeta(
   const presence: ComputerPresence = computer.presence
 
   if (computer.kind === "cloud") {
-    const egress = computer.cloud?.egress
-    const egressDetail =
-      egress?.mode === "desktop"
-        ? egress.hostName
-          ? t(msg("Via {{host}}"), { host: egress.hostName })
-          : t(msg("Via Desktop"))
-        : egress?.fallback
-          ? t(msg("Cloud egress"))
-          : undefined
+    const egressDetail = formatCloudEgressDetail(computer, t)
 
     switch (presence) {
       case "running":
@@ -53,6 +64,7 @@ export function computerPresenceMeta(
           tone: "muted",
           label: t(msg("Ready")),
           detail: egressDetail ?? t(msg("Starts on demand")),
+          isOnDemandFallback: !egressDetail,
         }
     }
   }
@@ -107,7 +119,10 @@ export function computerSubtitle(
 
   if (computer.kind === "cloud" && options?.browserIsOpen) {
     parts.push(t(msg("Open in a window")))
-    if (meta.detail && meta.detail !== t(msg("Starts on demand"))) {
+    if (meta.tone !== "online") {
+      parts.push(meta.label)
+    }
+    if (meta.detail && !meta.isOnDemandFallback) {
       parts.push(meta.detail)
     }
     return parts.join(" · ")
