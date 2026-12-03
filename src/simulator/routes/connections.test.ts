@@ -36,6 +36,7 @@ import { fetchDittoAPI } from "../mockFetchDittoAPI"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { getSimulatorGoogleStatus } from "../mockGoogleState"
 import { getSimulatorGitHubStatus } from "../simulatorGitHub"
+import { resetSimulatorDiscord } from "./connectionsApps"
 import { resetSimulatorMcpServers } from "./connectionsMcp"
 import { resetSimulatorPassportJobs } from "./connectionsPassport"
 import { resetSimulatorVault } from "./connectionsSecrets"
@@ -661,7 +662,11 @@ describe("simulator onboarding journeys and account", () => {
 })
 
 describe("simulated Discord own bot", () => {
-  beforeEach(() => resetSimulatorVault())
+  beforeEach(() => {
+    resetSimulatorVault()
+    resetSimulatorDiscord()
+  })
+  afterEach(() => resetSimulatorDiscord())
 
   it("walks token → invite → connect with the token never on the wire again", async () => {
     const put = await fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
@@ -758,5 +763,57 @@ describe("simulated Discord own bot", () => {
     expect(status.installs.find((i) => i.id === chosen.id)?.commandName).toBe(
       "helper"
     )
+  })
+
+  // As on the backend: an explicit "" is no choice, and deleting the bot's
+  // last install leaves its command on Discord, so reconnecting keeps it.
+  it("keeps the bot's command through an empty choice and a reconnect", async () => {
+    await fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
+      method: "PUT",
+      body: {
+        passphrase: "any",
+        name: "MY_DISCORD_BOT",
+        value: "synthetic.discord.bot-token-for-simulator-only",
+        provider: "discord",
+      },
+    })
+    const url = `/api/v2/users/${USER}/discord/byob/guilds?secret=MY_DISCORD_BOT`
+    await raw(url)
+    const listed = DiscordBYOBGuildsSchema.parse((await raw(url)).json)
+    const post = (body: Record<string, unknown>) =>
+      raw(`/api/v2/users/${USER}/discord/byob/installs`, {
+        method: "POST",
+        body: JSON.stringify({
+          secret: "MY_DISCORD_BOT",
+          guildId: listed.guilds[0].id,
+          ...body,
+        }),
+      })
+
+    const empty = await post({ commandName: "" })
+    expect(empty.status).toBe(200)
+    expect(DiscordInstallSchema.parse(empty.json).commandName).toBe("ditto")
+
+    const chosen = DiscordInstallSchema.parse(
+      (await post({ commandName: "northstar" })).json
+    )
+    expect(chosen.commandName).toBe("northstar")
+
+    const removed = await raw(
+      `/api/v2/users/${USER}/discord/installs/${chosen.id}`,
+      { method: "DELETE" }
+    )
+    expect(removed.status).toBe(200)
+    const after = DiscordStatusSchema.parse(
+      (await raw(`/api/v2/users/${USER}/discord/status`)).json
+    )
+    expect(after.installs).toHaveLength(0)
+
+    const hint = DiscordBYOBGuildsSchema.parse((await raw(url)).json)
+    expect(hint.commandName).toBe("northstar")
+    const reconnected = DiscordInstallSchema.parse(
+      (await post({ commandName: "" })).json
+    )
+    expect(reconnected.commandName).toBe("northstar")
   })
 })

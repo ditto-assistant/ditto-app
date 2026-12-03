@@ -24,9 +24,26 @@ export type DiscordCommandNameCheck =
   | { ok: true; name: string }
   | { ok: false; reason: "empty" | "too_long" | "spaces" | "characters" }
 
-/** Trims and lowercases, as the backend does before checking. */
+// Go's unicode.IsSpace, which strings.TrimSpace trims. Unlike String#trim it
+// includes U+0085 (NEL) and excludes U+FEFF (BOM).
+const GO_SPACE =
+  "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000"
+const GO_TRIM = new RegExp(`^[${GO_SPACE}]+|[${GO_SPACE}]+$`, "gu")
+
+// Go's unicode.ToLower is the simple per-character mapping. String#toLowerCase
+// uses full and contextual mappings: U+0130 becomes "i" + U+0307 (two code
+// points) and a word-final Σ becomes ς. Lowercasing one code point at a time
+// avoids the context; U+0130 is the only unconditional full mapping left.
+const goToLowerRune = (ch: string): string =>
+  ch === "İ" ? "i" : ch.toLowerCase()
+
+/**
+ * Trims and lowercases exactly as the backend's NormalizeCommandName does
+ * (strings.ToLower(strings.TrimSpace(raw))), so the field accepts and shows
+ * the same name the backend will register.
+ */
 export const normalizeDiscordCommandName = (raw: string): string =>
-  raw.trim().toLowerCase()
+  Array.from(raw.replace(GO_TRIM, ""), goToLowerRune).join("")
 
 export function checkDiscordCommandName(raw: string): DiscordCommandNameCheck {
   const name = normalizeDiscordCommandName(raw)

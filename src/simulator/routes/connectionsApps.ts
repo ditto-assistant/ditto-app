@@ -33,6 +33,7 @@ import {
   addSimulatorDiscordInstall,
   addSimulatorSlackInstall,
   findSimulatorDiscordInstall,
+  resetSimulatorDiscordInstalls,
   setSimulatorDiscordCommand,
   simulatorDiscordCommand,
 } from "../mockFetch"
@@ -94,6 +95,12 @@ const missingCode = () => failure(400, "Missing authorization code")
 
 const BYOB_GUILD = { id: "1184420000000000077", name: "Northstar Builders" }
 const byobGuildLooks = new Map<string, number>()
+
+/** Fresh simulated Discord state: installs, commands and invite progress. */
+export function resetSimulatorDiscord(): void {
+  byobGuildLooks.clear()
+  resetSimulatorDiscordInstalls()
+}
 const byobSecretMissing = () =>
   reply(
     {
@@ -238,8 +245,13 @@ export const appConnectionRoutes: SimulatorRoute[] = [
   route("POST", "/api/v2/users/:userId/discord/byob/installs", ({ body }) => {
     const b = parseSimulatorBody(body)
     // Validated first, as the backend does, before the bot is looked at.
+    // Omitted, null or "" is no choice.
     let chosen: string | undefined
-    if (b.commandName !== undefined) {
+    if (
+      b.commandName !== undefined &&
+      b.commandName !== null &&
+      b.commandName !== ""
+    ) {
       const check = checkDiscordCommandName(
         typeof b.commandName === "string" ? b.commandName : ""
       )

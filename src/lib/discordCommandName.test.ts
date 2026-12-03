@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   checkDiscordCommandName,
+  normalizeDiscordCommandName,
   suggestDiscordCommandName,
 } from "./discordCommandName"
 
@@ -52,4 +53,31 @@ describe("Discord slash command names", () => {
     expect(got).toBe(want)
     expect(checkDiscordCommandName(got).ok).toBe(true)
   })
+
+  // Go lowercases one rune at a time with the simple mapping (strings.ToLower),
+  // and trims unicode.IsSpace (strings.TrimSpace).
+  it.each([
+    ["İditto", "iditto"], // U+0130 → i, not i + U+0307
+    ["İ".repeat(32), "i".repeat(32)], // still 32 code points
+    ["ΔΙΤΤΟΣ", "διττοσ"], // no contextual final sigma
+    ["ΛΟΓΟΣ", "λογοσ"],
+    ["\u0085ditto\u0085", "ditto"], // NEL is Go space
+  ])("normalizes %j like the backend as %j", (raw, name) => {
+    expect(normalizeDiscordCommandName(raw)).toBe(name)
+    expect(checkDiscordCommandName(raw)).toEqual({ ok: true, name })
+  })
+
+  it("does not trim U+FEFF, which Go does not treat as space", () => {
+    expect(normalizeDiscordCommandName("﻿ditto")).toBe("﻿ditto")
+    expect(checkDiscordCommandName("﻿ditto").ok).toBe(false)
+  })
+
+  it.each([["İstanbul Bot", "istanbul-bot"]])(
+    "suggests with Go casing for %j",
+    (display, want) => {
+      const got = suggestDiscordCommandName(display)
+      expect(got).toBe(want)
+      expect(checkDiscordCommandName(got).ok).toBe(true)
+    }
+  )
 })
