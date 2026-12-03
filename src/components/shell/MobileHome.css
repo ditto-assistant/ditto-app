@@ -132,6 +132,8 @@
 .studio-sidebar.is-mobile .bot-primary__card *,
 .studio-sidebar.is-mobile .bot-row__open,
 .studio-sidebar.is-mobile .bot-row__open *,
+.studio-sidebar.is-mobile .bot-app-tile,
+.studio-sidebar.is-mobile .bot-app-tile *,
 .studio-sidebar.is-mobile .bot-thread__open,
 .studio-sidebar.is-mobile .bot-thread__open * {
   -webkit-user-select: none;
@@ -141,6 +143,7 @@
 
 .studio-sidebar.is-mobile .bot-primary__card[data-long-pressing="true"],
 .studio-sidebar.is-mobile .bot-row__open[data-long-pressing="true"],
+.studio-sidebar.is-mobile .bot-app-tile[data-long-pressing="true"],
 .studio-sidebar.is-mobile .bot-thread__open[data-long-pressing="true"] {
   background: var(--app-control-hover, var(--app-raised));
   transform: scale(0.985);
@@ -150,6 +153,7 @@
 @media (prefers-reduced-motion: reduce) {
   .studio-sidebar.is-mobile .bot-primary__card[data-long-pressing="true"],
   .studio-sidebar.is-mobile .bot-row__open[data-long-pressing="true"],
+  .studio-sidebar.is-mobile .bot-app-tile[data-long-pressing="true"],
   .studio-sidebar.is-mobile .bot-thread__open[data-long-pressing="true"] {
     transform: none;
     transition: none;
@@ -194,9 +198,54 @@
   width: 48px;
   height: 48px;
 }
-/* Chat apps read as apps: rounded squares, not agent faces. */
-.studio-sidebar.is-mobile-home .bot-chat-apps .bot-row__open > :first-child {
-  border-radius: 14px;
+/* Compact home-screen app tiles on phone home (48px touch targets). */
+.studio-sidebar.is-mobile-home .bot-chat-apps {
+  gap: 2px;
+  padding: 4px 0 6px;
+}
+.studio-sidebar.is-mobile-home .bot-apps-head {
+  padding: 6px 12px 2px 20px;
+}
+.studio-sidebar.is-mobile-home .bot-apps-head .bot-heading {
+  padding: 0;
+}
+.studio-sidebar.is-mobile-home .bot-apps-edit-bar {
+  padding: 4px 16px 6px;
+}
+.studio-sidebar.is-mobile-home .bot-apps-grid {
+  grid-template-columns: repeat(auto-fill, 48px);
+  gap: 10px 12px;
+  padding: 4px 18px 8px;
+}
+.studio-sidebar.is-mobile-home .bot-apps-grid[data-labels="shown"] {
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 10px 8px;
+  padding: 4px 14px 8px;
+}
+.studio-sidebar.is-mobile-home .bot-app-tile {
+  width: 48px;
+  min-height: 48px;
+  border-radius: 13px;
+}
+.studio-sidebar.is-mobile-home
+  .bot-apps-grid[data-labels="shown"]
+  .bot-app-tile {
+  width: 100%;
+  min-height: 68px;
+}
+.studio-sidebar.is-mobile-home .bot-app-tile__badge,
+.studio-sidebar.is-mobile-home .bot-app-tile__edit-badge {
+  box-shadow: 0 0 0 2px var(--app-canvas);
+}
+.studio-sidebar.is-mobile-home
+  .bot-apps-grid[data-labels="shown"]
+  .bot-app-tile__badge {
+  top: 0;
+  right: calc(50% - 28px);
+}
+.studio-sidebar.is-mobile-home .bot-apps-hidden,
+.studio-sidebar.is-mobile-home .bot-apps-empty {
+  margin-inline: 16px;
 }
 .studio-sidebar.is-mobile-home .bot-row__copy {
   display: flex;

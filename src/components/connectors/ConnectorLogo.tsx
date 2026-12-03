@@ -1,10 +1,9 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, createEffect, createSignal, Show } from "solid-js"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
-import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
-import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import claudeColorSvg from "@lobehub/icons-static-svg/icons/claude-color.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
-import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import geminiColorSvg from "@lobehub/icons-static-svg/icons/gemini-color.svg?raw"
 import opencodeSvg from "@lobehub/icons-static-svg/icons/opencode.svg?raw"
 import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
@@ -47,10 +46,13 @@ const BRAND_SVGS: Record<string, string> = {
 const MCP_BRAND_SVGS: Record<string, string> = {
   grok: grokSvg,
   grokbot: grokbotSvg,
-  codex: codexSvg,
-  claude: claudeSvg,
+  // OpenAI/Codex uses the recognizable ChatGPT/OpenAI blossom mark.
+  codex: openaiSvg,
+  chatgpt: openaiSvg,
+  claude: claudeColorSvg,
+  "claude-code": claudeColorSvg,
   cursor: cursorSvg,
-  gemini: geminiSvg,
+  gemini: geminiColorSvg,
   opencode: opencodeSvg,
   antigravity: antigravitySvg,
   openai: openaiSvg,

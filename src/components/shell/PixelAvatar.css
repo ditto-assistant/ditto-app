@@ -144,10 +144,12 @@
 :is(
     .bot-primary__card:hover,
     .bot-row__line:hover,
+    .bot-app-tile:hover,
     .studio-rail__agent:hover,
     .studio-rail__app:hover,
     .bot-primary__card:focus-visible,
     .bot-row__open:focus-visible,
+    .bot-app-tile:focus-visible,
     .studio-rail__app:focus-visible
   )
   :is(

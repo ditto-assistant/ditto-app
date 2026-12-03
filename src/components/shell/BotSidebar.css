@@ -442,16 +442,54 @@
   }
 }
 
-/* A chat app's face (AppAvatar): the agent avatar's round tile, sized
-   inline. Selected, it takes the open agent's accent ring and glow. */
+/* A connected app's icon tile (AppAvatar): squircle backdrop that keeps every
+   brand mark legible on any Ditto theme (light, dark, blue Tide, etc.).
+   "light" (default) uses a crisp white neutral tile; "solid" uses the app's
+   own brand color with a high-contrast glyph. */
 .app-avatar {
+  position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
-  border-radius: 999px;
-  background: var(--app-raised);
+  border-radius: 26%;
+  background: #ffffff;
+  color: #14161a;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, var(--app-ink) 13%, transparent),
+    0 1px 2px rgb(0 0 0 / 0.08);
   line-height: 0;
-  transition: box-shadow var(--app-motion-state) var(--app-ease-out-quart);
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    box-shadow var(--app-motion-state) var(--app-ease-out-quart),
+    transform var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.app-avatar[data-tile-style="solid"] {
+  background: var(--app-tile-bg, #334155);
+  color: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.2),
+    0 1px 2px rgb(0 0 0 / 0.14);
+}
+
+.app-avatar[data-tile-style="solid"][data-tile-glyph="white"]
+  svg:not(.lucide)
+  :is(path, circle, rect, polygon) {
+  fill: #ffffff;
+}
+
+.app-avatar[data-tile-style="solid"] svg.lucide {
+  color: #ffffff;
+}
+
+.app-avatar[data-tile-style="solid"][data-tile-glyph="full-bleed"] {
+  overflow: hidden;
+}
+
+.app-avatar[data-tile-style="solid"][data-tile-glyph="full-bleed"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* Brand glyphs fill their whole 24×24 view box, and an inner <svg> clips to
@@ -463,18 +501,335 @@
 
 .app-avatar[data-active] {
   box-shadow:
-    0 0 0 1.5px
-      color-mix(
-        in oklch,
-        var(--app-studio-accent, var(--app-action)) 72%,
-        transparent
-      ),
-    0 0 10px
-      color-mix(
-        in oklch,
-        var(--app-studio-accent, var(--app-action)) 34%,
-        transparent
-      );
+    0 0 0 2px var(--app-studio-sidebar, var(--app-raised)),
+    0 0 0 3.5px var(--app-studio-accent, var(--app-action));
+}
+
+/* Compact home-screen Apps tile section (ChatAppsSection). */
+.bot-chat-apps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 4px;
+}
+
+.bot-apps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 2px 0 8px;
+}
+
+.bot-apps-head__title {
+  margin: 0;
+}
+
+.bot-apps-head__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.bot-apps-head__btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    color var(--app-motion-state) var(--app-ease-out-quart),
+    border-color var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.bot-apps-head__btn:hover {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.bot-apps-head__btn[aria-pressed="true"] {
+  border-color: color-mix(in oklch, var(--app-ink) 16%, var(--app-line));
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.bot-apps-head__hidden-pill,
+.bot-apps-head__done,
+.bot-apps-hidden__show-all,
+.bot-apps-empty__show {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    color var(--app-motion-state) var(--app-ease-out-quart),
+    border-color var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.bot-apps-head__hidden-pill:hover,
+.bot-apps-hidden__show-all:hover,
+.bot-apps-empty__show:hover {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.bot-apps-head__done {
+  border-color: transparent;
+  background: var(--app-action);
+  color: var(--app-action-ink);
+}
+
+.bot-apps-head__done:hover {
+  opacity: 0.9;
+}
+
+.bot-apps-edit-bar {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px 4px;
+}
+
+.bot-apps-style-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--app-line);
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--app-ink) 5%, transparent);
+}
+
+.bot-apps-style-switch__opt {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    color var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.bot-apps-style-switch__opt:hover {
+  color: var(--app-ink);
+}
+
+.bot-apps-style-switch__opt[aria-pressed="true"] {
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+}
+
+.bot-apps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 40px);
+  justify-content: start;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 6px 4px;
+  list-style: none;
+}
+
+.bot-apps-grid[data-labels="shown"] {
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 6px 4px;
+  padding: 2px 4px 4px;
+}
+
+.bot-app-item {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.bot-app-tile {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--app-ink);
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    transform var(--app-motion-state) var(--app-ease-out-quart),
+    opacity var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.bot-apps-grid[data-labels="shown"] .bot-app-tile {
+  width: 100%;
+  min-width: 0;
+  min-height: 58px;
+  padding: 4px 2px;
+  border-radius: 10px;
+}
+
+.bot-apps-grid[data-labels="shown"] .bot-app-tile:hover {
+  background: var(--app-control-hover);
+}
+
+.bot-apps-grid[data-labels="shown"] .bot-app-tile[aria-current="page"] {
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 16%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+}
+
+.bot-app-tile:active {
+  transform: scale(0.95);
+}
+
+.bot-app-tile__frame {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  line-height: 0;
+}
+
+.bot-app-tile__label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--app-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 15px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-app-tile[aria-current="page"] .bot-app-tile__label {
+  font-weight: 700;
+}
+
+.bot-app-tile__badge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--app-action, #4c8dff);
+  color: var(--app-action-ink, #fff);
+  box-shadow: 0 0 0 2px var(--app-studio-sidebar, var(--app-raised));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.bot-apps-grid[data-labels="shown"] .bot-app-tile__badge {
+  top: 0;
+  right: calc(50% - 24px);
+}
+
+.bot-app-tile__edit-badge {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--app-studio-sidebar, var(--app-raised));
+  pointer-events: none;
+}
+
+.bot-app-tile__edit-badge--hide {
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+
+.bot-app-tile__edit-badge--show {
+  background: var(--app-action);
+  color: var(--app-action-ink);
+}
+
+.bot-apps-hidden {
+  margin: 4px 6px 2px;
+  padding: 6px 6px 4px;
+  border: 1px dashed var(--app-line);
+  border-radius: 12px;
+  background: color-mix(in oklch, var(--app-ink) 3%, transparent);
+}
+
+.bot-apps-hidden__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 4px;
+}
+
+.bot-apps-hidden__title {
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bot-app-tile--hidden {
+  opacity: 0.72;
+}
+
+.bot-app-tile--hidden:hover,
+.bot-app-tile--hidden:focus-visible {
+  opacity: 1;
+}
+
+.bot-apps-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 6px 4px;
+  padding: 6px 10px;
+  border: 1px dashed var(--app-line);
+  border-radius: 10px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.bot-apps-tooltip {
+  pointer-events: none;
 }
 
 .bot-row__live,
@@ -858,22 +1213,54 @@
 /* Touch and the phone drawer: every pane action is a 44px target. */
 @media (pointer: coarse) {
   .bot-row__threads,
-  .bot-threads__new {
+  .bot-threads__new,
+  .bot-apps-head__btn {
     width: 44px;
     height: 44px;
   }
   .bot-heading__action,
-  .bot-recent .bot-thread__open {
+  .bot-recent .bot-thread__open,
+  .bot-apps-head__hidden-pill,
+  .bot-apps-head__done,
+  .bot-apps-style-switch__opt,
+  .bot-apps-hidden__show-all,
+  .bot-apps-empty__show {
     min-height: 44px;
   }
+  .bot-apps-head__hidden-pill,
+  .bot-apps-head__done,
+  .bot-apps-hidden__show-all,
+  .bot-apps-empty__show {
+    padding: 0 14px;
+    border-radius: 10px;
+  }
 }
-.studio-sidebar.is-mobile :is(.bot-row__threads, .bot-threads__new) {
+.studio-sidebar.is-mobile
+  :is(.bot-row__threads, .bot-threads__new, .bot-apps-head__btn) {
   width: 44px;
   height: 44px;
 }
 .studio-sidebar.is-mobile
-  :is(.bot-heading__action, .bot-recent .bot-thread__open) {
+  :is(
+    .bot-heading__action,
+    .bot-recent .bot-thread__open,
+    .bot-apps-head__hidden-pill,
+    .bot-apps-head__done,
+    .bot-apps-style-switch__opt,
+    .bot-apps-hidden__show-all,
+    .bot-apps-empty__show
+  ) {
   min-height: 44px;
+}
+.studio-sidebar.is-mobile
+  :is(
+    .bot-apps-head__hidden-pill,
+    .bot-apps-head__done,
+    .bot-apps-hidden__show-all,
+    .bot-apps-empty__show
+  ) {
+  padding: 0 14px;
+  border-radius: 10px;
 }
 
 /* Ditto's card shares its line with the fold toggle and its menu. */
