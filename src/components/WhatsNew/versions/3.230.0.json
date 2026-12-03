@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review Bittensor wallet activity",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage wallets and payment approvals",
+          "description": "For accounts with access, the Bittensor wallets section in Settings lets you review payments and wallet activity. Payment approvals show the full recipient and exact amount, with passkey verification when needed."
+        }
+      ]
+    }
+  ]
+}
