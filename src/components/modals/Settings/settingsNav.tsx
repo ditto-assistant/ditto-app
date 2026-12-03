@@ -30,6 +30,7 @@ import {
   Users,
   VoiceSettings,
 } from "@/components/shell/AppIcons"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 
 import { msg } from "@/i18n"
@@ -481,32 +482,30 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "claude code",
     ],
   },
-  ...(isLocalComputerSettingsVisible()
-    ? [
-        {
-          id: "local-computer" as const,
-          label: msg("On this computer"),
-          pageTitle: msg("On this computer"),
-          icon: <HardDrive size={16} />,
-          section: "Ditto" as const,
-          aliases: [
-            "this computer",
-            "on this computer",
-            "desktop",
-            "local project",
-            "coding engine",
-            "local memory",
-            "workspace tasks",
-            "remote control",
-            "tailnet",
-            "obsidian",
-            "omnisynth",
-            "cloud browser network",
-            "ditto edge",
-          ],
-        },
-      ]
-    : []),
+  {
+    id: "local-computer" as const,
+    label: msg("On this computer"),
+    pageTitle: msg("On this computer"),
+    icon: <HardDrive size={16} />,
+    section: "Ditto" as const,
+    aliases: [
+      "this computer",
+      "on this computer",
+      "local computers",
+      "enrolled devices",
+      "desktop",
+      "local project",
+      "coding engine",
+      "local memory",
+      "workspace tasks",
+      "remote control",
+      "tailnet",
+      "obsidian",
+      "omnisynth",
+      "cloud browser network",
+      "ditto edge",
+    ],
+  },
   {
     id: "models",
     label: msg("Models"),
@@ -819,6 +818,9 @@ export const visibleSettingsNavItems = (
     // gated inside that page so a disabled developer feature never strands the
     // Privacy → Manage sharing shortcut.
     if (item.id === "groups") return true
+    if (item.id === "local-computer") {
+      return isLocalComputerSettingsVisible() || featureOn(FLAG_LOCAL_COMPUTERS)
+    }
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })

@@ -1109,6 +1109,7 @@ describe("Studio settings navigation", () => {
       "Data controls",
       "Billing",
       "Models",
+      "On this computer",
       "Workflows",
       "Connectors",
     ])
@@ -1123,7 +1124,7 @@ describe("Studio settings navigation", () => {
       "Model routing",
     ])
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
-    expect(within(navigation).getAllByRole("tab")).toHaveLength(13)
+    expect(within(navigation).getAllByRole("tab")).toHaveLength(14)
   })
 
   // Where your data and credentials live is Privacy & security, under

@@ -96,7 +96,15 @@ export default function DesktopEgressController() {
           ) {
             lastStatusSeq = res.value.seq
           }
-          if (!stale && (res.value.connected || !res.value.enabled)) {
+          const blocked = Boolean(
+            res.value.replaced || res.value.revoked || res.value.authFailed
+          )
+          if (!stale && blocked) {
+            replacedByPeer = true
+            tunnelConnected = false
+            clearRetryTimer()
+            clearStableResetTimer()
+          } else if (!stale && (res.value.connected || !res.value.enabled)) {
             tunnelConnected = true
           } else if (
             !stale &&
@@ -128,7 +136,7 @@ export default function DesktopEgressController() {
         if (status.seq < lastStatusSeq) return
         lastStatusSeq = status.seq
       }
-      if (status.replaced) {
+      if (status.replaced || status.revoked || status.authFailed) {
         replacedByPeer = true
         tunnelConnected = false
         clearRetryTimer()

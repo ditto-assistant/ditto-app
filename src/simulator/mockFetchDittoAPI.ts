@@ -5923,6 +5923,93 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/hosts/enrollments" && method === "GET") {
+    return {
+      handled: true,
+      status: 200,
+      body: { enrollments: [] },
+    }
+  }
+
+  if (path === "/api/v5/hosts/enrollments/approve-code" && method === "POST") {
+    return {
+      handled: true,
+      status: 404,
+      body: {
+        code: "enrollment_not_found",
+        message: "No matching code in simulator.",
+      },
+    }
+  }
+
+  if (
+    /^\/api\/v5\/hosts\/enrollments\/[^/]+\/(?:approve|deny)$/.test(path) &&
+    method === "POST"
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        enrollment: {
+          id: path.split("/")[5] || "sim-enrollment-1",
+          status: path.endsWith("/deny") ? "denied" : "approved",
+          deviceName: "Peyton's MacBook Pro",
+          platform: "darwin",
+          keyAlg: "p256",
+          keyFingerprint:
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          requestedAt: simulatorTimestamp,
+          expiresAt: simulatorTimestamp,
+          decidedAt: simulatorTimestamp,
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
+    const id = path.split("/").pop() || "sim-host-laptop"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        host: {
+          id,
+          name: "Peyton's MacBook Pro",
+          displayName: "Peyton's MacBook Pro",
+          kind: "desktop",
+          platform: "darwin",
+          online: true,
+          presence: "online",
+          enrolled: true,
+          revoked: false,
+          computerEnabled: true,
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/hosts\/[^/]+\/revoke$/.test(path) && method === "POST") {
+    const id = path.split("/")[4] || "sim-host-laptop"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        host: {
+          id,
+          name: "Peyton's MacBook Pro",
+          displayName: "Peyton's MacBook Pro",
+          kind: "desktop",
+          platform: "darwin",
+          online: false,
+          presence: "revoked",
+          enrolled: true,
+          revoked: true,
+          computerEnabled: false,
+        },
+      },
+    }
+  }
+
   if (path === "/api/v5/hosts") {
     return {
       handled: true,
@@ -5932,9 +6019,14 @@ const handleSimulatorRequest = (
           {
             id: "sim-host-laptop",
             name: "Peyton's MacBook Pro",
+            displayName: "Peyton's MacBook Pro",
             kind: "cli",
             platform: "darwin",
             online: true,
+            presence: "online",
+            enrolled: false,
+            revoked: false,
+            computerEnabled: false,
             lastSeenAt: simulatorTimestamp,
             sessions: [
               {
@@ -5949,9 +6041,17 @@ const handleSimulatorRequest = (
           {
             id: "sim-host-mini",
             name: "Mac mini",
+            displayName: "Mac mini",
             kind: "desktop",
             platform: "darwin",
             online: false,
+            presence: "offline",
+            enrolled: true,
+            keyAlg: "p256",
+            keyFingerprint:
+              "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            revoked: false,
+            computerEnabled: true,
             lastSeenAt: "2026-04-29T21:10:00.000Z",
             sessions: [],
           },

@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  powerMonitor,
   safeStorage,
   session,
 } from "electron"
@@ -20,9 +21,11 @@ import {
 } from "../transport/tailscale"
 import { AccountVault, redactSecrets } from "./accountVault"
 import { resolveDesktopApiBase } from "./apiBase"
+import { createMacOSSecureEnclaveHelper, DeviceKeyStore } from "./deviceKey"
 import {
   type ComputerUseCapabilitiesSnapshot,
   DesktopIdentity,
+  type DesktopPresenceState,
   IdentityError,
 } from "./identityService"
 import {
@@ -105,6 +108,17 @@ function installPasskeySupport(options: {
   )
 }
 
+export interface DesktopIdentityHandle {
+  updateComputerUseCapabilities: (
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ) => void
+  signEgressChallenge(uid: string, challenge: string): Promise<string | null>
+  handleEgressRevoked(uid: string): void
+}
+
+const IDLE_THRESHOLD_SECONDS = 300
+const IDLE_POLL_INTERVAL_MS = 30_000
+
 export function registerDesktopIdentity(options: {
   trustedSender(event: IpcMainInvokeEvent): boolean
   isQuitting(): boolean
@@ -116,11 +130,7 @@ export function registerDesktopIdentity(options: {
   desktopAppOrigin: string
   authProviderOrigins: readonly string[]
   onAccountSwitch?: () => Promise<void> | void
-}): {
-  updateComputerUseCapabilities: (
-    snapshot: ComputerUseCapabilitiesSnapshot | null
-  ) => void
-} {
+}): DesktopIdentityHandle {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
     ? join(app.getAppPath(), "desktop/runtime")
@@ -130,6 +140,69 @@ export function registerDesktopIdentity(options: {
   let identity: DesktopIdentity | undefined
   let latestComputerUseCapabilities: ComputerUseCapabilitiesSnapshot | null =
     null
+  let latestPresence: DesktopPresenceState = "online"
+  let idlePollTimer: ReturnType<typeof setInterval> | undefined
+
+  const getDeviceId = (): string => {
+    try {
+      const { readOrCreateDesktopDeviceId } = load(
+        join(runtimeDir, "egress-tunnel-host.cjs")
+      ) as { readOrCreateDesktopDeviceId(dir: string): string }
+      return readOrCreateDesktopDeviceId(app.getPath("userData"))
+    } catch {
+      return ""
+    }
+  }
+
+  const updatePresence = (state: DesktopPresenceState) => {
+    latestPresence = state
+    identity?.setPresence(state)
+  }
+
+  void app.whenReady().then(() => {
+    let screenLocked = false
+    const attendedPresence = (): DesktopPresenceState => {
+      try {
+        return powerMonitor.getSystemIdleTime() >= IDLE_THRESHOLD_SECONDS
+          ? "idle"
+          : "online"
+      } catch {
+        return "online"
+      }
+    }
+    powerMonitor.on("suspend", () => updatePresence("asleep"))
+    powerMonitor.on("resume", () =>
+      updatePresence(screenLocked ? "locked" : attendedPresence())
+    )
+    powerMonitor.on("lock-screen", () => {
+      screenLocked = true
+      updatePresence("locked")
+    })
+    powerMonitor.on("unlock-screen", () => {
+      screenLocked = false
+      updatePresence(attendedPresence())
+    })
+    idlePollTimer = setInterval(() => {
+      if (latestPresence === "asleep" || latestPresence === "locked") return
+      try {
+        const idleSeconds = powerMonitor.getSystemIdleTime()
+        if (
+          idleSeconds >= IDLE_THRESHOLD_SECONDS &&
+          latestPresence !== "idle"
+        ) {
+          updatePresence("idle")
+        } else if (
+          idleSeconds < IDLE_THRESHOLD_SECONDS &&
+          latestPresence === "idle"
+        ) {
+          updatePresence("online")
+        }
+      } catch {
+        /* Ignore platform idle query errors. */
+      }
+    }, IDLE_POLL_INTERVAL_MS)
+    idlePollTimer.unref?.()
+  })
 
   const emit = (event: unknown) => {
     for (const window of BrowserWindow.getAllWindows())
@@ -165,11 +238,21 @@ export function registerDesktopIdentity(options: {
       busy: () => Boolean(remoteHost?.child),
       onStatus: () => {},
     })
+    const vault = new AccountVault(
+      join(app.getPath("userData"), "desktop-identity"),
+      safeStorage
+    )
+    const seBinaryPath = app.isPackaged
+      ? join(process.resourcesPath, "bin", "ditto-device-key")
+      : join(runtimeDir, "bin", "ditto-device-key")
+    const deviceKeyStore = new DeviceKeyStore(
+      vault,
+      createMacOSSecureEnclaveHelper(seBinaryPath)
+    )
     identity = new DesktopIdentity({
-      vault: new AccountVault(
-        join(app.getPath("userData"), "desktop-identity"),
-        safeStorage
-      ),
+      vault,
+      deviceKeyStore,
+      getDeviceId,
       apiBase: resolveDesktopApiBase(
         process.env.DITTO_DESKTOP_API_BASE,
         options.smokeHooks
@@ -203,6 +286,7 @@ export function registerDesktopIdentity(options: {
     if (latestComputerUseCapabilities) {
       identity.updateComputerUseCapabilities(latestComputerUseCapabilities)
     }
+    identity.setPresence(latestPresence)
     return identity
   }
 
@@ -236,6 +320,10 @@ export function registerDesktopIdentity(options: {
   )
 
   app.on("before-quit", () => {
+    if (idlePollTimer) {
+      clearInterval(idlePollTimer)
+      idlePollTimer = undefined
+    }
     void identity?.close()
   })
 
@@ -243,6 +331,11 @@ export function registerDesktopIdentity(options: {
     updateComputerUseCapabilities(snapshot) {
       latestComputerUseCapabilities = snapshot
       identity?.updateComputerUseCapabilities(snapshot)
+    },
+    signEgressChallenge: (uid, challenge) =>
+      getIdentity().signEgressChallenge(uid, challenge),
+    handleEgressRevoked: (uid) => {
+      getIdentity().handleDeviceRevoked(uid)
     },
   }
 }

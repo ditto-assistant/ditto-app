@@ -11,6 +11,7 @@ const HEARTBEAT_INTERVAL_MS = 20_000
 const PONG_STALE_MS = 60_000
 const ENV_REFRESH_INTERVAL_MS = 60_000
 const CLOSE_CODE_REPLACED = 4409
+const CLOSE_CODE_REVOKED = 4403
 const DEFAULT_MAX_OPENS_PER_HOST = 30
 const DEFAULT_HOST_RATE_WINDOW_MS = 10_000
 const MAX_HOST_RATE_KEYS = 256
@@ -58,6 +59,8 @@ class EgressTunnelClient {
   constructor({
     deviceId = "",
     getEnv = () => collectBrowserEnvironment(),
+    signChallenge = null,
+    onRevoked = () => {},
     onChange = () => {},
     WebSocketImpl = WebSocket,
     allowLocal = false,
@@ -74,6 +77,8 @@ class EgressTunnelClient {
   } = {}) {
     this.deviceId = typeof deviceId === "string" ? deviceId.trim().slice(0, 64) : ""
     this.getEnv = getEnv
+    this.signChallenge = typeof signChallenge === "function" ? signChallenge : null
+    this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {}
     this.onChange = onChange
     this.WebSocket = WebSocketImpl
     this.allowLocal = allowLocal
@@ -100,6 +105,8 @@ class EgressTunnelClient {
     this.base = ""
     this.state = "disconnected" // "disconnected" | "connecting" | "connected"
     this.replaced = false
+    this.revoked = false
+    this.authFailed = false
     this.lastCloseCode = 0
     this.streams = new Map() // streamId -> { sock, sendWindow, unackedRx, opening, pendingWrites, pendingBytes, pendingEof, idleTimer, closed }
     this.hostRateBuckets = new Map() // host -> number[] timestamps
@@ -122,6 +129,8 @@ class EgressTunnelClient {
       connected: Boolean(this.leaseID && this.socket?.readyState === this.WebSocket.OPEN),
       state: this.state,
       replaced: this.replaced,
+      revoked: this.revoked,
+      authFailed: this.authFailed,
       closeCode: this.lastCloseCode,
       leaseID: this.leaseID,
       activeStreams: this.streams.size,
@@ -183,12 +192,16 @@ class EgressTunnelClient {
 
   stop(options = {}) {
     const replaced = Boolean(options.replaced)
+    const revoked = Boolean(options.revoked)
+    const authFailed = Boolean(options.authFailed)
     const closeCode = Number.isFinite(options.closeCode) ? options.closeCode : 0
     const hadState = Boolean(
       this.socket ||
         this.leaseID ||
         this.state !== "disconnected" ||
-        this.replaced !== replaced
+        this.replaced !== replaced ||
+        this.revoked !== revoked ||
+        this.authFailed !== authFailed
     )
     const socket = this.socket
     this.socket = null
@@ -201,6 +214,8 @@ class EgressTunnelClient {
     this.base = ""
     this.state = "disconnected"
     this.replaced = replaced
+    this.revoked = revoked
+    this.authFailed = authFailed
     this.lastCloseCode = closeCode
     this._lastSentEnvJSON = ""
     if (this.heartbeat) {
@@ -296,10 +311,27 @@ class EgressTunnelClient {
         clearPending()
         const numericCode = typeof code === "number" ? code : 0
         const wasReplaced = numericCode === CLOSE_CODE_REPLACED
+        const wasRevoked = numericCode === CLOSE_CODE_REVOKED
+        const currentUid = uid
         if (this.socket === socket) {
-          this.stop({ replaced: wasReplaced, closeCode: numericCode })
+          this.stop({ replaced: wasReplaced, revoked: wasRevoked, closeCode: numericCode })
+          if (wasRevoked) {
+            try {
+              this.onRevoked(currentUid)
+            } catch {
+              // Ignore callback errors.
+            }
+          }
         }
-        if (!ready) reject(new Error("Residential egress tunnel disconnected."))
+        if (!ready) {
+          reject(
+            new Error(
+              wasRevoked
+                ? "This computer has been revoked."
+                : "Residential egress tunnel disconnected."
+            )
+          )
+        }
       }
 
       socket.on("error", () => disconnected(0))
@@ -312,6 +344,39 @@ class EgressTunnelClient {
             msg = JSON.parse(data.toString("utf8"))
           } catch {
             socket.terminate()
+            return
+          }
+          const handleAuthChallenge = () => {
+            const failSigning = () => {
+              if (this.socket !== socket) return
+              this.stop({ authFailed: true, closeCode: 4401 })
+            }
+            if (!this.signChallenge) {
+              failSigning()
+              return
+            }
+            const challengeUid = uid
+            Promise.resolve()
+              .then(() => this.signChallenge(challengeUid, msg.challenge))
+              .then((signature) => {
+                if (this.socket !== socket) return
+                if (typeof signature !== "string" || !signature) {
+                  failSigning()
+                  return
+                }
+                this._sendText(socket, {
+                  type: "auth.response",
+                  ...(typeof msg.hostId === "string" ? { hostId: msg.hostId } : {}),
+                  ...(typeof msg.nonce === "string" ? { nonce: msg.nonce } : {}),
+                  signature,
+                })
+              })
+              .catch(() => {
+                failSigning()
+              })
+          }
+          if (msg?.type === "auth.challenge" && typeof msg.challenge === "string") {
+            handleAuthChallenge()
             return
           }
           if (!ready) {
@@ -599,4 +664,5 @@ module.exports = {
   egressRelayURL,
   validateJwtClaimsForUid,
   CLOSE_CODE_REPLACED,
+  CLOSE_CODE_REVOKED,
 }

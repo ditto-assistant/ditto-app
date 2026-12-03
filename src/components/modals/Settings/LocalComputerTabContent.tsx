@@ -16,7 +16,12 @@ import {
   HardDrive,
   Terminal,
 } from "@/components/shell/AppIcons"
-import { FLAG_DITTO_EDGE, FLAG_OBSIDIAN } from "@/api/features"
+import {
+  FLAG_DITTO_EDGE,
+  FLAG_LOCAL_COMPUTERS,
+  FLAG_OBSIDIAN,
+} from "@/api/features"
+import { LocalComputersSection } from "@/components/modals/Settings/LocalComputersSection"
 import {
   SettingsEmpty,
   SettingsGroup,
@@ -120,6 +125,7 @@ const LocalComputerTabContent: Component = () => {
 
   const obsidianFlag = useFeature(FLAG_OBSIDIAN)
   const edgeFlag = useFeature(FLAG_DITTO_EDGE)
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   const [openDrawer, setOpenDrawer] = createSignal<LocalComputerDrawer | null>(
     null
@@ -519,15 +525,27 @@ const LocalComputerTabContent: Component = () => {
       <Show
         when={isLocalComputerSettingsVisible()}
         fallback={
-          <SettingsEmpty
-            icon={<HardDrive class="h-5 w-5" />}
-            title={t(msg("Available in Ditto Desktop"))}
-            description={t(
-              msg(
-                "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app."
-              )
-            )}
-          />
+          <Show
+            when={localComputersFlag()}
+            fallback={
+              <SettingsEmpty
+                icon={<HardDrive class="h-5 w-5" />}
+                title={t(msg("Available in Ditto Desktop"))}
+                description={t(
+                  msg(
+                    "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app."
+                  )
+                )}
+              />
+            }
+          >
+            <div
+              class="settings-stack"
+              data-testid="local-computer-remote-manage"
+            >
+              <LocalComputersSection />
+            </div>
+          </Show>
         }
       >
         <div class="settings-stack" data-testid="local-computer-cockpit">
@@ -679,6 +697,8 @@ const LocalComputerTabContent: Component = () => {
               <DesktopComputerPermissions />
             </Loading>
           </Show>
+
+          <LocalComputersSection />
         </div>
 
         <Dialog

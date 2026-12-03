@@ -58,12 +58,35 @@ async function writeSettings(file, value) {
   }
 }
 
+function readOrCreateDesktopDeviceId(userDataDir) {
+  const settingsFile = path.join(userDataDir, SETTINGS_FILE)
+  const loaded = readSettings(settingsFile)
+  if (loaded.deviceId) return loaded.deviceId
+  const next = { enabled: loaded.enabled, deviceId: randomUUID() }
+  const tmp = `${settingsFile}.${randomUUID()}.tmp`
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true })
+    fs.writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600 })
+    fs.renameSync(tmp, settingsFile)
+  } catch (error) {
+    try {
+      fs.rmSync(tmp, { force: true })
+    } catch {
+      // Ignore cleanup error.
+    }
+    throw error
+  }
+  return next.deviceId
+}
+
 function createEgressTunnelHost({
   userDataDir,
   emit = () => {},
   logError = () => {},
   allowLocal = false,
   getEnv = () => collectBrowserEnvironment(),
+  signChallenge = null,
+  onRevoked = () => {},
   WebSocketImpl,
   dial,
   allowedPorts,
@@ -75,12 +98,30 @@ function createEgressTunnelHost({
 }) {
   const settingsFile = path.join(userDataDir, SETTINGS_FILE)
   const loaded = readSettings(settingsFile)
+  let initialDeviceId = loaded.deviceId
+  let deviceIdPersisted = !loaded.needsSave
+  if (!initialDeviceId) {
+    // Use the shared synchronous persistence path when default writer is in use
+    // so identity and egress cannot mint different device IDs on first startup.
+    if (writeSettingsImpl === writeSettings) {
+      try {
+        initialDeviceId = readOrCreateDesktopDeviceId(userDataDir)
+        deviceIdPersisted = true
+      } catch (error) {
+        logError("Residential egress deviceId could not be saved", error)
+        initialDeviceId = randomUUID()
+        deviceIdPersisted = false
+      }
+    } else {
+      initialDeviceId = randomUUID()
+      deviceIdPersisted = false
+    }
+  }
   let settings = {
     enabled: loaded.enabled,
-    deviceId: loaded.deviceId || randomUUID(),
+    deviceId: initialDeviceId,
   }
   let saving = Promise.resolve()
-  let deviceIdPersisted = !loaded.needsSave
   let closed = false
   let lastCreds = null // { uid, token, apiBase } in memory only, never persisted
 
@@ -94,9 +135,9 @@ function createEgressTunnelHost({
     return write
   }
 
-  if (loaded.needsSave) {
-    // Persist newly minted stable deviceId in the background so restarts and
-    // reconnects identify this exact machine instead of creating duplicate slots.
+  if (!deviceIdPersisted && writeSettingsImpl !== writeSettings) {
+    // Persist newly minted stable deviceId in the background when a custom
+    // writer is injected (e.g. unit tests verifying write-failure handling).
     saveSettings({}).catch((error) => {
       logError("Residential egress deviceId could not be saved", error)
     })
@@ -105,6 +146,8 @@ function createEgressTunnelHost({
   const client = new EgressTunnelClient({
     deviceId: settings.deviceId,
     getEnv,
+    signChallenge,
+    onRevoked,
     WebSocketImpl,
     allowLocal,
     dial,
@@ -128,6 +171,9 @@ function createEgressTunnelHost({
       state: enabled ? base.state : "off",
       connected: enabled && base.connected,
       replaced: enabled && Boolean(base.replaced),
+      revoked: Boolean(base.revoked),
+      authFailed: Boolean(base.authFailed),
+      deviceId: settings.deviceId,
       activeStreams: enabled ? base.activeStreams : 0,
       totalStreams: base.totalStreams,
       bytesSent: base.bytesSent,
@@ -149,7 +195,16 @@ function createEgressTunnelHost({
 
   async function connectIfEnabled() {
     const gen = connectGen
-    if (closed || !settings.enabled || !lastCreds) return status()
+    const current = client.status()
+    if (
+      closed ||
+      !settings.enabled ||
+      !lastCreds ||
+      current.revoked ||
+      current.authFailed
+    ) {
+      return status()
+    }
     if (!deviceIdPersisted) {
       try {
         await saveSettings({})
@@ -157,7 +212,15 @@ function createEgressTunnelHost({
         logError("Residential egress deviceId could not be saved", error)
       }
     }
-    if (gen !== connectGen || closed || !settings.enabled || !lastCreds) {
+    const afterSave = client.status()
+    if (
+      gen !== connectGen ||
+      closed ||
+      !settings.enabled ||
+      !lastCreds ||
+      afterSave.revoked ||
+      afterSave.authFailed
+    ) {
       return status()
     }
     try {
@@ -182,6 +245,9 @@ function createEgressTunnelHost({
       if (!enabled) {
         connectGen += 1
         client.stop()
+      } else if (client.status().authFailed) {
+        // Explicit user action clears an auth-signing failure latch so they can retry.
+        client.stop()
       }
       await saveSettings({ enabled })
       if (!enabled) {
@@ -203,8 +269,12 @@ function createEgressTunnelHost({
         return INVALID
       }
       lastCreds = { uid, token, apiBase }
-      if (!settings.enabled) {
+      const current = client.status()
+      if (!settings.enabled || current.revoked) {
         return { ok: true, value: status() }
+      }
+      if (current.authFailed) {
+        client.stop()
       }
       await connectIfEnabled()
       return { ok: true, value: status() }
@@ -234,6 +304,8 @@ function createEgressTunnelHost({
       const current = client.status()
       client.stop({
         replaced: Boolean(current.replaced),
+        revoked: Boolean(current.revoked),
+        authFailed: Boolean(current.authFailed),
         closeCode: current.closeCode || 0,
       })
       publish()
@@ -245,7 +317,7 @@ function createEgressTunnelHost({
         client.refreshEnv()
         return status()
       }
-      if (current.replaced) {
+      if (current.replaced || current.revoked || current.authFailed) {
         return status()
       }
       // Wake from sleep: reconnect promptly if credentials are still valid, or
@@ -271,6 +343,7 @@ function createEgressTunnelHost({
 
 module.exports = {
   createEgressTunnelHost,
+  readOrCreateDesktopDeviceId,
   OPERATIONS,
   SETTINGS_FILE,
 }
