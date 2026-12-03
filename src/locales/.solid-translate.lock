@@ -61089,6 +61089,230 @@
     "Use Discord chats across web and mobile": {
       "hash": "7a6e5546c8481e2d",
       "source": "Use Discord chats across web and mobile"
+    },
+    "Actions you chose to always approve after approving them once. Each approval is scoped narrowly to one action type and target, and revoking takes effect immediately.": {
+      "source": "Actions you chose to always approve after approving them once. Each approval is scoped narrowly to one action type and target, and revoking takes effect immediately.",
+      "hash": "83ee60c7b7464110"
+    },
+    "Active standing approvals": {
+      "source": "Active standing approvals",
+      "hash": "0480f29803af58bb"
+    },
+    "Always approve": {
+      "source": "Always approve",
+      "hash": "42c31f0dde06a96f"
+    },
+    "Always approve {{action}} for {{target}}?": {
+      "source": "Always approve {{action}} for {{target}}?",
+      "hash": "da06224eb895d3fd"
+    },
+    "Always approve {{action}}?": {
+      "source": "Always approve {{action}}?",
+      "hash": "1b17b6c95116bebc"
+    },
+    "Always approve trusted actions": {
+      "source": "Always approve trusted actions",
+      "hash": "732e3856f5d6161e"
+    },
+    "Always approved · {{target}}": {
+      "source": "Always approved · {{target}}",
+      "hash": "1410e05f87fe01c4"
+    },
+    "Always approved for this action": {
+      "source": "Always approved for this action",
+      "hash": "97f46e77b0058a98"
+    },
+    "Another Space…": {
+      "source": "Another Space…",
+      "hash": "d464c6497d16d709"
+    },
+    "Approval and question cards now stay in sync across your connected devices. When you approve, answer, or update a card on one device, its current state appears on the others without leaving an outdated prompt.": {
+      "source": "Approval and question cards now stay in sync across your connected devices. When you approve, answer, or update a card on one device, its current state appears on the others without leaving an outdated prompt.",
+      "hash": "57a02ec915855208"
+    },
+    "Approvals": {
+      "source": "Approvals",
+      "hash": "2bfc3471571e5c00"
+    },
+    "Attach projects to this agent": {
+      "source": "Attach projects to this agent",
+      "hash": "d53830cf6b28eaf9"
+    },
+    "Check your connection and try again to manage this agent’s projects.": {
+      "source": "Check your connection and try again to manage this agent’s projects.",
+      "hash": "addf40eb0d3eda49"
+    },
+    "Check your connection and try again to manage this agent’s skills.": {
+      "source": "Check your connection and try again to manage this agent’s skills.",
+      "hash": "fa377940723b7b0b"
+    },
+    "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings.": {
+      "source": "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings.",
+      "hash": "7b6bb4272207b51a"
+    },
+    "Couldn't load your standing approvals.": {
+      "source": "Couldn't load your standing approvals.",
+      "hash": "8edac91b7d53f9d0"
+    },
+    "Couldn’t open Projects": {
+      "source": "Couldn’t open Projects",
+      "hash": "7071449101855cff"
+    },
+    "Couldn’t open Skills": {
+      "source": "Couldn’t open Skills",
+      "hash": "ba5256211ab54e2a"
+    },
+    "Couldn't revoke this standing approval. Try again.": {
+      "source": "Couldn't revoke this standing approval. Try again.",
+      "hash": "8e794ae5ae8cb6ab"
+    },
+    "Couldn't save this standing approval. Try again.": {
+      "source": "Couldn't save this standing approval. Try again.",
+      "hash": "60bd81a588ed0554"
+    },
+    "Ditto and agent rows now share the same set of actions in their menus. Open a menu from the row or by right-clicking to start a chat, edit or move an agent, or view its chat history.": {
+      "source": "Ditto and agent rows now share the same set of actions in their menus. Open a menu from the row or by right-clicking to start a chat, edit or move an agent, or view its chat history.",
+      "hash": "4eb973c1cc253f3b"
+    },
+    "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.": {
+      "source": "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.",
+      "hash": "7758922acb23e0a6"
+    },
+    "Find sidebar actions in one menu": {
+      "source": "Find sidebar actions in one menu",
+      "hash": "98e17df7ec4dd2f8"
+    },
+    "Find your AI apps in the sidebar": {
+      "source": "Find your AI apps in the sidebar",
+      "hash": "6c5a8792697c7c8b"
+    },
+    "First-party AI apps, including Claude, Codex, Cursor, Gemini CLI, Grok, and OpenCode, now appear alongside your chat apps in the sidebar. Select an app to open its conversations.": {
+      "source": "First-party AI apps, including Claude, Codex, Cursor, Gemini CLI, Grok, and OpenCode, now appear alongside your chat apps in the sidebar. Select an app to open its conversations.",
+      "hash": "180cda62afe2c6b1"
+    },
+    "Future matching actions will run automatically without a new approval card. Other targets will still ask.": {
+      "source": "Future matching actions will run automatically without a new approval card. Other targets will still ask.",
+      "hash": "67a43f0700e88900"
+    },
+    "Granted {{date}}": {
+      "source": "Granted {{date}}",
+      "hash": "5add8b141e286792"
+    },
+    "Keep approval cards in sync": {
+      "source": "Keep approval cards in sync",
+      "hash": "b5e8876e72e159ad"
+    },
+    "Keep Google Messages chats in sync": {
+      "source": "Keep Google Messages chats in sync",
+      "hash": "f313e7be76c8a0d8"
+    },
+    "Manage approvals more easily": {
+      "source": "Manage approvals more easily",
+      "hash": "52d358e1fd32a358"
+    },
+    "Matching future actions will run without an approval card.": {
+      "source": "Matching future actions will run without an approval card.",
+      "hash": "d728b5e3abeeabf6"
+    },
+    "Matching future actions will run without asking. You can revoke this anytime in Settings.": {
+      "source": "Matching future actions will run without asking. You can revoke this anytime in Settings.",
+      "hash": "65acd7b18cebd318"
+    },
+    "Move to…": {
+      "source": "Move to…",
+      "hash": "5af2f53c9459f1c0"
+    },
+    "No standing approvals yet": {
+      "source": "No standing approvals yet",
+      "hash": "0d962ad693edf051"
+    },
+    "Open AI app conversations alongside your chats": {
+      "source": "Open AI app conversations alongside your chats",
+      "hash": "9a9ace8985ba9a85"
+    },
+    "Outbound": {
+      "source": "Outbound",
+      "hash": "02773216e21602cc"
+    },
+    "Reply faster on desktop": {
+      "source": "Reply faster on desktop",
+      "hash": "94e6a5bbc025b773"
+    },
+    "Repositories & files in context": {
+      "source": "Repositories & files in context",
+      "hash": "6f79f47bada081b3"
+    },
+    "Reusable instructions for Ditto": {
+      "source": "Reusable instructions for Ditto",
+      "hash": "2a46cdb830ffd329"
+    },
+    "Reusable instructions for this agent": {
+      "source": "Reusable instructions for this agent",
+      "hash": "ce41ec7875a3087e"
+    },
+    "Revoking…": {
+      "source": "Revoking…",
+      "hash": "1a36f21b3cfe6642"
+    },
+    "See card updates across devices": {
+      "source": "See card updates across devices",
+      "hash": "b7c380900fb1efc6"
+    },
+    "Send feedback follow-up": {
+      "source": "Send feedback follow-up",
+      "hash": "a71deaca86ab03f4"
+    },
+    "Standing approval revoked. Future matching actions will ask for approval again.": {
+      "source": "Standing approval revoked. Future matching actions will ask for approval again.",
+      "hash": "63237bb7f8189e2f"
+    },
+    "Standing approvals": {
+      "source": "Standing approvals",
+      "hash": "2de7b3d3e6800f9f"
+    },
+    "Submit feedback": {
+      "source": "Submit feedback",
+      "hash": "4a101ec79a35b0a2"
+    },
+    "Sync active conversations first": {
+      "source": "Sync active conversations first",
+      "hash": "c5ba7e9fb410726f"
+    },
+    "this action": {
+      "source": "this action",
+      "hash": "1aa2b739a5018a3d"
+    },
+    "Use consistent menus for Ditto and agents": {
+      "source": "Use consistent menus for Ditto and agents",
+      "hash": "ef6b042fc8ae0305"
+    },
+    "Used {{count}} times": {
+      "source": "Used {{count}} times",
+      "hash": "3f06652362fce97f"
+    },
+    "Used once": {
+      "source": "Used once",
+      "hash": "7d08bb4c9b7c5802"
+    },
+    "When you approve an action card in chat and choose Always approve, it appears here so you can review or revoke it at any time.": {
+      "source": "When you approve an action card in chat and choose Always approve, it appears here so you can review or revoke it at any time.",
+      "hash": "99cecac6541ceda7"
+    },
+    "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away.": {
+      "source": "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away.",
+      "hash": "a47958af1ceb0133"
+    },
+    "Keep your agents visible in Personal Space": {
+      "hash": "d62b8ce8fdd95010",
+      "source": "Keep your agents visible in Personal Space"
+    },
+    "See more of your agents in the sidebar": {
+      "hash": "a64bd3d54d71cf52",
+      "source": "See more of your agents in the sidebar"
+    },
+    "Synced messaging connectors no longer take up space in the Personal Space agent list, so they are less likely to crowd out your agents. AI Router agents and first-party AI apps remain available in their respective lists.": {
+      "hash": "abebd438f001c38e",
+      "source": "Synced messaging connectors no longer take up space in the Personal Space agent list, so they are less likely to crowd out your agents. AI Router agents and first-party AI apps remain available in their respective lists."
     }
   }
 }
