@@ -61089,6 +61089,142 @@
     "Use Discord chats across web and mobile": {
       "hash": "7a6e5546c8481e2d",
       "source": "Use Discord chats across web and mobile"
+    },
+    "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.": {
+      "source": "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.",
+      "hash": "7758922acb23e0a6"
+    },
+    "Keep Google Messages chats in sync": {
+      "source": "Keep Google Messages chats in sync",
+      "hash": "f313e7be76c8a0d8"
+    },
+    "Sync active conversations first": {
+      "source": "Sync active conversations first",
+      "hash": "c5ba7e9fb410726f"
+    },
+    "Actions you chose to always approve after approving them once. Each approval is scoped narrowly to one action type and target, and revoking takes effect immediately.": {
+      "hash": "83ee60c7b7464110",
+      "source": "Actions you chose to always approve after approving them once. Each approval is scoped narrowly to one action type and target, and revoking takes effect immediately."
+    },
+    "Active standing approvals": {
+      "hash": "0480f29803af58bb",
+      "source": "Active standing approvals"
+    },
+    "Always approve": {
+      "hash": "42c31f0dde06a96f",
+      "source": "Always approve"
+    },
+    "Always approve {{action}} for {{target}}?": {
+      "hash": "da06224eb895d3fd",
+      "source": "Always approve {{action}} for {{target}}?"
+    },
+    "Always approve {{action}}?": {
+      "hash": "1b17b6c95116bebc",
+      "source": "Always approve {{action}}?"
+    },
+    "Always approve trusted actions": {
+      "hash": "732e3856f5d6161e",
+      "source": "Always approve trusted actions"
+    },
+    "Always approved · {{target}}": {
+      "hash": "1410e05f87fe01c4",
+      "source": "Always approved · {{target}}"
+    },
+    "Always approved for this action": {
+      "hash": "97f46e77b0058a98",
+      "source": "Always approved for this action"
+    },
+    "Approvals": {
+      "hash": "2bfc3471571e5c00",
+      "source": "Approvals"
+    },
+    "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings.": {
+      "hash": "7b6bb4272207b51a",
+      "source": "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings."
+    },
+    "Couldn't load your standing approvals.": {
+      "hash": "8edac91b7d53f9d0",
+      "source": "Couldn't load your standing approvals."
+    },
+    "Couldn't revoke this standing approval. Try again.": {
+      "hash": "8e794ae5ae8cb6ab",
+      "source": "Couldn't revoke this standing approval. Try again."
+    },
+    "Couldn't save this standing approval. Try again.": {
+      "hash": "60bd81a588ed0554",
+      "source": "Couldn't save this standing approval. Try again."
+    },
+    "Future matching actions will run automatically without a new approval card. Other targets will still ask.": {
+      "hash": "67a43f0700e88900",
+      "source": "Future matching actions will run automatically without a new approval card. Other targets will still ask."
+    },
+    "Granted {{date}}": {
+      "hash": "5add8b141e286792",
+      "source": "Granted {{date}}"
+    },
+    "Manage approvals more easily": {
+      "hash": "52d358e1fd32a358",
+      "source": "Manage approvals more easily"
+    },
+    "Matching future actions will run without an approval card.": {
+      "hash": "d728b5e3abeeabf6",
+      "source": "Matching future actions will run without an approval card."
+    },
+    "Matching future actions will run without asking. You can revoke this anytime in Settings.": {
+      "hash": "65acd7b18cebd318",
+      "source": "Matching future actions will run without asking. You can revoke this anytime in Settings."
+    },
+    "No standing approvals yet": {
+      "hash": "0d962ad693edf051",
+      "source": "No standing approvals yet"
+    },
+    "Outbound": {
+      "hash": "02773216e21602cc",
+      "source": "Outbound"
+    },
+    "Reply faster on desktop": {
+      "hash": "94e6a5bbc025b773",
+      "source": "Reply faster on desktop"
+    },
+    "Revoking…": {
+      "hash": "1a36f21b3cfe6642",
+      "source": "Revoking…"
+    },
+    "Send feedback follow-up": {
+      "hash": "a71deaca86ab03f4",
+      "source": "Send feedback follow-up"
+    },
+    "Standing approval revoked. Future matching actions will ask for approval again.": {
+      "hash": "63237bb7f8189e2f",
+      "source": "Standing approval revoked. Future matching actions will ask for approval again."
+    },
+    "Standing approvals": {
+      "hash": "2de7b3d3e6800f9f",
+      "source": "Standing approvals"
+    },
+    "Submit feedback": {
+      "hash": "4a101ec79a35b0a2",
+      "source": "Submit feedback"
+    },
+    "this action": {
+      "hash": "1aa2b739a5018a3d",
+      "source": "this action"
+    },
+    "Used {{count}} times": {
+      "hash": "3f06652362fce97f",
+      "source": "Used {{count}} times"
+    },
+    "Used once": {
+      "hash": "7d08bb4c9b7c5802",
+      "source": "Used once"
+    },
+    "When you approve an action card in chat and choose Always approve, it appears here so you can review or revoke it at any time.": {
+      "hash": "99cecac6541ceda7",
+      "source": "When you approve an action card in chat and choose Always approve, it appears here so you can review or revoke it at any time."
+    },
+    "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away.": {
+      "hash": "a47958af1ceb0133",
+      "source": "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away."
     }
   }
 }
