@@ -17,7 +17,7 @@ import {
   localSessionID,
   type LocalStatus,
 } from "./local-chat-model"
-import { touchDiscordChatForSync } from "./chat-sync"
+import { touchLocalChatForSync } from "./chat-sync"
 export { isLocalSessionID, localServiceName, localServices }
 export const bridge = () =>
   window.dittoDesktop?.channels as DesktopChannelBridge
@@ -482,8 +482,12 @@ export function openLocalConversation(
   upsertLocalConversation(service, conversation)
   setLocalSelection({ service, conversation })
   const accountId = resolveConversationAccountId(service, conversation)
-  if (service === "discord" && conversation.id) {
-    touchDiscordChatForSync(
+  if (
+    (service === "discord" || service === "googlemessages") &&
+    conversation.id
+  ) {
+    touchLocalChatForSync(
+      service,
       conversation.id,
       accountId || conversation.accountId || undefined
     )

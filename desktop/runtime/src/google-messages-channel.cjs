@@ -16,6 +16,13 @@ const MAX_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000
 const PAIRING_TTL_MS = 5 * 60 * 1000
 const SYNC_BATCH_LIMIT = 500
 const DEFAULT_THREAD_PAGE_LIMIT = 50
+const MAX_UPLOAD_ATTACHMENTS = 5
+const MAX_UPLOAD_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const MAX_UPLOAD_TOTAL_BYTES = 25 * 1024 * 1024
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 90_000
+const MEDIA_UPLOAD_TIMEOUT_MS = 120_000
+const DEFAULT_MAX_MEDIA_CACHE_BYTES = 200 * 1024 * 1024
+const DEFAULT_MAX_MEDIA_CACHE_FILES = 500
 
 function deriveAccountId(displayName, session) {
   const cleaned = String(displayName || "")
@@ -38,6 +45,71 @@ function normalizeTimestamp(value) {
   return ""
 }
 
+function inferAttachmentContentType(att) {
+  if (typeof att?.contentType === "string" && att.contentType.trim()) {
+    return att.contentType.trim().split(";")[0].trim().toLowerCase()
+  }
+  if (att?.type === "image") return "image/*"
+  if (att?.type === "video") return "video/*"
+  if (att?.type === "audio") return "audio/*"
+  return "application/octet-stream"
+}
+
+function buildLocalMediaUrl(conversationId, messageId, attachmentId) {
+  return `local-media://googlemessages/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}/${encodeURIComponent(attachmentId)}`
+}
+
+function sanitizeAttachmentsForClient(conversationId, messageId, rawAttachments) {
+  if (!Array.isArray(rawAttachments)) return []
+  return rawAttachments.map((att, idx) => {
+    const id =
+      typeof att?.id === "string" && att.id.trim()
+        ? att.id.trim()
+        : `${messageId}-att-${idx}`
+    const filename =
+      typeof att?.filename === "string" && att.filename
+        ? att.filename
+        : typeof att?.name === "string" && att.name
+          ? att.name
+          : "Attachment"
+    const contentType = inferAttachmentContentType(att)
+    const hasHttpsUrl =
+      typeof att?.url === "string" && /^https:\/\//i.test(att.url.trim())
+    const downloadable = Boolean(
+      (typeof att?.mediaId === "string" &&
+        att.mediaId &&
+        typeof att?.decryptionKey === "string" &&
+        att.decryptionKey) ||
+        (typeof att?.thumbnailMediaId === "string" &&
+          att.thumbnailMediaId &&
+          typeof att?.thumbnailDecryptionKey === "string" &&
+          att.thumbnailDecryptionKey) ||
+        (typeof att?.inlineData === "string" && att.inlineData) ||
+        att?.localCached === true,
+    )
+    const url = hasHttpsUrl
+      ? att.url.trim()
+      : downloadable
+        ? buildLocalMediaUrl(conversationId, messageId, id)
+        : ""
+    return {
+      id,
+      filename,
+      contentType,
+      ...(url ? { url } : {}),
+      ...(typeof att?.size === "number" && Number.isFinite(att.size) && att.size > 0
+        ? { size: Math.trunc(att.size) }
+        : {}),
+      ...(typeof att?.width === "number" && Number.isFinite(att.width) && att.width > 0
+        ? { width: Math.trunc(att.width) }
+        : {}),
+      ...(typeof att?.height === "number" && Number.isFinite(att.height) && att.height > 0
+        ? { height: Math.trunc(att.height) }
+        : {}),
+    }
+  })
+}
+
 function normalizeBridgeMessage(raw, fallbackThreadId = "") {
   const id = String(raw?.messageId || raw?.id || "").trim()
   const channelId = String(raw?.threadId || fallbackThreadId || "").trim()
@@ -47,19 +119,35 @@ function normalizeBridgeMessage(raw, fallbackThreadId = "") {
   const senderName =
     String(raw?.senderName || "").trim() || (isSelf ? "You" : "Unknown")
   const senderId = String(raw?.senderId || "").trim()
+  const replyToId = String(raw?.replyToMessageId || raw?.replyToId || "").trim()
   const attachments = Array.isArray(raw?.attachments)
     ? raw.attachments.map((att, idx) => ({
         id: `${id}-att-${idx}`,
         filename: typeof att?.name === "string" && att.name ? att.name : "Attachment",
-        contentType:
-          att?.type === "image"
-            ? "image/*"
-            : att?.type === "video"
-              ? "video/*"
-              : att?.type === "audio"
-                ? "audio/*"
-                : "application/octet-stream",
+        contentType: inferAttachmentContentType(att),
         ...(typeof att?.url === "string" && att.url ? { url: att.url } : {}),
+        ...(typeof att?.size === "number" && Number.isFinite(att.size) && att.size > 0
+          ? { size: Math.trunc(att.size) }
+          : {}),
+        ...(typeof att?.width === "number" && Number.isFinite(att.width) && att.width > 0
+          ? { width: Math.trunc(att.width) }
+          : {}),
+        ...(typeof att?.height === "number" && Number.isFinite(att.height) && att.height > 0
+          ? { height: Math.trunc(att.height) }
+          : {}),
+        ...(typeof att?.mediaId === "string" && att.mediaId ? { mediaId: att.mediaId } : {}),
+        ...(typeof att?.decryptionKey === "string" && att.decryptionKey
+          ? { decryptionKey: att.decryptionKey }
+          : {}),
+        ...(typeof att?.thumbnailMediaId === "string" && att.thumbnailMediaId
+          ? { thumbnailMediaId: att.thumbnailMediaId }
+          : {}),
+        ...(typeof att?.thumbnailDecryptionKey === "string" && att.thumbnailDecryptionKey
+          ? { thumbnailDecryptionKey: att.thumbnailDecryptionKey }
+          : {}),
+        ...(typeof att?.inlineData === "string" && att.inlineData
+          ? { inlineData: att.inlineData }
+          : {}),
       }))
     : []
   return {
@@ -67,6 +155,7 @@ function normalizeBridgeMessage(raw, fallbackThreadId = "") {
     channelId,
     content: typeof raw?.text === "string" ? raw.text : "",
     timestamp,
+    ...(replyToId ? { replyToId } : {}),
     author: {
       ...(senderId ? { id: senderId } : {}),
       displayName: senderName,
@@ -93,9 +182,21 @@ class GoogleMessagesChannel {
     syncMinIntervalMs = DEFAULT_SYNC_MIN_INTERVAL_MS,
     threadFetchMinIntervalMs = DEFAULT_THREAD_FETCH_MIN_INTERVAL_MS,
     backgroundSyncIntervalMs = DEFAULT_BACKGROUND_SYNC_INTERVAL_MS,
+    maxMediaCacheBytes = DEFAULT_MAX_MEDIA_CACHE_BYTES,
+    maxMediaCacheFiles = DEFAULT_MAX_MEDIA_CACHE_FILES,
     now = () => Date.now(),
   }) {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    this.stateDir = stateDir
+    this.mediaCacheDir = path.join(stateDir, "gm-media-cache")
+    this.maxMediaCacheBytes =
+      Number.isFinite(maxMediaCacheBytes) && maxMediaCacheBytes > 0
+        ? Math.trunc(maxMediaCacheBytes)
+        : DEFAULT_MAX_MEDIA_CACHE_BYTES
+    this.maxMediaCacheFiles =
+      Number.isFinite(maxMediaCacheFiles) && maxMediaCacheFiles > 0
+        ? Math.trunc(maxMediaCacheFiles)
+        : DEFAULT_MAX_MEDIA_CACHE_FILES
     const dbPath = path.join(stateDir, "googlemessages-cache.sqlite")
     this.db = new DatabaseSync(dbPath)
     try {
@@ -113,7 +214,8 @@ class GoogleMessagesChannel {
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
         kind TEXT NOT NULL,
-        latest_message_at TEXT NOT NULL
+        latest_message_at TEXT NOT NULL,
+        archived INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS messages(
         id TEXT PRIMARY KEY,
@@ -124,7 +226,8 @@ class GoogleMessagesChannel {
         sender_name TEXT NOT NULL,
         is_from_self INTEGER NOT NULL,
         attachments_json TEXT NOT NULL,
-        client_action_id TEXT
+        client_action_id TEXT,
+        reply_to_id TEXT NOT NULL DEFAULT ''
       );
       CREATE TABLE IF NOT EXISTS thread_sync(
         conversation_id TEXT PRIMARY KEY,
@@ -137,6 +240,28 @@ class GoogleMessagesChannel {
       CREATE INDEX IF NOT EXISTS idx_gm_messages_action
         ON messages(conversation_id, client_action_id);
     `)
+    const convCols = new Set(
+      this.db
+        .prepare("PRAGMA table_info(conversations)")
+        .all()
+        .map((r) => r.name),
+    )
+    if (!convCols.has("archived")) {
+      this.db.exec(
+        "ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+      )
+    }
+    const msgCols = new Set(
+      this.db
+        .prepare("PRAGMA table_info(messages)")
+        .all()
+        .map((r) => r.name),
+    )
+    if (!msgCols.has("reply_to_id")) {
+      this.db.exec(
+        "ALTER TABLE messages ADD COLUMN reply_to_id TEXT NOT NULL DEFAULT ''",
+      )
+    }
     for (const suffix of ["-wal", "-shm"]) {
       try {
         fs.chmodSync(`${dbPath}${suffix}`, 0o600)
@@ -187,6 +312,11 @@ class GoogleMessagesChannel {
     this.db.exec(
       "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta;",
     )
+    try {
+      fs.rmSync(this.mediaCacheDir, { recursive: true, force: true })
+    } catch {
+      // Best-effort cleanup of decrypted media cache.
+    }
     this.lastSyncAt = 0
     this.rateLimitedUntil = 0
     this.syncBackoffMs = 0
@@ -748,11 +878,11 @@ class GoogleMessagesChannel {
       let threadsChanged = false
 
       const getConv = this.db.prepare(
-        "SELECT title, kind, latest_message_at FROM conversations WHERE id = ?",
+        "SELECT title, kind, latest_message_at, archived FROM conversations WHERE id = ?",
       )
       const upsertConv = this.db.prepare(`
-        INSERT INTO conversations(id, title, kind, latest_message_at)
-        VALUES(?, ?, ?, ?)
+        INSERT INTO conversations(id, title, kind, latest_message_at, archived)
+        VALUES(?, ?, ?, ?, COALESCE(?, 0))
         ON CONFLICT(id) DO UPDATE SET
           title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE conversations.title END,
           kind = excluded.kind,
@@ -760,22 +890,24 @@ class GoogleMessagesChannel {
             WHEN excluded.latest_message_at > conversations.latest_message_at
             THEN excluded.latest_message_at
             ELSE conversations.latest_message_at
-          END
+          END,
+          archived = CASE WHEN ? IS NOT NULL THEN ? ELSE conversations.archived END
       `)
       const checkMsg = this.db.prepare("SELECT 1 FROM messages WHERE id = ?")
       const upsertMsg = this.db.prepare(`
         INSERT INTO messages(
           id, conversation_id, content, timestamp, sender_id, sender_name,
-          is_from_self, attachments_json, client_action_id
+          is_from_self, attachments_json, client_action_id, reply_to_id
         )
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
         ON CONFLICT(id) DO UPDATE SET
           content = excluded.content,
           timestamp = excluded.timestamp,
           sender_id = excluded.sender_id,
           sender_name = excluded.sender_name,
           is_from_self = excluded.is_from_self,
-          attachments_json = excluded.attachments_json
+          attachments_json = excluded.attachments_json,
+          reply_to_id = CASE WHEN excluded.reply_to_id <> '' THEN excluded.reply_to_id ELSE messages.reply_to_id END
       `)
 
       this.db.exec("BEGIN IMMEDIATE")
@@ -786,18 +918,23 @@ class GoogleMessagesChannel {
           const title = String(thread?.threadName || "").trim()
           const kind = thread?.threadKind === "group" ? "group" : "direct"
           const latestAt = normalizeTimestamp(thread?.lastMessageAt)
+          const archivedVal =
+            typeof thread?.archived === "boolean" ? (thread.archived ? 1 : 0) : null
           const existing = getConv.get(tid)
-          upsertConv.run(tid, title, kind, latestAt)
+          upsertConv.run(tid, title, kind, latestAt, archivedVal, archivedVal, archivedVal)
           const effectiveTitle = title || existing?.title || ""
           const effectiveLatest =
             existing && existing.latest_message_at > latestAt
               ? existing.latest_message_at
               : latestAt
+          const effectiveArchived =
+            archivedVal !== null ? archivedVal : existing ? existing.archived : 0
           if (
             !existing ||
             existing.title !== effectiveTitle ||
             existing.kind !== kind ||
-            existing.latest_message_at !== effectiveLatest
+            existing.latest_message_at !== effectiveLatest ||
+            existing.archived !== effectiveArchived
           ) {
             threadsChanged = true
           }
@@ -820,21 +957,36 @@ class GoogleMessagesChannel {
             normalized.author.displayName || "Unknown",
             normalized.author.isSelf ? 1 : 0,
             JSON.stringify(normalized.attachments),
+            normalized.replyToId || "",
           )
           // Ensure a conversation row exists even if threads[] omitted it.
           // Pass empty title when raw.threadName is absent so the CASE guard
           // never overwrites an existing contact/group title with a raw ID.
           const fallbackTitle = String(raw?.threadName || "").trim()
           const fallbackKind = raw?.threadKind === "group" ? "group" : "direct"
+          const fallbackArchived =
+            typeof raw?.threadArchived === "boolean" ? (raw.threadArchived ? 1 : 0) : null
           const existingConv = getConv.get(normalized.channelId)
           upsertConv.run(
             normalized.channelId,
             fallbackTitle,
             fallbackKind,
             normalized.timestamp,
+            fallbackArchived,
+            fallbackArchived,
+            fallbackArchived,
           )
-          if (!existingConv) threadsChanged = true
-          if (!existed) insertedMessages.push(normalized)
+          if (
+            !existingConv ||
+            (fallbackArchived !== null && existingConv.archived !== fallbackArchived)
+          ) {
+            threadsChanged = true
+          }
+          if (!existed) {
+            insertedMessages.push(
+              this.sanitizeMessageForClient(normalized, saved.accountId),
+            )
+          }
         }
 
         if (nextCursor) this.setMeta("sync_cursor", nextCursor)
@@ -968,11 +1120,11 @@ class GoogleMessagesChannel {
       let threadsChanged = false
 
       const getConv = this.db.prepare(
-        "SELECT title, kind, latest_message_at FROM conversations WHERE id = ?",
+        "SELECT title, kind, latest_message_at, archived FROM conversations WHERE id = ?",
       )
       const upsertConv = this.db.prepare(`
-        INSERT INTO conversations(id, title, kind, latest_message_at)
-        VALUES(?, ?, ?, ?)
+        INSERT INTO conversations(id, title, kind, latest_message_at, archived)
+        VALUES(?, ?, ?, ?, COALESCE(?, 0))
         ON CONFLICT(id) DO UPDATE SET
           title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE conversations.title END,
           kind = excluded.kind,
@@ -980,22 +1132,24 @@ class GoogleMessagesChannel {
             WHEN excluded.latest_message_at > conversations.latest_message_at
             THEN excluded.latest_message_at
             ELSE conversations.latest_message_at
-          END
+          END,
+          archived = CASE WHEN ? IS NOT NULL THEN ? ELSE conversations.archived END
       `)
       const checkMsg = this.db.prepare("SELECT 1 FROM messages WHERE id = ?")
       const upsertMsg = this.db.prepare(`
         INSERT INTO messages(
           id, conversation_id, content, timestamp, sender_id, sender_name,
-          is_from_self, attachments_json, client_action_id
+          is_from_self, attachments_json, client_action_id, reply_to_id
         )
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
         ON CONFLICT(id) DO UPDATE SET
           content = excluded.content,
           timestamp = excluded.timestamp,
           sender_id = excluded.sender_id,
           sender_name = excluded.sender_name,
           is_from_self = excluded.is_from_self,
-          attachments_json = excluded.attachments_json
+          attachments_json = excluded.attachments_json,
+          reply_to_id = CASE WHEN excluded.reply_to_id <> '' THEN excluded.reply_to_id ELSE messages.reply_to_id END
       `)
       const getThreadSync = this.db.prepare(
         "SELECT older_cursor, exhausted, last_fetched_at FROM thread_sync WHERE conversation_id = ?",
@@ -1016,18 +1170,23 @@ class GoogleMessagesChannel {
           const title = String(thread.threadName || "").trim()
           const kind = thread.threadKind === "group" ? "group" : "direct"
           const latestAt = normalizeTimestamp(thread.lastMessageAt)
+          const archivedVal =
+            typeof thread.archived === "boolean" ? (thread.archived ? 1 : 0) : null
           const existing = getConv.get(tid)
-          upsertConv.run(tid, title, kind, latestAt)
+          upsertConv.run(tid, title, kind, latestAt, archivedVal, archivedVal, archivedVal)
           const effectiveTitle = title || existing?.title || ""
           const effectiveLatest =
             existing && existing.latest_message_at > latestAt
               ? existing.latest_message_at
               : latestAt
+          const effectiveArchived =
+            archivedVal !== null ? archivedVal : existing ? existing.archived : 0
           if (
             !existing ||
             existing.title !== effectiveTitle ||
             existing.kind !== kind ||
-            existing.latest_message_at !== effectiveLatest
+            existing.latest_message_at !== effectiveLatest ||
+            existing.archived !== effectiveArchived
           ) {
             threadsChanged = true
           }
@@ -1050,18 +1209,33 @@ class GoogleMessagesChannel {
             normalized.author.displayName || "Unknown",
             normalized.author.isSelf ? 1 : 0,
             JSON.stringify(normalized.attachments),
+            normalized.replyToId || "",
           )
           const fallbackTitle = String(raw?.threadName || "").trim()
           const fallbackKind = raw?.threadKind === "group" ? "group" : "direct"
+          const fallbackArchived =
+            typeof raw?.threadArchived === "boolean" ? (raw.threadArchived ? 1 : 0) : null
           const existingConv = getConv.get(normalized.channelId)
           upsertConv.run(
             normalized.channelId,
             fallbackTitle,
             fallbackKind,
             normalized.timestamp,
+            fallbackArchived,
+            fallbackArchived,
+            fallbackArchived,
           )
-          if (!existingConv) threadsChanged = true
-          if (!existed) insertedMessages.push(normalized)
+          if (
+            !existingConv ||
+            (fallbackArchived !== null && existingConv.archived !== fallbackArchived)
+          ) {
+            threadsChanged = true
+          }
+          if (!existed) {
+            insertedMessages.push(
+              this.sanitizeMessageForClient(normalized, saved.accountId),
+            )
+          }
         }
 
         const nowMs = this.now()
@@ -1168,7 +1342,7 @@ class GoogleMessagesChannel {
     }
     const rows = this.db
       .prepare(
-        "SELECT id, title, kind, latest_message_at FROM conversations ORDER BY latest_message_at DESC, id ASC LIMIT 200",
+        "SELECT id, title, kind, latest_message_at, archived FROM conversations ORDER BY latest_message_at DESC, id ASC LIMIT 200",
       )
       .all()
     return rows.map((row) => ({
@@ -1177,6 +1351,7 @@ class GoogleMessagesChannel {
       title: row.title || row.id,
       kind: row.kind === "group" ? "group" : "direct",
       latestMessageAt: row.latest_message_at,
+      archived: Boolean(row.archived),
     }))
   }
 
@@ -1224,7 +1399,7 @@ class GoogleMessagesChannel {
       this.db
         .prepare(
           `SELECT id, conversation_id, content, timestamp, sender_id, sender_name,
-                  is_from_self, attachments_json, client_action_id
+                  is_from_self, attachments_json, client_action_id, reply_to_id
            FROM messages
            WHERE conversation_id = ?
              AND (timestamp < ? OR (timestamp = ? AND id < ?))
@@ -1337,7 +1512,7 @@ class GoogleMessagesChannel {
         this.db
           .prepare(
             `SELECT id, conversation_id, content, timestamp, sender_id, sender_name,
-                    is_from_self, attachments_json, client_action_id
+                    is_from_self, attachments_json, client_action_id, reply_to_id
              FROM messages
              WHERE conversation_id = ?
              ORDER BY timestamp DESC, id DESC
@@ -1429,13 +1604,31 @@ class GoogleMessagesChannel {
     return mapped
   }
 
+  sanitizeMessageForClient(message, accountId) {
+    return {
+      id: message.id,
+      ...(accountId ? { accountId } : {}),
+      channelId: message.channelId,
+      content: message.content,
+      timestamp: message.timestamp,
+      ...(message.replyToId ? { replyToId: message.replyToId } : {}),
+      ...(message.nonce ? { nonce: message.nonce } : {}),
+      author: message.author,
+      attachments: sanitizeAttachmentsForClient(
+        message.channelId,
+        message.id,
+        message.attachments,
+      ),
+    }
+  }
+
   rowToLocalMessage(row, accountId) {
-    let attachments = []
+    let rawAttachments = []
     try {
       const parsed = JSON.parse(row.attachments_json || "[]")
-      if (Array.isArray(parsed)) attachments = parsed
+      if (Array.isArray(parsed)) rawAttachments = parsed
     } catch {
-      attachments = []
+      rawAttachments = []
     }
     return {
       id: row.id,
@@ -1443,14 +1636,210 @@ class GoogleMessagesChannel {
       channelId: row.conversation_id,
       content: row.content,
       timestamp: row.timestamp,
+      ...(row.reply_to_id ? { replyToId: row.reply_to_id } : {}),
       ...(row.client_action_id ? { nonce: row.client_action_id } : {}),
       author: {
         ...(row.sender_id ? { id: row.sender_id } : {}),
         displayName: row.sender_name || (row.is_from_self ? "You" : "Unknown"),
         isSelf: Boolean(row.is_from_self),
       },
-      attachments,
+      attachments: sanitizeAttachmentsForClient(
+        row.conversation_id,
+        row.id,
+        rawAttachments,
+      ),
     }
+  }
+
+  mediaCachePath(accountId, conversationId, messageId, attachmentId) {
+    const hash = crypto
+      .createHash("sha256")
+      .update(`${accountId}\0${conversationId}\0${messageId}\0${attachmentId}`)
+      .digest("hex")
+    return path.join(this.mediaCacheDir, hash)
+  }
+
+  writeMediaCache(cachePath, buf) {
+    try {
+      fs.mkdirSync(this.mediaCacheDir, { recursive: true, mode: 0o700 })
+      fs.writeFileSync(cachePath, buf, { mode: 0o600 })
+      this.pruneMediaCache(cachePath)
+      return true
+    } catch {
+      // Cache write failures must not block viewing media.
+      return false
+    }
+  }
+
+  pruneMediaCache(keepPath = "") {
+    try {
+      const keepName = keepPath ? path.basename(keepPath) : ""
+      const names = fs.readdirSync(this.mediaCacheDir)
+      const entries = []
+      let totalBytes = 0
+      for (const name of names) {
+        const fullPath = path.join(this.mediaCacheDir, name)
+        try {
+          const st = fs.statSync(fullPath)
+          if (!st.isFile()) continue
+          totalBytes += st.size
+          entries.push({ name, fullPath, size: st.size, mtimeMs: st.mtimeMs })
+        } catch {
+          // Ignore racing deletes.
+        }
+      }
+      if (
+        totalBytes <= this.maxMediaCacheBytes &&
+        entries.length <= this.maxMediaCacheFiles
+      ) {
+        return
+      }
+      entries.sort((a, b) => a.mtimeMs - b.mtimeMs)
+      let remainingFiles = entries.length
+      for (const entry of entries) {
+        if (
+          totalBytes <= this.maxMediaCacheBytes &&
+          remainingFiles <= this.maxMediaCacheFiles
+        ) {
+          break
+        }
+        if (keepName && entry.name === keepName) continue
+        try {
+          fs.unlinkSync(entry.fullPath)
+          totalBytes -= entry.size
+          remainingFiles -= 1
+        } catch {
+          // Ignore racing deletes.
+        }
+      }
+    } catch {
+      // Cache eviction failures must not block viewing media.
+    }
+  }
+
+  async fetchAttachment(conversationId, messageId, attachmentId, expectedAccountId = "") {
+    if (this.closed) throw new Error("Local chats are closing.")
+    const saved = this.vault?.read?.()
+    if (!saved) {
+      throw new Error("No connected Google Messages account. Sign in first.")
+    }
+    if (expectedAccountId && saved.accountId !== expectedAccountId) {
+      throw new Error(
+        "This local account changed or is not connected. Refresh before continuing.",
+      )
+    }
+    const row = this.db
+      .prepare(
+        "SELECT attachments_json FROM messages WHERE conversation_id = ? AND id = ?",
+      )
+      .get(conversationId, messageId)
+    if (!row) {
+      throw new Error("Attachment message was not found in local cache.")
+    }
+    let parsed = []
+    try {
+      const raw = JSON.parse(row.attachments_json || "[]")
+      if (Array.isArray(raw)) parsed = raw
+    } catch {
+      parsed = []
+    }
+    const att = parsed.find((entry) => entry && entry.id === attachmentId)
+    if (!att) {
+      throw new Error("Attachment was not found on this message.")
+    }
+    const filename =
+      typeof att.filename === "string" && att.filename ? att.filename : "Attachment"
+    const fallbackContentType = inferAttachmentContentType(att)
+    const cachePath = this.mediaCachePath(
+      saved.accountId,
+      conversationId,
+      messageId,
+      attachmentId,
+    )
+    try {
+      if (fs.existsSync(cachePath)) {
+        const cached = fs.readFileSync(cachePath)
+        if (cached.byteLength > 0) {
+          try {
+            const now = new Date()
+            fs.utimesSync(cachePath, now, now)
+          } catch {
+            // Touching mtime is best-effort for LRU ordering.
+          }
+          return {
+            bytes: new Uint8Array(cached),
+            contentType: fallbackContentType,
+            filename,
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt/unreadable cache entry and re-fetch.
+    }
+    if (typeof att.inlineData === "string" && att.inlineData) {
+      const decoded = Buffer.from(att.inlineData, "base64")
+      if (decoded.byteLength > 0) {
+        this.writeMediaCache(cachePath, decoded)
+        return {
+          bytes: new Uint8Array(decoded),
+          contentType: fallbackContentType,
+          filename,
+        }
+      }
+    }
+    if (typeof this.sidecar?.requestBinary !== "function") {
+      throw new Error(
+        "Update Ditto Desktop to download encrypted Google Messages attachments.",
+      )
+    }
+    const downloadWithKeys = async (mediaId, decryptionKey, cacheResult = true) => {
+      const result = await this.sidecar.requestBinary(
+        "/v1/media/download",
+        {
+          credentials: { session: saved.session },
+          mediaId,
+          decryptionKey,
+          ...(fallbackContentType && !fallbackContentType.endsWith("/*")
+            ? { contentType: fallbackContentType }
+            : {}),
+        },
+        { timeoutMs: MEDIA_DOWNLOAD_TIMEOUT_MS },
+      )
+      if (!result || !result.bytes || result.bytes.byteLength === 0) {
+        throw new Error("Downloaded attachment was empty.")
+      }
+      const buf = Buffer.isBuffer(result.bytes)
+        ? result.bytes
+        : Buffer.from(result.bytes)
+      if (cacheResult) this.writeMediaCache(cachePath, buf)
+      return {
+        bytes: new Uint8Array(buf),
+        contentType: result.contentType || fallbackContentType,
+        filename,
+      }
+    }
+    if (att.mediaId && att.decryptionKey) {
+      try {
+        return await downloadWithKeys(att.mediaId, att.decryptionKey, true)
+      } catch (primaryErr) {
+        if (att.thumbnailMediaId && att.thumbnailDecryptionKey) {
+          return downloadWithKeys(
+            att.thumbnailMediaId,
+            att.thumbnailDecryptionKey,
+            false,
+          )
+        }
+        throw primaryErr
+      }
+    }
+    if (att.thumbnailMediaId && att.thumbnailDecryptionKey) {
+      return downloadWithKeys(
+        att.thumbnailMediaId,
+        att.thumbnailDecryptionKey,
+        false,
+      )
+    }
+    throw new Error("Attachment media is not downloadable on this computer.")
   }
 
   /**
@@ -1469,18 +1858,71 @@ class GoogleMessagesChannel {
     }
   }
 
-  async send(conversationId, text, actionId) {
+  async send(conversationId, text, actionId, options = {}) {
     const saved = this.vault?.read?.()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
+    const rawItems = Array.isArray(options?.attachments) ? options.attachments : []
+    const encodedAttachments = []
+    const uploadBuffers = []
+    let totalUploadBytes = 0
+    if (rawItems.length > MAX_UPLOAD_ATTACHMENTS) {
+      throw new Error(
+        `Google Messages supports at most ${MAX_UPLOAD_ATTACHMENTS} attachments per message.`,
+      )
+    }
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const item = rawItems[i]
+      let buf
+      if (item && typeof item.path === "string" && item.path) {
+        buf = fs.readFileSync(item.path)
+      } else if (item && item.bytes) {
+        buf = Buffer.isBuffer(item.bytes) ? item.bytes : Buffer.from(item.bytes)
+      } else {
+        throw new Error("Attachment data is invalid.")
+      }
+      if (buf.byteLength === 0) {
+        throw new Error("Attachment is empty.")
+      }
+      if (buf.byteLength > MAX_UPLOAD_ATTACHMENT_BYTES) {
+        throw new Error("Attachment exceeds the 10 MB Google Messages upload limit.")
+      }
+      totalUploadBytes += buf.byteLength
+      if (totalUploadBytes > MAX_UPLOAD_TOTAL_BYTES) {
+        throw new Error("Attachments exceed the 25 MB Google Messages upload limit.")
+      }
+      const name =
+        typeof item.filename === "string" && item.filename
+          ? item.filename
+          : typeof item.name === "string" && item.name
+            ? item.name
+            : `attachment-${i + 1}`
+      const contentType =
+        typeof item.contentType === "string" && item.contentType
+          ? item.contentType
+          : "application/octet-stream"
+      uploadBuffers.push(buf)
+      encodedAttachments.push({
+        name,
+        contentType,
+        data: buf.toString("base64"),
+      })
+    }
     const sessionGen = this.sessionGeneration
     const accountId = saved.accountId
-    const response = await this.sidecar.request("/v1/send", {
+    const payload = {
       credentials: { session: saved.session },
       threadId: conversationId,
       text,
-    })
+      ...(encodedAttachments.length > 0 ? { attachments: encodedAttachments } : {}),
+    }
+    const response =
+      encodedAttachments.length > 0
+        ? await this.sidecar.request("/v1/send", payload, {
+            timeoutMs: MEDIA_UPLOAD_TIMEOUT_MS,
+          })
+        : await this.sidecar.request("/v1/send", payload)
     if (
       this.closed ||
       sessionGen !== this.sessionGeneration ||
@@ -1501,6 +1943,51 @@ class GoogleMessagesChannel {
       displayName: "You",
       isSelf: true,
     }
+    // Preserve sent attachment bytes locally when the bridge echo lacks media keys
+    // so newly sent files (including 2-10 MiB uploads) remain immediately viewable.
+    if (encodedAttachments.length > 0) {
+      const retainKeylessAttachment = (baseAtt, idx) => {
+        const enc = encodedAttachments[idx]
+        const buf = uploadBuffers[idx]
+        if (!enc || !buf) return baseAtt
+        const hasKeys = Boolean(
+          baseAtt.mediaId &&
+            baseAtt.decryptionKey,
+        )
+        if (hasKeys || baseAtt.inlineData) return baseAtt
+        const id =
+          typeof baseAtt.id === "string" && baseAtt.id.trim()
+            ? baseAtt.id.trim()
+            : `${normalized.id}-att-${idx}`
+        const cached = this.writeMediaCache(
+          this.mediaCachePath(saved.accountId, normalized.channelId, normalized.id, id),
+          buf,
+        )
+        return {
+          ...baseAtt,
+          id,
+          ...(cached ? { localCached: true } : {}),
+          ...(buf.byteLength <= 2 * 1024 * 1024 ? { inlineData: enc.data } : {}),
+        }
+      }
+      if (normalized.attachments.length === 0) {
+        normalized.attachments = encodedAttachments.map((enc, idx) =>
+          retainKeylessAttachment(
+            {
+              id: `${normalized.id}-att-${idx}`,
+              filename: enc.name,
+              contentType: enc.contentType,
+              size: uploadBuffers[idx].byteLength,
+            },
+            idx,
+          ),
+        )
+      } else {
+        normalized.attachments = normalized.attachments.map((att, idx) =>
+          retainKeylessAttachment(att, idx),
+        )
+      }
+    }
 
     this.db.exec("BEGIN IMMEDIATE")
     try {
@@ -1508,12 +1995,13 @@ class GoogleMessagesChannel {
         .prepare(
           `INSERT INTO messages(
             id, conversation_id, content, timestamp, sender_id, sender_name,
-            is_from_self, attachments_json, client_action_id
+            is_from_self, attachments_json, client_action_id, reply_to_id
           )
-          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             content = excluded.content,
             timestamp = excluded.timestamp,
+            attachments_json = excluded.attachments_json,
             client_action_id = COALESCE(messages.client_action_id, excluded.client_action_id)`,
         )
         .run(
@@ -1526,11 +2014,12 @@ class GoogleMessagesChannel {
           1,
           JSON.stringify(normalized.attachments),
           actionId || null,
+          normalized.replyToId || "",
         )
       this.db
         .prepare(
-          `INSERT INTO conversations(id, title, kind, latest_message_at)
-           VALUES(?, ?, ?, ?)
+          `INSERT INTO conversations(id, title, kind, latest_message_at, archived)
+           VALUES(?, ?, ?, ?, 0)
            ON CONFLICT(id) DO UPDATE SET
              latest_message_at = CASE
                WHEN excluded.latest_message_at > conversations.latest_message_at
@@ -1550,11 +2039,13 @@ class GoogleMessagesChannel {
       throw error
     }
 
-    const result = {
-      ...normalized,
-      accountId: saved.accountId,
-      ...(actionId ? { nonce: actionId } : {}),
-    }
+    const result = this.sanitizeMessageForClient(
+      {
+        ...normalized,
+        ...(actionId ? { nonce: actionId } : {}),
+      },
+      saved.accountId,
+    )
     this.onEvent({
       event: "message.created",
       accountId: saved.accountId,

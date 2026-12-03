@@ -63,15 +63,17 @@ function makeRuntime(accounts) {
     async call(method, service, ...args) {
       calls.push({ method, service, args })
       switch (method) {
-        case "status":
+        case "status": {
+          const matching = accounts.filter((a) => (a.service || "discord") === service)
           return {
-            connected: accounts.length > 0,
-            accounts: accounts.map((a) => ({
+            connected: matching.length > 0,
+            accounts: matching.map((a) => ({
               accountId: a.accountId,
               connected: a.connected !== false,
               user: { id: a.accountId, displayName: a.displayName, handle: a.handle },
             })),
           }
+        }
         case "conversations":
           return [
             {

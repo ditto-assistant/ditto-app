@@ -15,6 +15,9 @@ const {
 const MAX_ATTACHMENTS = 10
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const MAX_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024
+const GM_MAX_ATTACHMENTS = 5
+const GM_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const GM_MAX_TOTAL_UPLOAD_BYTES = 25 * 1024 * 1024
 const MAX_DOWNLOAD_ATTACHMENT_BYTES = 100 * 1024 * 1024
 const MAX_REFRESH_ATTACHMENT_URLS = 25
 const DISCORD_CDN_HOSTS = new Set([
@@ -22,6 +25,43 @@ const DISCORD_CDN_HOSTS = new Set([
   "media.discordapp.net",
 ])
 const SAFE_MIME_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i
+const GM_LOCAL_MEDIA_PREFIX = "local-media://googlemessages/"
+
+function parseGoogleMessagesLocalMediaUrl(raw) {
+  if (
+    typeof raw !== "string" ||
+    !raw.startsWith(GM_LOCAL_MEDIA_PREFIX) ||
+    raw.length > 2048
+  ) {
+    throw new Error("Only local Google Messages attachment URLs are supported.")
+  }
+  const rest = raw.slice(GM_LOCAL_MEDIA_PREFIX.length)
+  const parts = rest.split("/")
+  if (parts.length !== 3 || parts.some((p) => !p)) {
+    throw new Error("Invalid local Google Messages attachment URL.")
+  }
+  let channelId
+  let messageId
+  let attachmentId
+  try {
+    channelId = decodeURIComponent(parts[0])
+    messageId = decodeURIComponent(parts[1])
+    attachmentId = decodeURIComponent(parts[2])
+  } catch {
+    throw new Error("Invalid local Google Messages attachment URL.")
+  }
+  if (
+    !channelId ||
+    channelId.length > 150 ||
+    !messageId ||
+    messageId.length > 150 ||
+    !attachmentId ||
+    attachmentId.length > 200
+  ) {
+    throw new Error("Invalid local Google Messages attachment URL.")
+  }
+  return { channelId, messageId, attachmentId }
+}
 
 const services = new Set([
   "discord",
@@ -258,7 +298,7 @@ class ChannelRuntime {
       emit(event)
       if (
         event &&
-        event.service === "discord" &&
+        (event.service === "discord" || event.service === "googlemessages") &&
         [
           "login.completed",
           "connection.ready",
@@ -370,12 +410,21 @@ class ChannelRuntime {
     }
     return connected[0].accountId
   }
-  stageAttachments(attachments) {
+  stageAttachments(attachments, service = "discord") {
     if (!Array.isArray(attachments) || attachments.length === 0)
       return { dir: null, paths: [], items: [], hashes: [] }
-    if (attachments.length > MAX_ATTACHMENTS)
+    const isGoogleMessages = service === "googlemessages"
+    const maxCount = isGoogleMessages ? GM_MAX_ATTACHMENTS : MAX_ATTACHMENTS
+    const maxBytes = isGoogleMessages
+      ? GM_MAX_ATTACHMENT_BYTES
+      : MAX_ATTACHMENT_BYTES
+    const maxTotal = isGoogleMessages
+      ? GM_MAX_TOTAL_UPLOAD_BYTES
+      : MAX_TOTAL_UPLOAD_BYTES
+    const serviceLabel = isGoogleMessages ? "Google Messages" : "Discord"
+    if (attachments.length > maxCount)
       throw new Error(
-        `Discord messages support at most ${MAX_ATTACHMENTS} attachments.`
+        `${serviceLabel} messages support at most ${maxCount} attachments.`
       )
     const dir = fs.mkdtempSync(path.join(this.home, `.upload-${process.pid}-`))
     fs.chmodSync(dir, 0o700)
@@ -390,11 +439,15 @@ class ChannelRuntime {
           throw new Error("Attachment data is invalid.")
         const name = safeAttachmentFilename(item.name, i)
         const buffer = toUploadBuffer(item.bytes)
-        if (buffer.byteLength > MAX_ATTACHMENT_BYTES)
-          throw new Error(`"${name}" exceeds the 25 MB local safety limit.`)
+        if (buffer.byteLength > maxBytes)
+          throw new Error(
+            `"${name}" exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB local safety limit.`
+          )
         total += buffer.byteLength
-        if (total > MAX_TOTAL_UPLOAD_BYTES)
-          throw new Error("Attachments exceed the 100 MB local safety limit.")
+        if (total > maxTotal)
+          throw new Error(
+            `Attachments exceed the ${Math.round(maxTotal / (1024 * 1024))} MB local safety limit.`
+          )
         const contentType = safeAttachmentContentType(item.contentType)
         const subdir = path.join(dir, String(i))
         fs.mkdirSync(subdir, { mode: 0o700 })
@@ -495,7 +548,8 @@ class ChannelRuntime {
           service,
           requested || undefined
         )
-        if (service === "discord") this.relay?.refreshPresence()
+        if (service === "discord" || service === "googlemessages")
+          this.relay?.refreshPresence()
         return loggedOut
       }
       case "messages": {
@@ -527,8 +581,14 @@ class ChannelRuntime {
         const rawAttachments = Array.isArray(options.attachments)
           ? options.attachments
           : []
-        if (rawAttachments.length > 0 && service !== "discord")
-          throw new Error("Attachments are only supported for local Discord.")
+        if (
+          rawAttachments.length > 0 &&
+          service !== "discord" &&
+          service !== "googlemessages"
+        )
+          throw new Error(
+            "Attachments are only supported for local Discord and Google Messages."
+          )
         if (replyToId && service !== "discord")
           throw new Error("Replies are only supported for local Discord.")
         const text = typeof content === "string" ? content : ""
@@ -567,7 +627,7 @@ class ChannelRuntime {
           // a SendClaims intent so pre-send startup failures stay retryable.
           await this.channels.googleMessages.ensureReadyForSend()
         }
-        const staged = this.stageAttachments(rawAttachments)
+        const staged = this.stageAttachments(rawAttachments, service)
         try {
           return await this.sends.run(
             {
@@ -586,11 +646,10 @@ class ChannelRuntime {
                 text,
                 service === "imessage" ? handle : undefined,
                 actionId,
-                service === "discord"
+                service === "discord" || service === "googlemessages"
                   ? {
                       accountId,
-                      guildId,
-                      replyToId,
+                      ...(service === "discord" ? { guildId, replyToId } : {}),
                       attachmentPaths: staged.paths,
                       attachments: staged.items,
                     }
@@ -824,9 +883,21 @@ class ChannelRuntime {
         )
       }
       case "fetch-attachment": {
+        if (service === "googlemessages") {
+          const parsed = parseGoogleMessagesLocalMediaUrl(args[0])
+          const accountId = await this.resolveReadAccount(service, args[1])
+          const downloaded = await this.channels.fetchAttachment(
+            service,
+            parsed.channelId,
+            parsed.messageId,
+            parsed.attachmentId,
+            accountId
+          )
+          return { ...downloaded, url: args[0], refreshed: false }
+        }
         if (service !== "discord")
           throw new Error(
-            "Attachment downloads are supported only for local Discord."
+            "Attachment downloads are supported only for local Discord and Google Messages."
           )
         const targetUrl = validateDiscordCdnUrl(args[0])
         const accountId = await this.resolveReadAccount(service, args[1])
@@ -940,9 +1011,12 @@ class ChannelRuntime {
           optionalId(args[3], 256)
         )
       case "account":
-        if (args[0] !== "discord" || typeof args[2] !== "boolean")
+        if (
+          !["discord", "googlemessages"].includes(args[0]) ||
+          typeof args[2] !== "boolean"
+        )
           throw new Error(
-            "Account-level cloud sync is supported only for Discord."
+            "Account-level cloud sync is supported only for Discord and Google Messages."
           )
         return this.sync.setAccountSync(
           uid,

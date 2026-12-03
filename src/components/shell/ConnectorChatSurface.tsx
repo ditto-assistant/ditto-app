@@ -13,6 +13,9 @@ import {
   MAX_DISCORD_ATTACHMENT_BYTES,
   MAX_DISCORD_ATTACHMENTS,
   MAX_DISCORD_TOTAL_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+  MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
 } from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
@@ -475,6 +478,7 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  * remain downloadable even when the browser cannot decode their format.
  */
 type LocalDiscordAttachmentContext = {
+  service?: "discord" | "googlemessages"
   accountId: string
   channelId: string
   messageId: string
@@ -493,6 +497,10 @@ function isDiscordCDNURL(url: string): boolean {
   }
 }
 
+function isLocalGoogleMediaURL(url: string): boolean {
+  return url.startsWith("local-media://googlemessages/")
+}
+
 async function fetchLocalDiscordAttachmentBlob(
   url: string,
   ctx: LocalDiscordAttachmentContext,
@@ -503,8 +511,10 @@ async function fetchLocalDiscordAttachmentBlob(
   if (!fetcher) {
     throw new Error("Local attachment download is unavailable")
   }
+  const service =
+    ctx.service || (isLocalGoogleMediaURL(url) ? "googlemessages" : "discord")
   const result = await fetcher(
-    "discord",
+    service,
     url,
     ctx.accountId,
     ctx.channelId,
@@ -546,7 +556,7 @@ export const ConnectorAttachmentView: Component<{
   const canFetchViaLocalDiscord = (url = localURL() || props.attachment.url) =>
     !!props.localDiscord?.accountId &&
     !url.startsWith("blob:") &&
-    isDiscordCDNURL(url) &&
+    (isDiscordCDNURL(url) || isLocalGoogleMediaURL(url)) &&
     !!localBridge()?.channelFetchAttachment
 
   /** Opens media in the app's viewer instead of navigating away. */
@@ -598,6 +608,8 @@ export const ConnectorAttachmentView: Component<{
   let refreshToken = 0
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
+  const isLocalGoogleMedia = () => isLocalGoogleMediaURL(props.attachment.url)
+  const requiresAsyncFetch = () => isAuthenticated() || isLocalGoogleMedia()
   // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
   // function's dependencies notify unless the tracked signal is memoized. A
   // memo deduplicates identical (type, url) pairs so transcript reconciliation
@@ -612,6 +624,38 @@ export const ConnectorAttachmentView: Component<{
       setState("error")
       setError(t(msg("Attachment unavailable")))
       return ""
+    }
+    if (isLocalGoogleMedia()) {
+      const ctx = props.localDiscord
+      if (!ctx?.accountId || !localBridge()?.channelFetchAttachment) {
+        setState("error")
+        setError(t(msg("Attachment unavailable")))
+        return ""
+      }
+      if (!reset && state() === "loading") return ""
+      const token = ++refreshToken
+      setState("loading")
+      setError("")
+      try {
+        const fetched = await fetchLocalDiscordAttachmentBlob(
+          props.attachment.url,
+          ctx,
+          props.attachment.name,
+          props.attachment.contentType
+        )
+        if (token !== refreshToken) return ""
+        localBlob = fetched.blob
+        objectURL = URL.createObjectURL(fetched.blob)
+        setLocalURL(objectURL)
+        setState("ready")
+        props.onImageReady?.(objectURL)
+        return objectURL
+      } catch (err) {
+        if (token !== refreshToken) return ""
+        setError(localError(err) || t(msg("Attachment unavailable")))
+        setState("error")
+        return ""
+      }
     }
     if (!isAuthenticated()) {
       setLocalURL(props.attachment.url)
@@ -841,7 +885,7 @@ export const ConnectorAttachmentView: Component<{
     const url = key.slice(separator + 1)
     if (type === "file") return
     if (
-      !url.startsWith("/api/") ||
+      (!url.startsWith("/api/") && !isLocalGoogleMediaURL(url)) ||
       typeof IntersectionObserver === "undefined"
     ) {
       untrack(() => {
@@ -852,7 +896,7 @@ export const ConnectorAttachmentView: Component<{
 
   const observeTarget = createMemo(() =>
     props.attachment.type !== "file" &&
-    isAuthenticated() &&
+    requiresAsyncFetch() &&
     state() === "idle" &&
     typeof IntersectionObserver !== "undefined"
       ? root()
@@ -1056,6 +1100,33 @@ const ConnectorImageCollage: Component<{
 
   const fetchGalleryImage = (image: ConnectorAttachment, position: number) => {
     if (urls()[position] || !image.url || extraRequests.has(position)) return
+    if (isLocalGoogleMediaURL(image.url)) {
+      const ctx = props.localDiscord
+      if (!ctx?.accountId || !localBridge()?.channelFetchAttachment) {
+        viewer.updateMediaGalleryItem(galleryId, position, "", true)
+        return
+      }
+      const controller = new AbortController()
+      extraRequests.set(position, controller)
+      void fetchLocalDiscordAttachmentBlob(
+        image.url,
+        ctx,
+        image.name,
+        image.contentType
+      )
+        .then((fetched) => {
+          if (disposed || controller.signal.aborted) return
+          const url = URL.createObjectURL(fetched.blob)
+          extraURLs.push(url)
+          imageReady(position, url)
+        })
+        .catch(() => {
+          if (!disposed && !controller.signal.aborted)
+            viewer.updateMediaGalleryItem(galleryId, position, "", true)
+        })
+        .finally(() => extraRequests.delete(position))
+      return
+    }
     if (!image.url.startsWith("/api/")) {
       imageReady(position, image.url)
       return
@@ -1111,7 +1182,7 @@ const ConnectorImageCollage: Component<{
                 },
               }
             : {}),
-          ...(image.url.startsWith("/api/")
+          ...(image.url.startsWith("/api/") || isLocalGoogleMediaURL(image.url)
             ? {
                 retry: () =>
                   fetchGalleryImage(props.images[position], position),
@@ -5103,7 +5174,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // -------------------------------------------------------------- composer
 
-  const localSupportsAttachments = () => !local() || platform() === "discord"
+  const localSupportsAttachments = () =>
+    !local() || platform() === "discord" || platform() === "googlemessages"
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
@@ -5134,6 +5206,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         : new File([file], name, { type: file.type })
     })
     const isLocalDiscord = local() && platform() === "discord"
+    const isLocalGoogleMessages = local() && platform() === "googlemessages"
     const selection = addConnectorFiles(
       files(),
       named,
@@ -5143,10 +5216,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             maxBytes: MAX_DISCORD_TOTAL_BYTES,
             maxFileBytes: MAX_DISCORD_ATTACHMENT_BYTES,
           }
-        : {
-            maxFiles: CONNECTOR_SEND_MAX_FILES,
-            maxBytes: CONNECTOR_SEND_MAX_BYTES,
-          }
+        : isLocalGoogleMessages
+          ? {
+              maxFiles: MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+              maxBytes: MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
+              maxFileBytes: MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+            }
+          : {
+              maxFiles: CONNECTOR_SEND_MAX_FILES,
+              maxBytes: CONNECTOR_SEND_MAX_BYTES,
+            }
     )
     setFiles(selection.files)
     const capturedKey = composerDraft.scopeKey()
@@ -6325,16 +6404,25 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
                         localDiscord={
                           local() &&
-                          platform() === "discord" &&
+                          (platform() === "discord" ||
+                            platform() === "googlemessages") &&
                           localSelection()?.conversation
                             ? {
+                                service:
+                                  platform() === "googlemessages"
+                                    ? "googlemessages"
+                                    : "discord",
                                 accountId: resolveConversationAccountId(
-                                  "discord",
+                                  platform() === "googlemessages"
+                                    ? "googlemessages"
+                                    : "discord",
                                   localSelection()!.conversation
                                 ),
                                 channelId: localSelection()!.conversation!.id,
                                 messageId: extractLocalMessageId(
-                                  "discord",
+                                  platform() === "googlemessages"
+                                    ? "googlemessages"
+                                    : "discord",
                                   localSelection()!.conversation!.id,
                                   item().message.messageId,
                                   localSelection()!.conversation!.accountId

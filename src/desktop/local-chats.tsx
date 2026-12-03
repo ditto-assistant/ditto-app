@@ -68,6 +68,8 @@ import {
   untrack,
 } from "solid-js"
 import {
+  AccountCloudSyncControl,
+  ChatSyncHeaderButton,
   DiscordAccountCloudSyncControl,
   DiscordBotCloudSyncControl,
   DiscordChatSyncHeaderButton,
@@ -261,11 +263,31 @@ function DiscordSidebarSkeleton() {
   )
 }
 
+function formatLocalRelativeTime(iso?: string): string {
+  if (!iso) return ""
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms) || ms <= 0) return ""
+  const diffSec = Math.floor((Date.now() - ms) / 1000)
+  if (diffSec < 60) return "Just now"
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`
+  if (diffSec < 7 * 86400) return `${Math.floor(diffSec / 86400)}d`
+  try {
+    return new Date(ms).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    })
+  } catch {
+    return ""
+  }
+}
+
 export function LocalChatRow(props: {
   session: Session
   onNavigate?: () => void
   conversation?: LocalConversation
   compact?: boolean
+  showTimestamp?: boolean
   accountBadge?: string
   pinned?: boolean
   onContextMenu?: (event: MouseEvent) => void
@@ -286,6 +308,8 @@ export function LocalChatRow(props: {
   }
   const conv = () => props.conversation
   const isDiscord = () => props.session.metadata?.provider === "discord"
+  const isGoogleMessages = () =>
+    props.session.metadata?.provider === "googlemessages"
   const isDiscordGuildChannel = () => isDiscord() && !!conv()?.guildId
   const isDiscordDm = () => isDiscord() && !conv()?.guildId
   const labelText = () =>
@@ -295,14 +319,20 @@ export function LocalChatRow(props: {
   const hasRowActions = () => Boolean(props.onOpenMenu || props.onUnpin)
   const hasMentions = () => (conv()?.mentionCount ?? 0) > 0
   const hasUnread = () => conv()?.hasUnread === true
+  const timeLabel = () =>
+    props.showTimestamp || isGoogleMessages()
+      ? formatLocalRelativeTime(
+          conv()?.latestMessageAt || props.session.updatedAt
+        )
+      : ""
   return (
     <div
       class={[
         "studio-recent-row",
         {
           "is-selected": selected(),
-          "ditto-discord-row": isDiscord(),
-          "ditto-discord-row--dm": isDiscordDm(),
+          "ditto-discord-row": isDiscord() || isGoogleMessages(),
+          "ditto-discord-row--dm": isDiscordDm() || isGoogleMessages(),
           "ditto-discord-row--channel": isDiscordGuildChannel(),
           "ditto-discord-row--unread": hasUnread() || hasMentions(),
           "ditto-discord-row--thread": conv()?.kind === "thread",
@@ -315,7 +345,7 @@ export function LocalChatRow(props: {
       <button
         type="button"
         class="studio-recent ditto-discord-row-btn"
-        aria-label={`${props.session.title}${props.accountBadge ? ` (${props.accountBadge})` : ""}, Local ${props.session.metadata?.connector}`}
+        aria-label={`${props.session.title}${props.accountBadge ? ` (${props.accountBadge})` : ""}, ${isGoogleMessages() ? "Google Messages" : `Local ${props.session.metadata?.connector}`}`}
         aria-current={selected() ? "page" : undefined}
         onClick={() => {
           surfaces.openChatDirectory()
@@ -368,6 +398,9 @@ export function LocalChatRow(props: {
           </span>
         </Show>
         <span class="ditto-discord-row-title">{labelText()}</span>
+        <Show when={timeLabel()}>
+          <span class="ditto-discord-bot-time">{timeLabel()}</span>
+        </Show>
         <Show when={props.pinned}>
           <span class="ditto-discord-row-pin-indicator" aria-hidden="true">
             <Pin size={11} />
@@ -392,7 +425,7 @@ export function LocalChatRow(props: {
         <Show when={hasUnread() && !hasMentions()}>
           <span class="ditto-discord-unread-dot" aria-label="Unread" />
         </Show>
-        <Show when={!props.compact}>
+        <Show when={!props.compact && !isGoogleMessages()}>
           <span class="ditto-local-badge">Local</span>
         </Show>
       </button>
@@ -2158,6 +2191,7 @@ export function LocalChatRows(props: {
     Boolean(props.hasCloudBot || (props.botSessions?.length ?? 0) > 0)
   const [limit, setLimit] = createSignal(100)
   const [localSearch, setLocalSearch] = createSignal("")
+  const [showArchived, setShowArchived] = createSignal(false)
   const effectiveSearch = () =>
     props.search !== undefined ? props.search : localSearch()
   const updateSearch = (value: string) => {
@@ -2171,6 +2205,29 @@ export function LocalChatRows(props: {
         .includes(effectiveSearch().toLowerCase())
     )
   )
+  const activeRows = createMemo(() =>
+    service() === "googlemessages"
+      ? rows().filter((row) => row.archived !== true)
+      : rows()
+  )
+  const archivedRows = createMemo(() =>
+    service() === "googlemessages"
+      ? rows().filter((row) => row.archived === true)
+      : []
+  )
+  const legacyCloudGoogleMessages = createMemo(() => {
+    if (service() !== "googlemessages") return []
+    const needle = effectiveSearch().trim().toLowerCase()
+    const localIds = new Set((state()?.rows ?? []).map((r) => r.id))
+    return (props.botSessions ?? []).filter((session) => {
+      const tid = String(session.metadata?.threadId || "").trim()
+      if (tid && localIds.has(tid)) return false
+      if (!needle) return true
+      return (session.title || "").toLowerCase().includes(needle)
+    })
+  })
+  const isUnifiedHeaderService = () =>
+    service() === "discord" || service() === "googlemessages"
   const open = (conversation?: LocalConversation) => {
     const provider = service()
     if (!provider) return
@@ -2213,18 +2270,14 @@ export function LocalChatRows(props: {
     <Show when={service()}>
       <Show when={props.showSetup !== false}>
         <Show
-          when={service() === "discord"}
+          when={isUnifiedHeaderService()}
           fallback={
             <div class="ditto-local-setup-bar">
               <button
                 type="button"
                 class="studio-recent ditto-local-connection"
                 onClick={() => open()}
-                aria-label={
-                  service() === "googlemessages"
-                    ? "Manage Google Messages locally"
-                    : `Manage ${localServiceName(service()!)} on this Mac`
-                }
+                aria-label={`Manage ${localServiceName(service()!)} on this Mac`}
               >
                 <span>{connectionLabel()}</span>
                 <span class="ditto-local-badge">Local</span>
@@ -2236,7 +2289,7 @@ export function LocalChatRows(props: {
                   disabled={state()?.loading}
                   onClick={() => void refreshChannel(service()!)}
                   aria-label={`Refresh ${localServiceName(service()!)}`}
-                  title="Refresh servers and chats"
+                  title="Refresh chats"
                 >
                   <RefreshCw size={13} aria-hidden="true" />
                 </button>
@@ -2246,13 +2299,17 @@ export function LocalChatRows(props: {
         >
           <div
             class="ditto-discord-header"
-            data-testid="discord-sidebar-header"
+            data-testid={`${service()}-sidebar-header`}
           >
             <button
               type="button"
               class="ditto-discord-account-trigger"
               onClick={() => open()}
-              aria-label="Manage Discord accounts"
+              aria-label={
+                service() === "googlemessages"
+                  ? "Manage Google Messages account"
+                  : "Manage Discord accounts"
+              }
               title={connectionLabel()}
             >
               <span
@@ -2273,7 +2330,7 @@ export function LocalChatRows(props: {
             </button>
             <Show when={state()?.status?.connected}>
               <div class="ditto-discord-header-actions">
-                <Show when={multiAccountFlag()}>
+                <Show when={service() === "discord" && multiAccountFlag()}>
                   <button
                     type="button"
                     class="ditto-discord-header-btn ditto-discord-header-btn--add"
@@ -2306,8 +2363,12 @@ export function LocalChatRows(props: {
                   class="ditto-discord-header-btn ditto-discord-header-btn--icon"
                   disabled={state()?.loading}
                   onClick={() => void refreshChannel(service()!)}
-                  aria-label="Refresh Discord"
-                  title="Refresh servers and chats"
+                  aria-label={`Refresh ${localServiceName(service()!)}`}
+                  title={
+                    service() === "googlemessages"
+                      ? "Refresh Google Messages"
+                      : "Refresh servers and chats"
+                  }
                 >
                   <RefreshCw
                     size={13}
@@ -2322,12 +2383,13 @@ export function LocalChatRows(props: {
       </Show>
       <Show
         when={
-          service() === "discord" &&
+          isUnifiedHeaderService() &&
           props.showConversations !== false &&
           (props.search === undefined || props.onSearchChange !== undefined) &&
           (state()?.status?.connected ||
             (state()?.rows?.length ?? 0) > 0 ||
-            hasCloudBot())
+            hasCloudBot() ||
+            legacyCloudGoogleMessages().length > 0)
         }
       >
         <div class="ditto-discord-search">
@@ -2340,14 +2402,18 @@ export function LocalChatRows(props: {
             type="search"
             class="ditto-discord-search-input"
             placeholder={
-              state()?.status?.connected
-                ? "Search servers, channels, and DMs…"
-                : "Search Discord chats…"
+              service() === "googlemessages"
+                ? "Search chats"
+                : state()?.status?.connected
+                  ? "Search servers, channels, and DMs…"
+                  : "Search Discord chats…"
             }
             aria-label={
-              state()?.status?.connected
-                ? "Search Discord servers, channels, and DMs"
-                : "Search Discord chats"
+              service() === "googlemessages"
+                ? "Search Google Messages chats"
+                : state()?.status?.connected
+                  ? "Search Discord servers, channels, and DMs"
+                  : "Search Discord chats"
             }
             value={effectiveSearch()}
             onInput={(e) => updateSearch(e.currentTarget.value)}
@@ -2356,7 +2422,7 @@ export function LocalChatRows(props: {
             <button
               type="button"
               class="ditto-discord-search-clear"
-              aria-label="Clear Discord search"
+              aria-label={`Clear ${localServiceName(service()!)} search`}
               onClick={() => updateSearch("")}
             >
               <X size={13} aria-hidden="true" />
@@ -2437,7 +2503,36 @@ export function LocalChatRows(props: {
           }
           fallback={
             <>
-              <For each={rows().slice(0, limit())}>
+              <Show
+                when={
+                  service() === "googlemessages" &&
+                  props.showSetup !== false &&
+                  !state()?.status?.connected &&
+                  !state()?.loading &&
+                  !state()?.error &&
+                  activeRows().length === 0 &&
+                  archivedRows().length === 0 &&
+                  legacyCloudGoogleMessages().length === 0
+                }
+              >
+                <div
+                  class="ditto-discord-empty ditto-discord-empty--compact"
+                  data-testid="googlemessages-sidebar-disconnected"
+                >
+                  <p class="ditto-discord-empty-copy">
+                    Connect Google Messages to read and reply to your SMS and
+                    RCS chats here.
+                  </p>
+                  <button
+                    type="button"
+                    class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
+                    onClick={() => open()}
+                  >
+                    Connect Google Messages
+                  </button>
+                </div>
+              </Show>
+              <For each={activeRows().slice(0, limit())}>
                 {(row) => (
                   <LocalChatRow
                     session={
@@ -2448,11 +2543,13 @@ export function LocalChatRows(props: {
                       )!
                     }
                     conversation={row}
+                    compact={service() === "googlemessages"}
+                    showTimestamp={service() === "googlemessages"}
                     onNavigate={props.onNavigate}
                   />
                 )}
               </For>
-              <Show when={rows().length > limit()}>
+              <Show when={activeRows().length > limit()}>
                 <button
                   type="button"
                   class="studio-sidebar-retry"
@@ -2460,6 +2557,112 @@ export function LocalChatRows(props: {
                 >
                   Show more chats
                 </button>
+              </Show>
+              <Show when={archivedRows().length > 0}>
+                <div class="ditto-discord-section">
+                  <button
+                    type="button"
+                    class="ditto-discord-section-head"
+                    aria-expanded={
+                      showArchived() || effectiveSearch().trim().length > 0
+                        ? "true"
+                        : "false"
+                    }
+                    onClick={() => setShowArchived((v) => !v)}
+                  >
+                    <Show
+                      when={
+                        showArchived() || effectiveSearch().trim().length > 0
+                      }
+                      fallback={<ChevronRight size={13} aria-hidden="true" />}
+                    >
+                      <ChevronDown size={13} aria-hidden="true" />
+                    </Show>
+                    <span>Archived ({archivedRows().length})</span>
+                  </button>
+                  <Show
+                    when={showArchived() || effectiveSearch().trim().length > 0}
+                  >
+                    <For each={archivedRows().slice(0, 100)}>
+                      {(row) => (
+                        <LocalChatRow
+                          session={
+                            localSessions().find(
+                              (session) =>
+                                session.id ===
+                                localSessionID(
+                                  service()!,
+                                  row.id,
+                                  row.accountId
+                                )
+                            )!
+                          }
+                          conversation={row}
+                          compact
+                          showTimestamp
+                          onNavigate={props.onNavigate}
+                        />
+                      )}
+                    </For>
+                  </Show>
+                </div>
+              </Show>
+              <Show when={legacyCloudGoogleMessages().length > 0}>
+                <div class="ditto-discord-section">
+                  <div class="ditto-discord-section-head">
+                    <span>
+                      Cloud history ({legacyCloudGoogleMessages().length})
+                    </span>
+                  </div>
+                  <For each={legacyCloudGoogleMessages()}>
+                    {(session) => (
+                      <div
+                        class={[
+                          "studio-recent-row ditto-discord-row ditto-discord-row--dm",
+                          {
+                            "is-selected":
+                              props.activeBotThreadId === session.id &&
+                              !localSelection()?.conversation,
+                          },
+                        ]}
+                      >
+                        <button
+                          type="button"
+                          class="studio-recent ditto-discord-row-btn"
+                          onClick={() => props.onOpenBotSession?.(session)}
+                        >
+                          <ConnectorLogo provider="googlemessages" size={17} />
+                          <span class="ditto-discord-row-title">
+                            {session.title || "Google Messages chat"}
+                          </span>
+                          <Show
+                            when={formatLocalRelativeTime(
+                              session.lastActivityAt || session.updatedAt
+                            )}
+                          >
+                            {(label) => (
+                              <span class="ditto-discord-bot-time">
+                                {label()}
+                              </span>
+                            )}
+                          </Show>
+                        </button>
+                      </div>
+                    )}
+                  </For>
+                  <Show when={props.botHasMore}>
+                    <button
+                      type="button"
+                      class="studio-sidebar-retry"
+                      disabled={props.botLoadingMore}
+                      onClick={() => props.onLoadMoreBotSessions?.()}
+                    >
+                      {props.botLoadingMore
+                        ? "Loading more…"
+                        : "Show more cloud chats"}
+                    </button>
+                  </Show>
+                </div>
               </Show>
             </>
           }
@@ -3183,10 +3386,59 @@ function LocalChatSurfaceInner(props: {
           <strong>
             {selection().conversation?.title || localServiceName(service())}
           </strong>
-          <Show when={service() !== "discord"}>
+          <Show
+            when={service() !== "discord" && service() !== "googlemessages"}
+          >
             <span class="ditto-local-badge">Local</span>
           </Show>
         </header>
+      </Show>
+      <Show
+        when={
+          selection().conversation &&
+          state()?.status?.connected &&
+          service() === "googlemessages"
+        }
+      >
+        {(_) => {
+          const conv = () => selection().conversation!
+          return (
+            <header
+              class="ditto-discord-channel-bar"
+              data-testid="googlemessages-channel-bar"
+            >
+              <div class="ditto-discord-channel-meta">
+                <ConnectorLogo provider="googlemessages" size={20} />
+                <div class="ditto-discord-channel-titles">
+                  <div class="ditto-discord-channel-name-row">
+                    <strong>{conv().title || "Untitled conversation"}</strong>
+                    <Show when={conv().archived}>
+                      <span class="ditto-discord-guild-pill">Archived</span>
+                    </Show>
+                  </div>
+                </div>
+              </div>
+              <div class="ditto-discord-channel-actions">
+                <ChatSyncHeaderButton
+                  provider="googlemessages"
+                  conversationId={conv().id}
+                  accountId={activeConvAccountId() || undefined}
+                  onOpenAccounts={() =>
+                    setLocalSelection({ service: "googlemessages" })
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLocalSelection({ service: "googlemessages" })
+                  }
+                >
+                  Account
+                </button>
+              </div>
+            </header>
+          )
+        }}
       </Show>
       <Show
         when={
@@ -3765,11 +4017,15 @@ function LocalChatSurfaceInner(props: {
                   <>
                     <p>
                       Signed in as {state()?.status?.user?.displayName || "you"}
-                      . Choose a server channel or DM in the sidebar.
+                      .{" "}
+                      {service() === "googlemessages"
+                        ? "Choose a conversation in the sidebar."
+                        : "Choose a server channel or DM in the sidebar."}
                     </p>
                     <Show
                       when={
-                        service() === "discord" &&
+                        (service() === "discord" ||
+                          service() === "googlemessages") &&
                         Boolean(state()?.status?.connected) &&
                         connectedAccounts().length > 0
                       }
@@ -3788,11 +4044,18 @@ function LocalChatSurfaceInner(props: {
                                 <span>
                                   {state()?.status?.user?.handle
                                     ? `@${state()?.status?.user?.handle}`
-                                    : state()?.status?.user?.id || "Discord"}
+                                    : service() === "googlemessages"
+                                      ? "Google Messages"
+                                      : state()?.status?.user?.id || "Discord"}
                                 </span>
                               </div>
                             </div>
-                            <DiscordAccountCloudSyncControl
+                            <AccountCloudSyncControl
+                              provider={
+                                service() === "googlemessages"
+                                  ? "googlemessages"
+                                  : "discord"
+                              }
                               accountId={
                                 connectedAccounts()[0]?.accountId ||
                                 state()?.status?.user?.id ||
@@ -3801,7 +4064,7 @@ function LocalChatSurfaceInner(props: {
                               accountLabel={
                                 state()?.status?.user?.displayName ||
                                 state()?.status?.user?.handle ||
-                                "Discord"
+                                localServiceName(service())
                               }
                               excludedTitles={Object.fromEntries(
                                 (state()?.rows ?? []).map((r) => [
