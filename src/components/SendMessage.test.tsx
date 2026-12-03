@@ -13969,6 +13969,16 @@ describe("SendMessage", () => {
         expect(retryThumb).toHaveAttribute("data-upload-status", "failed")
         expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
         expect(tray.children).toHaveLength(3)
+        // Polite per-thumbnail live regions announce completion and failure
+        // without rendering any visible aggregate pill.
+        const liveStatuses = Array.from(
+          tray.querySelectorAll('[aria-live="polite"]')
+        ).map((el) => el.textContent)
+        expect(liveStatuses).toEqual([
+          "clip-1.png uploaded",
+          "Upload failed. Retry clip-2.png",
+          "clip-3.png uploaded",
+        ])
 
         // Retrying the failed thumbnail moves it to uploading -> ready without
         // re-uploading the already-ready thumbnails.

@@ -624,7 +624,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
           if (
             (clipboard.files && clipboard.files.length > 0) ||
             Array.from(clipboard.items ?? []).some(
-              (item) => item.kind === "file" || item.type.startsWith("image/")
+              (item) => item.kind === "file"
             )
           ) {
             return delegate()
