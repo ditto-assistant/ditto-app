@@ -447,12 +447,14 @@ export function useSidebarContextMenus() {
                 desktopOnly?: boolean
               }[]
             }>(["connector-attention", uid])
-            const hasActiveLegacyCloud = (attention?.connections ?? []).some(
-              (conn) =>
-                conn.provider?.toLowerCase() === "googlemessages" &&
-                conn.status !== "disconnected" &&
-                !conn.desktopOnly
-            )
+            const hasActiveLegacyCloud =
+              attention === undefined ||
+              (attention.connections ?? []).some(
+                (conn) =>
+                  conn.provider?.toLowerCase() === "googlemessages" &&
+                  conn.status !== "disconnected" &&
+                  !conn.desktopOnly
+              )
             if (!hasActiveLegacyCloud) {
               deps.surfaces.openChatDirectory()
               setLocalSelection({ service: "googlemessages" })

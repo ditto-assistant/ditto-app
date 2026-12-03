@@ -2217,7 +2217,12 @@ export function LocalChatRows(props: {
   )
   const legacyCloudGoogleMessages = createMemo(() => {
     if (service() !== "googlemessages") return []
-    if (state()?.loading && (state()?.rows?.length ?? 0) === 0) return []
+    if (
+      state()?.status?.connected !== false &&
+      state()?.loading &&
+      (state()?.rows?.length ?? 0) === 0
+    )
+      return []
     const needle = effectiveSearch().trim().toLowerCase()
     const localIds = new Set((state()?.rows ?? []).map((r) => r.id))
     return (props.botSessions ?? []).filter((session) => {
@@ -2842,6 +2847,29 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(qrExpiryTimer)
     clearTimeout(memberSearchTimer)
   })
+
+  // Clear lingering pairing visuals (emoji challenge / QR / Cancel sign-in)
+  // the instant the channel reports connected instead of waiting for pollLogin's
+  // next tick or initial catalog sync to return. Only fires when a pairing
+  // visual is actually active so in-flight disconnect() busy state is untouched.
+  createEffect(
+    () => ({
+      connected: Boolean(state()?.status?.connected),
+      loginPending: Boolean(state()?.status?.loginPending),
+      adding: addingAccount(),
+      hasPairingVisual: Boolean(pairingEmoji() || qr()),
+    }),
+    ({ connected, loginPending, adding, hasPairingVisual }) => {
+      if (!connected || loginPending || adding || !hasPairingVisual) return
+      ++loginGeneration
+      clearTimeout(loginTimer)
+      clearTimeout(qrExpiryTimer)
+      setBusy(false)
+      setQR("")
+      setPairingEmoji("")
+      setQRRateLimitWarning("")
+    }
+  )
 
   const pollLogin = async (
     provider: LocalService,
@@ -4280,7 +4308,13 @@ function LocalChatSurfaceInner(props: {
                 </div>
               </Show>
             </Show>
-            <Show when={pairingEmoji() && service() === "googlemessages"}>
+            <Show
+              when={
+                pairingEmoji() &&
+                service() === "googlemessages" &&
+                !state()?.status?.connected
+              }
+            >
               <div
                 class="ditto-local-qr-card ditto-local-emoji-card"
                 data-testid="local-gm-pairing-emoji"
@@ -4318,7 +4352,9 @@ function LocalChatSurfaceInner(props: {
                 </p>
               </div>
             </Show>
-            <Show when={qr()}>
+            <Show
+              when={qr() && (!state()?.status?.connected || addingAccount())}
+            >
               <div class="ditto-local-qr-card">
                 <Show when={addingAccount() && service() === "discord"}>
                   <strong>Scan to add another Discord account</strong>
@@ -4389,6 +4425,7 @@ function LocalChatSurfaceInner(props: {
               <Show
                 when={
                   busy() &&
+                  (!state()?.status?.connected || addingAccount()) &&
                   (service() === "discord" || service() === "googlemessages")
                 }
               >
