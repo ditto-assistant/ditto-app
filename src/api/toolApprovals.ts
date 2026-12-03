@@ -49,6 +49,13 @@ const ToolApprovalSchema = z.object({
   expiresAt: z.string().optional().default(""),
   executedAt: z.string().optional(),
   requiresPasskey: z.boolean().optional().default(false),
+  computerId: z.string().optional().default(""),
+  computerName: z.string().optional().default(""),
+  computerActionClass: z.string().optional().default(""),
+  computerTargetApp: z.string().optional().default(""),
+  computerTargetOrigin: z.string().optional().default(""),
+  screenshotUrl: z.string().optional().default(""),
+  canGrantScoped: z.boolean().optional().default(false),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -96,16 +103,22 @@ export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
  */
 export async function approveToolApproval(
   id: string,
-  options?: { passkeyProof?: string }
+  options?: { passkeyProof?: string; grantDurationMinutes?: number }
 ): Promise<ToolApproval> {
+  const body: { passkeyProof?: string; grantDurationMinutes?: number } = {}
+  if (options?.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (
+    typeof options?.grantDurationMinutes === "number" &&
+    options.grantDurationMinutes > 0
+  ) {
+    body.grantDurationMinutes = options.grantDurationMinutes
+  }
   return fetchDittoAPIOrThrow(
     () => `/api/v5/tool-approvals/${encodeURIComponent(id)}/approve`,
     ToolApprovalSchema,
     {
       method: "POST",
-      ...(options?.passkeyProof
-        ? { body: { passkeyProof: options.passkeyProof } }
-        : {}),
+      ...(Object.keys(body).length > 0 ? { body } : {}),
     }
   )
 }

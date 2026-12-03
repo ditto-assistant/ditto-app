@@ -175,7 +175,7 @@ export const NotificationActionLabel: Component<{
 /** The same production decision path serves the arrival drawer and history. */
 export async function runNotificationApproval(
   entry: Notification,
-  decision: "approve" | "reject"
+  decision: "approve" | "approve-15m" | "reject"
 ): Promise<void> {
   const approvalId = entry.approvalId
   if (!approvalId) return
@@ -185,7 +185,9 @@ export async function runNotificationApproval(
       ? entry.approvalRequiresPasskey
         ? allowToolApproval(approvalId, { requiresPasskey: true })
         : allowToolApproval(approvalId)
-      : declineToolApproval(approvalId))
+      : decision === "approve-15m"
+        ? allowToolApproval(approvalId, { grantDurationMinutes: 15 })
+        : declineToolApproval(approvalId))
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
     if (!accepted) {
@@ -197,7 +199,7 @@ export async function runNotificationApproval(
           ...current,
           approvalId: undefined,
           body:
-            decision === "approve"
+            decision !== "reject"
               ? "Couldn’t confirm whether this tool ran. Checking its current status before another decision."
               : "Couldn’t confirm the decision. Checking its current status before another decision.",
         })
@@ -262,6 +264,40 @@ export const NotificationApprovalActions: Component<{
           pending={isNotificationActionPending(props.entry.id, "approve")}
         />
       </button>
+      <Show
+        when={props.entry.approvalCanGrantScoped && !nativePasskeyBlocked()}
+      >
+        <button
+          type="button"
+          class="notification-action"
+          disabled={isNotificationPending(props.entry.id)}
+          aria-busy={
+            isNotificationActionPending(props.entry.id, "approve-15m")
+              ? "true"
+              : "false"
+          }
+          onClick={() =>
+            void runNotificationApproval(props.entry, "approve-15m")
+          }
+        >
+          <NotificationActionLabel
+            label={
+              props.entry.approvalTargetApp
+                ? t(msg("Allow {{app}} 15m"), {
+                    app: props.entry.approvalTargetApp,
+                  })
+                : t(msg("Allow 15m"))
+            }
+            pendingLabel={t(msg("Allowing…"))}
+            pending={isNotificationActionPending(props.entry.id, "approve-15m")}
+          />
+        </button>
+      </Show>
+      <Show when={props.entry.approvalActionClass === "sensitive"}>
+        <span class="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+          {t(msg("Sensitive · always asks"))}
+        </span>
+      </Show>
       <button
         type="button"
         class="notification-action"

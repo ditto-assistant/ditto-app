@@ -43,6 +43,8 @@ export const SessionHostSchema = z.object({
   revokedAt: z.string().nullish(),
   revokedReason: z.string().optional(),
   computerEnabled: z.boolean().optional(),
+  strictApprovalMode: z.boolean().optional(),
+  auditScreenshotsEnabled: z.boolean().optional(),
   lastSeenAt: z.string().nullish(),
 })
 export type SessionHost = z.infer<typeof SessionHostSchema>
@@ -237,7 +239,12 @@ export async function approveHostEnrollmentByCode(
 
 export async function updateHostSettings(
   hostId: string,
-  params: { displayName?: string; computerEnabled?: boolean }
+  params: {
+    displayName?: string
+    computerEnabled?: boolean
+    strictApprovalMode?: boolean
+    auditScreenshotsEnabled?: boolean
+  }
 ) {
   return fetchDittoAPIOrThrow(
     `/api/v5/hosts/${encodeURIComponent(hostId)}`,

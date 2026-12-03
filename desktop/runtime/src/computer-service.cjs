@@ -7,6 +7,7 @@ const http = require("node:http");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { installComputerHelper } = require("./computer-helper.cjs");
+const { ComputerLocalPolicy } = require("./computer-local-policy.cjs");
 
 // Configuration, permissions, process termination and updater tools stay host-only.
 const TOOLS = new Set([
@@ -128,6 +129,7 @@ class ComputerService {
     launch = launchSidecar,
     terminate = (pid) => process.kill(pid, "SIGTERM"),
     onChange = () => {},
+    localPolicy = null,
   } = {}) {
     this.paths = { ...paths };
     this.bundledApp = paths.app;
@@ -135,6 +137,8 @@ class ComputerService {
     this.launch = launch;
     this.terminate = terminate;
     this.onChange = onChange;
+    this.localPolicy =
+      localPolicy || new ComputerLocalPolicy({ userDataDir: dataDir });
     this.enabled = false;
     this.generation = 0;
     this.sessions = new Map();
@@ -314,6 +318,11 @@ class ComputerService {
   }
 
   async enable() {
+    if (this.localPolicy?.status().localStopped) {
+      throw new Error(
+        "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
+      );
+    }
     await this.prepare();
     const status = await this.status();
     if (!status.accessibility || !status.screenRecording)
@@ -373,6 +382,10 @@ class ComputerService {
   }
 
   async createSession() {
+    if (this.localPolicy?.status().localStopped)
+      throw new Error(
+        "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
+      );
     if (!this.enabled) throw new Error("Enable Computer Use in Ditto Desktop first.");
     const generation = this.generation;
     const id = randomUUID();
@@ -403,6 +416,29 @@ class ComputerService {
             JSON.stringify(args).length > 64000
           )
             throw new Error("Invalid computer tool arguments.");
+          // Mac-local safety rules (STOP state & denied apps) cannot be
+          // overridden by the server or any remote tool call.
+          if (this.localPolicy) {
+            const localDecision = this.localPolicy.evaluate(name, args);
+            if (!localDecision.allowed) {
+              this.localPolicy.appendLog({
+                toolName: name,
+                decision: "refused_locally",
+                outcome: "blocked",
+                code: localDecision.code,
+                reason: localDecision.reason,
+                args,
+              });
+              return {
+                isError: true,
+                content: [{ type: "text", text: localDecision.reason }],
+                structuredContent: {
+                  code: localDecision.code,
+                  decision: "refused_locally",
+                },
+              };
+            }
+          }
           // Changing background delivery to foreground must not repeat input
           // that may already have landed. Observe the target before retrying.
           const action = !tool.annotations.readOnlyHint;
@@ -479,6 +515,12 @@ class ComputerService {
             unverified = null;
           if (action && !result.isError && result.structuredContent?.effect !== "unverifiable")
             unverified = null;
+          this.localPolicy?.appendLog({
+            toolName: name,
+            decision: "granted",
+            outcome: result.isError ? "failed" : "succeeded",
+            args,
+          });
           return result;
         });
         this.callTail = call.catch(() => {});

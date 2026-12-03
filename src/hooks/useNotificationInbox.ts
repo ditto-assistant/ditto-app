@@ -237,6 +237,23 @@ function toStoreEntry(
       decidableById?.get(row.resourceId)?.requiresPasskey
         ? true
         : undefined,
+    approvalCanGrantScoped:
+      isDecidableApproval(row, decidable) &&
+      decidableById?.get(row.resourceId)?.canGrantScoped
+        ? true
+        : undefined,
+    approvalComputerName:
+      decidableById?.get(row.resourceId)?.computerName ||
+      (row.metadata?.computerName as string | undefined) ||
+      undefined,
+    approvalActionClass:
+      decidableById?.get(row.resourceId)?.computerActionClass ||
+      (row.metadata?.actionClass as string | undefined) ||
+      undefined,
+    approvalTargetApp:
+      decidableById?.get(row.resourceId)?.computerTargetApp ||
+      (row.metadata?.targetApp as string | undefined) ||
+      undefined,
     threadKey:
       row.agentId || row.kgId
         ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`

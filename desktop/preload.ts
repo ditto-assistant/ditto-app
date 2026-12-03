@@ -4,6 +4,7 @@ import { BROWSER_SIGN_IN_PROVIDERS } from "./browserSignInProviders"
 import { capabilitiesBridge } from "./capabilitiesPreload"
 import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
+import { computerKillSwitchPreload } from "./preloadComputerKillSwitch"
 import { computerPermissionsPreload } from "./preloadComputerPermissions"
 import { edgeNodePreload } from "./preloadEdgeNode"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
@@ -237,6 +238,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     },
   },
   computerLive: computerLivePreload,
+  computerLocalPolicy: computerKillSwitchPreload,
   computerPermissions: computerPermissionsPreload,
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,

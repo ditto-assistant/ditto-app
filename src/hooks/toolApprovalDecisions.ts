@@ -64,7 +64,7 @@ function passkeyErrorText(error: unknown): string {
  */
 export async function allowToolApproval(
   id: string,
-  options?: { requiresPasskey?: boolean }
+  options?: { requiresPasskey?: boolean; grantDurationMinutes?: number }
 ): Promise<boolean> {
   const revision = getNotificationScopeRevision()
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
@@ -80,7 +80,10 @@ export async function allowToolApproval(
       toast.error(passkeyErrorText(proof.err))
       return null
     }
-    return approveToolApproval(id, { passkeyProof: proof.ok })
+    return approveToolApproval(id, {
+      passkeyProof: proof.ok,
+      grantDurationMinutes: options?.grantDurationMinutes,
+    })
   }
   try {
     let approval: ToolApproval | null
@@ -89,7 +92,9 @@ export async function allowToolApproval(
       if (!approval) return false
     } else {
       try {
-        approval = await approveToolApproval(id)
+        approval = await approveToolApproval(id, {
+          grantDurationMinutes: options?.grantDurationMinutes,
+        })
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()

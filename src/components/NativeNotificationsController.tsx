@@ -17,6 +17,10 @@ import {
   registerNativeNotificationDevice,
 } from "@/api/nativeNotifications"
 import { ingestSocketNotification } from "@/components/notifications/notificationList"
+import {
+  allowToolApproval,
+  declineToolApproval,
+} from "@/hooks/toolApprovalDecisions"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import {
@@ -302,6 +306,33 @@ export default function NativeNotificationsController() {
         await FirebaseMessaging.addListener(
           "notificationActionPerformed",
           (event) => {
+            const actionId = event.actionId
+            const data = notificationData(event.notification.data)
+            const approvalId =
+              dataString(data, "approvalId", "approval_id") ||
+              (dataString(data, "resourceType", "resource_type") ===
+              "tool_approval"
+                ? dataString(data, "resourceId", "resource_id")
+                : "")
+            if (approvalId && actionId === "APPROVE_ACTION") {
+              void allowToolApproval(approvalId)
+              return
+            }
+            if (approvalId && actionId === "APPROVE_15M_ACTION") {
+              const mins =
+                Number.parseInt(
+                  dataString(data, "allowGrantMinutes", "allow_grant_minutes"),
+                  10
+                ) || 15
+              void allowToolApproval(approvalId, {
+                grantDurationMinutes: Math.max(1, Math.min(60, mins)),
+              })
+              return
+            }
+            if (approvalId && actionId === "DENY_ACTION") {
+              void declineToolApproval(approvalId)
+              return
+            }
             handleNotificationTap({
               id: event.notification.id,
               title: event.notification.title,

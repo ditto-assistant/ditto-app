@@ -21,6 +21,8 @@ export interface SimLocalHost {
   rawPresence: "online" | "idle" | "asleep" | "locked" | "offline"
   online: boolean
   enabled: boolean
+  strictApprovalMode?: boolean
+  auditScreenshotsEnabled?: boolean
   revoked: boolean
   keyAlg: string
   keyFingerprint: string
@@ -140,6 +142,61 @@ let simCliHost = makeDefaultCliHost()
 let simCloudRunning = true
 const simSelections = new Map<string, string>()
 
+export interface SimComputerGrant {
+  id: string
+  computerId: string
+  maxActionClass: "observe" | "act"
+  appName?: string
+  appBundleId?: string
+  origin?: string
+  grantedByUid: string
+  expiresAt: string
+  useCount: number
+  createdAt: string
+}
+
+export interface SimComputerAction {
+  id: string
+  computerId: string
+  toolName: string
+  actionClass: "observe" | "act" | "sensitive" | "denied_locally" | "lifecycle"
+  targetApp?: string
+  targetOrigin?: string
+  summary: string
+  decision: string
+  outcome: string
+  startedAt: string
+  createdAt: string
+}
+
+let simGrants: SimComputerGrant[] = [
+  {
+    id: "grant-sim-1",
+    computerId: "host:11111111-1111-4111-8111-111111111111",
+    maxActionClass: "act",
+    appName: "Notes",
+    grantedByUid: "sim-user",
+    expiresAt: new Date(Date.now() + 25 * 60_000).toISOString(),
+    useCount: 3,
+    createdAt: simulatorTimestamp,
+  },
+]
+
+let simActions: SimComputerAction[] = [
+  {
+    id: "action-sim-1",
+    computerId: "host:11111111-1111-4111-8111-111111111111",
+    toolName: "type_text",
+    actionClass: "act",
+    targetApp: "Notes",
+    summary: "Type text in Notes on MacBook Pro",
+    decision: "granted",
+    outcome: "succeeded",
+    startedAt: simulatorTimestamp,
+    createdAt: simulatorTimestamp,
+  },
+]
+
 function scopeKey(threadId: string, kgId: string): string {
   return `${kgId.trim()}::${threadId.trim() || "main"}`
 }
@@ -239,6 +296,11 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
         rawPresence: host.rawPresence,
         online: host.online,
         enabled: host.enabled,
+        strictApprovalMode: Boolean(host.strictApprovalMode),
+        auditScreenshotsEnabled: Boolean(host.auditScreenshotsEnabled),
+        activeGrantCount: simGrants.filter(
+          (g) => g.computerId === id && Date.parse(g.expiresAt) > Date.now()
+        ).length,
         selected: selectedId === id,
         keyAlg: host.keyAlg,
         keyFingerprint: host.keyFingerprint,
@@ -317,7 +379,12 @@ export function selectSimulatorComputer(
 
 export function updateSimulatorLocalHost(
   hostId: string,
-  patch: { displayName?: string; computerEnabled?: boolean }
+  patch: {
+    displayName?: string
+    computerEnabled?: boolean
+    strictApprovalMode?: boolean
+    auditScreenshotsEnabled?: boolean
+  }
 ) {
   if (hostId === simCliHost.id) {
     if (typeof patch.displayName === "string" && patch.displayName.trim()) {
@@ -338,6 +405,18 @@ export function updateSimulatorLocalHost(
   }
   if (typeof patch.computerEnabled === "boolean") {
     host.enabled = patch.computerEnabled
+    if (!patch.computerEnabled) {
+      simGrants = simGrants.filter((g) => g.computerId !== `host:${host.id}`)
+    }
+  }
+  if (typeof patch.strictApprovalMode === "boolean") {
+    host.strictApprovalMode = patch.strictApprovalMode
+    if (patch.strictApprovalMode) {
+      simGrants = simGrants.filter((g) => g.computerId !== `host:${host.id}`)
+    }
+  }
+  if (typeof patch.auditScreenshotsEnabled === "boolean") {
+    host.auditScreenshotsEnabled = patch.auditScreenshotsEnabled
   }
   return {
     id: host.id,
@@ -350,6 +429,8 @@ export function updateSimulatorLocalHost(
     enrolled: true,
     revoked: false,
     computerEnabled: host.enabled,
+    strictApprovalMode: Boolean(host.strictApprovalMode),
+    auditScreenshotsEnabled: Boolean(host.auditScreenshotsEnabled),
   }
 }
 
@@ -415,11 +496,79 @@ export function stopAllSimulatorComputers() {
       disabledHostIds.push(host.id)
     }
   }
+  const revokedGrantsCount = simGrants.length
+  simGrants = []
   const cloudPaused = simCloudRunning
   simCloudRunning = false
   return {
     disabledHostIds,
     disabledCount: disabledHostIds.length,
+    revokedGrantsCount,
+    cancelledApprovalsCount: 0,
     cloudPaused,
+  }
+}
+
+export function listSimulatorComputerGrants(computerId: string) {
+  return {
+    grants: simGrants.filter(
+      (g) => g.computerId === computerId && Date.parse(g.expiresAt) > Date.now()
+    ),
+  }
+}
+
+export function createSimulatorComputerGrant(
+  computerId: string,
+  body: {
+    maxActionClass?: "observe" | "act"
+    appName?: string
+    appBundleId?: string
+    origin?: string
+    durationMinutes?: number
+  }
+) {
+  const mins = Math.max(1, Math.min(60, Number(body.durationMinutes) || 30))
+  const now = new Date()
+  const grant: SimComputerGrant = {
+    id: `grant-sim-${Date.now()}`,
+    computerId,
+    maxActionClass: body.maxActionClass === "observe" ? "observe" : "act",
+    appName: body.appName,
+    appBundleId: body.appBundleId,
+    origin: body.origin,
+    grantedByUid: "sim-user",
+    expiresAt: new Date(now.getTime() + mins * 60_000).toISOString(),
+    useCount: 0,
+    createdAt: now.toISOString(),
+  }
+  simGrants = [grant, ...simGrants]
+  simActions = [
+    {
+      id: `action-sim-${Date.now()}`,
+      computerId,
+      toolName: "grant_created",
+      actionClass: "lifecycle",
+      targetApp: grant.appName,
+      summary: `Granted ${grant.maxActionClass} access (${mins} min)`,
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: now.toISOString(),
+      createdAt: now.toISOString(),
+    },
+    ...simActions,
+  ]
+  return { grant }
+}
+
+export function revokeSimulatorComputerGrant(grantId: string) {
+  const existing = simGrants.find((g) => g.id === grantId)
+  if (!existing) return null
+  simGrants = simGrants.filter((g) => g.id !== grantId)
+  return { grant: existing }
+}
+
+export function listSimulatorComputerActions(computerId: string) {
+  return {
+    actions: simActions.filter((a) => a.computerId === computerId),
   }
 }

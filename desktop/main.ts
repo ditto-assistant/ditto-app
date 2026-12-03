@@ -18,6 +18,10 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
+  type ComputerLocalPolicyLike,
+  registerComputerKillSwitch,
+} from "./computerKillSwitch"
+import {
   type ComputerServiceLike,
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
@@ -488,8 +492,35 @@ registerDesktopCapabilities({
   },
 })
 
-// Shared lazily-created ComputerService so Live Mode and Local Computers
-// permission onboarding never spawn two Ditto Computer Use.app helpers.
+// Shared lazily-created Mac-local policy and ComputerService so Live Mode,
+// permission onboarding, and the Layer-5 STOP kill switch share one policy.
+let sharedComputerLocalPolicy: ComputerLocalPolicyLike | undefined
+function getSharedComputerLocalPolicy(): ComputerLocalPolicyLike {
+  if (!sharedComputerLocalPolicy) {
+    const { ComputerLocalPolicy } = nativeRequire(
+      app.isPackaged
+        ? join(
+            app.getAppPath(),
+            "desktop/runtime/src/computer-local-policy.cjs"
+          )
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/computer-local-policy.cjs"
+          )
+    ) as {
+      ComputerLocalPolicy: new (opts: {
+        userDataDir: string
+        logsDir?: string
+      }) => ComputerLocalPolicyLike
+    }
+    sharedComputerLocalPolicy = new ComputerLocalPolicy({
+      userDataDir: app.getPath("userData"),
+      logsDir: app.getPath("logs"),
+    })
+  }
+  return sharedComputerLocalPolicy
+}
+
 let sharedComputerService: ComputerServiceLike | undefined
 function getSharedComputerService(): ComputerServiceLike {
   if (!sharedComputerService) {
@@ -501,10 +532,14 @@ function getSharedComputerService(): ComputerServiceLike {
             "../../desktop/runtime/src/computer-service.cjs"
           )
     ) as {
-      ComputerService: new (opts: { dataDir: string }) => ComputerServiceLike
+      ComputerService: new (opts: {
+        dataDir: string
+        localPolicy?: ComputerLocalPolicyLike
+      }) => ComputerServiceLike
     }
     sharedComputerService = new ComputerService({
       dataDir: app.getPath("userData"),
+      localPolicy: getSharedComputerLocalPolicy(),
     })
   }
   return sharedComputerService
@@ -536,6 +571,31 @@ registerComputerPermissions({
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
   onPermissionsChange: onComputerUsePermissionsChange,
+})
+
+const computerKillSwitch = registerComputerKillSwitch({
+  getLocalPolicy: getSharedComputerLocalPolicy,
+  stopComputerRuntime: async () => {
+    if (sharedComputerService) {
+      await sharedComputerService.stop()
+    }
+  },
+  openSafetySettings: () => {
+    const focused =
+      BrowserWindow.getFocusedWindow() ??
+      BrowserWindow.getAllWindows().find(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+    if (focused && !focused.isDestroyed()) {
+      focused.show()
+      focused.focus()
+      focused.webContents.send("desktop:command", "settings")
+    }
+  },
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
 })
 
 registerEdgeNode({
@@ -1087,6 +1147,9 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
     onCheckUpdates,
+    onStopLocalComputer: () => {
+      void computerKillSwitch.triggerLocalStop("app_menu")
+    },
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)

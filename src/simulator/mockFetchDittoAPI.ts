@@ -34,8 +34,12 @@ import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
+  createSimulatorComputerGrant,
   getSimulatorAllHosts,
   getSimulatorComputersList,
+  listSimulatorComputerActions,
+  listSimulatorComputerGrants,
+  revokeSimulatorComputerGrant,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
   stopAllSimulatorComputers,
@@ -6011,11 +6015,67 @@ const handleSimulatorRequest = (
     }
   }
 
+  const computerGrantsMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/grants$/
+  )
+  if (computerGrantsMatch) {
+    const computerId = decodeURIComponent(computerGrantsMatch[1] || "")
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: listSimulatorComputerGrants(computerId),
+      }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        maxActionClass?: "observe" | "act"
+        appName?: string
+        appBundleId?: string
+        origin?: string
+        durationMinutes?: number
+      }
+      return {
+        handled: true,
+        status: 201,
+        body: createSimulatorComputerGrant(computerId, body),
+      }
+    }
+  }
+
+  const revokeGrantMatch = path.match(/^\/api\/v5\/computers\/grants\/([^/]+)$/)
+  if (revokeGrantMatch && method === "DELETE") {
+    const grantId = decodeURIComponent(revokeGrantMatch[1] || "")
+    const res = revokeSimulatorComputerGrant(grantId)
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_grant_not_found", message: "Grant not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerActionsMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/actions(?:\?|$)/
+  )
+  if (computerActionsMatch && method === "GET") {
+    const computerId = decodeURIComponent(computerActionsMatch[1] || "")
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorComputerActions(computerId),
+    }
+  }
+
   if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
     const id = path.split("/").pop() || ""
     const body = (options.body ?? {}) as {
       displayName?: string
       computerEnabled?: boolean
+      strictApprovalMode?: boolean
+      auditScreenshotsEnabled?: boolean
     }
     const updated = updateSimulatorLocalHost(id, body)
     if (!updated) {

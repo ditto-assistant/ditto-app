@@ -229,6 +229,7 @@ export interface DittoDesktopAPI {
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
+  computerLocalPolicy?: DittoDesktopComputerLocalPolicyAPI
   computerPermissions?: DittoDesktopComputerPermissionsAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
@@ -637,6 +638,67 @@ export interface DesktopComputerPermissionsStatus {
 }
 
 /** Computer Use permission onboarding bridge (desktop/preloadComputerPermissions.ts). */
+export type DesktopComputerLocalPolicyResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+export interface DesktopComputerBuiltinDeniedApp {
+  id: string
+  label: string
+}
+
+export interface DesktopComputerLocalPolicyStatus {
+  supported: boolean
+  platform: string
+  hotkey: string
+  hotkeyRegistered: boolean
+  trayActive: boolean
+  localStopped: boolean
+  localStoppedAt: string | null
+  localStoppedReason: string | null
+  deniedApps: string[]
+  builtinDeniedApps: DesktopComputerBuiltinDeniedApp[]
+  logPath: string
+}
+
+export interface DesktopComputerLocalLogEntry {
+  ts: string
+  toolName: string
+  decision: string
+  outcome: string
+  code?: string
+  reason?: string
+  targetApp?: string
+  args?: Record<string, unknown>
+}
+
+export interface DittoDesktopComputerLocalPolicyAPI {
+  status(): Promise<
+    DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>
+  >
+  stop(
+    reason?: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  resume(): Promise<
+    DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>
+  >
+  addDeniedApp(
+    app: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  removeDeniedApp(
+    app: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  setDeniedApps(
+    apps: string[]
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  readLog(
+    limit?: number
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalLogEntry[]>>
+  onStatus(
+    callback: (status: DesktopComputerLocalPolicyStatus) => void
+  ): () => void
+}
+
 export interface DittoDesktopComputerPermissionsAPI {
   setAvailable?(
     available: boolean

@@ -112,7 +112,7 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
       title: t(msg("Stop all computers?")),
       content: t(
         msg(
-          "This pauses Ditto on every enrolled Mac and checkpoints your cloud computer. You can re-enable any Mac from its settings at any time."
+          "This pauses Ditto on every enrolled Mac, revokes all temporary grants, cancels pending computer approvals, and checkpoints your cloud computer."
         )
       ),
       confirmLabel: t(msg("Stop all computers")),
@@ -127,6 +127,24 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
           result.disabledCount === 1
             ? t(msg("1 Mac paused"))
             : t(msg("{{count}} Macs paused"), { count: result.disabledCount })
+        )
+      }
+      if (result.revokedGrantsCount > 0) {
+        parts.push(
+          result.revokedGrantsCount === 1
+            ? t(msg("1 grant revoked"))
+            : t(msg("{{count}} grants revoked"), {
+                count: result.revokedGrantsCount,
+              })
+        )
+      }
+      if (result.cancelledApprovalsCount > 0) {
+        parts.push(
+          result.cancelledApprovalsCount === 1
+            ? t(msg("1 approval cancelled"))
+            : t(msg("{{count}} approvals cancelled"), {
+                count: result.cancelledApprovalsCount,
+              })
         )
       }
       if (result.cloudPaused) {

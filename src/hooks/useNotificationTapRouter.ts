@@ -10,6 +10,7 @@ import {
   fileSuggestionTargetFromNotification,
   ingestSocketNotification,
   markNotificationSeen,
+  toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
@@ -252,6 +253,14 @@ export function useNotificationTapRouter() {
 
     const data = notificationData(dataValue)
     const kind = dataString(data, "kind", "type", "notificationType")
+    const resourceType = dataString(data, "resourceType", "resource_type")
+    if (
+      kind === "tool_approval_requested" ||
+      resourceType === "tool_approval"
+    ) {
+      toggleNotificationsPopover(true)
+      return true
+    }
     const agentID = dataString(data, "agentId", "agent_id")
     if (kind === "turn_completed" && agentID) {
       routeToThread({

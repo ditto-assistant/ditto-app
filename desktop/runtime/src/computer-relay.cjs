@@ -35,6 +35,10 @@ class ComputerRelay {
     this.onChange(this.status());
   }
   async link(token) {
+    if (this.service.localPolicy?.status().localStopped) {
+      this.stop("Local computer control is stopped on this Mac.");
+      return this.status();
+    }
     if (!this.service.enabled) {
       this.stop();
       return this.status();
@@ -117,6 +121,10 @@ class ComputerRelay {
     });
   }
   async handle(socket, frame) {
+    if (this.service.localPolicy?.status().localStopped) {
+      this.stop("Local computer control is stopped on this Mac.");
+      return;
+    }
     if (
       !UUID.test(frame.id) ||
       !UUID.test(frame.turnID) ||

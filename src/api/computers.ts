@@ -79,6 +79,9 @@ export const ComputerSchema = z.object({
   online: z.boolean().default(false),
   enabled: z.boolean().default(false),
   selected: z.boolean().default(false),
+  strictApprovalMode: z.boolean().optional(),
+  auditScreenshotsEnabled: z.boolean().optional(),
+  activeGrantCount: z.number().optional(),
   keyAlg: z.string().optional(),
   keyFingerprint: z.string().optional(),
   enrolledAt: z.string().nullish(),
@@ -118,11 +121,82 @@ export type ComputerSelectionResponse = z.infer<
 export const StopAllComputersResponseSchema = z.object({
   disabledHostIds: z.array(z.string()).default([]),
   disabledCount: z.number().default(0),
+  revokedGrantsCount: z.number().default(0),
+  cancelledApprovalsCount: z.number().default(0),
   cloudPaused: z.boolean().default(false),
 })
 export type StopAllComputersResponse = z.infer<
   typeof StopAllComputersResponseSchema
 >
+
+export const ComputerActionClassSchema = z.enum([
+  "observe",
+  "act",
+  "sensitive",
+  "denied_locally",
+  "lifecycle",
+])
+export type ComputerActionClass = z.infer<typeof ComputerActionClassSchema>
+
+export const ComputerGrantSchema = z.object({
+  id: z.string(),
+  computerId: z.string(),
+  hostId: z.string().optional(),
+  threadId: z.string().optional(),
+  maxActionClass: z.enum(["observe", "act"]).catch("act"),
+  appBundleId: z.string().optional(),
+  appName: z.string().optional(),
+  origin: z.string().optional(),
+  approvalId: z.string().optional(),
+  grantedByUid: z.string().optional(),
+  expiresAt: z.string(),
+  lastUsedAt: z.string().nullish(),
+  revokedAt: z.string().nullish(),
+  revokedReason: z.string().optional(),
+  useCount: z.number().default(0),
+  createdAt: z.string(),
+})
+export type ComputerGrant = z.infer<typeof ComputerGrantSchema>
+
+export const ComputerGrantsListSchema = z.object({
+  grants: z.array(ComputerGrantSchema).default([]),
+})
+export const ComputerGrantResponseSchema = z.object({
+  grant: ComputerGrantSchema,
+})
+
+export const ComputerActionRecordSchema = z.object({
+  id: z.string(),
+  computerId: z.string(),
+  hostId: z.string().optional(),
+  hostKeyFingerprint: z.string().optional(),
+  chatId: z.string().optional(),
+  requestId: z.string().optional(),
+  toolCallId: z.string().optional(),
+  toolName: z.string(),
+  actionClass: ComputerActionClassSchema.catch("act"),
+  targetApp: z.string().optional(),
+  targetOrigin: z.string().optional(),
+  summary: z.string().default(""),
+  sanitizedArgs: z.unknown().optional(),
+  decision: z.string().default(""),
+  grantId: z.string().optional(),
+  approvalId: z.string().optional(),
+  decidedByUid: z.string().optional(),
+  outcome: z.string().optional(),
+  error: z.string().optional(),
+  screenshotBlobKey: z.string().optional(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+})
+export type ComputerActionRecord = z.infer<typeof ComputerActionRecordSchema>
+
+export const ComputerActionsListSchema = z.object({
+  actions: z.array(ComputerActionRecordSchema).default([]),
+  nextBefore: z.string().optional(),
+})
+export type ComputerActionsList = z.infer<typeof ComputerActionsListSchema>
 
 export interface ComputerScope {
   threadId?: string
@@ -172,4 +246,51 @@ export async function stopAllComputers(
       },
     }
   )
+}
+
+export function buildComputerGrantsUrl(computerId: string): string {
+  return `/api/v5/computers/${encodeURIComponent(computerId)}/grants`
+}
+
+export function buildComputerActionsUrl(
+  computerId: string,
+  options?: { before?: string; limit?: number }
+): string {
+  const params = new URLSearchParams()
+  if (options?.limit) params.set("limit", String(options.limit))
+  if (options?.before) params.set("before", options.before)
+  const qs = params.toString()
+  return `/api/v5/computers/${encodeURIComponent(computerId)}/actions${qs ? `?${qs}` : ""}`
+}
+
+export async function createComputerGrant(
+  computerId: string,
+  params: {
+    maxActionClass: "observe" | "act"
+    appName?: string
+    appBundleId?: string
+    origin?: string
+    durationMinutes: number
+  }
+): Promise<ComputerGrant> {
+  const res = await fetchDittoAPIOrThrow(
+    buildComputerGrantsUrl(computerId),
+    ComputerGrantResponseSchema,
+    {
+      method: "POST",
+      body: params,
+    }
+  )
+  return res.grant
+}
+
+export async function revokeComputerGrant(
+  grantId: string
+): Promise<ComputerGrant> {
+  const res = await fetchDittoAPIOrThrow(
+    `/api/v5/computers/grants/${encodeURIComponent(grantId)}`,
+    ComputerGrantResponseSchema,
+    { method: "DELETE" }
+  )
+  return res.grant
 }
