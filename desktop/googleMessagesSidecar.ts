@@ -81,32 +81,32 @@ export interface GoogleMessagesSidecarManifest {
 /**
  * Pinned release manifest for `ditto-assistant/google-messages-bridge`.
  *
- * The SHA-256 digests below were verified against the public `v0.2.0` release,
+ * The SHA-256 digests below were verified against the public `v0.3.0` release,
  * which includes Developer ID-signed and notarized macOS binaries.
  */
 export const GOOGLE_MESSAGES_BRIDGE_MANIFEST: GoogleMessagesSidecarManifest = {
-  version: "v0.2.0",
+  version: "v0.3.0",
   repo: "ditto-assistant/google-messages-bridge",
   assets: {
     "darwin-arm64": {
       filename: "google-messages-bridge-darwin-arm64",
       sha256:
-        "79991dbe4fed253673b12679d6acda38ddca287c369b475cda1770a63a7ad4c2",
+        "4ff6faf34bcf4caf99c5ce5d08c5300267b2e77109a9bad89a2fc66756774582",
     },
     "darwin-x64": {
       filename: "google-messages-bridge-darwin-x64",
       sha256:
-        "4b457fe5d104107dc878ddeade3e5afb65cc433808233162db417766a3e7b9b7",
+        "28cce8d8801fe4b4e83112974dc446968c403ee0e760abbfd559775a6852e195",
     },
     "linux-x64": {
       filename: "google-messages-bridge-linux-x64",
       sha256:
-        "53e5aada338fa6dcf8836f713edce34f7961b90ecf227fa586da3d522d836a35",
+        "849a9e521abbe8b3092571ccbd3604d97672d29da2e73db27b24f7093d86f99f",
     },
     "win32-x64": {
       filename: "google-messages-bridge-win-x64.exe",
       sha256:
-        "77c89f26a74a53541c2252e655496d86376d8e33a5dfdf86972d573e84bd2b73",
+        "42e4e8cc9a453138e00c7c225b0dc1c586a32d8792a8f4da07605d15dcdc076d",
     },
   },
 }
@@ -1155,6 +1155,145 @@ export class GoogleMessagesSidecarManager {
         )
       }
       return parsed
+    } catch (error) {
+      if (error instanceof GoogleMessagesSidecarError) throw error
+      const cancelled = options.signal?.aborted === true
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        cancelled
+          ? "Local Google Messages bridge request was cancelled."
+          : error instanceof Error && error.name === "AbortError"
+            ? "Local Google Messages bridge request timed out."
+            : "Could not reach the local Google Messages bridge."
+      )
+    } finally {
+      clearTimeout(timer)
+      options.signal?.removeEventListener("abort", onAbort)
+    }
+  }
+
+  /**
+   * Sends an authenticated binary-response POST request to the loopback bridge
+   * (used for `/v1/media/download`), bounded to 25 MiB.
+   */
+  async requestBinary(
+    endpointPath: "/v1/media/download",
+    body: unknown,
+    options: SidecarRequestOptions = {}
+  ): Promise<{ bytes: Buffer; contentType: string }> {
+    if (options.signal?.aborted) {
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        "Local Google Messages bridge request was cancelled."
+      )
+    }
+    const { port, token } = await this.ensureRunning()
+    if (options.signal?.aborted) {
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        "Local Google Messages bridge request was cancelled."
+      )
+    }
+    const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    const onAbort = () => controller.abort()
+    if (options.signal?.aborted) onAbort()
+    else options.signal?.addEventListener("abort", onAbort, { once: true })
+
+    try {
+      const response = await this.fetchImpl(
+        `http://127.0.0.1:${port}${endpointPath}`,
+        {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        }
+      )
+      if (!response.ok) {
+        const parsed = (await response.json().catch(() => null)) as {
+          error?: string
+          retryAfterSeconds?: number
+        } | null
+        const message =
+          parsed && typeof parsed.error === "string" && parsed.error.trim()
+            ? parsed.error.trim().slice(0, 280)
+            : `Local Google Messages bridge returned HTTP ${response.status}.`
+        const err = new GoogleMessagesSidecarError(
+          "request_failed",
+          message
+        ) as GoogleMessagesSidecarError & {
+          httpStatus?: number
+          retryAfterSeconds?: number
+        }
+        err.httpStatus = response.status
+        const headerRetry = parseRetryAfterHeaderSeconds(
+          response.headers.get("retry-after")
+        )
+        const bodyRetry =
+          parsed && typeof parsed.retryAfterSeconds === "number"
+            ? parsed.retryAfterSeconds
+            : Number.NaN
+        const retrySecs =
+          Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? bodyRetry
+            : Number.isFinite(headerRetry) && headerRetry > 0
+              ? headerRetry
+              : 0
+        if (retrySecs > 0) err.retryAfterSeconds = Math.ceil(retrySecs)
+        throw err
+      }
+      const maxMediaBytes = 25 * 1024 * 1024
+      const chunks: Buffer[] = []
+      let total = 0
+      const reader = response.body?.getReader()
+      if (reader) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (!value || value.byteLength === 0) continue
+            total += value.byteLength
+            if (total > maxMediaBytes) {
+              await reader.cancel().catch(() => {})
+              throw new GoogleMessagesSidecarError(
+                "request_failed",
+                "Attachment exceeds the 25 MB download limit."
+              )
+            }
+            chunks.push(Buffer.from(value))
+          }
+        } finally {
+          reader.releaseLock()
+        }
+      } else {
+        const contentLength = Number(response.headers.get("content-length"))
+        if (Number.isFinite(contentLength) && contentLength > maxMediaBytes) {
+          throw new GoogleMessagesSidecarError(
+            "request_failed",
+            "Attachment exceeds the 25 MB download limit."
+          )
+        }
+        const arrayBuf = await response.arrayBuffer()
+        if (arrayBuf.byteLength > maxMediaBytes) {
+          throw new GoogleMessagesSidecarError(
+            "request_failed",
+            "Attachment exceeds the 25 MB download limit."
+          )
+        }
+        total = arrayBuf.byteLength
+        chunks.push(Buffer.from(arrayBuf))
+      }
+      const bytes = Buffer.concat(chunks, total)
+      const contentType =
+        response.headers.get("content-type")?.split(";")[0]?.trim() ||
+        "application/octet-stream"
+      return { bytes, contentType }
     } catch (error) {
       if (error instanceof GoogleMessagesSidecarError) throw error
       const cancelled = options.signal?.aborted === true

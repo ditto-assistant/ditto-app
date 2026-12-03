@@ -808,7 +808,11 @@ export default function Shell(props: ShellProps) {
   if (typeof window !== "undefined") {
     const isAppDrillProviderAvailable = (provider: string): boolean => {
       const target = normalizeChatSidebarProvider(provider)
-      if (target === "discord" && window.dittoDesktop?.channels) return true
+      if (
+        (target === "discord" || target === "googlemessages") &&
+        window.dittoDesktop?.channels
+      )
+        return true
       const providers = sidebarCounts?.()?.providers
       if (!providers) return true
       return providers.some(
@@ -1995,7 +1999,15 @@ function ShellHeader(props: {
                     fallback={
                       <>
                         <span class="studio-header-title">{headerTitle()}</span>
-                        <Show when={localHeaderSession()}>
+                        <Show
+                          when={
+                            localHeaderSession() &&
+                            localHeaderSession()?.metadata?.provider !==
+                              "discord" &&
+                            localHeaderSession()?.metadata?.provider !==
+                              "googlemessages"
+                          }
+                        >
                           <span class="ditto-local-badge">Local</span>
                         </Show>
                       </>
@@ -2027,7 +2039,14 @@ function ShellHeader(props: {
               >
                 {titleLogo()}
                 <span class="studio-header-title">{headerTitle()}</span>
-                <Show when={localHeaderSession()}>
+                <Show
+                  when={
+                    localHeaderSession() &&
+                    localHeaderSession()?.metadata?.provider !== "discord" &&
+                    localHeaderSession()?.metadata?.provider !==
+                      "googlemessages"
+                  }
+                >
                   <span class="ditto-local-badge">Local</span>
                 </Show>
               </button>

@@ -838,11 +838,13 @@ class LocalChannels {
     options = {},
   ) {
     const attachmentPaths =
-      service === "discord" && Array.isArray(options?.attachmentPaths)
+      (service === "discord" || service === "googlemessages") &&
+      Array.isArray(options?.attachmentPaths)
         ? options.attachmentPaths
         : [];
     const attachments =
-      service === "discord" && Array.isArray(options?.attachments)
+      (service === "discord" || service === "googlemessages") &&
+      Array.isArray(options?.attachments)
         ? options.attachments
         : [];
     const safeAccountId = validateAccountId(options?.accountId);
@@ -856,7 +858,10 @@ class LocalChannels {
       }
       if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
         throw new Error("A local send needs a stable intent identity.");
-      return this.googleMessages.send(conversationId, text, actionId);
+      return this.googleMessages.send(conversationId, text, actionId, {
+        attachmentPaths,
+        attachments,
+      });
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -1116,6 +1121,22 @@ class LocalChannels {
       },
       30000,
     );
+  }
+
+  async fetchAttachment(service, conversationId, messageId, attachmentId, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      return this.googleMessages.fetchAttachment(
+        conversationId,
+        messageId,
+        attachmentId,
+        safeAccountId,
+      );
+    }
+    throw new Error("Attachment downloads are not supported for this service.");
   }
 
   async receiptLookup(service, conversationId, actionId, accountId = "") {

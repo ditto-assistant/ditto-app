@@ -140,12 +140,44 @@ const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
 const [statusesLoaded, setStatusesLoaded] = createSignal(false)
 const [statusRefreshError, setStatusRefreshError] = createSignal("")
 const [loopError, setLoopError] = createSignal("")
-const openedDiscordChats = new Set<string>()
+const openedLocalChats = new Set<string>()
 let kick: (() => void) | undefined
 let cancelCurrent: (() => void) | undefined
 let activeSyncUid = ""
 
 export const useDesktopSyncStatuses = statuses
+
+export type AccountSyncProvider = "discord" | "googlemessages"
+
+/**
+ * Prioritizes a local Discord or Google Messages conversation for immediate
+ * on-demand cloud sync (for example when the user clicks an older chat on Desktop).
+ */
+export function touchLocalChatForSync(
+  provider: AccountSyncProvider,
+  conversationId: string,
+  accountId?: string,
+  options?: { refreshCatalog?: boolean; force?: boolean }
+): void {
+  if (conversationId) {
+    openedLocalChats.add(`${provider}:${accountId ?? ""}:${conversationId}`)
+    openedLocalChats.add(`${provider}::${conversationId}`)
+  }
+  const uid = activeSyncUid
+  const api = bridge()
+  if (!uid || !conversationId || typeof api?.chatSyncTouch !== "function") {
+    return
+  }
+  void api
+    .chatSyncTouch(uid, provider, conversationId, accountId, {
+      ...options,
+      force: options?.force ?? true,
+    })
+    .then(() => {
+      kick?.()
+    })
+    .catch(() => {})
+}
 
 /**
  * Prioritizes a Discord conversation for immediate on-demand cloud sync
@@ -156,24 +188,7 @@ export function touchDiscordChatForSync(
   accountId?: string,
   options?: { refreshCatalog?: boolean; force?: boolean }
 ): void {
-  if (conversationId) {
-    openedDiscordChats.add(`${accountId ?? ""}:${conversationId}`)
-    openedDiscordChats.add(`:${conversationId}`)
-  }
-  const uid = activeSyncUid
-  const api = bridge()
-  if (!uid || !conversationId || typeof api?.chatSyncTouch !== "function") {
-    return
-  }
-  void api
-    .chatSyncTouch(uid, "discord", conversationId, accountId, {
-      ...options,
-      force: options?.force ?? true,
-    })
-    .then(() => {
-      kick?.()
-    })
-    .catch(() => {})
+  touchLocalChatForSync("discord", conversationId, accountId, options)
 }
 
 // Mounted by the shared shell, so sync continues when the user moves to Code.
@@ -193,7 +208,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     setStatusesLoaded(false)
     setStatusRefreshError("")
     setLoopError("")
-    openedDiscordChats.clear()
+    openedLocalChats.clear()
     activeSyncUid = principal?.uid || ""
     if (!principal) return
     const uid = principal.uid
@@ -206,7 +221,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     let request: AbortController | undefined
     const pendingTouches = new Map<
       string,
-      { channelId: string; accountId?: string }
+      { provider: AccountSyncProvider; channelId: string; accountId?: string }
     >()
     const current = () => !stopped && user()?.uid === uid
     const refresh = async () => {
@@ -368,7 +383,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
               currentApi
                 ?.chatSyncTouch?.(
                   uid,
-                  "discord",
+                  item.provider,
                   item.channelId,
                   item.accountId
                 )
@@ -386,7 +401,13 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     const unsubscribeEvents =
       typeof api?.onChannelEvent === "function"
         ? api.onChannelEvent((event: ChannelEvent) => {
-            if (!current() || event.service !== "discord") return
+            if (
+              !current() ||
+              (event.service !== "discord" &&
+                event.service !== "googlemessages")
+            )
+              return
+            const provider: AccountSyncProvider = event.service
             const acctId = event.accountId || event.data?.accountId || undefined
             if (
               (event.event === "message.created" ||
@@ -395,11 +416,14 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
             ) {
               const channelId = event.data.channelId
               const isOpenedLocally =
-                openedDiscordChats.has(`${acctId ?? ""}:${channelId}`) ||
-                openedDiscordChats.has(`:${channelId}`)
-              const isDirectMessage = !event.data?.guildId
+                openedLocalChats.has(
+                  `${provider}:${acctId ?? ""}:${channelId}`
+                ) || openedLocalChats.has(`${provider}::${channelId}`)
+              const isDirectMessage =
+                provider === "googlemessages" || !event.data?.guildId
               if (isOpenedLocally || isDirectMessage) {
-                pendingTouches.set(`${acctId ?? ""}:${channelId}`, {
+                pendingTouches.set(`${provider}:${acctId ?? ""}:${channelId}`, {
+                  provider,
                   channelId,
                   accountId: acctId,
                 })
@@ -442,20 +466,23 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
   })
 }
 
-function findDiscordSource(accountId?: string): SyncStatus | undefined {
-  const discordSources = statuses().filter((s) => s.provider === "discord")
+function findAccountSource(
+  provider: AccountSyncProvider,
+  accountId?: string
+): SyncStatus | undefined {
+  const providerSources = statuses().filter((s) => s.provider === provider)
   if (accountId) {
-    return discordSources.find((s) => s.accountId === accountId)
+    return providerSources.find((s) => s.accountId === accountId)
   }
-  return discordSources.length === 1 ? discordSources[0] : undefined
+  return providerSources.length === 1 ? providerSources[0] : undefined
 }
 
 /**
- * Per-Discord-account global cloud sync control rendered inside each connected
- * local Discord account card. Whole-account sync is enabled by default; users
- * can pause/resume the entire account or manage excluded chats here.
+ * Per-account global cloud sync control rendered inside connected local
+ * Discord and Google Messages account cards.
  */
-export function DiscordAccountCloudSyncControl(props: {
+export function AccountCloudSyncControl(props: {
+  provider: AccountSyncProvider
   accountId: string
   accountLabel?: string
   excludedTitles?: Record<string, string>
@@ -465,7 +492,7 @@ export function DiscordAccountCloudSyncControl(props: {
   const [error, setError] = createSignal("")
   const [showExcluded, setShowExcluded] = createSignal(false)
 
-  const source = () => findDiscordSource(props.accountId)
+  const source = () => findAccountSource(props.provider, props.accountId)
   const statusUnknown = () => !source() && !statusesLoaded()
   const accountEnabled = () => {
     const s = source()
@@ -501,7 +528,7 @@ export function DiscordAccountCloudSyncControl(props: {
     try {
       const next = await api.chatSyncAccount(
         principal.uid,
-        "discord",
+        props.provider,
         props.accountId,
         nextEnabled
       )
@@ -530,7 +557,7 @@ export function DiscordAccountCloudSyncControl(props: {
     try {
       const next = await api.chatSyncSelect(
         principal.uid,
-        "discord",
+        props.provider,
         chatId,
         true,
         props.accountId
@@ -578,7 +605,7 @@ export function DiscordAccountCloudSyncControl(props: {
   return (
     <div
       class="ditto-local-account-sync"
-      data-testid={`discord-account-sync-${props.accountId}`}
+      data-testid={`${props.provider}-account-sync-${props.accountId}`}
     >
       <div class="ditto-local-account-sync-row">
         <div class="ditto-local-account-sync-copy">
@@ -679,6 +706,14 @@ export function DiscordAccountCloudSyncControl(props: {
   )
 }
 
+export function DiscordAccountCloudSyncControl(props: {
+  accountId: string
+  accountLabel?: string
+  excludedTitles?: Record<string, string>
+}) {
+  return <AccountCloudSyncControl provider="discord" {...props} />
+}
+
 /**
  * Global cloud sync toggle for the hosted Ditto Discord Bot account card.
  */
@@ -742,13 +777,12 @@ export function DiscordBotCloudSyncControl(props: {
 }
 
 /**
- * Subtle per-chat include/exclude button placed in the Discord channel header.
- * Once account-level cloud sync is enabled, clicking lets the user exclude or
- * re-include an individual chat without leaving the conversation. Legacy
- * per-chat Discord sources show synced chats accurately and let users stop
- * syncing a chat without widening consent scope.
+ * Subtle per-chat include/exclude button placed in the Discord or Google Messages
+ * channel header. Once account-level cloud sync is enabled, clicking lets the user
+ * exclude or re-include an individual chat without leaving the conversation.
  */
-export function DiscordChatSyncHeaderButton(props: {
+export function ChatSyncHeaderButton(props: {
+  provider: AccountSyncProvider
   conversationId: string
   accountId?: string
   onOpenAccounts?: () => void
@@ -756,12 +790,16 @@ export function DiscordChatSyncHeaderButton(props: {
   const { user } = useAuth()
   const [busy, setBusy] = createSignal(false)
 
-  const discordSources = () =>
-    statuses().filter((s) => s.provider === "discord")
+  const providerLabel = () =>
+    props.provider === "googlemessages" ? "Google Messages" : "Discord"
+  const providerSources = () =>
+    statuses().filter((s) => s.provider === props.provider)
   const unresolvedMultiAccount = () =>
-    !props.accountId && discordSources().length > 1
+    !props.accountId && providerSources().length > 1
   const source = () =>
-    unresolvedMultiAccount() ? undefined : findDiscordSource(props.accountId)
+    unresolvedMultiAccount()
+      ? undefined
+      : findAccountSource(props.provider, props.accountId)
   const accountEnabled = () => {
     if (unresolvedMultiAccount()) return false
     const s = source()
@@ -802,7 +840,7 @@ export function DiscordChatSyncHeaderButton(props: {
     try {
       const next = await api.chatSyncSelect(
         principal.uid,
-        "discord",
+        props.provider,
         props.conversationId,
         nextInclude,
         props.accountId || undefined
@@ -829,11 +867,11 @@ export function DiscordChatSyncHeaderButton(props: {
           isLegacyChatMode()
             ? legacyChatEnabled()
               ? "Synced to Ditto Cloud (per-chat) — click to stop syncing this chat"
-              : "Not synced to Ditto Cloud — open Accounts to manage cloud sync"
+              : "Not synced to Ditto Cloud — open Account to manage cloud sync"
             : !accountEnabled()
               ? hasPriorAccountConsent()
-                ? "Cloud sync is paused for this Discord account — open Accounts to resume"
-                : "Cloud sync is off for this Discord account — open Accounts to enable"
+                ? `Cloud sync is paused for this ${providerLabel()} account — open Account to resume`
+                : `Cloud sync is off for this ${providerLabel()} account — open Account to enable`
               : excluded()
                 ? "Excluded from cloud sync — click to include this chat"
                 : "Synced to Ditto Cloud — click to exclude this chat"
@@ -852,28 +890,20 @@ export function DiscordChatSyncHeaderButton(props: {
   )
 }
 
+export function DiscordChatSyncHeaderButton(props: {
+  conversationId: string
+  accountId?: string
+  onOpenAccounts?: () => void
+}) {
+  return <ChatSyncHeaderButton provider="discord" {...props} />
+}
+
 export function LocalChatCloudSync(props: {
   selection: LocalSelection
   accountId?: string
 }) {
-  const { user } = useAuth()
-  const [confirm, setConfirm] = createSignal(false)
-  const [busy, setBusy] = createSignal(false)
-  const [error, setError] = createSignal("")
   const effectiveAccountId = () =>
     props.accountId || props.selection?.conversation?.accountId || ""
-  createEffect(
-    () => [
-      props.selection?.service,
-      props.selection?.conversation?.id,
-      effectiveAccountId(),
-      user()?.uid,
-    ],
-    () => {
-      setConfirm(false)
-      setError("")
-    }
-  )
   const source = () => {
     const provider = props.selection?.service
     if (!provider) return undefined
@@ -887,130 +917,28 @@ export function LocalChatCloudSync(props: {
     const matching = statuses().filter((s) => s.provider === provider)
     return matching.length === 1 ? matching[0] : undefined
   }
-  const enabled = () =>
-    source()?.chats.some(
-      (c) => c.id === props.selection?.conversation?.id && c.enabled
-    ) || false
-  const select = async (value: boolean) => {
-    const principal = user()
-    const service = props.selection?.service
-    const conversation = props.selection?.conversation
-    if (!principal || !service || !conversation) return
-    const api = bridge()
-    if (!hasChatSyncBridge(api)) {
-      setError("Update Ditto Desktop to enable cloud sync for local chats.")
-      return
-    }
-    setBusy(true)
-    setError("")
-    cancelCurrent?.()
-    try {
-      const next = await api.chatSyncSelect(
-        principal.uid,
-        service,
-        conversation.id,
-        value,
-        effectiveAccountId() || undefined
-      )
-      if (user()?.uid === principal.uid) {
-        setStatuses(next)
-        setConfirm(false)
-        kick?.()
-      }
-    } catch (failure) {
-      setError(localError(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
 
-  // Discord uses account-level cloud sync (on by default) with a compact
-  // header toggle for per-chat exclusion. Never clutter the top of every
-  // Discord chat with a banner; surface only a genuine actionable error.
-  const discordFailure = () => {
-    if (props.selection?.service !== "discord") return ""
+  // Discord and Google Messages both use account-level cloud sync with a compact
+  // header toggle for per-chat exclusion. Never clutter the top of chats with a
+  // per-chat banner; surface only a genuine actionable error.
+  const accountSyncFailure = () => {
+    const svc = props.selection?.service
+    if (svc !== "discord" && svc !== "googlemessages") return ""
     const s = source()
-    if (s && s.accountEnabled === false) return ""
+    if (s && s.accountEnabled === false && s.syncMode === "account") return ""
     return s?.error || loopError() || ""
   }
 
   return (
-    <>
-      <Show when={discordFailure()}>
-        {(message) => (
-          <div class="ditto-chat-sync ditto-chat-sync--alert" role="status">
-            <span>{message()}</span>
-            <button type="button" onClick={() => kick?.()}>
-              Retry
-            </button>
-          </div>
-        )}
-      </Show>
-      <Show
-        when={
-          props.selection?.service === "googlemessages" &&
-          props.selection?.conversation
-        }
-      >
-        <div class="ditto-chat-sync">
-          <button
-            type="button"
-            disabled={busy() || !user()}
-            onClick={() =>
-              enabled() ? void select(false) : setConfirm(!confirm())
-            }
-          >
-            {enabled() ? "Pause cloud sync" : "Sync this chat to Ditto Cloud"}
+    <Show when={accountSyncFailure()}>
+      {(message) => (
+        <div class="ditto-chat-sync ditto-chat-sync--alert" role="status">
+          <span>{message()}</span>
+          <button type="button" onClick={() => kick?.()}>
+            Retry
           </button>
-          <Show when={enabled()}>
-            <span role="status">
-              {source()?.error ||
-                loopError() ||
-                (source()?.queued
-                  ? "Queued for cloud sync"
-                  : source()?.lastSynced
-                    ? "Synced to Ditto Cloud"
-                    : "Waiting for cloud sync")}
-            </span>
-            <Show when={source()?.error || loopError()}>
-              <button type="button" onClick={() => kick?.()}>
-                Retry
-              </button>
-            </Show>
-          </Show>
-          <Show when={!user()}>
-            <span>Sign in with Ditto to sync.</span>
-          </Show>
-          <Show when={confirm()}>
-            <div
-              class="ditto-chat-sync-consent"
-              role="group"
-              aria-label="Confirm chat cloud sync"
-            >
-              <p>
-                Upload this conversation’s available history and future messages
-                to your signed-in Ditto account. Ditto Cloud stores the
-                transcript and searchable memories. Your chat sign-in stays on
-                this Mac. Pausing stops future uploads; it does not delete
-                uploaded history.
-              </p>
-              <button
-                type="button"
-                disabled={busy()}
-                onClick={() => void select(true)}
-              >
-                Enable cloud sync for this chat
-              </button>
-              <button type="button" onClick={() => setConfirm(false)}>
-                Cancel
-              </button>
-            </div>
-          </Show>
-          <Show when={error()}>
-            <span role="alert">{error()}</span>
-          </Show>
         </div>
-      </Show>
-    </>
+      )}
+    </Show>
   )
 }

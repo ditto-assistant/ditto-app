@@ -328,6 +328,17 @@ export const canSendLocally = (selection: LocalSelection) =>
 
 const safeRemoteURL = (url?: string) =>
   /^https:\/\//i.test(url ?? "") ? url! : ""
+const safeLocalAttachmentURL = (url?: string, service?: LocalService) => {
+  const raw = (url ?? "").trim()
+  if (/^https:\/\//i.test(raw)) return raw
+  if (
+    service === "googlemessages" &&
+    raw.startsWith("local-media://googlemessages/")
+  ) {
+    return raw
+  }
+  return ""
+}
 const timestamp = (value: string) => {
   // SQLite's iMessage timestamps are UTC without an explicit offset.
   const normalized = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value)
@@ -849,7 +860,7 @@ export function localConnectorMessage(
     height?: number
     durationSecs?: number
   }[] = (message.attachments ?? []).map((attachment) => {
-    const primaryUrl = safeRemoteURL(attachment.url)
+    const primaryUrl = safeLocalAttachmentURL(attachment.url, service)
     const fallbackProxy = safeRemoteURL(attachment.proxyUrl)
     return {
       type: inferLocalAttachmentType(
@@ -971,6 +982,9 @@ export function localConnectorMessage(
 export const MAX_DISCORD_ATTACHMENTS = 10
 export const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
 export const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
+export const MAX_GOOGLE_MESSAGES_ATTACHMENTS = 5
+export const MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES = 10 * 1024 * 1024
+export const MAX_GOOGLE_MESSAGES_TOTAL_BYTES = 25 * 1024 * 1024
 
 /** Captures the destination before awaiting IPC; a later chat switch cannot retarget a send. */
 export async function sendLocalMessage(
@@ -1015,6 +1029,50 @@ export async function sendLocalMessage(
     throw new Error("This conversation is read-only on this Mac.")
   const { service, conversation } = selection
   const files = options?.files ?? []
+  if (service === "googlemessages") {
+    if (options?.replyToMessageId || options?.mentions?.length)
+      throw new Error(
+        "Google Messages currently supports text and attachments. Remove replies or mentions before sending."
+      )
+    const content = text.trim()
+    if (!content && files.length === 0)
+      throw new Error("Enter a message or attach a file.")
+    if (content.length > 8000)
+      throw new Error("Enter a message under 8,000 characters.")
+    if (files.length > MAX_GOOGLE_MESSAGES_ATTACHMENTS)
+      throw new Error(
+        `Google Messages supports at most ${MAX_GOOGLE_MESSAGES_ATTACHMENTS} attachments.`
+      )
+    let attachments:
+      | { name: string; bytes: Uint8Array; contentType?: string }[]
+      | undefined
+    if (files.length > 0) {
+      let total = 0
+      attachments = []
+      for (const file of files) {
+        if (file.size > MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES)
+          throw new Error(`"${file.name}" exceeds the 10 MB upload limit.`)
+        total += file.size
+        if (total > MAX_GOOGLE_MESSAGES_TOTAL_BYTES)
+          throw new Error("Attachments exceed the 25 MB total upload limit.")
+        const buffer = await file.arrayBuffer()
+        attachments.push({
+          name: file.name || "attachment",
+          bytes: new Uint8Array(buffer),
+          ...(file.type ? { contentType: file.type } : {}),
+        })
+      }
+    }
+    return bridge.channelSend(
+      service,
+      conversation!.id,
+      content,
+      conversation!.handle,
+      options?.retryActionId || crypto.randomUUID(),
+      conversation!.accountId || options?.localAccountId,
+      attachments?.length ? { attachments } : undefined
+    )
+  }
   if (service !== "discord") {
     if (files.length || options?.replyToMessageId || options?.mentions?.length)
       throw new Error(

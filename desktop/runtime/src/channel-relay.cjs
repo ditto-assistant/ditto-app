@@ -8,7 +8,7 @@ const {
 } = require("./discord-format.cjs")
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-const SUPPORTED_SERVICES = new Set(["discord"])
+const SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
 const RELAY_CAPABILITIES = ["send_attachments"]
 const MAX_FRAME_BYTES = 256 * 1024
 const MAX_DEADLINE_WINDOW_MS = 365_000
@@ -104,7 +104,7 @@ function validateJwtForUid(token, uid) {
 class ChannelRelay {
   constructor({
     channelRuntime,
-    services = ["discord"],
+    services = ["discord", "googlemessages"],
     onChange = () => {},
     emit = () => {},
     WebSocketImpl = WebSocket,
@@ -655,7 +655,31 @@ class ChannelRelay {
           accountId: target.accountId,
           channelId,
           messages: (Array.isArray(messages) ? messages : []).map((msg) => {
-            const formatted = formatDiscordMessageForCloud(msg)
+            const formatted =
+              service === "discord"
+                ? formatDiscordMessageForCloud(msg)
+                : {
+                    text: typeof msg.content === "string" ? msg.content : "",
+                    attachments: (Array.isArray(msg.attachments) ? msg.attachments : [])
+                      .slice(0, 10)
+                      .map((att) => ({
+                        type:
+                          typeof att.contentType === "string" && att.contentType.startsWith("image/")
+                            ? "image"
+                            : typeof att.contentType === "string" && att.contentType.startsWith("video/")
+                              ? "video"
+                              : typeof att.contentType === "string" && att.contentType.startsWith("audio/")
+                                ? "audio"
+                                : "file",
+                        name: typeof att.filename === "string" && att.filename ? att.filename : "Attachment",
+                        ...(safeHttpsUrl(att.url) ? { url: safeHttpsUrl(att.url) } : {}),
+                        ...(typeof att.id === "string" && att.id ? { sourceId: att.id } : {}),
+                        ...(typeof att.contentType === "string" && att.contentType ? { contentType: att.contentType } : {}),
+                        ...(typeof att.size === "number" && att.size > 0 ? { size: Math.trunc(att.size) } : {}),
+                        ...(typeof att.width === "number" && att.width > 0 ? { width: Math.trunc(att.width) } : {}),
+                        ...(typeof att.height === "number" && att.height > 0 ? { height: Math.trunc(att.height) } : {}),
+                      })),
+                  }
             return {
               id: msg.id,
               channelId: msg.channelId || channelId,

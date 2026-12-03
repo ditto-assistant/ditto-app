@@ -121,7 +121,7 @@ async function startPiTask({
       ? await channelAgent({
           channelRuntime,
           approve: approveChannelAction,
-          services: ["discord"],
+          services: ["discord", "googlemessages"],
           signal: channelAbort.signal,
         })
       : null

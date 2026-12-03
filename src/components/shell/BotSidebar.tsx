@@ -949,6 +949,25 @@ export default function BotSidebar(props: {
         <Match
           when={(() => {
             const current = sidebarDrill()
+            if (!window.dittoDesktop?.channels) return false
+            return (
+              (current?.kind === "app" &&
+                current.provider === "googlemessages") ||
+              (current?.kind === "local" &&
+                current.service === "googlemessages")
+            )
+          })()}
+        >
+          <UnifiedGoogleMessagesPane
+            mobile={props.mobile}
+            onBack={() => setSidebarDrill(null)}
+            onBeforeOpen={dropPendingOpen}
+            onNavigate={props.onNavigate}
+          />
+        </Match>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
             return (
               !window.dittoDesktop?.channels &&
               current?.kind === "app" &&
@@ -1678,6 +1697,86 @@ function UnifiedDiscordPane(props: {
         onLoadMoreBotSessions={() => void lane.fetchNextPage()}
         activeBotThreadId={!props.mobile ? threads.activeThreadId() : null}
         onOpenBotSession={openBotSession}
+        onNavigate={props.onNavigate}
+      />
+    </section>
+  )
+}
+
+function UnifiedGoogleMessagesPane(props: {
+  mobile?: boolean
+  onBack: () => void
+  onBeforeOpen?: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
+  const [search, setSearch] = createSignal("")
+  const lane = useAppScopedThreads({
+    provider: () => "googlemessages",
+    agentId: () => "",
+    search,
+    enabled: () => true,
+  })
+  const cloudRows = createMemo(() =>
+    lane
+      .sessions()
+      .filter(
+        (session) =>
+          session.status !== "archived" &&
+          session.status !== "deleted" &&
+          !isDittoCodeSession(session) &&
+          session.metadata?.source !== "desktop-local"
+      )
+  )
+  onSettled(() => {
+    const gmState = channels().googlemessages
+    if (!gmState?.status && !gmState?.loading) {
+      void refreshChannel("googlemessages")
+    }
+  })
+  const openCloudSession = (session: Session): void => {
+    props.onBeforeOpen?.()
+    clearLocalSelection()
+    threads.registerThreadMetadata(session)
+    surfaces.openThread(session.id)
+    props.onNavigate?.()
+  }
+  return (
+    <section
+      class="bot-threads bot-threads--googlemessages"
+      aria-label={APP_LABELS.googlemessages}
+    >
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider="googlemessages" size={28} />
+        <h3>{APP_LABELS.googlemessages}</h3>
+      </div>
+      <LocalChatRows
+        provider="googlemessages"
+        showSetup
+        search={search()}
+        onSearchChange={setSearch}
+        botSessions={cloudRows()}
+        botLoading={lane.isPending() && cloudRows().length === 0}
+        botHasMore={lane.hasNextPage()}
+        botLoadingMore={lane.isFetching()}
+        onLoadMoreBotSessions={() => void lane.fetchNextPage()}
+        activeBotThreadId={!props.mobile ? threads.activeThreadId() : null}
+        onOpenBotSession={openCloudSession}
         onNavigate={props.onNavigate}
       />
     </section>

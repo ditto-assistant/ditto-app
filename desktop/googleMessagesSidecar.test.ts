@@ -548,4 +548,65 @@ process.on("SIGTERM", () => {
       await manager.close()
     }
   })
+
+  it("streams requestBinary responses and cancels immediately when exceeding 25 MiB", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+
+    let cancelled = false
+    let chunksPulled = 0
+    const oneMiB = new Uint8Array(1024 * 1024)
+    let mode: "ok" | "oversized" = "ok"
+
+    const fetchImpl = vi.fn(async () => {
+      if (mode === "ok") {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1, 2, 3]))
+            controller.enqueue(new Uint8Array([4, 5]))
+            controller.close()
+          },
+        })
+        return new Response(body, {
+          status: 200,
+          headers: { "content-type": "image/jpeg; charset=binary" },
+        })
+      }
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksPulled += 1
+          controller.enqueue(oneMiB)
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" },
+      })
+    }) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      isPackaged: false,
+      fetchImpl,
+    })
+    // Simulate a running sidecar directly so requestBinary exercises fetchImpl.
+    vi.spyOn(manager, "ensureRunning").mockResolvedValue({
+      port: 41234,
+      token: "tok",
+    })
+
+    const small = await manager.requestBinary("/v1/media/download", {})
+    expect(small.contentType).toBe("image/jpeg")
+    expect(Array.from(small.bytes)).toEqual([1, 2, 3, 4, 5])
+
+    mode = "oversized"
+    await expect(
+      manager.requestBinary("/v1/media/download", {})
+    ).rejects.toThrow(/25 MB download limit/i)
+    expect(cancelled).toBe(true)
+    expect(chunksPulled).toBeLessThanOrEqual(27)
+  })
 })

@@ -20,6 +20,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 import {
+  AccountCloudSyncControl,
   DesktopChatSync,
   DiscordAccountCloudSyncControl,
   DiscordChatSyncHeaderButton,
@@ -318,27 +319,46 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
     warnSpy.mockRestore()
   })
 
-  it("keeps Google Messages per-chat opt-in and shows update hint when bridge is older", async () => {
+  it("uses account-level cloud sync for Google Messages, hides per-chat banner, and shows update hint when bridge is older", async () => {
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
       platform: "electron",
-      channels: {},
+      channels: {
+        chatSyncStatus: vi.fn().mockResolvedValue([]),
+        chatSyncPrepare: vi.fn().mockResolvedValue(null),
+        chatSyncSelect: vi.fn().mockResolvedValue([]),
+        chatSyncRegistered: vi.fn().mockResolvedValue(undefined),
+        chatSyncAck: vi.fn().mockResolvedValue(undefined),
+        chatSyncPaused: vi.fn().mockResolvedValue(undefined),
+        chatSyncFailed: vi.fn().mockResolvedValue(undefined),
+      },
     }
 
-    const { getByText, getByRole } = render(() => (
-      <LocalChatCloudSync
-        selection={{
-          service: "googlemessages",
-          conversation: {
-            id: "chan-1",
-            title: "SMS thread",
-            kind: "direct",
-          },
-        }}
-      />
+    const { getByText, queryByText, getByRole } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <LocalChatCloudSync
+          selection={{
+            service: "googlemessages",
+            conversation: {
+              id: "chan-1",
+              title: "SMS thread",
+              kind: "direct",
+            },
+          }}
+        />
+        <AccountCloudSyncControl
+          provider="googlemessages"
+          accountId="gm-acct-1"
+          accountLabel="user@example.com"
+        />
+      </>
     ))
 
-    await fireEvent.click(getByText("Sync this chat to Ditto Cloud"))
-    await fireEvent.click(getByText("Enable cloud sync for this chat"))
+    expect(queryByText("Sync this chat to Ditto Cloud")).toBeNull()
+    await waitFor(() => {
+      expect(getByText("Enable cloud sync")).toBeTruthy()
+    })
+    await fireEvent.click(getByText("Enable cloud sync"))
 
     await waitFor(() => {
       expect(getByRole("alert").textContent).toMatch(/Update Ditto Desktop/i)

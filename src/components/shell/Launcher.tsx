@@ -200,7 +200,9 @@ export default function Launcher(props: {
         <Show
           when={
             window.dittoDesktop?.channels &&
-            localServices.some((service) => service !== "discord")
+            localServices.some(
+              (service) => service !== "discord" && service !== "googlemessages"
+            )
           }
         >
           <DropdownMenuGroup class="launcher__group">
@@ -209,7 +211,10 @@ export default function Launcher(props: {
             </DropdownMenuLabel>
             <div class="launcher__grid">
               <For
-                each={localServices.filter((service) => service !== "discord")}
+                each={localServices.filter(
+                  (service) =>
+                    service !== "discord" && service !== "googlemessages"
+                )}
               >
                 {(service) => (
                   <Cell

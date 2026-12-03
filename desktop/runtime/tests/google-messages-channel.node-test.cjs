@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { ChannelRuntime } = require("../channel-host.cjs");
+const { GoogleMessagesChannel } = require("../src/google-messages-channel.cjs");
 
 function createInMemoryVault(available = true) {
   let record = null;
@@ -841,6 +842,364 @@ test("GoogleMessagesChannel keeps fetching short cursor pages and propagates err
     await assert.rejects(
       channel.messages("conv-1", 5, "m-4", "gm-acct-1"),
       /local account changed/i,
+    );
+  } finally {
+    await channel.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel persists archived state, downloads encrypted media via ChannelRuntime without leaking keys, and uploads attachments", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-media-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-media",
+    displayName: "user@example.com",
+    session: "sealed-session-1",
+  });
+
+  let downloadCalls = 0;
+  let lastSendBody = null;
+  const runtime = new ChannelRuntime({
+    home,
+    binaryDir: home,
+    allowLocal: true,
+    emit: () => {},
+    googleMessagesDeps: {
+      vault,
+      syncMinIntervalMs: 0,
+      threadFetchMinIntervalMs: 0,
+      backgroundSyncIntervalMs: 0,
+      sidecar: {
+        isConfigured: () => true,
+        ensureRunning: async () => ({ port: 12345, token: "t" }),
+        stop: async () => {},
+        close: async () => {},
+        request: async (endpoint, body) => {
+          if (endpoint === "/v1/sync") {
+            return {
+              threads: [
+                {
+                  threadId: "conv-active",
+                  threadName: "Wife Romanee",
+                  threadKind: "dm",
+                  lastMessageAt: "2026-12-02T12:00:00.000Z",
+                  archived: false,
+                },
+                {
+                  threadId: "conv-spam",
+                  threadName: "37994",
+                  threadKind: "dm",
+                  lastMessageAt: "2026-12-02T11:50:00.000Z",
+                  archived: true,
+                },
+              ],
+              messages: [],
+              nextCursor: "cur-1",
+            };
+          }
+          if (endpoint === "/v1/thread-messages") {
+            return {
+              messages: [
+                {
+                  threadId: "conv-active",
+                  messageId: "m-photo",
+                  timestamp: "2026-12-02T12:00:00.000Z",
+                  text: "Look at this",
+                  senderName: "Wife Romanee",
+                  isFromSelf: false,
+                  replyToMessageId: "m-parent",
+                  attachments: [
+                    {
+                      type: "image",
+                      name: "PXL_1234.jpg",
+                      contentType: "image/jpeg",
+                      size: 4200,
+                      width: 800,
+                      height: 600,
+                      mediaId: "media-xyz",
+                      decryptionKey: "c2VjcmV0LWtleQ==",
+                    },
+                  ],
+                },
+              ],
+              nextCursor: "",
+              hasMore: false,
+            };
+          }
+          if (endpoint === "/v1/send") {
+            lastSendBody = body;
+            return {
+              message: {
+                threadId: "conv-active",
+                messageId: "m-sent-1",
+                timestamp: "2026-12-02T12:05:00.000Z",
+                text: body.text || "",
+                senderName: "You",
+                isFromSelf: true,
+                attachments: [
+                  {
+                    type: "image",
+                    name: "reply.png",
+                    contentType: "image/png",
+                    mediaId: "uploaded-1",
+                    decryptionKey: "dXBsb2FkLWtleQ==",
+                  },
+                ],
+              },
+            };
+          }
+          throw new Error(`unexpected endpoint ${endpoint}`);
+        },
+        requestBinary: async (endpoint, body) => {
+          assert.equal(endpoint, "/v1/media/download");
+          assert.equal(body.mediaId, "media-xyz");
+          assert.equal(body.decryptionKey, "c2VjcmV0LWtleQ==");
+          downloadCalls += 1;
+          return {
+            bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+            contentType: "image/jpeg",
+          };
+        },
+      },
+    },
+  });
+
+  try {
+    const convs = await runtime.call("conversations", "googlemessages");
+    assert.equal(convs.length, 2);
+    assert.equal(convs.find((c) => c.id === "conv-active").archived, false);
+    assert.equal(convs.find((c) => c.id === "conv-spam").archived, true);
+
+    const msgs = await runtime.call("messages", "googlemessages", "conv-active", 50);
+    assert.equal(msgs.length, 1);
+    assert.equal(msgs[0].replyToId, "m-parent");
+    const att = msgs[0].attachments[0];
+    assert.equal(att.filename, "PXL_1234.jpg");
+    assert.equal(att.contentType, "image/jpeg");
+    assert.equal(att.decryptionKey, undefined, "decryptionKey must never leak to renderer");
+    assert.equal(att.mediaId, undefined, "mediaId must never leak to renderer");
+    assert.match(att.url, /^local-media:\/\/googlemessages\/conv-active\/m-photo\//);
+
+    // Fetch decrypted attachment through ChannelRuntime twice -> second hit comes from disk cache.
+    const fetched1 = await runtime.call("fetch-attachment", "googlemessages", att.url);
+    assert.equal(fetched1.contentType, "image/jpeg");
+    assert.deepEqual(Array.from(fetched1.bytes), [0xff, 0xd8, 0xff, 0xe0]);
+    const fetched2 = await runtime.call("fetch-attachment", "googlemessages", att.url);
+    assert.deepEqual(Array.from(fetched2.bytes), [0xff, 0xd8, 0xff, 0xe0]);
+    assert.equal(downloadCalls, 1);
+
+    // Send attachment-only message through ChannelRuntime.
+    const sent = await runtime.call(
+      "send",
+      "googlemessages",
+      "conv-active",
+      "",
+      "11111111-1111-4111-8111-111111111111",
+      "gm-acct-media",
+      undefined,
+      {
+        attachments: [
+          {
+            name: "reply.png",
+            bytes: new Uint8Array([137, 80, 78, 71]),
+            contentType: "image/png",
+          },
+        ],
+      },
+    );
+    assert.equal(lastSendBody.attachments.length, 1);
+    assert.equal(lastSendBody.attachments[0].name, "reply.png");
+    assert.equal(
+      lastSendBody.attachments[0].data,
+      Buffer.from([137, 80, 78, 71]).toString("base64"),
+    );
+    assert.equal(sent.attachments[0].decryptionKey, undefined);
+    assert.match(sent.attachments[0].url, /^local-media:\/\/googlemessages\/conv-active\/m-sent-1\//);
+  } finally {
+    await runtime.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel skips caching thumbnail fallbacks, evicts bounded media cache, and preserves large keyless sent uploads", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-media-bounds-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-bounds",
+    displayName: "user@example.com",
+    session: "sealed-session-bounds",
+  });
+
+  let primaryAttempts = 0;
+  let sendCounter = 0;
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    threadFetchMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 0,
+    maxMediaCacheBytes: 6 * 1024 * 1024,
+    maxMediaCacheFiles: 3,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        if (endpoint === "/v1/thread-messages") {
+          return {
+            messages: [
+              {
+                threadId: "conv-1",
+                messageId: "m-thumb",
+                timestamp: "2026-12-02T12:00:00.000Z",
+                text: "Photo",
+                senderName: "Alex",
+                isFromSelf: false,
+                attachments: [
+                  {
+                    id: "att-thumb",
+                    type: "image",
+                    name: "photo.jpg",
+                    contentType: "image/jpeg",
+                    mediaId: "primary-media",
+                    decryptionKey: "cHJpbWFyeQ==",
+                    thumbnailMediaId: "thumb-media",
+                    thumbnailDecryptionKey: "dGh1bWI=",
+                  },
+                ],
+              },
+            ],
+            nextCursor: "",
+            hasMore: false,
+          };
+        }
+        if (endpoint === "/v1/send") {
+          sendCounter += 1;
+          if (sendCounter === 1) {
+            // Echo with NO attachments at all
+            return {
+              message: {
+                threadId: "conv-1",
+                messageId: "m-big-empty-echo",
+                timestamp: "2026-12-02T12:05:00.000Z",
+                text: body.text || "",
+                senderName: "You",
+                isFromSelf: true,
+              },
+            };
+          }
+          // Echo with keyless attachment entry
+          return {
+            message: {
+              threadId: "conv-1",
+              messageId: "m-big-keyless-echo",
+              timestamp: "2026-12-02T12:06:00.000Z",
+              text: body.text || "",
+              senderName: "You",
+              isFromSelf: true,
+              attachments: [
+                {
+                  id: "echo-att-1",
+                  type: "image",
+                  name: "large2.bin",
+                  contentType: "application/octet-stream",
+                },
+              ],
+            },
+          };
+        }
+        return { threads: [], messages: [], nextCursor: "" };
+      },
+      requestBinary: async (_endpoint, body) => {
+        if (body.mediaId === "primary-media") {
+          primaryAttempts += 1;
+          if (primaryAttempts === 1) {
+            throw new Error("transient primary failure");
+          }
+          return { bytes: Buffer.from("FULL-SIZE-BYTES"), contentType: "image/jpeg" };
+        }
+        if (body.mediaId === "thumb-media") {
+          return { bytes: Buffer.from("THUMB-BYTES"), contentType: "image/jpeg" };
+        }
+        throw new Error(`unexpected mediaId ${body.mediaId}`);
+      },
+    },
+  });
+
+  try {
+    const initial = await channel.messages("conv-1", 20, "", "gm-acct-bounds");
+    const thumbAttId = initial[0].attachments[0].id;
+    // First fetch fails primary and returns thumbnail WITHOUT poisoning cache.
+    const first = await channel.fetchAttachment("conv-1", "m-thumb", thumbAttId, "gm-acct-bounds");
+    assert.equal(Buffer.from(first.bytes).toString("utf8"), "THUMB-BYTES");
+    // Second fetch retries primary and succeeds with full-size bytes.
+    const second = await channel.fetchAttachment("conv-1", "m-thumb", thumbAttId, "gm-acct-bounds");
+    assert.equal(Buffer.from(second.bytes).toString("utf8"), "FULL-SIZE-BYTES");
+    assert.equal(primaryAttempts, 2);
+
+    // Send a 2.5 MiB attachment where the bridge echo omits attachments completely.
+    const big1 = Buffer.alloc(2.5 * 1024 * 1024, 0x41);
+    const sent1 = await channel.send("conv-1", "", "22222222-2222-4222-8222-222222222222", {
+      attachments: [{ name: "large1.bin", bytes: big1, contentType: "application/octet-stream" }],
+    });
+    assert.equal(sent1.attachments.length, 1);
+    assert.match(sent1.attachments[0].url, /^local-media:\/\/googlemessages\/conv-1\/m-big-empty-echo\//);
+    assert.equal(sent1.attachments[0].inlineData, undefined);
+    const fetchedBig1 = await channel.fetchAttachment(
+      "conv-1",
+      "m-big-empty-echo",
+      sent1.attachments[0].id,
+      "gm-acct-bounds",
+    );
+    assert.equal(fetchedBig1.bytes.byteLength, big1.byteLength);
+
+    // Send a 2.5 MiB attachment where the bridge echo returns a keyless attachment entry.
+    const big2 = Buffer.alloc(2.5 * 1024 * 1024, 0x42);
+    const sent2 = await channel.send("conv-1", "", "33333333-3333-4333-8333-333333333333", {
+      attachments: [{ name: "large2.bin", bytes: big2, contentType: "application/octet-stream" }],
+    });
+    assert.match(
+      sent2.attachments[0].url,
+      /^local-media:\/\/googlemessages\/conv-1\/m-big-keyless-echo\/m-big-keyless-echo-att-0$/,
+    );
+    const fetchedBig2 = await channel.fetchAttachment(
+      "conv-1",
+      "m-big-keyless-echo",
+      sent2.attachments[0].id,
+      "gm-acct-bounds",
+    );
+    assert.equal(fetchedBig2.bytes.byteLength, big2.byteLength);
+
+    // Persisted messages loaded from SQLite must retain local-media URLs without leaking inline bytes.
+    const reloaded = await channel.messages("conv-1", 20, "", "gm-acct-bounds");
+    const persistedBig1 = reloaded.find((m) => m.id === "m-big-empty-echo");
+    const persistedBig2 = reloaded.find((m) => m.id === "m-big-keyless-echo");
+    assert.match(
+      persistedBig1.attachments[0].url,
+      /^local-media:\/\/googlemessages\/conv-1\/m-big-empty-echo\//,
+    );
+    assert.equal(persistedBig1.attachments[0].localCached, undefined);
+    assert.equal(
+      persistedBig2.attachments[0].url,
+      "local-media://googlemessages/conv-1/m-big-keyless-echo/m-big-keyless-echo-att-0",
+    );
+
+    // Bounded media cache eviction: writing 5 distinct 2 MiB files enforces <= 6 MiB & <= 3 files.
+    for (let i = 0; i < 5; i += 1) {
+      const p = channel.mediaCachePath("gm-acct-bounds", "conv-1", `m-evict-${i}`, "a-1");
+      channel.writeMediaCache(p, Buffer.alloc(2 * 1024 * 1024, i + 1));
+    }
+    const cacheFiles = fs.readdirSync(channel.mediaCacheDir);
+    assert.ok(cacheFiles.length <= 3, `expected <= 3 cached files, got ${cacheFiles.length}`);
+    const totalCacheBytes = cacheFiles.reduce(
+      (sum, name) => sum + fs.statSync(path.join(channel.mediaCacheDir, name)).size,
+      0,
+    );
+    assert.ok(
+      totalCacheBytes <= 6 * 1024 * 1024,
+      `expected <= 6 MiB cached bytes, got ${totalCacheBytes}`,
     );
   } finally {
     await channel.close();

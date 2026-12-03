@@ -14,7 +14,7 @@ function fixture(t, opts = {}) {
   let accounts = opts.accounts ?? [
     { accountId: "discord-account", displayName: "QA", handle: "qa_handle", connected: true },
   ];
-  let gmConnected = true;
+  let gmConnected = opts.gmConnected ?? false;
   let conversations = opts.conversations ?? [
     {
       id: "room",
@@ -270,17 +270,50 @@ test("multiple Discord accounts maintain independent sync toggles and catalogs",
   }
 });
 
-test("Google Messages retains explicit per-chat opt-in and checkpoint persistence across restart", async (t) => {
-  const f = fixture(t, { accounts: [] });
+test("Google Messages supports account-level sync with archived catalog state, encrypted attachments, and checkpoint persistence across restart", async (t) => {
+  const nowIso = "2026-11-30T11:59:00Z";
+  const f = fixture(t, {
+    accounts: [],
+    gmConnected: true,
+    conversations: [
+      { id: "room", title: "Romanee", kind: "direct", latestMessageAt: nowIso, archived: false },
+      { id: "spam", title: "37994", kind: "direct", latestMessageAt: nowIso, archived: true },
+    ],
+    rows: [
+      {
+        id: "1",
+        timestamp: nowIso,
+        content: "Synthetic QA only",
+        author: { id: "p1", displayName: "Romanee" },
+        attachments: [
+          {
+            id: "1-att-0",
+            filename: "PXL_1234.jpg",
+            contentType: "image/jpeg",
+            url: "local-media://googlemessages/room/1/1-att-0",
+          },
+        ],
+      },
+    ],
+  });
   assert.equal(await f.queue.prepare("owner"), null);
-  await f.queue.select("owner", "googlemessages", "room", true);
+  await f.queue.setAccountSync("owner", "googlemessages", "gm-account", true);
   const reg = await f.queue.prepare("owner");
   assert.equal(reg.kind, "register");
   assert.equal(reg.provider, "googlemessages");
+  assert.equal(reg.registration.consentVersion, "2026-11-desktop-chat-account-v1");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  assert.equal(cat.kind, "catalog");
+  assert.equal(cat.batch.conversations.length, 2);
+  assert.equal(cat.batch.conversations.find((c) => c.threadId === "spam").archived, true);
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
   const first = await f.queue.prepare("owner");
   assert.equal(first.kind, "ingest");
+  assert.equal(first.batch.messages[0].threadId, "room");
   assert.equal(first.batch.messages[0].text, "Synthetic QA only");
+  assert.equal(first.batch.messages[0].attachments[0].url, "");
+  assert.equal(first.batch.messages[0].attachments[0].name, "PXL_1234.jpg");
   f.queue.failed("owner", first.key);
   f.restart();
   assert.deepEqual((await f.queue.prepare("owner")).batch, first.batch);
@@ -445,7 +478,10 @@ test("DesktopChatSync backs off status polling on Discord rate_limited and captc
   const queue = new DesktopChatSync(
     directory,
     {
-      status: async () => {
+      status: async (provider) => {
+        if (provider !== "discord") {
+          return { connected: false, loginPending: false, detail: "", accounts: [] };
+        }
         statusCalls += 1;
         return { connected: false, loginPending: false, detail, accounts: [] };
       },

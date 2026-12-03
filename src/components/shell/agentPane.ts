@@ -396,15 +396,16 @@ export function useAgentPaneDirectory() {
         provider: normalizeChatSidebarProvider(row.provider),
       }))
       .filter((row) => MESSAGING_APPS.has(row.provider) && row.total > 0)
-    // On Ditto Desktop, Discord combines local user accounts and the cloud
-    // Ditto Bot under one unified Discord entry instead of a separate
-    // "Discord on this Mac" tile.
-    if (
-      typeof window !== "undefined" &&
-      window.dittoDesktop?.channels &&
-      !rows.some((row) => row.provider === "discord")
-    ) {
-      return [...rows, { provider: "discord", total: 0, pinned: 0, unread: 0 }]
+    // On Ditto Desktop, Discord and Google Messages combine local and cloud
+    // views under one unified entry instead of separate "on this Mac" tiles.
+    if (typeof window !== "undefined" && window.dittoDesktop?.channels) {
+      const unified = [...rows]
+      for (const provider of ["discord", "googlemessages"] as const) {
+        if (!unified.some((row) => row.provider === provider)) {
+          unified.push({ provider, total: 0, pinned: 0, unread: 0 })
+        }
+      }
+      return unified
     }
     return rows
   })
