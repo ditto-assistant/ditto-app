@@ -26,6 +26,7 @@ import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
 import { btcliAvailable } from "./btcli"
+import { runDesktopEditCommand } from "./edit"
 import {
   cancelDiscordCaptcha,
   type DiscordCaptchaChallenge,
@@ -1091,6 +1092,18 @@ function createAppMenu(onCheckUpdates?: () => void): void {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)
       })
+    },
+    onEdit: (command, window) => {
+      const target =
+        window instanceof BrowserWindow
+          ? window
+          : BrowserWindow.getFocusedWindow()
+      if (!target || target.isDestroyed()) return
+      void runDesktopEditCommand(
+        target.webContents,
+        command,
+        process.platform === "darwin"
+      ).catch((error) => logDesktopError("Failed to apply edit command", error))
     },
   })
 

@@ -1,4 +1,4 @@
-import type { MenuItemConstructorOptions } from "electron"
+import type { BaseWindow, MenuItemConstructorOptions } from "electron"
 import { describe, expect, it, vi } from "vitest"
 import {
   buildDesktopContextMenuTemplate,
@@ -6,10 +6,17 @@ import {
   type DesktopCommand,
 } from "./menu"
 
-function buildMenu(options: { isMac?: boolean; isPackaged?: boolean } = {}) {
+function buildMenu(
+  options: {
+    isMac?: boolean
+    isPackaged?: boolean
+    onEdit?: (command: "undo" | "redo", window?: BaseWindow) => void
+  } = {}
+) {
   const commands: DesktopCommand[] = []
   const onOpenDocs = vi.fn()
   const template = buildDesktopMenuTemplate({
+    onEdit: options.onEdit ?? vi.fn(),
     appName: "Ditto",
     isMac: options.isMac ?? false,
     isPackaged: options.isPackaged ?? true,
@@ -52,6 +59,25 @@ function roles(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("buildDesktopMenuTemplate", () => {
+  it.each([true, false])(
+    "routes editor history to the menu's window (mac=%s)",
+    (isMac) => {
+      const onEdit = vi.fn()
+      const { template } = buildMenu({ isMac, onEdit })
+      const window = {} as BaseWindow
+      const undo = child(template, "Edit", "Undo")
+      const redo = child(template, "Edit", "Redo")
+      undo.click?.(undefined as never, window, undefined as never)
+      redo.click?.(undefined as never, window, undefined as never)
+      expect(onEdit.mock.calls).toEqual([
+        ["undo", window],
+        ["redo", window],
+      ])
+      expect(undo.accelerator).toBe("CmdOrCtrl+Z")
+      expect(redo.accelerator).toBe(isMac ? "Shift+Command+Z" : "Control+Y")
+    }
+  )
+
   it("wires common desktop commands to renderer command events", () => {
     const { commands, template } = buildMenu()
 
@@ -124,6 +150,7 @@ describe("buildDesktopMenuTemplate", () => {
   it("exposes the update command only when the updater is available", () => {
     const onCheckUpdates = vi.fn()
     const template = buildDesktopMenuTemplate({
+      onEdit: vi.fn(),
       appName: "Ditto",
       isMac: true,
       isPackaged: true,
@@ -148,8 +175,6 @@ describe("buildDesktopMenuTemplate", () => {
     const { onOpenDocs, template } = buildMenu()
 
     expect(roles(submenu(topLevel(template, "Edit")))).toEqual([
-      "undo",
-      "redo",
       "cut",
       "copy",
       "paste",
