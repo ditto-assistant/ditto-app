@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
 import { toUserFacingError, type UserFacingError } from "@/lib/errors"
+import { hasErrorStatus } from "@/types/errors"
 import {
   useCreateFeedbackReport,
   useDeleteFeedbackDraft,
@@ -206,7 +207,11 @@ export const FeedbackApprovalCard: Component<{
     const o = override()
     if (o) return o
     if (draftId()) {
-      if (draft.isError) return "cancelled" // discarded elsewhere
+      if (
+        (draft.isSuccess && draft.data === null) ||
+        (draft.isError && hasErrorStatus(draft.error, 404))
+      )
+        return "cancelled" // discarded elsewhere
       const d = draftReport()
       if (!d) return "pending"
       if (d.status !== "draft") return "sent"

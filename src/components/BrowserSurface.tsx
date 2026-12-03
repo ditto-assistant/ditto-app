@@ -46,6 +46,7 @@ import {
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
+import { hasErrorStatus } from "@/types/errors"
 import type { JSX } from "@solidjs/web"
 
 // A floating window earns its separation from the page with elevation, not a
@@ -64,6 +65,7 @@ export default function BrowserSurface() {
   let tabSwitchInFlight = false
   let disposed = false
   let sessionRequestSeq = 0
+  let tabsUnavailableForSeq = -1
   let expiredReconnects = 0
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
@@ -167,6 +169,7 @@ export default function BrowserSurface() {
   createEffect(session, (result) => {
     if (disposed || result.seq !== sessionRequestSeq) return
     if (result.closed) {
+      tabsUnavailableForSeq = -1
       setViewSession(undefined)
       setTabs([])
       setSelectedTabID("")
@@ -178,6 +181,7 @@ export default function BrowserSurface() {
     }
     setConnectionError(result.failed)
     if (result.value) {
+      tabsUnavailableForSeq = -1
       setViewSession(result.value)
       setDisconnected(false)
       setStreamState("idle")
@@ -268,7 +272,16 @@ export default function BrowserSurface() {
   }
 
   const refreshTabs = async () => {
-    if (!viewSession() || refreshingTabs || handingBack() || disposed) return
+    if (
+      !viewSession() ||
+      refreshingTabs ||
+      handingBack() ||
+      disposed ||
+      tabsUnavailableForSeq === sessionRequestSeq ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    ) {
+      return
+    }
     const seq = sessionRequestSeq
     refreshingTabs = true
     try {
@@ -317,8 +330,13 @@ export default function BrowserSurface() {
       if (destination && destination.id !== selectedTabID()) {
         await switchToTab(destination.id)
       }
-    } catch {
-      // A brief tab-enumeration failure must not tear down the active live view.
+    } catch (error) {
+      // 404 means the remote sandbox/session no longer exists (ErrNoSandbox):
+      // stop polling tabs for this session until a reconnect/new session starts.
+      // Transient failures must not tear down the active live view.
+      if (hasErrorStatus(error, 404) && seq === sessionRequestSeq) {
+        tabsUnavailableForSeq = seq
+      }
     } finally {
       refreshingTabs = false
     }
