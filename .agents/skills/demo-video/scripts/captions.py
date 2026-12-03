@@ -38,11 +38,14 @@ def split_cues(text: str) -> list[str]:
                 out.append(cur)
             cur = ""
             for word in part.split():
-                if len(cur) + len(word) + 1 > limit:
-                    out.append(cur)
-                    cur = word
-                else:
-                    cur = f"{cur} {word}".strip()
+                # A token longer than a whole cue (a URL, say) is cut into pieces.
+                pieces = [word[i : i + limit] for i in range(0, len(word), limit)]
+                for piece in pieces:
+                    if cur and len(cur) + len(piece) + 1 > limit:
+                        out.append(cur)
+                        cur = piece
+                    else:
+                        cur = f"{cur} {piece}".strip()
         if cur:
             out.append(cur)
     return out
@@ -53,6 +56,8 @@ def wrap(cue: str) -> str:
     if len(cue) <= MAX_LINE:
         return cue
     words, best = cue.split(), None
+    if len(words) < 2:  # one long token: break it mid-token
+        return f"{cue[:MAX_LINE]}\n{cue[MAX_LINE:]}"
     for i in range(1, len(words)):
         a, b = " ".join(words[:i]), " ".join(words[i:])
         score = max(len(a), len(b))
@@ -97,7 +102,7 @@ def build_srt(manifest: dict, work: Path) -> str:
     cues: list[tuple[float, float, str]] = []
     for at, key in placed:
         gaps, onset, offset, _ = pauses(work / f"audio/vo/{key}.wav")
-        chunks = split_cues(text_for[key])
+        chunks = [c for c in split_cues(text_for[key]) if c]
         total = sum(len(c) for c in chunks)
         t, acc = onset, 0
         bounds = []

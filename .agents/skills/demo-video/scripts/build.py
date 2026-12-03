@@ -246,7 +246,10 @@ spec.loader.exec_module(captions)
 srt = out.with_suffix(".srt")
 srt.write_text(captions.build_srt(M, W), encoding="utf-8")
 
+# The picture sets the length. -shortest would stop at the last caption.
+vid_len = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(TMP / "video.mp4")],
+                         capture_output=True, text=True, check=True).stdout.strip()
 run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "video.mp4"), "-i", str(TMP / "mix.wav"), "-i", str(srt),
      "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
-     "-metadata:s:s:0", "language=eng", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-shortest", "-movflags", "+faststart", str(out)])
+     "-metadata:s:s:0", "language=eng", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-t", vid_len, "-movflags", "+faststart", str(out)])
 print(f"total {TOTAL:.2f}s -> {out}\ncaptions -> {srt}")
