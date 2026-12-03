@@ -1050,12 +1050,14 @@ export const ToolApprovalCard: Component<{
         }
       >
         <Show when={rows().length > 0}>
-          <dl class="space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+          <dl class="min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
             <For each={rows()}>
               {(item) => (
-                <div class="grid grid-cols-[5.5rem_1fr] gap-2">
-                  <dt class="text-xs text-muted-foreground">{item.label}</dt>
-                  <dd class="min-w-0 whitespace-pre-wrap break-words">
+                <div class="grid min-w-0 grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+                  <dt class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {item.label}
+                  </dt>
+                  <dd class="min-w-0 max-w-full max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]">
                     {item.value}
                   </dd>
                 </div>
@@ -1067,14 +1069,14 @@ export const ToolApprovalCard: Component<{
         <details
           class={
             rows().length > 0
-              ? "mt-3 rounded-md border border-border px-3 py-2"
-              : "rounded-md border border-border px-3 py-2"
+              ? "mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
+              : "min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
           }
         >
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
             <T>Review exact arguments</T>
           </summary>
-          <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+          <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
             {argumentsJSON()}
           </pre>
         </details>
@@ -1084,10 +1086,10 @@ export const ToolApprovalCard: Component<{
     return (
       <Show when={!collapse.collapsible()} fallback={decidedView()}>
         <div
-          class={`my-2 rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
+          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
           data-tool-approval={approvalId()}
         >
-          <div class="flex items-start gap-3">
+          <div class="flex min-w-0 items-start gap-3">
             <Show
               when={
                 whatsAppApproved() &&
@@ -1118,10 +1120,13 @@ export const ToolApprovalCard: Component<{
                   <T>Approved</T>
                 </Show>
               </p>
-              <h3 class="mt-0.5 font-medium" data-tool-approval-title>
+              <h3
+                class="mt-0.5 min-w-0 font-medium [overflow-wrap:anywhere]"
+                data-tool-approval-title
+              >
                 {title()}
               </h3>
-              <p class="mt-1 text-sm text-muted-foreground">
+              <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                 <Show
                   when={whatsAppApproved()}
                   fallback={
@@ -1148,14 +1153,14 @@ export const ToolApprovalCard: Component<{
               </p>
 
               <Show when={rows().length > 0}>
-                <dl class="mt-3 space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                <dl class="mt-3 min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
                   <For each={rows()}>
                     {(item) => (
-                      <div class="grid grid-cols-[5.5rem_1fr] gap-2">
-                        <dt class="text-xs text-muted-foreground">
+                      <div class="grid min-w-0 grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+                        <dt class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                           {item.label}
                         </dt>
-                        <dd class="min-w-0 whitespace-pre-wrap break-words">
+                        <dd class="min-w-0 max-w-full max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]">
                           {item.value}
                         </dd>
                       </div>
@@ -1164,11 +1169,11 @@ export const ToolApprovalCard: Component<{
                 </dl>
               </Show>
 
-              <details class="mt-3 rounded-md border border-border px-3 py-2">
+              <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   <T>Review exact arguments</T>
                 </summary>
-                <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
                   {argumentsJSON()}
                 </pre>
               </details>
@@ -1200,7 +1205,10 @@ export const ToolApprovalCard: Component<{
               </Show>
 
               <Show when={decisionError() && state() === "pending"}>
-                <p class="mt-2 text-xs text-destructive" role="alert">
+                <p
+                  class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
+                  role="alert"
+                >
                   {decisionError()}
                 </p>
               </Show>
@@ -1211,7 +1219,7 @@ export const ToolApprovalCard: Component<{
                 </p>
                 <Show when={row()?.error}>
                   {(detail) => (
-                    <p class="mt-1 break-words text-xs text-muted-foreground">
+                    <p class="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {detail()}
                     </p>
                   )}
@@ -1493,8 +1501,8 @@ export const ToolApprovalCard: Component<{
                 </Show>
               </div>
             </div>
-            {standingBar()}
           </div>
+          {standingBar()}
         </div>
       </Show>
     )

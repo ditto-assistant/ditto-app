@@ -984,7 +984,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       data-reply-role={props.isUser ? "user" : "assistant"}
       class={[
         cn(
-          "chat-message-row flex flex-col w-full", // stack each message
+          "chat-message-row flex flex-col w-full min-w-0", // stack each message
           props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
         ),
         {
@@ -1009,7 +1009,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
         <div
-          class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative"
+          class="chat-message-bubble min-w-0 max-w-[95%] pt-2 overflow-visible relative"
           onPointerDown={startPress}
           onPointerMove={movePress}
           onPointerUp={endPress}
@@ -1086,7 +1086,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 fallback={
                   <Card
                     class={cn(
-                      "chat-message-card py-0",
+                      "chat-message-card min-w-0 max-w-full py-0",
                       props.isUser
                         ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
@@ -1145,11 +1145,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         />
                       )}
                     </Show>
-                    <CardContent class="p-3 sm:p-4 relative">
+                    <CardContent class="min-w-0 p-3 sm:p-4 relative">
                       {/* Message content with markdown rendering */}
                       <div
                         class={cn(
-                          "prose dark:prose-invert max-w-none text-base",
+                          "prose dark:prose-invert min-w-0 max-w-none text-base",
                           props.isUser ? "chat-text-user" : "chat-text-agent"
                         )}
                       >

@@ -468,20 +468,20 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 
   return (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
-      <div class="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
-        <div class="flex items-start gap-2 p-3">
+      <div class="not-prose w-full min-w-0 max-w-full overflow-hidden rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
+        <div class="flex min-w-0 items-start gap-2 p-3">
           <Show
             when={isDocx()}
             fallback={
               <Terminal
                 size={16}
-                class="mt-0.5 text-amber-600 dark:text-amber-400"
+                class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
               />
             }
           >
             <FileText
               size={16}
-              class="mt-0.5 text-amber-600 dark:text-amber-400"
+              class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
             />
           </Show>
           <div class="min-w-0 flex-1 text-left">
@@ -578,7 +578,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               </span>
             </Show>
           </div>
-          <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground">
+          <p class="mt-1 max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap text-[13px] leading-snug text-foreground [overflow-wrap:anywhere]">
             {promptPreview()}
           </p>
           <Show when={isStale()}>

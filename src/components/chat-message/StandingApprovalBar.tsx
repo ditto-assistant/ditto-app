@@ -220,16 +220,18 @@ export const StandingApprovalBar: Component<{
   return (
     <Show when={isVisible()}>
       <div
-        class="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs"
+        class="mt-3 w-full min-w-0 max-w-full rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs"
         data-standing-approval-bar
       >
         <Show
           when={isActive()}
           fallback={
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div class="min-w-0 space-y-0.5">
-                <p class="font-medium text-foreground">{promptTitle()}</p>
-                <p class="text-muted-foreground">
+                <p class="font-medium text-foreground [overflow-wrap:anywhere]">
+                  {promptTitle()}
+                </p>
+                <p class="text-muted-foreground [overflow-wrap:anywhere]">
                   <Show
                     when={isHighImpact()}
                     fallback={
@@ -284,7 +286,7 @@ export const StandingApprovalBar: Component<{
             </div>
           }
         >
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-start gap-1.5 text-foreground">
               <Check
                 size={14}
@@ -292,8 +294,10 @@ export const StandingApprovalBar: Component<{
                 aria-hidden="true"
               />
               <div class="min-w-0">
-                <p class="font-medium">{activeTitle()}</p>
-                <p class="text-muted-foreground">
+                <p class="font-medium [overflow-wrap:anywhere]">
+                  {activeTitle()}
+                </p>
+                <p class="text-muted-foreground [overflow-wrap:anywhere]">
                   <T>
                     Matching future actions will run without an approval card.
                   </T>

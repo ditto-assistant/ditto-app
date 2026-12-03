@@ -4570,7 +4570,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </div>
         }
       >
-        <div class="chat-message-parts mb-2 space-y-2">
+        <div class="chat-message-parts min-w-0 max-w-full mb-2 space-y-2">
           {props.header}
           <Show when={feedMore()}>
             {(more) => (

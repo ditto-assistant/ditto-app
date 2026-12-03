@@ -261,9 +261,12 @@ export const WorkflowApprovalCard: Component<{
 
   return (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
-      <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
-        <div class="flex items-start gap-2 p-3">
-          <Layers size={16} class="mt-0.5 text-blue-600 dark:text-blue-400" />
+      <div class="not-prose w-full min-w-0 max-w-full overflow-hidden rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
+        <div class="flex min-w-0 items-start gap-2 p-3">
+          <Layers
+            size={16}
+            class="mt-0.5 shrink-0 text-blue-600 dark:text-blue-400"
+          />
           <div class="min-w-0 flex-1 text-left">
             <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
               <Show
@@ -273,7 +276,7 @@ export const WorkflowApprovalCard: Component<{
                 <T>Plan approved</T>
               </Show>
             </div>
-            <div class="line-clamp-2 text-xs text-muted-foreground">
+            <div class="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {props.proposal.goal}
             </div>
             <div class="mt-0.5 text-[11px] text-muted-foreground">

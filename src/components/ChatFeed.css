@@ -412,6 +412,9 @@
   flex: none;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 100%;
   box-sizing: border-box;
 }
@@ -437,6 +440,8 @@ body.kb-open
 
 .messages-list {
   width: min(100%, 68rem);
+  min-width: 0;
+  max-width: 100%;
   margin-inline: auto;
 }
 
@@ -793,6 +798,8 @@ body.kb-open
 .message-pair {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   padding: 0px 10px;
 }
 

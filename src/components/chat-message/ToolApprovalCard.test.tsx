@@ -1551,4 +1551,88 @@ describe("ToolApprovalCard for a Telegram message", () => {
     await waitFor(() => expect(api.get).toHaveBeenCalled())
     expect(countSpaceInvalidations()).toBe(1)
   })
+
+  it("keeps standing approval bar stacked below card content and bounds long arguments", async () => {
+    const longArgs = {
+      message:
+        "Launch a T3 Code thread with a very long prompt and unbroken token https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_very_long_unbroken_identifier " +
+        "Detailed verification checklist. ".repeat(25),
+      workspaceStrategy: {
+        mode: "worktree",
+        baseBranch: "origin/main",
+        branchName:
+          "task/fix-chat-approval-card-layout-overflow-very-long-branch-name",
+      },
+    }
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "mcp__t3-code__t3_thread_launch",
+        toolTitle:
+          "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_unbroken_title",
+        arguments: longArgs,
+        error: "Upstream timeout on https://t3.example.invalid/launch/abcdef",
+        standingApproval: {
+          eligible: true,
+          active: false,
+          actionLabel: "Launch T3 Code thread",
+          targetLabel: "heyditto-stack",
+        },
+      })
+    )
+
+    const { container } = renderCards(
+      envelope({
+        toolName: "mcp__t3-code__t3_thread_launch",
+        toolTitle:
+          "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_unbroken_title",
+        fields: [
+          { key: "message", label: "Message" },
+          { key: "workspaceStrategy", label: "Workspace Strategy" },
+        ],
+        arguments: longArgs,
+      })
+    )
+
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-standing-approval-bar]")
+      ).not.toBeNull()
+    )
+
+    const root = container.querySelector<HTMLElement>(
+      '[data-tool-approval="approval-1"]'
+    )!
+    const title = root.querySelector<HTMLElement>("[data-tool-approval-title]")!
+    const bodyCol = title.parentElement!
+    const headerRow = bodyCol.parentElement!
+    const standing = root.querySelector<HTMLElement>(
+      "[data-standing-approval-bar]"
+    )!
+    const dds = Array.from(root.querySelectorAll<HTMLElement>("dd"))
+    const details = root.querySelector<HTMLDetailsElement>("details")!
+    const pre = details.querySelector<HTMLElement>("pre")!
+
+    // Regression guard: StandingApprovalBar must NOT be a horizontal flex
+    // sibling of the body column (which squeezed bodyCol to ~0-27px).
+    expect(standing.parentElement).toBe(root)
+    expect(headerRow.contains(standing)).toBe(false)
+    expect(root.classList.contains("overflow-hidden")).toBe(true)
+    expect(root.classList.contains("max-w-full")).toBe(true)
+    expect(title.className).toContain("[overflow-wrap:anywhere]")
+
+    // Long row values wrap anywhere and cap height in a scrollable box.
+    expect(dds.length).toBeGreaterThanOrEqual(2)
+    for (const dd of dds) {
+      expect(dd.className).toContain("[overflow-wrap:anywhere]")
+      expect(dd.className).toContain("max-h-48")
+      expect(dd.className).toContain("overflow-y-auto")
+    }
+
+    // Exact JSON arguments stay collapsed by default and wrap inside a
+    // scrollable height-bounded pre block.
+    expect(details.open).toBe(false)
+    expect(pre.className).toContain("[overflow-wrap:anywhere]")
+    expect(pre.className).toContain("max-h-48")
+    expect(pre.className).toContain("overflow-auto")
+  })
 })

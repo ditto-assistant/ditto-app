@@ -648,6 +648,21 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:31:00.000Z",
   },
   {
+    // Long T3 thread launch approval cards (long message, unbroken JSON
+    // arguments, standing approval bar, decided expandable shell) used to
+    // guard against narrow-column collapse and horizontal overflow.
+    id: "sim-long-approval-card",
+    type: "chat",
+    title: "Long Approval Card QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:32:00.000Z",
+    updatedAt: "2026-04-30T01:38:00.000Z",
+  },
+  {
     // DITTO-2489: a long run of agent traffic between two human turns,
     // which the feed collapses into one group row.
     id: "sim-agent-activity-run",
@@ -1631,6 +1646,186 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         // The reply's recalled memories are read inside the audit dialog.
         seedMemories: simulatorSeedMemories,
       },
+    ],
+  ],
+  [
+    "sim-long-approval-card",
+    [
+      makeSimulatorPartsMemory(
+        "sim-long-approval-pending-turn",
+        [makeText("Launch a T3 Code thread to fix the approval card layout.")],
+        [
+          makeText(
+            "I prepared the T3 Code thread launch request below for your approval."
+          ),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "sim-long-t3-call-pending",
+              name: "mcp__t3-code__t3_thread_launch",
+              args: "{}",
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "sim-long-t3-call-pending",
+              output: JSON.stringify({
+                kind: "tool_approval_proposal",
+                approvalId: "sim-long-t3-launch-pending",
+                status: "pending",
+                spec: {
+                  approvalId: "sim-long-t3-launch-pending",
+                  toolName: "mcp__t3-code__t3_thread_launch",
+                  toolTitle:
+                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+                  app: "T3 Code",
+                  fields: [
+                    { key: "message", label: "Message" },
+                    { key: "workspaceStrategy", label: "Workspace Strategy" },
+                    { key: "projectId", label: "Project Id" },
+                    { key: "target", label: "Target" },
+                  ],
+                  arguments: {
+                    message:
+                      "Fix a layout bug in the chat approval cards when a T3 thread launch card contains a very long message or a large JSON arguments block. Reproduce the issue at desktop, tablet, and mobile viewports with a realistic long prompt and unbroken identifiers such as https://github.com/ditto-assistant/ditto-app/blob/main/src/components/chat-message/ToolApprovalCard.tsx?ref=68491e9b6103abcdef0123456789abcdef0123456789abcdef0123456789 and ensure the card stays bounded inside the chat column.\n\n" +
+                      "Detailed checklist: ".repeat(35) +
+                      "verify_no_single_character_column_collapse_and_keep_composer_and_jump_to_latest_anchored_in_place.",
+                    workspaceStrategy: {
+                      mode: "worktree",
+                      baseBranch: "origin/main",
+                      startFromOrigin: true,
+                      branchName:
+                        "task/fix-chat-approval-card-layout-overflow-very-long-branch-name-20261202",
+                      worktreePath:
+                        "/Users/peyton/.t3/worktrees/heyditto-stack/t3-504641c5-62ab98ec3b9d0e26/workspaces/approval-card-layout",
+                    },
+                    projectId:
+                      "proj_t3_0123456789abcdef0123456789abcdef0123456789abcdef",
+                    target: {
+                      environmentId: "env_macbook_pro_m4_max_primary",
+                      model: "gemini-4-neon",
+                      options: {
+                        reasoningEffort: "high",
+                        tools: [
+                          "read_file",
+                          "edit_file",
+                          "run_command",
+                          "delegate_task",
+                          "pull_request_create",
+                        ],
+                      },
+                    },
+                  },
+                },
+              }),
+            },
+          },
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "sim-long-t3-call-standing",
+              name: "mcp__t3-code__t3_thread_launch",
+              args: "{}",
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "sim-long-t3-call-standing",
+              output: JSON.stringify({
+                kind: "tool_approval_proposal",
+                approvalId: "sim-long-t3-launch-standing",
+                status: "failed",
+                spec: {
+                  approvalId: "sim-long-t3-launch-standing",
+                  toolName: "mcp__t3-code__t3_thread_launch",
+                  toolTitle: "Launch T3 Code thread (with standing bar)",
+                  app: "T3 Code",
+                  fields: [
+                    { key: "message", label: "Message" },
+                    { key: "workspaceStrategy", label: "Workspace Strategy" },
+                  ],
+                  arguments: {
+                    message:
+                      "Retry launching the T3 Code thread after transient failure with a long prompt and standing approval eligibility shown on the uncollapsed card.",
+                    workspaceStrategy: {
+                      mode: "worktree",
+                      baseBranch: "origin/main",
+                      worktreePath:
+                        "/Users/peyton/.t3/worktrees/heyditto-stack/t3-504641c5-62ab98ec3b9d0e26",
+                    },
+                  },
+                },
+              }),
+            },
+          },
+        ],
+        "2026-04-30T01:38:00.000Z"
+      ),
+      makeSimulatorPartsMemory(
+        "sim-long-approval-decided-turn",
+        [makeText("Show the earlier approved T3 thread launch card too.")],
+        [
+          makeText("That earlier launch was approved and collapsed below."),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "sim-long-t3-call-decided",
+              name: "mcp__t3-code__t3_thread_launch",
+              args: "{}",
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "sim-long-t3-call-decided",
+              output: JSON.stringify({
+                kind: "tool_approval_proposal",
+                approvalId: "sim-long-t3-launch-decided",
+                status: "applied",
+                spec: {
+                  approvalId: "sim-long-t3-launch-decided",
+                  toolName: "mcp__t3-code__t3_thread_launch",
+                  toolTitle:
+                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+                  app: "T3 Code",
+                  fields: [
+                    { key: "message", label: "Message" },
+                    { key: "workspaceStrategy", label: "Workspace Strategy" },
+                  ],
+                  arguments: {
+                    message:
+                      "Approved thread launch prompt with long unbroken token https://example.com/very/long/path/without/spaces/0123456789abcdef0123456789abcdef0123456789abcdef " +
+                      "Follow-up verification step. ".repeat(30),
+                    workspaceStrategy: {
+                      mode: "worktree",
+                      baseBranch: "origin/main",
+                      branchName:
+                        "task/decided-approval-card-layout-long-branch-name",
+                    },
+                  },
+                },
+              }),
+            },
+          },
+        ],
+        "2026-04-30T01:36:00.000Z"
+      ),
+      ...Array.from({ length: 8 }, (_, idx) =>
+        makeSimulatorMemory(
+          `sim-long-approval-history-${idx}`,
+          `Earlier context turn ${idx + 1} before the approval cards.`,
+          `Recorded earlier context note ${idx + 1} so the thread scrolls cleanly and Jump to latest can appear when scrolled up.`,
+          `2026-04-30T01:3${idx}:00.000Z`
+        )
+      ).reverse(),
     ],
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],

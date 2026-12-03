@@ -94,7 +94,7 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
   return (
     <div
       class={cn(
-        "my-2 overflow-hidden rounded-lg border border-border bg-card",
+        "not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card",
         props.cardClass
       )}
       data-approval-collapsed={props.expanded() ? "false" : "true"}
@@ -103,15 +103,15 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
       data-email-provider={props.dataEmailProvider}
       data-composio-action-proposal={props.dataComposioActionProposal}
     >
-      <div class="relative flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-muted/40">
+      <div class="relative flex min-w-0 items-center gap-2.5 px-3 py-2 transition-colors hover:bg-muted/40">
         <span class="flex shrink-0 items-center justify-center">
           {props.icon}
         </span>
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h3
               class={cn(
-                "min-w-0 text-sm font-medium leading-snug text-foreground",
+                "min-w-0 max-w-full text-sm font-medium leading-snug text-foreground",
                 props.expanded() ? "[overflow-wrap:anywhere]" : "truncate"
               )}
               data-tool-approval-title={props.titleDataAttr ? "" : undefined}
@@ -119,7 +119,7 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
               {props.title}
             </h3>
             <Show when={props.subtitle}>
-              <span class="truncate text-xs text-muted-foreground">
+              <span class="min-w-0 max-w-full truncate text-xs text-muted-foreground">
                 {props.subtitle}
               </span>
             </Show>
@@ -131,7 +131,7 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
             data-email-outcome={props.dataEmailOutcome}
             data-telegram-outcome={props.dataTelegramOutcome}
             data-delivery={props.dataDelivery}
-            class="mt-0.5 flex items-start gap-1 rounded-sm text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="mt-0.5 flex min-w-0 items-start gap-1 rounded-sm text-xs text-muted-foreground [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {props.outcome}
           </span>
@@ -159,14 +159,20 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
       <Show when={props.expanded()}>
         <div
           id={detailsId}
-          class={cn("border-t border-border px-4 py-3", props.detailsClass)}
+          class={cn(
+            "min-w-0 max-w-full overflow-hidden border-t border-border px-4 py-3",
+            props.detailsClass
+          )}
           data-approval-details
         >
           {props.children}
         </div>
       </Show>
       <Show when={hasFooter()}>
-        <div class="border-t border-border px-3 py-2" data-approval-footer>
+        <div
+          class="min-w-0 max-w-full border-t border-border px-3 py-2"
+          data-approval-footer
+        >
           {resolvedFooter()}
         </div>
       </Show>
