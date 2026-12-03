@@ -485,6 +485,7 @@ export type SettingsSurfaceTab =
   | "workflows"
   | "archived"
   | "ditto-code"
+  | "local-computer"
   | "models"
   | "voice"
   | "storage"
@@ -497,6 +498,7 @@ export type SettingsSurfaceTab =
   | "consoles"
   | "import"
   | "passport"
+  | "teleport"
   | "dev"
   | "about"
   | "danger"
@@ -522,6 +524,7 @@ export const normalizeSettingsSurfaceTab = (
     case "workflows":
     case "archived":
     case "ditto-code":
+    case "local-computer":
     case "models":
     case "voice":
     case "storage":
@@ -534,6 +537,7 @@ export const normalizeSettingsSurfaceTab = (
     case "consoles":
     case "import":
     case "passport":
+    case "teleport":
     case "dev":
     case "about":
     case "danger":
@@ -584,9 +588,10 @@ export const normalizeSettingsSurfaceTab = (
     case "hippius":
     case "private-storage":
       return "storage"
-    // Teleport became a section of the Ditto Code page (DITTO-2124).
-    case "teleport":
-      return "ditto-code"
+    case "this-computer":
+    case "on-this-computer":
+    case "desktop":
+      return "local-computer"
     // "MCP servers & tools" split in two (DITTO-2524): /settings/mcp keeps the
     // third-party servers Ditto uses; connecting Ditto into Claude, Codex,
     // Cursor and the rest, with the personal MCP keys, is its own page.

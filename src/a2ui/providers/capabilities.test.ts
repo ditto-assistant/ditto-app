@@ -132,10 +132,12 @@ describe("capability destination mapping", () => {
     ["/settings/storage", "storage"],
     ["/connections/secrets", "secrets"],
     ["/connections/models", "models"],
-    // Ditto Code, with Teleport inside it (DITTO-2124).
+    // Ditto Code lives under Models; Teleport has its own tab under Data controls.
     ["/connections/ditto-code", "ditto-code"],
-    ["/connections/teleport", "ditto-code"],
-    ["/customize/teleport", "ditto-code"],
+    ["/connections/teleport", "teleport"],
+    ["/customize/teleport", "teleport"],
+    ["/settings/teleport", "teleport"],
+    ["/settings/local-computer", "local-computer"],
   ])("resolves %s to Settings → %s", async (path, tab) => {
     const { mainSurface, requestSettings, settingsSurfaceTab } =
       await import("@/hooks/useHomeScreen")

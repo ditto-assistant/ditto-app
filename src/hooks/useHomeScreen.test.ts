@@ -263,8 +263,14 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("api-keys")).toBe("models")
-    // Teleport is a section of Ditto Code now (DITTO-2124).
-    expect(normalizeSettingsSurfaceTab("teleport")).toBe("ditto-code")
+    // Teleport is its own tab under Data controls; desktop aliases resolve to local-computer.
+    expect(normalizeSettingsSurfaceTab("teleport")).toBe("teleport")
+    expect(normalizeSettingsSurfaceTab("local-computer")).toBe("local-computer")
+    expect(normalizeSettingsSurfaceTab("this-computer")).toBe("local-computer")
+    expect(normalizeSettingsSurfaceTab("on-this-computer")).toBe(
+      "local-computer"
+    )
+    expect(normalizeSettingsSurfaceTab("desktop")).toBe("local-computer")
     expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")

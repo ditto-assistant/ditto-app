@@ -183,10 +183,16 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     // Provider keys moved from Plans & usage to Models (DITTO-2127).
     ["/settings/api-keys", "models"],
     ["/settings/billing", "usage"],
-    // Ditto Code, Teleport inside it (DITTO-2124).
+    // Ditto Code lives under Models; Teleport has its own tab under Data controls.
     ["/connections/ditto-code", "ditto-code"],
-    ["/connections/teleport", "ditto-code"],
-    ["/customize/teleport", "ditto-code"],
+    ["/connections/teleport", "teleport"],
+    ["/customize/teleport", "teleport"],
+    ["/settings/teleport", "teleport"],
+    // Desktop-only On this computer page + aliases.
+    ["/settings/local-computer", "local-computer"],
+    ["/settings/this-computer", "local-computer"],
+    ["/settings/on-this-computer", "local-computer"],
+    ["/settings/desktop", "local-computer"],
     ["/connections/unknown", "apps"],
     ["/connections/models", "models"],
     ["/settings/models", "models"],

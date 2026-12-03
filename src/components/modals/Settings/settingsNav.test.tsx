@@ -1,5 +1,5 @@
 import { render } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SETTINGS_SECTION_ORDER,
   settingsNavItems,
@@ -26,6 +26,11 @@ vi.mock("@/lib/platform", () => ({
 
 beforeEach(() => {
   mocks.isNative = false
+  delete window.dittoDesktop
+})
+
+afterEach(() => {
+  delete window.dittoDesktop
 })
 
 describe("settingsNavTitleForTab", () => {
@@ -184,6 +189,7 @@ describe("settingsNavItems", () => {
         "consoles",
         "import",
         "passport",
+        "teleport",
         "dev",
         "about",
       ],
@@ -198,9 +204,33 @@ describe("settingsNavItems", () => {
 
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
-    // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(32)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 32)
+    // On web/mobile, `local-computer` is omitted; Teleport is its own tab under Data controls.
+    expect(items.map((item) => item.id)).toHaveLength(33)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 33)
+  })
+
+  it("includes On this computer only when running inside Ditto Desktop", () => {
+    expect(settingsNavItems().map((item) => item.id)).not.toContain(
+      "local-computer"
+    )
+    window.dittoDesktop = { local: {} } as unknown as Window["dittoDesktop"]
+    const items = settingsNavItems()
+    const localItem = items.find((item) => item.id === "local-computer")
+    expect(localItem).toMatchObject({
+      label: "On this computer",
+      pageTitle: "On this computer",
+      section: "Ditto",
+    })
+    expect(items).toHaveLength(34)
+    expect(
+      visibleSettingsTabItems(() => true).find(
+        (item) => item.label === "On this computer"
+      )
+    ).toMatchObject({
+      id: "local-computer",
+      tabs: ["local-computer"],
+      section: "Ditto",
+    })
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -595,7 +625,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ],
     ["Account", "Personal", ["general"]],
     ["Billing", "Personal", ["usage", "receipts", "referrals"]],
-    ["Data controls", "Personal", ["passport", "import"]],
+    ["Data controls", "Personal", ["passport", "import", "teleport"]],
     [
       "Privacy & security",
       "Personal",
@@ -603,9 +633,9 @@ describe("settingsPages (DITTO-2597)", () => {
     ],
     ["Instructions & style", "Ditto", ["instructions"]],
     ["Skills", "Ditto", ["skills"]],
-    ["Models", "Ditto", ["models"]],
+    ["Models", "Ditto", ["models", "ditto-code"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
-    ["Automation", "Ditto", ["workflows", "ditto-code"]],
+    ["Workflows", "Ditto", ["workflows"]],
     ["Connectors", "Ditto", ["apps", "ditto-mcp", "mcp"]],
     ["Developer", "More", ["consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],
@@ -724,6 +754,9 @@ describe("settingsPages (DITTO-2597)", () => {
     expect(settingsPageIdForTab("ditto-mcp", items)).toBe("apps")
     expect(settingsPageIdForTab("friends", items)).toBeUndefined()
     expect(settingsPageIdForTab("import", items)).toBe("passport")
+    expect(settingsPageIdForTab("teleport", items)).toBe("passport")
+    expect(settingsPageIdForTab("ditto-code", items)).toBe("models")
+    expect(settingsPageIdForTab("workflows", items)).toBe("workflows")
     expect(settingsPageIdForTab("agents", items)).toBe("apps")
     const noApps = visibleSettingsTabItems(featureOn({}))
     expect(settingsPageIdForTab("ditto-mcp", noApps)).toBe("ditto-mcp")

@@ -1022,7 +1022,7 @@ describe("Studio settings navigation", () => {
     expect(screen.getAllByRole("tablist")).toEqual([navigation, strip])
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const label of [
-      "Automation",
+      "Workflows",
       "Spaces & sharing",
       "Instructions & style",
       "Models",
@@ -1063,20 +1063,20 @@ describe("Studio settings navigation", () => {
     expect(within(main).getByRole("heading", { level: 1 })).toHaveTextContent(
       "Connectors"
     )
-    await press(within(navigation).getByRole("tab", { name: "Models" }))
-    expect(activeTab()).toBe("models")
+    await press(within(navigation).getByRole("tab", { name: "Workflows" }))
+    expect(activeTab()).toBe("workflows")
     expect(
-      within(navigation).getByRole("tab", { name: "Models" })
+      within(navigation).getByRole("tab", { name: "Workflows" })
     ).toHaveAttribute("aria-selected", "true")
     // A single-tab page has its heading but no strip.
     expect(within(main).queryByRole("tablist")).toBeNull()
     expect(within(main).getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Models"
+      "Workflows"
     )
     // The page's content is labelled by the panel's tab.
     expect(within(main).getByRole("tabpanel")).toHaveAttribute(
       "aria-labelledby",
-      "studio-settings-tab-models"
+      "studio-settings-tab-workflows"
     )
     await fireEvent.keyDown(navigation, { key: "Home" })
     expect(activeTab()).toBe("preferences")
@@ -1109,7 +1109,7 @@ describe("Studio settings navigation", () => {
       "Data controls",
       "Billing",
       "Models",
-      "Automation",
+      "Workflows",
       "Connectors",
     ])
       expect(within(navigation).getByRole("tab", { name })).toBeInTheDocument()

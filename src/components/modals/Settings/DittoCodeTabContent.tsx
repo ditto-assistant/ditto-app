@@ -17,20 +17,15 @@ import {
   createMemo,
   createSignal,
   For,
-  lazy,
-  Loading,
   Show,
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { Input } from "@/components/ui/input"
-import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import {
   DITTO_CODE_INSTRUCTION_SCOPE,
-  finishTeleportReveal,
   openInstructionScope,
-  teleportRevealPending,
 } from "@/lib/settingsDeepLinks"
 import {
   SettingsGroup,
@@ -52,31 +47,6 @@ import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 import type { JSX } from "@solidjs/web"
-
-// Desktop-only panels; each renders only behind its Electron bridge gate, so
-// web and mobile builds never download them.
-const DesktopLegacyImport = lazy(
-  () => import("@/components/desktop/DesktopLegacyImport")
-)
-const DesktopLocalTasks = lazy(
-  () => import("@/components/desktop/DesktopLocalTasks")
-)
-const DesktopCapabilities = lazy(
-  () => import("@/components/desktop/DesktopCapabilities")
-)
-const DesktopDevicesPanel = lazy(
-  () => import("@/components/desktop/DesktopDevicesPanel")
-)
-// Also behind the `ditto_edge` flag, which the panel checks itself.
-const DesktopEdgeNode = lazy(
-  () => import("@/components/desktop/DesktopEdgeNode")
-)
-const DesktopEgressTunnel = lazy(
-  () => import("@/components/desktop/DesktopEgressTunnel")
-)
-const DesktopObsidianPanel = lazy(
-  () => import("@/components/desktop/DesktopObsidianPanel")
-)
 
 // The visible model id for the backend Ditto Code fallback
 // (agentjobs.AgentModel), used when the user has not selected one.
@@ -411,43 +381,9 @@ const DittoCodeTabContent: Component = () => {
     }`
   })
 
-  // Storage's Teleport mirror and old /connections/teleport links land here.
-  let teleportSection: HTMLElement | undefined
-  createEffect(teleportRevealPending, (pending) => {
-    if (!pending) return
-    requestAnimationFrame(() => {
-      if (!teleportRevealPending() || !teleportSection?.isConnected) return
-      teleportSection.scrollIntoView({ block: "start" })
-      finishTeleportReveal()
-    })
-  })
-
   return (
     <SettingsPage>
       <div class="settings-stack">
-        <Loading fallback={null}>
-          <Show when={window.dittoDesktop?.legacyImport}>
-            <DesktopLegacyImport />
-          </Show>
-          <Show when={window.dittoDesktop?.local}>
-            <DesktopLocalTasks />
-          </Show>
-          <Show when={window.dittoDesktop?.capabilities}>
-            <DesktopCapabilities />
-          </Show>
-          <Show when={window.dittoDesktop?.identity}>
-            <DesktopDevicesPanel />
-          </Show>
-          <Show when={window.dittoDesktop?.egressTunnel}>
-            <DesktopEgressTunnel />
-          </Show>
-          <Show when={window.dittoDesktop?.edgeNode}>
-            <DesktopEdgeNode />
-          </Show>
-          <Show when={window.dittoDesktop?.capabilities?.obsidianStatus}>
-            <DesktopObsidianPanel />
-          </Show>
-        </Loading>
         <DittoCodeSettingsGroup title={t(msg("Defaults"))}>
           <Show when={multiHarness()}>
             <SettingsSection
@@ -683,18 +619,6 @@ const DittoCodeTabContent: Component = () => {
             </div>
           </SettingsSection>
         </DittoCodeSettingsGroup>
-        {/* Teleport only matters to people using Ditto Code (DITTO-2124). */}
-        <section
-          id="teleport"
-          ref={(element) => {
-            teleportSection = element
-          }}
-          class="ditto-code-teleport space-y-3"
-          aria-label={t(msg("Teleport"))}
-        >
-          {/* Teleport renders its own heading. */}
-          <TeleportTabContent embedded />
-        </section>
       </div>
     </SettingsPage>
   )

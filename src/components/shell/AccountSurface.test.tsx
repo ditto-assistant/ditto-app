@@ -827,7 +827,7 @@ describe("AccountSurface", () => {
       for (const name of [
         "Connectors",
         "Models",
-        "Automation",
+        "Workflows",
         "Spaces & sharing",
         "Instructions & style",
       ]) {
@@ -836,7 +836,8 @@ describe("AccountSurface", () => {
       // One row per page: grouped tabs are reached through the page's strip.
       for (const name of [
         "Agents",
-        "Workflows",
+        "Ditto Code",
+        "Teleport",
         "Custom tools (MCP)",
         "Use Ditto in other apps",
         "Admin consoles",

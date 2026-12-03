@@ -2109,11 +2109,10 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         // Agents sits on Connectors but keeps the ai directory layout. It is
         // a quiet tab, opened from Use Ditto in other apps (below).
         ["agents", "Connectors"],
-        ["workflows", "Automation"],
+        ["workflows", "Workflows"],
         ["groups", "Spaces & sharing"],
         ["models", "Models"],
-        // Ditto Code, with Teleport inside it (DITTO-2124), is on Automation.
-        ["ditto-code", "Automation"],
+        ["ditto-code", "Models"],
       ],
     },
     {
@@ -2131,7 +2130,10 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       space: "settings",
       label: "Settings",
       sectionLabel: "Settings section",
-      tabs: [["storage", "Privacy & security"]],
+      tabs: [
+        ["storage", "Privacy & security"],
+        ["teleport", "Data controls"],
+      ],
     },
   ] as const) {
     await openPrimary(group.label)

@@ -21,6 +21,8 @@ import {
   createSignal,
   deep,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -79,6 +81,9 @@ import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
 // Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
@@ -552,6 +557,11 @@ export default function ImportTabContent() {
 
   return (
     <SettingsPage class="settings-import-page">
+      <Loading fallback={null}>
+        <Show when={window.dittoDesktop?.legacyImport}>
+          <DesktopLegacyImport />
+        </Show>
+      </Loading>
       <SettingsIntro
         title={<T>Import memory</T>}
         description={

@@ -342,9 +342,17 @@ describe("CodeRemotePanel", () => {
     await fireEvent.click(card)
     expect(mocks.openThread).toHaveBeenCalledWith("t-live")
 
-    // Devices button opens Ditto Code settings.
+    // Devices button opens Ditto Code settings on web, or On this computer in Ditto Desktop.
     await fireEvent.click(screen.getByRole("button", { name: "Devices" }))
     expect(mocks.requestSettings).toHaveBeenCalledWith("ditto-code")
+
+    window.dittoDesktop = { identity: {} } as unknown as Window["dittoDesktop"]
+    try {
+      await fireEvent.click(screen.getByRole("button", { name: "Devices" }))
+      expect(mocks.requestSettings).toHaveBeenLastCalledWith("local-computer")
+    } finally {
+      delete window.dittoDesktop
+    }
   })
 
   it("stays hidden when there are no connected hosts or remote sessions", async () => {

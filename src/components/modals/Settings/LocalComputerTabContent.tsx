@@ -1,0 +1,714 @@
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  Loading,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
+import {
+  ExternalLink,
+  FolderOpen,
+  HardDrive,
+  Terminal,
+} from "@/components/shell/AppIcons"
+import { FLAG_DITTO_EDGE, FLAG_OBSIDIAN } from "@/api/features"
+import {
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import { requestCode } from "@/hooks/useHomeScreen"
+import { msg, T, useT } from "@/i18n"
+import { desktopIdentity, unwrapIdentity } from "@/lib/desktopIdentity"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import type {
+  DesktopEdgeNodeStatus,
+  DesktopEgressTunnelStatus,
+  DesktopIdentityStatus,
+  DesktopLocalStatus,
+  DesktopRemoteStatus,
+} from "@/types/desktop"
+import type {
+  DesktopEngine,
+  DesktopMemoryStatus,
+  DesktopObsidianStatus,
+  DesktopOmniSynthStatus,
+  DesktopPiStatus,
+} from "@/types/desktopCapabilities"
+
+// Desktop-only panels; each loads only on Ditto Desktop when its drawer opens.
+const DesktopLocalTasks = lazy(
+  () => import("@/components/desktop/DesktopLocalTasks")
+)
+const DesktopLocalMemoryPanel = lazy(() =>
+  import("@/components/desktop/DesktopCapabilities").then((m) => ({
+    default: m.DesktopLocalMemoryPanel,
+  }))
+)
+const DesktopWorkspaceTasksPanel = lazy(() =>
+  import("@/components/desktop/DesktopCapabilities").then((m) => ({
+    default: m.DesktopWorkspaceTasksPanel,
+  }))
+)
+const DesktopCodingEnginesPanel = lazy(() =>
+  import("@/components/desktop/DesktopCapabilities").then((m) => ({
+    default: m.DesktopCodingEnginesPanel,
+  }))
+)
+const DesktopOmniSynthPanel = lazy(() =>
+  import("@/components/desktop/DesktopCapabilities").then((m) => ({
+    default: m.DesktopOmniSynthPanel,
+  }))
+)
+const DesktopDevicesPanel = lazy(
+  () => import("@/components/desktop/DesktopDevicesPanel")
+)
+const DesktopEgressTunnel = lazy(
+  () => import("@/components/desktop/DesktopEgressTunnel")
+)
+const DesktopEdgeNode = lazy(
+  () => import("@/components/desktop/DesktopEdgeNode")
+)
+const DesktopObsidianPanel = lazy(
+  () => import("@/components/desktop/DesktopObsidianPanel")
+)
+
+type LocalComputerDrawer =
+  | "engines"
+  | "memory"
+  | "workspace"
+  | "devices"
+  | "bridges"
+  | "network"
+
+/**
+ * Desktop-only "On this computer" Settings cockpit.
+ *
+ * Groups every local-machine capability into two calm sections (coding,
+ * memory & workspace; devices, bridges & network) with live status summaries
+ * and focused slide-over drawers, keeping heavy runners, terminals, and
+ * embedded browsers out of the main Settings scroll column.
+ */
+const LocalComputerTabContent: Component = () => {
+  const t = useT()
+  const { user } = useAuth()
+  const uid = () => user()?.uid
+  const desktop = () =>
+    typeof window !== "undefined" ? window.dittoDesktop : undefined
+  const identityApi = () => desktopIdentity()
+
+  const obsidianFlag = useFeature(FLAG_OBSIDIAN)
+  const edgeFlag = useFeature(FLAG_DITTO_EDGE)
+
+  const [openDrawer, setOpenDrawer] = createSignal<LocalComputerDrawer | null>(
+    null
+  )
+  const [localStatus, setLocalStatus] = createSignal<DesktopLocalStatus>()
+  const [engines, setEngines] = createSignal<DesktopEngine[]>([])
+  const [memory, setMemory] = createSignal<DesktopMemoryStatus>()
+  const [scanningMemory, setScanningMemory] = createSignal(false)
+  const [pi, setPi] = createSignal<DesktopPiStatus>()
+  const [identity, setIdentity] = createSignal<DesktopIdentityStatus>()
+  const [remote, setRemote] = createSignal<DesktopRemoteStatus>()
+  const [omnisynth, setOmnisynth] = createSignal<DesktopOmniSynthStatus>()
+  const [obsidian, setObsidian] = createSignal<DesktopObsidianStatus>()
+  const [egress, setEgress] = createSignal<DesktopEgressTunnelStatus>()
+  const [edge, setEdge] = createSignal<DesktopEdgeNodeStatus>()
+
+  const refreshLocal = async () => {
+    const localApi = desktop()?.local
+    if (!localApi) return
+    const result = await localApi.status().catch(() => undefined)
+    if (result?.ok) setLocalStatus(result.value)
+  }
+
+  const refreshCapabilities = async (account: string) => {
+    const capApi = desktop()?.capabilities
+    if (!capApi) return
+    const [memRes, piRes, engRes, omniRes, obsRes] = await Promise.allSettled([
+      capApi.memoryStatus(account),
+      capApi.piStatus(account),
+      capApi.enginesStatus(account),
+      capApi.omnisynthStatus(account),
+      capApi.obsidianStatus ? capApi.obsidianStatus(account) : undefined,
+    ])
+    if (uid() !== account) return
+    if (memRes.status === "fulfilled" && memRes.value?.ok) {
+      setMemory(memRes.value.value)
+      setScanningMemory(memRes.value.value.scanning)
+    }
+    if (piRes.status === "fulfilled" && piRes.value?.ok) {
+      setPi(piRes.value.value)
+    }
+    if (engRes.status === "fulfilled" && engRes.value?.ok) {
+      setEngines(engRes.value.value.engines)
+    }
+    if (omniRes.status === "fulfilled" && omniRes.value?.ok) {
+      setOmnisynth(omniRes.value.value)
+    }
+    if (obsRes.status === "fulfilled" && obsRes.value?.ok) {
+      setObsidian(obsRes.value.value)
+    }
+  }
+
+  const refreshIdentity = async () => {
+    const idApi = identityApi()
+    if (!idApi) return
+    const [statusRes, remoteRes] = await Promise.allSettled([
+      unwrapIdentity(idApi.status()),
+      unwrapIdentity(idApi.remoteStatus()),
+    ])
+    if (statusRes.status === "fulfilled") setIdentity(statusRes.value)
+    if (remoteRes.status === "fulfilled") setRemote(remoteRes.value)
+  }
+
+  const refreshNetwork = async () => {
+    const egressApi = desktop()?.egressTunnel
+    const edgeApi = desktop()?.edgeNode
+    const [egressRes, edgeRes] = await Promise.allSettled([
+      egressApi?.status(),
+      edgeApi?.status(),
+    ])
+    if (egressRes.status === "fulfilled" && egressRes.value?.ok) {
+      setEgress(egressRes.value.value)
+    }
+    if (edgeRes.status === "fulfilled" && edgeRes.value?.ok) {
+      setEdge(edgeRes.value.value)
+    }
+  }
+
+  // Account-scoped desktop state resets cleanly when the signed-in uid changes.
+  createEffect(uid, (account) => {
+    setMemory(undefined)
+    setScanningMemory(false)
+    setPi(undefined)
+    setEngines([])
+    setOmnisynth(undefined)
+    setObsidian(undefined)
+    setOpenDrawer(null)
+    if (!account) return
+    void refreshCapabilities(account)
+  })
+
+  onSettled(() => {
+    const d = desktop()
+    if (!d) return
+    void refreshLocal()
+    void refreshIdentity()
+    void refreshNetwork()
+
+    const cleanups: (() => void)[] = []
+    if (d.local) {
+      cleanups.push(
+        d.local.onEvent(() => {
+          void refreshLocal()
+        })
+      )
+    }
+    if (d.capabilities) {
+      cleanups.push(
+        d.capabilities.onEvent((event) => {
+          const account = uid()
+          if (!account) return
+          if (
+            event.scope === "memory" ||
+            event.scope === "pi" ||
+            event.scope === "engines" ||
+            event.scope === "omnisynth" ||
+            event.scope === "obsidian"
+          ) {
+            void refreshCapabilities(account)
+          }
+        })
+      )
+    }
+    const idApi = identityApi()
+    if (idApi) {
+      cleanups.push(
+        idApi.onEvent((event) => {
+          if (event.type === "status") setIdentity(event.status)
+          else if (event.type === "remote") setRemote(event.status)
+        })
+      )
+    }
+    if (d.egressTunnel) {
+      cleanups.push(d.egressTunnel.onStatus((next) => setEgress(next)))
+    }
+    if (d.edgeNode) {
+      cleanups.push(d.edgeNode.onStatus((next) => setEdge(next)))
+    }
+
+    return () => {
+      for (const dispose of cleanups) dispose()
+    }
+  })
+
+  const scanMemoryNow = async () => {
+    const account = uid()
+    const capApi = desktop()?.capabilities
+    if (!account || !capApi || scanningMemory()) return
+    setScanningMemory(true)
+    try {
+      await capApi.memoryScan(account)
+      if (uid() === account) void refreshCapabilities(account)
+    } finally {
+      if (uid() === account) setScanningMemory(false)
+    }
+  }
+
+  const projectEngineSummary = createMemo(() => {
+    const parts: string[] = []
+    const workspace = localStatus()?.workspace
+    parts.push(workspace || t(msg("No project folder selected")))
+    const installed = engines().filter((engine) => engine.installed)
+    if (installed.length > 0) {
+      parts.push(
+        t(msg("{{count}} coding engines installed"), {
+          count: installed.length,
+        })
+      )
+    } else if (localStatus()?.providers) {
+      const available = localStatus()!.providers.filter((p) => p.available)
+      if (available.length > 0) {
+        parts.push(available.map((p) => p.name).join(", "))
+      }
+    }
+    return parts.join(" · ")
+  })
+
+  const indexedItemCount = createMemo(() =>
+    Object.values(memory()?.stats ?? {}).reduce(
+      (sum, value) => sum + (Number(value) || 0),
+      0
+    )
+  )
+
+  const memorySummary = createMemo(() => {
+    const current = memory()
+    if (!current) {
+      return t(
+        msg(
+          "Index local folders and coding-agent history on this computer for this account."
+        )
+      )
+    }
+    const parts = [
+      t(msg("{{count}} indexed items"), { count: indexedItemCount() }),
+      t(msg("{{count}} folders"), { count: current.roots.length }),
+    ]
+    if (scanningMemory() || current.scanning) parts.push(t(msg("Scanning…")))
+    else if (current.memoryEngine) parts.push(t(msg("Memory engine on")))
+    return parts.join(" · ")
+  })
+
+  const workspaceSummary = createMemo(() => {
+    const current = pi()
+    if (!current) {
+      return t(
+        msg(
+          "Sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser."
+        )
+      )
+    }
+    if (!current.available) {
+      return t(msg("Ditto Code isn't included in this build."))
+    }
+    const parts: string[] = []
+    if (current.workspace) parts.push(current.workspace)
+    parts.push(
+      current.model.ready ? current.model.model : t(msg("Model setup required"))
+    )
+    if (current.active != null) parts.push(t(msg("Task running")))
+    return parts.join(" · ")
+  })
+
+  const devicesSummary = createMemo(() => {
+    const id = identity()
+    if (!id) {
+      return t(
+        msg(
+          "Link this computer, pair other devices, Remote Control, and private tailnet."
+        )
+      )
+    }
+    const parts = [
+      id.linked ? t(msg("Linked")) : t(msg("Not linked")),
+      remote()?.running
+        ? t(msg("Remote Control running"))
+        : t(msg("Remote Control off")),
+    ]
+    if (id.tailnet.enrolled) parts.push(t(msg("Shared on tailnet")))
+    return parts.join(" · ")
+  })
+
+  const showObsidian = createMemo(
+    () =>
+      Boolean(desktop()?.capabilities?.obsidianStatus) &&
+      (obsidianFlag() || obsidian()?.enabled === true)
+  )
+
+  const bridgesSummary = createMemo(() => {
+    const parts: string[] = []
+    if (showObsidian()) {
+      const obs = obsidian()
+      parts.push(
+        obs?.enabled
+          ? t(msg("Obsidian on ({{count}} vaults)"), {
+              count: obs.vaults.length,
+            })
+          : t(msg("Obsidian off"))
+      )
+    }
+    const omni = omnisynth()
+    if (omni) {
+      parts.push(
+        omni.access || omni.chatAccess
+          ? t(msg("OmniSynth on"))
+          : t(msg("OmniSynth off"))
+      )
+    }
+    return (
+      parts.join(" · ") ||
+      t(msg("Connect local desktop apps like Obsidian and OmniSynth."))
+    )
+  })
+
+  const showEdge = createMemo(
+    () =>
+      Boolean(desktop()?.edgeNode) && (edgeFlag() || edge()?.enabled === true)
+  )
+
+  const showNetworkRow = createMemo(
+    () => Boolean(desktop()?.egressTunnel) || showEdge()
+  )
+
+  const networkSummary = createMemo(() => {
+    const parts: string[] = []
+    if (desktop()?.egressTunnel) {
+      parts.push(
+        egress()?.enabled
+          ? t(msg("Cloud browser routing on"))
+          : t(msg("Cloud browser routing off"))
+      )
+    }
+    if (showEdge()) {
+      parts.push(
+        edge()?.enabled ? t(msg("Ditto Edge on")) : t(msg("Ditto Edge off"))
+      )
+    }
+    return parts.join(" · ")
+  })
+
+  const drawerMeta = createMemo(() => {
+    switch (openDrawer()) {
+      case "engines":
+        return {
+          title: t(msg("Local project & coding engine")),
+          description: t(
+            msg(
+              "Choose a local project folder, run installed coding engines, and manage sign-ins or updates."
+            )
+          ),
+        }
+      case "memory":
+        return {
+          title: t(msg("Local memory indexing & search")),
+          description: t(
+            msg(
+              "Manage watched folders, scan or export your local index, and search indexed items."
+            )
+          ),
+        }
+      case "workspace":
+        return {
+          title: t(msg("Ditto workspace tasks")),
+          description: t(
+            msg(
+              "Run sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser."
+            )
+          ),
+        }
+      case "devices":
+        return {
+          title: t(msg("Devices, Remote Control & Tailnet")),
+          description: t(
+            msg(
+              "Link this computer, pair other devices, start Remote Control, and configure private tailnet access."
+            )
+          ),
+        }
+      case "bridges":
+        return {
+          title: t(msg("Local desktop bridges")),
+          description: t(
+            msg(
+              "Control how Ditto Code and chat agents connect to local apps on this computer."
+            )
+          ),
+        }
+      case "network":
+        return {
+          title: t(msg("Cloud Browser Network & Ditto Edge")),
+          description: t(
+            msg(
+              "Manage home-network cloud browser routing and optional shadow-test network contribution."
+            )
+          ),
+        }
+      default:
+        return { title: "", description: "" }
+    }
+  })
+
+  const showDevicesOrNetwork = createMemo(
+    () =>
+      Boolean(identityApi()) ||
+      Boolean(desktop()?.capabilities) ||
+      showNetworkRow()
+  )
+
+  return (
+    <SettingsPage>
+      <Show
+        when={isLocalComputerSettingsVisible()}
+        fallback={
+          <SettingsEmpty
+            icon={<HardDrive class="h-5 w-5" />}
+            title={t(msg("Available in Ditto Desktop"))}
+            description={t(
+              msg(
+                "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app."
+              )
+            )}
+          />
+        }
+      >
+        <div class="settings-stack" data-testid="local-computer-cockpit">
+          <SettingsIntro
+            title={t(msg("On this computer"))}
+            description={t(
+              msg(
+                "Configure local coding engines, local memory indexing, workspace tasks, and desktop bridges on this computer."
+              )
+            )}
+            action={
+              <Button variant="outline" size="sm" onClick={() => requestCode()}>
+                <T>Open Workspace</T>
+                <ExternalLink class="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            }
+          />
+
+          <Show when={desktop()?.local || desktop()?.capabilities}>
+            <SettingsGroup title={t(msg("Coding, memory & workspace"))}>
+              <Show when={desktop()?.local || desktop()?.capabilities}>
+                <SettingsRow
+                  icon={<Terminal class="h-4 w-4" />}
+                  title={t(msg("Local project & coding engine"))}
+                  description={projectEngineSummary()}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-engines"
+                      onClick={() => setOpenDrawer("engines")}
+                    >
+                      <T>Configure</T>
+                    </Button>
+                  }
+                />
+              </Show>
+
+              <Show when={desktop()?.capabilities}>
+                <SettingsRow
+                  icon={<HardDrive class="h-4 w-4" />}
+                  title={t(msg("Local memory indexing & search"))}
+                  description={memorySummary()}
+                  action={
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        data-testid="local-computer-scan-memory"
+                        disabled={scanningMemory() || memory()?.scanning}
+                        onClick={() => void scanMemoryNow()}
+                      >
+                        {scanningMemory() || memory()?.scanning ? (
+                          <T>Scanning…</T>
+                        ) : (
+                          <T>Scan now</T>
+                        )}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="local-computer-open-memory"
+                        onClick={() => setOpenDrawer("memory")}
+                      >
+                        <T>Manage</T>
+                      </Button>
+                    </div>
+                  }
+                />
+              </Show>
+
+              <Show when={desktop()?.capabilities}>
+                <SettingsRow
+                  icon={<FolderOpen class="h-4 w-4" />}
+                  title={t(msg("Ditto workspace tasks"))}
+                  description={workspaceSummary()}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-workspace"
+                      onClick={() => setOpenDrawer("workspace")}
+                    >
+                      <T>Configure</T>
+                    </Button>
+                  }
+                />
+              </Show>
+            </SettingsGroup>
+          </Show>
+
+          <Show when={showDevicesOrNetwork()}>
+            <SettingsGroup title={t(msg("Devices, bridges & network"))}>
+              <Show when={identityApi()}>
+                <SettingsRow
+                  title={t(msg("Account link, Remote Control & Tailnet"))}
+                  description={devicesSummary()}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-devices"
+                      onClick={() => setOpenDrawer("devices")}
+                    >
+                      <T>Devices</T>
+                    </Button>
+                  }
+                />
+              </Show>
+
+              <Show when={desktop()?.capabilities}>
+                <SettingsRow
+                  title={t(msg("Local bridges"))}
+                  description={bridgesSummary()}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-bridges"
+                      onClick={() => setOpenDrawer("bridges")}
+                    >
+                      <T>Bridges</T>
+                    </Button>
+                  }
+                />
+              </Show>
+
+              <Show when={showNetworkRow()}>
+                <SettingsRow
+                  title={t(msg("Cloud Browser Network & Ditto Edge"))}
+                  description={networkSummary()}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-network"
+                      onClick={() => setOpenDrawer("network")}
+                    >
+                      <T>Network</T>
+                    </Button>
+                  }
+                />
+              </Show>
+            </SettingsGroup>
+          </Show>
+        </div>
+
+        <Dialog
+          open={openDrawer() !== null}
+          onOpenChange={(open) => {
+            if (!open) setOpenDrawer(null)
+          }}
+        >
+          <DialogContent
+            class="fixed inset-y-0 left-auto right-0 top-0 flex h-full max-h-none w-full max-w-xl translate-x-0 translate-y-0 flex-col gap-4 overflow-y-auto rounded-none border-l border-border p-6 sm:rounded-l-xl"
+            data-testid="local-computer-drawer"
+          >
+            <DialogHeader>
+              <DialogTitle>{drawerMeta().title}</DialogTitle>
+              <DialogDescription>{drawerMeta().description}</DialogDescription>
+            </DialogHeader>
+            <div class="settings-stack min-w-0 flex-1">
+              <Loading fallback={null}>
+                <Switch>
+                  <Match when={openDrawer() === "engines"}>
+                    <Show when={desktop()?.local}>
+                      <DesktopLocalTasks />
+                    </Show>
+                    <Show when={desktop()?.capabilities}>
+                      <DesktopCodingEnginesPanel />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "memory"}>
+                    <Show when={desktop()?.capabilities}>
+                      <DesktopLocalMemoryPanel />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "workspace"}>
+                    <Show when={desktop()?.capabilities}>
+                      <DesktopWorkspaceTasksPanel />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "devices"}>
+                    <Show when={identityApi()}>
+                      <DesktopDevicesPanel />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "bridges"}>
+                    <Show when={desktop()?.capabilities?.obsidianStatus}>
+                      <DesktopObsidianPanel />
+                    </Show>
+                    <Show when={desktop()?.capabilities}>
+                      <DesktopOmniSynthPanel />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "network"}>
+                    <Show when={desktop()?.egressTunnel}>
+                      <DesktopEgressTunnel />
+                    </Show>
+                    <Show when={desktop()?.edgeNode}>
+                      <DesktopEdgeNode />
+                    </Show>
+                  </Match>
+                </Switch>
+              </Loading>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </Show>
+    </SettingsPage>
+  )
+}
+
+export default LocalComputerTabContent

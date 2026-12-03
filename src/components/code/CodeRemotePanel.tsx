@@ -16,6 +16,7 @@ import {
 } from "@/hooks/useRemoteSessionsDirectory"
 import { useHosts } from "@/hooks/useSessionControl"
 import { msg, T, useT } from "@/i18n"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import type { JSX } from "@solidjs/web"
 
@@ -279,7 +280,13 @@ export function CodeConnectedHostsStrip(): JSX.Element {
           <button
             type="button"
             class="code-remote-strip-manage"
-            onClick={() => requestSettings("ditto-code")}
+            onClick={() =>
+              requestSettings(
+                isLocalComputerSettingsVisible()
+                  ? "local-computer"
+                  : "ditto-code"
+              )
+            }
           >
             <T>Devices</T>
           </button>
