@@ -16,10 +16,15 @@ import {
 } from "@/hooks/useRemoteSessionsDirectory"
 import { useHosts } from "@/hooks/useSessionControl"
 import { msg, T, useT } from "@/i18n"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import type { JSX } from "@solidjs/web"
 
 const MAX_START_SESSIONS = 4
+
+function deviceSettingsTab() {
+  return isLocalComputerSettingsVisible() ? "local-computer" : "ditto-code"
+}
 
 function hostPlatformLabel(platform?: string, kind?: string): string {
   const p = (platform ?? "").trim().toLowerCase()
@@ -127,7 +132,7 @@ export function CodeRemoteSessionsSection(props: {
               aria-label={t(msg("Manage connected devices"))}
               title={t(msg("Manage connected devices"))}
               onClick={() => {
-                requestSettings("ditto-code")
+                requestSettings(deviceSettingsTab())
                 props.onNavigate?.()
               }}
             >
@@ -279,7 +284,7 @@ export function CodeConnectedHostsStrip(): JSX.Element {
           <button
             type="button"
             class="code-remote-strip-manage"
-            onClick={() => requestSettings("ditto-code")}
+            onClick={() => requestSettings(deviceSettingsTab())}
           >
             <T>Devices</T>
           </button>

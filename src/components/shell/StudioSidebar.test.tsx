@@ -789,14 +789,15 @@ describe("Studio sidebar: the agents pane", () => {
       "Notifications",
       "Dev",
       "Keyboard",
-      "Workflows",
+      "Ditto Code",
+      "Teleport",
       "Agents",
     ]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
     // The former Customize pages are listed.
     for (const name of [
-      "Automation",
+      "Workflows",
       "Models",
       "Instructions & style",
       "Spaces & sharing",

@@ -770,8 +770,9 @@ async function assertSimulatorAppSmoke(page) {
     { timeout: 15000 }
   )
   await page.evaluate(() =>
-    window.__dittoSimulator.openSettingsTab("ditto-code")
+    window.__dittoSimulator.openSettingsTab("local-computer")
   )
+  await page.getByTestId("local-computer-open-engines").click()
   const group = page.getByRole("region", { name: "On this computer" })
   // V2SettingsGroup is a labelled section, exposed as a region to assistive tech.
   await group.getByRole("button", { name: "Choose project" }).waitFor()
@@ -785,8 +786,9 @@ async function assertSimulatorAppSmoke(page) {
     { timeout: 15000 }
   )
   await page.evaluate(() =>
-    window.__dittoSimulator.openSettingsTab("ditto-code")
+    window.__dittoSimulator.openSettingsTab("local-computer")
   )
+  await page.getByTestId("local-computer-open-engines").click()
   await task.waitFor()
   assert.equal(await task.inputValue(), draft)
   assert.equal(

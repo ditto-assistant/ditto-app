@@ -75,11 +75,6 @@ vi.mock("@/hooks/useAllServices", () => ({
 }))
 vi.mock("@/api/userPreferences", () => ({ updateUserPreferences: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/components/modals/Settings/TeleportTabContent", () => ({
-  default: (props: { embedded?: boolean }) => (
-    <div>Teleport content embedded={String(props.embedded)}</div>
-  ),
-}))
 vi.mock("@/lib/settingsDeepLinks", async (original) => ({
   ...(await original<object>()),
   openInstructionScope: state.openInstructionScope,
@@ -208,8 +203,8 @@ describe("Ditto Code settings query resets", () => {
     }
   )
   // Ditto Code's instructions are edited in Instructions & style now
-  // (DITTO-2124); the page shows the saved text and links there.
-  it("links its instructions to Instructions & style and holds Teleport", () => {
+  // (DITTO-2124), and Teleport now has its own tab under Data controls.
+  it("links its instructions to Instructions & style without embedding Teleport", () => {
     mount()
     expect(screen.queryByPlaceholderText(/Always write tests/)).toBeNull()
     expect(screen.getByText("Saved instructions")).toBeInTheDocument()
@@ -217,9 +212,7 @@ describe("Ditto Code settings query resets", () => {
       screen.getByRole("button", { name: "Edit in Instructions & style" })
     )
     expect(state.openInstructionScope).toHaveBeenCalledWith("scope:ditto-code")
-    const teleport = screen.getByRole("region", { name: "Teleport" })
-    expect(teleport).toHaveAttribute("id", "teleport")
-    expect(teleport).toHaveTextContent("Teleport content embedded=true")
+    expect(screen.queryByRole("region", { name: "Teleport" })).toBeNull()
   })
 
   it("shows the next account's saved instructions and applies disabled keys/flags", async () => {

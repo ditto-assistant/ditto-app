@@ -1877,7 +1877,7 @@
       "constraints": [],
       "category": "files",
       "kind": "screen",
-      "deepLink": "/settings/ditto-code",
+      "deepLink": "/settings/teleport",
       "exampleQueries": [
         "teleport my project to the cloud",
         "resume my coding session in ditto code",
@@ -1886,7 +1886,7 @@
       ],
       "howTo": [
         "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-        "Open Settings → Ditto Code → Teleport to see the capsule, its generations and mirrors",
+        "Open Settings → Data controls → Teleport to see the capsule, its generations and mirrors",
         "Click Open in Ditto Code to resume the session in the cloud",
         "Run npx -y @heyditto/cli offload once every mirror shows verified"
       ],
@@ -2837,7 +2837,7 @@
     {
       "id": "settings.ditto-code",
       "title": "Ditto Code",
-      "summary": "Configure Ditto Code agent jobs: the harness and model used for coding tasks, plus Teleport capsules. Ditto Code's custom instructions are edited in Instructions & style.",
+      "summary": "Configure Ditto Code cloud defaults: the coding agent harness and model used for coding tasks. Ditto Code's custom instructions are edited in Instructions & style, and Teleport capsules live in Data controls → Teleport.",
       "availability": "shipped",
       "constraints": [],
       "category": "code",
@@ -2845,12 +2845,12 @@
       "deepLink": "/settings/ditto-code",
       "exampleQueries": [
         "change the coding model",
-        "set custom instructions for code tasks",
-        "show my teleport capsules"
+        "pick a default coding agent",
+        "set custom instructions for code tasks"
       ],
       "howTo": [
-        "Open Settings → Automation → Ditto Code",
-        "Pick a harness and model",
+        "Open Settings → Models → Ditto Code",
+        "Pick a default coding agent and model",
         "Edit Ditto Code's instructions in Settings → Instructions & style, with Apply to set to Ditto Code"
       ],
       "keywords": [
@@ -2858,12 +2858,11 @@
         "ditto-code",
         "code",
         "developer",
-        "teleport",
-        "capsule",
-        "offload",
-        "cloud session",
-        "backup my repo",
-        "move my project"
+        "coding agent",
+        "coding model",
+        "harness",
+        "codex",
+        "claude code"
       ],
       "requires": [],
       "requiresAny": [],
@@ -3211,6 +3210,53 @@
         "web",
         "ios",
         "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
+      "id": "settings.local-computer",
+      "title": "On this computer",
+      "summary": "Manage Ditto Desktop capabilities on this computer: local project and coding engine setup, local memory indexing and search, Ditto workspace tasks, account linking and Remote Control, local bridges (Obsidian and OmniSynth), and Cloud Browser Network / Ditto Edge.",
+      "availability": "conditional",
+      "constraints": [
+        "Only shown inside the Ditto Desktop app (macOS, Windows, and Linux), not on the web or mobile apps."
+      ],
+      "category": "code",
+      "kind": "settings-tab",
+      "deepLink": "/settings/local-computer",
+      "exampleQueries": [
+        "change my local project folder",
+        "index local files for memory search",
+        "configure local coding engines",
+        "manage desktop workspace tasks",
+        "pair my phone with Ditto Desktop",
+        "connect my Obsidian vault"
+      ],
+      "howTo": [
+        "Open Settings → On this computer in Ditto Desktop",
+        "Use Open Workspace to jump into the local coding workspace, or open any capability drawer to configure it",
+        "Use Scan now to refresh local memory indexing"
+      ],
+      "keywords": [
+        "on this computer",
+        "local-computer",
+        "this computer",
+        "desktop",
+        "local project",
+        "coding engine",
+        "local memory",
+        "workspace tasks",
+        "remote control",
+        "tailnet",
+        "obsidian",
+        "omnisynth",
+        "cloud browser network",
+        "ditto edge"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web"
       ],
       "source": "settingsNav"
     },
@@ -3760,6 +3806,44 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.teleport",
+      "title": "Teleport",
+      "summary": "Manage Teleport capsules that move coding sessions and repositories between your machines and Ditto Cloud: inspect generations and verified mirrors, resume a capsule in Ditto Code, and confirm before offloading.",
+      "availability": "shipped",
+      "constraints": [],
+      "category": "files",
+      "kind": "settings-tab",
+      "deepLink": "/settings/teleport",
+      "exampleQueries": [
+        "show my teleport capsules",
+        "teleport my project to the cloud",
+        "resume my coding session in ditto code",
+        "offload this repo to free disk space"
+      ],
+      "howTo": [
+        "Open Settings → Data controls → Teleport",
+        "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
+        "Click Open in Ditto Code to resume a capsule in the cloud, or offload once mirrors show verified"
+      ],
+      "keywords": [
+        "teleport",
+        "capsule",
+        "capsules",
+        "offload",
+        "cloud session",
+        "backup my repo",
+        "move my project"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.usage",
       "title": "Plans & usage",
       "summary": "Manage your balance and plan; provider keys are on Settings → Models. Supported BYOK operations use your provider account with no Ditto markup; Ditto-billed services use their listed price, including the standard 15% service markup.",
@@ -3865,7 +3949,7 @@
         "why didn't my workflow run"
       ],
       "howTo": [
-        "Open Settings → Automation → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+        "Open Settings → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
         "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
         "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
         "Press Try it to run it once without posting or sending anything, then Create workflow",

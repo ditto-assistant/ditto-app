@@ -4070,10 +4070,10 @@ describe("Shell desktop sidebar", () => {
   it.each([
     // Every flag is off here, so Connectors opens on Use Ditto in other apps.
     ["models", "Models", "Connectors", "ditto-mcp"],
-    ["mcp", "Connectors", "Automation", "workflows"],
+    ["mcp", "Connectors", "Workflows", "workflows"],
     ["mcp", "Connectors", "Models", "models"],
     ["ditto-mcp", "Connectors", "Models", "models"],
-    ["preferences", "General", "Automation", "workflows"],
+    ["preferences", "General", "Workflows", "workflows"],
   ] as const)(
     "switches Settings sections from the desktop title on %s, including former Customize pages",
     async (tab, page, target, targetTab) => {
