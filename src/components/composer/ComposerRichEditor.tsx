@@ -621,8 +621,15 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
             event.preventDefault()
             return true
           }
-          if (clipboard.files && clipboard.files.length > 0) return delegate()
-          const plain = clipboard.getData("text/plain")
+          if (
+            (clipboard.files && clipboard.files.length > 0) ||
+            Array.from(clipboard.items ?? []).some(
+              (item) => item.kind === "file" || item.type.startsWith("image/")
+            )
+          ) {
+            return delegate()
+          }
+          const plain = clipboard.getData?.("text/plain") ?? ""
           if (!plain) return false
           const currentProps = readProps()
           if (

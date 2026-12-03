@@ -41,6 +41,10 @@ function uploadName(body: unknown): string | undefined {
       return undefined
     }
   }
+  if (body && typeof body === "object" && "filename" in body) {
+    const filename = (body as { filename?: unknown }).filename
+    return typeof filename === "string" ? filename : undefined
+  }
   return undefined
 }
 

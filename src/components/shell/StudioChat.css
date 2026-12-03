@@ -206,6 +206,8 @@ html
 
 /* In-card attachment previews */
 .product-shell .composer-attachments-tray {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -311,7 +313,10 @@ html:is(.dark, :not(.dark))
 
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
-  .composer-form-body[data-composer-expanded="true"]
+  .composer-form-body:is(
+    [data-composer-expanded="true"],
+    :has(> .composer-attachments-tray)
+  )
   .composer-message-box-row {
   grid-column: 1 / -1;
   grid-row: auto;

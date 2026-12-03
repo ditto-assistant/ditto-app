@@ -1,15 +1,7 @@
 import { Match, Show, Switch } from "solid-js"
-import {
-  AlertTriangle,
-  Check,
-  Clock,
-  Loader2,
-  RotateCw,
-  WifiOff,
-} from "lucide-solid"
+import { Check, Clock, Loader2, RotateCw, WifiOff } from "lucide-solid"
 import { msg, useT } from "@/i18n"
 import type { AttachmentUploadSnapshot } from "@/lib/attachmentUploads"
-import type { AttachmentUploadSummary as Summary } from "@/lib/attachmentUploadSummary"
 
 /**
  * Upload status for one composer attachment chip (DITTO-835, FB-84): a spinner
@@ -48,7 +40,7 @@ export function AttachmentUploadStatus(props: {
     }
   }
   const badge =
-    "absolute bottom-0.5 left-0.5 flex h-5 w-5 items-center justify-center rounded-full pointer-events-none"
+    "absolute bottom-0.5 left-0.5 z-[1] flex h-5 w-5 items-center justify-center rounded-full pointer-events-none"
 
   return (
     <Switch>
@@ -100,7 +92,7 @@ export function AttachmentUploadStatus(props: {
             name: props.name,
           })}
           title={t(msg("Upload failed. Tap to retry."))}
-          class="absolute inset-0 flex items-center justify-center bg-destructive/25 text-destructive-foreground ring-2 ring-inset ring-destructive focus-visible:outline-2 focus-visible:outline-ring"
+          class="absolute inset-0 z-[1] flex items-center justify-center bg-destructive/25 text-destructive-foreground ring-2 ring-inset ring-destructive focus-visible:outline-2 focus-visible:outline-ring"
           onClick={(event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -113,96 +105,5 @@ export function AttachmentUploadStatus(props: {
         </button>
       </Match>
     </Switch>
-  )
-}
-
-/**
- * One line beside the attachment chips that says, in words, where the set
- * stands (FB-84): uploading, waiting for the network, failed, ready to send,
- * or uploading at Send. Announced politely to screen readers.
- */
-export function AttachmentUploadSummaryLine(props: {
-  summary: Summary | null
-  onRetryFailed: () => void
-}) {
-  const t = useT()
-  const plural = (n: number, one: string, many: string) =>
-    n === 1 ? one : many
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="attachment-upload-summary"
-      data-upload-summary={props.summary?.kind ?? "none"}
-      class="self-end"
-    >
-      <Show when={props.summary}>
-        {(summary) => (
-          <span class="flex items-center gap-1.5 rounded-full border border-border bg-background/90 px-2.5 py-1 text-xs text-foreground/80 shadow-sm backdrop-blur-md">
-            <Switch>
-              <Match when={summary().kind === "failed"}>
-                <AlertTriangle
-                  class="h-3.5 w-3.5 shrink-0 text-destructive"
-                  aria-hidden="true"
-                />
-                <span>
-                  {plural(
-                    summary().failed,
-                    t(msg("1 upload failed")),
-                    t(msg("{{n}} uploads failed"), { n: summary().failed })
-                  )}
-                </span>
-                <button
-                  type="button"
-                  class="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                  onClick={(event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    props.onRetryFailed()
-                  }}
-                >
-                  {t(msg("Retry"))}
-                </button>
-              </Match>
-              <Match when={summary().kind === "waiting-online"}>
-                <WifiOff class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{t(msg("Waiting for network to upload"))}</span>
-              </Match>
-              <Match when={summary().kind === "uploading"}>
-                <Loader2
-                  class="h-3.5 w-3.5 shrink-0 animate-spin"
-                  aria-hidden="true"
-                />
-                <span>
-                  {summary().total === 1
-                    ? t(msg("Uploading…"))
-                    : t(msg("Uploading · {{ready}} of {{total}} ready"), {
-                        ready: summary().ready,
-                        total: summary().total,
-                      })}
-                </span>
-              </Match>
-              <Match when={summary().kind === "ready"}>
-                <Check
-                  class="h-3.5 w-3.5 shrink-0 text-emerald-600"
-                  aria-hidden="true"
-                />
-                <span>
-                  {plural(
-                    summary().total,
-                    t(msg("Ready to send")),
-                    t(msg("All {{n}} ready to send"), { n: summary().total })
-                  )}
-                </span>
-              </Match>
-              <Match when={summary().kind === "deferred"}>
-                <Clock class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{t(msg("Uploads when you send"))}</span>
-              </Match>
-            </Switch>
-          </span>
-        )}
-      </Show>
-    </div>
   )
 }

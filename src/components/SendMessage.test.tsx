@@ -13698,9 +13698,26 @@ describe("SendMessage", () => {
         })
         fireEvent.input(pdfInput)
       }
-      const summary = () => screen.getByTestId("attachment-upload-summary")
+      const pasteImages = (target: Element, files: File[]) => {
+        const pasteEvent = new Event("paste", {
+          bubbles: true,
+          cancelable: true,
+        })
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          value: {
+            items: files.map((file) => ({
+              kind: "file",
+              type: file.type,
+              getAsFile: () => file,
+            })),
+            files,
+            getData: () => "",
+          },
+        })
+        fireEvent(target, pasteEvent)
+      }
 
-      it("shows uploading, then ready, on the chip and in words", async () => {
+      it("shows uploading, then ready, per thumbnail with no aggregate pill", async () => {
         let finish!: () => void
         mockUploadFile.mockImplementation(
           (file: File) =>
@@ -13721,18 +13738,21 @@ describe("SendMessage", () => {
         expect(
           await screen.findByLabelText("Uploading trip.pdf")
         ).toBeInTheDocument()
-        expect(summary()).toHaveTextContent("Uploading…")
-        expect(summary()).toHaveAttribute("data-upload-summary", "uploading")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        const tray = screen.getByTestId("composer-attachments")
+        expect(tray.textContent).not.toMatch(/uploading|ready to send/i)
+        expect(tray.children).toHaveLength(1)
 
         finish()
         expect(
           await screen.findByLabelText("trip.pdf uploaded")
         ).toBeInTheDocument()
-        expect(summary()).toHaveTextContent("Ready to send")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(tray.textContent).not.toMatch(/ready to send/i)
         expect(screen.queryByLabelText("Uploading trip.pdf")).toBeNull()
       })
 
-      it("counts a multi-file set and names a failure with a Retry", async () => {
+      it("shows per-thumbnail error with Retry and retries only the failed attachment", async () => {
         let rejectBad = true
         mockUploadFile.mockImplementation(async (file: File) =>
           file.name === "bad.pdf" && rejectBad
@@ -13749,23 +13769,27 @@ describe("SendMessage", () => {
           createTestFile("bad.pdf", "application/pdf"),
         ])
 
-        await vi.waitFor(() =>
-          expect(summary()).toHaveTextContent("1 upload failed")
+        const retryBtn = await screen.findByLabelText(
+          "Upload failed. Retry bad.pdf"
         )
+        expect(retryBtn).toHaveAttribute("data-upload-status", "failed")
         expect(screen.getByLabelText("good.pdf uploaded")).toBeInTheDocument()
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
         const uploads = mockUploadFile.mock.calls.length
 
         rejectBad = false
-        fireEvent.click(
-          within(summary()).getByRole("button", { name: "Retry" })
-        )
-        await vi.waitFor(() =>
-          expect(summary()).toHaveTextContent("All 2 ready to send")
-        )
+        fireEvent.click(retryBtn)
+        expect(
+          await screen.findByLabelText("bad.pdf uploaded")
+        ).toBeInTheDocument()
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(
+          screen.getByTestId("composer-attachments").textContent
+        ).not.toMatch(/ready to send/i)
         expect(mockUploadFile).toHaveBeenCalledTimes(uploads + 1)
       })
 
-      it("says the upload waits for Send when consent is not yet given", async () => {
+      it("marks deferred uploads on the thumbnail when consent is not yet given", async () => {
         mockAIDataConsentAccepted.mockReturnValue(false)
         const { container } = renderSendMessage()
         attachDocument(container, [
@@ -13775,7 +13799,7 @@ describe("SendMessage", () => {
         expect(
           await screen.findByLabelText("notes.pdf uploads when you send")
         ).toBeInTheDocument()
-        expect(summary()).toHaveTextContent("Uploads when you send")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
         expect(mockUploadFile).not.toHaveBeenCalled()
       })
 
@@ -13812,7 +13836,7 @@ describe("SendMessage", () => {
         expect(mockUploadFile).toHaveBeenCalledOnce()
       })
 
-      it("shows only file thumbnails and the ready pill with no stray Uploading card once uploads finish", async () => {
+      it("shows only file thumbnails with per-thumbnail status and no aggregate pills", async () => {
         const resolvers = new Map<string, () => void>()
         mockUploadFile.mockImplementation(
           (file: File) =>
@@ -13834,23 +13858,30 @@ describe("SendMessage", () => {
 
         await screen.findByLabelText("Uploading first.pdf")
         await screen.findByLabelText("Uploading second.pdf")
-        expect(summary()).toHaveTextContent("Uploading · 0 of 2 ready")
+        const tray = screen.getByTestId("composer-attachments")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(tray.textContent).not.toMatch(/uploading/i)
+        expect(tray.children).toHaveLength(2)
 
         resolvers.get("first.pdf")!()
         await screen.findByLabelText("first.pdf uploaded")
-        expect(summary()).toHaveTextContent("Uploading · 1 of 2 ready")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(
+          tray.querySelectorAll('[data-upload-status="ready"]')
+        ).toHaveLength(1)
+        expect(
+          tray.querySelectorAll('[data-upload-status="uploading"]')
+        ).toHaveLength(1)
 
         resolvers.get("second.pdf")!()
         await screen.findByLabelText("second.pdf uploaded")
 
-        const tray = screen.getByTestId("composer-attachments")
-        expect(summary()).toHaveAttribute("data-upload-summary", "ready")
-        expect(summary().textContent).toBe("All 2 ready to send")
-        expect(tray.textContent).not.toMatch(/uploading/i)
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(tray.textContent).not.toMatch(/uploading|ready to send/i)
         expect(
           tray.querySelectorAll(".composer-attachment-thumb")
         ).toHaveLength(2)
-        expect(tray.children).toHaveLength(3)
+        expect(tray.children).toHaveLength(2)
         expect(
           tray.querySelectorAll('[data-upload-status="ready"]')
         ).toHaveLength(2)
@@ -13860,6 +13891,105 @@ describe("SendMessage", () => {
           )
         ).toHaveLength(0)
         expect(screen.queryByTestId("send-upload-progress")).toBeNull()
+      })
+
+      it("uses per-thumbnail indicators for pasted images (uploading, ready, error+retry) with no aggregate pill and expands cleanly while Ditto is typing", async () => {
+        const resolvers = new Map<string, (result: string | Error) => void>()
+        mockUploadImage.mockImplementation(
+          (item?: unknown) =>
+            new Promise<string>((resolve) => {
+              const name = item instanceof File ? item.name : "image.png"
+              resolvers.set(name, (result) =>
+                resolve(result as unknown as string)
+              )
+            })
+        )
+        mockIsWaitingForResponse[1](true)
+        const { container } = renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+
+        // Paste 1 image while Ditto is typing: composer expands synchronously
+        // with the tray before the message box row and no aggregate pill.
+        pasteImages(textarea, [createTestFile("clip-1.png", "image/png")])
+
+        const formBody = container.querySelector(".composer-form-body")!
+        expect(formBody).toHaveAttribute("data-composer-expanded", "true")
+        const tray = await screen.findByTestId("composer-attachments")
+        const messageRow = formBody.querySelector(".composer-message-box-row")!
+        expect(
+          tray.compareDocumentPosition(messageRow) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy()
+        expect(
+          await screen.findByLabelText("Uploading clip-1.png")
+        ).toHaveAttribute("data-upload-status", "uploading")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(tray.children).toHaveLength(1)
+        expect(formBody.textContent).not.toMatch(
+          /ready to send|uploading · \d+ of \d+/i
+        )
+
+        // Paste 2 more images (3 total) in one clipboard paste.
+        pasteImages(textarea, [
+          createTestFile("clip-2.png", "image/png"),
+          createTestFile("clip-3.png", "image/png"),
+        ])
+
+        await screen.findByLabelText("Uploading clip-2.png")
+        await screen.findByLabelText("Uploading clip-3.png")
+        expect(
+          tray.querySelectorAll(".composer-attachment-thumb")
+        ).toHaveLength(3)
+        expect(tray.children).toHaveLength(3)
+        expect(
+          tray.querySelectorAll('[data-upload-status="uploading"]')
+        ).toHaveLength(3)
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(formBody.textContent).not.toMatch(
+          /ready to send|uploading · \d+ of \d+/i
+        )
+
+        // First succeeds, second fails with permanent 403, third succeeds.
+        resolvers.get("clip-1.png")!("https://example.com/clip-1.png")
+        resolvers.get("clip-2.png")!(
+          new Error("Failed to upload file: HTTP 403 - nope")
+        )
+        resolvers.get("clip-3.png")!("https://example.com/clip-3.png")
+
+        expect(
+          await screen.findByLabelText("clip-1.png uploaded")
+        ).toHaveAttribute("data-upload-status", "ready")
+        expect(
+          await screen.findByLabelText("clip-3.png uploaded")
+        ).toHaveAttribute("data-upload-status", "ready")
+        const retryThumb = await screen.findByLabelText(
+          "Upload failed. Retry clip-2.png"
+        )
+        expect(retryThumb).toHaveAttribute("data-upload-status", "failed")
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(tray.children).toHaveLength(3)
+
+        // Retrying the failed thumbnail moves it to uploading -> ready without
+        // re-uploading the already-ready thumbnails.
+        const uploadsBeforeRetry = mockUploadImage.mock.calls.length
+        fireEvent.click(retryThumb)
+        expect(
+          await screen.findByLabelText("Uploading clip-2.png")
+        ).toHaveAttribute("data-upload-status", "uploading")
+        resolvers.get("clip-2.png")!("https://example.com/clip-2.png")
+        expect(
+          await screen.findByLabelText("clip-2.png uploaded")
+        ).toHaveAttribute("data-upload-status", "ready")
+        expect(
+          tray.querySelectorAll('[data-upload-status="ready"]')
+        ).toHaveLength(3)
+        expect(tray.children).toHaveLength(3)
+        expect(screen.queryByTestId("attachment-upload-summary")).toBeNull()
+        expect(formBody.textContent).not.toMatch(
+          /ready to send|uploading · \d+ of \d+/i
+        )
+        expect(mockUploadImage).toHaveBeenCalledTimes(uploadsBeforeRetry + 1)
       })
 
       it("does not flash the send upload progress bar when all attachments are already ready", async () => {
@@ -13875,9 +14005,8 @@ describe("SendMessage", () => {
           createTestFile("two.pdf", "application/pdf"),
         ])
 
-        await vi.waitFor(() =>
-          expect(summary().textContent).toBe("All 2 ready to send")
-        )
+        await screen.findByLabelText("one.pdf uploaded")
+        await screen.findByLabelText("two.pdf uploaded")
 
         let sawProgressBar = false
         const observer = new MutationObserver(() => {
