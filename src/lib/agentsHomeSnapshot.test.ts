@@ -542,4 +542,44 @@ describe("agentsHomeSnapshot", () => {
       readAgentsHomeSnapshot("alice", "", NOW + 2000)?.firstPartyApps
     ).toEqual([])
   })
+
+  it("drops legacy unscoped directory entries, firstPartyApps, and cursors while preserving counts", () => {
+    const aliceKey = `ditto:agents-home:v1:${encodeURIComponent("https://api.heyditto.ai")}:alice:`
+    localStorage.setItem(
+      aliceKey,
+      JSON.stringify({
+        version: 1,
+        savedAt: NOW,
+        agentsSavedAt: NOW,
+        countsSavedAt: NOW,
+        agents: [makeAgent({ id: "connector-1", kind: "connector" })],
+        firstPartyApps: [makeAgent({ id: "ai-claude", name: "Claude" })],
+        agentsTotal: 600,
+        agentNextCursor: "unscoped-cursor",
+        counts: makeCounts(),
+      })
+    )
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW)
+    expect(loaded).not.toBeNull()
+    expect(loaded?.agents).toBeUndefined()
+    expect(loaded?.firstPartyApps).toBeUndefined()
+    expect(loaded?.agentsTotal).toBeUndefined()
+    expect(loaded?.agentNextCursor).toBeUndefined()
+    expect(loaded?.counts?.providers).toHaveLength(4)
+
+    // Without counts, a legacy directory-only snapshot is discarded completely.
+    localStorage.setItem(
+      aliceKey,
+      JSON.stringify({
+        version: 1,
+        savedAt: NOW,
+        agents: [makeAgent({ id: "connector-1", kind: "connector" })],
+        firstPartyApps: [makeAgent({ id: "ai-claude", name: "Claude" })],
+        agentNextCursor: "unscoped-cursor",
+      })
+    )
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+    expect(localStorage.getItem(aliceKey)).toBeNull()
+  })
 })

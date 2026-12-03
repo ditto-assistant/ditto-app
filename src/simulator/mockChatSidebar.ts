@@ -241,6 +241,11 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
       message: "agent directory requires agentCursor",
     })
   }
+  const excludeConnectors = requestExcludeConnectorsParam(
+    params.get("excludeConnectors") ?? "",
+    directory,
+    provider
+  )
   const scoped = scopedSessions(userId, kgID, status)
   const registry = agentRegistry(userId, kgID)
   const filtered = directory
@@ -265,27 +270,33 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   // Mirrors chatSidebarAgentsForItems: the agents of the rows in THIS response,
   // then — only when searching — one fixed-size page of matching agents across
   // the scope, deduped against those. `agentCursor` pages that search alone.
+  const sortedRegistryAgents = sortAgents([...registry.values()])
   const matchingAgents = filterAgents(
-    sortAgents([...registry.values()]),
+    sortedRegistryAgents,
     q,
-    provider
+    provider,
+    excludeConnectors
   ).filter((agent) => !agentId || agent.id === agentId)
   const agents = agentsForRows(
     [...recentPage.items, ...pinnedPage.items],
     registry
   )
   let agentNextCursor = ""
+  let firstPartyApps: ChatAgent[] | undefined
   if ((q && !agentId) || directory) {
+    const rawAgentCursor = params.get("agentCursor") ?? ""
     const searchPage = pageAgentsByCursor(
       matchingAgents,
-      params.get("agentCursor") ?? "",
+      rawAgentCursor,
       cursorScope(
         userId,
         kgID,
         directory ? "directory" : "agents",
         q,
         provider,
-        agentId
+        agentId,
+        status,
+        excludeConnectors
       ),
       directory
         ? limitParam(params, "agentLimit", 50, MOCK_DIRECTORY_AGENT_LIMIT)
@@ -300,6 +311,26 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
       )
     }
     agentNextCursor = searchPage.nextCursor
+    if (
+      directory &&
+      !rawAgentCursor &&
+      !q &&
+      !provider &&
+      !agentId &&
+      status === "active"
+    ) {
+      const apps = sortedRegistryAgents
+        .filter((agent) => {
+          const sidebarApp = agent.metadata.sidebarApp
+          return (
+            !!sidebarApp &&
+            typeof sidebarApp === "object" &&
+            (sidebarApp as { placement?: unknown }).placement === "apps"
+          )
+        })
+        .map((agent) => withDirectoryActivity(userId, kgID, agent))
+      if (apps.length > 0) firstPartyApps = apps
+    }
   }
 
   return {
@@ -308,6 +339,7 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
     ),
     nextCursor: recentPage.nextCursor,
     agents,
+    ...(firstPartyApps ? { firstPartyApps } : {}),
     agentsTotal: matchingAgents.length,
     agentNextCursor,
     pinned: {
@@ -740,14 +772,36 @@ function filterSessions(
   })
 }
 
+const MESSAGING_CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+  "groupme",
+])
+
 function filterAgents(
   agents: readonly ChatAgent[],
   q: string,
-  provider: string
+  provider: string,
+  excludeConnectors = false
 ) {
   return agents.filter((agent) => {
-    const agentProvider = String(agent.metadata.provider ?? "").toLowerCase()
+    const rawProvider =
+      typeof agent.metadata.provider === "string"
+        ? agent.metadata.provider.trim().toLowerCase()
+        : ""
+    const agentProvider =
+      rawProvider || (agent.kind === "inference_endpoint" ? "inference" : "")
     if (provider && agentProvider !== provider) return false
+    if (
+      excludeConnectors &&
+      (agent.kind === "connector" ||
+        MESSAGING_CONNECTOR_PROVIDERS.has(agentProvider))
+    ) {
+      return false
+    }
     if (!q) return true
     // Directory search includes the active connection identity shown in UI.
     return matchesSearch(
@@ -902,11 +956,13 @@ function cursorScope(
   q = "",
   provider = "",
   agentId = "",
-  status: SidebarStatus = "active"
+  status: SidebarStatus = "active",
+  excludeConnectors = false
 ) {
   let scope = [userId, kgID, lane, q, provider].join(":")
   if (agentId) scope = `${scope}:agent=${agentId}`
   if (status !== "active") scope = `${scope}:status=${status}`
+  if (excludeConnectors) scope = `${scope}:excludeConnectors=1`
   return scope
 }
 
@@ -979,6 +1035,40 @@ function requestProviderParam(value: string) {
     })
   }
   return provider
+}
+
+function requestExcludeConnectorsParam(
+  value: string,
+  directory: boolean,
+  provider: string
+) {
+  const normalized = value.trim().toLowerCase()
+  let exclude = false
+  if (normalized === "1" || normalized === "true") {
+    exclude = true
+  } else if (
+    normalized !== "" &&
+    normalized !== "0" &&
+    normalized !== "false"
+  ) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "excludeConnectors must be a boolean",
+    })
+  }
+  if (exclude && !directory) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "excludeConnectors requires view=agents",
+    })
+  }
+  if (exclude && provider) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "excludeConnectors cannot be combined with provider",
+    })
+  }
+  return exclude
 }
 
 function normalizeProviderValue(value: string) {

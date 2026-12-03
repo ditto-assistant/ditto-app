@@ -152,10 +152,14 @@ describe("agent directory and owned chats", () => {
     setEnabled(true)
     await screen.findByText("first")
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.calls[0][0]).not.toContain("provider=")
     expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
     expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     mocks.fetch.mockResolvedValueOnce(page("older"))
     await lane.fetchNextPage()
+    expect(mocks.fetch.mock.calls[1][0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.calls[1][0]).not.toContain("provider=")
     expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")
     // Continuation pages ask for the backend's cap: one round trip per 100
     // agents, not 50.
@@ -164,6 +168,8 @@ describe("agent directory and owned chats", () => {
     mocks.fetch.mockResolvedValueOnce(page("Claude Code"))
     setSearch("Claude Code")
     await screen.findByText("Claude Code")
+    expect(mocks.fetch.mock.lastCall?.[0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.lastCall?.[0]).not.toContain("provider=")
     expect(mocks.fetch.mock.lastCall?.[0]).toContain("q=Claude+Code")
     expect(screen.queryByText("first,older")).not.toBeInTheDocument()
   })
@@ -411,5 +417,126 @@ describe("agent directory and owned chats", () => {
     await screen.findByText("1")
 
     expect(readAgentsHomeSnapshot("user", "")).toBeNull()
+  })
+
+  it("picks up Personal Space directory data hydrated directly into the query cache", async () => {
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => false,
+        () => ""
+      )
+      return (
+        <span>
+          {lane
+            .agents()
+            .map((agent) => agent.name)
+            .join(",") || "Empty"}
+        </span>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByText("Empty")).toBeInTheDocument()
+
+    client.setQueryData(["sessions", "", "user", "agent-directory", ""], {
+      pages: [page("HydratedAgent")],
+      pageParams: [""],
+    })
+    flush()
+    await screen.findByText("HydratedAgent")
+  })
+
+  it("preserves inference_endpoint Router agents and page-1 firstPartyApps in the Personal Space directory request", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      ChatSidebarListSchema.parse({
+        agents: [
+          {
+            id: "personal-writer",
+            kind: "chat",
+            name: "Writing Partner",
+            mainThreadId: "personal-writer-main",
+            threadCount: 1,
+          },
+          {
+            id: "external:inference-sim-ep",
+            kind: "inference_endpoint",
+            name: "inference:laptop",
+            provider: "inference",
+            mainThreadId: "external:inference-sim-ep",
+            metadata: {
+              inference: { endpointId: "ep-1", slug: "laptop" },
+            },
+            threadCount: 2,
+          },
+        ],
+        firstPartyApps: [
+          {
+            id: "ai-claude",
+            kind: "chat",
+            name: "Claude",
+            mainThreadId: "ai-claude-main",
+            metadata: {
+              mcpAutoCreated: true,
+              sidebarApp: {
+                placement: "apps",
+                category: "ai",
+                slug: "claude",
+                displayName: "Claude",
+                logoKey: "claude",
+              },
+            },
+            threadCount: 1,
+          },
+        ],
+        agentNextCursor: "",
+      })
+    )
+
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <div>
+          <span data-testid="agents">
+            {lane
+              .agents()
+              .map((agent) => `${agent.id}:${agent.kind}`)
+              .join(",")}
+          </span>
+          <span data-testid="apps">
+            {lane
+              .firstPartyApps()
+              .map((app) => app.id)
+              .join(",")}
+          </span>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("agents").textContent).toContain(
+        "external:inference-sim-ep:inference_endpoint"
+      )
+    )
+    expect(screen.getByTestId("agents").textContent).toContain(
+      "personal-writer:chat"
+    )
+    expect(screen.getByTestId("apps").textContent).toBe("ai-claude")
+    const requestedUrl = String(mocks.fetch.mock.calls[0]?.[0] ?? "")
+    expect(requestedUrl).toContain("view=agents")
+    expect(requestedUrl).toContain("excludeConnectors=1")
+    expect(requestedUrl).not.toContain("provider=")
   })
 })
