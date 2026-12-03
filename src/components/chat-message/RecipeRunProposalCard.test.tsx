@@ -188,4 +188,18 @@ describe("RecipeRunProposalCard started from the composer", () => {
     expect(screen.getByRole("button", { name: "Open run" })).toBeTruthy()
     expect(mocks.mutate).not.toHaveBeenCalled()
   })
+
+  it("does not offer standing approval when a started legacy proposal omits kgId", () => {
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{
+          ...proposal,
+          status: "started",
+          kgId: undefined,
+          runId: "run-legacy",
+        }}
+      />
+    ))
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
+  })
 })

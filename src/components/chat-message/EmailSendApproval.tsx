@@ -104,6 +104,7 @@ export const EmailSendApproval: Component<{
   onDiscard: () => void
   onReload: () => void
   setStatusRef: (el: HTMLElement) => void
+  footer?: JSX.Element
 }> = (props) => {
   const t = useT()
   const instance = createUniqueId()
@@ -537,6 +538,7 @@ export const EmailSendApproval: Component<{
       dataEmailOutcome={props.state()}
       titleDataAttr
       statusRef={props.setStatusRef}
+      footer={props.footer}
       icon={
         <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Mail size={15} aria-hidden="true" />
@@ -1166,6 +1168,7 @@ export const EmailSendApproval: Component<{
             </span>
           </Show>
         </div>
+        {props.footer}
       </div>
     </Show>
   )

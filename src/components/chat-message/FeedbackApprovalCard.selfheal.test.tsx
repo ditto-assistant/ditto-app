@@ -174,6 +174,26 @@ describe("FeedbackApprovalCard", () => {
     expect(mocks.submitAsync).not.toHaveBeenCalled()
   })
 
+  it("legacy Send without sourceToolCallId preserves the created report id for standing approval", async () => {
+    mocks.mutate.mockResolvedValue({ id: "r-legacy-99" })
+    const noSourceProposal = {
+      ...legacyProposal,
+      spec: { ...legacyProposal.spec, sourceToolCallId: undefined },
+    }
+    render(
+      withQuery(() => (
+        <FeedbackApprovalCard
+          proposal={noSourceProposal}
+          idempotencyKey="call-legacy-99"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /send to team/i }))
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/sent to the ditto team/i)).toBeTruthy()
+  })
+
   it("draft Send submits the server-side draft instead of creating a report", async () => {
     mocks.draftData = draftRow
     mocks.draftSuccess = true

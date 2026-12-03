@@ -161,6 +161,7 @@ describe("settingsNavItems", () => {
         "voice",
         "security",
         "security-keys",
+        "approvals",
         "storage",
         "secrets",
         "danger",
@@ -198,8 +199,8 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(31)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 31)
+    expect(items.map((item) => item.id)).toHaveLength(32)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 32)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -598,7 +599,7 @@ describe("settingsPages (DITTO-2597)", () => {
     [
       "Privacy & security",
       "Personal",
-      ["security", "security-keys", "secrets", "storage"],
+      ["security", "approvals", "security-keys", "secrets", "storage"],
     ],
     ["Instructions & style", "Ditto", ["instructions"]],
     ["Skills", "Ditto", ["skills"]],
@@ -710,7 +711,7 @@ describe("settingsPages (DITTO-2597)", () => {
     const items = visibleSettingsTabItems(() => false)
     expect(
       items.find((item) => item.label === "Privacy & security")?.tabs
-    ).toEqual(["security", "security-keys", "secrets", "storage"])
+    ).toEqual(["security", "approvals", "security-keys", "secrets", "storage"])
     // consoles is gated and dev is web-only, so Developer has nothing to show.
     expect(items.find((item) => item.label === "Developer")).toBeUndefined()
   })

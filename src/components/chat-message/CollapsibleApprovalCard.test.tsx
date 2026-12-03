@@ -1,4 +1,4 @@
-import { createRoot, createSignal, flush } from "solid-js"
+import { createRoot, createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -10,7 +10,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import type { ComposioActionProposalResponse } from "@/api/composio"
-import { createApprovalCollapse } from "./CollapsibleApprovalCard"
+import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
 import {
   parseToolApprovalProposal,
   ToolApprovalCard,
@@ -647,5 +650,35 @@ describe("approval card collapse behavior", () => {
     flush()
 
     expect(screen.getByText("Check auth middleware")).toBeInTheDocument()
+  })
+
+  it("omits the bordered footer strip when the footer renders nothing and shows it once eligible", () => {
+    const [eligible, setEligible] = createSignal(false)
+    const { container } = render(() => (
+      <DecidedApprovalShell
+        expanded={() => false}
+        onToggle={() => {}}
+        icon={<span>i</span>}
+        title="Submit feedback"
+        outcome="Sent"
+        footer={
+          <Show when={eligible()}>
+            <div>Always approve Submit feedback?</div>
+          </Show>
+        }
+      >
+        <div>Details</div>
+      </DecidedApprovalShell>
+    ))
+
+    expect(container.querySelector("[data-approval-footer]")).toBeNull()
+
+    setEligible(true)
+    flush()
+
+    expect(container.querySelector("[data-approval-footer]")).not.toBeNull()
+    expect(
+      screen.getByText("Always approve Submit feedback?")
+    ).toBeInTheDocument()
   })
 })

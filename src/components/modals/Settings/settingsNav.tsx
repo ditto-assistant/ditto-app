@@ -140,7 +140,7 @@ export const settingsPages = (): SettingsPage[] => [
     label: msg("Privacy & security"),
     icon: () => <ShieldCheck size={16} />,
     section: "Personal",
-    tabs: ["security", "security-keys", "secrets", "storage"],
+    tabs: ["security", "approvals", "security-keys", "secrets", "storage"],
   },
   {
     label: msg("Instructions & style"),
@@ -547,6 +547,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "passkeys",
       "2fa",
       "purchase approval",
+    ],
+  },
+  {
+    id: "approvals",
+    label: msg("Approvals"),
+    pageTitle: msg("Standing approvals"),
+    icon: <ShieldCheck size={16} />,
+    section: "Personal",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "approval cards",
+      "permissions",
+      "auto approve",
+      "revoke",
     ],
   },
   {

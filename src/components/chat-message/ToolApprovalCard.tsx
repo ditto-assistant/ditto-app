@@ -19,6 +19,8 @@ import {
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import { grantToolStandingApproval } from "@/api/standingApprovals"
+import { StandingApprovalBar } from "./StandingApprovalBar"
 import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
@@ -925,6 +927,24 @@ export const ToolApprovalCard: Component<{
     () => `${auth.user()?.uid ?? ""}:${approvalId()}`
   )
 
+  const refreshAfterStandingChange = () => {
+    const id = approvalId()
+    const uid = auth.user()?.uid
+    if (uid) {
+      void queryClient
+        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
+        .catch(() => {})
+    }
+  }
+
+  const standingBar = () => (
+    <StandingApprovalBar
+      standing={() => row()?.standingApproval ?? undefined}
+      onGrant={() => grantToolStandingApproval(approvalId())}
+      onChanged={refreshAfterStandingChange}
+    />
+  )
+
   return (
     <Show
       when={isChatSend()}
@@ -952,6 +972,7 @@ export const ToolApprovalCard: Component<{
             onDiscard={() => void decide("reject")}
             onReload={() => void query.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            footer={standingBar()}
           />
         </Show>
       }
@@ -971,6 +992,7 @@ export const ToolApprovalCard: Component<{
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}
         setStatusRef={(el) => (statusRef = el)}
+        footer={standingBar()}
       />
     </Show>
   )
@@ -996,6 +1018,7 @@ export const ToolApprovalCard: Component<{
         title={title()}
         subtitle={appName()}
         statusRef={(el: HTMLElement) => (statusRef = el)}
+        footer={standingBar()}
         outcome={
           <Show
             when={delivery()?.status === "delivered"}
@@ -1470,6 +1493,7 @@ export const ToolApprovalCard: Component<{
                 </Show>
               </div>
             </div>
+            {standingBar()}
           </div>
         </div>
       </Show>

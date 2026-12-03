@@ -36,6 +36,7 @@ import {
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 /**
  * FeedbackApprovalProposalSchema mirrors the backend feedbackProposal emitted
@@ -148,6 +149,7 @@ export const FeedbackApprovalCard: Component<{
   const submit = useSubmitFeedbackDraft()
   const discard = useDeleteFeedbackDraft()
   const [override, setOverride] = createSignal<CardState | null>(null)
+  const [createdReportId, setCreatedReportId] = createSignal("")
   const [sendError, setSendError] = createSignal<UserFacingError | null>(null)
   const [open, setOpen] = createSignal(false)
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
@@ -195,7 +197,9 @@ export const FeedbackApprovalCard: Component<{
     if (draftId() && d && !cacheBehindProposal()) return d
     const h = healedReport()
     if (!draftId() && h) return h
-    return reportFromProposal(props.proposal)
+    const fallback = reportFromProposal(props.proposal)
+    const id = createdReportId()
+    return id && !fallback.id ? { ...fallback, id } : fallback
   })
 
   const state = createMemo<CardState>(() => {
@@ -228,12 +232,16 @@ export const FeedbackApprovalCard: Component<{
     setSendError(null)
     try {
       if (draftId()) {
-        await submit.mutate({
+        const submitted = await submit.mutate({
           reportId: draftId()!,
           toolCallId: idempotencyKey(),
         })
+        if (submitted?.id) setCreatedReportId(submitted.id)
       } else {
-        await create.mutate(props.proposal.spec as FeedbackReportSpec)
+        const created = await create.mutate(
+          props.proposal.spec as FeedbackReportSpec
+        )
+        if (created?.id) setCreatedReportId(created.id)
       }
       setOverride("sent")
       setOpen(false)
@@ -346,6 +354,19 @@ export const FeedbackApprovalCard: Component<{
           </Show>
         }
         title={report().title}
+        footer={
+          <ProposalStandingApprovalBar
+            eligible={() => state() === "sent" && Boolean(report().id)}
+            kind="feedback_proposal"
+            targetKind="category"
+            targetValue={() => report().category}
+            targetLabel={() => t(categoryLabel())}
+            actionLabel={() => t(msg("Submit feedback"))}
+            appName="Ditto Feedback"
+            proofId={() => report().id}
+            outbound
+          />
+        }
         outcome={
           <>
             <Show when={state() === "sent"}>

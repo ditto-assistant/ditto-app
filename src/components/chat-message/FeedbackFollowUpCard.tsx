@@ -9,6 +9,7 @@ import {
 } from "@/hooks/useFeedbackReports"
 import { msg, T, useT, Var } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 /**
  * send_feedback_followup is proposal-only on the backend: the model drafts
@@ -165,6 +166,20 @@ export const FeedbackFollowUpCard: Component<{
               </Button>
             </Show>
           </div>
+          <ProposalStandingApprovalBar
+            eligible={() => state() === "sent"}
+            kind="feedback_followup_proposal"
+            targetKind="ticket"
+            targetValue={() => props.proposal.reportId}
+            targetLabel={() =>
+              props.proposal.ticketLabel ||
+              props.proposal.title ||
+              props.proposal.reportId
+            }
+            actionLabel={() => t(msg("Send feedback follow-up"))}
+            appName="Ditto Feedback"
+            outbound
+          />
         </div>
       </div>
     </div>

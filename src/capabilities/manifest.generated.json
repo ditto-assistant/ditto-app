@@ -2534,6 +2534,52 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.approvals",
+      "title": "Standing approvals",
+      "summary": "Review and revoke standing Always approve grants you created from chat approval cards. Each grant is scoped to one action type and one specific target (such as a recipient, channel, document, or calendar) and revoking it takes effect immediately.",
+      "availability": "shipped",
+      "constraints": [
+        "Standing approvals are never global — each grant only matches the exact action type and target you explicitly allowed after approving it once",
+        "Destructive and outbound actions still require explicit approval first before offering Always approve"
+      ],
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/approvals",
+      "exampleQueries": [
+        "manage my always approve rules",
+        "revoke a standing approval",
+        "stop Ditto from auto-approving actions",
+        "see what I always approved",
+        "turn off always approve for Gmail"
+      ],
+      "howTo": [
+        "Open Settings → Privacy & security → Approvals",
+        "Review each standing approval's action type, narrow target, and usage count",
+        "Choose Revoke on any grant to require an approval card again immediately"
+      ],
+      "keywords": [
+        "approvals",
+        "always approve",
+        "always allow",
+        "standing approvals",
+        "approval cards",
+        "permissions",
+        "auto approve",
+        "revoke",
+        "standing approval",
+        "revoke approval",
+        "tool approvals"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.apps",
       "title": "Connectors",
       "summary": "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
