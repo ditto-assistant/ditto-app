@@ -196,14 +196,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
+  // Shared status-selection rule so `isDispatched` and `local` stay consistent:
+  // a fresher decided live status supersedes a stale hydrated `awaiting_approval`.
+  const resolvedJobStatus = () => {
+    const liveStatus = live.isPending ? undefined : live.data?.status
+    const hydratedStatus = hydrated()?.status
+    if (liveStatus && liveStatus !== "awaiting_approval") return liveStatus
+    return hydratedStatus ?? liveStatus
+  }
   // Whether this job has been dispatched (approved), so the live row is
-  // authoritative. Reads the optimistic override + live status directly (not the
-  // `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
+  // authoritative. Reads the optimistic override + resolved status directly
+  // (not the `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
   const isDispatched = createMemo(() => {
     const o = override()
     if (o === "applied" || o === "applying") return true
-    const s =
-      hydrated()?.status ?? (live.isPending ? undefined : live.data?.status)
+    const s = resolvedJobStatus()
     return !!s && s !== "awaiting_approval"
   })
   // The harness the job will actually run with.
@@ -247,8 +254,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
     // back to the envelope status (what an awaiting card yields anyway) until
     // the live fetch lands avoids that.
-    const liveStatus =
-      hydrated()?.status ?? (live.isPending ? undefined : live.data?.status)
+    const liveStatus = resolvedJobStatus()
     const serverState = statusToCardState(liveStatus ?? props.proposal.status)
     const o = override()
     // Optimistic post-click states win for instant feedback; but a sticky

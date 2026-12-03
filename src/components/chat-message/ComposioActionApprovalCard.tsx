@@ -19,11 +19,7 @@ import {
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
-import {
-  composioActionCardKey,
-  hydratedCardState,
-  isCardHydrated,
-} from "@/lib/chatCardState"
+import { composioActionCardKey, hydratedCardState } from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import {
   clearGenUIDraft,
@@ -250,19 +246,26 @@ export const ComposioActionApprovalCard: Component<{
   const serverQuery = useQuery(() => {
     const uid = auth.user()?.uid
     const proposalId = spec().proposalId
-    const hydrated = isCardHydrated(uid, composioActionCardKey(proposalId))
+    const hState = hydratedCardState(uid, composioActionCardKey(proposalId))
+    const hydrated = hState !== undefined
     const recoveringRun = awaitingRun()
+    const hydratedExecuting =
+      hState !== undefined &&
+      hState.composioAction !== undefined &&
+      (hState.status === "executing" || hState.status === "applying")
+    const needsExecutingRecovery = recoveringRun || hydratedExecuting
     return {
       queryKey: composioActionProposalQueryKey(uid, proposalId),
       // Skip per-card GETs when history or WebSocket already hydrated this
       // card. State changes arrive over WebSocket (`chat.card.updated`) and
       // reconnects catch up via conversation history — no polling unless
-      // explicitly recovering an executing decision whose POST response failed.
-      enabled: !!uid && (!hydrated || recoveringRun),
-      staleTime: hydrated ? Number.POSITIVE_INFINITY : 0,
+      // recovering an in-flight executing decision.
+      enabled: !!uid && (!hydrated || needsExecutingRecovery),
+      staleTime:
+        hydrated && !needsExecutingRecovery ? Number.POSITIVE_INFINITY : 0,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
-      refetchInterval: recoveringRun
+      refetchInterval: needsExecutingRecovery
         ? (query: { state: { status: string } }) =>
             query.state.status !== "error" ? 1500 : false
         : false,

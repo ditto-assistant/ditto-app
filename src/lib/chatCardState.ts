@@ -73,8 +73,9 @@ const scopedKey = (uid: string, cardKey: string) => `${uid}\x00${cardKey}`
 // re-runs unrelated cards' memos or query option accessors.
 const hydratedCardMap = new Map<string, ChatCardState>()
 const cardKeySignals = new Map<string, [Accessor<number>, Setter<number>]>()
+const [unhydratedVersion, setUnhydratedVersion] = createSignal(0)
 
-function signalForKey(key: string): [Accessor<number>, Setter<number>] {
+function signalForHydratedKey(key: string): [Accessor<number>, Setter<number>] {
   let pair = cardKeySignals.get(key)
   if (!pair) {
     pair = createSignal(0)
@@ -89,7 +90,15 @@ export function hydratedCardState(
 ): ChatCardState | undefined {
   if (!uid || !cardKey) return undefined
   const key = scopedKey(uid, cardKey)
-  signalForKey(key)[0]()
+  const existing = hydratedCardMap.get(key)
+  if (existing === undefined) {
+    // Do not allocate a per-key signal for unhydrated probes; subscribe to a
+    // single lightweight signal that fires only when a brand-new key enters
+    // hydratedCardMap, keeping cardKeySignals strictly bounded to hydrated entries.
+    unhydratedVersion()
+    return hydratedCardMap.get(key)
+  }
+  signalForHydratedKey(key)[0]()
   return hydratedCardMap.get(key)
 }
 
@@ -103,6 +112,7 @@ export function isCardHydrated(
 function recordHydratedCard(uid: string, state: ChatCardState): void {
   if (!uid || !state.cardKey) return
   const key = scopedKey(uid, state.cardKey)
+  const isNewKey = !hydratedCardMap.has(key)
   hydratedCardMap.delete(key)
   hydratedCardMap.set(key, state)
   while (hydratedCardMap.size > MAX_HYDRATED_CARDS) {
@@ -119,6 +129,9 @@ function recordHydratedCard(uid: string, state: ChatCardState): void {
   if (existingSig) {
     existingSig[1]((v) => v + 1)
   }
+  if (isNewKey) {
+    setUnhydratedVersion((v) => v + 1)
+  }
 }
 
 /** Test-only reset. */
@@ -128,6 +141,7 @@ export function clearHydratedChatCardStates(): void {
     setVersion((v) => v + 1)
   }
   cardKeySignals.clear()
+  setUnhydratedVersion((v) => v + 1)
 }
 
 const PENDING_LIKE_STATUSES = new Set([

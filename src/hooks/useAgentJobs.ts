@@ -95,7 +95,12 @@ export function useAgentJobDetail(
         }
       : false,
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (q) => {
+      const status = q.state.data?.status
+      return (
+        status !== "completed" && status !== "failed" && status !== "cancelled"
+      )
+    },
   })
 }
 

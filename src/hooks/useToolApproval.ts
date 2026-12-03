@@ -46,7 +46,7 @@ export function useToolApproval(approvalId: Accessor<string>) {
       query.state.data?.status === "applying"
         ? APPLYING_RECOVERY_POLL_MS
         : false,
-    refetchOnWindowFocus: (query) => query.state.data?.status === "applying",
+    refetchOnWindowFocus: true,
     // 404 means this viewer cannot decide the row (or it does not exist), and
     // any other failure gets a "Try again" button on the card.
     retry: false,

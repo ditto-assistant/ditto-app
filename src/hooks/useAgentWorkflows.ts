@@ -74,7 +74,10 @@ export function useAgentWorkflowDetail(
         }
       : false,
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (q) => {
+      const status = q.state.data?.status
+      return status ? isWorkflowRunning(status) : false
+    },
   })
   return query
 }

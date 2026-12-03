@@ -495,7 +495,14 @@ export const GenUICard: Component<{
   })
 
   const submit = async () => {
-    if (sending() || sent() || activeAction() || Boolean(priorAnswer())) return
+    if (
+      sending() ||
+      sent() ||
+      activeAction() ||
+      (Boolean(priorAnswer()) &&
+        !props.value.actions.some((action) => action.kind === "invoke"))
+    )
+      return
     const problems = validateFields()
     setFieldErrors(problems)
     if (Object.keys(problems).length > 0) {
