@@ -14,6 +14,10 @@ import DeviceAuth, { formatUserCode } from "./DeviceAuth"
 import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
+  chatChoices: {
+    data: { enabled: false, connections: [] as unknown[] } as unknown,
+    isSuccess: true,
+  },
   navigate: vi.fn(),
   searchParams: {} as Record<string, string>,
   location: {
@@ -103,6 +107,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useMCPKeys", () => ({
   useDeviceCodeContext: () => mocks.context,
   useVerifyDeviceCode: () => ({ mutate: mocks.verify }),
+  useChatAppChoices: () => mocks.chatChoices,
 }))
 
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
@@ -438,6 +443,9 @@ describe("DeviceAuth", () => {
     expect(
       screen.getByText(/other than the one the connection/)
     ).toBeInTheDocument()
+    // Chats are not part of a link until picked; disclosed only to accounts
+    // that may use them.
+    expect(screen.queryByTestId("device-link-chat-disclosure")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Link account" }))
     flush()
@@ -583,5 +591,26 @@ describe("DeviceAuth", () => {
     expect(mocks.navigate.mock.calls[0][0]).toBe(
       `/login?redirect=${encodeURIComponent("/device?code=ABCD-1234&intent=claude")}`
     )
+  })
+})
+
+describe("account link chat disclosure (DITTO-2804)", () => {
+  it("says chats are not included when the account may use them", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_link" }
+    mocks.chatChoices = {
+      data: { enabled: true, connections: [] },
+      isSuccess: true,
+    }
+    try {
+      renderPage()
+      expect(
+        screen.getByTestId("device-link-chat-disclosure")
+      ).toHaveTextContent(/not included/)
+    } finally {
+      mocks.chatChoices = {
+        data: { enabled: false, connections: [] },
+        isSuccess: true,
+      }
+    }
   })
 })

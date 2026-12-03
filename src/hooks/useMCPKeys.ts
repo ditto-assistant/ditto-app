@@ -13,6 +13,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { ChatAppChoicesResponseSchema } from "@/api/mcpChatApps"
 
 export interface RevokeMCPKeyInput {
   id: number
@@ -29,6 +30,23 @@ export function useMCPKeysList() {
     url: "/api/v2/mcp/keys",
     schema: MCPAPIKeyListResponseSchema,
     staleTime: 60 * 1000,
+  })
+}
+
+/**
+ * The signed-in person's chat apps with current bindings, for picking which
+ * ones an MCP connection may read (DITTO-2804). An older backend has no such
+ * route, which reads as "not enabled".
+ */
+export function useChatAppChoices(enabled: Accessor<boolean> = () => true) {
+  return useDittoQuery({
+    queryKey: "mcpChatChoices",
+    url: "/api/v2/mcp/chat-connections",
+    schema: ChatAppChoicesResponseSchema,
+    enabled,
+    staleTime: 0,
+    retry: false,
+    fallback: { enabled: false, connections: [] },
   })
 }
 
