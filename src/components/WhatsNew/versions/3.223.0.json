@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate your sidebar more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use a more consistent sidebar menu",
+          "description": "Ditto's and agent menus now share a consistent interaction pattern, making it easier to find actions and move between spaces. Start a conversation from the new-thread flow."
+        }
+      ]
+    }
+  ]
+}

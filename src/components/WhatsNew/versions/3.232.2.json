@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reduce unnecessary background checks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep background updates focused",
+          "description": "Ditto now avoids repeated checks for tasks and reports that have reached a final state, and pauses background polling in hidden tabs. This helps keep updates responsive without unnecessary requests while you work."
+        }
+      ]
+    }
+  ]
+}
