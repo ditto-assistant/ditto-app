@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Organize Discord servers on desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Reorder your Discord servers",
+          "description": "Drag Discord servers into the order that works for you. Your arrangement syncs to the cloud, so it stays consistent when you return to Ditto."
+        }
+      ]
+    }
+  ]
+}
