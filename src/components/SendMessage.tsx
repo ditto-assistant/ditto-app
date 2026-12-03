@@ -1218,6 +1218,7 @@ export default function SendMessage(props: SendMessageProps) {
     "audio" | "dictation"
   >("audio")
   const [dictationBaseText, setDictationBaseText] = createSignal("")
+  const [dictationScope, setDictationScope] = createSignal<string | null>(null)
   const isLiveDictating = () =>
     isVoiceRecording() && voiceRecordingIntent() === "dictation"
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -8972,9 +8973,22 @@ export default function SendMessage(props: SendMessageProps) {
     if (isSimulator) return gate()
     track("media", { action: "view", context: "dictation" })
     setDictationBaseText(composerText())
+    setDictationScope(actionDraftScope())
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
   }
+
+  // Cancel live dictation cleanly if the active thread, workspace, account, or
+  // composer surface changes so streaming callbacks never overwrite another draft.
+  createEffect(
+    () => [isLiveDictating(), actionDraftScope(), dictationScope()] as const,
+    ([dictating, currentScope, startedScope]) => {
+      if (dictating && startedScope !== null && currentScope !== startedScope) {
+        setDictationScope(null)
+        setIsVoiceRecording(false)
+      }
+    }
+  )
 
   const startMeetingMode = () => {
     if (isSimulator) return gate()
@@ -8996,8 +9010,23 @@ export default function SendMessage(props: SendMessageProps) {
     appendToComposerText(text)
   }
 
+  const handleLiveDictationText = (text: string) => {
+    if (dictationScope() !== actionDraftScope()) return
+    setComposerText(text)
+  }
+
+  const handleLiveDictationRestore = (text: string) => {
+    const matchesScope = dictationScope() === actionDraftScope()
+    setDictationScope(null)
+    if (!matchesScope) return
+    setComposerText(text)
+  }
+
   const handleLiveDictationComplete = (finalText: string) => {
+    const matchesScope = dictationScope() === actionDraftScope()
+    setDictationScope(null)
     setIsVoiceRecording(false)
+    if (!matchesScope) return
     track("compose", { action: "transcribe", context: "voice_dictation" })
     setComposerText(finalText)
     if (canFocusTextareaNode(textAreaRef)) {
@@ -11026,9 +11055,7 @@ export default function SendMessage(props: SendMessageProps) {
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
                       onLiveText={
-                        isLiveDictating()
-                          ? (text) => setComposerText(text)
-                          : undefined
+                        isLiveDictating() ? handleLiveDictationText : undefined
                       }
                       onDictationComplete={
                         isLiveDictating()
@@ -11037,10 +11064,13 @@ export default function SendMessage(props: SendMessageProps) {
                       }
                       onRestoreText={
                         isLiveDictating()
-                          ? (text) => setComposerText(text)
+                          ? handleLiveDictationRestore
                           : undefined
                       }
-                      onCancel={() => setIsVoiceRecording(false)}
+                      onCancel={() => {
+                        setDictationScope(null)
+                        setIsVoiceRecording(false)
+                      }}
                     />
                   }
                 >

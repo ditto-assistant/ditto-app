@@ -11,6 +11,7 @@ import {
   createMemo,
   For,
   Match,
+  onCleanup,
   onSettled,
   Show,
   Switch,
@@ -65,8 +66,14 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     onLiveText: (text) => props.onLiveText?.(text),
   })
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   const startLiveSession = async () => {
     const consentGranted = await ensureAIDataConsent("voice_transcription")
+    if (disposed) return
     if (!consentGranted) {
       toast.info(
         t(msg("AI processing permission is required before transcription."))
@@ -82,6 +89,13 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     void startLiveSession()
   })
 
+  const notifyIfTruncated = () => {
+    const warning = dictation.truncationWarning()
+    if (warning) {
+      toast.info(warning)
+    }
+  }
+
   const handleStop = async () => {
     track("compose", {
       action: "record_stop",
@@ -89,7 +103,9 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       duration: dictation.recordingTime(),
     })
     const finalText = await dictation.stop()
+    if (disposed) return
     if (finalText !== null) {
+      notifyIfTruncated()
       if (props.onDictationComplete) {
         props.onDictationComplete(finalText)
       } else {
@@ -111,7 +127,9 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
 
   const handleRetryBatch = async () => {
     const finalText = await dictation.retryBatchTranscribe()
+    if (disposed) return
     if (finalText !== null) {
+      notifyIfTruncated()
       if (props.onDictationComplete) {
         props.onDictationComplete(finalText)
       } else {

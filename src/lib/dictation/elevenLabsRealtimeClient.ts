@@ -242,7 +242,11 @@ export class ElevenLabsRealtimeClient {
       this.socket.readyState !== WS_OPEN
     ) {
       if (this.bufferedChunks.length >= this.maxBufferedChunks) {
-        this.bufferedChunks.shift()
+        this.fail(
+          "buffer_overflow",
+          "Realtime dictation handshake buffer exceeded"
+        )
+        return
       }
       this.bufferedChunks.push(chunk)
       return
@@ -257,17 +261,18 @@ export class ElevenLabsRealtimeClient {
       return
     }
 
-    this.closingExpected = true
     this.committing = true
 
     if (this.sessionStarted && this.socket.readyState === WS_OPEN) {
       this.dispatchChunk({ audioBase64: "", commit: true })
-      await new Promise<void>((resolve) => {
-        this.commitResolver = resolve
-        this.commitTimer = setTimeout(() => {
-          this.resolveCommitWaiter()
-        }, timeoutMs)
-      })
+      if (!this.closed) {
+        await new Promise<void>((resolve) => {
+          this.commitResolver = resolve
+          this.commitTimer = setTimeout(() => {
+            this.resolveCommitWaiter()
+          }, timeoutMs)
+        })
+      }
     }
 
     this.close()

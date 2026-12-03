@@ -268,4 +268,68 @@ describe("ElevenLabsRealtimeClient", () => {
     expect(onError).not.toHaveBeenCalled()
     expect(socket.closedWith?.code).toBe(1000)
   })
+
+  it("reports unexpected socket drops and errors during commitAndClose", async () => {
+    let socket!: MockRealtimeSocket
+    const onError = vi.fn()
+    const onClose = vi.fn()
+
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_commit_drop",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      { onError, onClose }
+    )
+
+    client.connect()
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_drop",
+      config: {},
+    })
+
+    const done = client.commitAndClose(800)
+    socket.emitClose(1006, "transport_lost")
+    await done
+
+    expect(onClose).toHaveBeenCalledWith({
+      code: 1006,
+      reason: "transport_lost",
+      expected: false,
+    })
+  })
+
+  it("fails with buffer_overflow instead of silently evicting pre-session chunks", () => {
+    let socket!: MockRealtimeSocket
+    const onError = vi.fn()
+
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_overflow",
+        maxBufferedChunks: 2,
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      { onError }
+    )
+
+    client.connect()
+    client.sendAudioChunk("chunk-1")
+    client.sendAudioChunk("chunk-2")
+    expect(onError).not.toHaveBeenCalled()
+
+    client.sendAudioChunk("chunk-3")
+    expect(onError).toHaveBeenCalledWith({
+      code: "buffer_overflow",
+      message: "Realtime dictation handshake buffer exceeded",
+    })
+    expect(socket.closedWith?.code).toBe(1000)
+  })
 })

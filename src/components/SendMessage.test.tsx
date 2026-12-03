@@ -6296,6 +6296,25 @@ describe("SendMessage", () => {
       expect(mockMessage[0]()).toBe("Keep me")
     })
 
+    it("cancels live dictation without overwriting another thread's draft on thread switch", () => {
+      mockActiveThreadId[1]("thread-a")
+      mockMessage[1]("Thread A draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+
+      // Switch to thread B which already has its own draft
+      mockActiveThreadId[1]("thread-b")
+      mockMessage[1]("Thread B draft")
+      flush()
+
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      expect(mockMessage[0]()).toBe("Thread B draft")
+    })
+
     it("renders the send button when draft text is present", () => {
       mockMessage[1]("Hello")
       renderSendMessage()

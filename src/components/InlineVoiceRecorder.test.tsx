@@ -69,6 +69,7 @@ const mockDictation = {
   recordingTime: () => 4,
   levelBars: () => [20, 45, 70, 50, 25],
   fallbackNotice: () => dictationFallbackNoticeSignal[0](),
+  truncationWarning: () => null,
   error: () => dictationErrorSignal[0](),
   permissionError: () => dictationPermissionErrorSignal[0](),
   fallbackAudioFile: () => mockWavFile,
@@ -302,6 +303,38 @@ describe("InlineVoiceRecorder", () => {
       )
       expect(onCancel).toHaveBeenCalledOnce()
     })
+    expect(mockDictation.start).not.toHaveBeenCalled()
+  })
+
+  it("does not start dictation if unmounted while AI data consent is pending", async () => {
+    let resolveConsent!: (granted: boolean) => void
+    mockEnsureAIDataConsent.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveConsent = resolve
+      })
+    )
+
+    const { unmount } = render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    await vi.waitFor(() => {
+      expect(mockEnsureAIDataConsent).toHaveBeenCalledWith(
+        "voice_transcription"
+      )
+    })
+
+    unmount()
+    resolveConsent(true)
+    await Promise.resolve()
+    await Promise.resolve()
+
     expect(mockDictation.start).not.toHaveBeenCalled()
   })
 

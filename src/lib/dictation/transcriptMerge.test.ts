@@ -75,10 +75,14 @@ describe("transcriptMerge", () => {
     )
   })
 
-  it("handles punctuation and opening quotes without stray spaces", () => {
+  it("handles punctuation and opening/closing quotes without stray or missing spaces", () => {
     expect(joinTranscriptSegment("Hello", ", world")).toBe("Hello, world")
     expect(joinTranscriptSegment("Wait", "...")).toBe("Wait...")
     expect(joinTranscriptSegment("Say (", "hi")).toBe("Say (hi")
+    expect(joinTranscriptSegment('He said "hi"', "call Sarah")).toBe(
+      'He said "hi" call Sarah'
+    )
+    expect(joinTranscriptSegment('Say "', "hello")).toBe('Say "hello')
     expect(joinTranscriptSegment("It", "'s working")).toBe("It's working")
   })
 

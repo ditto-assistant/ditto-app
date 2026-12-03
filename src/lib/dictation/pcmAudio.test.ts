@@ -21,6 +21,22 @@ describe("pcmAudio", () => {
     expect(resampleFloat32(sameRate, 16000, 16000)).toBe(sameRate)
   })
 
+  it("attenuates out-of-band frequencies above output Nyquist when downsampling", () => {
+    // 16 kHz tone at 48 kHz sample rate (3 samples per cycle) aliases to DC without
+    // window averaging; averaging across each 3-sample decimation window cancels it.
+    const highFreq48k = new Float32Array(480)
+    for (let i = 0; i < highFreq48k.length; i += 1) {
+      highFreq48k[i] = Math.sin((2 * Math.PI * 16000 * i) / 48000)
+    }
+    const downsampled = resampleFloat32(
+      highFreq48k,
+      48000,
+      DICTATION_SAMPLE_RATE
+    )
+    const outputRms = computeRmsLevel(downsampled)
+    expect(outputRms).toBeLessThan(0.01)
+  })
+
   it("converts Float32 samples to clamped Int16 PCM and base64", () => {
     const pcm = float32ToInt16Pcm(new Float32Array([-1.5, -1, 0, 1, 1.5]))
     expect(Array.from(pcm)).toEqual([-32768, -32768, 0, 32767, 32767])

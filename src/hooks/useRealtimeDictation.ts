@@ -47,6 +47,8 @@ export interface UseRealtimeDictationOptions {
   createSocket?: RealtimeSocketFactory
   connectTimeoutMs?: number
   commitTimeoutMs?: number
+  maxFallbackSamples?: number
+  maxPreSessionChunks?: number
 }
 
 export interface UseRealtimeDictationReturn {
@@ -57,6 +59,7 @@ export interface UseRealtimeDictationReturn {
   recordingTime: Accessor<number>
   levelBars: Accessor<number[]>
   fallbackNotice: Accessor<string | null>
+  truncationWarning: Accessor<string | null>
   error: Accessor<string | null>
   permissionError: Accessor<MicrophoneErrorInfo | null>
   fallbackAudioFile: Accessor<File | null>
@@ -70,10 +73,17 @@ export interface UseRealtimeDictationReturn {
 const MINI_BAR_COUNT = 5
 const EMPTY_BARS = [12, 12, 12, 12, 12]
 const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 300 // 5 minutes at 16 kHz mono
+const DEFAULT_MAX_PRE_SESSION_CHUNKS = 64
+const FALLBACK_TRUNCATION_WARNING =
+  "Fallback recording exceeded the 5-minute buffer; transcript covers only the first 5 minutes."
 
 export function useRealtimeDictation(
   options: UseRealtimeDictationOptions = {}
 ): UseRealtimeDictationReturn {
+  const maxFallbackSamples = options.maxFallbackSamples ?? MAX_FALLBACK_SAMPLES
+  const maxPreSessionChunks =
+    options.maxPreSessionChunks ?? DEFAULT_MAX_PRE_SESSION_CHUNKS
+
   const [status, setStatus] = createSignal<RealtimeDictationStatus>("idle")
   const [transcript, setTranscript] = createSignal<DictationTranscriptState>(
     createDictationTranscript("")
@@ -81,6 +91,9 @@ export function useRealtimeDictation(
   const [recordingTime, setRecordingTime] = createSignal(0)
   const [levelBars, setLevelBars] = createSignal<number[]>(EMPTY_BARS)
   const [fallbackNotice, setFallbackNotice] = createSignal<string | null>(null)
+  const [truncationWarning, setTruncationWarning] = createSignal<string | null>(
+    null
+  )
   const [error, setError] = createSignal<string | null>(null)
   const [permissionError, setPermissionError] =
     createSignal<MicrophoneErrorInfo | null>(null)
@@ -105,8 +118,11 @@ export function useRealtimeDictation(
   let realtimeClientRef: ElevenLabsRealtimeClient | null = null
   let allPcmChunks: Int16Array[] = []
   let allPcmSamples = 0
+  let allPcmTruncated = false
   let uncommittedPcmChunks: Int16Array[] = []
   let uncommittedPcmSamples = 0
+  let uncommittedPcmTruncated = false
+  let commitTransportFailed = false
 
   const updateStatus = (nextStatus: RealtimeDictationStatus) => {
     statusRef = nextStatus
@@ -127,12 +143,12 @@ export function useRealtimeDictation(
     target: Int16Array[],
     currentSamples: number,
     chunk: Int16Array
-  ): number => {
-    if (currentSamples + chunk.length > MAX_FALLBACK_SAMPLES) {
-      return currentSamples
+  ): { samples: number; truncated: boolean } => {
+    if (currentSamples + chunk.length > maxFallbackSamples) {
+      return { samples: currentSamples, truncated: true }
     }
     target.push(chunk)
-    return currentSamples + chunk.length
+    return { samples: currentSamples + chunk.length, truncated: false }
   }
 
   const updateMiniBars = (level: number) => {
@@ -225,11 +241,15 @@ export function useRealtimeDictation(
     baseTextRef = baseText
     allPcmChunks = []
     allPcmSamples = 0
+    allPcmTruncated = false
     uncommittedPcmChunks = []
     uncommittedPcmSamples = 0
+    uncommittedPcmTruncated = false
+    commitTransportFailed = false
     setError(null)
     setPermissionError(null)
     setFallbackNotice(null)
+    setTruncationWarning(null)
     setFallbackAudioFile(null)
     setRecordingTime(0)
     updateTranscript(createDictationTranscript(baseText))
@@ -315,12 +335,17 @@ export function useRealtimeDictation(
         )
         const pcm16 = float32ToInt16Pcm(resampled)
 
-        allPcmSamples = pushPcmBuffer(allPcmChunks, allPcmSamples, pcm16)
-        uncommittedPcmSamples = pushPcmBuffer(
+        const allPush = pushPcmBuffer(allPcmChunks, allPcmSamples, pcm16)
+        allPcmSamples = allPush.samples
+        if (allPush.truncated) allPcmTruncated = true
+
+        const uncommittedPush = pushPcmBuffer(
           uncommittedPcmChunks,
           uncommittedPcmSamples,
           pcm16
         )
+        uncommittedPcmSamples = uncommittedPush.samples
+        if (uncommittedPush.truncated) uncommittedPcmTruncated = true
 
         if (realtimeClientRef) {
           realtimeClientRef.sendAudioChunk(int16ToBase64(pcm16))
@@ -358,6 +383,16 @@ export function useRealtimeDictation(
       return
     }
 
+    // If token minting took long enough to accumulate more audio than the
+    // pre-session socket buffer holds, fall back to batch instead of dropping
+    // the opening speech.
+    if (uncommittedPcmChunks.length > maxPreSessionChunks) {
+      switchToFallbackRecording(
+        "Live dictation took too long to connect. Recording will transcribe when you stop."
+      )
+      return
+    }
+
     const tokenInfo = tokenResult.ok
     const client = new ElevenLabsRealtimeClient(
       {
@@ -368,6 +403,7 @@ export function useRealtimeDictation(
         audioFormat: tokenInfo.audioFormat,
         commitStrategy: tokenInfo.commitStrategy,
         connectTimeoutMs: options.connectTimeoutMs,
+        maxBufferedChunks: maxPreSessionChunks,
         createSocket: options.createSocket,
       },
       {
@@ -385,11 +421,16 @@ export function useRealtimeDictation(
           if (text.trim()) {
             uncommittedPcmChunks = []
             uncommittedPcmSamples = 0
+            uncommittedPcmTruncated = false
           }
           emitLiveText(next)
         },
         onError: () => {
           if (seq !== sessionSeq) return
+          if (statusRef === "finalizing") {
+            commitTransportFailed = true
+            return
+          }
           const hadCommitted = transcriptRef.committedSegments.length > 0
           switchToFallbackRecording(
             hadCommitted
@@ -399,6 +440,10 @@ export function useRealtimeDictation(
         },
         onClose: ({ expected }) => {
           if (seq !== sessionSeq || expected) return
+          if (statusRef === "finalizing") {
+            commitTransportFailed = true
+            return
+          }
           const hadCommitted = transcriptRef.committedSegments.length > 0
           switchToFallbackRecording(
             hadCommitted
@@ -409,10 +454,9 @@ export function useRealtimeDictation(
       }
     )
 
-    // Queue any PCM captured while awaiting the token before attaching the live
-    // handler, so each chunk is sent exactly once in chronological order.
-    const preConnectChunks = uncommittedPcmChunks.slice(-64)
-    for (const chunk of preConnectChunks) {
+    // Queue all pre-token PCM before attaching the live handler so each chunk
+    // is sent exactly once in chronological order.
+    for (const chunk of uncommittedPcmChunks) {
       client.sendAudioChunk(int16ToBase64(chunk))
     }
 
@@ -422,7 +466,8 @@ export function useRealtimeDictation(
 
   const runBatchTranscription = async (
     audioFile: File,
-    seq: number
+    seq: number,
+    wasTruncated: boolean
   ): Promise<string | null> => {
     setError(null)
     updateStatus("finalizing")
@@ -444,7 +489,8 @@ export function useRealtimeDictation(
     const rendered = renderDictationTranscript(merged)
     emitLiveText(merged)
     setFallbackAudioFile(null)
-    setFallbackNotice(null)
+    setFallbackNotice(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
+    setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
     setError(null)
     updateStatus("idle")
     return rendered.fullText
@@ -467,29 +513,47 @@ export function useRealtimeDictation(
     if (currentStatus === "streaming" && realtimeClientRef) {
       const client = realtimeClientRef
       realtimeClientRef = null
+      commitTransportFailed = false
       updateStatus("finalizing")
       await client.commitAndClose(options.commitTimeoutMs ?? 800)
       if (seq !== sessionSeq) return null
 
-      const finalized = finalizeDictationTranscript(transcriptRef)
-      emitLiveText(finalized.state)
-      setFallbackNotice(null)
-      setError(null)
-      updateStatus("idle")
-      return finalized.text
+      if (!commitTransportFailed) {
+        const finalized = finalizeDictationTranscript(transcriptRef)
+        emitLiveText(finalized.state)
+        setFallbackNotice(null)
+        setTruncationWarning(null)
+        setError(null)
+        updateStatus("idle")
+        return finalized.text
+      }
+
+      // Transport failed during the final commit window: fall back to batch
+      // transcribing uncommitted audio so the final segment is not lost.
+      const cleaned = clearPartialTranscript(transcriptRef)
+      if (cleaned !== transcriptRef) {
+        emitLiveText(cleaned)
+      }
+      setFallbackNotice(
+        "Live connection interrupted while finishing. Transcribing remaining audio..."
+      )
     }
 
     // Fallback or stopped while still connecting: transcribe captured audio via batch endpoint.
     stopRealtimeTransport()
-    const chunksToTranscribe =
-      transcriptRef.committedSegments.length > 0
-        ? uncommittedPcmChunks
-        : allPcmChunks
+    const hasCommitted = transcriptRef.committedSegments.length > 0
+    const chunksToTranscribe = hasCommitted
+      ? uncommittedPcmChunks
+      : allPcmChunks
+    const bufferTruncated = hasCommitted
+      ? uncommittedPcmTruncated
+      : allPcmTruncated
 
     if (chunksToTranscribe.length === 0) {
       const finalized = finalizeDictationTranscript(transcriptRef)
       emitLiveText(finalized.state)
       setFallbackNotice(null)
+      setTruncationWarning(null)
       setError(null)
       updateStatus("idle")
       return finalized.text
@@ -500,13 +564,17 @@ export function useRealtimeDictation(
       DICTATION_SAMPLE_RATE
     )
     setFallbackAudioFile(wavFile)
-    return runBatchTranscription(wavFile, seq)
+    return runBatchTranscription(wavFile, seq, bufferTruncated)
   }
 
   const retryBatchTranscribe = async (): Promise<string | null> => {
     const file = fallbackAudioFile()
     if (!file || statusRef !== "post-recording") return null
-    return runBatchTranscription(file, sessionSeq)
+    const hasCommitted = transcriptRef.committedSegments.length > 0
+    const bufferTruncated = hasCommitted
+      ? uncommittedPcmTruncated
+      : allPcmTruncated
+    return runBatchTranscription(file, sessionSeq, bufferTruncated)
   }
 
   const cancel = (): string => {
@@ -516,10 +584,14 @@ export function useRealtimeDictation(
     const original = baseTextRef
     allPcmChunks = []
     allPcmSamples = 0
+    allPcmTruncated = false
     uncommittedPcmChunks = []
     uncommittedPcmSamples = 0
+    uncommittedPcmTruncated = false
+    commitTransportFailed = false
     setRecordingTime(0)
     setFallbackNotice(null)
+    setTruncationWarning(null)
     setError(null)
     setPermissionError(null)
     setFallbackAudioFile(null)
@@ -542,6 +614,7 @@ export function useRealtimeDictation(
     recordingTime,
     levelBars,
     fallbackNotice,
+    truncationWarning,
     error,
     permissionError,
     fallbackAudioFile,

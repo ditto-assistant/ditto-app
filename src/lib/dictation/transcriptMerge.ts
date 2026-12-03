@@ -31,7 +31,8 @@ export function joinTranscriptSegment(left: string, right: string): string {
   const next = right.trim()
   if (!next) return left
   if (!left) return next
-  if (NO_SPACE_AFTER_RE.test(left)) return `${left}${next}`
+  if (NO_SPACE_AFTER_RE.test(left) && !/[\p{L}\p{N}_]"$/u.test(left))
+    return `${left}${next}`
   if (NO_SPACE_BEFORE_RE.test(next)) return `${left}${next}`
   return `${left} ${next}`
 }

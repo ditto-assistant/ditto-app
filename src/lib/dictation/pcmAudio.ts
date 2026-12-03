@@ -22,11 +22,16 @@ export function resampleFloat32(
   const output = new Float32Array(outputLength)
 
   for (let i = 0; i < outputLength; i += 1) {
-    const srcPos = i * ratio
-    const leftIdx = Math.floor(srcPos)
-    const rightIdx = Math.min(leftIdx + 1, input.length - 1)
-    const frac = srcPos - leftIdx
-    output[i] = input[leftIdx]! * (1 - frac) + input[rightIdx]! * frac
+    const start = Math.floor(i * ratio)
+    const end = Math.min(
+      input.length,
+      Math.max(start + 1, Math.floor((i + 1) * ratio))
+    )
+    let sum = 0
+    for (let j = start; j < end; j += 1) {
+      sum += input[j]!
+    }
+    output[i] = sum / (end - start)
   }
 
   return output

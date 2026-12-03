@@ -354,4 +354,148 @@ describe("useRealtimeDictation", () => {
 
     dispose()
   })
+
+  it("falls back to batch without losing opening audio when pre-token capture exceeds buffer cap", async () => {
+    let resolveToken!: (value: unknown) => void
+    mockRequestRealtimeToken.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveToken = resolve
+      })
+    )
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation({
+        maxPreSessionChunks: 3,
+      })
+      dispose = rootDispose
+    })
+
+    const startPromise = dictation.start("")
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // Capture 5 chunks (> maxPreSessionChunks=3) before token resolves
+    for (let i = 0; i < 5; i += 1) {
+      emitMicFrame(0.2, 480)
+    }
+
+    resolveToken({
+      ok: {
+        token: "sutkn_late",
+        modelId: "scribe_v3_live",
+        wsUrl: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
+        sampleRate: 16000,
+        audioFormat: "pcm_16000",
+        commitStrategy: "vad",
+      },
+    })
+    await startPromise
+    flush()
+
+    expect(dictation.status()).toBe("fallback-recording")
+    expect(dictation.fallbackNotice()).toContain("took too long")
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      ok: { text: "Complete opening sentence" },
+    })
+    const result = await dictation.stop()
+    flush()
+
+    expect(mockTranscribeAudio).toHaveBeenCalledOnce()
+    const uploadedFile = mockTranscribeAudio.mock.calls[0]?.[0] as File
+    // 5 chunks * 160 samples * 2 bytes + 44 byte WAV header = 1644 bytes (all 5 preserved)
+    expect(uploadedFile.size).toBe(44 + 5 * 160 * 2)
+    expect(result).toBe("Complete opening sentence")
+
+    dispose()
+  })
+
+  it("falls back to batch transcription when the socket drops during the final commit window", async () => {
+    let socket!: MockSocket
+    mockRequestRealtimeToken.mockResolvedValueOnce({
+      ok: {
+        token: "sutkn_commit_fail",
+        modelId: "scribe_v3_live",
+        wsUrl: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
+        sampleRate: 16000,
+        audioFormat: "pcm_16000",
+        commitStrategy: "vad",
+      },
+    })
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation({
+        createSocket: (url) => {
+          socket = new MockSocket(url)
+          return socket
+        },
+        commitTimeoutMs: 500,
+      })
+      dispose = rootDispose
+    })
+
+    await dictation.start("")
+    socket.openAndStart()
+    emitMicFrame(0.25, 480)
+    socket.emitMessage({
+      message_type: "committed_transcript",
+      text: "First part.",
+    })
+    // Record uncommitted second part
+    emitMicFrame(0.3, 480)
+    socket.emitMessage({
+      message_type: "partial_transcript",
+      text: "Second part",
+    })
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      ok: { text: "Second part rescued." },
+    })
+
+    const stopPromise = dictation.stop()
+    // Drop socket before server acknowledges the final commit
+    socket.emitDrop()
+    const finalText = await stopPromise
+    flush()
+
+    expect(mockTranscribeAudio).toHaveBeenCalledOnce()
+    expect(finalText).toBe("First part. Second part rescued.")
+    expect(dictation.status()).toBe("idle")
+
+    dispose()
+  })
+
+  it("surfaces a truncation warning when batch fallback exceeds the buffer cap", async () => {
+    mockRequestRealtimeToken.mockResolvedValueOnce({
+      err: new Error("offline"),
+    })
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation({
+        maxFallbackSamples: 200, // allow 1 chunk (160 samples), reject the 2nd
+      })
+      dispose = rootDispose
+    })
+
+    await dictation.start("")
+    emitMicFrame(0.2, 480) // 160 samples -> retained
+    emitMicFrame(0.2, 480) // 160 samples -> exceeds 200 cap -> truncated
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      ok: { text: "Retained portion" },
+    })
+    const result = await dictation.stop()
+    flush()
+
+    expect(result).toBe("Retained portion")
+    expect(dictation.truncationWarning()).toContain("5-minute buffer")
+
+    dispose()
+  })
 })
