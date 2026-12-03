@@ -38,9 +38,11 @@ import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
 import {
   aiAppKey,
+  chatAppOrder,
   hideChatApp,
   isChatAppHidden,
   messagingAppKey,
+  sortChatApps,
 } from "./chatAppsPrefs"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
@@ -377,14 +379,26 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     navigation.openSidebar()
   }
 
-  const visibleApps = createMemo(() =>
-    pane.apps().filter((app) => !isChatAppHidden(messagingAppKey(app.provider)))
-  )
-  const visibleAIApps = createMemo(() =>
-    (pane.aiApps?.() ?? []).filter(
-      (agent) => !isChatAppHidden(aiAppKey(agent.id))
-    )
-  )
+  const visibleRailApps = createMemo(() => {
+    const entries = [
+      ...pane
+        .apps()
+        .filter((app) => !isChatAppHidden(messagingAppKey(app.provider)))
+        .map((app) => ({
+          key: messagingAppKey(app.provider),
+          kind: "messaging" as const,
+          app,
+        })),
+      ...(pane.aiApps?.() ?? [])
+        .filter((agent) => !isChatAppHidden(aiAppKey(agent.id)))
+        .map((agent) => ({
+          key: aiAppKey(agent.id),
+          kind: "ai" as const,
+          agent,
+        })),
+    ]
+    return sortChatApps(entries, chatAppOrder())
+  })
 
   return (
     <>
@@ -417,54 +431,84 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
           </RailItem>
         )}
       </Show>
-      <Show when={visibleApps().length || visibleAIApps().length}>
+      <Show when={visibleRailApps().length > 0}>
         <span class="studio-rail__divider" aria-hidden="true" />
-        <For each={visibleApps()} keyed={(app) => app.provider}>
-          {(app) => (
-            <RailItem
-              class="studio-rail__app"
-              label={APP_LABELS[app().provider] ?? app().provider}
-              current={activeApp() === app().provider}
-              badge={unreadBadge(app().unread ?? 0)}
-              onClick={() => openApp(app().provider)}
-              onContextMenu={(event) =>
-                contextMenus.openAppContextMenu(event, app(), {
-                  onOpen: () => openApp(app().provider),
-                  onHide: () => hideChatApp(messagingAppKey(app().provider)),
-                })
-              }
+        <For each={visibleRailApps()} keyed={(entry) => entry.key}>
+          {(entry) => (
+            <Show
+              when={entry().kind === "messaging"}
+              fallback={(() => {
+                const agent = () =>
+                  (
+                    entry() as {
+                      key: string
+                      kind: "ai"
+                      agent: ChatAgent
+                    }
+                  ).agent
+                return (
+                  <RailItem
+                    class="studio-rail__app"
+                    label={aiAppName(agent())}
+                    current={isAIAppActive(agent())}
+                    badge={unreadBadge(agent().unreadMessages ?? 0)}
+                    onClick={() => openAgentHistory(agent())}
+                    onContextMenu={(event) =>
+                      contextMenus.openAgentContextMenu(event, agent(), {
+                        onShowHistory: () => openAgentHistory(agent()),
+                        onHide: () => hideChatApp(aiAppKey(agent().id)),
+                        onNavigate: navigateToChats,
+                      })
+                    }
+                  >
+                    <AppAvatar
+                      provider={aiAppLogoKey(agent())}
+                      mcpClient
+                      size={32}
+                      active={isAIAppActive(agent())}
+                    />
+                  </RailItem>
+                )
+              })()}
             >
-              <AppAvatar
-                provider={app().provider}
-                size={32}
-                active={activeApp() === app().provider}
-              />
-            </RailItem>
-          )}
-        </For>
-        <For each={visibleAIApps()} keyed={(agent) => agent.id}>
-          {(agent) => (
-            <RailItem
-              class="studio-rail__app"
-              label={aiAppName(agent())}
-              current={isAIAppActive(agent())}
-              badge={unreadBadge(agent().unreadMessages ?? 0)}
-              onClick={() => openAgentHistory(agent())}
-              onContextMenu={(event) =>
-                contextMenus.openAgentContextMenu(event, agent(), {
-                  onShowHistory: () => openAgentHistory(agent()),
-                  onHide: () => hideChatApp(aiAppKey(agent().id)),
-                  onNavigate: navigateToChats,
-                })
-              }
-            >
-              <AppAvatar
-                provider={aiAppLogoKey(agent())}
-                mcpClient
-                size={32}
-                active={isAIAppActive(agent())}
-              />
-            </RailItem>
+              {(() => {
+                const app = () =>
+                  (
+                    entry() as {
+                      key: string
+                      kind: "messaging"
+                      app: {
+                        provider: string
+                        total: number
+                        pinned?: number
+                        unread?: number
+                      }
+                    }
+                  ).app
+                return (
+                  <RailItem
+                    class="studio-rail__app"
+                    label={APP_LABELS[app().provider] ?? app().provider}
+                    current={activeApp() === app().provider}
+                    badge={unreadBadge(app().unread ?? 0)}
+                    onClick={() => openApp(app().provider)}
+                    onContextMenu={(event) =>
+                      contextMenus.openAppContextMenu(event, app(), {
+                        onOpen: () => openApp(app().provider),
+                        onHide: () =>
+                          hideChatApp(messagingAppKey(app().provider)),
+                      })
+                    }
+                  >
+                    <AppAvatar
+                      provider={app().provider}
+                      size={32}
+                      active={activeApp() === app().provider}
+                    />
+                  </RailItem>
+                )
+              })()}
+            </Show>
           )}
         </For>
       </Show>

@@ -16,6 +16,7 @@ import {
   hideChatApp,
   messagingAppKey,
   resetChatAppsPrefsForTests,
+  setChatAppOrder,
 } from "./chatAppsPrefs"
 
 const mocks = vi.hoisted(() => ({
@@ -403,5 +404,16 @@ describe("StudioRail", () => {
       within(rail).getByRole("button", { name: /^Telegram/ })
     ).toBeVisible()
     expect(within(rail).queryByRole("button", { name: "GroupMe" })).toBeNull()
+  })
+
+  it("renders apps in the user's persisted custom order", () => {
+    setChatAppOrder([messagingAppKey("groupme"), messagingAppKey("telegram")])
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const appButtons = [...rail.querySelectorAll(".studio-rail__app")]
+    expect(appButtons.map((btn) => btn.getAttribute("aria-label"))).toEqual([
+      "GroupMe",
+      "Telegram, 98 unread messages",
+    ])
   })
 })
