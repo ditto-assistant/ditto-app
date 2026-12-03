@@ -1,11 +1,11 @@
 name: Contributor License Agreement
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, edited, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
+  schedule:
+    # Backfill new PR heads from the default branch, including unapproved fork PRs.
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
     inputs:
       pull_request:
@@ -15,21 +15,81 @@ on:
 
 permissions:
   pull-requests: read
-  statuses: write
-
-concurrency:
-  group: cla-${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}
+  statuses: read
 
 jobs:
-  update-cla-status:
-    if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.issue.pull_request &&
-       github.event.comment.user.id == github.event.issue.user.id &&
-       (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
-        github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).'))
+  find-unchecked-prs:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pulls: ${{ steps.find.outputs.result }}
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        id: find
+        with:
+          result-encoding: json
+          script: |
+            const pulls = [];
+            let cursor = null;
+            do {
+              const { repository: { pullRequests } } = await github.graphql(`
+                query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequests(states: OPEN, baseRefName: "main", first: 100, after: $cursor,
+                                 orderBy: {field: UPDATED_AT, direction: DESC}) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        number
+                        commits(last: 1) {
+                          nodes {
+                            commit {
+                              status {
+                                context(name: "cla/accepted") { creator { ... on Bot { databaseId } } }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              `, { ...context.repo, cursor });
+              for (const pull of pullRequests.nodes) {
+                const status = pull.commits.nodes[0]?.commit.status?.context;
+                // Stable account ID for the first-party GitHub Actions bot.
+                if (status?.creator?.databaseId !== 41898282) pulls.push(pull.number);
+              }
+              cursor = pullRequests.pageInfo.hasNextPage ? pullRequests.pageInfo.endCursor : null;
+            } while (cursor && pulls.length < 256);
+            return pulls.slice(0, 256);
+
+  update-cla-status:
+    needs: find-unchecked-prs
+    if: ${{
+      !cancelled() &&
+      ((github.event_name == 'schedule' && needs.find-unchecked-prs.result == 'success' &&
+        needs.find-unchecked-prs.outputs.pulls != '[]') ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        github.event.comment.user.id == github.event.issue.user.id &&
+        (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
+         github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).')))
+      }}
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        pull: ${{ fromJSON(needs.find-unchecked-prs.outputs.pulls || format('[{0}]', github.event.issue.number || inputs.pull_request)) }}
+    concurrency:
+      group: cla-${{ matrix.pull }}
+    permissions:
+      pull-requests: read
+      statuses: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     env:
+      CLA_PULL_NUMBER: ${{ matrix.pull }}
       # GitHub user IDs for current internal contributors whose organization
       # membership is private. Keep this in sync with organization membership.
       CLA_INTERNAL_MEMBER_IDS: ${{ secrets.CLA_INTERNAL_MEMBER_IDS }}
@@ -38,11 +98,7 @@ jobs:
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
-            const pullNumber = Number(
-              context.payload.pull_request?.number ??
-              context.payload.issue?.number ??
-              context.payload.inputs?.pull_request
-            );
+            const pullNumber = Number(process.env.CLA_PULL_NUMBER);
             if (!Number.isSafeInteger(pullNumber) || pullNumber < 1) {
               core.setFailed("An open pull request number is required.");
               return;
