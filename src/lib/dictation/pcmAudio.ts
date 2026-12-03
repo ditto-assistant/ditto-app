@@ -32,20 +32,26 @@ export function resampleFloat32(
 
     for (let i = 0; i < outputLength; i += 1) {
       const center = i * ratio
-      const first = Math.max(0, Math.floor(center) - halfWidth)
-      const last = Math.min(input.length - 1, Math.floor(center) + halfWidth)
+      const centerFloor = Math.floor(center)
       let weightedSum = 0
       let weightTotal = 0
 
-      for (let j = first; j <= last; j += 1) {
+      for (
+        let j = centerFloor - halfWidth;
+        j <= centerFloor + halfWidth;
+        j += 1
+      ) {
         const dx = j - center
         const u = dx / halfWidth
         if (Math.abs(u) > 1) continue
+        const src =
+          j < 0 ? -j - 1 : j >= input.length ? 2 * input.length - 1 - j : j
+        if (src < 0 || src >= input.length) continue
         const x = 2 * cutoff * dx
         const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)
         const window = 0.54 + 0.46 * Math.cos(Math.PI * u)
         const weight = sinc * window
-        weightedSum += input[j]! * weight
+        weightedSum += input[src]! * weight
         weightTotal += weight
       }
 

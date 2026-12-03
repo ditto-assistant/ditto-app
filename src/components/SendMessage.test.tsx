@@ -6315,6 +6315,28 @@ describe("SendMessage", () => {
       expect(mockMessage[0]()).toBe("Thread B draft")
     })
 
+    it("makes the composer readonly and blocks Enter/form submit while live dictating", () => {
+      mockMessage[1]("Draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Draft live words")
+
+      const editor = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      expect(editor.readOnly).toBe(true)
+
+      fireEvent.keyDown(editor, { key: "Enter" })
+      const form = editor.closest("form")
+      if (form) fireEvent.submit(form)
+      flush()
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+    })
+
     it("renders the send button when draft text is present", () => {
       mockMessage[1]("Hello")
       renderSendMessage()

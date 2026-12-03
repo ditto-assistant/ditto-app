@@ -24,6 +24,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import {
+  clearPartialTranscript,
+  renderDictationTranscript,
+} from "@/lib/dictation/transcriptMerge"
 import { useRealtimeDictation } from "@/hooks/useRealtimeDictation"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
 import { msg, T, useT } from "@/i18n"
@@ -141,8 +145,11 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const handleAttachFallbackAudio = () => {
     const file = dictation.getFallbackAudioFile()
     if (file) {
-      const restored = dictation.cancel()
-      props.onRestoreText?.(restored)
+      const committedText = renderDictationTranscript(
+        clearPartialTranscript(dictation.transcript())
+      ).stableText
+      dictation.cancel()
+      props.onRestoreText?.(committedText)
       props.onAttachAudio(file)
     }
   }

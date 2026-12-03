@@ -55,13 +55,15 @@ let dictationErrorSignal: ReturnType<typeof createSignal<string | null>>
 let dictationPermissionErrorSignal: ReturnType<
   typeof createSignal<typeof mockPermissionError>
 >
+let dictationBaseText = ""
+let dictationCommittedSegments: string[] = []
 let capturedOnLiveText: ((text: string) => void) | undefined
 
 const mockDictation = {
   status: () => dictationStatusSignal[0](),
   transcript: () => ({
-    baseText: "",
-    committedSegments: [],
+    baseText: dictationBaseText,
+    committedSegments: dictationCommittedSegments,
     partialText: dictationPartialSignal[0](),
   }),
   liveText: () => dictationLiveTextSignal[0](),
@@ -148,6 +150,8 @@ describe("InlineVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     capturedOnLiveText = undefined
+    dictationBaseText = ""
+    dictationCommittedSegments = []
     mockEnsureAIDataConsent.mockResolvedValue(true)
     mockOpenNativeAppSettings.mockResolvedValue(true)
     mockRecorderPhase = {
@@ -336,6 +340,36 @@ describe("InlineVoiceRecorder", () => {
     await Promise.resolve()
 
     expect(mockDictation.start).not.toHaveBeenCalled()
+  })
+
+  it("preserves committed live segments when attaching fallback audio after batch failure", async () => {
+    dictationBaseText = "Draft"
+    dictationCommittedSegments = ["First sentence."]
+    dictationStatusSignal[1]("post-recording")
+    dictationErrorSignal[1](
+      "Transcription failed. Your audio has been saved. Temporary error"
+    )
+
+    const onRestoreText = vi.fn()
+    const onAttachAudio = vi.fn()
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        initialText="Draft"
+        onAttachAudio={onAttachAudio}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onRestoreText={onRestoreText}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByLabelText("Attach audio recording"))
+
+    expect(mockDictation.cancel).toHaveBeenCalledOnce()
+    expect(onRestoreText).toHaveBeenCalledWith("Draft First sentence.")
+    expect(onAttachAudio).toHaveBeenCalledWith(mockWavFile)
   })
 
   it("keeps attach/transcribe actions visible when audio-message transcription fails", () => {

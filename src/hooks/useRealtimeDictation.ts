@@ -287,9 +287,10 @@ export function useRealtimeDictation(
     streamRef = stream
 
     try {
-      const audioContext = new AudioContext({
-        sampleRate: DICTATION_SAMPLE_RATE,
-      })
+      // Use the device's native sample rate so Gecko/Firefox never throws
+      // NotSupportedError on createMediaStreamSource; resampleFloat32 converts
+      // from audioContext.sampleRate to DICTATION_SAMPLE_RATE (16 kHz).
+      const audioContext = new AudioContext()
       audioContextRef = audioContext
       if (
         audioContext.state === "suspended" &&

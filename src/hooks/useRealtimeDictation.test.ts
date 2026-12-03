@@ -597,4 +597,60 @@ describe("useRealtimeDictation", () => {
 
     dispose()
   })
+
+  it("initializes AudioContext at native device rate without forcing sampleRate option (Gecko compatibility)", async () => {
+    let observedOptions: AudioContextOptions | undefined
+    class GeckoStrictAudioContext {
+      sampleRate = 48000
+      state = "running"
+      destination = {}
+      constructor(opts?: AudioContextOptions) {
+        observedOptions = opts
+        if (opts?.sampleRate && opts.sampleRate !== this.sampleRate) {
+          throw new DOMException(
+            "Connecting AudioNodes from AudioContexts with different sample-rate is currently not supported.",
+            "NotSupportedError"
+          )
+        }
+      }
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() }
+      }
+      createScriptProcessor() {
+        return activeProcessor
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }
+      }
+      resume() {
+        return Promise.resolve()
+      }
+      close() {
+        return Promise.resolve()
+      }
+    }
+    Object.defineProperty(globalThis, "AudioContext", {
+      value: GeckoStrictAudioContext,
+      writable: true,
+    })
+
+    mockRequestRealtimeToken.mockResolvedValueOnce({
+      err: new Error("offline"),
+    })
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation()
+      dispose = rootDispose
+    })
+
+    await dictation.start("")
+    flush()
+
+    expect(observedOptions).toBeUndefined()
+    expect(dictation.status()).toBe("fallback-recording")
+
+    dispose()
+  })
 })

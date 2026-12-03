@@ -31,7 +31,16 @@ describe("pcmAudio", () => {
     expect(computeRmsLevel(speech16k.subarray(20, 300))).toBeGreaterThan(0.9)
 
     // 12 kHz and 16 kHz tones are above the 8 kHz Nyquist of 16 kHz PCM and
-    // must be strongly attenuated by the windowed-sinc anti-aliasing filter.
+    // must be strongly attenuated by the windowed-sinc anti-aliasing filter
+    // across the full chunk, including reflected chunk edges.
+    const rawRms = (samples: Float32Array) => {
+      let sum = 0
+      for (let i = 0; i < samples.length; i += 1) {
+        sum += samples[i]! * samples[i]!
+      }
+      return Math.sqrt(sum / samples.length)
+    }
+
     for (const freq of [12000, 16000]) {
       const highFreq48k = new Float32Array(960)
       for (let i = 0; i < highFreq48k.length; i += 1) {
@@ -42,8 +51,9 @@ describe("pcmAudio", () => {
         48000,
         DICTATION_SAMPLE_RATE
       )
-      const interior = downsampled.subarray(20, downsampled.length - 20)
-      expect(computeRmsLevel(interior)).toBeLessThan(0.05)
+      expect(rawRms(downsampled)).toBeLessThan(0.03)
+      expect(rawRms(downsampled.subarray(0, 8))).toBeLessThan(0.15)
+      expect(rawRms(downsampled.subarray(-8))).toBeLessThan(0.15)
     }
   })
 

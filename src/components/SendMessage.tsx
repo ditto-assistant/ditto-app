@@ -5854,6 +5854,12 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string; voiceAgent?: boolean } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    if (isLiveDictating()) {
+      return {
+        status: "blocked",
+        reason: "Finish live dictation before sending.",
+      }
+    }
     if (
       !isCurrentPrincipal() ||
       appliedAccountScope() !== activeComposerAccountScope() ||
@@ -8414,6 +8420,10 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (isLiveDictating()) {
+      if (e.key === "Enter") e.preventDefault()
+      return
+    }
     if (e.isComposing || promptComposing()) return
     if (
       !mentionActive() &&
@@ -10505,8 +10515,9 @@ export default function SendMessage(props: SendMessageProps) {
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
                   readonly={
-                    accountTransitionMasked() &&
-                    activeComposerAccountScope() === transitionSourceScope
+                    isLiveDictating() ||
+                    (accountTransitionMasked() &&
+                      activeComposerAccountScope() === transitionSourceScope)
                   }
                   aria-busy={accountTransitionMasked() ? "true" : undefined}
                   // The placeholder is state-dependent, so it cannot be the
