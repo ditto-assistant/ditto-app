@@ -31,6 +31,7 @@ import {
   type SidebarDrill,
   useAgentPaneDirectory,
 } from "./agentPane"
+import { focusCodeRouter } from "@/components/code/codeModeState"
 import { routerEndpointName } from "./dittoCodeFilter"
 import "./Launcher.css"
 
@@ -251,14 +252,17 @@ export default function Launcher(props: {
               )}
             </For>
             {/* Ditto Router endpoints and their recorded sessions
-                (DITTO-2489): dev work, kept out of the agent list. A
-                finished session is archived from its row menu. */}
+                (DITTO-2489): dev work, hosted in the Code tab rather than
+                Apps or the agent list. */}
             <For each={pane.routers()} keyed={(agent) => agent.id}>
               {(agent) => (
                 <Cell
                   label={routerEndpointName(agent()) || t(msg("Router"))}
                   icon={() => <AgentAvatar agent={agent()} size={28} />}
-                  onSelect={() => drillInto({ kind: "agent", agent: agent() })}
+                  onSelect={() => {
+                    focusCodeRouter(agent().id)
+                    go(() => surfaces.openPrimary("code"))
+                  }}
                 />
               )}
             </For>

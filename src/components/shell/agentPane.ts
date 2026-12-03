@@ -317,9 +317,14 @@ export function useAgentPaneDirectory() {
     () => ""
   )
   const active = createMemo(() => directory.agents().filter(isPaneAgent))
-  // Router endpoints (DITTO-2489) are dev work, listed under Code with Ditto
-  // Code, never with the person's agents. The Ditto Code endpoint itself is
-  // the launcher's Ditto Code cell, so it is not repeated among them.
+  const firstPartyActive = createMemo(() =>
+    (directory.firstPartyApps?.() ?? []).filter(isPaneAgent)
+  )
+  // Router endpoints (DITTO-2489) are dev work, listed under Code, never with
+  // the person's agents or Apps. The Ditto Code endpoint itself is Ditto Code,
+  // so it is not repeated among them. Collect from both the agent directory
+  // and firstPartyApps so legacy `inference:` rows arriving on the first-party
+  // apps lane move into Code instead of disappearing.
   // A legacy Ditto Code endpoint has no system-kind marker and is known only
   // by owning a Ditto Code session, so the loaded sessions vouch for it.
   const codeAgents = createMemo(() => dittoCodeAgentIds(threads.sessions()))
@@ -329,12 +334,21 @@ export function useAgentPaneDirectory() {
         !isDittoCodeAgent(agent, codeAgents()) && !isRouterEndpointAgent(agent)
     )
   )
-  const routers = createMemo(() =>
-    active().filter(
-      (agent) =>
-        isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, codeAgents())
-    )
-  )
+  const routers = createMemo(() => {
+    const seen = new Set<string>()
+    const merged: ChatAgent[] = []
+    for (const agent of [...active(), ...firstPartyActive()]) {
+      if (seen.has(agent.id)) continue
+      if (
+        !isRouterEndpointAgent(agent) ||
+        isDittoCodeAgent(agent, codeAgents())
+      )
+        continue
+      seen.add(agent.id)
+      merged.push(agent)
+    }
+    return merged
+  })
   const agents = createMemo(() => {
     const kgID = activeGraph().kgID
     return listed()
@@ -370,10 +384,7 @@ export function useAgentPaneDirectory() {
   const aiApps = createMemo(() => {
     const seen = new Set<string>()
     const merged: ChatAgent[] = []
-    const candidates = [
-      ...(directory.firstPartyApps?.() ?? []).filter(isPaneAgent),
-      ...listed(),
-    ]
+    const candidates = [...firstPartyActive(), ...listed()]
     for (const agent of candidates) {
       if (seen.has(agent.id)) continue
       if (isDittoCodeAgent(agent, codeAgents()) || isRouterEndpointAgent(agent))

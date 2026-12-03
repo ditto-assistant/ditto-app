@@ -1,6 +1,9 @@
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
-import { setActiveCodeThreadId } from "@/lib/codeThreads"
+import {
+  setActiveCodeRouterThreadId,
+  setActiveCodeThreadId,
+} from "@/lib/codeThreads"
 import {
   requestAgentTasks,
   requestCode,
@@ -97,6 +100,14 @@ describe("V2 shell destination registry", () => {
     expect(destinationForSurface("chat")).toBe("code")
     expect(panelShowsChats("chat")).toBe(false)
     setActiveCodeThreadId(null)
+    flush()
+    expect(destinationForSurface("chat")).toBe("chats")
+    // A Ditto Router thread stays framed in Code without claiming a Code job.
+    setActiveCodeRouterThreadId("inference:laptop-s1")
+    flush()
+    expect(destinationForSurface("chat")).toBe("code")
+    expect(panelShowsChats("chat")).toBe(false)
+    setActiveCodeRouterThreadId(null)
     flush()
     expect(destinationForSurface("chat")).toBe("chats")
   })

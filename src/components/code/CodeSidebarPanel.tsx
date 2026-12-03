@@ -68,6 +68,10 @@ import {
   CodeRemoteSessionsSection,
   type RemoteSessionsStatus,
 } from "./CodeRemotePanel"
+import {
+  CodeRoutersSection,
+  type CodeRoutersStatus,
+} from "./CodeRoutersSection"
 import type { JSX } from "@solidjs/web"
 
 // Short enough for the rail's right-hand column; the dot's accessible name
@@ -122,6 +126,8 @@ export function CodeSidebarPanel(props: {
   const [editingProject, setEditingProject] = createSignal<string | null>(null)
   const [remoteSessionsStatus, setRemoteSessionsStatus] =
     createSignal<RemoteSessionsStatus>("pending")
+  const [routersStatus, setRoutersStatus] =
+    createSignal<CodeRoutersStatus>("empty")
   const [searchQuery, setSearchQuery] = createSignal("")
   const [statusFilter, setStatusFilter] = createSignal<CodeTaskFilter>("all")
   const [workflowExpanded, setWorkflowExpanded] = createSignal<
@@ -792,7 +798,11 @@ export function CodeSidebarPanel(props: {
           </p>
         </Match>
         <Match
-          when={groups().length === 0 && remoteSessionsStatus() === "empty"}
+          when={
+            groups().length === 0 &&
+            remoteSessionsStatus() === "empty" &&
+            routersStatus() === "empty"
+          }
         >
           <p class="studio-sidebar-status">
             <T>
@@ -818,6 +828,11 @@ export function CodeSidebarPanel(props: {
           </For>
         </Match>
       </Switch>
+      <CodeRoutersSection
+        onNavigate={props.onNavigate}
+        searchQuery={searchQuery}
+        onStatusChange={setRoutersStatus}
+      />
       <Show when={editingProject()}>
         {(projectId) => (
           <CodeProjectEditor
