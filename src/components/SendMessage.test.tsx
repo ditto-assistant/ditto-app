@@ -1162,17 +1162,49 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
     dictation?: boolean
+    initialText?: string
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
+    onLiveText?: (text: string) => void
+    onDictationComplete?: (finalText: string) => void
+    onRestoreText?: (text: string) => void
     onCancel: () => void
   }) => (
     <div
       data-testid="inline-voice-recorder"
       data-dictation={props.dictation ? "true" : undefined}
+      data-initial-text={props.initialText}
     >
       <button
         aria-label="Mock transcribe voice recording"
         onClick={() => props.onTranscribe("Transcribed voice message")}
+      />
+      <button
+        aria-label="Mock stream live dictation"
+        onClick={() =>
+          props.onLiveText?.(
+            props.initialText ? `${props.initialText} live words` : "live words"
+          )
+        }
+      />
+      <button
+        aria-label="Mock complete live dictation"
+        onClick={() =>
+          props.onDictationComplete?.(
+            props.initialText
+              ? `${props.initialText} final words.`
+              : "final words."
+          )
+        }
+      />
+      <button
+        aria-label="Mock cancel live dictation"
+        onClick={() => {
+          if (props.initialText !== undefined) {
+            props.onRestoreText?.(props.initialText)
+          }
+          props.onCancel()
+        }}
       />
       <button
         aria-label="Mock attach voice recording"
@@ -6240,14 +6272,69 @@ describe("SendMessage", () => {
       mockMessage[1]("Existing draft")
       renderSendMessage()
       fireEvent.click(screen.getByLabelText("Dictate message"))
-      expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
-        "data-dictation",
-        "true"
-      )
-      fireEvent.click(screen.getByLabelText("Mock transcribe voice recording"))
-      expect(mockMessage[0]()).toContain("Existing draft")
-      expect(mockMessage[0]()).toContain("Transcribed voice message")
+      const recorder = screen.getByTestId("inline-voice-recorder")
+      const composerFrame = recorder.closest(".composer-form-body")
+      expect(recorder).toHaveAttribute("data-dictation", "true")
+      expect(composerFrame).toHaveAttribute("data-voice-recording", "true")
+      expect(composerFrame).toHaveAttribute("data-voice-dictating", "true")
+      expect(composerFrame).toHaveAttribute("data-composer-expanded", "true")
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Existing draft live words")
+      fireEvent.click(screen.getByLabelText("Mock complete live dictation"))
+      expect(mockMessage[0]()).toBe("Existing draft final words.")
+      expect(composerFrame).not.toHaveAttribute("data-voice-dictating")
       expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("restores the existing draft when live dictation is canceled", () => {
+      mockMessage[1]("Keep me")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Keep me live words")
+      fireEvent.click(screen.getByLabelText("Mock cancel live dictation"))
+      expect(mockMessage[0]()).toBe("Keep me")
+    })
+
+    it("cancels live dictation without overwriting another thread's draft on thread switch", () => {
+      mockActiveThreadId[1]("thread-a")
+      mockMessage[1]("Thread A draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+
+      // Switch to thread B which already has its own draft
+      mockActiveThreadId[1]("thread-b")
+      mockMessage[1]("Thread B draft")
+      flush()
+
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      expect(mockMessage[0]()).toBe("Thread B draft")
+    })
+
+    it("makes the composer readonly and blocks Enter/form submit while live dictating", () => {
+      mockMessage[1]("Draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Draft live words")
+
+      const editor = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      expect(editor.readOnly).toBe(true)
+
+      fireEvent.keyDown(editor, { key: "Enter" })
+      const form = editor.closest("form")
+      if (form) fireEvent.submit(form)
+      flush()
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
     })
 
     it("renders the send button when draft text is present", () => {

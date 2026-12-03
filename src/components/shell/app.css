@@ -13220,9 +13220,19 @@ html:not(.dark)
    the text field and both were squeezed. Span every column and hide the field
    (not unmount it) so the draft is still there when recording ends. */
 .product-shell
-  .composer-form-body[data-voice-recording="true"]
+  .composer-form-body[data-voice-recording="true"]:not(
+    [data-voice-dictating="true"]
+  )
   .composer-message-box-row {
   display: none !important;
+}
+
+.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
 }
 
 .product-shell .composer-form-body [data-testid="inline-voice-recorder"] {
