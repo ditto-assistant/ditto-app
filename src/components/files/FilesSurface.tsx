@@ -65,6 +65,9 @@ import {
 import "../shell/StudioDirectories.css"
 import "../shell/StudioFilesLibrary.css"
 
+// The sidebar imports this module on chat screens. Load the document preview
+// only when a file is opened, under the existing local loading boundary.
+const FilePreview = lazy(() => import("@/components/files/FilePreview"))
 const MemoryMapView = lazy(
   () => import("@/components/memories/MemoryGraphOverview")
 )
