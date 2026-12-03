@@ -527,7 +527,8 @@ it.each(["outlook", "confluence"])(
         })
       )
       window.dispatchEvent(new Event("focus"))
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await Promise.resolve()
+      await Promise.resolve()
     }
     expect(mocks.complete).not.toHaveBeenCalled()
     expect(mocks.check).not.toHaveBeenCalled()
@@ -724,7 +725,8 @@ it("backs off on 401 without deleting the attempt, re-arms after 30s, and wakes 
     expect(mocks.complete).toHaveBeenCalledTimes(1)
     expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(1)
 
-    // Backed off during the 30s window.
+    // Backed off during the 30s window — even if a queue revision fires.
+    releaseComposioAuthorization("completion-user", "ca-auth")
     await vi.advanceTimersByTimeAsync(15_000)
     expect(mocks.complete).toHaveBeenCalledTimes(1)
 

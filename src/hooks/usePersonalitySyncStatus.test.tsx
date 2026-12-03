@@ -109,4 +109,43 @@ describe("usePersonalitySyncStatus polling", () => {
     await vi.advanceTimersByTimeAsync(90_000)
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
   })
+
+  it("recovers job status and rate limit polling after an initial transient 503", async () => {
+    vi.useFakeTimers()
+    mocks.fetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new DittoHTTPError(503, "HTTP 503: Unavailable"))
+      .mockResolvedValueOnce({
+        status: { userId: "user-1", status: "completed" },
+      })
+
+    renderHook(() => usePersonalityJobStatus())
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+
+    cleanup()
+    mocks.fetchDittoAPIOrThrow.mockReset()
+    mocks.fetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new DittoHTTPError(503, "HTTP 503: Unavailable"))
+      .mockResolvedValueOnce({
+        rateLimit: { canRun: true, hoursRemaining: 0 },
+      })
+
+    renderHook(() => usePersonalityLastSync())
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+  })
 })

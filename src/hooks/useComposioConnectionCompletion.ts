@@ -296,6 +296,7 @@ export function useComposioConnectionCompletion(
   )
   let running = false
   let authRetryAfter = 0
+  let authBackoffUid: string | undefined
   const warned = new Set<string>()
   const refresh = async () => {
     const uid = user()?.uid
@@ -496,8 +497,11 @@ export function useComposioConnectionCompletion(
     () => ({ revision: revision(), uid: user()?.uid, enabled: enabled() }),
     ({ uid, enabled }) => {
       if (!enabled || !uid || read(uid).length === 0) return
-      authRetryAfter = 0
-      void refresh()
+      if (authBackoffUid !== uid) {
+        authBackoffUid = uid
+        authRetryAfter = 0
+      }
+      if (Date.now() >= authRetryAfter) void refresh()
       const timer = window.setInterval(() => {
         if (Date.now() < authRetryAfter) return
         if (

@@ -18,7 +18,9 @@ export function usePersonalityJobStatus() {
     refetchInterval: (query) => {
       if (isTerminalPollError(query.state.error)) return false
       const status = query.state.data?.status.status
-      return status === "processing" || status === "pending" ? 5000 : false
+      return !status || status === "processing" || status === "pending"
+        ? 5000
+        : false
     },
     refetchOnMount: false, // Reduce unnecessary requests
     refetchOnWindowFocus: false, // Reduce unnecessary requests
@@ -38,7 +40,7 @@ export function usePersonalityLastSync() {
     refetchInterval: (query) => {
       if (isTerminalPollError(query.state.error)) return false
       const rateLimit = query.state.data?.rateLimit
-      return rateLimit && !rateLimit.canRun ? 30000 : false
+      return !rateLimit || !rateLimit.canRun ? 30000 : false
     },
   })
 }
