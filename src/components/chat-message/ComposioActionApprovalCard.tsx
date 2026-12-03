@@ -820,7 +820,10 @@ export const ComposioActionApprovalCard: Component<{
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
             <T>Review exact arguments</T>
           </summary>
-          <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
+          <pre
+            tabindex="0"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {argumentsJSON()}
           </pre>
         </details>
@@ -830,7 +833,10 @@ export const ComposioActionApprovalCard: Component<{
             <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
               <T>Result</T>
             </summary>
-            <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
+            <pre
+              tabindex="0"
+              class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
               {resultJSON()}
             </pre>
           </details>
@@ -898,7 +904,10 @@ export const ComposioActionApprovalCard: Component<{
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   <T>Review exact arguments</T>
                 </summary>
-                <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
+                <pre
+                  tabindex="0"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {argumentsJSON()}
                 </pre>
               </details>
@@ -1006,7 +1015,10 @@ export const ComposioActionApprovalCard: Component<{
                   <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                     <T>Result</T>
                   </summary>
-                  <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
+                  <pre
+                    tabindex="0"
+                    class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
                     {resultJSON()}
                   </pre>
                 </details>

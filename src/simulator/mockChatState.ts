@@ -1823,7 +1823,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           `sim-long-approval-history-${idx}`,
           `Earlier context turn ${idx + 1} before the approval cards.`,
           `Recorded earlier context note ${idx + 1} so the thread scrolls cleanly and Jump to latest can appear when scrolled up.`,
-          `2026-04-30T01:3${idx}:00.000Z`
+          `2026-04-30T01:${String(28 + idx).padStart(2, "0")}:00.000Z`
         )
       ).reverse(),
     ],

@@ -425,7 +425,7 @@ export const AutomationApprovalCard: Component<{
                 {spec().executionMode}
               </div>
               <Show when={spec().executionMode === "agentic" && spec().goal}>
-                <p class="mt-1 max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+                <p class="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
                   {spec().goal}
                 </p>
               </Show>

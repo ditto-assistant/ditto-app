@@ -70,10 +70,19 @@ async function measure(page: Page) {
       )
       const bodyCol = title?.parentElement ?? null
       const dds = Array.from(card.querySelectorAll<HTMLElement>("dd")).map(
-        (dd) => ({
-          ...rect(dd),
-          textLen: dd.textContent?.length ?? 0,
-        })
+        (dd) => {
+          const valueEl =
+            dd.querySelector<HTMLElement>("[data-approval-row-value]") ?? dd
+          const toggle = dd.querySelector<HTMLButtonElement>(
+            "[data-approval-row-toggle]"
+          )
+          return {
+            ...rect(valueEl),
+            textLen: valueEl.textContent?.length ?? 0,
+            hasToggle: !!toggle,
+            toggleExpanded: toggle?.getAttribute("aria-expanded") ?? null,
+          }
+        }
       )
       const pre = card.querySelector<HTMLElement>("pre")
       const standing = card.querySelector<HTMLElement>(
@@ -169,6 +178,34 @@ try {
 
     if (dir) {
       await page.screenshot({ path: `${dir}/${vp.name}-expanded.png` })
+    }
+
+    // 2.5 Verify clicking "Show more" expands a collapsed row cleanly and
+    // "Show less" collapses it back without breaking card width.
+    const rowToggle = pendingCard.locator("[data-approval-row-toggle]").first()
+    if ((await rowToggle.count()) > 0) {
+      const collapsedH = await pendingCard
+        .locator("[data-approval-row-value]")
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().height)
+      await rowToggle.click()
+      await page.waitForTimeout(150)
+      const expandedH = await pendingCard
+        .locator("[data-approval-row-value]")
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().height)
+      const expandedState = await rowToggle.getAttribute("aria-expanded")
+      if (expandedState !== "true" || expandedH <= collapsedH + 20) {
+        failures.push(
+          `${vp.name}/row-toggle: Show more did not expand row (aria-expanded=${expandedState}, collapsedH=${collapsedH}, expandedH=${expandedH})`
+        )
+      }
+      await rowToggle.click()
+      await page.waitForTimeout(150)
+    } else {
+      failures.push(
+        `${vp.name}/row-toggle: coverage expected Show more toggle on long pending message row`
+      )
     }
 
     // 3. Scroll up to verify "Jump to latest" stays anchored and in place
@@ -301,7 +338,17 @@ try {
           }
           if (dd.textLen > 300 && dd.height && dd.height > 260) {
             failures.push(
-              `${vp.name}/${phase}/${c.id}: long dd stretches card vertically height=${dd.height} (expected bounded scrollable/collapsed block)`
+              `${vp.name}/${phase}/${c.id}: long dd stretches card vertically height=${dd.height} (expected bounded collapsed block)`
+            )
+          }
+          if (
+            dd.scrollHeight !== undefined &&
+            dd.clientHeight !== undefined &&
+            dd.scrollHeight > dd.clientHeight + 2 &&
+            !dd.hasToggle
+          ) {
+            failures.push(
+              `${vp.name}/${phase}/${c.id}: clipped dd has no visible Show more toggle (scrollHeight=${dd.scrollHeight} clientHeight=${dd.clientHeight})`
             )
           }
         }

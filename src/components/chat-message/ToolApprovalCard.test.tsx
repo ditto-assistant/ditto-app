@@ -1608,7 +1608,9 @@ describe("ToolApprovalCard for a Telegram message", () => {
     const standing = root.querySelector<HTMLElement>(
       "[data-standing-approval-bar]"
     )!
-    const dds = Array.from(root.querySelectorAll<HTMLElement>("dd"))
+    const rowValues = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-approval-row-value]")
+    )
     const details = root.querySelector<HTMLDetailsElement>("details")!
     const pre = details.querySelector<HTMLElement>("pre")!
 
@@ -1620,17 +1622,19 @@ describe("ToolApprovalCard for a Telegram message", () => {
     expect(root.classList.contains("max-w-full")).toBe(true)
     expect(title.className).toContain("[overflow-wrap:anywhere]")
 
-    // Long row values wrap anywhere and cap height in a scrollable box.
-    expect(dds.length).toBeGreaterThanOrEqual(2)
-    for (const dd of dds) {
-      expect(dd.className).toContain("[overflow-wrap:anywhere]")
-      expect(dd.className).toContain("max-h-48")
-      expect(dd.className).toContain("overflow-y-auto")
+    // Long row values wrap anywhere and collapse behind an explicit disclosure
+    // rather than an invisible inner scroller.
+    expect(rowValues.length).toBeGreaterThanOrEqual(2)
+    for (const valueEl of rowValues) {
+      expect(valueEl.className).toContain("[overflow-wrap:anywhere]")
+      expect(valueEl.className).toContain("max-h-48")
+      expect(valueEl.className).toContain("overflow-hidden")
     }
 
     // Exact JSON arguments stay collapsed by default and wrap inside a
-    // scrollable height-bounded pre block.
+    // keyboard-scrollable height-bounded pre block.
     expect(details.open).toBe(false)
+    expect(pre.getAttribute("tabindex")).toBe("0")
     expect(pre.className).toContain("[overflow-wrap:anywhere]")
     expect(pre.className).toContain("max-h-48")
     expect(pre.className).toContain("overflow-auto")

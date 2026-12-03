@@ -578,7 +578,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               </span>
             </Show>
           </div>
-          <p class="mt-1 max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap text-[13px] leading-snug text-foreground [overflow-wrap:anywhere]">
+          <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground [overflow-wrap:anywhere]">
             {promptPreview()}
           </p>
           <Show when={isStale()}>

@@ -9,6 +9,7 @@ import {
   flush,
   For,
   onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
 import { z } from "zod"
@@ -250,6 +251,78 @@ const hasLapsed = (expiresAt: string | null | undefined, now: number) => {
   if (!expiresAt) return false
   const at = Date.parse(expiresAt)
   return Number.isFinite(at) && at <= now
+}
+
+/**
+ * Renders one approval argument value with bounded width and clean wrapping.
+ * Long values stay collapsed to 12rem with a visible bottom fade and an
+ * explicit "Show more" / "Show less" toggle instead of an invisible inner
+ * scrollbar or scroll trap, so reviewers always see when more text exists.
+ */
+const ApprovalRowValue: Component<{ value: string }> = (props) => {
+  const [expanded, setExpanded] = createSignal(false)
+  const [overflows, setOverflows] = createSignal(false)
+  let valueRef: HTMLDivElement | undefined
+
+  const measureOverflow = () => {
+    if (!valueRef || expanded()) return
+    setOverflows(valueRef.scrollHeight > valueRef.clientHeight + 1)
+  }
+
+  createEffect(
+    () => props.value,
+    () => {
+      setExpanded(false)
+      queueMicrotask(measureOverflow)
+    }
+  )
+
+  onSettled(() => {
+    measureOverflow()
+    if (!valueRef || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measureOverflow)
+    observer.observe(valueRef)
+    return () => observer.disconnect()
+  })
+
+  return (
+    <dd class="min-w-0 max-w-full">
+      <div class="relative min-w-0 max-w-full">
+        <div
+          ref={(el) => {
+            valueRef = el
+          }}
+          data-approval-row-value
+          class={
+            expanded()
+              ? "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]"
+              : "min-w-0 max-w-full max-h-48 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]"
+          }
+        >
+          {props.value}
+        </div>
+        <Show when={overflows() && !expanded()}>
+          <div
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-muted/95 to-transparent"
+          />
+        </Show>
+      </div>
+      <Show when={overflows() || expanded()}>
+        <button
+          type="button"
+          class="mt-1 inline-flex items-center rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-expanded={expanded() ? "true" : "false"}
+          data-approval-row-toggle
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <Show when={expanded()} fallback={<T>Show more</T>}>
+            <T>Show less</T>
+          </Show>
+        </button>
+      </Show>
+    </dd>
+  )
 }
 
 export const ToolApprovalCard: Component<{
@@ -1057,9 +1130,7 @@ export const ToolApprovalCard: Component<{
                   <dt class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                     {item.label}
                   </dt>
-                  <dd class="min-w-0 max-w-full max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]">
-                    {item.value}
-                  </dd>
+                  <ApprovalRowValue value={item.value} />
                 </div>
               )}
             </For>
@@ -1076,7 +1147,10 @@ export const ToolApprovalCard: Component<{
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
             <T>Review exact arguments</T>
           </summary>
-          <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
+          <pre
+            tabindex="0"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {argumentsJSON()}
           </pre>
         </details>
@@ -1160,9 +1234,7 @@ export const ToolApprovalCard: Component<{
                         <dt class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                           {item.label}
                         </dt>
-                        <dd class="min-w-0 max-w-full max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]">
-                          {item.value}
-                        </dd>
+                        <ApprovalRowValue value={item.value} />
                       </div>
                     )}
                   </For>
@@ -1173,7 +1245,10 @@ export const ToolApprovalCard: Component<{
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   <T>Review exact arguments</T>
                 </summary>
-                <pre class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">
+                <pre
+                  tabindex="0"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {argumentsJSON()}
                 </pre>
               </details>
