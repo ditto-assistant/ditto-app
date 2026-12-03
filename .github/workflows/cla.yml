@@ -69,12 +69,12 @@ jobs:
     if: ${{
       !cancelled() &&
       ((github.event_name == 'schedule' && needs.find-unchecked-prs.result == 'success' &&
-        needs.find-unchecked-prs.outputs.pulls != '[]') ||
-       github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-        github.event.comment.user.id == github.event.issue.user.id &&
-        (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
-         github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).')))
+      needs.find-unchecked-prs.outputs.pulls != '[]') ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      github.event.comment.user.id == github.event.issue.user.id &&
+      (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
+      github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).')))
       }}
     strategy:
       fail-fast: false
