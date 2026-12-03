@@ -44,6 +44,9 @@ import {
   isMainAgentActiveThread,
   mainThreadIdOf,
   setSidebarDrill,
+  sidebarAppDisplayName,
+  sidebarAppMeta,
+  useActiveAIAppId,
   useActiveAppProvider,
   useAgentPaneDirectory,
   workingAgentIds,
@@ -153,7 +156,22 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const pane = useAgentPaneDirectory()
   // The pane's rule, so the rail marks the same app as selected.
   const activeApp = useActiveAppProvider()
+  const activeAIAppId = useActiveAIAppId()
   const { directory, agents, primary } = pane
+  const isAIAppActive = (agent: ChatAgent): boolean => {
+    const active = activeAIAppId()
+    return (
+      !!active &&
+      (active === agent.id ||
+        (!!agent.mainThreadId && active === agent.mainThreadId))
+    )
+  }
+  const aiAppName = (agent: ChatAgent): string =>
+    sidebarAppDisplayName(agent) || t(msg("App"))
+  const aiAppLogoKey = (agent: ChatAgent): string => {
+    const meta = sidebarAppMeta(agent)
+    return meta?.logoKey || meta?.slug || ""
+  }
   const working = createMemo(() => {
     const main = primary()
     const list = agents()
@@ -385,7 +403,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
           </RailItem>
         )}
       </Show>
-      <Show when={pane.apps().length}>
+      <Show when={pane.apps().length || (pane.aiApps?.() ?? []).length}>
         <span class="studio-rail__divider" aria-hidden="true" />
         <For each={pane.apps()} keyed={(app) => app.provider}>
           {(app) => (
@@ -405,6 +423,31 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
                 provider={app().provider}
                 size={32}
                 active={activeApp() === app().provider}
+              />
+            </RailItem>
+          )}
+        </For>
+        <For each={pane.aiApps?.() ?? []} keyed={(agent) => agent.id}>
+          {(agent) => (
+            <RailItem
+              class="studio-rail__app"
+              label={aiAppName(agent())}
+              current={isAIAppActive(agent())}
+              badge={unreadBadge(agent().unreadMessages ?? 0)}
+              onClick={() => openAgentHistory(agent())}
+              onContextMenu={(event) =>
+                contextMenus.openAgentContextMenu(event, agent(), {
+                  onOpen: () => openAgentHistory(agent()),
+                  onShowHistory: () => openAgentHistory(agent()),
+                  onNavigate: navigateToChats,
+                })
+              }
+            >
+              <AppAvatar
+                provider={aiAppLogoKey(agent())}
+                mcpClient
+                size={32}
+                active={isAIAppActive(agent())}
               />
             </RailItem>
           )}

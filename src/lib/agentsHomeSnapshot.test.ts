@@ -479,4 +479,67 @@ describe("agentsHomeSnapshot", () => {
     expect(agentsHomeAgentPatchEpoch("alice", "")).toBe(before + 1)
     expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
   })
+
+  it("preserves cached firstPartyApps when omitted and clears them on an authoritative empty array", () => {
+    const claude = makeAgent({
+      id: "ai-claude",
+      name: "Claude",
+      metadata: {
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "claude",
+          logoKey: "claude",
+        },
+        logoKey: "claude",
+      },
+    })
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent()],
+        firstPartyApps: [claude],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW)?.firstPartyApps?.map((a) => a.id)
+    ).toEqual(["ai-claude"])
+
+    // Omitting firstPartyApps keeps previously cached apps intact.
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Jarvis" })],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW + 1000
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW + 1000)?.firstPartyApps?.map(
+        (a) => a.id
+      )
+    ).toEqual(["ai-claude"])
+
+    // An authoritative empty array clears cached firstPartyApps.
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Jarvis" })],
+        firstPartyApps: [],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW + 2000
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW + 2000)?.firstPartyApps
+    ).toEqual([])
+  })
 })

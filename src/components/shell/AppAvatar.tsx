@@ -13,6 +13,8 @@ export default function AppAvatar(props: {
   size: number
   /** The app whose chat is open. */
   active?: boolean
+  /** Enable MCP AI-app brand marks (Claude, Codex, OpenAI, Grok, Cursor…). */
+  mcpClient?: boolean
 }) {
   return (
     <span
@@ -24,6 +26,8 @@ export default function AppAvatar(props: {
     >
       <ConnectorLogo
         provider={props.provider}
+        logoKey={props.mcpClient ? props.provider : undefined}
+        mcpClient={props.mcpClient}
         decorative
         swayable
         size={centeredMarkSize(props.size, 0.56)}
