@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Google Messages chats in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sync active conversations first",
+          "description": "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests."
+        }
+      ]
+    }
+  ]
+}

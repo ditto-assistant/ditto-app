@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Discord across your devices",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See messages and attachments sooner",
+          "description": "Discord messages sent from another device now appear on your desktop chat right away. Ditto also relays attachments with the conversation, making it easier to follow shared files and images."
+        }
+      ]
+    }
+  ]
+}
