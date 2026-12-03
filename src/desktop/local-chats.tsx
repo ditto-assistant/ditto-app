@@ -24,12 +24,22 @@ import {
   useDiscordPinnedChannels,
 } from "./discord-channel-pins"
 import {
+  discordServerOrderKey,
+  getDiscordServerOrderIndex,
+  useDiscordServerOrder,
+} from "./discord-server-order"
+import {
   buildDiscordChannelContextMenuEntries,
   DiscordServerPinnedSection,
 } from "./DiscordServerPinnedSection"
 import "./local-chats.css"
-import { useContextMenu } from "@/components/ui/context-menu"
 import {
+  type ContextMenuEntry,
+  useContextMenu,
+} from "@/components/ui/context-menu"
+import {
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
@@ -480,6 +490,14 @@ function DiscordOrganizedDirectory(props: {
   const surfaces = useSurfaceCoordinator()
   const contextMenu = useContextMenu()
   const pinnedChannels = useDiscordPinnedChannels()
+  const serverOrder = useDiscordServerOrder()
+  const [draggingServerKey, setDraggingServerKey] = createSignal<string | null>(
+    null
+  )
+  const [serverDropTarget, setServerDropTarget] = createSignal<{
+    serverKey: string
+    placement: "before" | "after"
+  } | null>(null)
   const [expandedGuilds, setExpandedGuilds] = createSignal<ReadonlySet<string>>(
     readStringSetPref(DISCORD_EXPANDED_GUILDS_KEY)
   )
@@ -577,8 +595,9 @@ function DiscordOrganizedDirectory(props: {
     (!hasMultipleLocalAccounts() ? props.accounts[0]?.accountId : undefined)
   const allowUnscopedPinFallback = () => !hasMultipleLocalAccounts()
 
-  const directory = createMemo(() =>
-    organizeDiscordDirectory(
+  const directory = createMemo(() => {
+    const currentServerOrder = serverOrder.serverOrder()
+    return organizeDiscordDirectory(
       filteredRows(),
       props.search,
       (guildId, accountId) =>
@@ -586,9 +605,99 @@ function DiscordOrganizedDirectory(props: {
           guildId,
           pinAccountFor(accountId),
           allowUnscopedPinFallback()
+        ),
+      (guildId, accountId) =>
+        getDiscordServerOrderIndex(
+          currentServerOrder,
+          guildId,
+          pinAccountFor(accountId),
+          allowUnscopedPinFallback()
         )
     )
+  })
+
+  const SERVER_DRAG_MIME = "application/x-ditto-discord-server"
+
+  const canonicalServerOrderKey = (server: DiscordServerGroup): string =>
+    discordServerOrderKey(server.guildId, pinAccountFor(server.accountId))
+
+  const visibleServers = createMemo(() =>
+    directory().servers.slice(0, serverLimit())
   )
+
+  const canReorderServers = () => visibleServers().length > 1
+
+  const clearServerDragState = () => {
+    setDraggingServerKey(null)
+    setServerDropTarget(null)
+  }
+
+  const readServerDragKey = (event: DragEvent): string | null => {
+    const raw = event.dataTransfer?.getData(SERVER_DRAG_MIME)
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { serverKey?: unknown }
+        if (typeof parsed.serverKey === "string" && parsed.serverKey.trim()) {
+          return parsed.serverKey.trim()
+        }
+      } catch {
+        // Fall through to in-memory drag state.
+      }
+    }
+    return draggingServerKey()
+  }
+
+  const computeServerDropPlacement = (event: DragEvent): "before" | "after" => {
+    const target = event.currentTarget as HTMLElement | null
+    if (!target) return "before"
+    const rect = target.getBoundingClientRect()
+    if (rect.height <= 0) return "before"
+    return event.clientY >= rect.top + rect.height / 2 ? "after" : "before"
+  }
+
+  const openServerContextMenu = (
+    server: DiscordServerGroup,
+    index: number,
+    event: MouseEvent
+  ) => {
+    const list = visibleServers()
+    if (list.length < 2) return
+    const visibleKeys = list.map(canonicalServerOrderKey)
+    const key = canonicalServerOrderKey(server)
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: server.guildName || "Discord server",
+      },
+      {
+        kind: "item",
+        id: "move-discord-server-up",
+        label: "Move up",
+        icon: () => <ArrowUp size={14} />,
+        disabled: index <= 0,
+        onSelect: () => {
+          serverOrder.moveServer(visibleKeys, key, -1, {
+            allowUnscopedFallback: allowUnscopedPinFallback(),
+          })
+        },
+      },
+      {
+        kind: "item",
+        id: "move-discord-server-down",
+        label: "Move down",
+        icon: () => <ArrowDown size={14} />,
+        disabled: index < 0 || index >= list.length - 1,
+        onSelect: () => {
+          serverOrder.moveServer(visibleKeys, key, 1, {
+            allowUnscopedFallback: allowUnscopedPinFallback(),
+          })
+        },
+      },
+    ]
+    contextMenu.openFromEvent(event, entries, {
+      ariaLabel: `Server actions for ${server.guildName || "Discord server"}`,
+    })
+  }
 
   const openChannelContextMenu = (
     server: DiscordServerGroup,
@@ -1440,12 +1549,13 @@ function DiscordOrganizedDirectory(props: {
                   id="ditto-discord-servers-body"
                   class="ditto-discord-servers"
                 >
-                  <For each={directory().servers.slice(0, serverLimit())}>
-                    {(server) => {
+                  <For each={visibleServers()}>
+                    {(server, serverIndex) => {
                       const expanded = () => isServerExpanded(server)
                       const active = () => isServerActive(server)
                       const hasServerUnread = () =>
                         server.unreadCount > 0 || server.mentionCount > 0
+                      const orderKey = () => canonicalServerOrderKey(server)
                       return (
                         <div
                           class={[
@@ -1454,9 +1564,84 @@ function DiscordOrganizedDirectory(props: {
                               "is-expanded": expanded(),
                               "is-active": active(),
                               "has-unread": hasServerUnread(),
+                              "is-dragging": draggingServerKey() === orderKey(),
+                              "is-drag-over-before":
+                                serverDropTarget()?.serverKey === orderKey() &&
+                                serverDropTarget()?.placement === "before",
+                              "is-drag-over-after":
+                                serverDropTarget()?.serverKey === orderKey() &&
+                                serverDropTarget()?.placement === "after",
                             },
                           ]}
                           data-discord-guild-id={server.guildId}
+                          data-discord-server-key={orderKey()}
+                          onDragOver={(event) => {
+                            if (!canReorderServers()) return
+                            const draggedKey = readServerDragKey(event)
+                            if (draggedKey) {
+                              if (draggedKey === orderKey()) return
+                            } else {
+                              const types = Array.from(
+                                event.dataTransfer?.types ?? []
+                              )
+                              if (!types.includes(SERVER_DRAG_MIME)) return
+                            }
+                            event.preventDefault()
+                            if (event.dataTransfer) {
+                              event.dataTransfer.dropEffect = "move"
+                            }
+                            setServerDropTarget({
+                              serverKey: orderKey(),
+                              placement: computeServerDropPlacement(event),
+                            })
+                          }}
+                          onDragLeave={(event) => {
+                            const current =
+                              event.currentTarget as HTMLElement | null
+                            const related = event.relatedTarget as Node | null
+                            if (current && related && current.contains(related))
+                              return
+                            if (serverDropTarget()?.serverKey === orderKey()) {
+                              setServerDropTarget(null)
+                            }
+                          }}
+                          onDrop={(event) => {
+                            const draggedKey = readServerDragKey(event)
+                            const placement =
+                              serverDropTarget()?.serverKey === orderKey()
+                                ? serverDropTarget()!.placement
+                                : computeServerDropPlacement(event)
+                            if (!draggedKey) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            clearServerDragState()
+                            if (draggedKey === orderKey()) return
+                            const list = visibleServers()
+                            const visibleKeys = list.map(
+                              canonicalServerOrderKey
+                            )
+                            const fromIdx = visibleKeys.indexOf(draggedKey)
+                            const targetIdx = serverIndex()
+                            if (fromIdx < 0 || targetIdx < 0) return
+                            let toIdx =
+                              placement === "after" ? targetIdx + 1 : targetIdx
+                            if (fromIdx < toIdx) toIdx -= 1
+                            toIdx = Math.max(
+                              0,
+                              Math.min(visibleKeys.length - 1, toIdx)
+                            )
+                            if (toIdx !== fromIdx) {
+                              serverOrder.reorderServer(
+                                visibleKeys,
+                                draggedKey,
+                                toIdx,
+                                {
+                                  allowUnscopedFallback:
+                                    allowUnscopedPinFallback(),
+                                }
+                              )
+                            }
+                          }}
                         >
                           <button
                             type="button"
@@ -1469,6 +1654,34 @@ function DiscordOrganizedDirectory(props: {
                               },
                             ]}
                             aria-expanded={expanded() ? "true" : "false"}
+                            draggable={canReorderServers() ? "true" : "false"}
+                            onDragStart={(event) => {
+                              if (!canReorderServers()) return
+                              const selection = event.view?.getSelection()
+                              if (selection && !selection.isCollapsed) return
+                              event.stopPropagation()
+                              const key = orderKey()
+                              setDraggingServerKey(key)
+                              if (event.dataTransfer) {
+                                event.dataTransfer.effectAllowed = "move"
+                                event.dataTransfer.setData(
+                                  SERVER_DRAG_MIME,
+                                  JSON.stringify({ serverKey: key })
+                                )
+                                event.dataTransfer.setData(
+                                  "text/plain",
+                                  server.guildName || server.guildId
+                                )
+                              }
+                            }}
+                            onDragEnd={clearServerDragState}
+                            onContextMenu={(event) =>
+                              openServerContextMenu(
+                                server,
+                                serverIndex(),
+                                event
+                              )
+                            }
                             onClick={() => toggleServer(server)}
                           >
                             <Show
@@ -1487,6 +1700,7 @@ function DiscordOrganizedDirectory(props: {
                                   class="ditto-discord-server-icon"
                                   src={url()}
                                   alt=""
+                                  draggable={false}
                                   loading="lazy"
                                 />
                               )}

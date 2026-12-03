@@ -240,6 +240,109 @@ describe("organizeDiscordDirectory", () => {
     )
     expect(searched.servers[0].categories).toHaveLength(0)
   })
+
+  it("applies custom server order, appends new servers at the end, and tolerates removed or renamed servers", () => {
+    const multiServerRows: LocalConversation[] = [
+      {
+        id: "ch-1",
+        title: "general",
+        kind: "channel",
+        guildId: "g-alpha",
+        guildName: "Alpha Server",
+        guildPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-2",
+        title: "general",
+        kind: "channel",
+        guildId: "g-beta",
+        guildName: "Beta Server",
+        guildPosition: 2,
+        position: 0,
+      },
+      {
+        id: "ch-3",
+        title: "general",
+        kind: "channel",
+        guildId: "g-gamma",
+        guildName: "Gamma Server",
+        guildPosition: 3,
+        position: 0,
+      },
+      {
+        id: "ch-4",
+        title: "general",
+        kind: "channel",
+        guildId: "g-new-a",
+        guildName: "Delta New",
+        guildPosition: 4,
+        position: 0,
+      },
+      {
+        id: "ch-5",
+        title: "general",
+        kind: "channel",
+        guildId: "g-new-b",
+        guildName: "Aaron New",
+        guildPosition: 0,
+        position: 0,
+      },
+    ]
+
+    // Saved order puts gamma first, includes a disappeared server, then alpha.
+    // Unsaved servers (beta, delta, aaron) append at the end in default order.
+    const saved = ["g-gamma", "g-disappeared", "g-alpha"]
+    const ordered = organizeDiscordDirectory(
+      multiServerRows,
+      "",
+      undefined,
+      (guildId) => saved.indexOf(guildId)
+    )
+    expect(ordered.servers.map((s) => s.guildId)).toEqual([
+      "g-gamma",
+      "g-alpha",
+      "g-beta",
+      "g-new-a",
+      "g-new-b",
+    ])
+
+    // Renaming a server does not break its saved position (keyed by guildId).
+    const renamedRows = multiServerRows.map((row) =>
+      row.guildId === "g-gamma"
+        ? { ...row, guildName: "ZZZ Renamed Gamma" }
+        : row
+    )
+    const afterRename = organizeDiscordDirectory(
+      renamedRows,
+      "",
+      undefined,
+      (guildId) => saved.indexOf(guildId)
+    )
+    expect(afterRename.servers[0].guildId).toBe("g-gamma")
+    expect(afterRename.servers[0].guildName).toBe("ZZZ Renamed Gamma")
+    expect(afterRename.servers.map((s) => s.guildId)).toEqual([
+      "g-gamma",
+      "g-alpha",
+      "g-beta",
+      "g-new-a",
+      "g-new-b",
+    ])
+
+    // Removing a previously ordered server keeps the remaining saved order intact.
+    const afterRemoval = organizeDiscordDirectory(
+      renamedRows.filter((row) => row.guildId !== "g-gamma"),
+      "",
+      undefined,
+      (guildId) => saved.indexOf(guildId)
+    )
+    expect(afterRemoval.servers.map((s) => s.guildId)).toEqual([
+      "g-alpha",
+      "g-beta",
+      "g-new-a",
+      "g-new-b",
+    ])
+  })
 })
 
 describe("Discord mentions, embeds, and message conversion", () => {

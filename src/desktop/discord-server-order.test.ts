@@ -1,0 +1,363 @@
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import type { User as FirebaseUser } from "firebase/auth"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
+
+const { mockFetchDittoAPIOrThrow } = vi.hoisted(() => ({
+  mockFetchDittoAPIOrThrow: vi.fn(),
+}))
+
+const [mockAuthUser, setMockAuthUser] = createSignal<FirebaseUser | null>(null)
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => mockAuthUser() }),
+}))
+
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: mockFetchDittoAPIOrThrow,
+}))
+
+import {
+  discordServerOrderKey,
+  discordServerOrderStorageKey,
+  getDiscordServerOrder,
+  getDiscordServerOrderIndex,
+  moveDiscordServerInOrder,
+  normalizeDiscordServerOrder,
+  readStoredDiscordServerOrderEnvelope,
+  reorderDiscordServerOrder,
+  resetDiscordServerOrderForTests,
+  useDiscordServerOrder,
+  writeStoredDiscordServerOrderEnvelope,
+} from "./discord-server-order"
+
+describe("discord-server-order pure operations", () => {
+  it("normalizes corrupt, blank, oversized, or duplicate entries while preserving order", () => {
+    expect(normalizeDiscordServerOrder(null)).toEqual([])
+    expect(normalizeDiscordServerOrder({})).toEqual([])
+    expect(
+      normalizeDiscordServerOrder([
+        " acct-1::g2 ",
+        "",
+        "   ",
+        "acct-1::g1",
+        "acct-1::g2",
+        42,
+        "x".repeat(200),
+        "acct-1::g3",
+      ])
+    ).toEqual(["acct-1::g2", "acct-1::g1", "acct-1::g3"])
+  })
+
+  it("reorders visible servers while preserving hidden or disappeared server IDs", () => {
+    const saved = [
+      "acct-1::g1",
+      "acct-1::g-removed",
+      "acct-1::g2",
+      "acct-1::g3",
+    ]
+    // Visible list omits g-removed and includes a brand-new server g-new at the end.
+    const visible = ["acct-1::g1", "acct-1::g2", "acct-1::g3", "acct-1::g-new"]
+
+    // Drag g-new to the top (index 0): g-removed stays preserved in its slot.
+    const movedNew = reorderDiscordServerOrder(
+      saved,
+      visible,
+      "acct-1::g-new",
+      0
+    )
+    expect(movedNew).toEqual([
+      "acct-1::g-new",
+      "acct-1::g-removed",
+      "acct-1::g1",
+      "acct-1::g2",
+      "acct-1::g3",
+    ])
+
+    // Move g2 up via delta -1 swaps it ahead of g1 in visible order.
+    const movedUp = moveDiscordServerInOrder(
+      movedNew,
+      ["acct-1::g-new", "acct-1::g1", "acct-1::g2", "acct-1::g3"],
+      "acct-1::g2",
+      -1
+    )
+    expect(movedUp).toEqual([
+      "acct-1::g-new",
+      "acct-1::g-removed",
+      "acct-1::g2",
+      "acct-1::g1",
+      "acct-1::g3",
+    ])
+
+    // Moving first server up or last server down is a clean no-op.
+    expect(
+      moveDiscordServerInOrder(
+        movedUp,
+        ["acct-1::g-new", "acct-1::g2", "acct-1::g1", "acct-1::g3"],
+        "acct-1::g-new",
+        -1
+      )
+    ).toEqual(movedUp)
+  })
+
+  it("supports legacy unscoped fallback and migrates unscoped keys on reorder", () => {
+    const legacy = ["g2", "g1"]
+    expect(getDiscordServerOrderIndex(legacy, "g2", "acct-1", true)).toBe(0)
+    expect(getDiscordServerOrderIndex(legacy, "g2", "acct-1", false)).toBe(-1)
+
+    const migrated = reorderDiscordServerOrder(
+      legacy,
+      [
+        discordServerOrderKey("g2", "acct-1"),
+        discordServerOrderKey("g1", "acct-1"),
+      ],
+      discordServerOrderKey("g1", "acct-1"),
+      0,
+      { allowUnscopedFallback: true }
+    )
+    expect(migrated).toEqual(["acct-1::g1", "acct-1::g2"])
+  })
+})
+
+describe("useDiscordServerOrder persistence and cloud sync round-trip", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setMockAuthUser(null)
+    mockFetchDittoAPIOrThrow.mockReset()
+    resetDiscordServerOrderForTests(null)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it("persists locally, syncs via cloud round-trip to another device, and isolates accounts", async () => {
+    const userA = { uid: "uid-a" } as FirebaseUser
+    const userB = { uid: "uid-b" } as FirebaseUser
+
+    // Simulated cloud store shared across devices.
+    const cloudStore = new Map<
+      string,
+      { serverOrder: string[]; updatedAt: string | null }
+    >([
+      [
+        "uid-b",
+        {
+          serverOrder: ["acct-b::g9", "acct-b::g8"],
+          updatedAt: "2026-12-02T16:59:00Z",
+        },
+      ],
+    ])
+
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (urlOrFn: string | ((uid: string) => string), _schema, opts) => {
+        const uid = opts?.user?.uid ?? ""
+        const url = typeof urlOrFn === "function" ? urlOrFn(uid) : urlOrFn
+        expect(url).toContain("/app-preferences/discord-server-order")
+        if (opts?.method === "PUT") {
+          const saved = {
+            serverOrder: [...(opts.body?.serverOrder ?? [])],
+            updatedAt: "2026-12-02T17:00:00Z",
+          }
+          cloudStore.set(uid, saved)
+          return saved
+        }
+        return cloudStore.get(uid) ?? { serverOrder: [], updatedAt: null }
+      }
+    )
+
+    // Device 1: User A signs in, reorders servers, persists locally + syncs to cloud.
+    setMockAuthUser(userA)
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    const device1 = render(Harness)
+
+    await waitFor(() => {
+      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    })
+
+    controller.reorderServer(
+      ["acct-a::g1", "acct-a::g2", "acct-a::g3"],
+      "acct-a::g3",
+      0
+    )
+
+    // Immediate synchronous localStorage persistence on Device 1.
+    expect(readStoredDiscordServerOrderEnvelope("uid-a").serverOrder).toEqual([
+      "acct-a::g3",
+      "acct-a::g1",
+      "acct-a::g2",
+    ])
+
+    // Debounced PUT writes order to cloud.
+    await waitFor(
+      () => {
+        expect(cloudStore.get("uid-a")?.serverOrder).toEqual([
+          "acct-a::g3",
+          "acct-a::g1",
+          "acct-a::g2",
+        ])
+      },
+      { timeout: 2000 }
+    )
+
+    // Switching to User B loads User B's order without leaking User A's.
+    setMockAuthUser(userB)
+    await waitFor(() => {
+      expect(controller.serverOrder()).toEqual(["acct-b::g9", "acct-b::g8"])
+    })
+
+    // Device 2: Clean localStorage + fresh mount for User A hydrates from cloud.
+    device1.unmount()
+    localStorage.clear()
+    setMockAuthUser(null)
+    resetDiscordServerOrderForTests(null)
+    expect(getDiscordServerOrder()).toEqual([])
+
+    setMockAuthUser(userA)
+    const device2 = render(Harness)
+    await waitFor(() => {
+      expect(controller.serverOrder()).toEqual([
+        "acct-a::g3",
+        "acct-a::g1",
+        "acct-a::g2",
+      ])
+    })
+    // Hydrated order is mirrored to Device 2's localStorage for offline restarts.
+    expect(readStoredDiscordServerOrderEnvelope("uid-a").serverOrder).toEqual([
+      "acct-a::g3",
+      "acct-a::g1",
+      "acct-a::g2",
+    ])
+    device2.unmount()
+  })
+
+  it("syncs across windows via storage events and degrades gracefully on 404", async () => {
+    const userA = { uid: "uid-404" } as FirebaseUser
+    mockFetchDittoAPIOrThrow.mockRejectedValue(
+      new DittoHTTPError(404, "Not Found")
+    )
+    setMockAuthUser(userA)
+
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(() => {
+      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    })
+
+    // Local reorder still persists cleanly when backend lacks the endpoint.
+    controller.reorderServer(["acct-1::g1", "acct-1::g2"], "acct-1::g2", 0)
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+    expect(readStoredDiscordServerOrderEnvelope("uid-404").serverOrder).toEqual(
+      ["acct-1::g2", "acct-1::g1"]
+    )
+
+    // Another window writes a newer order to localStorage.
+    writeStoredDiscordServerOrderEnvelope("uid-404", {
+      version: 1,
+      serverOrder: ["acct-1::g3", "acct-1::g2", "acct-1::g1"],
+      updatedAtMs: Date.now() + 1000,
+      pendingSync: false,
+    })
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: discordServerOrderStorageKey("uid-404"),
+      })
+    )
+    expect(controller.serverOrder()).toEqual([
+      "acct-1::g3",
+      "acct-1::g2",
+      "acct-1::g1",
+    ])
+  })
+
+  it("retries failed PUT on focus and keeps newer local order over stale remote timestamps", async () => {
+    const user = { uid: "uid-retry" } as FirebaseUser
+    const newerLocalMs = Date.parse("2026-12-02T18:00:00Z")
+    writeStoredDiscordServerOrderEnvelope("uid-retry", {
+      version: 1,
+      serverOrder: ["acct-1::g-local", "acct-1::g-other"],
+      updatedAtMs: newerLocalMs,
+      pendingSync: false,
+    })
+
+    let putAttempts = 0
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (_path: unknown, _schema: unknown, opts?: { method?: string }) => {
+        if (opts?.method === "GET") {
+          return {
+            serverOrder: ["acct-1::g-stale-remote"],
+            updatedAt: "2026-12-02T17:00:00Z",
+          }
+        }
+        putAttempts += 1
+        if (putAttempts === 1) {
+          throw new Error("transient network error")
+        }
+        return {
+          serverOrder: ["acct-1::g-other", "acct-1::g-local"],
+          updatedAt: "2026-12-02T18:05:00Z",
+        }
+      }
+    )
+
+    setMockAuthUser(user)
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(() => {
+      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    })
+    // Local order survived the older remote response.
+    expect(controller.serverOrder()).toEqual([
+      "acct-1::g-local",
+      "acct-1::g-other",
+    ])
+
+    // Reorder triggers PUT #1 which fails and marks pendingSync=true.
+    controller.reorderServer(
+      ["acct-1::g-local", "acct-1::g-other"],
+      "acct-1::g-other",
+      0
+    )
+    await waitFor(
+      () => {
+        expect(putAttempts).toBe(1)
+      },
+      { timeout: 2000 }
+    )
+    await waitFor(() => {
+      expect(
+        readStoredDiscordServerOrderEnvelope("uid-retry").pendingSync
+      ).toBe(true)
+    })
+
+    // Regaining focus retries PUT #2 and clears pendingSync.
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(
+      () => {
+        expect(putAttempts).toBe(2)
+      },
+      { timeout: 2000 }
+    )
+    await waitFor(() => {
+      const env = readStoredDiscordServerOrderEnvelope("uid-retry")
+      expect(env.pendingSync).toBe(false)
+      expect(env.serverOrder).toEqual(["acct-1::g-other", "acct-1::g-local"])
+    })
+  })
+})

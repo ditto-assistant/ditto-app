@@ -194,6 +194,7 @@ import {
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
 import { resetDiscordPinnedChannelsForTests } from "./discord-channel-pins"
+import { resetDiscordServerOrderForTests } from "./discord-server-order"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import type { Session } from "@/api/sessions"
 import { toast } from "@/lib/toast"
@@ -203,6 +204,7 @@ describe("Local Discord organized directory UI", () => {
     cleanup()
     localStorage.clear()
     resetDiscordPinnedChannelsForTests(null)
+    resetDiscordServerOrderForTests(null)
     setTestFlags({})
     clearLocalSelection()
     setDiscordAccountFilter("all")
@@ -2081,6 +2083,178 @@ describe("Local Discord organized directory UI", () => {
           .querySelectorAll("[data-pinned-channel-id]")
       ).map((el) => el.getAttribute("data-pinned-channel-id"))
       expect(ids).toEqual(["ch-releases", "ch-general"])
+    })
+  })
+
+  it("reorders Discord servers via drag-and-drop and context menu, persists across restarts, and handles new, renamed, and removed servers", async () => {
+    const initialServers: LocalConversation[] = [
+      {
+        id: "ch-a",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-alpha",
+        guildName: "Alpha Guild",
+        guildPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-b",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-beta",
+        guildName: "Beta Guild",
+        guildPosition: 2,
+        position: 0,
+      },
+      {
+        id: "ch-c",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-gamma",
+        guildName: "Gamma Guild",
+        guildPosition: 3,
+        position: 0,
+      },
+    ]
+    channelConversations.mockResolvedValue(initialServers)
+    await refreshChannel("discord")
+
+    const view = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+
+    const getServerIds = (root: ReturnType<typeof render>) =>
+      Array.from(
+        root
+          .getByTestId("discord-servers-section")
+          .querySelectorAll(".ditto-discord-server[data-discord-guild-id]")
+      ).map((el) => el.getAttribute("data-discord-guild-id"))
+
+    await waitFor(() => {
+      expect(getServerIds(view)).toEqual([
+        "guild-alpha",
+        "guild-beta",
+        "guild-gamma",
+      ])
+    })
+
+    // 1. Drag Gamma Guild above Alpha Guild.
+    const dragData: Record<string, string> = {}
+    const dataTransfer = {
+      effectAllowed: "move",
+      dropEffect: "move",
+      types: [] as string[],
+      setData: (type: string, val: string) => {
+        dragData[type] = val
+        if (!dataTransfer.types.includes(type)) dataTransfer.types.push(type)
+      },
+      getData: (type: string) => dragData[type] ?? "",
+    }
+    const gammaHeader = view
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-gamma"] .ditto-discord-server-header'
+      )!
+    const alphaServer = view
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-alpha"]'
+      )!
+    vi.spyOn(alphaServer, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 140,
+      left: 0,
+      right: 200,
+      width: 200,
+      height: 40,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    })
+
+    await fireEvent.dragStart(gammaHeader, { dataTransfer })
+    await fireEvent.dragOver(alphaServer, { clientY: 105, dataTransfer })
+    await fireEvent.drop(alphaServer, { clientY: 105, dataTransfer })
+
+    await waitFor(() => {
+      expect(getServerIds(view)).toEqual([
+        "guild-gamma",
+        "guild-alpha",
+        "guild-beta",
+      ])
+    })
+
+    // 2. Context-menu "Move up" on Beta Guild moves it above Alpha Guild.
+    const betaHeader = view
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-beta"] .ditto-discord-server-header'
+      )!
+    await fireEvent.contextMenu(betaHeader, { clientX: 80, clientY: 140 })
+    const moveUp = await screen.findByRole("menuitem", { name: "Move up" })
+    await fireEvent.click(moveUp)
+
+    await waitFor(() => {
+      expect(getServerIds(view)).toEqual([
+        "guild-gamma",
+        "guild-beta",
+        "guild-alpha",
+      ])
+    })
+
+    // 3. Simulate restart: unmount, reset in-memory store from localStorage, remount.
+    view.unmount()
+    resetDiscordServerOrderForTests(null)
+
+    // 4. On restart: Beta is removed, Gamma is renamed, and Delta is a brand-new server.
+    channelConversations.mockResolvedValue([
+      {
+        id: "ch-a",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-alpha",
+        guildName: "Alpha Guild",
+        guildPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-c",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-gamma",
+        guildName: "Renamed Gamma",
+        guildPosition: 3,
+        position: 0,
+      },
+      {
+        id: "ch-d",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-delta",
+        guildName: "Delta New Guild",
+        guildPosition: 4,
+        position: 0,
+      },
+    ])
+    await refreshChannel("discord")
+
+    const remounted = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+
+    await waitFor(() => {
+      // Saved order persists: renamed Gamma stays first, Alpha second (Beta gone cleanly),
+      // and new Delta appends at the end.
+      expect(getServerIds(remounted)).toEqual([
+        "guild-gamma",
+        "guild-alpha",
+        "guild-delta",
+      ])
+      expect(remounted.getByText("Renamed Gamma")).toBeTruthy()
     })
   })
 
