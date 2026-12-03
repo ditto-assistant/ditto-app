@@ -61,7 +61,7 @@ import {
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
-import { CHAT_SEND_APPS, TelegramSendApproval } from "./TelegramSendApproval"
+import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 
 /** The held chat sends a card draws as a message, by tool name. */
 const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
@@ -69,6 +69,13 @@ const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
   whatsapp_send_message: "whatsapp",
   slack_personal_send_message: "slack",
   google_messages_send_message: "googlemessages",
+  discord_send_message: "discord",
+  discord_reply_message: "discord",
+  groupme_send_message: "groupme",
+  groupme_send_composed_message: "groupme",
+  groupme_send_availability_reminder: "groupme",
+  teamsnap_create_forum_post: "teamsnap",
+  teamsnap_create_forum_topic: "teamsnap",
 }
 
 /** Native email sends a card draws as an email, by tool name. */
@@ -834,7 +841,8 @@ export const ToolApprovalCard: Component<{
     !!emailPresentation() ||
     (state() === "loading" && !row() && !!preloadEmail())
   const envelopeText = () => {
-    const text = props.proposal.spec.arguments?.text
+    const raw = props.proposal.spec.arguments
+    const text = raw?.text ?? raw?.message ?? raw?.title
     return typeof text === "string" ? text.trim() : ""
   }
   const sendChat = () => {
@@ -844,16 +852,15 @@ export const ToolApprovalCard: Component<{
     // sends its own text: a kept draft from before would only be refused.
     // The draft stays stored; it is just not offered for this send.
     const typed = presentation?.editable ? draft() : undefined
+    const trimmed = typed?.trim()
     // Only a real change travels; the server runs the draft otherwise.
     // Leading and trailing whitespace is not a change: every chat send
-    // delivers strings.TrimSpace(text) (backend chatconnect.SendAgentMessage,
-    // edited or not), and the approve endpoint trims an edit the same way,
-    // so an edit that only adds or removes outer whitespace would deliver
-    // exactly the draft's text either way.
+    // delivers strings.TrimSpace(text), and Approve transmits the exact
+    // trimmed text shown on the card.
     void decide(
       "approve",
-      typed !== undefined && typed.trim() !== shown.trim()
-        ? { edits: { text: typed } }
+      trimmed !== undefined && trimmed !== shown.trim()
+        ? { edits: { text: trimmed } }
         : {}
     )
   }
@@ -977,13 +984,21 @@ export const ToolApprovalCard: Component<{
         </Show>
       }
     >
-      <TelegramSendApproval
+      <ChatSendApproval
         approvalId={approvalId()}
         state={state}
         presentation={chatPresentation}
         provider={CHAT_SEND_TOOLS[envelopeTool()]}
         placeholderText={envelopeText}
         result={() => row()?.result}
+        delivery={delivery}
+        deliveryRef={deliveryRef}
+        onCopyRef={() => void copyReference()}
+        onRetryDelivery={
+          isGroupMeSend() ? () => void retryDelivery() : undefined
+        }
+        retrying={retrying}
+        checkingDelivery={() => query.isFetching}
         draft={draft}
         setDraft={setDraft}
         decisionError={decisionError}

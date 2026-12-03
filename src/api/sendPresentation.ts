@@ -9,6 +9,15 @@ export const SendPresentationSchema = z.object({
   kind: z.enum(["connected_send", "email_send"]),
   provider: z.string(),
   recipient: z.string().nullish(),
+  /** Parent channel, server, or team context when distinct from recipient. */
+  channel: z.string().nullish(),
+  /** Destination classification ("channel", "dm", "group", "discussion", "team", "self"). */
+  destinationKind: z
+    .enum(["channel", "dm", "group", "discussion", "team", "self"])
+    .nullish()
+    .catch(undefined),
+  /** Connected account label when shown on a chat approval card. */
+  account: z.string().nullish(),
   recipientIsSelf: z.boolean().nullish(),
   text: z.string().nullish(),
   /** The address an email is sent from; empty when it cannot be shown. */

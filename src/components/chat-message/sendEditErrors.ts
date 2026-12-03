@@ -67,6 +67,12 @@ export function sendEditRefusalText(
           "The account this email sends from changed, so nothing was sent. Ask Ditto for a new draft."
         )
       )
+    case "approval_edit_mass_mention":
+      return t(
+        msg(
+          "Discord messages can't mention @everyone or @here. Edit the message and try again."
+        )
+      )
     default:
       return undefined
   }

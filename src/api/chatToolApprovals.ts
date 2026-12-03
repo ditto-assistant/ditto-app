@@ -70,6 +70,7 @@ export const ToolApprovalSchema = z.object({
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
+export type ToolApprovalDelivery = NonNullable<ToolApproval["delivery"]>
 
 export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
