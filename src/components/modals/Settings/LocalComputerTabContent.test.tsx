@@ -344,6 +344,32 @@ describe("LocalComputerTabContent", () => {
     expect(screen.queryByText(/Ditto Edge off/)).toBeNull()
   })
 
+  it("coalesces bursts of capability progress events into one refresh", async () => {
+    vi.useFakeTimers()
+    try {
+      const { memoryStatus } = installDesktopMock()
+      let emitCapability: ((event: { scope: string }) => void) | undefined
+      window.dittoDesktop!.capabilities!.onEvent = vi.fn((cb) => {
+        emitCapability = cb as (event: { scope: string }) => void
+        return () => {}
+      })
+
+      render(() => <LocalComputerTabContent />)
+      flush()
+      expect(memoryStatus).toHaveBeenCalledTimes(1)
+
+      emitCapability?.({ scope: "memory" })
+      emitCapability?.({ scope: "memory" })
+      emitCapability?.({ scope: "memory" })
+      expect(memoryStatus).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(250)
+      expect(memoryStatus).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("closes any open drawer and reloads account-scoped state on uid change", async () => {
     const { memoryStatus } = installDesktopMock()
     render(() => <LocalComputerTabContent />)

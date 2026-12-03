@@ -224,6 +224,10 @@ const LocalComputerTabContent: Component = () => {
       )
     }
     if (d.capabilities) {
+      let refreshTimer: ReturnType<typeof setTimeout> | undefined
+      cleanups.push(() => {
+        if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+      })
       cleanups.push(
         d.capabilities.onEvent((event) => {
           const account = uid()
@@ -235,7 +239,11 @@ const LocalComputerTabContent: Component = () => {
             event.scope === "omnisynth" ||
             event.scope === "obsidian"
           ) {
-            void refreshCapabilities(account)
+            if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+            refreshTimer = setTimeout(() => {
+              refreshTimer = undefined
+              if (uid() === account) void refreshCapabilities(account)
+            }, 250)
           }
         })
       )
