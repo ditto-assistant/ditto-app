@@ -931,13 +931,15 @@ const WorkflowsSurface: Component = () => {
 
   // --- facet chips ---
   const scheduleLabel = (a: Automation) =>
-    a.triggerType === "once"
-      ? a.runAt
-        ? t(msg("Once at {{time}}"), {
-            time: new Date(a.runAt).toLocaleString(),
-          })
-        : t(msg("Once"))
-      : formatCron(a.cronExpr, a.timezone)
+    a.triggerType === "event"
+      ? t(msg("When an event arrives"))
+      : a.triggerType === "once"
+        ? a.runAt
+          ? t(msg("Once at {{time}}"), {
+              time: new Date(a.runAt).toLocaleString(),
+            })
+          : t(msg("Once"))
+        : formatCron(a.cronExpr, a.timezone)
 
   const automationUsage = (a: Automation): string => {
     const parts: string[] = []

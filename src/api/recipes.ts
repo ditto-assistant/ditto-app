@@ -495,7 +495,7 @@ export const RecipeRunSchema = z.object({
     "failed",
     "cancelled",
   ]),
-  trigger: z.enum(["manual", "scheduled", "chat"]),
+  trigger: z.enum(["manual", "scheduled", "chat", "event"]),
   context: z.unknown().optional(),
   frontier: z.unknown().optional(),
   parentRunId: z.string().default(""),

@@ -28,6 +28,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
+import { EventTriggersPanel } from "./EventTriggersPanel"
 import {
   fmtCost,
   fmtDateTime,
@@ -104,6 +105,7 @@ export const AutomationDetail: Component<{
   // meaningless (there is no recurring schedule to suspend) — hide it and let
   // Delete be the way to cancel a not-yet-fired one-shot.
   const isOnce = () => a().triggerType === "once"
+  const isEvent = () => a().triggerType === "event"
   const completedByLimit = () => isCompletedByLimit(a())
   const budgetLabel = () => runsLeftLabel(a(), t)
   const finalRunId = () =>
@@ -116,11 +118,13 @@ export const AutomationDetail: Component<{
     ""
 
   const schedule = () =>
-    isOnce()
-      ? a().runAt
-        ? t(msg("Once at {{time}}"), { time: fmtDateTime(a().runAt) })
-        : t(msg("Once"))
-      : formatCron(a().cronExpr, a().timezone)
+    isEvent()
+      ? t(msg("When an event arrives"))
+      : isOnce()
+        ? a().runAt
+          ? t(msg("Once at {{time}}"), { time: fmtDateTime(a().runAt) })
+          : t(msg("Once"))
+        : formatCron(a().cronExpr, a().timezone)
 
   // Config rows shown in the definition grid. Conditional rows are filtered out.
   const rows = (): Array<[string, string]> => {
@@ -132,11 +136,13 @@ export const AutomationDetail: Component<{
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
-        completedByLimit()
-          ? t(msg("Completed"))
-          : x.enabled
-            ? fmtShortDateTime(x.nextRunAt)
-            : t(msg("paused")),
+        isEvent()
+          ? undefined
+          : completedByLimit()
+            ? t(msg("Completed"))
+            : x.enabled
+              ? fmtShortDateTime(x.nextRunAt)
+              : t(msg("paused")),
       ],
       [
         t(msg("Last run")),
@@ -425,6 +431,15 @@ export const AutomationDetail: Component<{
             </dl>
           </details>
         </section>
+
+        {/* Event / webhook triggers (for event-triggered workflows) */}
+        <Show when={isEvent()}>
+          <EventTriggersPanel
+            automation={a()}
+            writable={props.writable}
+            onSelectRun={props.onSelectRun}
+          />
+        </Show>
 
         {/* Run history */}
         <section>

@@ -3,13 +3,19 @@ import { toast } from "@/lib/toast"
 import {
   applyAutomationAction,
   type Automation,
+  type AutomationEventTrigger,
+  AutomationEventTriggersResponseSchema,
   type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
   AutomationToolsResponseSchema,
   type AutomationWriteSpec,
   createAutomation,
+  createAutomationEventTrigger,
+  type CreateAutomationEventTriggerRequest,
   deleteAutomation,
+  deleteAutomationEventTrigger,
+  EventTriggerDeliveriesResponseSchema,
   getAutomationByKey,
   listAutomations,
   pauseAutomation,
@@ -17,6 +23,8 @@ import {
   rejectAutomationAction,
   resumeAutomation,
   runAutomationNow,
+  testAutomationEventTrigger,
+  type TestEventTriggerResponse,
   updateAutomation,
 } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
@@ -221,13 +229,15 @@ export function useCreateAutomation(
       // Say WHICH schedule: a template can carry one ("every Monday") the
       // person never set themselves.
       const when =
-        a.triggerType === "once"
-          ? a.runAt
-            ? t(msg("Runs once at {{time}}"), {
-                time: new Date(a.runAt).toLocaleString(),
-              })
-            : ""
-          : formatCron(a.cronExpr, a.timezone)
+        a.triggerType === "event"
+          ? t(msg("Runs when an event arrives"))
+          : a.triggerType === "once"
+            ? a.runAt
+              ? t(msg("Runs once at {{time}}"), {
+                  time: new Date(a.runAt).toLocaleString(),
+                })
+              : ""
+            : formatCron(a.cronExpr, a.timezone)
       toast.success(t(msg("Workflow scheduled")), {
         description: when || undefined,
       })
@@ -424,5 +434,141 @@ export function useResolveAutomationAction() {
       // Refresh the list so pendingActionsCount reflects the resolution.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
     },
+  }))
+}
+
+/** List event/webhook triggers bound to an event-triggered automation. */
+export function useAutomationEventTriggers(
+  automationId: () => string | undefined,
+  enabled?: () => boolean
+) {
+  return useDittoQuery({
+    queryKey: () => ["automation-event-triggers", automationId() ?? ""],
+    url: (userId) =>
+      `/api/v2/users/${encodeURIComponent(userId)}/automations/${encodeURIComponent(automationId() ?? "")}/event-triggers`,
+    schema: AutomationEventTriggersResponseSchema,
+    enabled: () => !!automationId() && (enabled ? enabled() : true),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Recent delivery receipts for one event trigger. */
+export function useAutomationEventDeliveries(
+  automationId: () => string | undefined,
+  triggerId: () => string | undefined,
+  enabled?: () => boolean
+) {
+  return useDittoQuery({
+    queryKey: () => [
+      "automation-event-deliveries",
+      automationId() ?? "",
+      triggerId() ?? "",
+    ],
+    url: (userId) =>
+      `/api/v2/users/${encodeURIComponent(userId)}/automations/${encodeURIComponent(automationId() ?? "")}/event-triggers/${encodeURIComponent(triggerId() ?? "")}/deliveries?limit=20`,
+    schema: EventTriggerDeliveriesResponseSchema,
+    enabled: () =>
+      !!automationId() && !!triggerId() && (enabled ? enabled() : true),
+    staleTime: 5_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useCreateAutomationEventTrigger(automationId: () => string) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    AutomationEventTrigger,
+    Error,
+    CreateAutomationEventTriggerRequest
+  >(() => ({
+    mutationFn: async (body) =>
+      unwrap(
+        await createAutomationEventTrigger(user()!.uid, automationId(), body)
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["automation-event-triggers", automationId()],
+      })
+      toast.success(t(msg("Event trigger created")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't create event trigger")),
+        where: "Workflows › event triggers",
+      }),
+  }))
+}
+
+export function useDeleteAutomationEventTrigger(automationId: () => string) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<unknown, Error, string>(() => ({
+    mutationFn: async (triggerId) =>
+      unwrap(
+        await deleteAutomationEventTrigger(
+          user()!.uid,
+          automationId(),
+          triggerId
+        )
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["automation-event-triggers", automationId()],
+      })
+      toast.success(t(msg("Event trigger revoked")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't revoke event trigger")),
+        where: "Workflows › event triggers",
+      }),
+  }))
+}
+
+export function useTestAutomationEventTrigger(automationId: () => string) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    TestEventTriggerResponse,
+    Error,
+    { triggerId: string; payload?: Record<string, unknown> }
+  >(() => ({
+    mutationFn: async ({ triggerId, payload }) =>
+      unwrap(
+        await testAutomationEventTrigger(
+          user()!.uid,
+          automationId(),
+          triggerId,
+          payload
+        )
+      ),
+    onSuccess: (res, vars) => {
+      queryClient.invalidateQueries({
+        queryKey: [
+          "automation-event-deliveries",
+          automationId(),
+          vars.triggerId,
+        ],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["automation-runs", automationId()],
+      })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      toast.success(
+        res.outcome === "skipped_overlap"
+          ? t(msg("Test delivery recorded (skipped while a run is active)"))
+          : t(msg("Test event admitted"))
+      )
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't send test event")),
+        where: "Workflows › event triggers",
+      }),
   }))
 }

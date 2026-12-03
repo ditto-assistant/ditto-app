@@ -203,7 +203,7 @@ interface WFStep extends SimpleStep {
   open?: boolean
 }
 
-type RunMode = "manual" | "once" | "cron"
+type RunMode = "manual" | "once" | "cron" | "event"
 
 interface WFState {
   name: string
@@ -1339,7 +1339,12 @@ export const WorkflowEditor: Component<{
       recipeId,
       goal: "",
       script: "",
-      triggerType: f.runMode === "once" ? "once" : "cron",
+      triggerType:
+        f.runMode === "event"
+          ? "event"
+          : f.runMode === "once"
+            ? "once"
+            : "cron",
       cronExpr: f.runMode === "cron" ? f.cronExpr : "",
       runAt:
         f.runMode === "once" && f.runAt
@@ -2059,6 +2064,12 @@ export const WorkflowEditor: Component<{
   const zoneName = () => f.timezone.replace(/_/g, " ")
   const runSummary = createMemo(() => {
     if (f.runMode === "manual") return t(msg("Runs only when you start it."))
+    if (f.runMode === "event")
+      return t(
+        msg(
+          "Runs whenever a signed webhook or GitHub event arrives. Add and test triggers on the workflow's page after saving."
+        )
+      )
     if (f.runMode === "once")
       return t(msg("Runs once at the time you pick. Times are in {{zone}}."), {
         zone: zoneName(),
@@ -2081,6 +2092,7 @@ export const WorkflowEditor: Component<{
               ["manual", msg("Only when I start it")],
               ["once", msg("Once, at a time")],
               ["cron", msg("On a schedule")],
+              ["event", msg("When an event arrives")],
             ] as [RunMode, string][]
           }
         >
