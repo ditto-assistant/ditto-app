@@ -549,4 +549,26 @@ describe("RecipeApprovalCard scheduling", () => {
       })
     )
   })
+
+  it("shows event-specific fallback text when an event proposal has no summary", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            kind: "recipe_update_proposal" as const,
+            recipeId: "r-evt-1",
+            scheduleAction: "set",
+            schedule: {
+              runMode: "event" as const,
+            },
+          }}
+          idempotencyKey="call-event-no-summary"
+        />
+      ))
+    )
+
+    expect(screen.getByText("Runs when an event arrives")).toBeInTheDocument()
+    expect(screen.queryByText("Runs on a schedule")).not.toBeInTheDocument()
+  })
 })

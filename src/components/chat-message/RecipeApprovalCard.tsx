@@ -129,7 +129,7 @@ export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 const OutlineSchema = z.array(OutlineBlockSchema)
 
 const ProposalScheduleSchema = z.object({
-  runMode: z.enum(["cron", "once"]),
+  runMode: z.enum(["cron", "once", "event"]),
   cronExpr: z.string().optional(),
   runAt: z.string().optional(),
   timezone: z.string().optional(),
@@ -1556,7 +1556,12 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
+    const summary =
+      cronSummary(s) ??
+      s.summary ??
+      (s.runMode === "event"
+        ? t(msg("Runs when an event arrives"))
+        : t(msg("Runs on a schedule")))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary
@@ -1569,7 +1574,9 @@ export const RecipeApprovalCard: Component<{
     if (!s) return null
     if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear")
       return null
-    return (s.recurring ?? s.runMode === "cron") ? "recurring" : "once"
+    return (s.recurring ?? (s.runMode === "cron" || s.runMode === "event"))
+      ? "recurring"
+      : "once"
   }
 
   // reconcileSchedule brings the workflow's trigger row in line with what the

@@ -11,7 +11,7 @@ import type { WorkflowBacking } from "./workflowSavePlan"
  */
 
 export type EditorSchedule = {
-  runMode: "manual" | "once" | "cron"
+  runMode: "manual" | "once" | "cron" | "event"
   cronExpr?: string
   runAt?: string
   timezone?: string
@@ -121,15 +121,21 @@ export const toLocalInput = (iso?: string | null): string => {
 }
 
 export const automationSchedule = (a: Automation): EditorSchedule =>
-  a.triggerType === "cron"
+  a.triggerType === "event"
     ? {
-        runMode: "cron",
-        cronExpr: a.cronExpr,
-        timezone: a.timezone,
+        runMode: "event",
         ...(a.maxRuns > 0 ? { maxRuns: a.maxRuns } : {}),
         ...(a.expiresAt ? { expiresAt: toLocalInput(a.expiresAt) } : {}),
       }
-    : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
+    : a.triggerType === "cron"
+      ? {
+          runMode: "cron",
+          cronExpr: a.cronExpr,
+          timezone: a.timezone,
+          ...(a.maxRuns > 0 ? { maxRuns: a.maxRuns } : {}),
+          ...(a.expiresAt ? { expiresAt: toLocalInput(a.expiresAt) } : {}),
+        }
+      : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
 
 /**
  * A saved workflow's steps as the simple editor takes them, or undefined when

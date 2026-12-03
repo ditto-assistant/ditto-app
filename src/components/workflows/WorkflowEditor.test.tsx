@@ -3035,4 +3035,47 @@ describe("bounded schedule run limits", () => {
     ).idempotencyKey
     expect(keyEdited).not.toBe(keyInitial)
   })
+
+  it("preserves maxRuns and expiresAt when saving an existing event-mode workflow", async () => {
+    state.promote.mockResolvedValue({ id: "recipe-event-1", kgId: "" })
+    const expiresAt = "2027-01-01T00:00:00.000Z"
+
+    render(() => (
+      <WorkflowEditor
+        existing={{
+          recipeId: "recipe-event-1",
+          automationId: "auto-event-1",
+          keepAutomation: {
+            name: "Event triage",
+            executionMode: "recipe",
+            recipeId: "recipe-event-1",
+            triggerType: "event",
+            maxRuns: 10,
+            expiresAt,
+          },
+        }}
+        seedName="Event triage"
+        seedSteps={[{ type: "agentic", goal: "Triage incoming event" }]}
+        seedSchedule={{
+          runMode: "event",
+          maxRuns: 10,
+          expiresAt,
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1))
+    expect(state.updateSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "auto-event-1",
+        spec: expect.objectContaining({
+          triggerType: "event",
+          maxRuns: 10,
+          expiresAt,
+        }),
+      })
+    )
+  })
 })
