@@ -2256,6 +2256,56 @@ describe("Local Discord organized directory UI", () => {
       ])
       expect(remounted.getByText("Renamed Gamma")).toBeTruthy()
     })
+
+    // 5. While search filtering is active, drag-and-drop and context-menu server
+    // reordering are disabled so a filtered subset cannot corrupt the global order.
+    const searchInput = remounted.getByRole("searchbox")
+    await fireEvent.input(searchInput, { target: { value: "Guild" } })
+    await waitFor(() => {
+      // Matches Alpha Guild and Delta New Guild (hides Renamed Gamma).
+      expect(getServerIds(remounted)).toEqual(["guild-alpha", "guild-delta"])
+    })
+
+    const filteredDeltaHeader = remounted
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-delta"] .ditto-discord-server-header'
+      )!
+    expect(filteredDeltaHeader.getAttribute("draggable")).toBe("false")
+    await fireEvent.contextMenu(filteredDeltaHeader, {
+      clientX: 80,
+      clientY: 140,
+    })
+    expect(screen.queryByRole("menuitem", { name: "Move up" })).toBeNull()
+
+    // Even if a drop event fires while search is active, it must not mutate the order.
+    const filteredAlphaServer = remounted
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-alpha"]'
+      )!
+    const staleDragData: Record<string, string> = {
+      "application/x-ditto-discord-server": JSON.stringify({
+        serverKey: "99999999::guild-delta",
+      }),
+    }
+    await fireEvent.drop(filteredAlphaServer, {
+      clientY: 105,
+      dataTransfer: {
+        types: ["application/x-ditto-discord-server"],
+        getData: (type: string) => staleDragData[type] ?? "",
+      },
+    })
+
+    // Clear search and confirm global saved order is untouched.
+    await fireEvent.input(searchInput, { target: { value: "" } })
+    await waitFor(() => {
+      expect(getServerIds(remounted)).toEqual([
+        "guild-gamma",
+        "guild-alpha",
+        "guild-delta",
+      ])
+    })
   })
 
   it("caps Direct Messages by default, supports collapsing/expanding DMs and Servers, and keeps active DMs and search results visible", async () => {

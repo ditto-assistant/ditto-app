@@ -360,4 +360,172 @@ describe("useDiscordServerOrder persistence and cloud sync round-trip", () => {
       expect(env.serverOrder).toEqual(["acct-1::g-other", "acct-1::g-local"])
     })
   })
+
+  it("adopts a newer non-empty remote order even when a stale local pending sync exists", async () => {
+    const user = { uid: "uid-pending-conflict" } as FirebaseUser
+    writeStoredDiscordServerOrderEnvelope("uid-pending-conflict", {
+      version: 1,
+      serverOrder: ["acct-1::g-stale-local", "acct-1::g-b"],
+      updatedAtMs: Date.parse("2026-12-02T17:00:00Z"),
+      serverUpdatedAtMs: Date.parse("2026-12-02T16:55:00Z"),
+      pendingSync: true,
+    })
+
+    let putCalls = 0
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (_path: unknown, _schema: unknown, opts?: { method?: string }) => {
+        if (opts?.method === "PUT") {
+          putCalls += 1
+          return {
+            serverOrder: [],
+            updatedAt: "2026-12-02T18:05:00Z",
+          }
+        }
+        return {
+          serverOrder: ["acct-1::g-newer-remote", "acct-1::g-b"],
+          updatedAt: "2026-12-02T18:00:00Z",
+        }
+      }
+    )
+
+    setMockAuthUser(user)
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(() => {
+      expect(controller.serverOrder()).toEqual([
+        "acct-1::g-newer-remote",
+        "acct-1::g-b",
+      ])
+    })
+    const env = readStoredDiscordServerOrderEnvelope("uid-pending-conflict")
+    expect(env.pendingSync).toBe(false)
+    expect(env.serverUpdatedAtMs).toBe(Date.parse("2026-12-02T18:00:00Z"))
+    expect(putCalls).toBe(0)
+  })
+
+  it("uses server updatedAt watermark after PUT so a fast client clock still adopts newer server orders", async () => {
+    const user = { uid: "uid-clock-skew" } as FirebaseUser
+    const serverTime1 = "2026-12-02T17:00:00Z"
+    const serverTime2 = "2026-12-02T17:00:05Z"
+    let getCount = 0
+
+    // Simulate client clock 10 minutes ahead of server.
+    const nowSpy = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse("2026-12-02T17:10:00Z"))
+
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (_path: unknown, _schema: unknown, opts?: { method?: string }) => {
+        if (opts?.method === "PUT") {
+          return {
+            serverOrder: ["acct-1::g2", "acct-1::g1"],
+            updatedAt: serverTime1,
+          }
+        }
+        getCount += 1
+        if (getCount === 1) {
+          return { serverOrder: [], updatedAt: null }
+        }
+        return {
+          serverOrder: ["acct-1::g3", "acct-1::g2", "acct-1::g1"],
+          updatedAt: serverTime2,
+        }
+      }
+    )
+
+    try {
+      setMockAuthUser(user)
+      let controller!: ReturnType<typeof useDiscordServerOrder>
+      function Harness() {
+        controller = useDiscordServerOrder()
+        return null
+      }
+      render(Harness)
+
+      await waitFor(() => {
+        expect(getCount).toBe(1)
+      })
+
+      controller.reorderServer(["acct-1::g1", "acct-1::g2"], "acct-1::g2", 0)
+      await waitFor(
+        () => {
+          const env = readStoredDiscordServerOrderEnvelope("uid-clock-skew")
+          expect(env.pendingSync).toBe(false)
+          expect(env.updatedAtMs).toBe(Date.parse(serverTime1))
+          expect(env.serverUpdatedAtMs).toBe(Date.parse(serverTime1))
+        },
+        { timeout: 2000 }
+      )
+
+      // Focus hydrate fetches another device's order saved at serverTime2
+      // (earlier than client Date.now(), but newer than serverTime1).
+      window.dispatchEvent(new Event("focus"))
+      await waitFor(() => {
+        expect(getCount).toBe(2)
+        expect(controller.serverOrder()).toEqual([
+          "acct-1::g3",
+          "acct-1::g2",
+          "acct-1::g1",
+        ])
+      })
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it("keeps timestamp monotonic on legacy bare-array storage events so older cloud responses cannot clobber it", async () => {
+    const user = { uid: "uid-legacy-storage" } as FirebaseUser
+    writeStoredDiscordServerOrderEnvelope("uid-legacy-storage", {
+      version: 1,
+      serverOrder: ["acct-1::g1", "acct-1::g2"],
+      updatedAtMs: Date.parse("2026-12-02T18:00:00Z"),
+      serverUpdatedAtMs: Date.parse("2026-12-02T18:00:00Z"),
+      pendingSync: false,
+    })
+
+    let getCount = 0
+    mockFetchDittoAPIOrThrow.mockImplementation(async () => {
+      getCount += 1
+      return {
+        serverOrder: ["acct-1::g-old-cloud"],
+        updatedAt: "2026-12-02T17:00:00Z",
+      }
+    })
+
+    setMockAuthUser(user)
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(() => {
+      expect(getCount).toBe(1)
+    })
+
+    // Simulate another window writing a legacy bare-array value (parsed with updatedAtMs: 0).
+    localStorage.setItem(
+      discordServerOrderStorageKey("uid-legacy-storage"),
+      JSON.stringify(["acct-1::g2", "acct-1::g1"])
+    )
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: discordServerOrderStorageKey("uid-legacy-storage"),
+      })
+    )
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+
+    // Next focus hydration returns an older cloud timestamp; it must not overwrite the local order.
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() => {
+      expect(getCount).toBe(2)
+    })
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+  })
 })

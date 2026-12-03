@@ -625,7 +625,7 @@ function DiscordOrganizedDirectory(props: {
     directory().servers.slice(0, serverLimit())
   )
 
-  const canReorderServers = () => visibleServers().length > 1
+  const canReorderServers = () => !isSearching() && visibleServers().length > 1
 
   const clearServerDragState = () => {
     setDraggingServerKey(null)
@@ -661,7 +661,7 @@ function DiscordOrganizedDirectory(props: {
     event: MouseEvent
   ) => {
     const list = visibleServers()
-    if (list.length < 2) return
+    if (isSearching() || list.length < 2) return
     const visibleKeys = list.map(canonicalServerOrderKey)
     const key = canonicalServerOrderKey(server)
     const entries: ContextMenuEntry[] = [
@@ -1615,7 +1615,12 @@ function DiscordOrganizedDirectory(props: {
                             event.preventDefault()
                             event.stopPropagation()
                             clearServerDragState()
-                            if (draggedKey === orderKey()) return
+                            if (
+                              !canReorderServers() ||
+                              draggedKey === orderKey()
+                            ) {
+                              return
+                            }
                             const list = visibleServers()
                             const visibleKeys = list.map(
                               canonicalServerOrderKey

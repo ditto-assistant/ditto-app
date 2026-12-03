@@ -9,6 +9,7 @@ export interface DiscordServerOrderEnvelope {
   version: 1
   serverOrder: string[]
   updatedAtMs: number
+  serverUpdatedAtMs?: number
   pendingSync: boolean
 }
 
@@ -204,9 +205,28 @@ export function readStoredDiscordServerOrderEnvelope(
         ? rec.updatedAtMs
         : 0
     const pendingSync = rec.pendingSync === true
-    return { version: 1, serverOrder, updatedAtMs, pendingSync }
+    const serverUpdatedAtMs =
+      typeof rec.serverUpdatedAtMs === "number" &&
+      Number.isFinite(rec.serverUpdatedAtMs)
+        ? rec.serverUpdatedAtMs
+        : pendingSync
+          ? 0
+          : updatedAtMs
+    return {
+      version: 1,
+      serverOrder,
+      updatedAtMs,
+      serverUpdatedAtMs,
+      pendingSync,
+    }
   } catch {
-    return { version: 1, serverOrder: [], updatedAtMs: 0, pendingSync: false }
+    return {
+      version: 1,
+      serverOrder: [],
+      updatedAtMs: 0,
+      serverUpdatedAtMs: 0,
+      pendingSync: false,
+    }
   }
 }
 
@@ -215,12 +235,20 @@ export function writeStoredDiscordServerOrderEnvelope(
   envelope: DiscordServerOrderEnvelope
 ): void {
   try {
+    const serverUpdatedAtMs =
+      typeof envelope.serverUpdatedAtMs === "number" &&
+      Number.isFinite(envelope.serverUpdatedAtMs)
+        ? envelope.serverUpdatedAtMs
+        : envelope.pendingSync
+          ? 0
+          : envelope.updatedAtMs
     localStorage.setItem(
       discordServerOrderStorageKey(uid),
       JSON.stringify({
         version: 1,
         serverOrder: normalizeDiscordServerOrder(envelope.serverOrder),
         updatedAtMs: envelope.updatedAtMs,
+        serverUpdatedAtMs,
         pendingSync: envelope.pendingSync,
       })
     )
@@ -249,6 +277,7 @@ let activePrincipal: FirebaseUser | null = null
 let localRevision = 0
 let syncGeneration = 0
 let lastUpdatedAtMs = 0
+let lastServerUpdatedAtMs = 0
 let hasPendingSync = false
 let syncTimer: ReturnType<typeof setTimeout> | undefined
 let hydrateRetryTimer: ReturnType<typeof setTimeout> | undefined
@@ -271,6 +300,7 @@ function applyLocalOrder(
   next: readonly string[],
   options?: {
     updatedAtMs?: number
+    serverUpdatedAtMs?: number
     pendingSync?: boolean
     bumpRevision?: boolean
     persist?: boolean
@@ -282,7 +312,14 @@ function applyLocalOrder(
   }
   const nextUpdatedAtMs = options?.updatedAtMs ?? Date.now()
   const nextPendingSync = options?.pendingSync ?? Boolean(activeScopeUid)
+  const nextServerUpdatedAtMs =
+    options?.serverUpdatedAtMs !== undefined
+      ? options.serverUpdatedAtMs
+      : nextPendingSync
+        ? lastServerUpdatedAtMs
+        : nextUpdatedAtMs
   lastUpdatedAtMs = nextUpdatedAtMs
+  lastServerUpdatedAtMs = nextServerUpdatedAtMs
   hasPendingSync = nextPendingSync
   setServerOrderSync(normalized)
   if (options?.persist !== false) {
@@ -290,6 +327,7 @@ function applyLocalOrder(
       version: 1,
       serverOrder: normalized,
       updatedAtMs: nextUpdatedAtMs,
+      serverUpdatedAtMs: nextServerUpdatedAtMs,
       pendingSync: nextPendingSync,
     })
   }
@@ -315,11 +353,13 @@ async function pushServerOrderToCloud(
       }
     )
     if (generation !== syncGeneration || activeScopeUid !== uid) return
-    const remoteMs = parseTimestampMs(response?.updatedAt) || Date.now()
+    const remoteMs = parseTimestampMs(response?.updatedAt)
     if (localRevision === revision) {
-      lastUpdatedAtMs = Math.max(lastUpdatedAtMs, remoteMs)
+      lastUpdatedAtMs = remoteMs
+      lastServerUpdatedAtMs = remoteMs
       applyLocalOrder(response?.serverOrder ?? serverOrder, {
-        updatedAtMs: lastUpdatedAtMs,
+        updatedAtMs: remoteMs,
+        serverUpdatedAtMs: remoteMs,
         pendingSync: false,
         bumpRevision: false,
       })
@@ -337,6 +377,7 @@ async function pushServerOrderToCloud(
       version: 1,
       serverOrder: currentServerOrder,
       updatedAtMs: lastUpdatedAtMs,
+      serverUpdatedAtMs: lastServerUpdatedAtMs,
       pendingSync: true,
     })
   }
@@ -387,13 +428,15 @@ async function hydrateServerOrderFromCloud(
     const localOrder = currentServerOrder
 
     if (hasPendingSync) {
+      const remoteAdvancedPastServerBase =
+        lastServerUpdatedAtMs > 0 && remoteUpdatedAtMs > lastServerUpdatedAtMs
       if (
-        remoteUpdatedAtMs > lastUpdatedAtMs &&
         remoteOrder.length > 0 &&
-        localOrder.length === 0
+        (remoteAdvancedPastServerBase || remoteUpdatedAtMs > lastUpdatedAtMs)
       ) {
         applyLocalOrder(remoteOrder, {
           updatedAtMs: remoteUpdatedAtMs,
+          serverUpdatedAtMs: remoteUpdatedAtMs,
           pendingSync: false,
           bumpRevision: false,
         })
@@ -421,7 +464,8 @@ async function hydrateServerOrderFromCloud(
         !sameDiscordServerOrder(localOrder, remoteOrder))
     ) {
       applyLocalOrder(remoteOrder, {
-        updatedAtMs: remoteUpdatedAtMs || Date.now(),
+        updatedAtMs: remoteUpdatedAtMs,
+        serverUpdatedAtMs: remoteUpdatedAtMs,
         pendingSync: false,
         bumpRevision: false,
       })
@@ -462,7 +506,11 @@ function handleCrossWindowStorage(event: StorageEvent): void {
   clearTimeout(syncTimer)
   syncTimer = undefined
   localRevision += 1
-  lastUpdatedAtMs = stored.updatedAtMs
+  lastUpdatedAtMs = Math.max(lastUpdatedAtMs, stored.updatedAtMs)
+  lastServerUpdatedAtMs = Math.max(
+    lastServerUpdatedAtMs,
+    stored.serverUpdatedAtMs ?? 0
+  )
   hasPendingSync = stored.pendingSync
   setServerOrderSync(stored.serverOrder)
 }
@@ -490,6 +538,7 @@ function activateAccountScope(
   activeScopeUid = nextUid
   const stored = readStoredDiscordServerOrderEnvelope(nextUid)
   lastUpdatedAtMs = stored.updatedAtMs
+  lastServerUpdatedAtMs = stored.serverUpdatedAtMs ?? 0
   hasPendingSync = stored.pendingSync
   setServerOrderSync(stored.serverOrder)
 
@@ -614,6 +663,7 @@ export function resetDiscordServerOrderForTests(uid?: string | null): void {
   unsupportedSyncUids.clear()
   const stored = readStoredDiscordServerOrderEnvelope(activeScopeUid)
   lastUpdatedAtMs = stored.updatedAtMs
+  lastServerUpdatedAtMs = stored.serverUpdatedAtMs ?? 0
   hasPendingSync = stored.pendingSync
   setServerOrderSync(stored.serverOrder)
 }
