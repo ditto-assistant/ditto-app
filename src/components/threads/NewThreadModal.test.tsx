@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 
@@ -17,6 +17,7 @@ const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
 let mockEditingSession: Session | null = null
 let mockKgID: string | undefined = ""
+const [mockKgVersion, setMockKgVersion] = createSignal(0)
 let mockOpeningContext: "agent" | undefined
 
 vi.mock("@/lib/fetch", () => ({
@@ -139,7 +140,18 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => mockKgID,
+  useActiveGraphKgID: () => () => {
+    mockKgVersion()
+    return mockKgID
+  },
+}))
+
+vi.mock("@/components/agents/AgentProjectsDialog", () => ({
+  AgentProjectsDialog: (props: { agentId: string; agentName: string }) => (
+    <div data-testid="agent-projects-dialog">
+      {props.agentId}|{props.agentName}
+    </div>
+  ),
 }))
 
 vi.mock("@/components/threads/AgentModelField", () => ({
@@ -1174,5 +1186,104 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByRole("button", { name: "Enable Delete Issue" })
     ).toBeInTheDocument()
+  })
+
+  it("exposes Projects and Skills controls when editing an agent or Main Ditto, but not when creating or renaming a child chat", () => {
+    // Creating a new agent: no Projects/Skills buttons yet.
+    mockEditingSession = null
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Editing Main Ditto: Projects and Skills are available inside the editor.
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.getByTestId("edit-agent-skills-button")).toBeInTheDocument()
+    unmount()
+
+    // Renaming a child chat: no agent capability controls.
+    mockEditingSession = {
+      id: "child-1",
+      type: "chat",
+      title: "Quick question",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "normal",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("opens Projects in personal space and closes/hides capability dialogs if the active space changes or mismatches", async () => {
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    fireEvent.click(screen.getByTestId("edit-agent-projects-button"))
+    flush()
+    await vi.waitFor(() => {
+      flush()
+      expect(screen.getByTestId("agent-projects-dialog")).toBeInTheDocument()
+    })
+
+    // Switching active space while open unmounts the dialog and hides capability buttons for the stale session.
+    mockKgID = "kg-other"
+    setMockKgVersion((v) => v + 1)
+    flush()
+    expect(screen.queryByTestId("agent-projects-dialog")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Switching back to the session's original space restores the buttons without reviving the closed dialog.
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.queryByTestId("agent-projects-dialog")).toBeNull()
+    unmount()
+
+    // A session explicitly scoped to a different graph never exposes capability controls.
+    mockKgID = "kg-current"
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      ...mockEditingSession,
+      id: "agent-other",
+      agentId: "agent-other",
+      kgID: "kg-stale",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
   })
 })

@@ -383,7 +383,6 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             onClick={() => openBot(main())}
             onContextMenu={(event) =>
               contextMenus.openAgentContextMenu(event, main(), {
-                onOpen: () => openBot(main()),
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
               })
@@ -437,7 +436,6 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               onClick={() => openAgentHistory(agent())}
               onContextMenu={(event) =>
                 contextMenus.openAgentContextMenu(event, agent(), {
-                  onOpen: () => openAgentHistory(agent()),
                   onShowHistory: () => openAgentHistory(agent()),
                   onNavigate: navigateToChats,
                 })
@@ -464,7 +462,6 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             onClick={() => openBot(agent())}
             onContextMenu={(event) =>
               contextMenus.openAgentContextMenu(event, agent(), {
-                onOpen: () => openBot(agent()),
                 onShowHistory: () => openAgentHistory(agent()),
                 onNavigate: navigateToChats,
               })

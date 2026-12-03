@@ -163,7 +163,6 @@ export default function ChatAppsSection(props: {
                       : null
                     : trigger.returnFocusTo
                 contextMenus.openAgentContextMenu(trigger, agent(), {
-                  onOpen: () => openAIApp(agent(), anchor),
                   onShowHistory: () => openAIApp(agent(), anchor),
                   onNavigate: props.onNavigate,
                 })

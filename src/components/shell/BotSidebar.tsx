@@ -62,8 +62,6 @@ import {
   isRouterEndpointAgent,
   routerEndpointName,
 } from "./dittoCodeFilter"
-import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
-import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
@@ -187,11 +185,6 @@ export default function BotSidebar(props: {
   const contextMenus = useSidebarContextMenus()
   const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
   onCleanup(longPress.dispose)
-  const [agentDialog, setAgentDialog] = createSignal<{
-    kind: "projects" | "skills"
-    agentId: string
-    agentName: string
-  } | null>(null)
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
@@ -256,22 +249,27 @@ export default function BotSidebar(props: {
     const all = others()
     if (!sections.available())
       return [{ id: "", name: "", agents: all, threadIds: [] as string[] }]
-    const entries = sections.sections().map((section) => ({
-      id: section.id,
-      name: section.name,
-      // Folded chats are pills in their agent's chat, not section rows. A
-      // section row whose thread has not loaded yet could be either, so it
-      // waits; sessions (MCP, coding clients) stay.
-      threadIds: threadsFolded()
-        ? section.threadIds.filter((id) => {
-            const session = sessionById().get(id)
-            return !!session && !isFoldedChat(session)
-          })
-        : section.threadIds,
-      agents: sections.agentsAvailable()
-        ? all.filter((agent) => section.agentIds.includes(agent.id))
-        : [],
-    }))
+    const entries = sections.sections().map((section) => {
+      const sectionAgentIds = sections.agentsAvailable()
+        ? new Set(section.agentIds)
+        : undefined
+      return {
+        id: section.id,
+        name: section.name,
+        // Folded chats are pills in their agent's chat, not section rows. A
+        // section row whose thread has not loaded yet could be either, so it
+        // waits; sessions (MCP, coding clients) stay.
+        threadIds: threadsFolded()
+          ? section.threadIds.filter((id) => {
+              const session = sessionById().get(id)
+              return !!session && !isFoldedChat(session)
+            })
+          : section.threadIds,
+        agents: sectionAgentIds
+          ? all.filter((agent) => sectionAgentIds.has(agent.id))
+          : [],
+      }
+    })
     if (!sections.agentsAvailable()) {
       entries.push({ id: "", name: "", agents: all, threadIds: [] })
       return entries
@@ -983,22 +981,9 @@ export default function BotSidebar(props: {
             {(main) => {
               const mainPress = longPress.rowHandlers((trigger) =>
                 contextMenus.openAgentContextMenu(trigger, main(), {
-                  onOpen: () => openBot(main()),
                   onShowHistory: () =>
                     setSidebarDrill({ kind: "agent", agent: main() }),
                   onNavigate: props.onNavigate,
-                  onOpenProjects: () =>
-                    setAgentDialog({
-                      kind: "projects",
-                      agentId: "main",
-                      agentName: agentName(main()),
-                    }),
-                  onOpenSkills: () =>
-                    setAgentDialog({
-                      kind: "skills",
-                      agentId: "main",
-                      agentName: agentName(main()),
-                    }),
                 })
               )
               return (
@@ -1081,6 +1066,7 @@ export default function BotSidebar(props: {
                         onShowHistory={() =>
                           setSidebarDrill({ kind: "agent", agent: main() })
                         }
+                        contextMenus={contextMenus}
                       />
                     </Show>
                   </div>
@@ -1283,7 +1269,6 @@ export default function BotSidebar(props: {
                       {(agent) => {
                         const agentPress = longPress.rowHandlers((trigger) =>
                           contextMenus.openAgentContextMenu(trigger, agent(), {
-                            onOpen: () => openBot(agent()),
                             onShowHistory: () =>
                               setSidebarDrill({
                                 kind: "agent",
@@ -1301,18 +1286,6 @@ export default function BotSidebar(props: {
                               }
                               props.onNavigate?.()
                             },
-                            onOpenProjects: () =>
-                              setAgentDialog({
-                                kind: "projects",
-                                agentId: agent().id,
-                                agentName: agent().name,
-                              }),
-                            onOpenSkills: () =>
-                              setAgentDialog({
-                                kind: "skills",
-                                agentId: agent().id,
-                                agentName: agent().name,
-                              }),
                             sections: sections.sections(),
                             sectionId: group().id || undefined,
                             onNewSection: sections.agentsAvailable()
@@ -1438,6 +1411,7 @@ export default function BotSidebar(props: {
                                                 ))
                                         : undefined
                                     }
+                                    contextMenus={contextMenus}
                                   />
                                 </span>
                               </Show>
@@ -1582,24 +1556,6 @@ export default function BotSidebar(props: {
           </Show>
         </Match>
       </Switch>
-      <Show when={agentDialog()?.kind === "projects" ? agentDialog() : null}>
-        {(dialog) => (
-          <AgentProjectsDialog
-            agentId={dialog().agentId}
-            agentName={dialog().agentName}
-            onClose={() => setAgentDialog(null)}
-          />
-        )}
-      </Show>
-      <Show when={agentDialog()?.kind === "skills" ? agentDialog() : null}>
-        {(dialog) => (
-          <AgentSkillsDialog
-            agentId={dialog().agentId}
-            agentName={dialog().agentName}
-            onClose={() => setAgentDialog(null)}
-          />
-        )}
-      </Show>
     </div>
   )
 }
@@ -1890,6 +1846,7 @@ function BotThreads(props: {
                 onNavigate={props.onNavigate}
                 onMoved={props.onBack}
                 newThread={!threadsFolded()}
+                contextMenus={contextMenus}
               />
             </>
           )}

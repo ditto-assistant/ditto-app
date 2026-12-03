@@ -9,7 +9,10 @@ import {
 import {
   createEffect,
   createSignal,
+  Errored,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -24,6 +27,14 @@ import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -64,6 +75,17 @@ import {
   useAgentTools,
   useRequestCompanyMCPConnectionAccess,
 } from "@/hooks/useAgentTools"
+
+const LazyAgentProjectsDialog = lazy(() =>
+  import("@/components/agents/AgentProjectsDialog").then((module) => ({
+    default: module.AgentProjectsDialog,
+  }))
+)
+const LazyAgentSkillsDialog = lazy(() =>
+  import("@/components/agents/AgentSkillsDialog").then((module) => ({
+    default: module.AgentSkillsDialog,
+  }))
+)
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -142,6 +164,12 @@ export function NewThreadModal() {
   const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
   const [selectedTools, setSelectedTools] = createSignal<string[]>([])
   const [toolPermissionsOpen, setToolPermissionsOpen] = createSignal(false)
+  const [capabilityDialog, setCapabilityDialog] = createSignal<
+    "projects" | "skills" | null
+  >(null)
+  const [editorKgID, setEditorKgID] = createSignal<string | undefined>(
+    undefined
+  )
   // Track the thought_train_id for editing (to add/remove items via v4 API)
   const [thoughtTrainId, setThoughtTrainId] = createSignal<number | null>(null)
   // Track original item IDs for deletion
@@ -173,6 +201,7 @@ export function NewThreadModal() {
       contextGeneration++
       const session = editingSession()
       editorScope = { uid: user()?.uid, kgID: activeKgID() }
+      setEditorKgID(session?.kgID !== undefined ? session.kgID : activeKgID())
       setSubjects([])
       setMemories([])
       setNotes([])
@@ -191,6 +220,7 @@ export function NewThreadModal() {
       setAvatarShape("round")
       setAvatarCustomized(false)
       setMatchedAgentId(null)
+      setCapabilityDialog(null)
       if (!session) {
         // Reset for new agent
         setTitle("")
@@ -339,9 +369,31 @@ export function NewThreadModal() {
   const handleClose = () => {
     setAvatarCustomized(false)
     setMatchedAgentId(null)
+    setCapabilityDialog(null)
+    setEditorKgID(undefined)
     modal.createCloseHandler(ModalId.newThread)()
     setEditingSession(null)
   }
+
+  createEffect(
+    () => activeKgID(),
+    (kg, previous) => {
+      if (
+        previous === undefined &&
+        kg !== undefined &&
+        editorKgID() === undefined
+      ) {
+        const session = editingSession()
+        if (session && session.kgID === undefined) {
+          setEditorKgID(kg)
+        }
+        return
+      }
+      if (previous !== undefined && kg !== previous) {
+        setCapabilityDialog(null)
+      }
+    }
+  )
 
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
@@ -611,6 +663,41 @@ export function NewThreadModal() {
       },
     ])
     setNoteText("")
+  }
+
+  const capabilitiesTarget = () => {
+    const currentKg = activeKgID()
+    const sessionKg = editorKgID()
+    if (
+      !isEditing() ||
+      isEditingChat() ||
+      currentKg === undefined ||
+      sessionKg === undefined ||
+      currentKg !== sessionKg
+    ) {
+      return null
+    }
+    const session = editingSession()
+    if (!session) return null
+    if (session.kgID !== undefined && session.kgID !== currentKg) {
+      return null
+    }
+    const rawAgentId = sessionAgentId(session) || session.id
+    if (
+      rawAgentId === "other-apps" ||
+      rawAgentId.startsWith("external:inference-") ||
+      session.type === "external"
+    ) {
+      return null
+    }
+    const isMainAlias = rawAgentId === "main" || rawAgentId.startsWith("main:")
+    return {
+      agentId: isMainAlias ? "main" : rawAgentId,
+      agentName:
+        title().trim() || (isMainAlias ? t(msg("Ditto")) : t(msg("Agent"))),
+      isMain: isMainAlias,
+      kgId: currentKg,
+    }
   }
 
   return (
@@ -1250,6 +1337,63 @@ export function NewThreadModal() {
             </section>
           </Show>
 
+          <Show when={capabilitiesTarget()}>
+            {(target) => (
+              <div class="grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  data-testid="edit-agent-projects-button"
+                  onClick={() => setCapabilityDialog("projects")}
+                  class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <BrandIcon name="projects-folder" size={20} />
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-semibold">
+                      <T>Projects</T>
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {target().isMain ? (
+                        <T>Repositories &amp; files in context</T>
+                      ) : (
+                        <T>Attach projects to this agent</T>
+                      )}
+                    </span>
+                  </span>
+                  <BrandIcon
+                    name="forward"
+                    size={16}
+                    class="shrink-0 text-muted-foreground"
+                  />
+                </button>
+                <button
+                  type="button"
+                  data-testid="edit-agent-skills-button"
+                  onClick={() => setCapabilityDialog("skills")}
+                  class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <BrandIcon name="bolt" size={20} />
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-semibold">
+                      <T>Skills</T>
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {target().isMain ? (
+                        <T>Reusable instructions for Ditto</T>
+                      ) : (
+                        <T>Reusable instructions for this agent</T>
+                      )}
+                    </span>
+                  </span>
+                  <BrandIcon
+                    name="forward"
+                    size={16}
+                    class="shrink-0 text-muted-foreground"
+                  />
+                </button>
+              </div>
+            )}
+          </Show>
+
           <Show when={!isEditingChat()}>
             <details
               class="group rounded-2xl border border-border"
@@ -1344,6 +1488,104 @@ export function NewThreadModal() {
           </Button>
         </div>
       </fieldset>
+      <Show when={capabilityDialog() === "projects" && capabilitiesTarget()}>
+        {(target) => (
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Projects</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s projects.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
+            <Loading fallback={null}>
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentProjectsDialog
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
+            </Loading>
+          </Errored>
+        )}
+      </Show>
+      <Show when={capabilityDialog() === "skills" && capabilitiesTarget()}>
+        {(target) => (
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Skills</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s skills.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
+            <Loading fallback={null}>
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentSkillsDialog
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
+            </Loading>
+          </Errored>
+        )}
+      </Show>
     </Modal>
   )
 }
