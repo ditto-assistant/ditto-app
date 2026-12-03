@@ -1378,6 +1378,121 @@ test("GoogleMessagesChannel preserves localCached attachments across sync upsert
       undefined,
       "evicted localCached attachment must not advertise dead local-media:// URL",
     );
+    // sanitizeMessageForClient must also omit dead local-media:// URLs when the cache file is gone.
+    const sanitizedEvicted = channel.sanitizeMessageForClient(
+      {
+        id: "m-sent-keyless",
+        channelId: "conv-1",
+        content: "caption",
+        timestamp: "2026-12-02T12:10:00.000Z",
+        author: { displayName: "You", isSelf: true },
+        attachments: [
+          {
+            id: refreshedSent.attachments[0].id,
+            filename: "photo",
+            contentType: "image/png",
+            localCached: true,
+          },
+        ],
+      },
+      "gm-acct-debt",
+    );
+    assert.equal(
+      sanitizedEvicted.attachments[0].url,
+      undefined,
+      "sanitizeMessageForClient must check disk existence for localCached attachments",
+    );
+
+    // 5. Reordered or replaced attachments with synthetic IDs must never inherit bytes/MIME from a different file.
+    const multiSent = await channel.send(
+      "conv-1",
+      "two files",
+      "55555555-5555-4555-8555-555555555555",
+      {
+        attachments: [
+          { name: "first.png", bytes: Buffer.from("FIRST-PNG"), contentType: "image/png" },
+          { name: "second.pdf", bytes: Buffer.from("SECOND-PDF"), contentType: "application/pdf" },
+        ],
+      },
+    );
+    assert.ok(multiSent.id);
+    // Simulate SQLite having two locally cached attachments on m-reorder, then a sync returning
+    // (a) removed first.png leaving only second.pdf at index 0, and (b) a totally different third.txt at index 0.
+    channel.db
+      .prepare(
+        `INSERT INTO messages(id, conversation_id, content, timestamp, sender_id, sender_name, is_from_self, attachments_json, reply_to_id)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        "m-reorder",
+        "conv-1",
+        "docs",
+        "2026-12-02T12:15:00.000Z",
+        "",
+        "You",
+        1,
+        JSON.stringify([
+          {
+            id: "m-reorder-att-0",
+            filename: "first.png",
+            contentType: "image/png",
+            inlineData: Buffer.from("FIRST-PNG").toString("base64"),
+          },
+          {
+            id: "m-reorder-att-1",
+            filename: "second.pdf",
+            contentType: "application/pdf",
+            inlineData: Buffer.from("SECOND-PDF").toString("base64"),
+          },
+        ]),
+        "",
+      );
+    // Sync response removes first.png and replaces index 0 with unrelated third.txt (same synthetic id m-reorder-att-0).
+    const origReq = channel.sidecar.request;
+    channel.sidecar.request = async (endpoint, body) => {
+      if (endpoint === "/v1/thread-messages") {
+        return {
+          messages: [
+            {
+              threadId: "conv-1",
+              messageId: "m-reorder",
+              timestamp: "2026-12-02T12:15:00.000Z",
+              text: "docs",
+              senderName: "You",
+              isFromSelf: true,
+              attachments: [
+                { type: "file", name: "third.txt" },
+                { type: "file", name: "second.pdf" },
+              ],
+            },
+          ],
+          nextCursor: "",
+          hasMore: false,
+        };
+      }
+      return origReq(endpoint, body);
+    };
+    await channel.fetchThreadMessages("conv-1", { force: true });
+    const afterReorder = await channel.messages("conv-1", 20, "", "gm-acct-debt");
+    const reorderedMsg = afterReorder.find((m) => m.id === "m-reorder");
+    assert.equal(reorderedMsg.attachments[0].filename, "third.txt");
+    assert.equal(
+      reorderedMsg.attachments[0].url,
+      undefined,
+      "unrelated third.txt at index 0 must NOT inherit first.png inlineData",
+    );
+    assert.notEqual(
+      reorderedMsg.attachments[0].contentType,
+      "image/png",
+      "unrelated third.txt must NOT inherit first.png MIME type",
+    );
+    assert.equal(reorderedMsg.attachments[1].filename, "second.pdf");
+    assert.equal(reorderedMsg.attachments[1].contentType, "application/pdf");
+    assert.match(
+      reorderedMsg.attachments[1].url,
+      /^local-media:\/\/googlemessages\/conv-1\/m-reorder\//,
+      "matching second.pdf must retain its own preserved bytes",
+    );
   } finally {
     await channel.close();
     fs.rmSync(home, { recursive: true, force: true });

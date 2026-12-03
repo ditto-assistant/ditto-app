@@ -68,7 +68,25 @@ function isConcreteMimeType(value) {
   )
 }
 
-function mergePreservedLocalAttachments(existingJson, incomingAttachments) {
+function isSyntheticAttachmentId(id, messageId) {
+  if (typeof id !== "string" || !id) return true
+  if (messageId && id.startsWith(`${messageId}-att-`)) {
+    return /^\d+$/.test(id.slice(`${messageId}-att-`.length))
+  }
+  return false
+}
+
+function normalizedAttachmentFilename(att) {
+  const raw =
+    typeof att?.filename === "string" && att.filename.trim()
+      ? att.filename.trim()
+      : typeof att?.name === "string" && att.name.trim()
+        ? att.name.trim()
+        : ""
+  return raw.toLowerCase()
+}
+
+function mergePreservedLocalAttachments(existingJson, incomingAttachments, messageId = "") {
   const incoming = Array.isArray(incomingAttachments) ? incomingAttachments : []
   if (!existingJson) return incoming
   let existing = []
@@ -84,16 +102,59 @@ function mergePreservedLocalAttachments(existingJson, incomingAttachments) {
   if (incoming.length === 0) {
     return existing.some(hasLocalOnlyBytes) ? existing : incoming
   }
-  return incoming.map((att, idx) => {
-    const prev =
-      existing.find((entry) => entry && entry.id && entry.id === att.id) ||
-      existing[idx]
+  const usedExisting = new Set()
+  const findMatchingExisting = (att) => {
+    const attHasRealId = !isSyntheticAttachmentId(att?.id, messageId)
+    if (attHasRealId) {
+      const idx = existing.findIndex(
+        (entry, i) =>
+          !usedExisting.has(i) &&
+          entry &&
+          !isSyntheticAttachmentId(entry.id, messageId) &&
+          entry.id === att.id,
+      )
+      if (idx >= 0) {
+        usedExisting.add(idx)
+        return existing[idx]
+      }
+    }
+    const attName = normalizedAttachmentFilename(att)
+    if (!attName) return null
+    const attSize =
+      typeof att?.size === "number" && Number.isFinite(att.size) && att.size > 0
+        ? Math.trunc(att.size)
+        : 0
+    const attMediaId = typeof att?.mediaId === "string" ? att.mediaId.trim() : ""
+    const idx = existing.findIndex((entry, i) => {
+      if (usedExisting.has(i) || !entry) return false
+      if (normalizedAttachmentFilename(entry) !== attName) return false
+      const entrySize =
+        typeof entry.size === "number" && Number.isFinite(entry.size) && entry.size > 0
+          ? Math.trunc(entry.size)
+          : 0
+      if (attSize > 0 && entrySize > 0 && attSize !== entrySize) return false
+      const entryMediaId =
+        typeof entry.mediaId === "string" ? entry.mediaId.trim() : ""
+      if (attMediaId && entryMediaId && attMediaId !== entryMediaId) return false
+      return true
+    })
+    if (idx >= 0) {
+      usedExisting.add(idx)
+      return existing[idx]
+    }
+    return null
+  }
+  return incoming.map((att) => {
+    const prev = findMatchingExisting(att)
     if (!prev) return att
     const incomingHasKeys = Boolean(att.mediaId && att.decryptionKey)
     const next = { ...att }
     if (!incomingHasKeys) {
       if (prev.localCached === true && !next.localCached) {
         next.localCached = true
+        if (typeof prev.id === "string" && prev.id.trim()) {
+          next.id = prev.id.trim()
+        }
       }
       if (typeof prev.inlineData === "string" && prev.inlineData && !next.inlineData) {
         next.inlineData = prev.inlineData
@@ -129,7 +190,8 @@ function sanitizeAttachmentsForClient(
       typeof att?.url === "string" && /^https:\/\//i.test(att.url.trim())
     const localCachedAvailable =
       att?.localCached === true &&
-      (typeof hasCachedFile === "function" ? hasCachedFile(id) : true)
+      typeof hasCachedFile === "function" &&
+      Boolean(hasCachedFile(id))
     const downloadable = Boolean(
       (typeof att?.mediaId === "string" &&
         att.mediaId &&
@@ -1013,6 +1075,7 @@ class GoogleMessagesChannel {
           const mergedAttachments = mergePreservedLocalAttachments(
             existingMsg?.attachments_json,
             normalized.attachments,
+            normalized.id,
           )
           normalized.attachments = mergedAttachments
           upsertMsg.run(
@@ -1273,6 +1336,7 @@ class GoogleMessagesChannel {
           const mergedAttachments = mergePreservedLocalAttachments(
             existingMsg?.attachments_json,
             normalized.attachments,
+            normalized.id,
           )
           normalized.attachments = mergedAttachments
           upsertMsg.run(
@@ -1693,6 +1757,12 @@ class GoogleMessagesChannel {
         message.channelId,
         message.id,
         message.attachments,
+        accountId
+          ? (attId) =>
+              fs.existsSync(
+                this.mediaCachePath(accountId, message.channelId, message.id, attId),
+              )
+          : null,
       ),
     }
   }

@@ -385,7 +385,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           onManage: () => {
             if (
               app.id === "googlemessages" &&
-              !app.connected &&
+              (!app.connected || app.connection?.desktopOnly) &&
               typeof window !== "undefined" &&
               window.dittoDesktop?.channels
             ) {

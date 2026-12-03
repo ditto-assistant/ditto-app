@@ -439,10 +439,26 @@ export function useSidebarContextMenus() {
             typeof window !== "undefined" &&
             window.dittoDesktop?.channels
           ) {
-            deps.surfaces.openChatDirectory()
-            setLocalSelection({ service: "googlemessages" })
-            options?.onNavigate?.()
-            return
+            const uid = deps.auth.user()?.uid ?? ""
+            const attention = deps.queryClient.getQueryData<{
+              connections?: {
+                provider?: string
+                status?: string
+                desktopOnly?: boolean
+              }[]
+            }>(["connector-attention", uid])
+            const hasActiveLegacyCloud = (attention?.connections ?? []).some(
+              (conn) =>
+                conn.provider?.toLowerCase() === "googlemessages" &&
+                conn.status !== "disconnected" &&
+                !conn.desktopOnly
+            )
+            if (!hasActiveLegacyCloud) {
+              deps.surfaces.openChatDirectory()
+              setLocalSelection({ service: "googlemessages" })
+              options?.onNavigate?.()
+              return
+            }
           }
           deps.surfaces.openSettings("apps")
           options?.onNavigate?.()
