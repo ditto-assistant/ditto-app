@@ -19,6 +19,7 @@ import {
   resetPixelStage,
 } from "@/lib/pixelStage"
 import { setSidebarDrill } from "./agentPane"
+import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
   id,
@@ -352,6 +353,7 @@ describe("BotSidebar", () => {
     mocks.rowMenuAgents = []
     mocks.sections = []
     resetPixelStage()
+    resetChatAppsPrefsForTests()
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
@@ -844,11 +846,13 @@ describe("BotSidebar", () => {
     }
     render(() => <BotSidebar />)
     const apps = screen.getByRole("list", { name: "Chat apps" })
-    const names = [...apps.querySelectorAll(".bot-row__name")].map(
-      (el) => el.textContent
+    // Defaults to compact tile view (labels hidden until toggled on).
+    expect(apps).toHaveAttribute("data-labels", "hidden")
+    const tileKeys = [...apps.querySelectorAll(".bot-app-tile")].map((el) =>
+      el.getAttribute("data-app-key")
     )
     // Only messaging apps with synced chats.
-    expect(names).toEqual(["Telegram", "Slack"])
+    expect(tileKeys).toEqual(["provider:telegram", "provider:slack"])
     expect(screen.getByRole("img", { name: "3 unread messages" })).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: /Telegram/ }))
     flush()
@@ -874,8 +878,8 @@ describe("BotSidebar", () => {
     ).toBeTruthy()
   })
 
-  // Chat apps share the agent rows' line, face motion and selected state,
-  // so the open app reads like the open agent instead of a static icon.
+  // Chat apps share the open agent's selected state, so the active app tile
+  // reads immediately as selected.
   it("marks the chat app whose chat is open like an open agent", () => {
     mocks.counts = {
       providers: [
@@ -891,8 +895,8 @@ describe("BotSidebar", () => {
     const slack = screen.getByRole("button", { name: /Slack/ })
     expect(telegram).toHaveAttribute("aria-current", "page")
     expect(slack).not.toHaveAttribute("aria-current")
-    expect(telegram.parentElement).toHaveClass("bot-row__line")
-    expect(slack.parentElement).toHaveClass("bot-row__line")
+    expect(telegram).toHaveClass("bot-app-tile")
+    expect(slack).toHaveClass("bot-app-tile")
     expect(
       telegram.querySelector(".app-avatar[data-provider='telegram']")
     ).toHaveAttribute("data-active")
@@ -1013,10 +1017,10 @@ describe("BotSidebar", () => {
 
     render(() => <BotSidebar />)
     const apps = screen.getByRole("list", { name: "Apps" })
-    const names = [...apps.querySelectorAll(".bot-row__name")].map(
+    const tileLabels = [...apps.querySelectorAll(".bot-app-tile .sr-only")].map(
       (el) => el.textContent
     )
-    expect(names).toEqual(["Telegram", "Slack", "Claude", "Codex", "Grok"])
+    expect(tileLabels).toEqual(["Telegram", "Slack", "Claude", "Codex", "Grok"])
     const claudeBtn = screen.getByRole("button", { name: /Claude/ })
     expect(claudeBtn).toHaveAttribute("aria-current", "page")
     expect(

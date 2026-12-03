@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { ArrowRightLeft } from "lucide-solid"
+import { ArrowRightLeft, EyeOff } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
@@ -386,6 +386,7 @@ export function useSidebarContextMenus() {
     app: { provider: string; unread?: number },
     options?: {
       onOpen?: () => void
+      onHide?: () => void
       onNavigate?: () => void
     }
   ) => {
@@ -426,6 +427,17 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
+      ...(options?.onHide
+        ? [
+            {
+              kind: "item" as const,
+              id: "hide-app",
+              label: t(msg("Hide from sidebar")),
+              icon: () => <EyeOff size={15} aria-hidden="true" />,
+              onSelect: () => options.onHide?.(),
+            },
+          ]
+        : []),
       { kind: "separator" },
       {
         kind: "item",
@@ -449,6 +461,7 @@ export function useSidebarContextMenus() {
     agent: ChatAgent,
     options?: {
       onShowHistory?: () => void
+      onHide?: () => void
       onArchive?: () => void
       onNavigate?: () => void
       onMoved?: () => void
@@ -625,6 +638,17 @@ export function useSidebarContextMenus() {
               label: t(msg("All chats")),
               icon: () => <BrandIcon name="clock" />,
               onSelect: () => options.onShowHistory?.(),
+            },
+          ]
+        : []),
+      ...(options?.onHide
+        ? [
+            {
+              kind: "item" as const,
+              id: "hide-app",
+              label: t(msg("Hide from sidebar")),
+              icon: () => <EyeOff size={15} aria-hidden="true" />,
+              onSelect: () => options.onHide?.(),
             },
           ]
         : []),

@@ -12,6 +12,11 @@ import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
+import {
+  hideChatApp,
+  messagingAppKey,
+  resetChatAppsPrefsForTests,
+} from "./chatAppsPrefs"
 
 const mocks = vi.hoisted(() => ({
   // Replaced per test by a signal, so a reorder reaches the rail.
@@ -174,6 +179,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   resetPixelStage()
+  resetChatAppsPrefsForTests()
   setSidebarDrill(null)
 })
 
@@ -387,5 +393,15 @@ describe("StudioRail", () => {
     // Search, New chat, the launcher, the account and Settings stay.
     expect(within(rail).getByRole("button", { name: "Settings" })).toBeVisible()
     expect(within(rail).getByRole("button", { name: "New chat" })).toBeVisible()
+  })
+
+  it("omits apps the user hid from the sidebar", () => {
+    hideChatApp(messagingAppKey("groupme"))
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("button", { name: /^Telegram/ })
+    ).toBeVisible()
+    expect(within(rail).queryByRole("button", { name: "GroupMe" })).toBeNull()
   })
 })

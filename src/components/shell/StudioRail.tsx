@@ -36,6 +36,12 @@ import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
+import {
+  aiAppKey,
+  hideChatApp,
+  isChatAppHidden,
+  messagingAppKey,
+} from "./chatAppsPrefs"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
@@ -371,6 +377,15 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     navigation.openSidebar()
   }
 
+  const visibleApps = createMemo(() =>
+    pane.apps().filter((app) => !isChatAppHidden(messagingAppKey(app.provider)))
+  )
+  const visibleAIApps = createMemo(() =>
+    (pane.aiApps?.() ?? []).filter(
+      (agent) => !isChatAppHidden(aiAppKey(agent.id))
+    )
+  )
+
   return (
     <>
       <Show when={primary()}>
@@ -402,9 +417,9 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
           </RailItem>
         )}
       </Show>
-      <Show when={pane.apps().length || (pane.aiApps?.() ?? []).length}>
+      <Show when={visibleApps().length || visibleAIApps().length}>
         <span class="studio-rail__divider" aria-hidden="true" />
-        <For each={pane.apps()} keyed={(app) => app.provider}>
+        <For each={visibleApps()} keyed={(app) => app.provider}>
           {(app) => (
             <RailItem
               class="studio-rail__app"
@@ -415,6 +430,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               onContextMenu={(event) =>
                 contextMenus.openAppContextMenu(event, app(), {
                   onOpen: () => openApp(app().provider),
+                  onHide: () => hideChatApp(messagingAppKey(app().provider)),
                 })
               }
             >
@@ -426,7 +442,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             </RailItem>
           )}
         </For>
-        <For each={pane.aiApps?.() ?? []} keyed={(agent) => agent.id}>
+        <For each={visibleAIApps()} keyed={(agent) => agent.id}>
           {(agent) => (
             <RailItem
               class="studio-rail__app"
@@ -437,6 +453,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               onContextMenu={(event) =>
                 contextMenus.openAgentContextMenu(event, agent(), {
                   onShowHistory: () => openAgentHistory(agent()),
+                  onHide: () => hideChatApp(aiAppKey(agent().id)),
                   onNavigate: navigateToChats,
                 })
               }
