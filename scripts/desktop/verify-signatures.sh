@@ -179,6 +179,7 @@ fi
 required_sidecars=(
   "ditto-computer-launcher"
   "ditto-computer-use"
+  "ditto-device-key"
   "ditto-discord-sidecar"
   "ditto-telegram-sidecar"
   "ditto-security-key"

@@ -66,6 +66,7 @@ import {
   invalidateAfterAccountMerge,
   isPostMoveMergeState,
 } from "@/hooks/useAccountMerge"
+import { COMPUTERS_QUERY_KEY } from "@/hooks/useComputers"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
   errorPrimaryAction,
@@ -383,6 +384,37 @@ export function applyAccountMergeRealtimeEvent(
       queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
     })
   }
+  return true
+}
+
+/**
+ * Refresh the unified computers list and enrolled hosts whenever a Mac's
+ * presence or enrollment changes on the user's own topic (DITTO-3256).
+ */
+export function applyHostPresenceRealtimeEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  queryClient: Pick<QueryClient, "invalidateQueries">
+): boolean {
+  if (
+    event.type !== "host.presence" &&
+    event.type !== "host.enrollment.updated"
+  ) {
+    return false
+  }
+  if (event.topic !== userTopic(uid)) return false
+  void queryClient.invalidateQueries({
+    queryKey: [COMPUTERS_QUERY_KEY],
+    refetchType: "active",
+  })
+  void queryClient.invalidateQueries({
+    queryKey: ["localComputersHosts"],
+    refetchType: "active",
+  })
+  void queryClient.invalidateQueries({
+    queryKey: ["hosts"],
+    refetchType: "active",
+  })
   return true
 }
 
@@ -735,6 +767,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
 
+        if (applyHostPresenceRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
         if (applyChatCardRealtimeEvent(event, uid, queryClient)) {
           return
         }
@@ -758,6 +794,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Catch up any merge request activity that landed while disconnected.
           void queryClient.invalidateQueries({
             queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({
+            queryKey: [COMPUTERS_QUERY_KEY],
             refetchType: "active",
           })
         }

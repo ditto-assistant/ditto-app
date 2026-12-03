@@ -243,8 +243,8 @@ export function registerDesktopIdentity(options: {
       safeStorage
     )
     const seBinaryPath = app.isPackaged
-      ? join(process.resourcesPath, "bin", "ditto-device-key")
-      : join(runtimeDir, "bin", "ditto-device-key")
+      ? join(process.resourcesPath, "channel-sidecars", "ditto-device-key")
+      : join(runtimeDir, "native", "bin", "ditto-device-key")
     const deviceKeyStore = new DeviceKeyStore(
       vault,
       createMacOSSecureEnclaveHelper(seBinaryPath)

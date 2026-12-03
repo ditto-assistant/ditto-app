@@ -1,0 +1,185 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { type Accessor, createMemo } from "solid-js"
+import {
+  buildComputersListUrl,
+  type Computer,
+  type ComputersList,
+  ComputersListSchema,
+  selectChatComputer,
+  stopAllComputers,
+} from "@/api/computers"
+import { revokeHost, updateHostSettings } from "@/api/sessionControl"
+import { queryData } from "@/lib/queryData"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export const COMPUTERS_QUERY_KEY = "computers"
+
+/**
+ * Poll presence every 15 s while a computer picker is mounted (well inside the
+ * 30 s sleep/wake acceptance target); `host.presence` WebSocket events also
+ * invalidate this key immediately.
+ */
+export const COMPUTERS_POLL_MS = 15_000
+
+export function computersQueryKey(threadId: string, kgId: string) {
+  return [COMPUTERS_QUERY_KEY, threadId || "main", kgId || ""] as const
+}
+
+/**
+ * Unified list of the chat's cloud computer plus the account's enrolled Macs,
+ * along with the server-persisted per-chat selection (`selectedComputerId`).
+ *
+ * Uses `queryData(query)` so cold loads never suspend outer boundaries and
+ * stale data stays visible during background presence refreshes.
+ */
+export function useComputers(
+  threadId: Accessor<string | null | undefined>,
+  kgId: Accessor<string | null | undefined> = () => "",
+  enabled: Accessor<boolean> = () => true
+) {
+  const normalizedThread = createMemo(() => threadId()?.trim() || "main")
+  const normalizedKg = createMemo(() => kgId()?.trim() || "")
+
+  const query = useDittoQuery({
+    queryKey: () => computersQueryKey(normalizedThread(), normalizedKg()),
+    url: () =>
+      buildComputersListUrl({
+        threadId: normalizedThread(),
+        kgId: normalizedKg(),
+      }),
+    schema: ComputersListSchema,
+    enabled,
+    refetchInterval: COMPUTERS_POLL_MS,
+    staleTime: 5_000,
+    retry: 1,
+  })
+
+  const data = createMemo<ComputersList | undefined>(() => queryData(query))
+  const computers = createMemo<Computer[]>(() => data()?.computers ?? [])
+  const selectedComputerId = createMemo<string | undefined>(
+    () => data()?.selectedComputerId
+  )
+  const defaultComputerId = createMemo<string | undefined>(
+    () => data()?.defaultComputerId
+  )
+  const selectedComputer = createMemo<Computer | undefined>(() => {
+    const id = selectedComputerId()
+    const list = computers()
+    if (!list.length) return undefined
+    if (id) {
+      const exact = list.find((item) => item.id === id)
+      if (exact) return exact
+    }
+    return list.find((item) => item.kind === "cloud") ?? list[0]
+  })
+
+  return {
+    query,
+    data,
+    computers,
+    selectedComputerId,
+    defaultComputerId,
+    selectedComputer,
+  }
+}
+
+export function useSelectChatComputer(
+  threadId: Accessor<string | null | undefined>,
+  kgId: Accessor<string | null | undefined> = () => ""
+) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (computerId: string) =>
+      selectChatComputer({
+        threadId: threadId()?.trim() || "main",
+        kgId: kgId()?.trim() || "",
+        computerId,
+      }),
+    onSuccess: async (response) => {
+      // Patch cached lists immediately with the server-confirmed selection so
+      // a slow or failing background refetch never snaps the picker back to
+      // the previous computer.
+      queryClient.setQueriesData<ComputersList>(
+        {
+          queryKey: computersQueryKey(
+            response.threadId.trim() || "main",
+            response.kgId.trim()
+          ),
+        },
+        (prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            selectedComputerId: response.selectedComputerId,
+            defaultComputerId: response.defaultComputerId,
+            computers: prev.computers.map((item) => ({
+              ...item,
+              selected: item.id === response.selectedComputerId,
+            })),
+          }
+        }
+      )
+      await queryClient.invalidateQueries({
+        queryKey: [COMPUTERS_QUERY_KEY],
+      })
+    },
+  }))
+}
+
+export function useStopAllComputers(
+  threadId: Accessor<string | null | undefined>,
+  kgId: Accessor<string | null | undefined> = () => ""
+) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: () =>
+      stopAllComputers({
+        threadId: threadId()?.trim() || "main",
+        kgId: kgId()?.trim() || "",
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+      ])
+    },
+  }))
+}
+
+export function useUpdateLocalComputer() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (params: {
+      hostId: string
+      displayName?: string
+      computerEnabled?: boolean
+    }) =>
+      updateHostSettings(params.hostId, {
+        displayName: params.displayName,
+        computerEnabled: params.computerEnabled,
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+      ])
+    },
+  }))
+}
+
+export function useRevokeLocalComputer() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (params: { hostId: string; reason?: string }) =>
+      revokeHost(params.hostId, params.reason),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+      ])
+    },
+  }))
+}

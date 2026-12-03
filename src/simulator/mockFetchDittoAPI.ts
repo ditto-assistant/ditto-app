@@ -33,6 +33,14 @@ import { handleMockAgentSkills } from "./mockAgentSkills"
 import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
+import {
+  getSimulatorAllHosts,
+  getSimulatorComputersList,
+  revokeSimulatorLocalHost,
+  selectSimulatorComputer,
+  stopAllSimulatorComputers,
+  updateSimulatorLocalHost,
+} from "./mockComputersState"
 import { handleMockRecipes } from "./mockRecipes"
 import {
   simulatorReferralClaim,
@@ -5966,47 +5974,84 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
-    const id = path.split("/").pop() || "sim-host-laptop"
+  if (method === "GET" && /^\/api\/v5\/computers(?:\?|$)/.test(path)) {
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const threadId = parsedUrl.searchParams.get("threadId") || "main"
+    const kgId = parsedUrl.searchParams.get("kgId") || ""
     return {
       handled: true,
       status: 200,
-      body: {
-        host: {
-          id,
-          name: "Peyton's MacBook Pro",
-          displayName: "Peyton's MacBook Pro",
-          kind: "desktop",
-          platform: "darwin",
-          online: true,
-          presence: "online",
-          enrolled: true,
-          revoked: false,
-          computerEnabled: true,
+      body: getSimulatorComputersList(threadId, kgId),
+    }
+  }
+
+  if (path === "/api/v5/computers/selection" && method === "PUT") {
+    const body = (options.body ?? {}) as {
+      threadId?: string
+      kgId?: string
+      computerId?: string
+    }
+    const res = selectSimulatorComputer(
+      body.threadId || "main",
+      body.kgId || "",
+      body.computerId || ""
+    )
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (path === "/api/v5/computers/stop-all" && method === "POST") {
+    return {
+      handled: true,
+      status: 200,
+      body: stopAllSimulatorComputers(),
+    }
+  }
+
+  if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
+    const id = path.split("/").pop() || ""
+    const body = (options.body ?? {}) as {
+      displayName?: string
+      computerEnabled?: boolean
+    }
+    const updated = updateSimulatorLocalHost(id, body)
+    if (!updated) {
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "computer_not_found",
+          message: "That computer is not available on your account.",
         },
-      },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { host: updated },
     }
   }
 
   if (/^\/api\/v5\/hosts\/[^/]+\/revoke$/.test(path) && method === "POST") {
-    const id = path.split("/")[4] || "sim-host-laptop"
+    const id = path.split("/")[4] || ""
+    const revoked = revokeSimulatorLocalHost(id)
+    if (!revoked) {
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "computer_not_found",
+          message: "That computer is not available on your account.",
+        },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: {
-        host: {
-          id,
-          name: "Peyton's MacBook Pro",
-          displayName: "Peyton's MacBook Pro",
-          kind: "desktop",
-          platform: "darwin",
-          online: false,
-          presence: "revoked",
-          enrolled: true,
-          revoked: true,
-          computerEnabled: false,
-        },
-      },
+      body: { host: revoked },
     }
   }
 
@@ -6015,47 +6060,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        hosts: [
-          {
-            id: "sim-host-laptop",
-            name: "Peyton's MacBook Pro",
-            displayName: "Peyton's MacBook Pro",
-            kind: "cli",
-            platform: "darwin",
-            online: true,
-            presence: "online",
-            enrolled: false,
-            revoked: false,
-            computerEnabled: false,
-            lastSeenAt: simulatorTimestamp,
-            sessions: [
-              {
-                threadId: "external:inference-sim-named",
-                harness: "claude-code",
-                cwd: "~/code/ditto/ditto-app",
-                mode: "tui",
-                status: "idle",
-              },
-            ],
-          },
-          {
-            id: "sim-host-mini",
-            name: "Mac mini",
-            displayName: "Mac mini",
-            kind: "desktop",
-            platform: "darwin",
-            online: false,
-            presence: "offline",
-            enrolled: true,
-            keyAlg: "p256",
-            keyFingerprint:
-              "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            revoked: false,
-            computerEnabled: true,
-            lastSeenAt: "2026-04-29T21:10:00.000Z",
-            sessions: [],
-          },
-        ],
+        hosts: getSimulatorAllHosts(),
       },
     }
   }
