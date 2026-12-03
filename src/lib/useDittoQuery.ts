@@ -7,6 +7,7 @@ import {
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { isTerminalPollError } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
@@ -245,8 +246,26 @@ export function useDittoQuery<
       placeholderData: options.placeholderData,
       refetchOnWindowFocus: options.refetchOnWindowFocus,
       refetchOnMount: options.refetchOnMount,
-      refetchInterval: options.refetchInterval,
-      retry: options.retry,
+      refetchInterval:
+        options.refetchInterval !== undefined &&
+        options.refetchInterval !== false
+          ? (query) => {
+              if (isTerminalPollError(query.state.error)) return false
+              return typeof options.refetchInterval === "function"
+                ? options.refetchInterval(query)
+                : options.refetchInterval
+            }
+          : options.refetchInterval,
+      ...(options.retry !== undefined
+        ? {
+            retry:
+              typeof options.retry === "number"
+                ? (failureCount: number, error: Error) =>
+                    !isTerminalPollError(error) &&
+                    failureCount < (options.retry as number)
+                : options.retry,
+          }
+        : {}),
       retryDelay: options.retryDelay,
     }
   })

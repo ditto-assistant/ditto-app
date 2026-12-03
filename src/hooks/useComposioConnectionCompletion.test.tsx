@@ -2,6 +2,7 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
+import { DittoHTTPError } from "@/types/errors"
 import {
   assertNoPendingComposioConnection,
   COMPOSIO_AUTHORIZATION_HOLD_MS,
@@ -665,4 +666,112 @@ it("prefers the newest live reconnect when another account's closed attempt rema
     verifying: false,
   })
   expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it("drops a dead pending attempt on 404 instead of polling for 15 minutes", async () => {
+  vi.useFakeTimers()
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          slug: "googledocs",
+          id: "ca-gone",
+          name: "Google Docs",
+          started: Date.now(),
+        },
+      ])
+    )
+    mocks.complete.mockResolvedValue({
+      err: new DittoHTTPError(404, "HTTP 404: connection attempt not found"),
+    })
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+    expect(mocks.error).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("pauses the 3s loop on 401 without deleting the attempt, and resumes on focus", async () => {
+  vi.useFakeTimers()
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          slug: "googledocs",
+          id: "ca-auth",
+          name: "Google Docs",
+          started: Date.now(),
+        },
+      ])
+    )
+    mocks.complete.mockResolvedValueOnce({
+      err: new DittoHTTPError(401, "HTTP 401: Unauthorized"),
+    })
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+
+    mocks.complete.mockResolvedValueOnce({
+      ok: { status: "active", connectedAccountId: "ca-auth", reused: false },
+    })
+    window.dispatchEvent(new Event("focus"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.complete).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("skips hidden-tab ticks and tears down the interval after attempts expire", async () => {
+  vi.useFakeTimers()
+  const clearSpy = vi.spyOn(window, "clearInterval")
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        { slug: "googledocs", id: "ca-expire", started: Date.now() },
+      ])
+    )
+    mocks.complete.mockResolvedValue({
+      ok: { status: "pending", connectedAccountId: "ca-expire", reused: false },
+    })
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    })
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    // Advance past the 15-minute verification lifetime so read(uid) becomes empty.
+    await vi.advanceTimersByTimeAsync(16 * 60_000)
+    expect(clearSpy).toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  } finally {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    vi.useRealTimers()
+  }
 })

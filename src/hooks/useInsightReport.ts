@@ -13,7 +13,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
-import { hasErrorStatus } from "@/types/errors"
+import { hasErrorStatus, isTerminalPollError } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
 // import worker), check this often and give up after this long.
@@ -41,7 +41,7 @@ async function pollUntilSettled(
     await sleep(GEN_POLL_INTERVAL_MS)
     const res = await getInsight(reportId)
     if (res.err) {
-      if (hasErrorStatus(res.err, 404)) return null
+      if (isTerminalPollError(res.err)) return null
       continue // transient — keep polling
     }
     if (res.ok && res.ok.status !== "pending") return res.ok
@@ -88,8 +88,9 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchInterval: options.poll
-      ? (q: { state: { data?: InsightReport | null } }) => {
+      ? (q: { state: { data?: InsightReport | null; error?: unknown } }) => {
           if (q.state.data) return false // got it
+          if (isTerminalPollError(q.state.error)) return false
           if (Date.now() - startedAt > POLL_TIMEOUT_MS) return false
           return POLL_INTERVAL_MS
         }

@@ -12,6 +12,7 @@ import {
   deserializePersistedCache,
   serializePersistedCache,
 } from "@/lib/persistedCacheSerializer"
+import { isTerminalPollError } from "@/types/errors"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -192,7 +193,8 @@ export const queryClient = new QueryClient({
       // that would be restored from disk must not be GC-able sooner in memory.
       gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: (failureCount, error) =>
+        !isTerminalPollError(error) && failureCount < 1,
       // TanStack's default index-based `replaceEqualDeep` aliases identical
       // empty arrays/objects (`[]`, `{}`) across different entities whenever an
       // array shifts (prepends, inserts, removals). `@tanstack/solid-query`

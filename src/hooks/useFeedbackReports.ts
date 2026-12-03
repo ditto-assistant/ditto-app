@@ -21,7 +21,7 @@ import { setChatCardStatus } from "@/api/recipes"
 import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
-import { getErrorStatus } from "@/types/errors"
+import { getErrorStatus, isTerminalPollError } from "@/types/errors"
 
 const isFeedbackReportNotFound = (error: unknown): boolean =>
   getErrorStatus(error) === 404
@@ -169,9 +169,10 @@ export function useFeedbackReports(status?: () => string | undefined) {
       queryFn: () => listFeedbackReports(uid as string, filter),
       enabled: !!uid,
       staleTime: 15_000,
-      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchInterval: (query) =>
+        isTerminalPollError(query.state.error) ? false : FEEDBACK_REFRESH_MS,
       refetchIntervalInBackground: false,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     }
   })
 }
@@ -185,9 +186,10 @@ export function useFeedbackSummary() {
       queryFn: () => getFeedbackSummary(uid as string),
       enabled: !!uid,
       staleTime: 15_000,
-      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchInterval: (query) =>
+        isTerminalPollError(query.state.error) ? false : FEEDBACK_REFRESH_MS,
       refetchIntervalInBackground: false,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     }
   })
 }

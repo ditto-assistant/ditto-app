@@ -112,10 +112,21 @@ describe("queryClient", () => {
     expect(defaults.queries?.refetchOnWindowFocus).toBe(false)
   })
 
-  it("sets retry to 1", async () => {
+  it("retries transient errors once and skips terminal 4xx errors", async () => {
     const { queryClient } = await freshImport()
+    const { DittoHTTPError } = await import("@/types/errors")
     const defaults = queryClient.getDefaultOptions()
-    expect(defaults.queries?.retry).toBe(1)
+    const retry = defaults.queries?.retry
+    expect(typeof retry).toBe("function")
+    if (typeof retry !== "function") return
+    expect(retry(0, new Error("network blip"))).toBe(true)
+    expect(retry(1, new Error("network blip"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(503, "HTTP 503: Unavailable"))).toBe(
+      true
+    )
+    expect(retry(0, new DittoHTTPError(404, "HTTP 404: Not Found"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(403, "HTTP 403: Forbidden"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(422, "HTTP 422: Invalid"))).toBe(false)
   })
 
   it("disables index-based structuralSharing so Solid projections never alias sibling arrays", async () => {

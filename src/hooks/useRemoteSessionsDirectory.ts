@@ -14,6 +14,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { queryData } from "@/lib/queryData"
+import { isTerminalPollError } from "@/types/errors"
 
 export const RemoteSessionRowSchema = z.object({
   threadId: z.string(),
@@ -100,7 +101,8 @@ export function useRemoteSessionsDirectory() {
           scope: { uid: principal?.uid, kgID: requestKg, accountVersion },
         }
       },
-      refetchInterval: 15_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 15_000,
       staleTime: 5_000,
       enabled: kg() !== undefined && !!principal,
     }
