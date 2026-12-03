@@ -128,8 +128,10 @@ import { CodeTaskBar } from "@/components/code/CodeTaskBar"
 import {
   codeThreadJobId,
   isCodeThreadMetadata,
+  setActiveCodeRouterThreadId,
   setActiveCodeThreadId,
 } from "@/lib/codeThreads"
+import { isRouterThread } from "@/components/shell/dittoCodeFilter"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
@@ -454,6 +456,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!jobId) return null
     return { threadId: id, jobId }
   })
+  const activeCodeRouterThread = createMemo(() => {
+    if (mainSurface() !== "chat" || activeCodeTask()) return null
+    const id = activeThreadId()
+    if (!id) return null
+    const session = sessions().find((s) => s.id === id)
+    return isRouterThread(id, session, sidebarAgents()) ? id : null
+  })
   // Synchronous, so the rail never paints Chats for a frame on the way in.
   createRenderEffect(
     () => activeCodeTask()?.threadId ?? null,
@@ -461,7 +470,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setActiveCodeThreadId(threadId)
     }
   )
-  onCleanup(() => setActiveCodeThreadId(null))
+  createRenderEffect(
+    () => activeCodeRouterThread(),
+    (threadId) => {
+      setActiveCodeRouterThreadId(threadId)
+    }
+  )
+  onCleanup(() => {
+    setActiveCodeThreadId(null)
+    setActiveCodeRouterThreadId(null)
+  })
   const filesDirectory = useFilesDirectory()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
 

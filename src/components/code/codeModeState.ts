@@ -351,3 +351,23 @@ export function setCodeRuntime(
   setRuntimeState({ uid, runtime: next })
   persistCodeRuntime(uid, next)
 }
+
+// Router endpoint requested from outside the Code panel (e.g. Launcher's Code
+// group): CodeRoutersSection auto-expands and scrolls it into view.
+const [focusedRouter, setFocusedRouter] = createSignal<{
+  id: string
+  nonce: number
+} | null>(null)
+let routerFocusNonce = 0
+
+export const focusedCodeRouter = focusedRouter
+
+export function focusCodeRouter(routerId: string): void {
+  if (!routerId) return
+  routerFocusNonce += 1
+  setFocusedRouter({ id: routerId, nonce: routerFocusNonce })
+}
+
+export function clearFocusedCodeRouter(): void {
+  setFocusedRouter(null)
+}

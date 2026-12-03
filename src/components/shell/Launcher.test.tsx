@@ -8,6 +8,10 @@ import {
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import {
+  clearFocusedCodeRouter,
+  focusedCodeRouter,
+} from "@/components/code/codeModeState"
 import Launcher from "./Launcher"
 
 const mocks = vi.hoisted(() => ({
@@ -64,10 +68,12 @@ vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
 
 afterEach(() => {
   cleanup()
+  clearFocusedCodeRouter()
   mocks.clients = []
   mocks.routers = []
   mocks.apps = []
   mocks.localServices = []
+  mocks.openPrimary.mockClear()
   delete (window as { dittoDesktop?: unknown }).dittoDesktop
 })
 
@@ -106,6 +112,19 @@ describe("Launcher Code group", () => {
       .map((item) => item.textContent?.trim())
     expect(cells).toEqual(["Ditto Code", "laptop", "CI runner"])
     expect(within(menu).queryByText("inference:laptop")).toBeNull()
+
+    // Selecting a Router opens the Code tab and focuses that Router.
+    const laptopItem = within(code as HTMLElement).getByRole("menuitem", {
+      name: "laptop",
+    })
+    await fireEvent.pointerDown(laptopItem, { pointerType: "mouse", button: 0 })
+    flush()
+    await fireEvent.pointerUp(laptopItem, { pointerType: "mouse", button: 0 })
+    flush()
+    await fireEvent.click(laptopItem)
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+    expect(focusedCodeRouter()?.id).toBe("external:inference-0b16c0000000")
   })
 
   it("shows only Ditto Code when there are no Router endpoints", async () => {

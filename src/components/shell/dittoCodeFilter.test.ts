@@ -6,6 +6,7 @@ import {
   dittoCodeAgentIds,
   isDittoCodeAgent,
   isRouterEndpointAgent,
+  isRouterThread,
   routerEndpointName,
   withoutDittoCode,
 } from "./dittoCodeFilter"
@@ -15,7 +16,7 @@ import {
 describe("Router endpoint agents", () => {
   const parse = (values: Record<string, unknown>) =>
     ChatAgentSchema.parse({ id: "a", ...values })
-  it("recognizes an endpoint by its projected endpoint id or legacy kind", () => {
+  it("recognizes an endpoint by its projected endpoint id, legacy kind, inference: id, or live endpoint connection", () => {
     expect(
       isRouterEndpointAgent(
         parse({ metadata: { inference: { endpointId: "ep-1", slug: "work" } } })
@@ -24,6 +25,49 @@ describe("Router endpoint agents", () => {
     expect(isRouterEndpointAgent(parse({ kind: "inference_endpoint" }))).toBe(
       true
     )
+    expect(
+      isRouterEndpointAgent(parse({ id: "inference:laptop", name: "laptop" }))
+    ).toBe(true)
+    expect(
+      isRouterEndpointAgent(
+        parse({ id: "external:inference-0b16c0000000", name: "work" })
+      )
+    ).toBe(true)
+    expect(
+      isRouterEndpointAgent(
+        parse({ mainThreadId: "inference:work", name: "Work" })
+      )
+    ).toBe(true)
+    expect(
+      isRouterEndpointAgent(
+        parse({
+          connections: [
+            {
+              id: "conn-1",
+              agentId: "a",
+              kind: "inference_endpoint",
+              refId: "ep-1",
+              name: "Laptop",
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+        })
+      )
+    ).toBe(true)
+    expect(
+      isRouterEndpointAgent(
+        parse({
+          name: "inference:dev",
+          metadata: {
+            sidebarApp: {
+              placement: "apps",
+              category: "ai",
+              slug: "inference:dev",
+            },
+          },
+        })
+      )
+    ).toBe(true)
   })
   it.each([
     { name: "inference:work" },
@@ -43,6 +87,63 @@ describe("Router endpoint agents", () => {
         parse({ name: "", metadata: { inference: { slug: "ci" } } })
       )
     ).toBe("ci")
+    expect(
+      routerEndpointName(parse({ id: "inference:staging", name: "" }))
+    ).toBe("staging")
+  })
+  it("identifies Router threads while excluding Ditto Code jobs and plain chats", () => {
+    const routerAgent = parse({
+      id: "inference:work",
+      name: "inference:work",
+    })
+    const routerSession = {
+      id: "router-run-1",
+      agentId: "inference:work",
+      title: "Fix build",
+      metadata: {
+        kind: "inference_endpoint",
+        inference: { endpointId: "ep-1", slug: "work", session: "s1" },
+      },
+    } as Session
+    const codeTaskSession = {
+      id: "code-task-1",
+      agentId: "code-ep",
+      title: "Code task",
+      metadata: {
+        codeTask: { jobId: "job-1" },
+        inference: {
+          endpointId: "ep-code",
+          systemKind: DITTO_CODE_SYSTEM_KIND,
+        },
+      },
+    } as Session
+    const plainChat = {
+      id: "chat-1",
+      agentId: "ordinary",
+      title: "Hello",
+      metadata: {},
+    } as Session
+    expect(isRouterThread(routerSession.id, routerSession, [routerAgent])).toBe(
+      true
+    )
+    expect(isRouterThread("inference:work", undefined, [routerAgent])).toBe(
+      true
+    )
+    expect(
+      isRouterThread(
+        "child-by-owner",
+        {
+          id: "child-by-owner",
+          agentId: "inference:work",
+          metadata: {},
+        } as Session,
+        [routerAgent]
+      )
+    ).toBe(true)
+    expect(
+      isRouterThread(codeTaskSession.id, codeTaskSession, [routerAgent])
+    ).toBe(false)
+    expect(isRouterThread(plainChat.id, plainChat, [routerAgent])).toBe(false)
   })
   it("tells the Ditto Code endpoint from one the person made", () => {
     const code = parse({

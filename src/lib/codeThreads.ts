@@ -108,3 +108,12 @@ const [active, setActive] = createSignal<string | null>(null, {
 })
 export const activeCodeThreadId = active
 export const setActiveCodeThreadId = setActive
+
+// A Ditto Router endpoint thread open on ChatFeed, or null. Keeps the shell
+// framed under the Code tab without turning the chat composer into a Ditto
+// Code sandbox job composer (which reads `activeCodeThreadId`).
+const [activeRouter, setActiveRouter] = createSignal<string | null>(null, {
+  ownedWrite: true,
+})
+export const activeCodeRouterThreadId = activeRouter
+export const setActiveCodeRouterThreadId = setActiveRouter

@@ -1440,13 +1440,99 @@
   color: var(--app-muted);
   font-weight: 400;
 }
+
+/* Ditto Router endpoints and per-Router threads in the Code tab */
+.code-routers-section {
+  margin-top: 6px;
+}
+.code-router-group {
+  display: flex;
+  flex-direction: column;
+}
+.code-router-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.code-router-toggle:hover {
+  background: var(--app-hover);
+}
+.code-router-toggle:focus-visible,
+.code-router-load-more:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+.code-router-icon,
+.code-router-chevron {
+  flex: none;
+  color: var(--app-muted);
+}
+.code-router-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-router-threads {
+  display: flex;
+  flex-direction: column;
+  margin-inline-start: 14px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--app-line);
+}
+.code-router-status {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.code-router-load-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.code-router-load-more:hover:not(:disabled) {
+  background: var(--app-hover);
+  color: var(--app-ink);
+}
+.code-router-load-more:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 @media (pointer: coarse) {
   .code-filter-search {
     min-height: 40px;
   }
   .code-filter-pill,
   .code-attention-main,
-  .code-attention-approve {
+  .code-attention-approve,
+  .code-router-toggle,
+  .code-router-load-more {
     min-height: 44px;
   }
 }
