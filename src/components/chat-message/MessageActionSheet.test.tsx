@@ -217,10 +217,19 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     const menu = screen.getByRole("menu", { hidden: true })
     expect(
       within(menu).getByRole("menuitem", {
-        name: "Helpful response",
+        name: "Bookmark",
         hidden: true,
       })
     ).toBeInTheDocument()
+    for (const removed of [
+      "Helpful response",
+      "Unhelpful response",
+      "Report response",
+    ]) {
+      expect(
+        within(menu).queryByRole("menuitem", { name: removed, hidden: true })
+      ).toBeNull()
+    }
     expect(within(menu).queryByTestId("message-reply-menu-item")).toBeNull()
     expect(
       within(menu).queryByRole("menuitem", { name: /^Reply$/i, hidden: true })
