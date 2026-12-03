@@ -33,7 +33,11 @@ import {
   toolApprovalQueryKey,
   useToolApproval,
 } from "@/hooks/useToolApproval"
-import { hydratedCardState, toolApprovalCardKey } from "@/lib/chatCardState"
+import {
+  hydratedCardState,
+  syncToolApprovalCardState,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
@@ -453,22 +457,14 @@ export const ToolApprovalCard: Component<{
   const state = createMemo<CardState>(() => {
     const local = deciding()
     if (local) return local === "reject" ? "rejecting" : "approving"
-    const current = row()
-    if (current) {
-      const fromRow = stateFromRow(current)
-      return fromRow === "pending" && hasLapsed(current.expiresAt, now())
-        ? "expired"
-        : fromRow
-    }
-    if (hasLapsed(props.proposal.spec.expiresAt, now())) return "expired"
     const hydrated = hydratedCardState(
       auth.user()?.uid,
       toolApprovalCardKey(approvalId())
     )
-    if (hydrated) {
-      switch (hydrated.status) {
-        case "unavailable":
-          return "unavailable"
+    const hydratedTerminalState = (
+      status: string | undefined
+    ): CardState | undefined => {
+      switch (status) {
         case "applied":
         case "approved":
           return "applied"
@@ -481,6 +477,30 @@ export const ToolApprovalCard: Component<{
           return "failed"
         case "expired":
           return "expired"
+        default:
+          return undefined
+      }
+    }
+    const current = row()
+    if (current) {
+      const fromRow = stateFromRow(current)
+      if (fromRow === "pending") {
+        // Server-authoritative hydrated card state (from history or realtime
+        // chat.card.updated) outranks a stale cached pending row so a decided
+        // card never stays actionable.
+        const settled = hydratedTerminalState(hydrated?.status)
+        if (settled) return settled
+        if (hasLapsed(current.expiresAt, now())) return "expired"
+      }
+      return fromRow
+    }
+    if (hasLapsed(props.proposal.spec.expiresAt, now())) return "expired"
+    if (hydrated) {
+      const settled = hydratedTerminalState(hydrated.status)
+      if (settled) return settled
+      switch (hydrated.status) {
+        case "unavailable":
+          return "unavailable"
         case "applying":
           return "approving"
         default:
@@ -802,7 +822,7 @@ export const ToolApprovalCard: Component<{
         )
       }
       setConfirmed(response.ok)
-      queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
+      syncToolApprovalCardState(queryClient, uid, response.ok)
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
@@ -842,14 +862,33 @@ export const ToolApprovalCard: Component<{
           )
       }
     }
-    // Every card showing this id, here or in another thread, re-reads the row.
+    // Explicitly refetch the live row even when the query is disabled for a
+    // hydrated pending card (`invalidateQueries` skips disabled queries, which
+    // left cards stuck on pending after a 409 or a server-side 500 after DB
+    // commit).
+    const refetchResult = await query.refetch().catch(() => undefined)
     await queryClient
       .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
       .catch(() => {})
-    if (generation !== decisionGeneration) return
+    if (
+      generation !== decisionGeneration ||
+      approvalId() !== id ||
+      auth.user()?.uid !== uid
+    )
+      return
+    const refreshed = refetchResult?.data
+    if (refreshed && refreshed.status !== "pending") {
+      syncToolApprovalCardState(queryClient, uid, refreshed)
+      if (refreshed.status !== "applying") {
+        setConfirmed(refreshed)
+        // The card now renders its authoritative terminal outcome (rejected,
+        // expired, applied, or failed) instead of stale actionable buttons.
+        setDecisionError("")
+      }
+    }
     setDecidedHere(true)
     if (decision !== "reject") {
-      const refreshedStatus = row()?.status
+      const refreshedStatus = refreshed?.status ?? row()?.status
       if (refreshedStatus && refreshedStatus !== "pending") {
         setApprovedHere(true)
       }
@@ -1038,6 +1077,7 @@ export const ToolApprovalCard: Component<{
     const id = approvalId()
     const uid = auth.user()?.uid
     if (uid) {
+      void query.refetch().catch(() => {})
       void queryClient
         .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
         .catch(() => {})
