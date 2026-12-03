@@ -502,6 +502,15 @@ export function syncToolApprovalCardState(
   if (!uid || !approval?.id) return
   const cardKey = toolApprovalCardKey(approval.id)
   const existing = hydratedCardMap.get(scopedKey(uid, cardKey))
+  // Never let a stale pending or applying refetch overwrite an already-settled
+  // hydrated card state (for example after a realtime chat.card.updated event).
+  if (
+    existing &&
+    SETTLED_STATUSES.has(existing.status) &&
+    !SETTLED_TOOL_STATUSES.has(approval.status)
+  ) {
+    return
+  }
   const existingMs = existing?.updatedAt
     ? Date.parse(existing.updatedAt)
     : Number.NaN

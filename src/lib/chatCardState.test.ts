@@ -14,6 +14,7 @@ import {
   hydratedCardState,
   isCardHydrated,
   jobApprovalCardKey,
+  syncToolApprovalCardState,
   toolApprovalCardKey,
   workflowApprovalCardKey,
 } from "@/lib/chatCardState"
@@ -401,5 +402,48 @@ describe("chatCardState realtime mirroring and history hydration", () => {
     hydrateChatCardStates(qc, UID, batch)
     expect(isCardHydrated(UID, genUICardKey("ui-lru-0"))).toBe(false)
     expect(isCardHydrated(UID, genUICardKey("ui-lru-1024"))).toBe(true)
+  })
+
+  it("does not let syncToolApprovalCardState downgrade a settled card with a stale applying or pending row", () => {
+    const qc = new QueryClient()
+    const settledAt = "2026-12-03T20:05:00.000Z"
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "rejected",
+        updatedAt: settledAt,
+        toolApproval: {
+          id: APPROVAL_ID,
+          status: "rejected",
+          toolName: "telegram_send_message",
+          arguments: { text: "Draft" },
+        },
+      }),
+      UID,
+      qc
+    )
+
+    for (const staleStatus of ["applying", "pending"] as const) {
+      syncToolApprovalCardState(qc, UID, {
+        id: APPROVAL_ID,
+        status: staleStatus,
+        toolName: "telegram_send_message",
+        arguments: { text: "Draft" },
+      })
+      expect(
+        hydratedCardState(UID, toolApprovalCardKey(APPROVAL_ID))?.status
+      ).toBe("rejected")
+      expect(
+        hydratedCardState(UID, toolApprovalCardKey(APPROVAL_ID))?.updatedAt
+      ).toBe(settledAt)
+      expect(
+        qc.getQueryData<{ status: string }>([
+          ...toolApprovalQueryKey(APPROVAL_ID),
+          UID,
+        ])?.status
+      ).toBe("rejected")
+    }
   })
 })
