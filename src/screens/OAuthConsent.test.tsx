@@ -1890,9 +1890,9 @@ describe("OAuth consent connecting several accounts", () => {
     ).toBeInTheDocument()
   })
 
-  it("withdraws it when ticked CRM access would replace the default scope", async () => {
-    // An empty request is the default connector scope; ticking CRM sends CRM
-    // alone, which cannot reach other accounts.
+  it("keeps it when ticked CRM access joins the default scope", async () => {
+    // An empty request is the default connector scope; a ticked opt-in now
+    // joins that default instead of replacing it, so linking stays offered.
     mocks.params.scope = ""
     mocks.features = { partner_program: true }
     render(withQuery(() => <OAuthConsent />))
@@ -1902,7 +1902,7 @@ describe("OAuth consent connecting several accounts", () => {
     )
     flush()
     await waitFor(() =>
-      expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+      expect(screen.getByTestId("oauth-link-accounts")).toBeInTheDocument()
     )
   })
 

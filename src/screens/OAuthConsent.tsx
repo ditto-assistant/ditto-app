@@ -326,6 +326,7 @@ export default function OAuthConsent() {
     () => {
       setConfirmedOptIns([])
       setPickedChatApps([])
+      setChatAppsChanged(false)
       setSpendingEnabled(false)
       setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
     },

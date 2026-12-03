@@ -13,6 +13,16 @@ export const OPT_IN_SCOPES = [
   "chats:read",
 ] as const
 
+/**
+ * What authorize grants a connector that requested no scope (backend
+ * DefaultConnectorScope in pkg/oauth).
+ */
+const DEFAULT_CONNECTOR_SCOPE = [
+  "mcp:read",
+  "mcp:write",
+  "offline_access",
+] as const
+
 /** The opt-in scope confirmed by picking chat apps. */
 const CHATS_READ = "chats:read"
 
@@ -55,7 +65,13 @@ export function optInConsentFields(
   const ticked = OPT_IN_SCOPES.filter((s) => confirmed.includes(s))
   const requested = split(scope)
   if (ticked.length === 0 && !requested.some(isOptIn)) return { scope }
-  const kept = requested.filter((s) => !isOptIn(s))
+  // A connector that asked for no scope gets the backend's default connector
+  // scope. Sending only the ticked opt-ins would replace that default, so the
+  // grant would lose memory access and its refresh token: keep it explicitly.
+  const kept =
+    requested.length === 0
+      ? [...DEFAULT_CONNECTOR_SCOPE]
+      : requested.filter((s) => !isOptIn(s))
   if (!kept.some((s) => s !== "offline_access") && ticked.length === 0)
     return null
   const next = [...kept, ...ticked].join(" ")

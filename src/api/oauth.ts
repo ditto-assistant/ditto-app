@@ -84,7 +84,10 @@ export const OAuthGrantSchema = z.object({
   lastUsedAt: z.coerce.date().nullable().default(null),
   revokedAt: z.coerce.date().nullable().default(null),
   /** Chat apps this connection may read (needs chats:read). */
-  chatConnections: z.array(ChatAppSelectedSchema).default([]),
+  chatConnections: z
+    .array(ChatAppSelectedSchema)
+    .nullish()
+    .transform((value) => value ?? []),
 })
 export type OAuthGrant = z.infer<typeof OAuthGrantSchema>
 

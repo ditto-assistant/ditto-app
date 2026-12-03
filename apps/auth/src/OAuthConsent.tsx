@@ -432,7 +432,7 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                                 account_binding: app.account_binding ?? "",
                               })}
                               class="mt-1 h-4 w-4 accent-primary"
-                              disabled={!app.available}
+                              disabled={!app.available || !app.account_binding}
                             />
                             <span class="min-w-0 text-sm">
                               <span class="block truncate">

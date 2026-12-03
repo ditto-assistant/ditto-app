@@ -66,6 +66,17 @@ describe("optInConsentFields", () => {
     expect(optInConsentFields(undefined, [])).toEqual({ scope: undefined })
   })
 
+  it("keeps the default connector scope when a scopeless connector ticks an opt-in", () => {
+    expect(optInConsentFields(undefined, ["chats:read"])).toEqual({
+      scope: "mcp:read mcp:write offline_access chats:read",
+      confirmed_scopes: ["chats:read"],
+    })
+    expect(optInConsentFields("", ["partner:crm:read"])).toEqual({
+      scope: "mcp:read mcp:write offline_access partner:crm:read",
+      confirmed_scopes: ["partner:crm:read"],
+    })
+  })
+
   it("refuses a CRM-only request with nothing ticked", () => {
     expect(optInConsentFields("partner:crm:read offline_access", [])).toBeNull()
   })
