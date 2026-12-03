@@ -376,10 +376,10 @@ const LocalComputerTabContent: Component = () => {
 
   const bridgesSummary = createMemo(() => {
     const parts: string[] = []
-    if (showObsidian()) {
-      const obs = obsidian()
+    const obs = obsidian()
+    if (showObsidian() && obs) {
       parts.push(
-        obs?.enabled
+        obs.enabled
           ? t(msg("Obsidian on ({{count}} vaults)"), {
               count: obs.vaults.length,
             })
@@ -411,19 +411,28 @@ const LocalComputerTabContent: Component = () => {
 
   const networkSummary = createMemo(() => {
     const parts: string[] = []
-    if (desktop()?.egressTunnel) {
+    const currentEgress = egress()
+    if (desktop()?.egressTunnel && currentEgress) {
       parts.push(
-        egress()?.enabled
+        currentEgress.enabled
           ? t(msg("Cloud browser routing on"))
           : t(msg("Cloud browser routing off"))
       )
     }
-    if (showEdge()) {
+    const currentEdge = edge()
+    if (showEdge() && currentEdge) {
       parts.push(
-        edge()?.enabled ? t(msg("Ditto Edge on")) : t(msg("Ditto Edge off"))
+        currentEdge.enabled ? t(msg("Ditto Edge on")) : t(msg("Ditto Edge off"))
       )
     }
-    return parts.join(" · ")
+    return (
+      parts.join(" · ") ||
+      t(
+        msg(
+          "Manage home-network cloud browser routing and optional shadow-test network contribution."
+        )
+      )
+    )
   })
 
   const drawerMeta = createMemo(() => {

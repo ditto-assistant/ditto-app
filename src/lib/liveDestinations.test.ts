@@ -145,9 +145,11 @@ describe("live destination registry", () => {
     expect(findLiveDestination("connections.storage")?.key).toBe(
       "settings.storage"
     )
-    // Teleport moved to its own tab under Data controls.
-    expect(findLiveDestination("connections.teleport")?.key).toBe(
-      "settings.teleport"
+    // Teleport moved to its own tab under Data controls and preserves repo aliases.
+    const teleport = findLiveDestination("connections.teleport")
+    expect(teleport?.key).toBe("settings.teleport")
+    expect(teleport?.aliases).toEqual(
+      expect.arrayContaining(["github", "repositories"])
     )
     expect(findLiveDestination("connections.nope")).toBeNull()
     expect(findLiveDestination("nope")).toBeNull()

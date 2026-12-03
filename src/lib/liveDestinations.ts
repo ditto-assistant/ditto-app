@@ -245,7 +245,14 @@ const TAB_DESTINATIONS: Record<
     label: "Teleport",
     description:
       "Move coding sessions and repositories between your machines and Ditto Cloud.",
-    aliases: ["teleport", "capsules", "offload", "cloud session"],
+    aliases: [
+      "teleport",
+      "capsules",
+      "offload",
+      "cloud session",
+      "github",
+      "repositories",
+    ],
   },
   storage: {
     label: "Private storage",

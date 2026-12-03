@@ -309,6 +309,41 @@ describe("LocalComputerTabContent", () => {
     expect(screen.queryByTestId("panel-edge")).toBeNull()
   })
 
+  it("does not display unknown bridge or network status as off before status loads", async () => {
+    installDesktopMock()
+    window.dittoDesktop!.capabilities!.obsidianStatus = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "unavailable" })
+    window.dittoDesktop!.capabilities!.omnisynthStatus = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "unavailable" })
+    window.dittoDesktop!.egressTunnel!.status = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "unavailable" })
+    window.dittoDesktop!.edgeNode!.status = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "unavailable" })
+
+    render(() => <LocalComputerTabContent />)
+    flush()
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Connect local desktop apps like Obsidian and OmniSynth."
+        )
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "Manage home-network cloud browser routing and optional shadow-test network contribution."
+        )
+      ).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/Obsidian off/)).toBeNull()
+    expect(screen.queryByText(/Cloud browser routing off/)).toBeNull()
+    expect(screen.queryByText(/Ditto Edge off/)).toBeNull()
+  })
+
   it("closes any open drawer and reloads account-scoped state on uid change", async () => {
     const { memoryStatus } = installDesktopMock()
     render(() => <LocalComputerTabContent />)

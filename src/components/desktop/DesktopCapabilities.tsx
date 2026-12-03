@@ -321,8 +321,8 @@ export function DesktopWorkspaceTasksPanel() {
     })
   })
 
-  createEffect(piRefreshTick, (tick) => {
-    if (tick === 0 || !uid() || !api) return
+  createEffect(piRefreshTick, (_tick, previous) => {
+    if (previous === undefined || !uid() || !api) return
     void refreshPi()
   })
 
