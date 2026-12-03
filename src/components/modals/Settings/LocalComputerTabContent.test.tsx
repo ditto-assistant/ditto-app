@@ -13,7 +13,15 @@ const mocks = vi.hoisted(() => ({
   uid: "user-a",
   revision: (() => 0) as () => number,
   requestCode: vi.fn(),
+  toastError: vi.fn(),
   features: { obsidian: true, ditto_edge: true } as Record<string, boolean>,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    error: (...args: unknown[]) => mocks.toastError(...args),
+    success: vi.fn(),
+  },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -159,6 +167,7 @@ beforeEach(() => {
   mocks.uid = "user-a"
   mocks.features = { obsidian: true, ditto_edge: true }
   mocks.requestCode.mockReset()
+  mocks.toastError.mockReset()
   const [revision, update] = createSignal(0)
   mocks.revision = revision
   setRevision = update
@@ -248,6 +257,31 @@ describe("LocalComputerTabContent", () => {
       expect(screen.getByTestId("panel-egress")).toBeInTheDocument()
       expect(screen.getByTestId("panel-edge")).toBeInTheDocument()
     })
+  })
+
+  it("surfaces failed and rejected memory scan IPC calls cleanly", async () => {
+    const { memoryScan } = installDesktopMock()
+    render(() => <LocalComputerTabContent />)
+    flush()
+
+    memoryScan.mockResolvedValueOnce({ ok: false, error: "scan_failed" })
+    fireEvent.click(screen.getByTestId("local-computer-scan-memory"))
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The scan stopped. Try again."
+      )
+    )
+    expect(screen.getByTestId("local-computer-scan-memory")).not.toBeDisabled()
+
+    mocks.toastError.mockReset()
+    memoryScan.mockRejectedValueOnce(new Error("ipc crashed"))
+    fireEvent.click(screen.getByTestId("local-computer-scan-memory"))
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The scan stopped. Try again."
+      )
+    )
+    expect(screen.getByTestId("local-computer-scan-memory")).not.toBeDisabled()
   })
 
   it("closes any open drawer and reloads account-scoped state on uid change", async () => {

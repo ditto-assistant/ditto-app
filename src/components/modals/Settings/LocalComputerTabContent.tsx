@@ -38,6 +38,7 @@ import { requestCode } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { desktopIdentity, unwrapIdentity } from "@/lib/desktopIdentity"
 import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import { toast } from "@/lib/toast"
 import type {
   DesktopEdgeNodeStatus,
   DesktopEgressTunnelStatus,
@@ -266,8 +267,17 @@ const LocalComputerTabContent: Component = () => {
     if (!account || !capApi || scanningMemory()) return
     setScanningMemory(true)
     try {
-      await capApi.memoryScan(account)
-      if (uid() === account) void refreshCapabilities(account)
+      const result = await capApi.memoryScan(account)
+      if (uid() !== account) return
+      if (!result?.ok) {
+        toast.error(t(msg("The scan stopped. Try again.")))
+        return
+      }
+      void refreshCapabilities(account)
+    } catch {
+      if (uid() === account) {
+        toast.error(t(msg("The scan stopped. Try again.")))
+      }
     } finally {
       if (uid() === account) setScanningMemory(false)
     }

@@ -154,6 +154,20 @@ describe("CodeRemotePanel", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("thread-online")
     expect(onNavigate).toHaveBeenCalledOnce()
 
+    // Header gear routes to Ditto Code on web and On this computer in Ditto Desktop.
+    const manageButton = screen.getByRole("button", {
+      name: "Manage connected devices",
+    })
+    await fireEvent.click(manageButton)
+    expect(mocks.requestSettings).toHaveBeenLastCalledWith("ditto-code")
+    window.dittoDesktop = { identity: {} } as unknown as Window["dittoDesktop"]
+    try {
+      await fireEvent.click(manageButton)
+      expect(mocks.requestSettings).toHaveBeenLastCalledWith("local-computer")
+    } finally {
+      delete window.dittoDesktop
+    }
+
     // Collapsing hides the list body via both hidden attribute and display: none.
     const toggle = screen.getByRole("button", { name: /Remote sessions/ })
     const listBody = document.getElementById("code-remote-sessions-list")
