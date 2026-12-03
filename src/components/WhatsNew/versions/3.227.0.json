@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Google Messages in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use local and cloud conversations together",
+          "description": "Google Messages on Ditto Desktop brings local and cloud conversations together, with chats syncing across devices. Spam filtering helps keep unwanted messages out, and Ditto encrypts media as it syncs."
+        }
+      ]
+    }
+  ]
+}
