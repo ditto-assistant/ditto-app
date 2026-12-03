@@ -134,6 +134,10 @@ export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
 
+// On-demand managed Bittensor spending wallets (DITTO-3510 / DITTO-3515):
+// strictly separate from sign-in wallets. Ships OFF by default.
+export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

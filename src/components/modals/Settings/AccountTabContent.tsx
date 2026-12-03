@@ -64,6 +64,7 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
 import { WalletKeysSection } from "@/components/modals/Settings/WalletKeysSection"
+import { ManagedWalletsSection } from "@/components/modals/Settings/ManagedWalletsSection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -1051,6 +1052,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
 
       <SignInSecuritySection fallbackEmail={() => user()?.email} />
       <WalletKeysSection />
+      <ManagedWalletsSection />
 
       <SettingsGroup
         title={<T>Signed-in accounts</T>}
