@@ -496,7 +496,15 @@ async function hydrateServerOrderFromCloud(
 }
 
 function handleCrossWindowStorage(event: StorageEvent): void {
-  if (event.key !== discordServerOrderStorageKey(activeScopeUid)) return
+  const expectedKey = discordServerOrderStorageKey(activeScopeUid)
+  if (event.key !== expectedKey || event.newValue === null) {
+    return
+  }
+  try {
+    if (localStorage.getItem(expectedKey) === null) return
+  } catch {
+    return
+  }
   const stored = readStoredDiscordServerOrderEnvelope(activeScopeUid)
   if (
     hasPendingSync &&

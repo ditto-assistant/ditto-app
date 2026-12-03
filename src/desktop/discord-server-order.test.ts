@@ -269,9 +269,11 @@ describe("useDiscordServerOrder persistence and cloud sync round-trip", () => {
       updatedAtMs: Date.now() + 1000,
       pendingSync: false,
     })
+    const uid404Key = discordServerOrderStorageKey("uid-404")
     window.dispatchEvent(
       new StorageEvent("storage", {
-        key: discordServerOrderStorageKey("uid-404"),
+        key: uid404Key,
+        newValue: localStorage.getItem(uid404Key),
       })
     )
     expect(controller.serverOrder()).toEqual([
@@ -510,13 +512,13 @@ describe("useDiscordServerOrder persistence and cloud sync round-trip", () => {
     })
 
     // Simulate another window writing a legacy bare-array value (parsed with updatedAtMs: 0).
-    localStorage.setItem(
-      discordServerOrderStorageKey("uid-legacy-storage"),
-      JSON.stringify(["acct-1::g2", "acct-1::g1"])
-    )
+    const legacyStorageKey = discordServerOrderStorageKey("uid-legacy-storage")
+    const legacyPayload = JSON.stringify(["acct-1::g2", "acct-1::g1"])
+    localStorage.setItem(legacyStorageKey, legacyPayload)
     window.dispatchEvent(
       new StorageEvent("storage", {
-        key: discordServerOrderStorageKey("uid-legacy-storage"),
+        key: legacyStorageKey,
+        newValue: legacyPayload,
       })
     )
     expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
@@ -616,5 +618,34 @@ describe("useDiscordServerOrder persistence and cloud sync round-trip", () => {
     expect(
       readStoredDiscordServerOrderEnvelope("uid-migrate-anon").serverOrder
     ).toEqual(["acct-1::g2", "acct-1::g1"])
+  })
+
+  it("ignores storage removal events so anonymous windows keep their in-memory order", () => {
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    controller.reorderServer(["acct-1::g1", "acct-1::g2"], "acct-1::g2", 0)
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+
+    const anonKey = discordServerOrderStorageKey(null)
+    localStorage.removeItem(anonKey)
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: anonKey,
+        newValue: null,
+        oldValue: JSON.stringify({
+          version: 1,
+          serverOrder: ["acct-1::g2", "acct-1::g1"],
+          updatedAtMs: Date.now(),
+          pendingSync: false,
+        }),
+      })
+    )
+
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
   })
 })
