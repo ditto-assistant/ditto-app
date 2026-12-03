@@ -6,7 +6,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { Minus, Palette, Plus, SlidersHorizontal, Type } from "lucide-solid"
+import { Minus, Plus, SlidersHorizontal, Type } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   Tooltip,
@@ -27,15 +27,12 @@ import AppAvatar from "./AppAvatar"
 import {
   aiAppKey,
   chatAppsShowLabels,
-  chatAppsTileStyle,
   hideChatApp,
   isChatAppHidden,
   messagingAppKey,
-  setChatAppsTileStyle,
   showAllChatApps,
   showChatApp,
   toggleChatAppsLabels,
-  toggleChatAppsTileStyle,
 } from "./chatAppsPrefs"
 import {
   type SidebarContextMenuTrigger,
@@ -68,10 +65,9 @@ type SidebarAppEntry =
  * Connected first-party apps in the pane (Telegram, Slack, Discord… plus
  * backend-promoted AI apps like Claude, ChatGPT/Codex, Grok, Cursor…).
  *
- * Defaults to a compact home-screen tile grid (icon tiles, no text labels) so
- * accounts with many connected apps keep "Your agents" immediately reachable.
- * Users can toggle labels on/off, switch between neutral light-backdrop tiles
- * and solid brand-color tiles for contrast on any theme, and hide/restore apps.
+ * Defaults to a compact home-screen tile grid (solid brand-color icon tiles,
+ * no text labels) so accounts with many connected apps keep "Your agents"
+ * immediately reachable. Users can toggle labels on/off and hide/restore apps.
  */
 export default function ChatAppsSection(props: {
   apps: Accessor<
@@ -96,7 +92,6 @@ export default function ChatAppsSection(props: {
 
   const aiApps = () => props.aiApps?.() ?? []
   const showLabels = () => chatAppsShowLabels()
-  const tileStyle = () => chatAppsTileStyle()
 
   // The agent rows' rule: phone home is a full-screen inbox, not a pane
   // beside an open chat, so nothing is marked selected there.
@@ -208,11 +203,6 @@ export default function ChatAppsSection(props: {
   const labelsToggleLabel = () =>
     showLabels() ? t(msg("Hide app labels")) : t(msg("Show app labels"))
 
-  const styleToggleLabel = () =>
-    tileStyle() === "solid"
-      ? t(msg("Use light tile backdrop"))
-      : t(msg("Use solid color tiles"))
-
   return (
     <Show when={hasAny()}>
       <section
@@ -258,26 +248,6 @@ export default function ChatAppsSection(props: {
                 {labelsToggleLabel()}
               </TooltipContent>
             </Tooltip>
-            <Tooltip
-              placement="bottom"
-              gutter={6}
-              open={props.mobile ? false : undefined}
-            >
-              <TooltipTrigger
-                type="button"
-                class="bot-apps-head__btn"
-                data-testid="apps-toggle-style"
-                aria-pressed={tileStyle() === "solid" ? "true" : "false"}
-                aria-label={styleToggleLabel()}
-                title={props.mobile ? styleToggleLabel() : undefined}
-                onClick={() => toggleChatAppsTileStyle()}
-              >
-                <Palette size={14} aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent class="bot-apps-tooltip">
-                {styleToggleLabel()}
-              </TooltipContent>
-            </Tooltip>
             <Show
               when={editing()}
               fallback={
@@ -316,35 +286,6 @@ export default function ChatAppsSection(props: {
           </div>
         </div>
 
-        <Show when={editing()}>
-          <div class="bot-apps-edit-bar" data-testid="apps-edit-bar">
-            <div
-              class="bot-apps-style-switch"
-              role="group"
-              aria-label={t(msg("App tile style"))}
-            >
-              <button
-                type="button"
-                class="bot-apps-style-switch__opt"
-                data-testid="apps-style-light"
-                aria-pressed={tileStyle() === "light" ? "true" : "false"}
-                onClick={() => setChatAppsTileStyle("light")}
-              >
-                <T>Light tiles</T>
-              </button>
-              <button
-                type="button"
-                class="bot-apps-style-switch__opt"
-                data-testid="apps-style-solid"
-                aria-pressed={tileStyle() === "solid" ? "true" : "false"}
-                onClick={() => setChatAppsTileStyle("solid")}
-              >
-                <T>Color tiles</T>
-              </button>
-            </div>
-          </div>
-        </Show>
-
         <Show
           when={visibleEntries().length > 0}
           fallback={
@@ -368,7 +309,7 @@ export default function ChatAppsSection(props: {
             class="bot-apps-grid"
             aria-label={heading()}
             data-labels={showLabels() ? "shown" : "hidden"}
-            data-tile-style={tileStyle()}
+            data-tile-style="solid"
           >
             <For each={visibleEntries()} keyed={(entry) => entry.key}>
               {(entry) => {
@@ -427,7 +368,6 @@ export default function ChatAppsSection(props: {
                             mcpClient={entry().mcpClient}
                             size={tileIconSize()}
                             active={!editing() && entry().active}
-                            tileStyle={tileStyle()}
                           />
                           <Show when={editing()}>
                             <span
@@ -492,7 +432,7 @@ export default function ChatAppsSection(props: {
               class="bot-apps-grid bot-apps-grid--hidden"
               aria-label={t(msg("Hidden apps"))}
               data-labels="shown"
-              data-tile-style={tileStyle()}
+              data-tile-style="solid"
             >
               <For each={hiddenEntries()} keyed={(entry) => entry.key}>
                 {(entry) => (
@@ -511,7 +451,6 @@ export default function ChatAppsSection(props: {
                           provider={entry().provider}
                           mcpClient={entry().mcpClient}
                           size={props.mobile ? 44 : 34}
-                          tileStyle={tileStyle()}
                         />
                         <span
                           class="bot-app-tile__edit-badge bot-app-tile__edit-badge--show"

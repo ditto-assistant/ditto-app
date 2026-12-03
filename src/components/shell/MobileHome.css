@@ -209,9 +209,6 @@
 .studio-sidebar.is-mobile-home .bot-apps-head .bot-heading {
   padding: 0;
 }
-.studio-sidebar.is-mobile-home .bot-apps-edit-bar {
-  padding: 4px 16px 6px;
-}
 .studio-sidebar.is-mobile-home .bot-apps-grid {
   grid-template-columns: repeat(auto-fill, 48px);
   gap: 10px 12px;
