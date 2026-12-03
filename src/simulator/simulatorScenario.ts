@@ -135,6 +135,28 @@ export function simulatorScenario(): SimulatorScenario {
   return cached
 }
 
+const DEMO_KEY = "ditto.simulator.demo"
+let demoCached: boolean | null = null
+
+/**
+ * `?demo`: recording a product video. Drops the 55 synthetic "Archive
+ * assistant" agents that exist for directory pagination QA, so the sidebar
+ * looks like a real account. Kept for the tab, like `?scenario`, because the
+ * router can drop the query before fixtures are read.
+ */
+export function simulatorDemoMode(): boolean {
+  if (demoCached !== null) return demoCached
+  if (typeof window === "undefined") return (demoCached = false)
+  const on = new URLSearchParams(window.location.search).has("demo")
+  try {
+    if (on) window.sessionStorage.setItem(DEMO_KEY, "1")
+    demoCached = on || window.sessionStorage.getItem(DEMO_KEY) === "1"
+  } catch {
+    demoCached = on
+  }
+  return demoCached
+}
+
 /**
  * This load's Terms state: `?terms=never|outdated|current` (read once, not
  * kept, so a reload without it is the scenario's own state, as if the server

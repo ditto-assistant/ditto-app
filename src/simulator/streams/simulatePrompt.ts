@@ -106,7 +106,7 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // "connect my own Discord bot": the discord_bot_setup tool's card, so the
   // inline setup can be exercised in a real chat turn.
   if (
-    /\b(set ?up|connect|add|use)\b.*\b(own|my)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
+    /\b(set ?up|connect|add|use)\b.*\b(own|my|a)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
       inputText
     )
   ) {
@@ -122,7 +122,7 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       }),
     })
     const text =
-      "Here's the setup. Everything happens in the card: paste your bot token into its masked field, and it goes straight to your Secrets, never into this chat."
+      "Love it. Your bot will answer in your server with its own name and avatar, powered by me. Four quick steps, all in this card. Your token goes straight into your encrypted Secrets, never into this chat."
     opts.textCallback?.(text)
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
     opts.onPairID?.(memory.id)

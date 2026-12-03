@@ -11,6 +11,7 @@ import {
 import {
   isEmptyAccountScenario,
   isNewUserScenario,
+  simulatorDemoMode,
   simulatorScenario,
 } from "./simulatorScenario"
 import {
@@ -1214,7 +1215,7 @@ export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
   // Quiet agents make the second directory page real without flooding Recents
   // with synthetic chats. Their main chats have not been opened in this run.
   ...Array.from(
-    { length: 55 },
+    { length: simulatorDemoMode() ? 0 : 55 },
     (_, index): SimulatorChatAgentRow => ({
       id: `sim-archive-assistant-${index + 1}`,
       kind: "chat",
