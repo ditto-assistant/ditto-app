@@ -21,20 +21,30 @@ describe("pcmAudio", () => {
     expect(resampleFloat32(sameRate, 16000, 16000)).toBe(sameRate)
   })
 
-  it("attenuates out-of-band frequencies above output Nyquist when downsampling", () => {
-    // 16 kHz tone at 48 kHz sample rate (3 samples per cycle) aliases to DC without
-    // window averaging; averaging across each 3-sample decimation window cancels it.
-    const highFreq48k = new Float32Array(480)
-    for (let i = 0; i < highFreq48k.length; i += 1) {
-      highFreq48k[i] = Math.sin((2 * Math.PI * 16000 * i) / 48000)
+  it("attenuates out-of-band frequencies above output Nyquist when downsampling while preserving speech band", () => {
+    // 1 kHz speech-band tone at 48 kHz should pass through cleanly
+    const speech48k = new Float32Array(960)
+    for (let i = 0; i < speech48k.length; i += 1) {
+      speech48k[i] = Math.sin((2 * Math.PI * 1000 * i) / 48000)
     }
-    const downsampled = resampleFloat32(
-      highFreq48k,
-      48000,
-      DICTATION_SAMPLE_RATE
-    )
-    const outputRms = computeRmsLevel(downsampled)
-    expect(outputRms).toBeLessThan(0.01)
+    const speech16k = resampleFloat32(speech48k, 48000, DICTATION_SAMPLE_RATE)
+    expect(computeRmsLevel(speech16k.subarray(20, 300))).toBeGreaterThan(0.9)
+
+    // 12 kHz and 16 kHz tones are above the 8 kHz Nyquist of 16 kHz PCM and
+    // must be strongly attenuated by the windowed-sinc anti-aliasing filter.
+    for (const freq of [12000, 16000]) {
+      const highFreq48k = new Float32Array(960)
+      for (let i = 0; i < highFreq48k.length; i += 1) {
+        highFreq48k[i] = Math.sin((2 * Math.PI * freq * i) / 48000)
+      }
+      const downsampled = resampleFloat32(
+        highFreq48k,
+        48000,
+        DICTATION_SAMPLE_RATE
+      )
+      const interior = downsampled.subarray(20, downsampled.length - 20)
+      expect(computeRmsLevel(interior)).toBeLessThan(0.05)
+    }
   })
 
   it("converts Float32 samples to clamped Int16 PCM and base64", () => {

@@ -332,6 +332,39 @@ describe("ElevenLabsRealtimeClient", () => {
     expect(socket.closedWith?.code).toBe(1000)
   })
 
+  it("treats commit_throttled during final commit as non-fatal but unacknowledged", async () => {
+    let socket!: MockRealtimeSocket
+    const onError = vi.fn()
+
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_throttled",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      { onError }
+    )
+
+    client.connect()
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_throttled",
+      config: {},
+    })
+
+    const done = client.commitAndClose(800)
+    socket.emitServerMessage({
+      message_type: "commit_throttled",
+      error: "Commit throttled",
+    })
+    expect(await done).toBe(false)
+    expect(onError).not.toHaveBeenCalled()
+    expect(socket.closedWith?.code).toBe(1000)
+  })
+
   it("fails with buffer_overflow instead of silently evicting pre-session chunks", () => {
     let socket!: MockRealtimeSocket
     const onError = vi.fn()

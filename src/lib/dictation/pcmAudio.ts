@@ -1,7 +1,10 @@
 export const DICTATION_SAMPLE_RATE = 16000
 
 /**
- * Linearly resamples mono Float32 PCM from inputSampleRate to targetSampleRate.
+ * Resamples mono Float32 PCM from inputSampleRate to targetSampleRate.
+ * Uses a Hamming-windowed sinc low-pass FIR filter when downsampling to
+ * attenuate out-of-band energy above the target Nyquist frequency, and linear
+ * interpolation when upsampling.
  */
 export function resampleFloat32(
   input: Float32Array,
@@ -21,17 +24,43 @@ export function resampleFloat32(
   const outputLength = Math.max(1, Math.round(input.length / ratio))
   const output = new Float32Array(outputLength)
 
-  for (let i = 0; i < outputLength; i += 1) {
-    const start = Math.floor(i * ratio)
-    const end = Math.min(
-      input.length,
-      Math.max(start + 1, Math.floor((i + 1) * ratio))
-    )
-    let sum = 0
-    for (let j = start; j < end; j += 1) {
-      sum += input[j]!
+  if (ratio > 1) {
+    // Low-pass cutoff at 0.45 * targetSampleRate (7.2 kHz for 16 kHz target)
+    // to suppress frequencies above the target Nyquist before decimation.
+    const cutoff = 0.45 / ratio
+    const halfWidth = Math.max(6, Math.min(24, Math.ceil(ratio * 4)))
+
+    for (let i = 0; i < outputLength; i += 1) {
+      const center = i * ratio
+      const first = Math.max(0, Math.floor(center) - halfWidth)
+      const last = Math.min(input.length - 1, Math.floor(center) + halfWidth)
+      let weightedSum = 0
+      let weightTotal = 0
+
+      for (let j = first; j <= last; j += 1) {
+        const dx = j - center
+        const u = dx / halfWidth
+        if (Math.abs(u) > 1) continue
+        const x = 2 * cutoff * dx
+        const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)
+        const window = 0.54 + 0.46 * Math.cos(Math.PI * u)
+        const weight = sinc * window
+        weightedSum += input[j]! * weight
+        weightTotal += weight
+      }
+
+      output[i] = weightTotal !== 0 ? weightedSum / weightTotal : 0
     }
-    output[i] = sum / (end - start)
+
+    return output
+  }
+
+  for (let i = 0; i < outputLength; i += 1) {
+    const srcIndex = i * ratio
+    const low = Math.floor(srcIndex)
+    const high = Math.min(low + 1, input.length - 1)
+    const frac = srcIndex - low
+    output[i] = input[low]! * (1 - frac) + input[high]! * frac
   }
 
   return output

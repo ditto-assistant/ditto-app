@@ -393,7 +393,7 @@ export class ElevenLabsRealtimeClient {
 
     if (FATAL_SERVER_ERROR_TYPES.has(messageType)) {
       if (this.committing && NON_FATAL_COMMIT_CLOSE_ERRORS.has(messageType)) {
-        this.resolveCommitWaiter(true)
+        this.resolveCommitWaiter(messageType !== "commit_throttled")
         return
       }
       const message =
