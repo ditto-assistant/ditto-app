@@ -9,12 +9,18 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { clearFocusedCodeRouter, focusCodeRouter } from "./codeModeState"
+import {
+  clearFocusedCodeRouter,
+  focusCodeRouter,
+  focusedCodeRouter,
+} from "./codeModeState"
 import { CodeRoutersSection } from "./CodeRoutersSection"
 
 const mocks = vi.hoisted(() => ({
-  routers: [] as ChatAgent[],
-  directoryPending: false,
+  routers: () => [] as ChatAgent[],
+  directoryPending: (() => false) as () => boolean,
+  directoryError: (() => false) as () => boolean,
+  refetchDirectory: vi.fn(),
   activeThreadId: null as string | null,
   sessions: [] as Session[],
   scopedRows: {} as Record<string, Session[]>,
@@ -31,9 +37,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/components/shell/agentPane", () => ({
   useAgentPaneDirectory: () => ({
-    routers: () => mocks.routers,
+    routers: () => mocks.routers(),
     directory: {
-      isPending: () => mocks.directoryPending,
+      isPending: () => mocks.directoryPending(),
+      isError: () => mocks.directoryError(),
+      refetch: () => mocks.refetchDirectory(),
     },
   }),
 }))
@@ -129,8 +137,10 @@ const makeSession = (id: string, extra: Partial<Session> = {}): Session => ({
 })
 
 beforeEach(() => {
-  mocks.routers = []
-  mocks.directoryPending = false
+  mocks.routers = () => []
+  mocks.directoryPending = () => false
+  mocks.directoryError = () => false
+  mocks.refetchDirectory.mockReset()
   mocks.activeThreadId = null
   mocks.sessions = []
   mocks.scopedRows = {}
@@ -168,10 +178,14 @@ describe("CodeRoutersSection", () => {
       name: "CI runner",
       metadata: { inference: { endpointId: "ep-ci", slug: "ci" } },
     })
-    mocks.routers = [laptop, ci]
+    mocks.routers = () => [laptop, ci]
     mocks.scopedRows["inference:laptop"] = [
       makeSession("inference:laptop", {
         title: "inference:laptop",
+        agentId: "inference:laptop",
+      }),
+      makeSession("laptop-untitled", {
+        title: "   ",
         agentId: "inference:laptop",
       }),
       makeSession("laptop-run-1", {
@@ -236,7 +250,10 @@ describe("CodeRoutersSection", () => {
 
     const threadsRegion = screen.getByRole("region", { name: "laptop threads" })
     expect(
-      within(threadsRegion).getByRole("button", { name: /Main thread/ })
+      within(threadsRegion).getByRole("button", { name: /^Main thread/ })
+    ).toBeVisible()
+    expect(
+      within(threadsRegion).getByRole("button", { name: /^Untitled chat/ })
     ).toBeVisible()
     const runBtn = within(threadsRegion).getByRole("button", {
       name: /^Fix router retry backoff/,
@@ -275,19 +292,20 @@ describe("CodeRoutersSection", () => {
     expect(listBody).toHaveStyle({ display: "none" })
   })
 
-  it("auto-expands a Router requested via focusCodeRouter and filters by searchQuery", () => {
+  it("auto-expands a Router requested via focusCodeRouter, consumes the request, and filters by searchQuery", () => {
     const work = makeRouter("inference:work", { name: "inference:work" })
     const dev = makeRouter("inference:dev", { name: "inference:dev" })
-    mocks.routers = [work, dev]
+    mocks.routers = () => [work, dev]
     mocks.scopedRows["inference:dev"] = [
       makeSession("dev-t1", { title: "Debug build", agentId: "inference:dev" }),
     ]
 
     const [query, setQuery] = createSignal("")
-    render(() => <CodeRoutersSection searchQuery={query} />)
+    const first = render(() => <CodeRoutersSection searchQuery={query} />)
 
     focusCodeRouter("inference:dev")
     flush()
+    expect(focusedCodeRouter()).toBeNull()
     expect(screen.getByRole("button", { name: /dev/ })).toHaveAttribute(
       "aria-expanded",
       "true"
@@ -299,5 +317,84 @@ describe("CodeRoutersSection", () => {
     flush()
     expect(screen.getByRole("button", { name: /work/ })).toBeVisible()
     expect(screen.queryByRole("button", { name: /^dev/ })).toBeNull()
+
+    // Unmounting and remounting must not replay the already-handled focus request.
+    first.unmount()
+    setQuery("")
+    render(() => <CodeRoutersSection searchQuery={query} />)
+    expect(screen.getByRole("button", { name: /dev/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
+  it("retries scrolling a focused Router when the directory resolves from pending", async () => {
+    const [routers, setRouters] = createSignal<ChatAgent[]>([])
+    const [pending, setPending] = createSignal(true)
+    mocks.routers = routers
+    mocks.directoryPending = pending
+
+    render(() => <CodeRoutersSection />)
+    focusCodeRouter("inference:delayed")
+    flush()
+    // Request stays pending until the directory resolves.
+    expect(focusedCodeRouter()?.id).toBe("inference:delayed")
+
+    const scrollSpy = vi.fn()
+    const origScrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollSpy
+    try {
+      setRouters([
+        makeRouter("inference:delayed", { name: "inference:delayed" }),
+      ])
+      setPending(false)
+      flush()
+      await Promise.resolve()
+
+      expect(focusedCodeRouter()).toBeNull()
+      expect(screen.getByRole("button", { name: /delayed/ })).toHaveAttribute(
+        "aria-expanded",
+        "true"
+      )
+      expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" })
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView
+    }
+  })
+
+  it("reports error status with a retry action when the directory fails with no Routers", async () => {
+    mocks.directoryError = () => true
+    const onStatusChange = vi.fn()
+    render(() => <CodeRoutersSection onStatusChange={onStatusChange} />)
+
+    expect(onStatusChange).toHaveBeenLastCalledWith("error")
+    const errorStatus = screen.getByTestId("code-routers-error")
+    expect(errorStatus).toBeVisible()
+    await fireEvent.click(
+      within(errorStatus).getByRole("button", { name: "Retry" })
+    )
+    expect(mocks.refetchDirectory).toHaveBeenCalledOnce()
+  })
+
+  it("keeps aria-controls and thread region IDs collision-free for punctuation-distinct Router IDs", async () => {
+    mocks.routers = () => [
+      makeRouter("inference:a.b", { name: "Router dot" }),
+      makeRouter("inference:a-b", { name: "Router dash" }),
+    ]
+    render(() => <CodeRoutersSection />)
+
+    const dotBtn = screen.getByRole("button", { name: /Router dot/ })
+    const dashBtn = screen.getByRole("button", { name: /Router dash/ })
+    await fireEvent.click(dotBtn)
+    await fireEvent.click(dashBtn)
+    flush()
+
+    const dotControls = dotBtn.getAttribute("aria-controls")
+    const dashControls = dashBtn.getAttribute("aria-controls")
+    expect(dotControls).toBeTruthy()
+    expect(dashControls).toBeTruthy()
+    expect(dotControls).not.toBe(dashControls)
+    expect(document.getElementById(dotControls!)).toBeTruthy()
+    expect(document.getElementById(dashControls!)).toBeTruthy()
   })
 })

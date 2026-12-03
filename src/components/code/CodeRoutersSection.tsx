@@ -28,10 +28,19 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { msg, T, useT } from "@/i18n"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
-import { clearCodeTask, focusedCodeRouter } from "./codeModeState"
+import {
+  clearCodeTask,
+  clearFocusedCodeRouter,
+  focusedCodeRouter,
+} from "./codeModeState"
 import type { JSX } from "@solidjs/web"
 
-export type CodeRoutersStatus = "pending" | "empty" | "has-routers"
+export type CodeRoutersStatus =
+  | "pending"
+  | "empty"
+  | "has-routers"
+  | "stale"
+  | "error"
 
 function shortAge(iso: string | Date | null | undefined, now: number): string {
   if (!iso) return ""
@@ -51,14 +60,15 @@ function shortAge(iso: string | Date | null | undefined, now: number): string {
 function routerThreadTitle(
   session: Session,
   router: ChatAgent,
-  mainLabel: string
+  mainLabel: string,
+  untitledLabel: string
 ): string {
   const isMain = session.id === router.mainThreadId || session.id === router.id
   const raw = session.title.trim()
   if (isMain && (!raw || raw.toLowerCase().startsWith("inference:"))) {
     return mainLabel
   }
-  return raw || mainLabel
+  return raw || untitledLabel
 }
 
 /**
@@ -118,25 +128,47 @@ export function CodeRoutersSection(props: {
     return match?.id ?? ""
   })
 
-  // Opening a Router from the Launcher focuses and expands it here.
-  createEffect(focusedCodeRouter, (target) => {
-    if (!target) return
-    setSectionCollapsed(false)
-    setExpandedRouters((prev) => ({ ...prev, [target.id]: true }))
-    queueMicrotask(() => {
-      const escaped =
-        typeof CSS !== "undefined" && typeof CSS.escape === "function"
-          ? CSS.escape(target.id)
-          : target.id.replace(/["\\]/g, "\\$&")
-      document
-        .querySelector<HTMLElement>(`[data-code-router-id="${escaped}"]`)
-        ?.scrollIntoView?.({ block: "nearest" })
-    })
-  })
+  // Opening a Router from the Launcher focuses and expands it here. Track the
+  // directory list too so a request issued while the directory is pending
+  // retries once the Router row arrives, and consume the request once applied
+  // so remounting the panel does not replay it.
+  createEffect(
+    () => ({
+      target: focusedCodeRouter(),
+      routers: visibleRouters(),
+      all: allRouters(),
+      pending: pane.directory?.isPending?.() ?? false,
+    }),
+    ({ target, routers, all, pending }) => {
+      if (!target) return
+      setSectionCollapsed(false)
+      setExpandedRouters((prev) => ({ ...prev, [target.id]: true }))
+      const present = routers.some((router) => router.id === target.id)
+      if (!present) {
+        if (!pending && !all.some((router) => router.id === target.id)) {
+          clearFocusedCodeRouter()
+        }
+        return
+      }
+      clearFocusedCodeRouter()
+      queueMicrotask(() => {
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(target.id)
+            : target.id.replace(/["\\]/g, "\\$&")
+        document
+          .querySelector<HTMLElement>(`[data-code-router-id="${escaped}"]`)
+          ?.scrollIntoView?.({ block: "nearest" })
+      })
+    }
+  )
 
   const status = createMemo<CodeRoutersStatus>(() => {
-    if (allRouters().length > 0) return "has-routers"
+    if (allRouters().length > 0) {
+      return pane.directory?.isError?.() ? "stale" : "has-routers"
+    }
     if (pane.directory?.isPending?.()) return "pending"
+    if (pane.directory?.isError?.()) return "error"
     return "empty"
   })
 
@@ -159,7 +191,27 @@ export function CodeRoutersSection(props: {
   const bodyId = "code-routers-list"
 
   return (
-    <Show when={visibleRouters().length > 0}>
+    <Show
+      when={visibleRouters().length > 0}
+      fallback={
+        <Show when={status() === "error"}>
+          <p
+            class="studio-sidebar-status"
+            role="status"
+            data-testid="code-routers-error"
+          >
+            <T>Couldn't load routers.</T>{" "}
+            <button
+              type="button"
+              class="code-link"
+              onClick={() => void pane.directory?.refetch?.()}
+            >
+              <T>Retry</T>
+            </button>
+          </p>
+        </Show>
+      }
+    >
       <section
         class="studio-section code-repo-section code-routers-section"
         aria-label={t(msg("Routers"))}
@@ -199,7 +251,7 @@ export function CodeRoutersSection(props: {
                 routerEndpointName(router()) || t(msg("Router"))
               const expanded = () => isRouterExpanded(router().id)
               const threadsListId = () =>
-                `code-router-threads-${router().id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+                `code-router-threads-${encodeURIComponent(router().id)}`
               const unread = () => router().unreadMessages ?? 0
               return (
                 <div
@@ -360,7 +412,12 @@ function CodeRouterThreads(props: {
           const harness = () =>
             inferenceHarnessLabel(session().metadata?.inference?.harness)
           const title = () =>
-            routerThreadTitle(session(), props.router, t(msg("Main thread")))
+            routerThreadTitle(
+              session(),
+              props.router,
+              t(msg("Main thread")),
+              t(msg("Untitled chat"))
+            )
           const press = longPress.rowHandlers((trigger) =>
             contextMenus.openThreadContextMenu(trigger, session(), {
               isMain: isMainThread(session()),

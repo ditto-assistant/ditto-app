@@ -71,6 +71,8 @@ describe("Router endpoint agents", () => {
   })
   it.each([
     { name: "inference:work" },
+    { id: "external:inference-nothex", name: "Ordinary" },
+    { id: "external:inference-1234", name: "Short hex" },
     { metadata: { inference: { slug: "work" } } },
     { metadata: { inference: { endpointId: "  " } } },
     { metadata: { source: "inference:work" } },
@@ -90,6 +92,11 @@ describe("Router endpoint agents", () => {
     expect(
       routerEndpointName(parse({ id: "inference:staging", name: "" }))
     ).toBe("staging")
+    expect(
+      routerEndpointName(
+        parse({ id: "external:inference-0b16c0000000", name: "" })
+      )
+    ).toBe("0b16c0000000")
   })
   it("identifies Router threads while excluding Ditto Code jobs and plain chats", () => {
     const routerAgent = parse({

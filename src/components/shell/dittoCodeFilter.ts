@@ -38,6 +38,7 @@ export function isDittoCodeAgent(
 
 const ROUTER_TITLE_PREFIX = "inference:"
 const LEGACY_ROUTER_ID_PREFIX = "external:inference-"
+const LEGACY_ROUTER_ID_PATTERN = /^external:inference-[0-9a-f]{12}$/
 
 function hasInferencePrefix(value: unknown): boolean {
   return (
@@ -51,7 +52,7 @@ function hasInferenceIdPrefix(value: unknown): boolean {
   const trimmed = value.trim().toLowerCase()
   return (
     trimmed.startsWith(ROUTER_TITLE_PREFIX) ||
-    trimmed.startsWith(LEGACY_ROUTER_ID_PREFIX)
+    LEGACY_ROUTER_ID_PATTERN.test(trimmed)
   )
 }
 
@@ -62,6 +63,16 @@ function stripInferencePrefix(value: unknown): string {
     return trimmed.slice(ROUTER_TITLE_PREFIX.length).trim()
   }
   return trimmed
+}
+
+function stripInferenceIdPrefix(value: unknown): string {
+  if (typeof value !== "string") return ""
+  const trimmed = value.trim()
+  const lower = trimmed.toLowerCase()
+  if (LEGACY_ROUTER_ID_PATTERN.test(lower)) {
+    return trimmed.slice(LEGACY_ROUTER_ID_PREFIX.length).trim()
+  }
+  return stripInferencePrefix(trimmed)
 }
 
 /**
@@ -134,12 +145,12 @@ export function routerEndpointName(agent: ChatAgent): string {
       ? (inference as { slug?: unknown }).slug
       : undefined
   if (typeof slug === "string" && slug.trim()) return slug.trim()
-  if (hasInferencePrefix(agent.id)) {
-    const fromId = stripInferencePrefix(agent.id)
+  if (hasInferenceIdPrefix(agent.id)) {
+    const fromId = stripInferenceIdPrefix(agent.id)
     if (fromId) return fromId
   }
-  if (hasInferencePrefix(agent.mainThreadId)) {
-    const fromMain = stripInferencePrefix(agent.mainThreadId)
+  if (hasInferenceIdPrefix(agent.mainThreadId)) {
+    const fromMain = stripInferenceIdPrefix(agent.mainThreadId)
     if (fromMain) return fromMain
   }
   if (hasInferencePrefix(agent.metadata.source)) {
