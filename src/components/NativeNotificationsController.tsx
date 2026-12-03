@@ -322,7 +322,9 @@ export default function NativeNotificationsController() {
               !requiresPasskey &&
               actionId === "APPROVE_ACTION"
             ) {
-              void allowToolApproval(approvalId)
+              void allowToolApproval(approvalId).finally(() => {
+                void refreshNotificationInbox()
+              })
               return
             }
             if (
@@ -346,11 +348,15 @@ export default function NativeNotificationsController() {
                 Number.isFinite(parsedMins) && parsedMins > 0 ? parsedMins : 15
               void allowToolApproval(approvalId, {
                 grantDurationMinutes: Math.max(1, Math.min(60, mins)),
+              }).finally(() => {
+                void refreshNotificationInbox()
               })
               return
             }
             if (approvalId && actionId === "DENY_ACTION") {
-              void declineToolApproval(approvalId)
+              void declineToolApproval(approvalId).finally(() => {
+                void refreshNotificationInbox()
+              })
               return
             }
             handleNotificationTap({

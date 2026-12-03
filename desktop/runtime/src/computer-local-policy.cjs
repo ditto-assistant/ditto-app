@@ -125,8 +125,20 @@ function extractTargetCandidates(args, target) {
     candidates.push(clean);
     const base = path.basename(clean);
     if (base && base !== clean) candidates.push(base);
-    const stripped = base.endsWith(".app") ? base.slice(0, -4) : clean.endsWith(".app") ? clean.slice(0, -4) : "";
+    const stripped = base.endsWith(".app")
+      ? base.slice(0, -4)
+      : clean.endsWith(".app")
+        ? clean.slice(0, -4)
+        : "";
     if (stripped) candidates.push(stripped);
+    // Also extract any enclosing `.app` bundle segment (e.g.
+    // "/Applications/1Password.app/Contents/MacOS/1Password" -> "1password").
+    for (const seg of clean.split(/[\\/]+/)) {
+      if (seg.endsWith(".app") && seg.length > 4) {
+        candidates.push(seg);
+        candidates.push(seg.slice(0, -4));
+      }
+    }
   };
   if (target && typeof target === "object") {
     push(target.appBundleId);
@@ -333,9 +345,8 @@ class ComputerLocalPolicy {
       const toolLower = String(entry.toolName || "").toLowerCase();
       const redactTyped =
         entry.isSecureField === true ||
-        /(^|_)(type|type_text|insert_text|type_password|paste_secret)$/.test(
-          toolLower,
-        );
+        /(^|_)(type|insert_text|paste_secret|type_password)/.test(toolLower) ||
+        toolLower.includes("type_text");
       const record = {
         ts: this.now().toISOString(),
         toolName: String(entry.toolName || ""),

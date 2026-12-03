@@ -481,12 +481,24 @@ class ComputerService {
           if (name === "computer_get_window_state") this.observations.delete(target);
           // Keep the barrier if transport fails with an unknown outcome too.
           if (action) unverified = { pid: args.pid, window: args.window_id };
-          const result = await this.request({
-            method: "call",
-            name: name.slice(9),
-            args: { ...args, session: id },
-            session_id: id,
-          });
+          let result;
+          try {
+            result = await this.request({
+              method: "call",
+              name: name.slice(9),
+              args: { ...args, session: id },
+              session_id: id,
+            });
+          } catch (err) {
+            this.localPolicy?.appendLog({
+              toolName: name,
+              decision: "granted",
+              outcome: "failed",
+              reason: err instanceof Error ? err.message : "helper_rpc_failed",
+              args,
+            });
+            throw err;
+          }
           this.localPolicy?.appendLog({
             toolName: name,
             decision: "granted",

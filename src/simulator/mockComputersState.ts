@@ -468,6 +468,7 @@ export function revokeSimulatorLocalHost(hostId: string) {
   host.online = false
   host.enabled = false
   const compId = `host:${host.id}`
+  revokeSimGrantsForComputer(compId, "host_revoked")
   for (const [k, v] of simSelections.entries()) {
     if (v === compId) simSelections.delete(k)
   }
@@ -516,13 +517,16 @@ export function getSimulatorEnrolledHosts() {
 }
 
 function revokeSimGrantsForComputer(computerId: string, reason: string) {
-  const removed = simGrants.filter((g) => g.computerId === computerId)
-  if (removed.length === 0) return 0
+  const now = Date.now()
+  const removed = simGrants.filter(
+    (g) => g.computerId === computerId && Date.parse(g.expiresAt) > now
+  )
   simGrants = simGrants.filter((g) => g.computerId !== computerId)
-  const nowIso = new Date().toISOString()
+  if (removed.length === 0) return 0
+  const nowIso = new Date(now).toISOString()
   for (const grant of removed) {
     simActions.unshift({
-      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `action-sim-${now}-${Math.random().toString(36).slice(2, 6)}`,
       computerId,
       toolName: "grant_revoked",
       actionClass: "lifecycle",
