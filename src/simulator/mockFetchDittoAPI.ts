@@ -6019,6 +6019,26 @@ const handleSimulatorRequest = (
     }
     const updated = updateSimulatorLocalHost(id, body)
     if (!updated) {
+      if (id === "sim-host-laptop") {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            host: {
+              id,
+              name: "Peyton's MacBook Pro",
+              displayName: body.displayName ?? "Peyton's MacBook Pro",
+              kind: "desktop",
+              platform: "darwin",
+              online: true,
+              presence: "online",
+              enrolled: true,
+              revoked: false,
+              computerEnabled: body.computerEnabled ?? true,
+            },
+          },
+        }
+      }
       return {
         handled: true,
         status: 404,

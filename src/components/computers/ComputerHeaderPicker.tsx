@@ -7,7 +7,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { Computer } from "@/api/computers"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
@@ -70,6 +70,21 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
     return computers().find((item) => item.id === id)
   })
 
+  createEffect(
+    () => ({ id: settingsComputerId(), found: !!settingsComputer() }),
+    ({ id, found }) => {
+      if (id !== null && !found) {
+        setSettingsComputerId(null)
+        if (minimizedForSettings()) {
+          setMinimizedForSettings(false)
+          if (typeof setBrowserMinimized === "function") {
+            setBrowserMinimized(false)
+          }
+        }
+      }
+    }
+  )
+
   const activeLabel = () => {
     const current = selectedComputer()
     if (!current) return t(msg("Live computer"))
@@ -117,11 +132,10 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
     setPopoverOpen(false)
     const ok = await confirm.requestConfirmation({
       title: t(msg("Stop all computers?")),
-      content: (
-        <T>
-          This pauses Ditto on every enrolled Mac and checkpoints your cloud
-          computer. You can re-enable any Mac from its settings at any time.
-        </T>
+      content: t(
+        msg(
+          "This pauses Ditto on every enrolled Mac and checkpoints your cloud computer. You can re-enable any Mac from its settings at any time."
+        )
       ),
       confirmLabel: t(msg("Stop all computers")),
       variant: "destructive",

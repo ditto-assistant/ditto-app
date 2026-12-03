@@ -124,12 +124,10 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
     const label = comp.displayName || comp.name
     const ok = await confirm.requestConfirmation({
       title: t(msg("Revoke {{name}}?"), { name: label }),
-      content: (
-        <T>
-          This computer is disconnected immediately if online, refused if
-          offline, and its device key is permanently invalidated. You will need
-          to enroll it again from Ditto Desktop to reconnect.
-        </T>
+      content: t(
+        msg(
+          "This computer is disconnected immediately if online, refused if offline, and its device key is permanently invalidated. You will need to enroll it again from Ditto Desktop to reconnect."
+        )
       ),
       confirmLabel: t(msg("Revoke computer")),
       variant: "destructive",
@@ -196,7 +194,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                         id="computer-settings-name"
                         value={nameDraft()}
                         onInput={(e) => setNameDraft(e.currentTarget.value)}
-                        maxlength={80}
+                        maxlength={120}
                         placeholder={t(msg("Computer name"))}
                         disabled={busy()}
                       />

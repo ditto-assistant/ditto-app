@@ -6,7 +6,14 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-solid"
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Show,
+} from "solid-js"
 import type { Computer } from "@/api/computers"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
@@ -65,6 +72,18 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
     return computers().find((item) => item.id === id)
   })
 
+  // Clear the stored settings ID if the computer disappears on refetch (e.g.
+  // revoked from another device) so the dialog cannot silently pop back open
+  // if that ID ever returns later.
+  createEffect(
+    () => ({ id: settingsComputerId(), found: !!settingsComputer() }),
+    ({ id, found }) => {
+      if (id !== null && !found) {
+        setSettingsComputerId(null)
+      }
+    }
+  )
+
   const hasLocalComputers = createMemo(() =>
     computers().some((item) => item.kind === "local")
   )
@@ -91,11 +110,10 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
     if (stopAllMutation.isPending) return
     const ok = await confirm.requestConfirmation({
       title: t(msg("Stop all computers?")),
-      content: (
-        <T>
-          This pauses Ditto on every enrolled Mac and checkpoints your cloud
-          computer. You can re-enable any Mac from its settings at any time.
-        </T>
+      content: t(
+        msg(
+          "This pauses Ditto on every enrolled Mac and checkpoints your cloud computer. You can re-enable any Mac from its settings at any time."
+        )
       ),
       confirmLabel: t(msg("Stop all computers")),
       variant: "destructive",
