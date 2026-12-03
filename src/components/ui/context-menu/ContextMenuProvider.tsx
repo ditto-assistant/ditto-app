@@ -21,6 +21,7 @@ import type {
   ContextMenuItemEntry,
   ContextMenuOpenOptions,
   ContextMenuPoint,
+  ContextMenuSubmenuChildEntry,
   ContextMenuSubmenuEntry,
 } from "./types"
 import "./context-menu.css"
@@ -81,11 +82,32 @@ const NOOP_CONTROLLER: ContextMenuController = {
 
 const ContextMenuContext = createContext<ContextMenuController>(NOOP_CONTROLLER)
 
+function normalizeSubmenuChildren(
+  entries: readonly ContextMenuSubmenuChildEntry[]
+): ContextMenuSubmenuChildEntry[] {
+  const out: ContextMenuSubmenuChildEntry[] = []
+  for (const entry of entries) {
+    if (entry.kind === "separator") {
+      if (out.length === 0) continue
+      const prev = out[out.length - 1]
+      if (!prev || prev.kind === "separator") continue
+      out.push(entry)
+      continue
+    }
+    out.push(entry)
+  }
+  while (out.length > 0 && out[out.length - 1]?.kind === "separator") {
+    out.pop()
+  }
+  return out
+}
+
 function hasActionableEntry(entries: readonly ContextMenuEntry[]): boolean {
   return entries.some(
     (entry) =>
       entry.kind === "item" ||
-      (entry.kind === "submenu" && hasActionableEntry(entry.items))
+      (entry.kind === "submenu" &&
+        entry.items.some((child) => child.kind === "item"))
   )
 }
 
@@ -103,8 +125,8 @@ export function normalizeContextMenuEntries(
       continue
     }
     if (entry.kind === "submenu") {
-      const normalizedChildren = normalizeContextMenuEntries(entry.items)
-      if (!hasActionableEntry(normalizedChildren)) continue
+      const normalizedChildren = normalizeSubmenuChildren(entry.items)
+      if (!normalizedChildren.some((child) => child.kind === "item")) continue
       out.push({ ...entry, items: normalizedChildren })
       continue
     }
@@ -423,6 +445,24 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
+      const currentKey = activeKey()
+      const currentPos = currentKey
+        ? targets.findIndex((target) => target.key === currentKey)
+        : -1
+      const currentTarget = currentPos >= 0 ? targets[currentPos] : undefined
+      if (currentTarget?.kind === "item" && currentTarget.parentSubmenuId) {
+        const parentId = currentTarget.parentSubmenuId
+        toggleSubmenu(parentId, false)
+        selectKeyWithKeyboard(submenuKey(parentId))
+        return
+      }
+      if (
+        currentTarget?.kind === "submenu" &&
+        expandedSubmenus().has(currentTarget.entry.id)
+      ) {
+        toggleSubmenu(currentTarget.entry.id, false)
+        return
+      }
       close({ restoreFocus: true })
       return
     }

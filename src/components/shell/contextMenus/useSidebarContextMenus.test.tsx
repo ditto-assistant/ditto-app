@@ -209,7 +209,6 @@ describe("useSidebarContextMenus", () => {
       ],
     })
     const onOpenApp = vi.fn()
-    const onOpenAgent = vi.fn()
     const onNavigateAgent = vi.fn()
     const onMovedAgent = vi.fn()
     const otherSpaceAgent: ChatAgent = {
@@ -253,9 +252,7 @@ describe("useSidebarContextMenus", () => {
             type="button"
             data-testid="main-agent-btn"
             onContextMenu={(e) =>
-              menus.openAgentContextMenu(e, sampleMainAgent, {
-                onOpen: onOpenAgent,
-              })
+              menus.openAgentContextMenu(e, sampleMainAgent)
             }
           >
             Main Agent
@@ -265,7 +262,6 @@ describe("useSidebarContextMenus", () => {
             data-testid="agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, sampleAgent, {
-                onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
               })
             }
@@ -277,7 +273,6 @@ describe("useSidebarContextMenus", () => {
             data-testid="other-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, otherSpaceAgent, {
-                onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
                 onMoved: onMovedAgent,
               })
@@ -290,7 +285,6 @@ describe("useSidebarContextMenus", () => {
             data-testid="readonly-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, readOnlySpaceAgent, {
-                onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
               })
             }
@@ -323,7 +317,6 @@ describe("useSidebarContextMenus", () => {
 
     return {
       onOpenApp,
-      onOpenAgent,
       onNavigateAgent,
       onMovedAgent,
       otherSpaceAgent,

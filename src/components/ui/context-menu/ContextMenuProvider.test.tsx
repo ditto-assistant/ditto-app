@@ -371,6 +371,22 @@ describe("ContextMenuProvider", () => {
     flush()
     expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
 
+    // Re-expand via ArrowRight; Escape collapses the submenu first instead of closing the menu.
+    fireEvent.keyDown(menuEl, { key: "ArrowRight" })
+    flush()
+    expect(screen.getByRole("menuitem", { name: "Work" })).toHaveAttribute(
+      "data-active",
+      "true"
+    )
+    fireEvent.keyDown(menuEl, { key: "Escape" })
+    flush()
+    expect(screen.getByRole("menu", { name: "Agent actions" })).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Move to…" })).toHaveAttribute(
+      "data-active",
+      "true"
+    )
+
     // Clicking the submenu trigger expands it, and clicking "Work" runs the callback and closes.
     fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
     flush()

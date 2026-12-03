@@ -229,6 +229,43 @@ describe("AgentRowMenu", () => {
     expect(mocks.fetchSession.mock.calls[0]?.[0]).toContain("kg=graph-a")
   })
 
+  it("aborts an in-flight edit-agent fetch when the menu owner unmounts", async () => {
+    let capturedSignal: AbortSignal | undefined
+    let resolveFetch!: (value: unknown) => void
+    mocks.fetchSession.mockImplementation(
+      (_url: string, _schema: unknown, opts?: { signal?: AbortSignal }) => {
+        capturedSignal = opts?.signal
+        return new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+      }
+    )
+
+    const { unmount } = renderMenu(() => (
+      <AgentRowMenu
+        agentId="research"
+        agentName="Research"
+        mainThreadId="research-main"
+      />
+    ))
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ditto actions for Research" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit agent" }))
+    flush()
+
+    expect(capturedSignal?.aborted).toBe(false)
+    unmount()
+    expect(capturedSignal?.aborted).toBe(true)
+
+    resolveFetch(session)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.openEditor).not.toHaveBeenCalled()
+  })
+
   it("offers Move to another Space for custom agents when writable, hides it for main/space-main and read-only spaces", async () => {
     closeMoveAgentModal()
     mocks.canWriteSpace = true

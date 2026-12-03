@@ -30,13 +30,17 @@ export type ContextMenuHeaderEntry = {
   subtitle?: string
 }
 
+export type ContextMenuSubmenuChildEntry =
+  | ContextMenuItemEntry
+  | ContextMenuSeparatorEntry
+
 export type ContextMenuSubmenuEntry = {
   kind: "submenu"
   id: string
   label: string
   icon?: () => JSX.Element
   disabled?: boolean
-  items: readonly ContextMenuEntry[]
+  items: readonly ContextMenuSubmenuChildEntry[]
 }
 
 export type ContextMenuEntry =

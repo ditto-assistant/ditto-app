@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { ArrowRightLeft } from "lucide-solid"
-import { getOwner, runWithOwner } from "solid-js"
+import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS } from "@/api/features"
@@ -18,6 +18,7 @@ import { isMainThread } from "@/components/threads/agentFolders"
 import {
   type ContextMenuEntry,
   type ContextMenuOpenOptions,
+  type ContextMenuSubmenuChildEntry,
   useContextMenu,
 } from "@/components/ui/context-menu"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -89,22 +90,42 @@ export function useSidebarContextMenus() {
     queryClient: ReturnType<typeof useQueryClient>
   }
 
+  let editRequest: AbortController | undefined
+  let disposed = false
+
+  const cancelEditAgent = () => {
+    editRequest?.abort()
+    editRequest = undefined
+  }
+  onCleanup(() => {
+    disposed = true
+    cancelEditAgent()
+  })
+
   let cachedDeps: ResolvedDeps | undefined
   const getDeps = (): ResolvedDeps => {
     if (cachedDeps) return cachedDeps
     cachedDeps = runWithOwner(owner, () => {
+      const auth = useAuth()
+      const activeKgID = useActiveGraphKgID()
       const graphState =
         typeof useActiveGraphState === "function"
           ? useActiveGraphState()
           : undefined
+      createEffect(
+        () => [auth.user()?.uid, activeKgID()],
+        (_, previous) => {
+          if (previous !== undefined) cancelEditAgent()
+        }
+      )
       return {
         threads: useThreads(),
         surfaces: useSurfaceCoordinator(),
         modal: useModal(),
         confirm: useConfirmationDialog(),
         threadsFolded: useFeature(FLAG_FOLD_THREADS),
-        auth: useAuth(),
-        activeKgID: useActiveGraphKgID(),
+        auth,
+        activeKgID,
         canWriteSpace: () => (graphState ? graphState().canWrite : true),
         queryClient: useQueryClient(),
       }
@@ -142,16 +163,15 @@ export function useSidebarContextMenus() {
     }
   }
 
-  let editRequest: AbortController | undefined
-
   const editAgent = async (agent: ChatAgent, displayName: string) => {
+    if (disposed) return
     const deps = getDeps()
     const principal = deps.auth.user()
     const graph = deps.activeKgID()
     const agentId = agent.kind === "main" ? "main" : agent.id
     const threadId = agent.mainThreadId || agentId
     if (!principal || graph === undefined || !threadId) return
-    editRequest?.abort()
+    cancelEditAgent()
     const controller = new AbortController()
     editRequest = controller
     try {
@@ -163,7 +183,15 @@ export function useSidebarContextMenus() {
         SessionSchema,
         { signal: controller.signal, user: principal }
       )
-      if (controller.signal.aborted || editRequest !== controller) return
+      if (
+        disposed ||
+        controller.signal.aborted ||
+        editRequest !== controller ||
+        deps.auth.user()?.uid !== principal.uid ||
+        deps.activeKgID() !== graph
+      ) {
+        return
+      }
       const resolvedMainAlias =
         threadId === "main" &&
         agentId === "main" &&
@@ -185,7 +213,11 @@ export function useSidebarContextMenus() {
       )
       deps.modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
     } catch {
-      if (!controller.signal.aborted) {
+      if (
+        !disposed &&
+        !controller.signal.aborted &&
+        editRequest === controller
+      ) {
         toast.error(
           t(msg("Could not load this agent’s configuration. Please try again."))
         )
@@ -416,7 +448,6 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
-      onOpen?: () => void
       onShowHistory?: () => void
       onArchive?: () => void
       onNavigate?: () => void
@@ -478,7 +509,7 @@ export function useSidebarContextMenus() {
       })
     }
 
-    const sectionItems: ContextMenuEntry[] = [
+    const sectionItems: ContextMenuSubmenuChildEntry[] = [
       ...(options?.onMoveSection
         ? (options.sections ?? [])
             .filter((section) => section.id !== options.sectionId)

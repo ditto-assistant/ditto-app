@@ -27,6 +27,14 @@ import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -1445,7 +1453,39 @@ export function NewThreadModal() {
       </fieldset>
       <Show when={capabilityDialog() === "projects" && capabilitiesTarget()}>
         {(target) => (
-          <Errored fallback={null}>
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Projects</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s projects.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
             <Loading fallback={null}>
               <LazyAgentProjectsDialog
                 agentId={target().agentId}
@@ -1458,7 +1498,39 @@ export function NewThreadModal() {
       </Show>
       <Show when={capabilityDialog() === "skills" && capabilitiesTarget()}>
         {(target) => (
-          <Errored fallback={null}>
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Skills</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s skills.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
             <Loading fallback={null}>
               <LazyAgentSkillsDialog
                 agentId={target().agentId}
