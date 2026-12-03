@@ -528,4 +528,93 @@ describe("useDiscordServerOrder persistence and cloud sync round-trip", () => {
     })
     expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
   })
+
+  it("preserves submitted order when a PUT response omits serverOrder", async () => {
+    const user = { uid: "uid-put-omit" } as FirebaseUser
+    let putCalls = 0
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (
+        _path: unknown,
+        schema: { parse?: (v: unknown) => unknown },
+        opts?: { method?: string }
+      ) => {
+        if (opts?.method === "PUT") {
+          putCalls += 1
+          const raw = { updatedAt: "2026-12-02T19:00:00Z" }
+          return schema?.parse ? schema.parse(raw) : raw
+        }
+        return { serverOrder: [], updatedAt: null }
+      }
+    )
+
+    setMockAuthUser(user)
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(() => {
+      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    })
+
+    controller.reorderServer(["acct-1::g1", "acct-1::g2"], "acct-1::g2", 0)
+    await waitFor(
+      () => {
+        expect(putCalls).toBe(1)
+        const env = readStoredDiscordServerOrderEnvelope("uid-put-omit")
+        expect(env.pendingSync).toBe(false)
+        expect(env.serverOrder).toEqual(["acct-1::g2", "acct-1::g1"])
+      },
+      { timeout: 2000 }
+    )
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+  })
+
+  it("migrates an anonymous pre-login reorder into the signed-in account scope when empty", async () => {
+    const user = { uid: "uid-migrate-anon" } as FirebaseUser
+    let lastPutOrder: string[] | undefined
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (
+        _path: unknown,
+        _schema: unknown,
+        opts?: { method?: string; body?: { serverOrder?: string[] } }
+      ) => {
+        if (opts?.method === "PUT") {
+          lastPutOrder = opts.body?.serverOrder
+          return {
+            serverOrder: opts.body?.serverOrder ?? [],
+            updatedAt: "2026-12-02T19:05:00Z",
+          }
+        }
+        return { serverOrder: [], updatedAt: null }
+      }
+    )
+
+    let controller!: ReturnType<typeof useDiscordServerOrder>
+    function Harness() {
+      controller = useDiscordServerOrder()
+      return null
+    }
+    render(Harness)
+
+    // User reorders before Firebase auth resolves.
+    controller.reorderServer(["acct-1::g1", "acct-1::g2"], "acct-1::g2", 0)
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+
+    // Auth resolves for uid-migrate-anon (empty local & cloud state).
+    setMockAuthUser(user)
+
+    await waitFor(
+      () => {
+        expect(lastPutOrder).toEqual(["acct-1::g2", "acct-1::g1"])
+      },
+      { timeout: 2000 }
+    )
+    expect(controller.serverOrder()).toEqual(["acct-1::g2", "acct-1::g1"])
+    expect(
+      readStoredDiscordServerOrderEnvelope("uid-migrate-anon").serverOrder
+    ).toEqual(["acct-1::g2", "acct-1::g1"])
+  })
 })

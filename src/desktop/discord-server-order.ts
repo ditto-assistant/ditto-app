@@ -21,7 +21,7 @@ export const DISCORD_SERVER_ORDER_STORAGE_PREFIX =
   "ditto.desktop.discord.serverOrder:v1:"
 
 export const DiscordServerOrderResponseSchema = z.object({
-  serverOrder: z.array(z.string()).default([]),
+  serverOrder: z.array(z.string()).optional(),
   updatedAt: z.string().nullable().optional(),
 })
 
@@ -355,9 +355,12 @@ async function pushServerOrderToCloud(
     if (generation !== syncGeneration || activeScopeUid !== uid) return
     const remoteMs = parseTimestampMs(response?.updatedAt)
     if (localRevision === revision) {
+      const persistedOrder = Array.isArray(response?.serverOrder)
+        ? response.serverOrder
+        : serverOrder
       lastUpdatedAtMs = remoteMs
       lastServerUpdatedAtMs = remoteMs
-      applyLocalOrder(response?.serverOrder ?? serverOrder, {
+      applyLocalOrder(persistedOrder, {
         updatedAtMs: remoteMs,
         serverUpdatedAtMs: remoteMs,
         pendingSync: false,
@@ -535,12 +538,39 @@ function activateAccountScope(
   hydrateRetryTimer = undefined
   syncGeneration += 1
   const generation = syncGeneration
+  const wasAnonymous = activeScopeUid === null
+  const anonymousOrder = wasAnonymous ? [...currentServerOrder] : []
+  const anonymousUpdatedAtMs = wasAnonymous
+    ? readStoredDiscordServerOrderEnvelope(null).updatedAtMs
+    : 0
   activeScopeUid = nextUid
   const stored = readStoredDiscordServerOrderEnvelope(nextUid)
-  lastUpdatedAtMs = stored.updatedAtMs
-  lastServerUpdatedAtMs = stored.serverUpdatedAtMs ?? 0
-  hasPendingSync = stored.pendingSync
-  setServerOrderSync(stored.serverOrder)
+  const migrateAnonymousOrder =
+    scopeChanged &&
+    wasAnonymous &&
+    Boolean(nextUid) &&
+    stored.serverOrder.length === 0 &&
+    anonymousOrder.length > 0
+  if (migrateAnonymousOrder) {
+    const migratedAtMs = anonymousUpdatedAtMs || Date.now()
+    applyLocalOrder(anonymousOrder, {
+      updatedAtMs: migratedAtMs,
+      serverUpdatedAtMs: 0,
+      pendingSync: true,
+      bumpRevision: false,
+      persist: true,
+    })
+    try {
+      localStorage.removeItem(discordServerOrderStorageKey(null))
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  } else {
+    lastUpdatedAtMs = stored.updatedAtMs
+    lastServerUpdatedAtMs = stored.serverUpdatedAtMs ?? 0
+    hasPendingSync = stored.pendingSync
+    setServerOrderSync(stored.serverOrder)
+  }
 
   if (nextUid && principal) {
     void hydrateServerOrderFromCloud(nextUid, principal, generation)
