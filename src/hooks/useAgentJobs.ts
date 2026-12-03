@@ -319,7 +319,11 @@ export function useAgentJobEvents(
   // final short page remains part of the same persisted InfiniteData value and
   // grows on polling while the job is live.
   createEffect(
-    () => !!query.hasNextPage && !query.isFetchingNextPage,
+    () =>
+      !!query.hasNextPage &&
+      !query.isFetchingNextPage &&
+      !query.isFetchNextPageError &&
+      !isTerminalPollError(query.error),
     (hasNext) => {
       if (hasNext) {
         void query.fetchNextPage()

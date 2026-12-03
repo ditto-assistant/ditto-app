@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { cleanup, render } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 
@@ -48,6 +52,7 @@ describe("useToolApproval polling and focus guards", () => {
   })
 
   afterEach(() => {
+    focusManager.setFocused(undefined)
     vi.useRealTimers()
     cleanup()
     queryClient.clear()
@@ -68,8 +73,29 @@ describe("useToolApproval polling and focus guards", () => {
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
 
     await vi.advanceTimersByTimeAsync(20_000)
-    window.dispatchEvent(new Event("focus"))
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
     await vi.advanceTimersByTimeAsync(5_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+  })
+
+  it("allows window-focus recovery after a 401 while keeping interval polling stopped", async () => {
+    vi.useFakeTimers()
+    mocks.fetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new DittoHTTPError(401, "HTTP 401: Unauthorized"))
+      .mockResolvedValueOnce({ id: "ap-2", status: "pending" })
+
+    renderHook(() => useToolApproval(() => "ap-2"))
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await vi.advanceTimersByTimeAsync(0)
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
   })
 })

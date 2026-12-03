@@ -169,6 +169,10 @@ export function useDittoQuery<
 
   // Default requiresAuth to true
   const requiresAuth = options.requiresAuth !== false
+  // When `fallback` swallows a terminal 4xx inside `queryFn`, TanStack records
+  // a successful fetch (`error === null`). Remember the failing key so
+  // `refetchInterval` still halts until a non-terminal fetch succeeds.
+  let terminalFallbackKey: string | null = null
 
   return useQuery<TData, Error, TData, readonly unknown[]>(() => {
     const queryUser = authUser()
@@ -206,6 +210,8 @@ export function useDittoQuery<
         ? options.url(requiresAuth ? (userId ?? "") : "")
         : options.url
 
+    const serializedKey = JSON.stringify(queryKey)
+
     return {
       queryKey,
       queryFn: async ({ signal }): Promise<TData> => {
@@ -220,6 +226,9 @@ export function useDittoQuery<
                 ? options.body()
                 : options.body,
           })
+          if (terminalFallbackKey === serializedKey) {
+            terminalFallbackKey = null
+          }
 
           // TanStack Query disallows undefined — use fallback when API returns 204 No Content
           if (data === undefined && options.fallback !== undefined) {
@@ -231,6 +240,9 @@ export function useDittoQuery<
         } catch (error) {
           // Return fallback if provided
           if (options.fallback !== undefined) {
+            terminalFallbackKey = isTerminalPollError(error)
+              ? serializedKey
+              : null
             return options.fallback
           }
           throw error
@@ -250,7 +262,13 @@ export function useDittoQuery<
         options.refetchInterval !== undefined &&
         options.refetchInterval !== false
           ? (query) => {
-              if (isTerminalPollError(query.state.error)) return false
+              if (
+                isTerminalPollError(query.state.error) ||
+                (terminalFallbackKey !== null &&
+                  terminalFallbackKey === JSON.stringify(query.queryKey))
+              ) {
+                return false
+              }
               return typeof options.refetchInterval === "function"
                 ? options.refetchInterval(query)
                 : options.refetchInterval
@@ -263,7 +281,10 @@ export function useDittoQuery<
                 ? (failureCount: number, error: Error) =>
                     !isTerminalPollError(error) &&
                     failureCount < (options.retry as number)
-                : options.retry,
+                : options.retry === true
+                  ? (_failureCount: number, error: Error) =>
+                      !isTerminalPollError(error)
+                  : options.retry,
           }
         : {}),
       retryDelay: options.retryDelay,

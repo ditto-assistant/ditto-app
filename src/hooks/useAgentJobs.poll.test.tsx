@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { cleanup, render } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 
@@ -57,6 +61,7 @@ describe("useAgentJobs terminal error polling guards", () => {
   })
 
   afterEach(() => {
+    focusManager.setFocused(undefined)
     vi.useRealTimers()
     cleanup()
     queryClient.clear()
@@ -74,7 +79,8 @@ describe("useAgentJobs terminal error polling guards", () => {
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
 
     await vi.advanceTimersByTimeAsync(30_000)
-    window.dispatchEvent(new Event("focus"))
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
   })
@@ -98,5 +104,32 @@ describe("useAgentJobs terminal error polling guards", () => {
 
     await vi.advanceTimersByTimeAsync(20_000)
     expect(mocks.listAgentJobEvents).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not loop fetchNextPage when draining a full page hits a terminal 404", async () => {
+    vi.useFakeTimers()
+    const fullPage = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      jobId: "job-drain-404",
+      kind: "log",
+      message: `line-${index + 1}`,
+      createdAt: "2026-12-01T00:00:00Z",
+    }))
+    mocks.listAgentJobEvents
+      .mockResolvedValueOnce({ events: fullPage })
+      .mockRejectedValue(new DittoHTTPError(404, "HTTP 404: job not found"))
+
+    renderHook(() =>
+      useAgentJobEvents(
+        () => "job-drain-404",
+        () => "",
+        () => true
+      )
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    // Page 1 (100 rows) + one next-page attempt that 404s, then stopped.
+    expect(mocks.listAgentJobEvents).toHaveBeenCalledTimes(2)
   })
 })
