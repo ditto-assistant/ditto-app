@@ -20,6 +20,7 @@ export interface AgentsHomeSnapshot {
 
 interface StoredAgentsHomeSnapshot {
   version: 1
+  directoryExcludeConnectors?: boolean
   savedAt: number
   agentsSavedAt?: number
   countsSavedAt?: number
@@ -253,8 +254,15 @@ export function readAgentsHomeSnapshot(
       return null
     }
 
+    // Legacy v1 snapshots written before the agent directory scoped with
+    // `excludeConnectors=1` can hold connector-only pages and an unscoped
+    // cursor that the backend rejects with 400. Drop stale directory fields
+    // (agents, firstPartyApps, total, cursor) together while preserving
+    // chat-app counts if present.
+    const compatibleDirectory = parsed.directoryExcludeConnectors === true
+
     let agents: ChatAgent[] | undefined
-    if (Array.isArray(parsed.agents)) {
+    if (compatibleDirectory && Array.isArray(parsed.agents)) {
       const valid: ChatAgent[] = []
       for (const candidate of parsed.agents.slice(0, MAX_SNAPSHOT_AGENTS)) {
         const result = ChatSidebarAgentSchema.safeParse(candidate)
@@ -268,7 +276,7 @@ export function readAgentsHomeSnapshot(
     }
 
     let firstPartyApps: ChatAgent[] | undefined
-    if (Array.isArray(parsed.firstPartyApps)) {
+    if (compatibleDirectory && Array.isArray(parsed.firstPartyApps)) {
       const valid: ChatAgent[] = []
       for (const candidate of parsed.firstPartyApps.slice(
         0,
@@ -302,7 +310,7 @@ export function readAgentsHomeSnapshot(
 
     const snapshot: AgentsHomeSnapshot = {
       savedAt: parsed.savedAt,
-      ...(typeof parsed.agentsSavedAt === "number"
+      ...(compatibleDirectory && typeof parsed.agentsSavedAt === "number"
         ? { agentsSavedAt: parsed.agentsSavedAt }
         : {}),
       ...(typeof parsed.countsSavedAt === "number"
@@ -310,7 +318,7 @@ export function readAgentsHomeSnapshot(
         : {}),
       ...(agents !== undefined ? { agents } : {}),
       ...(firstPartyApps !== undefined ? { firstPartyApps } : {}),
-      ...(typeof parsed.agentsTotal === "number"
+      ...(compatibleDirectory && typeof parsed.agentsTotal === "number"
         ? { agentsTotal: parsed.agentsTotal }
         : {}),
       ...(completeAgents && typeof parsed.agentNextCursor === "string"
@@ -365,6 +373,8 @@ function writeSnapshotRecord(
           }
           if (
             stored?.version === 1 &&
+            (next.agents === undefined ||
+              stored.directoryExcludeConnectors === true) &&
             typeof stored.savedAt === "number" &&
             Number.isFinite(stored.savedAt)
           ) {
@@ -447,6 +457,9 @@ function writeSnapshotRecord(
     }
     const payload: StoredAgentsHomeSnapshot = {
       version: 1,
+      ...(candidate.agents !== undefined
+        ? { directoryExcludeConnectors: true }
+        : {}),
       savedAt: next.savedAt,
       ...(next.agentsSavedAt !== undefined
         ? { agentsSavedAt: next.agentsSavedAt }

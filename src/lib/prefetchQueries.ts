@@ -137,6 +137,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
             chatSidebarListUrl(uid, {
               kgID: "",
               view: "agents",
+              excludeConnectors: true,
               agentLimit: AGENT_DIRECTORY_FIRST_PAGE,
               agentCursor: cursor || undefined,
             }),

@@ -1703,6 +1703,91 @@ describe("BotSidebar", () => {
     expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
   })
 
+  it("keeps paging past 550 filtered-out rows so Personal Space agents still appear under Your agents", () => {
+    const nonListable = Array.from({ length: 550 }, (_, i) =>
+      agent(`connector-${i}`, {
+        kind: "connector",
+        name: `Synced chat ${i}`,
+      })
+    )
+    const [loaded, setLoaded] = createSignal<ChatAgent[]>(nonListable)
+    const [busy, setBusy] = createSignal(false)
+    mocks.agents = loaded
+    mocks.fetching = busy
+    mocks.hasMore = true
+    mocks.fetchNextPage.mockImplementationOnce(() => {
+      setBusy(true)
+      setLoaded([
+        ...nonListable,
+        agent("personal-writer", { name: "Writing Partner" }),
+        agent("personal-ops", { name: "Ops Helper" }),
+      ])
+      mocks.hasMore = false
+      setBusy(false)
+    })
+
+    render(() => <BotSidebar />)
+    flush()
+
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1)
+    const list = screen.getByRole("list", { name: "Agents" })
+    expect(list.textContent).toContain("Writing Partner")
+    expect(list.textContent).toContain("Ops Helper")
+    expect(list.textContent).not.toContain("Synced chat 0")
+  })
+
+  it("resets the auto-paging request budget when switching back to Personal Space", () => {
+    const [loaded, setLoaded] = createSignal<ChatAgent[]>([
+      agent("code", { name: "Ditto Code", metadata: { system: "ditto-code" } }),
+    ])
+    const [busy, setBusy] = createSignal(false)
+    mocks.graphState = {
+      alias: "company-space",
+      kgID: "kg-company",
+      status: "resolved",
+      label: "Company Space",
+      canWrite: true,
+      ready: true,
+    }
+    mocks.agents = loaded
+    mocks.fetching = busy
+    mocks.hasMore = true
+    render(() => <BotSidebar />)
+    for (let i = 0; i < 8; i += 1) {
+      flush()
+      setBusy(true)
+      flush()
+      setBusy(false)
+      flush()
+    }
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+
+    // Switch back to Personal Space: the request budget resets so Personal
+    // Space can still page in its agents.
+    mocks.fetchNextPage.mockClear()
+    mocks.graphState = {
+      alias: "main",
+      kgID: "",
+      status: "main",
+      label: "Personal Space",
+      canWrite: true,
+      owned: true,
+      mode: "personal",
+      ready: true,
+    }
+    setLoaded([])
+    mocks.fetchNextPage.mockImplementationOnce(() => {
+      setLoaded([agent("personal-agent", { name: "Personal Researcher" })])
+      mocks.hasMore = false
+    })
+    flush()
+
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("list", { name: "Agents" }).textContent).toContain(
+      "Personal Researcher"
+    )
+  })
+
   it("falls back to the description when the newest message is blank", () => {
     mocks.agents = () => [
       agent("ops", {

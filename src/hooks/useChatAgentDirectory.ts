@@ -67,6 +67,7 @@ export async function fetchAgentDirectoryPage(
       chatSidebarListUrl(uid, {
         kgID: kg,
         view: "agents",
+        excludeConnectors: true,
         agentLimit: cursor
           ? AGENT_DIRECTORY_NEXT_PAGE
           : AGENT_DIRECTORY_FIRST_PAGE,
@@ -557,10 +558,16 @@ export function useChatAgentDirectory(
   // so an event for another directory costs one re-derive and nothing else.
   onCleanup(
     client.getQueryCache().subscribe((event) => {
-      if (event.type !== "updated" && event.type !== "removed") return
+      if (
+        event.type !== "updated" &&
+        event.type !== "removed" &&
+        event.type !== "added"
+      )
+        return
       if (!isAgentDirectoryKey(event.query.queryKey)) return
       if (event.type === "updated" && !DATA_ACTIONS.has(event.action.type))
         return
+      if (event.type === "added" && event.query.state.data === undefined) return
       setRevision((value) => value + 1)
     })
   )

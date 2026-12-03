@@ -267,6 +267,12 @@ export function chatSidebarListUrl(
     agentId?: string
     /** Directory-only response, independent of the recent chat lane. */
     view?: "agents"
+    /**
+     * Exclude synced messaging-app connector rows before LIMIT in `view=agents`
+     * while preserving Ditto agents, Router (`inference_endpoint`) rows, and
+     * the page-1 `firstPartyApps` lane.
+     */
+    excludeConnectors?: boolean
     agentLimit?: number
     limit?: number
     cursor?: string
@@ -283,6 +289,7 @@ export function chatSidebarListUrl(
   if (options.router) params.set("router", options.router)
   if (options.agentId) params.set("agentId", options.agentId)
   if (options.view) params.set("view", options.view)
+  if (options.excludeConnectors) params.set("excludeConnectors", "1")
   if (options.agentLimit) params.set("agentLimit", String(options.agentLimit))
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)

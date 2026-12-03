@@ -26,6 +26,7 @@ import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { isFoldedChat } from "@/lib/foldedThreads"
@@ -471,7 +472,10 @@ export default function BotSidebar(props: {
     writeCollapsed(next)
   }
 
+  const kgID = useActiveGraphKgID()
   let autoRequests = 0
+  let lastLoaded = 0
+  let lastKgID: string | undefined
   // A section lists the agents filed in it wherever they sit in the
   // directory, so with filed agents the pane reads ahead as it always did.
   const readsAhead = createMemo(
@@ -481,21 +485,31 @@ export default function BotSidebar(props: {
   )
   createEffect(
     () => ({
+      kgID: kgID(),
       more: directory.hasNextPage(),
       busy: directory.isFetching(),
       failed: directory.isError(),
       loaded: directory.agents().length,
+      listable: agentRowCount(),
       // The next page is wanted once the reader nears the end of the rows
       // already built from the pages loaded, or while those pages cannot
-      // fill a first screen (connector agents are filtered out of the pane).
+      // fill a first screen (non-agent rows like coding clients, MCP
+      // containers, or Router endpoints are filtered out of the pane).
       wanted:
         readsAhead() ||
         agentRowCount() < FIRST_AGENT_ROWS ||
         (nearRowsEnd() && agentRowBudget() >= agentRowCount()),
     }),
     (state) => {
+      // A new Space or a reset/collapsed directory gets its own bounded
+      // page-read allowance (still capped at AUTO_DIRECTORY_REQUESTS per reset).
+      if (state.kgID !== lastKgID || state.loaded < lastLoaded) {
+        autoRequests = 0
+      }
+      lastKgID = state.kgID
+      lastLoaded = state.loaded
       if (!state.more || state.busy || state.failed || !state.wanted) return
-      if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
+      if (state.listable >= AUTO_DIRECTORY_AGENTS) return
       if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
       autoRequests += 1
       void directory.fetchNextPage()
