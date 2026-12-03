@@ -2527,10 +2527,15 @@ const simulatorDiscordPinnedChannels = new Map<
   string,
   { servers: Record<string, string[]>; updatedAt: string | null }
 >()
+const simulatorDiscordServerOrder = new Map<
+  string,
+  { serverOrder: string[]; updatedAt: string | null }
+>()
 
 export function resetSimulatorGraphEncryption() {
   simulatorGraphEncryption.clear()
   simulatorDiscordPinnedChannels.clear()
+  simulatorDiscordServerOrder.clear()
 }
 
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
@@ -7200,6 +7205,37 @@ const handleSimulatorRequest = (
     }
     const existing = simulatorDiscordPinnedChannels.get(uid) ?? {
       servers: {},
+      updatedAt: null,
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: existing,
+    }
+  }
+
+  const discordServerOrderMatch = path.match(
+    /^\/api\/v3\/users\/([^/]+)\/app-preferences\/discord-server-order/
+  )
+  if (discordServerOrderMatch) {
+    const uid =
+      String(options.headers?.["x-simulator-uid"] ?? "").trim() ||
+      decodeURIComponent(discordServerOrderMatch[1] ?? "simulator")
+    if (method === "PUT") {
+      const body = (options.body ?? {}) as {
+        serverOrder?: string[]
+      }
+      const next = {
+        serverOrder: Array.isArray(body.serverOrder)
+          ? body.serverOrder.filter((v): v is string => typeof v === "string")
+          : [],
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorDiscordServerOrder.set(uid, next)
+      return { handled: true, status: 200, body: next }
+    }
+    const existing = simulatorDiscordServerOrder.get(uid) ?? {
+      serverOrder: [],
       updatedAt: null,
     }
     return {

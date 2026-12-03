@@ -160,6 +160,11 @@ export type DiscordPinnedChannelResolver = (
   accountId?: string
 ) => readonly string[]
 
+export type DiscordServerOrderResolver = (
+  guildId: string,
+  accountId?: string
+) => number
+
 export function discordConversationURLs(conversation: LocalConversation) {
   if (!/^\d{5,25}$/.test(conversation.id)) return undefined
   const isDM = conversation.kind === "direct" || conversation.kind === "group"
@@ -369,7 +374,8 @@ function compareActivityDesc(
 export function organizeDiscordDirectory(
   rows: readonly LocalConversation[],
   search = "",
-  resolvePinnedIds?: DiscordPinnedChannelResolver
+  resolvePinnedIds?: DiscordPinnedChannelResolver,
+  resolveServerOrderIndex?: DiscordServerOrderResolver
 ): DiscordDirectory {
   const needle = search.trim().toLowerCase()
   const matchesQuery = (conv: LocalConversation) => {
@@ -585,6 +591,15 @@ export function organizeDiscordDirectory(
   }
 
   servers.sort((a, b) => {
+    if (resolveServerOrderIndex) {
+      const orderA = resolveServerOrderIndex(a.guildId, a.accountId)
+      const orderB = resolveServerOrderIndex(b.guildId, b.accountId)
+      if (orderA >= 0 && orderB >= 0 && orderA !== orderB) {
+        return orderA - orderB
+      }
+      if (orderA >= 0 && orderB < 0) return -1
+      if (orderA < 0 && orderB >= 0) return 1
+    }
     if (
       a.guildPosition !== b.guildPosition &&
       (a.guildPosition > 0 || b.guildPosition > 0)

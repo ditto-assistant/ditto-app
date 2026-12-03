@@ -711,8 +711,32 @@
   gap: 2px;
 }
 .ditto-discord-server {
+  position: relative;
   display: flex;
   flex-direction: column;
+  border-radius: 7px;
+  transition: opacity var(--app-motion-fast, 120ms) ease;
+}
+.ditto-discord-server.is-dragging {
+  opacity: 0.45;
+}
+.ditto-discord-server.is-drag-over-before::before,
+.ditto-discord-server.is-drag-over-after::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--primary);
+  pointer-events: none;
+  z-index: 2;
+}
+.ditto-discord-server.is-drag-over-before::before {
+  top: -1px;
+}
+.ditto-discord-server.is-drag-over-after::after {
+  bottom: -1px;
 }
 .ditto-discord-server-header {
   position: relative;
