@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage approvals more easily",
+      "features": [
+        {
+          "type": "new",
+          "title": "Always approve trusted actions",
+          "description": "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings."
+        },
+        {
+          "type": "improved",
+          "title": "Reply faster on desktop",
+          "description": "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away."
+        }
+      ]
+    }
+  ]
+}

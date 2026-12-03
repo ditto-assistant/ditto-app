@@ -61089,6 +61089,690 @@
     "Use Discord chats across web and mobile": {
       "hash": "7a6e5546c8481e2d",
       "source": "Use Discord chats across web and mobile"
+    },
+    "{{app}} didn't deliver this message. Nothing was sent.": {
+      "source": "{{app}} didn't deliver this message. Nothing was sent.",
+      "hash": "df14265a83071ad8"
+    },
+    "{{count}} hidden": {
+      "source": "{{count}} hidden",
+      "hash": "e657ac66bda65db4"
+    },
+    "Account daily": {
+      "source": "Account daily",
+      "hash": "888a5e9f6e02f329"
+    },
+    "Account monthly": {
+      "source": "Account monthly",
+      "hash": "ac51f0780d6d1e5b"
+    },
+    "Actions you chose to always approve after approving them once. Each approval is scoped narrowly to one action type and target, and revoking takes effect immediately.": {
+      "source": "Actions you chose to always approve after approving them once. Each approval is scoped narrowly to one action type and target, and revoking takes effect immediately.",
+      "hash": "83ee60c7b7464110"
+    },
+    "Active standing approvals": {
+      "source": "Active standing approvals",
+      "hash": "0480f29803af58bb"
+    },
+    "Agent note:": {
+      "source": "Agent note:",
+      "hash": "7a04c1d50b08e005"
+    },
+    "Agent Spending Wallets (Managed)": {
+      "source": "Agent Spending Wallets (Managed)",
+      "hash": "7cabf17f4b0baff4"
+    },
+    "Agent-provided service:": {
+      "source": "Agent-provided service:",
+      "hash": "94cd6907f8356581"
+    },
+    "All apps hidden": {
+      "source": "All apps hidden",
+      "hash": "5a8393b4d83c3843"
+    },
+    "Always approve": {
+      "source": "Always approve",
+      "hash": "42c31f0dde06a96f"
+    },
+    "Always approve {{action}} for {{target}}?": {
+      "source": "Always approve {{action}} for {{target}}?",
+      "hash": "da06224eb895d3fd"
+    },
+    "Always approve {{action}}?": {
+      "source": "Always approve {{action}}?",
+      "hash": "1b17b6c95116bebc"
+    },
+    "Always approve trusted actions": {
+      "source": "Always approve trusted actions",
+      "hash": "732e3856f5d6161e"
+    },
+    "Always approved · {{target}}": {
+      "source": "Always approved · {{target}}",
+      "hash": "1410e05f87fe01c4"
+    },
+    "Always approved for this action": {
+      "source": "Always approved for this action",
+      "hash": "97f46e77b0058a98"
+    },
+    "Another Space…": {
+      "source": "Another Space…",
+      "hash": "d464c6497d16d709"
+    },
+    "App tile style": {
+      "source": "App tile style",
+      "hash": "e5073679916bc4bd"
+    },
+    "Approval and question cards now stay in sync across your connected devices. When you approve, answer, or update a card on one device, its current state appears on the others without leaving an outdated prompt.": {
+      "source": "Approval and question cards now stay in sync across your connected devices. When you approve, answer, or update a card on one device, its current state appears on the others without leaving an outdated prompt.",
+      "hash": "57a02ec915855208"
+    },
+    "Approvals": {
+      "source": "Approvals",
+      "hash": "2bfc3471571e5c00"
+    },
+    "Arrange Discord servers on desktop": {
+      "source": "Arrange Discord servers on desktop",
+      "hash": "0a6c4efb1877cfd7"
+    },
+    "Attach projects to this agent": {
+      "source": "Attach projects to this agent",
+      "hash": "d53830cf6b28eaf9"
+    },
+    "Auto-approve": {
+      "source": "Auto-approve",
+      "hash": "9323d903f85b6af7"
+    },
+    "Availability reminders are sent with their exact preview text and can't be edited here.": {
+      "source": "Availability reminders are sent with their exact preview text and can't be edited here.",
+      "hash": "9e61f4d7c016c2f3"
+    },
+    "Balance & Per-Service Gamma Deposits": {
+      "source": "Balance & Per-Service Gamma Deposits",
+      "hash": "929c9f5a1e243685"
+    },
+    "Channel": {
+      "source": "Channel",
+      "hash": "ce4683e7013a18cd"
+    },
+    "Check your connection and try again to manage this agent’s projects.": {
+      "source": "Check your connection and try again to manage this agent’s projects.",
+      "hash": "addf40eb0d3eda49"
+    },
+    "Check your connection and try again to manage this agent’s skills.": {
+      "source": "Check your connection and try again to manage this agent’s skills.",
+      "hash": "fa377940723b7b0b"
+    },
+    "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings.": {
+      "source": "Choose Always approve on supported approval cards to let an action proceed without asking again. Review and revoke standing approvals from the new Approvals tab in Settings.",
+      "hash": "7b6bb4272207b51a"
+    },
+    "Color tiles": {
+      "source": "Color tiles",
+      "hash": "951b79ccd8a50142"
+    },
+    "Copy address": {
+      "source": "Copy address",
+      "hash": "7c4e5224f9d457fe"
+    },
+    "Copy payee address": {
+      "source": "Copy payee address",
+      "hash": "737858af6d7a7df1"
+    },
+    "Could not approve payment.": {
+      "source": "Could not approve payment.",
+      "hash": "be0e98f8d8ddcb40"
+    },
+    "Could not archive wallet.": {
+      "source": "Could not archive wallet.",
+      "hash": "267d5ca6591dfa31"
+    },
+    "Could not copy the wallet address.": {
+      "source": "Could not copy the wallet address.",
+      "hash": "2cfdc8f87a78ad32"
+    },
+    "Could not create managed wallet.": {
+      "source": "Could not create managed wallet.",
+      "hash": "9adbde88cce9c6a7"
+    },
+    "Could not raise per-wallet limit.": {
+      "source": "Could not raise per-wallet limit.",
+      "hash": "53e823ec8f6a3eca"
+    },
+    "Could not raise spend limits.": {
+      "source": "Could not raise spend limits.",
+      "hash": "419fb6c6db81e5e7"
+    },
+    "Could not rename wallet.": {
+      "source": "Could not rename wallet.",
+      "hash": "a94f12c74724f83f"
+    },
+    "Could not set default wallet.": {
+      "source": "Could not set default wallet.",
+      "hash": "5b8997bd36ebc909"
+    },
+    "Could not update payment approval.": {
+      "source": "Could not update payment approval.",
+      "hash": "027e66f2af20f6d1"
+    },
+    "Could not update per-wallet limit.": {
+      "source": "Could not update per-wallet limit.",
+      "hash": "8314cb950ca477a1"
+    },
+    "Could not update spend limits.": {
+      "source": "Could not update spend limits.",
+      "hash": "569d0016ec9ef218"
+    },
+    "Couldn't load your standing approvals.": {
+      "source": "Couldn't load your standing approvals.",
+      "hash": "8edac91b7d53f9d0"
+    },
+    "Couldn’t open Projects": {
+      "source": "Couldn’t open Projects",
+      "hash": "7071449101855cff"
+    },
+    "Couldn’t open Skills": {
+      "source": "Couldn’t open Skills",
+      "hash": "ba5256211ab54e2a"
+    },
+    "Couldn't revoke this standing approval. Try again.": {
+      "source": "Couldn't revoke this standing approval. Try again.",
+      "hash": "8e794ae5ae8cb6ab"
+    },
+    "Couldn't save this standing approval. Try again.": {
+      "source": "Couldn't save this standing approval. Try again.",
+      "hash": "60bd81a588ed0554"
+    },
+    "Create managed wallet on demand": {
+      "source": "Create managed wallet on demand",
+      "hash": "5d28a0fc10d801c6"
+    },
+    "Create wallet": {
+      "source": "Create wallet",
+      "hash": "40a49ea198affe13"
+    },
+    "Customize apps in the sidebar": {
+      "source": "Customize apps in the sidebar",
+      "hash": "be00e512a15fdd73"
+    },
+    "Default spending wallet updated.": {
+      "source": "Default spending wallet updated.",
+      "hash": "9c6b0d6c4ee5113c"
+    },
+    "Delivery not confirmed yet. Check the {{app}} conversation before sending again.": {
+      "source": "Delivery not confirmed yet. Check the {{app}} conversation before sending again.",
+      "hash": "78ab47360dc60076"
+    },
+    "Discord messages can't mention @everyone or @here.": {
+      "source": "Discord messages can't mention @everyone or @here.",
+      "hash": "d9fed2314ab6fc28"
+    },
+    "Discord messages can't mention @everyone or @here. Edit the message and try again.": {
+      "source": "Discord messages can't mention @everyone or @here. Edit the message and try again.",
+      "hash": "985c9e5633aad539"
+    },
+    "Discord messages sent from another device now appear on your desktop chat right away. Ditto also relays attachments with the conversation, making it easier to follow shared files and images.": {
+      "source": "Discord messages sent from another device now appear on your desktop chat right away. Ditto also relays attachments with the conversation, making it easier to follow shared files and images.",
+      "hash": "c6b8f3105dbd7aa9"
+    },
+    "Ditto and agent rows now share the same set of actions in their menus. Open a menu from the row or by right-clicking to start a chat, edit or move an agent, or view its chat history.": {
+      "source": "Ditto and agent rows now share the same set of actions in their menus. Open a menu from the row or by right-clicking to start a chat, edit or move an agent, or view its chat history.",
+      "hash": "4eb973c1cc253f3b"
+    },
+    "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.": {
+      "source": "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.",
+      "hash": "7758922acb23e0a6"
+    },
+    "Draft · Discord channel message": {
+      "source": "Draft · Discord channel message",
+      "hash": "a36c51a0d39b1597"
+    },
+    "Draft · Discord direct message": {
+      "source": "Draft · Discord direct message",
+      "hash": "33204b208cefbd49"
+    },
+    "Draft · Discord message": {
+      "source": "Draft · Discord message",
+      "hash": "fb900e87dc5e4034"
+    },
+    "Draft · Discord reply": {
+      "source": "Draft · Discord reply",
+      "hash": "aa38f01d35ad93a4"
+    },
+    "Draft · GroupMe availability reminder": {
+      "source": "Draft · GroupMe availability reminder",
+      "hash": "c17750e557be7d9d"
+    },
+    "Draft · GroupMe direct message": {
+      "source": "Draft · GroupMe direct message",
+      "hash": "5b1e715323b3cc25"
+    },
+    "Draft · GroupMe group message": {
+      "source": "Draft · GroupMe group message",
+      "hash": "401752d6aa46d733"
+    },
+    "Draft · GroupMe message": {
+      "source": "Draft · GroupMe message",
+      "hash": "9e8ad6df64b9f3a7"
+    },
+    "Draft · TeamSnap discussion reply": {
+      "source": "Draft · TeamSnap discussion reply",
+      "hash": "4afc3a7004630550"
+    },
+    "Draft · TeamSnap message": {
+      "source": "Draft · TeamSnap message",
+      "hash": "ba8310e7d5e71718"
+    },
+    "Draft · TeamSnap team discussion": {
+      "source": "Draft · TeamSnap team discussion",
+      "hash": "04f2ed3e152ea122"
+    },
+    "Drag and drop servers to arrange them in the order that works for you. Your server order syncs with your Ditto account, so it follows you across desktop sessions.": {
+      "source": "Drag and drop servers to arrange them in the order that works for you. Your server order syncs with your Ditto account, so it follows you across desktop sessions.",
+      "hash": "e7675ba2ade277bb"
+    },
+    "Edit apps": {
+      "source": "Edit apps",
+      "hash": "a2ee19791df4562d"
+    },
+    "Expand long approval details when needed": {
+      "source": "Expand long approval details when needed",
+      "hash": "fb90854abdc30967"
+    },
+    "Find sidebar actions in one menu": {
+      "source": "Find sidebar actions in one menu",
+      "hash": "98e17df7ec4dd2f8"
+    },
+    "Find your AI apps in the sidebar": {
+      "source": "Find your AI apps in the sidebar",
+      "hash": "6c5a8792697c7c8b"
+    },
+    "First-party AI apps, including Claude, Codex, Cursor, Gemini CLI, Grok, and OpenCode, now appear alongside your chat apps in the sidebar. Select an app to open its conversations.": {
+      "source": "First-party AI apps, including Claude, Codex, Cursor, Gemini CLI, Grok, and OpenCode, now appear alongside your chat apps in the sidebar. Select an app to open its conversations.",
+      "hash": "180cda62afe2c6b1"
+    },
+    "Future matching actions will run automatically without a new approval card. Other targets will still ask.": {
+      "source": "Future matching actions will run automatically without a new approval card. Other targets will still ask.",
+      "hash": "67a43f0700e88900"
+    },
+    "Google Messages on Ditto Desktop brings local and cloud conversations together, with chats syncing across devices. Spam filtering helps keep unwanted messages out, and Ditto encrypts media as it syncs.": {
+      "source": "Google Messages on Ditto Desktop brings local and cloud conversations together, with chats syncing across devices. Spam filtering helps keep unwanted messages out, and Ditto encrypts media as it syncs.",
+      "hash": "261e1ea93fcb634f"
+    },
+    "Granted {{date}}": {
+      "source": "Granted {{date}}",
+      "hash": "5add8b141e286792"
+    },
+    "Hidden ({{count}})": {
+      "source": "Hidden ({{count}})",
+      "hash": "7a4e603bb3c4dc62"
+    },
+    "Hidden apps": {
+      "source": "Hidden apps",
+      "hash": "d922c79abab61c2b"
+    },
+    "Hide {{name}}": {
+      "source": "Hide {{name}}",
+      "hash": "3751aca7183bf459"
+    },
+    "Hide app labels": {
+      "source": "Hide app labels",
+      "hash": "c880300ec847d8bd"
+    },
+    "Hide from sidebar": {
+      "source": "Hide from sidebar",
+      "hash": "a96ec22ac9bff95b"
+    },
+    "Keep approval cards easy to read": {
+      "source": "Keep approval cards easy to read",
+      "hash": "b52e3a625fe28fdc"
+    },
+    "Keep approval cards in sync": {
+      "source": "Keep approval cards in sync",
+      "hash": "b5e8876e72e159ad"
+    },
+    "Keep Google Messages chats in sync": {
+      "source": "Keep Google Messages chats in sync",
+      "hash": "f313e7be76c8a0d8"
+    },
+    "Keep Google Messages in sync": {
+      "source": "Keep Google Messages in sync",
+      "hash": "4aa89dfa8706727f"
+    },
+    "Keep your agents visible in Personal Space": {
+      "source": "Keep your agents visible in Personal Space",
+      "hash": "d62b8ce8fdd95010"
+    },
+    "Label (e.g. Lium SN51 Compute)": {
+      "source": "Label (e.g. Lium SN51 Compute)",
+      "hash": "3da210e6d504cf18"
+    },
+    "Light tiles": {
+      "source": "Light tiles",
+      "hash": "e91f6194caf017b6"
+    },
+    "Long approval cards now stay within the chat layout instead of squeezing the conversation into a narrow column. Use Show more to read lengthy details, then scroll the expanded card with your keyboard.": {
+      "source": "Long approval cards now stay within the chat layout instead of squeezing the conversation into a narrow column. Use Show more to read lengthy details, then scroll the expanded card with your keyboard.",
+      "hash": "f29b3a4105c507e6"
+    },
+    "Make the Apps list your own": {
+      "source": "Make the Apps list your own",
+      "hash": "89bc3e45846182fe"
+    },
+    "Manage approvals more easily": {
+      "source": "Manage approvals more easily",
+      "hash": "52d358e1fd32a358"
+    },
+    "Managed spending wallet created.": {
+      "source": "Managed spending wallet created.",
+      "hash": "0d36dfc19196641e"
+    },
+    "Managed wallet address copied.": {
+      "source": "Managed wallet address copied.",
+      "hash": "a0d8d96d8cf8440f"
+    },
+    "Managed Wallets": {
+      "source": "Managed Wallets",
+      "hash": "7a328186cb24c397"
+    },
+    "Matching future actions will run without an approval card.": {
+      "source": "Matching future actions will run without an approval card.",
+      "hash": "d728b5e3abeeabf6"
+    },
+    "Matching future actions will run without asking. You can revoke this anytime in Settings.": {
+      "source": "Matching future actions will run without asking. You can revoke this anytime in Settings.",
+      "hash": "65acd7b18cebd318"
+    },
+    "Move to…": {
+      "source": "Move to…",
+      "hash": "5af2f53c9459f1c0"
+    },
+    "No agent payments recorded yet.": {
+      "source": "No agent payments recorded yet.",
+      "hash": "47c82ed041e5f812"
+    },
+    "No managed wallets yet. Wallets are created only when you request one here or via your agent.": {
+      "source": "No managed wallets yet. Wallets are created only when you request one here or via your agent.",
+      "hash": "1d7feb36ff7e0535"
+    },
+    "No per-subnet gamma deposits yet. A dedicated deposit hotkey is provisioned automatically per service (e.g. Lium SN51) on first use.": {
+      "source": "No per-subnet gamma deposits yet. A dedicated deposit hotkey is provisioned automatically per service (e.g. Lium SN51) on first use.",
+      "hash": "efb38abdf2ded411"
+    },
+    "No standing approvals yet": {
+      "source": "No standing approvals yet",
+      "hash": "0d962ad693edf051"
+    },
+    "Not delivered": {
+      "source": "Not delivered",
+      "hash": "f498742c19d9bbdb"
+    },
+    "Open AI app conversations alongside your chats": {
+      "source": "Open AI app conversations alongside your chats",
+      "hash": "9a9ace8985ba9a85"
+    },
+    "Outbound": {
+      "source": "Outbound",
+      "hash": "02773216e21602cc"
+    },
+    "Payee:": {
+      "source": "Payee:",
+      "hash": "2d2e28cc7a8d09cb"
+    },
+    "Payment approved and settled.": {
+      "source": "Payment approved and settled.",
+      "hash": "df4d7e9c22c22faa"
+    },
+    "Payment approved with passkey and settled.": {
+      "source": "Payment approved with passkey and settled.",
+      "hash": "38ec1be927026814"
+    },
+    "Payment denied.": {
+      "source": "Payment denied.",
+      "hash": "f887f380c473b666"
+    },
+    "Payments at or below the auto-approve threshold settle within your caps; larger payments wait for your approval. Lowering a limit takes effect immediately; raising any limit requires explicit passkey or recent sign-in approval.": {
+      "source": "Payments at or below the auto-approve threshold settle within your caps; larger payments wait for your approval. Lowering a limit takes effect immediately; raising any limit requires explicit passkey or recent sign-in approval.",
+      "hash": "53ce657c44bc287f"
+    },
+    "Pending Payment Approvals": {
+      "source": "Pending Payment Approvals",
+      "hash": "b437e262e8d741b7"
+    },
+    "Per-service daily": {
+      "source": "Per-service daily",
+      "hash": "d86ea8849a612e76"
+    },
+    "Per-wallet daily cap updated.": {
+      "source": "Per-wallet daily cap updated.",
+      "hash": "1423571b51191856"
+    },
+    "Per-wallet limit raised with passkey approval.": {
+      "source": "Per-wallet limit raised with passkey approval.",
+      "hash": "0c63be3c0243cc63"
+    },
+    "Raising a spend limit requires passkey verification or a recent sign-in.": {
+      "source": "Raising a spend limit requires passkey verification or a recent sign-in.",
+      "hash": "d22ee1758df2bf8d"
+    },
+    "Raising a wallet limit requires passkey verification or a recent sign-in.": {
+      "source": "Raising a wallet limit requires passkey verification or a recent sign-in.",
+      "hash": "b3342325cb2a4ced"
+    },
+    "Recent Agent Payments": {
+      "source": "Recent Agent Payments",
+      "hash": "bd308afb951fc112"
+    },
+    "Refresh managed wallets": {
+      "source": "Refresh managed wallets",
+      "hash": "38c77e8fc96f8fd0"
+    },
+    "Reorder your Discord servers": {
+      "source": "Reorder your Discord servers",
+      "hash": "23f05a8e40181607"
+    },
+    "Reply faster on desktop": {
+      "source": "Reply faster on desktop",
+      "hash": "94e6a5bbc025b773"
+    },
+    "Reply in this discussion": {
+      "source": "Reply in this discussion",
+      "hash": "1e5b29c68a8258b8"
+    },
+    "Repositories & files in context": {
+      "source": "Repositories & files in context",
+      "hash": "6f79f47bada081b3"
+    },
+    "Reusable instructions for Ditto": {
+      "source": "Reusable instructions for Ditto",
+      "hash": "2a46cdb830ffd329"
+    },
+    "Reusable instructions for this agent": {
+      "source": "Reusable instructions for this agent",
+      "hash": "ce41ec7875a3087e"
+    },
+    "Revoking…": {
+      "source": "Revoking…",
+      "hash": "1a36f21b3cfe6642"
+    },
+    "See card updates across devices": {
+      "source": "See card updates across devices",
+      "hash": "b7c380900fb1efc6"
+    },
+    "See messages and attachments sooner": {
+      "source": "See messages and attachments sooner",
+      "hash": "e7b0981ceea78369"
+    },
+    "See more of your agents in the sidebar": {
+      "source": "See more of your agents in the sidebar",
+      "hash": "a64bd3d54d71cf52"
+    },
+    "Selected wallet daily cap (inside account ceiling)": {
+      "source": "Selected wallet daily cap (inside account ceiling)",
+      "hash": "ecd7f38d4867ba9a"
+    },
+    "Send feedback follow-up": {
+      "source": "Send feedback follow-up",
+      "hash": "a71deaca86ab03f4"
+    },
+    "Set default": {
+      "source": "Set default",
+      "hash": "ae188faa0901919f"
+    },
+    "Set wallet cap": {
+      "source": "Set wallet cap",
+      "hash": "80708df0a07194a5"
+    },
+    "Show {{count}} hidden apps": {
+      "source": "Show {{count}} hidden apps",
+      "hash": "e557d8cf37f8c8a6"
+    },
+    "Show {{name}}": {
+      "source": "Show {{name}}",
+      "hash": "f6b7c37093ee6c6f"
+    },
+    "Show all": {
+      "source": "Show all",
+      "hash": "2150d8df37e48957"
+    },
+    "Show app labels": {
+      "source": "Show app labels",
+      "hash": "a1e184f5bc8316cf"
+    },
+    "Show archived": {
+      "source": "Show archived",
+      "hash": "e9de9f2f7a8547e2"
+    },
+    "Spend Limits (Account Ceiling & Per-Wallet)": {
+      "source": "Spend Limits (Account Ceiling & Per-Wallet)",
+      "hash": "6c47c49e42b8d3e0"
+    },
+    "Spend limits raised with passkey approval.": {
+      "source": "Spend limits raised with passkey approval.",
+      "hash": "44118e0e43af2a6b"
+    },
+    "Spend limits updated.": {
+      "source": "Spend limits updated.",
+      "hash": "f90b2914217a128c"
+    },
+    "Standing approval revoked. Future matching actions will ask for approval again.": {
+      "source": "Standing approval revoked. Future matching actions will ask for approval again.",
+      "hash": "63237bb7f8189e2f"
+    },
+    "Standing approvals": {
+      "source": "Standing approvals",
+      "hash": "2de7b3d3e6800f9f"
+    },
+    "Strictly separate from your Sign-In Wallet (Identity Only)": {
+      "source": "Strictly separate from your Sign-In Wallet (Identity Only)",
+      "hash": "c5e3c59ff5c0fbbb"
+    },
+    "Submit feedback": {
+      "source": "Submit feedback",
+      "hash": "4a101ec79a35b0a2"
+    },
+    "Sync active conversations first": {
+      "source": "Sync active conversations first",
+      "hash": "c5ba7e9fb410726f"
+    },
+    "Synced messaging connectors no longer take up space in the Personal Space agent list, so they are less likely to crowd out your agents. AI Router agents and first-party AI apps remain available in their respective lists.": {
+      "source": "Synced messaging connectors no longer take up space in the Personal Space agent list, so they are less likely to crowd out your agents. AI Router agents and first-party AI apps remain available in their respective lists.",
+      "hash": "abebd438f001c38e"
+    },
+    "Team": {
+      "source": "Team",
+      "hash": "5985039f106df054"
+    },
+    "The Apps list now uses compact icon tiles, with a control to show or hide app names. Use edit mode to choose which apps appear, find hidden apps with Show all, or hide an app from its context menu.": {
+      "source": "The Apps list now uses compact icon tiles, with a control to show or hide app names. Use edit mode to choose which apps appear, find hidden apps with Show all, or hide an app from its context menu.",
+      "hash": "d15fb247162e655c"
+    },
+    "this action": {
+      "source": "this action",
+      "hash": "1aa2b739a5018a3d"
+    },
+    "This message includes GroupMe mentions tied to the text, so it's sent exactly as drafted.": {
+      "source": "This message includes GroupMe mentions tied to the text, so it's sent exactly as drafted.",
+      "hash": "e7e3cab74146a04c"
+    },
+    "Update account limits": {
+      "source": "Update account limits",
+      "hash": "1315db603bba3848"
+    },
+    "Use consistent menus for Ditto and agents": {
+      "source": "Use consistent menus for Ditto and agents",
+      "hash": "ef6b042fc8ae0305"
+    },
+    "Use Discord across your devices": {
+      "source": "Use Discord across your devices",
+      "hash": "3e9caeb40a2cf51a"
+    },
+    "Use light tile backdrop": {
+      "source": "Use light tile backdrop",
+      "hash": "3c704a14e9ceee34"
+    },
+    "Use local and cloud conversations together": {
+      "source": "Use local and cloud conversations together",
+      "hash": "3a19a7700a28bf4e"
+    },
+    "Use solid color tiles": {
+      "source": "Use solid color tiles",
+      "hash": "8ad4d9930a88238d"
+    },
+    "Used {{count}} times": {
+      "source": "Used {{count}} times",
+      "hash": "3f06652362fce97f"
+    },
+    "Used once": {
+      "source": "Used once",
+      "hash": "7d08bb4c9b7c5802"
+    },
+    "Wallet archived (history preserved; archived wallets cannot pay).": {
+      "source": "Wallet archived (history preserved; archived wallets cannot pay).",
+      "hash": "26aa2356a5915f8e"
+    },
+    "Wallet renamed.": {
+      "source": "Wallet renamed.",
+      "hash": "4c612834fcbf2c1b"
+    },
+    "When you approve an action card in chat and choose Always approve, it appears here so you can review or revoke it at any time.": {
+      "source": "When you approve an action card in chat and choose Always approve, it appears here so you can review or revoke it at any time.",
+      "hash": "99cecac6541ceda7"
+    },
+    "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away.": {
+      "source": "When you choose to reply to a message on desktop, the message input now receives focus automatically so you can start typing right away.",
+      "hash": "a47958af1ceb0133"
+    },
+    "Your agent spends only from managed wallets created below — never from your sign-in wallet. Managed wallets start with zero balance (no free grant on creation); top up a wallet's SS58 address with TAO before paying services. Keys are held in AWS KMS and never displayed or exported.": {
+      "source": "Your agent spends only from managed wallets created below — never from your sign-in wallet. Managed wallets start with zero balance (no free grant on creation); top up a wallet's SS58 address with TAO before paying services. Keys are held in AWS KMS and never displayed or exported.",
+      "hash": "a260f53b76a370f8"
+    },
+    "Your session is refreshing. Try deciding this payment again.": {
+      "source": "Your session is refreshing. Try deciding this payment again.",
+      "hash": "30e3ee6559ad00fb"
+    },
+    "Edit messages before sending from chat apps": {
+      "hash": "d2bf5702757b65e6",
+      "source": "Edit messages before sending from chat apps"
+    },
+    "For accounts with access, the Bittensor wallets section in Settings lets you review payments and wallet activity. Payment approvals show the full recipient and exact amount, with passkey verification when needed.": {
+      "hash": "ba2a67bbdc7c0cf7",
+      "source": "For accounts with access, the Bittensor wallets section in Settings lets you review payments and wallet activity. Payment approvals show the full recipient and exact amount, with passkey verification when needed."
+    },
+    "Manage wallets and payment approvals": {
+      "hash": "f9b014c43b1903ab",
+      "source": "Manage wallets and payment approvals"
+    },
+    "Review and edit more send approvals": {
+      "hash": "f64e18fe1cee7af5",
+      "source": "Review and edit more send approvals"
+    },
+    "Review Bittensor wallet activity": {
+      "hash": "74870aaf6ff88d1d",
+      "source": "Review Bittensor wallet activity"
+    },
+    "When Ditto asks you to approve a message for Discord, GroupMe, Slack, Telegram, WhatsApp, Google Messages, or TeamSnap, you can edit its text in the approval card before sending. Check the destination and confirm the final message before it goes out.": {
+      "hash": "9fdc2a8ac38322ad",
+      "source": "When Ditto asks you to approve a message for Discord, GroupMe, Slack, Telegram, WhatsApp, Google Messages, or TeamSnap, you can edit its text in the approval card before sending. Check the destination and confirm the final message before it goes out."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit messages before sending from chat apps",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review and edit more send approvals",
+          "description": "When Ditto asks you to approve a message for Discord, GroupMe, Slack, Telegram, WhatsApp, Google Messages, or TeamSnap, you can edit its text in the approval card before sending. Check the destination and confirm the final message before it goes out."
+        }
+      ]
+    }
+  ]
+}

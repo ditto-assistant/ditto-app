@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your AI apps in the sidebar",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open AI app conversations alongside your chats",
+          "description": "First-party AI apps, including Claude, Codex, Cursor, Gemini CLI, Grok, and OpenCode, now appear alongside your chat apps in the sidebar. Select an app to open its conversations."
+        }
+      ]
+    }
+  ]
+}
