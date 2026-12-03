@@ -36,6 +36,7 @@ const TOOLS = new Set([
   "page",
 ]);
 const MAX_RESULT = 24 * 1024 * 1024;
+const MAX_OBSERVED_ENTRIES = 256;
 const secret = () => randomBytes(32).toString("hex");
 
 function sidecarPaths() {
@@ -434,11 +435,15 @@ class ComputerService {
       );
       if (Number.isInteger(pid) && pid > 0 && (appName || appBundleId)) {
         const prev = this.knownAppsByPid.get(pid) || {};
+        this.knownAppsByPid.delete(pid);
         this.knownAppsByPid.set(pid, {
           pid,
           appName: appName || prev.appName || "",
           appBundleId: appBundleId || prev.appBundleId || "",
         });
+        while (this.knownAppsByPid.size > MAX_OBSERVED_ENTRIES) {
+          this.knownAppsByPid.delete(this.knownAppsByPid.keys().next().value);
+        }
       }
       if (
         (entry.is_active === true ||
@@ -485,9 +490,19 @@ class ComputerService {
           bounds,
         };
         if (record.pid != null) {
-          this.knownWindows.set(`${record.pid}:${windowId}`, record);
+          const key = `${record.pid}:${windowId}`;
+          this.knownWindows.delete(key);
+          this.knownWindows.set(key, record);
+          while (this.knownWindows.size > MAX_OBSERVED_ENTRIES) {
+            this.knownWindows.delete(this.knownWindows.keys().next().value);
+          }
         }
-        this.knownWindowsById.set(String(windowId), record);
+        const idKey = String(windowId);
+        this.knownWindowsById.delete(idKey);
+        this.knownWindowsById.set(idKey, record);
+        while (this.knownWindowsById.size > MAX_OBSERVED_ENTRIES) {
+          this.knownWindowsById.delete(this.knownWindowsById.keys().next().value);
+        }
       }
     };
 
@@ -571,17 +586,9 @@ class ComputerService {
           };
         }
       }
-      if (
-        this.frontmostApp &&
-        (this.frontmostApp.appName || this.frontmostApp.appBundleId)
-      ) {
-        return {
-          appName: this.frontmostApp.appName,
-          appBundleId: this.frontmostApp.appBundleId,
-          pid: this.frontmostApp.pid,
-          verified: true,
-        };
-      }
+      // Never assume an unbounded frontmost app owns coordinates outside every
+      // observed window: return unverified so state-changing calls fail closed.
+      return { verified: false };
     }
     return { verified: false };
   }
@@ -593,8 +600,13 @@ class ComputerService {
     if (!hasPid && !hasWindow && !hasCoords) {
       return { verified: false };
     }
-    const cached = this.lookupCachedTarget(args);
-    if (cached.verified) return cached;
+    // Cached OS identities can outlive PID or window-ID reuse and closed
+    // windows. Discard stale observations before resolving each targeted call
+    // so only fresh observations from this resolution can authorize it.
+    this.knownAppsByPid.clear();
+    this.knownWindows.clear();
+    this.knownWindowsById.clear();
+    this.frontmostApp = null;
 
     if (this.resolveTarget) {
       const resolved = await this.resolveTarget({

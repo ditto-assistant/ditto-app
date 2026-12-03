@@ -179,6 +179,38 @@ describe("ComputerSettingsDialog P2 tabs (Settings / Grants / Activity)", () => 
       expect(settingsTab.getAttribute("aria-selected")).toBe("true")
       expect(document.activeElement).toBe(settingsTab)
     })
+
+    // Modified navigation shortcuts (e.g. Alt+ArrowLeft browser Back) must not
+    // switch tabs or call preventDefault().
+    const altLeft = new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    settingsTab.dispatchEvent(altLeft)
+    expect(altLeft.defaultPrevented).toBe(false)
+    expect(settingsTab.getAttribute("aria-selected")).toBe("true")
+
+    const ctrlRight = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    settingsTab.dispatchEvent(ctrlRight)
+    expect(ctrlRight.defaultPrevented).toBe(false)
+    expect(settingsTab.getAttribute("aria-selected")).toBe("true")
+
+    const metaRight = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    settingsTab.dispatchEvent(metaRight)
+    expect(metaRight.defaultPrevented).toBe(false)
+    expect(settingsTab.getAttribute("aria-selected")).toBe("true")
   })
 
   it("shows a grant-load error with Retry instead of claiming there are no grants", async () => {

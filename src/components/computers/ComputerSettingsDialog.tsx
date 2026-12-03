@@ -366,6 +366,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                   role="tablist"
                   aria-label={t(msg("Computer sections"))}
                   onKeyDown={(e) => {
+                    if (e.altKey || e.ctrlKey || e.metaKey) return
                     const order: Array<"settings" | "grants" | "activity"> = [
                       "settings",
                       "grants",
