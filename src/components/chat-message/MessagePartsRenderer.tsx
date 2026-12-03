@@ -100,6 +100,7 @@ import {
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 import { ImageCarousel } from "./ImageCarousel"
+import { WordAttachmentCard } from "./WordAttachmentCard"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
@@ -3838,6 +3839,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        return <WordAttachmentCard part={part} />
       case "text/markdown":
       case "text/csv":
       case "application/pdf":

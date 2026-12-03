@@ -6,6 +6,7 @@ import {
   fireEvent,
   render as renderWithoutClient,
   screen,
+  waitFor,
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -66,6 +67,12 @@ const render: typeof renderWithoutClient = (ui, options) =>
       </QueryClientProvider>
     ),
   })
+
+const wordDownloadMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/artifactFileDownload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/artifactFileDownload")>()),
+  saveRemoteFile: wordDownloadMock,
+}))
 
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
@@ -2911,6 +2918,95 @@ describe("MessagePartsRenderer tool call statuses", () => {
 })
 
 describe("MessagePartsRenderer attachments", () => {
+  const wordPart: ContentV2 = {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    content: "https://storage.example/word?signature=fixture",
+    originalFilename: "Quarterly report.docx",
+  }
+
+  it("opens a saved Word attachment in the artifact viewer", () => {
+    mockViewArtifact.mockClear()
+    mockHandleImageClick.mockClear()
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ ...wordPart, artifactId: "word-artifact" }]}
+        keyPrefix="word-artifact"
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Open Word document: Quarterly report.docx",
+      })
+    )
+    expect(mockViewArtifact).toHaveBeenCalledWith("word-artifact")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+  })
+
+  it("downloads an unenriched Word attachment once while pending", async () => {
+    let finish!: () => void
+    wordDownloadMock.mockReset().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    mockHandleImageClick.mockClear()
+    render(() => (
+      <MessagePartsRenderer parts={[wordPart]} keyPrefix="word-download" />
+    ))
+    const button = screen.getByRole("button", {
+      name: "Download Word document: Quarterly report.docx",
+    })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    flush()
+    expect(button).toBeDisabled()
+    expect(wordDownloadMock).toHaveBeenCalledExactlyOnceWith(
+      wordPart.content,
+      wordPart.originalFilename
+    )
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+    finish()
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
+  it("reports a failed Word download and allows retry", async () => {
+    const error = new TypeError("private transport detail")
+    wordDownloadMock
+      .mockReset()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue(undefined)
+    saveAsWorkflowMock.notifyError.mockClear()
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ ...wordPart, originalFilename: undefined }]}
+        keyPrefix="word-retry"
+      />
+    ))
+    const button = screen.getByRole("button", {
+      name: "Download Word document: document.docx",
+    })
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(saveAsWorkflowMock.notifyError).toHaveBeenCalledWith(
+        error,
+        expect.any(Function),
+        expect.objectContaining({
+          operation: "Couldn't download the file",
+          onRetry: expect.any(Function),
+        })
+      )
+    )
+    expect(screen.queryByText(error.message)).not.toBeInTheDocument()
+    fireEvent.click(button)
+    await waitFor(() => expect(wordDownloadMock).toHaveBeenCalledTimes(2))
+    expect(wordDownloadMock).toHaveBeenLastCalledWith(
+      wordPart.content,
+      "document.docx"
+    )
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
   it.each([
     ["text/markdown", "Markdown file", "pasted.md"],
     ["text/csv", "CSV file", "data.csv"],
