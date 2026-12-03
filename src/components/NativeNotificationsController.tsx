@@ -314,11 +314,22 @@ export default function NativeNotificationsController() {
               "tool_approval"
                 ? dataString(data, "resourceId", "resource_id")
                 : "")
-            if (approvalId && actionId === "APPROVE_ACTION") {
+            const requiresPasskey =
+              data.requiresPasskey === true ||
+              dataString(data, "requiresPasskey", "requires_passkey") === "true"
+            if (
+              approvalId &&
+              !requiresPasskey &&
+              actionId === "APPROVE_ACTION"
+            ) {
               void allowToolApproval(approvalId)
               return
             }
-            if (approvalId && actionId === "APPROVE_15M_ACTION") {
+            if (
+              approvalId &&
+              !requiresPasskey &&
+              actionId === "APPROVE_15M_ACTION"
+            ) {
               const rawMins = data.allowGrantMinutes ?? data.allow_grant_minutes
               const parsedMins =
                 typeof rawMins === "number"

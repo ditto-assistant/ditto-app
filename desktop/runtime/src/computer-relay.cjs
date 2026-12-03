@@ -124,14 +124,14 @@ class ComputerRelay {
     if (this.service.localPolicy?.status().localStopped) {
       this.service.localPolicy.appendLog({
         toolName:
-          frame?.method === "call" && typeof frame?.tool === "string"
-            ? frame.tool
+          frame?.method === "call" && typeof frame?.params?.name === "string"
+            ? frame.params.name
             : `relay:${String(frame?.method || "frame")}`,
         decision: "refused_locally",
         outcome: "denied",
         code: "local_stopped",
         reason: "Local computer control is stopped on this Mac.",
-        args: frame?.method === "call" ? frame?.args : undefined,
+        args: frame?.method === "call" ? frame?.params?.arguments : undefined,
       });
       this.stop("Local computer control is stopped on this Mac.");
       return;

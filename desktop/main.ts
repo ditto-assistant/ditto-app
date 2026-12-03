@@ -591,7 +591,14 @@ const computerKillSwitch = registerComputerKillSwitch({
       focused.show()
       focused.focus()
       focused.webContents.send("desktop:command", "settings")
+      return
     }
+    const created = createMainWindow()
+    created.webContents.once("did-finish-load", () => {
+      if (!created.isDestroyed()) {
+        created.webContents.send("desktop:command", "settings")
+      }
+    })
   },
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
@@ -1148,7 +1155,9 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     onCommand: sendDesktopCommand,
     onCheckUpdates,
     onStopLocalComputer: () => {
-      void computerKillSwitch.triggerLocalStop("app_menu")
+      void computerKillSwitch.triggerLocalStop("app_menu").catch((error) => {
+        logDesktopError("App-menu STOP local computer failed", error)
+      })
     },
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {

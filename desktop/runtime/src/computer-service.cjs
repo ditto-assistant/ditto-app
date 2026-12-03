@@ -487,6 +487,12 @@ class ComputerService {
             args: { ...args, session: id },
             session_id: id,
           });
+          this.localPolicy?.appendLog({
+            toolName: name,
+            decision: "granted",
+            outcome: result.isError ? "failed" : "succeeded",
+            args,
+          });
           check();
           if (!result.isError && name === "computer_get_window_state")
             this.observations.set(target, {
@@ -515,12 +521,6 @@ class ComputerService {
             unverified = null;
           if (action && !result.isError && result.structuredContent?.effect !== "unverifiable")
             unverified = null;
-          this.localPolicy?.appendLog({
-            toolName: name,
-            decision: "granted",
-            outcome: result.isError ? "failed" : "succeeded",
-            args,
-          });
           return result;
         });
         this.callTail = call.catch(() => {});

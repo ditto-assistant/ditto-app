@@ -48,18 +48,31 @@ export interface ComputerSettingsDialogProps {
 
 type SettingsTab = "settings" | "grants" | "activity"
 
-function formatGrantExpiry(iso: string, nowMs: number): string {
+function formatGrantExpiry(
+  iso: string,
+  nowMs: number,
+  t: ReturnType<typeof useT>
+): string {
   const diffMs = Date.parse(iso) - nowMs
-  if (!Number.isFinite(diffMs) || diffMs <= 0) return "Expired"
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return t(msg("Expired"))
   const mins = Math.ceil(diffMs / 60_000)
-  if (mins <= 1) return "Expires in <1m"
-  return `Expires in ${mins}m`
+  if (mins <= 1) return t(msg("Expires in <1m"))
+  return t(msg("Expires in {{mins}}m"), { mins })
 }
 
-function grantScopeLabel(grant: ComputerGrant): string {
+function grantScopeLabel(
+  grant: ComputerGrant,
+  t: ReturnType<typeof useT>
+): string {
   const target = grant.appName || grant.appBundleId || grant.origin
-  const verb = grant.maxActionClass === "observe" ? "Observe" : "Act"
-  return target ? `${verb} in ${target}` : `${verb} in any app`
+  if (grant.maxActionClass === "observe") {
+    return target
+      ? t(msg("Observe in {{target}}"), { target })
+      : t(msg("Observe in any app"))
+  }
+  return target
+    ? t(msg("Act in {{target}}"), { target })
+    : t(msg("Act in any app"))
 }
 
 function actionBadgeTone(actionClass: string, decision: string): string {
@@ -796,14 +809,15 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                               <li class="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3.5 py-2.5">
                                 <div class="grid min-w-0 gap-0.5">
                                   <span class="truncate text-xs font-medium text-foreground">
-                                    {grantScopeLabel(grant)}
+                                    {grantScopeLabel(grant, t)}
                                   </span>
                                   <span class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
                                     <Clock size={11} aria-hidden="true" />
                                     <span>
                                       {formatGrantExpiry(
                                         grant.expiresAt,
-                                        now()
+                                        now(),
+                                        t
                                       )}
                                     </span>
                                     <Show when={grant.useCount > 0}>

@@ -96,11 +96,17 @@ function sanitizeArgs(args, isSecureField = false, depth = 0) {
           ? `${value.slice(0, MAX_LOG_STRING_LEN)}…`
           : value;
     } else if (Array.isArray(value)) {
-      out[key] = value.slice(0, 32).map((item) =>
-        typeof item === "string" && item.length > MAX_LOG_STRING_LEN
-          ? `${item.slice(0, MAX_LOG_STRING_LEN)}…`
-          : item,
-      );
+      out[key] = value.slice(0, 32).map((item) => {
+        if (typeof item === "string") {
+          return item.length > MAX_LOG_STRING_LEN
+            ? `${item.slice(0, MAX_LOG_STRING_LEN)}…`
+            : item;
+        }
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          return sanitizeArgs(item, secure, depth + 1);
+        }
+        return item;
+      });
     } else if (value && typeof value === "object") {
       out[key] = sanitizeArgs(value, secure, depth + 1);
     } else {
@@ -113,9 +119,14 @@ function sanitizeArgs(args, isSecureField = false, depth = 0) {
 function extractTargetCandidates(args, target) {
   const candidates = [];
   const push = (val) => {
-    if (typeof val === "string" && val.trim()) {
-      candidates.push(val.trim().toLowerCase());
-    }
+    if (typeof val !== "string") return;
+    const clean = val.trim().toLowerCase();
+    if (!clean) return;
+    candidates.push(clean);
+    const base = path.basename(clean);
+    if (base && base !== clean) candidates.push(base);
+    const stripped = base.endsWith(".app") ? base.slice(0, -4) : clean.endsWith(".app") ? clean.slice(0, -4) : "";
+    if (stripped) candidates.push(stripped);
   };
   if (target && typeof target === "object") {
     push(target.appBundleId);
@@ -286,19 +297,31 @@ class ComputerLocalPolicy {
       this.state.deniedApps.map((item) => item.toLowerCase()),
     );
     for (const candidate of candidates) {
-      if (BUILTIN_DENIED_TOKENS.has(candidate)) {
-        return {
-          allowed: false,
-          code: "denied_locally",
-          reason: `Refused locally: "${candidate}" is protected by this Mac's built-in privacy list.`,
-        };
+      for (const token of BUILTIN_DENIED_TOKENS) {
+        if (
+          candidate === token ||
+          candidate.startsWith(`${token} `) ||
+          candidate.startsWith(`${token}.`)
+        ) {
+          return {
+            allowed: false,
+            code: "denied_locally",
+            reason: `Refused locally: "${candidate}" is protected by this Mac's built-in privacy list.`,
+          };
+        }
       }
-      if (userDenied.has(candidate)) {
-        return {
-          allowed: false,
-          code: "denied_locally",
-          reason: `Refused locally: "${candidate}" is on this Mac's denied apps list.`,
-        };
+      for (const denied of userDenied) {
+        if (
+          candidate === denied ||
+          candidate.startsWith(`${denied} `) ||
+          candidate.startsWith(`${denied}.`)
+        ) {
+          return {
+            allowed: false,
+            code: "denied_locally",
+            reason: `Refused locally: "${candidate}" is on this Mac's denied apps list.`,
+          };
+        }
       }
     }
     return { allowed: true };
@@ -307,6 +330,12 @@ class ComputerLocalPolicy {
   appendLog(entry) {
     try {
       fs.mkdirSync(this.logsDir, { recursive: true, mode: 0o700 });
+      const toolLower = String(entry.toolName || "").toLowerCase();
+      const redactTyped =
+        entry.isSecureField === true ||
+        /(^|_)(type|type_text|insert_text|type_password|paste_secret)$/.test(
+          toolLower,
+        );
       const record = {
         ts: this.now().toISOString(),
         toolName: String(entry.toolName || ""),
@@ -315,7 +344,7 @@ class ComputerLocalPolicy {
         code: entry.code ? String(entry.code) : undefined,
         reason: entry.reason ? String(entry.reason) : undefined,
         targetApp: entry.targetApp ? String(entry.targetApp) : undefined,
-        args: entry.args ? sanitizeArgs(entry.args, entry.isSecureField) : undefined,
+        args: entry.args ? sanitizeArgs(entry.args, redactTyped) : undefined,
       };
       fs.appendFileSync(this.logFile, `${JSON.stringify(record)}\n`, {
         mode: 0o600,

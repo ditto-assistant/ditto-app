@@ -168,7 +168,7 @@ export default function DesktopComputerSafety() {
 
   return (
     <Show
-      when={localComputersEnabled() && api() && status()?.supported === true}
+      when={localComputersEnabled() && api() && status()?.supported !== false}
     >
       <SettingsGroup
         title={t(msg("Local safety & kill switch"))}
@@ -249,6 +249,7 @@ export default function DesktopComputerSafety() {
             <Input
               value={appDraft()}
               onInput={(e) => setAppDraft(e.currentTarget.value)}
+              aria-label={t(msg("App name or bundle ID to block"))}
               placeholder={t(
                 msg("App name or bundle ID (e.g. Signal or com.apple.Notes)")
               )}

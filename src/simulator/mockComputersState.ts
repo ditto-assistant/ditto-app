@@ -169,33 +169,40 @@ export interface SimComputerAction {
   createdAt: string
 }
 
-let simGrants: SimComputerGrant[] = [
-  {
-    id: "grant-sim-1",
-    computerId: "host:11111111-1111-4111-8111-111111111111",
-    maxActionClass: "act",
-    appName: "Notes",
-    grantedByUid: "sim-user",
-    expiresAt: new Date(Date.now() + 25 * 60_000).toISOString(),
-    useCount: 3,
-    createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-  },
-]
+function makeDefaultGrants(): SimComputerGrant[] {
+  return [
+    {
+      id: "grant-sim-1",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      maxActionClass: "act",
+      appName: "Notes",
+      grantedByUid: "sim-user",
+      expiresAt: new Date(Date.now() + 25 * 60_000).toISOString(),
+      useCount: 3,
+      createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    },
+  ]
+}
 
-let simActions: SimComputerAction[] = [
-  {
-    id: "action-sim-1",
-    computerId: "host:11111111-1111-4111-8111-111111111111",
-    toolName: "type_text",
-    actionClass: "act",
-    targetApp: "Notes",
-    summary: "Type text in Notes on MacBook Pro",
-    decision: "granted",
-    outcome: "succeeded",
-    startedAt: simulatorTimestamp,
-    createdAt: simulatorTimestamp,
-  },
-]
+function makeDefaultActions(): SimComputerAction[] {
+  return [
+    {
+      id: "action-sim-1",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      toolName: "type_text",
+      actionClass: "act",
+      targetApp: "Notes",
+      summary: "Type text in Notes on MacBook Pro",
+      decision: "granted",
+      outcome: "succeeded",
+      startedAt: simulatorTimestamp,
+      createdAt: simulatorTimestamp,
+    },
+  ]
+}
+
+let simGrants: SimComputerGrant[] = makeDefaultGrants()
+let simActions: SimComputerAction[] = makeDefaultActions()
 
 function scopeKey(threadId: string, kgId: string): string {
   return `${kgId.trim()}::${threadId.trim() || "main"}`
@@ -230,6 +237,8 @@ function effectiveLocalPresence(host: SimLocalHost): string {
 export function resetSimulatorComputers(): void {
   simHosts = makeDefaultHosts()
   simCliHost = makeDefaultCliHost()
+  simGrants = makeDefaultGrants()
+  simActions = makeDefaultActions()
   simCloudRunning = true
   simSelections.clear()
 }
@@ -541,9 +550,25 @@ export function stopAllSimulatorComputers() {
   )
   activeComputerIds.add(`host:${simCliHost.id}`)
   const now = Date.now()
-  const revokedGrantsCount = simGrants.filter(
+  const revokedGrants = simGrants.filter(
     (g) => activeComputerIds.has(g.computerId) && Date.parse(g.expiresAt) > now
-  ).length
+  )
+  const revokedGrantsCount = revokedGrants.length
+  const nowIso = new Date(now).toISOString()
+  for (const grant of revokedGrants) {
+    simActions.unshift({
+      id: `action-sim-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId: grant.computerId,
+      toolName: "grant_revoked",
+      actionClass: "lifecycle",
+      targetApp: grant.appName,
+      summary: `Revoked ${grant.maxActionClass} grant (stop_all)`,
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: nowIso,
+      createdAt: nowIso,
+    })
+  }
   simGrants = []
   const cloudPaused = simCloudRunning
   simCloudRunning = false
@@ -611,6 +636,19 @@ export function revokeSimulatorComputerGrant(grantId: string) {
   const existing = simGrants.find((g) => g.id === grantId)
   if (!existing) return null
   simGrants = simGrants.filter((g) => g.id !== grantId)
+  const nowIso = new Date().toISOString()
+  simActions.unshift({
+    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId: existing.computerId,
+    toolName: "grant_revoked",
+    actionClass: "lifecycle",
+    targetApp: existing.appName,
+    summary: `Revoked ${existing.maxActionClass} grant`,
+    decision: "lifecycle",
+    outcome: "succeeded",
+    startedAt: nowIso,
+    createdAt: nowIso,
+  })
   return { grant: existing }
 }
 
