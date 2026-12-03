@@ -32,6 +32,7 @@ class DesktopDevices {
     const hostId = getHostId();
     this.hostId = typeof hostId === "string" && UUID.test(hostId) ? hostId : null;
     this.computerUseCapabilities = null;
+    this.pendingCapabilitiesSync = false;
     this.socket = null;
     this.enabled = false;
     this.paired = new Set();
@@ -92,10 +93,14 @@ class DesktopDevices {
           }
         : null;
     if (this.state.online && this.socket) {
+      this.pendingCapabilitiesSync = false;
       this.send({
         type: "host.capabilities",
         capabilities: this.buildCapabilities(),
       });
+    } else if (this.socket) {
+      // Updated between hello and welcome; flush once welcome marks online.
+      this.pendingCapabilitiesSync = true;
     }
   }
   start() {
@@ -146,6 +151,13 @@ class DesktopDevices {
           this.retry = 1000;
           this.lastPong = Date.now();
           this.report(true, "This Mac is online in your Ditto device network.");
+          if (this.pendingCapabilitiesSync) {
+            this.pendingCapabilitiesSync = false;
+            this.send({
+              type: "host.capabilities",
+              capabilities: this.buildCapabilities(),
+            });
+          }
           clearInterval(this.heartbeat);
           const interval = Math.min(60000, Math.max(5000, (frame.heartbeatSeconds || 30) * 1000));
           this.heartbeat = setInterval(() => {

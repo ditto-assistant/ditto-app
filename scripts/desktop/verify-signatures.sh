@@ -30,6 +30,9 @@ for arg in "$@"; do
     --offline)
       offline=true
       ;;
+    --*)
+      fail "Unknown option: $arg"
+      ;;
     *)
       args+=("$arg")
       ;;
@@ -78,7 +81,7 @@ require_designated_requirement() {
     echo "$dr" >&2
     fail "$label has no designated requirement"
   }
-  grep -q "subject\.OU\] = $team" <<< "$dr" || fail "$label designated requirement does not pin team $team"
+  grep -qE "subject\.OU\] = \"?${team}\"?" <<< "$dr" || fail "$label designated requirement does not pin team $team"
   if [ -n "$expected_id" ]; then
     grep -q "identifier \"$expected_id\"" <<< "$dr" || fail "$label designated requirement does not pin identifier \"$expected_id\""
   fi

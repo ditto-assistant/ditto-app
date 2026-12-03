@@ -215,6 +215,10 @@ function createComputerLiveHost({
   let lastReportedPermissions = null
   const reportPermissions = (status) => {
     if (typeof onPermissionsChange !== "function") return
+    if (status?.probeError === true || status?.permissionsChecked === false) {
+      // Transient permissions_status query failure: preserve last known capabilities.
+      return
+    }
     if (!status || status.running !== true) {
       if (lastReportedPermissions !== null) {
         lastReportedPermissions = null

@@ -238,7 +238,7 @@ describe("registerComputerPermissions", () => {
       screenRecording: false,
     })
 
-    // Helper probe failure marks status unchecked and clears stale remote capability.
+    // Transient probe failure marks status unchecked and preserves last known remote capability.
     ;(svc.status as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error("socket closed")
     )
@@ -246,9 +246,21 @@ describe("registerComputerPermissions", () => {
     expect(afterError).toMatchObject({
       ok: true,
       value: {
-        helperRunning: false,
+        helperRunning: true,
         checked: false,
         error: "socket closed",
+      },
+    })
+    expect(reported).toHaveLength(3)
+
+    // Cleanly stopped helper clears stale remote capability.
+    running = false
+    const afterStop = await handler({}, "status")
+    expect(afterStop).toMatchObject({
+      ok: true,
+      value: {
+        helperRunning: false,
+        checked: false,
       },
     })
     expect(reported).toHaveLength(4)

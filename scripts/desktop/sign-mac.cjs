@@ -197,10 +197,12 @@ function notarizeAndStapleHelperApp(helperAppPath, credentials) {
     for (let attempt = 1; attempt <= 5; attempt++) {
       stapled = runTool(XCRUN, ["stapler", "staple", helperAppPath])
       if (stapled.status === 0) break
-      console.error(
-        `${HELPER_APP_NAME}: stapler attempt ${attempt} failed (exit ${stapled.status}); retrying`
-      )
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000)
+      if (attempt < 5) {
+        console.error(
+          `${HELPER_APP_NAME}: stapler attempt ${attempt} failed (exit ${stapled.status}); retrying`
+        )
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000)
+      }
     }
     if (stapled.status !== 0) {
       console.error(stapled.output)
@@ -226,16 +228,25 @@ function buildAdjustedSignOptions(
   const baseIgnore = opts.ignore
   const baseOptionsForFile = opts.optionsForFile
 
+  const matchIgnoreEntry = (entry, filePath) => {
+    if (typeof entry === "function") return Boolean(entry(filePath))
+    if (entry instanceof RegExp) return entry.test(filePath)
+    if (typeof entry === "string") {
+      try {
+        return new RegExp(entry).test(filePath)
+      } catch {
+        return filePath === entry
+      }
+    }
+    return false
+  }
+
   const ignore = (filePath) => {
     if (skipHelperApp && isHelperAppPath(opts.app, filePath)) return true
-    if (typeof baseIgnore === "function") return Boolean(baseIgnore(filePath))
     if (Array.isArray(baseIgnore)) {
-      return baseIgnore.some((entry) =>
-        entry instanceof RegExp ? entry.test(filePath) : filePath === entry
-      )
+      return baseIgnore.some((entry) => matchIgnoreEntry(entry, filePath))
     }
-    if (baseIgnore instanceof RegExp) return baseIgnore.test(filePath)
-    return false
+    return matchIgnoreEntry(baseIgnore, filePath)
   }
 
   const optionsForFile = (filePath) => {

@@ -90,7 +90,11 @@ EOF
     if [ "$base" = "Ditto.app" ]; then id="ai.omniaura.ditto.desktop"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
     team="\${OVERRIDE_DR_TEAM:-${TEAM}}"
-    echo "designated => identifier \\"$id\\" and anchor apple generic and certificate leaf[subject.OU] = $team"
+    if [ "\${QUOTED_DR_TEAM:-}" = "1" ]; then
+      echo "designated => identifier \\"$id\\" and anchor apple generic and certificate leaf[subject.OU] = \\"$team\\""
+    else
+      echo "designated => identifier \\"$id\\" and anchor apple generic and certificate leaf[subject.OU] = $team"
+    fi
     exit 0
     ;;
   *"--entitlements"*)
@@ -188,6 +192,9 @@ test("verify-signatures.sh passes when app, helper, and all sidecars are properl
       res.stdout,
       /verified_app=1 verified_helper=1 verified_sidecars=5/
     )
+
+    const quoted = runVerifier(root, app, { QUOTED_DR_TEAM: "1" })
+    assert.equal(quoted.status, 0, `${quoted.stdout}\n${quoted.stderr}`)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

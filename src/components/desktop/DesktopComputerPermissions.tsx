@@ -53,14 +53,13 @@ export default function DesktopComputerPermissions(
   const flag = useFeature(FLAG_LOCAL_COMPUTERS)
   const [status, setStatus] = createSignal<DesktopComputerPermissionsStatus>()
   const [busy, setBusy] = createSignal<string | null>(null)
-  const [problem, setProblem] = createSignal<string>()
+  const [actionProblem, setActionProblem] = createSignal<string>()
 
   const visible = () =>
     Boolean(api) && (props.ignoreFeatureFlag === true || flag())
 
   const applyStatus = (next: DesktopComputerPermissionsStatus) => {
     setStatus(next)
-    setProblem(next.error ?? undefined)
     props.onPermissionsChange?.(next)
   }
 
@@ -72,28 +71,28 @@ export default function DesktopComputerPermissions(
       if (!silent) {
         queuedManualCheck = true
         setBusy("check")
-        setProblem(undefined)
+        setActionProblem(undefined)
       }
       return
     }
     checkInFlight = true
     if (!silent) {
       setBusy("check")
-      setProblem(undefined)
+      setActionProblem(undefined)
     }
     try {
       const result = await api.check()
       if (result?.ok) {
         applyStatus(result.value)
       } else if (!silent) {
-        setProblem(
+        setActionProblem(
           result?.message ||
             t(msg("Couldn't check macOS permissions. Try again."))
         )
       }
     } catch {
       if (!silent) {
-        setProblem(t(msg("Couldn't check macOS permissions. Try again.")))
+        setActionProblem(t(msg("Couldn't check macOS permissions. Try again.")))
       }
     } finally {
       checkInFlight = false
@@ -109,19 +108,19 @@ export default function DesktopComputerPermissions(
   const openPane = async (pane: DesktopComputerPermissionPane) => {
     if (!api || busy()) return
     setBusy(pane)
-    setProblem(undefined)
+    setActionProblem(undefined)
     try {
       const result = await api.openSystemSettings(pane)
       if (result?.ok) {
         applyStatus(result.value)
       } else {
-        setProblem(
+        setActionProblem(
           result?.message ||
             t(msg("Couldn't open macOS System Settings. Open it manually."))
         )
       }
     } catch {
-      setProblem(
+      setActionProblem(
         t(msg("Couldn't open macOS System Settings. Open it manually."))
       )
     } finally {
@@ -132,19 +131,21 @@ export default function DesktopComputerPermissions(
   const restartHelper = async () => {
     if (!api || busy()) return
     setBusy("restart")
-    setProblem(undefined)
+    setActionProblem(undefined)
     try {
       const result = await api.restartHelper()
       if (result?.ok) {
         applyStatus(result.value)
       } else {
-        setProblem(
+        setActionProblem(
           result?.message ||
             t(msg("Couldn't restart Ditto Computer Use. Try again."))
         )
       }
     } catch {
-      setProblem(t(msg("Couldn't restart Ditto Computer Use. Try again.")))
+      setActionProblem(
+        t(msg("Couldn't restart Ditto Computer Use. Try again."))
+      )
     } finally {
       setBusy(null)
     }
@@ -153,17 +154,17 @@ export default function DesktopComputerPermissions(
   const revealHelper = async () => {
     if (!api || busy()) return
     setBusy("reveal")
-    setProblem(undefined)
+    setActionProblem(undefined)
     try {
       const result = await api.revealHelper()
       if (!result?.ok) {
-        setProblem(
+        setActionProblem(
           result?.message ||
             t(msg("Couldn't reveal Ditto Computer Use in Finder."))
         )
       }
     } catch {
-      setProblem(t(msg("Couldn't reveal Ditto Computer Use in Finder.")))
+      setActionProblem(t(msg("Couldn't reveal Ditto Computer Use in Finder.")))
     } finally {
       setBusy(null)
     }
@@ -242,17 +243,55 @@ export default function DesktopComputerPermissions(
   const body = (): JSX.Element => (
     <div class="space-y-4" data-testid="desktop-computer-permissions">
       <Show
-        when={status()?.supported !== false}
+        when={status()?.supported === true}
         fallback={
-          <p
-            class="text-sm text-muted-foreground"
-            data-testid="desktop-computer-permissions-unsupported"
+          <Show
+            when={status()?.supported === false}
+            fallback={
+              <div
+                class="space-y-2"
+                data-testid="desktop-computer-permissions-loading"
+              >
+                <p class="text-sm text-muted-foreground">
+                  {busy() === "check"
+                    ? t(msg("Checking macOS Computer Use permissions…"))
+                    : t(
+                        msg("macOS Computer Use permission status unavailable.")
+                      )}
+                </p>
+                <Show when={actionProblem()}>
+                  <p
+                    role="alert"
+                    class="text-sm text-destructive"
+                    data-testid="desktop-computer-permissions-action-error"
+                  >
+                    {actionProblem()}
+                  </p>
+                </Show>
+                <Show when={busy() !== "check"}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(busy())}
+                    data-testid="recheck-computer-permissions"
+                    onClick={() => void runCheck(false)}
+                  >
+                    <T>Check again</T>
+                  </Button>
+                </Show>
+              </div>
+            }
           >
-            <T>
-              Native Computer Use permissions apply to macOS only. This device
-              does not require Screen Recording or Accessibility setup.
-            </T>
-          </p>
+            <p
+              class="text-sm text-muted-foreground"
+              data-testid="desktop-computer-permissions-unsupported"
+            >
+              <T>
+                Native Computer Use permissions apply to macOS only. This device
+                does not require Screen Recording or Accessibility setup.
+              </T>
+            </p>
+          </Show>
         }
       >
         <div class="space-y-3">
@@ -385,13 +424,23 @@ export default function DesktopComputerPermissions(
           </p>
         </div>
 
-        <Show when={problem()}>
+        <Show when={actionProblem()}>
+          <p
+            role="alert"
+            class="text-sm text-destructive"
+            data-testid="desktop-computer-permissions-action-error"
+          >
+            {actionProblem()}
+          </p>
+        </Show>
+
+        <Show when={status()?.error && status()?.error !== actionProblem()}>
           <p
             role="alert"
             class="text-sm text-destructive"
             data-testid="desktop-computer-permissions-error"
           >
-            {problem()}
+            {status()?.error}
           </p>
         </Show>
       </Show>

@@ -41,6 +41,8 @@ export interface ComputerServiceLike {
     running: boolean
     accessibility: boolean
     screenRecording: boolean
+    permissionsChecked?: boolean
+    probeError?: boolean
   }>
   restart(): Promise<unknown>
   stop(): Promise<unknown>
@@ -109,7 +111,10 @@ export function registerComputerPermissions(
   let lastStatus: ComputerPermissionsStatus = makeStatus()
   let lastReportedKey: string | null = null
 
-  const emitStatus = (next: ComputerPermissionsStatus) => {
+  const emitStatus = (
+    next: ComputerPermissionsStatus,
+    { clearRemoteOnStop = false }: { clearRemoteOnStop?: boolean } = {}
+  ) => {
     lastStatus = next
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
@@ -126,7 +131,7 @@ export function registerComputerPermissions(
           checkedAt: next.checkedAt,
         })
       }
-    } else if (!next.helperRunning && lastReportedKey !== null) {
+    } else if (clearRemoteOnStop && lastReportedKey !== null) {
       lastReportedKey = null
       options.onPermissionsChange?.(null)
     }
@@ -147,6 +152,19 @@ export function registerComputerPermissions(
         await svc.prepare()
       }
       const raw = await svc.status()
+      if (raw?.probeError === true || raw?.permissionsChecked === false) {
+        const next = makeStatus({
+          helperRunning: lastStatus.helperRunning,
+          checked: false,
+          accessibility: lastStatus.accessibility,
+          screenRecording: lastStatus.screenRecording,
+          checkedAt: lastStatus.checkedAt,
+          error:
+            "Couldn't read permissions from Ditto Computer Use. Try checking again or restarting the helper.",
+        })
+        emitStatus(next)
+        return next
+      }
       const running = raw?.running === true
       if (!running) {
         const next = makeStatus({
@@ -159,7 +177,7 @@ export function registerComputerPermissions(
             ? "Ditto Computer Use is not running. Try restarting the helper."
             : null,
         })
-        emitStatus(next)
+        emitStatus(next, { clearRemoteOnStop: true })
         return next
       }
       if (
@@ -190,7 +208,7 @@ export function registerComputerPermissions(
     } catch (error) {
       options.logError("Computer Use permission check failed", error)
       const next = makeStatus({
-        helperRunning: false,
+        helperRunning: lastStatus.helperRunning,
         checked: false,
         accessibility: lastStatus.accessibility,
         screenRecording: lastStatus.screenRecording,

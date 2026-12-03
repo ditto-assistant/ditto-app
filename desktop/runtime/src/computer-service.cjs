@@ -269,6 +269,7 @@ class ComputerService {
       const status = await this.request({ method: "permissions_status" }, { host: true });
       return {
         ...base,
+        permissionsChecked: true,
         accessibility: status.accessibility === true,
         screenRecording: status.screen_recording === true,
       };
@@ -277,6 +278,8 @@ class ComputerService {
         ...base,
         enabled: false,
         running: false,
+        permissionsChecked: false,
+        probeError: true,
         accessibility: false,
         screenRecording: false,
       };
