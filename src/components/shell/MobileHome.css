@@ -234,6 +234,20 @@
 .studio-sidebar.is-mobile-home .bot-app-tile__edit-badge {
   box-shadow: 0 0 0 2px var(--app-canvas);
 }
+.studio-sidebar.is-mobile-home .bot-app-tile__edit-badge--hide {
+  top: -6px;
+  left: -6px;
+  width: 20px;
+  height: 20px;
+}
+.studio-sidebar.is-mobile-home .bot-app-tile__edit-badge--hide::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+.studio-sidebar.is-mobile-home .bot-app-item[data-drop-target] .bot-app-tile {
+  border-radius: 13px;
+}
 .studio-sidebar.is-mobile-home .bot-apps-hidden,
 .studio-sidebar.is-mobile-home .bot-apps-empty {
   margin-inline: 16px;

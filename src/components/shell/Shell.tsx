@@ -51,7 +51,7 @@ import { useShellChrome } from "@/components/onboarding/conversationalOnboarding
 import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
-import { setChatAppsPrefsAccount } from "./chatAppsPrefs"
+import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   agentTasksView,
@@ -258,12 +258,7 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
-  createEffect(
-    () => user()?.uid ?? null,
-    (uid) => {
-      setChatAppsPrefsAccount(uid)
-    }
-  )
+  useChatAppsPrefsSync()
   const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(

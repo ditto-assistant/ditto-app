@@ -2317,13 +2317,14 @@ describe("BotSidebar", () => {
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()
 
-      // Long-pressing a Chat app row opens its actions menu without drilling in.
+      // Long-pressing a Chat app tile on mobile enters iOS-style edit mode without drilling in.
       const telegram = screen.getByRole("button", { name: /^Telegram/ })
       telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
       flush()
+      expect(screen.getByTestId("apps-edit-toggle")).toHaveTextContent("Done")
       expect(
-        screen.getByRole("menu", { name: "Telegram actions" })
+        screen.getByRole("button", { name: "Hide Telegram" })
       ).toBeVisible()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 3 }))
       fireEvent.click(telegram)

@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
+  ChatAppsPreferences,
   DittoCodePreferences,
   EnterKeyBehavior,
   PreferredModels,
@@ -79,6 +80,12 @@ export const UserPreferencesUpdateSchema = z
         sort: z.enum(["priority", "updated", "manual"]).optional(),
       })
       .optional(),
+    chatApps: z
+      .object({
+        order: z.array(z.string()),
+        hiddenApps: z.array(z.string()),
+      })
+      .optional(),
     tools: z
       .object({
         imageGeneration: z.boolean().optional(),
@@ -107,6 +114,7 @@ export type UserPreferencesUpdate = {
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   sidebar?: SidebarPreferences
+  chatApps?: Required<ChatAppsPreferences>
   reasoningEffort?: ReasoningEffort
   /** IANA timezone name. Omit to leave the stored zone unchanged. */
   timezone?: string
