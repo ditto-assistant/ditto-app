@@ -49,8 +49,12 @@ export function useAgentWorkflowsList(
   })
 }
 
-/** Get a single agent workflow by ID, polling tightly while not terminal. */
-export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
+/** Get a single agent workflow by ID, polling tightly while not terminal unless disabled. */
+export function useAgentWorkflowDetail(
+  workflowId: () => string | undefined,
+  options: { poll?: boolean } = {}
+) {
+  const poll = options.poll ?? true
   const activeKgID = useActiveGraphKgID()
   const query = useDittoQuery({
     // Reactive key (see useAgentJobDetail): tracks workflowId() so a card that
@@ -61,12 +65,19 @@ export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
     schema: AgentWorkflowSchema,
     enabled: () => !!workflowId() && activeKgID() !== undefined,
     // Poll tightly while in flight, then stop — a completed/failed/cancelled
-    // workflow is immutable, so polling it forever is wasted refetches.
-    refetchInterval: (q) => {
-      const status = q.state.data?.status
-      return status && isWorkflowRunning(status) ? 3_000 : false
-    },
+    // workflow is immutable, so polling it forever is wasted refetches. Chat
+    // approval cards pass `poll: false` and receive live updates over WebSocket.
+    refetchInterval: poll
+      ? (q) => {
+          const status = q.state.data?.status
+          return status && isWorkflowRunning(status) ? 3_000 : false
+        }
+      : false,
     staleTime: 0,
+    refetchOnWindowFocus: (q) => {
+      const status = q.state.data?.status
+      return status ? isWorkflowRunning(status) : false
+    },
   })
   return query
 }

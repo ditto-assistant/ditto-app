@@ -21,6 +21,7 @@ import { StandingApprovalBar } from "./StandingApprovalBar"
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { composioActionCardKey, hydratedCardState } from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import {
   clearGenUIDraft,
@@ -95,10 +96,6 @@ export function parseComposioActionProposal(
   const result = ComposioActionProposalSchema.safeParse(value)
   return result.success ? result.data : null
 }
-
-// How often a card whose decision recovered to "executing" re-reads the row
-// until the run settles.
-const EXECUTING_POLL_MS = 1500
 
 type CardState =
   | "pending"
@@ -242,44 +239,50 @@ export const ComposioActionApprovalCard: Component<{
     }
   )
 
-  const serverQuery = useQuery(() => ({
-    queryKey: composioActionProposalQueryKey(
+  const hydratedState = () =>
+    hydratedCardState(
       auth.user()?.uid,
-      spec().proposalId
-    ),
-    enabled: !!auth.user()?.uid,
-    // A decision card must never paint from a stale answer: the app default
-    // (five minutes, persisted to IndexedDB) kept `pending` alive across
-    // reloads after the action had already run.
-    staleTime: 0,
-    // An approval whose request was lost (remount, closed tab), or whose
-    // decision errored while the run was still executing (DITTO-2468),
-    // settles here instead of spinning until the next reload.
-    // Polling stops once a check fails (after the client's own retry): an
-    // expired session must not keep hitting the API. The card then says it
-    // cannot confirm the outcome and offers a manual check.
-    // awaitingRun is read here, not in the callback, so a change re-applies
-    // the options.
-    // Either way a failed check stops the polling (the card then offers a
-    // manual check).
-    refetchInterval: awaitingRun()
-      ? (query) => (query.state.status !== "error" ? EXECUTING_POLL_MS : false)
-      : (query) =>
-          query.state.data?.status === "executing" &&
-          query.state.status !== "error"
-            ? EXECUTING_POLL_MS
-            : false,
-    queryFn: async () => {
-      const userId = auth.user()?.uid
-      if (!userId) throw new Error("Sign in to review this action")
-      const response = await getComposioActionProposal(
-        userId,
-        spec().proposalId
-      )
-      if (response.err) throw response.err
-      return response.ok
-    },
-  }))
+      composioActionCardKey(spec().proposalId)
+    )
+
+  const serverQuery = useQuery(() => {
+    const uid = auth.user()?.uid
+    const proposalId = spec().proposalId
+    const hState = hydratedCardState(uid, composioActionCardKey(proposalId))
+    const hydrated = hState !== undefined
+    const recoveringRun = awaitingRun()
+    const hydratedExecuting =
+      hState !== undefined &&
+      hState.composioAction !== undefined &&
+      (hState.status === "executing" || hState.status === "applying")
+    const needsExecutingRecovery = recoveringRun || hydratedExecuting
+    return {
+      queryKey: composioActionProposalQueryKey(uid, proposalId),
+      // Skip per-card GETs when history or WebSocket already hydrated this
+      // card. State changes arrive over WebSocket (`chat.card.updated`) and
+      // reconnects catch up via conversation history — no polling unless
+      // recovering an in-flight executing decision.
+      enabled: !!uid && (!hydrated || needsExecutingRecovery),
+      staleTime:
+        hydrated && !needsExecutingRecovery ? Number.POSITIVE_INFINITY : 0,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchInterval: needsExecutingRecovery
+        ? (query: { state: { status: string } }) =>
+            query.state.status !== "error" ? 1500 : false
+        : false,
+      queryFn: async () => {
+        const userId = auth.user()?.uid
+        if (!userId) throw new Error("Sign in to review this action")
+        const response = await getComposioActionProposal(
+          userId,
+          spec().proposalId
+        )
+        if (response.err) throw response.err
+        return response.ok
+      },
+    }
+  })
   const serverState = () => queryData(serverQuery)
 
   const inFlight = () => {
@@ -294,9 +297,19 @@ export const ComposioActionApprovalCard: Component<{
     if (local) return local
     const shared = inFlight()
     if (shared) return shared === "approve" ? "approving" : "denying"
+    const rawHydratedStatus = hydratedState()?.status
+    const normalizedHydratedStatus =
+      rawHydratedStatus === "rejected"
+        ? "denied"
+        : rawHydratedStatus === "applying"
+          ? "executing"
+          : rawHydratedStatus
     switch (
       resolveComposioProposalStatus(
-        serverState()?.status,
+        serverState()?.status ??
+          (normalizedHydratedStatus as
+            | ComposioActionProposalResponse["status"]
+            | undefined),
         props.proposal.status
       )
     ) {

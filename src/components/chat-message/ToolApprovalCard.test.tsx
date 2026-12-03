@@ -413,14 +413,30 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("adopts the polled outcome after approval returns a running call", async () => {
+  it("adopts the realtime outcome after approval returns a running call", async () => {
     api.approve.mockResolvedValue({ ok: row("applying"), err: undefined })
-    api.get
-      .mockResolvedValueOnce(row("pending"))
-      .mockResolvedValue(row("applied"))
-    renderCards()
+    api.get.mockResolvedValue(row("pending"))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const proposal = parseToolApprovalProposal(
+      envelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Running…")).toBeInTheDocument()
+    )
+    client.setQueryData(
+      ["tool-approval", "approval-1", "user-1"],
+      row("applied")
+    )
     flush()
     await waitFor(() =>
       expect(
@@ -429,21 +445,28 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("keeps polling while the approved call is still running", async () => {
-    api.get
-      .mockResolvedValueOnce(row("applying"))
-      .mockResolvedValue(row("applied"))
-    renderCards()
-    await waitFor(() =>
-      expect(screen.getByText("Running…")).toBeInTheDocument()
-    )
-    await waitFor(
-      () =>
+  it("recovers an in-flight applying call and stops polling once settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.get
+        .mockResolvedValueOnce(row("applying"))
+        .mockResolvedValue(row("applied"))
+      renderCards()
+      await waitFor(() =>
+        expect(screen.getByText("Running…")).toBeInTheDocument()
+      )
+      await vi.advanceTimersByTimeAsync(2_500)
+      await waitFor(() =>
         expect(
           screen.getByText("Approved. Ditto is picking it up from here.")
-        ).toBeInTheDocument(),
-      { timeout: 4000 }
-    )
+        ).toBeInTheDocument()
+      )
+      const callsAfterSettled = api.get.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(api.get.mock.calls.length).toBe(callsAfterSettled)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("keeps every card for the same approval in step", async () => {

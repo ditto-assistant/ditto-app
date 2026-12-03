@@ -1,0 +1,405 @@
+import { QueryClient } from "@tanstack/solid-query"
+import { flush } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatSocketEvent } from "@/api/chatSocket"
+import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
+import {
+  applyChatCardRealtimeEvent,
+  CHAT_CARD_UPDATED_EVENT,
+  chatCardStateKey,
+  clearHydratedChatCardStates,
+  composioActionCardKey,
+  genUICardKey,
+  hydrateChatCardStates,
+  hydratedCardState,
+  isCardHydrated,
+  jobApprovalCardKey,
+  toolApprovalCardKey,
+  workflowApprovalCardKey,
+} from "@/lib/chatCardState"
+import { composioActionProposalQueryKey } from "@/components/chat-message/ComposioActionApprovalCard"
+import { clearGenUIAnswers, genUIAnswerFor } from "@/lib/genUIAnswers"
+
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  refreshAgentDirectoryHeads: vi.fn(async () => {}),
+}))
+
+const UID = "user-1"
+const APPROVAL_ID = "11111111-1111-4111-8111-111111111111"
+const COMPOSIO_ID = "22222222-2222-4222-8222-222222222222"
+const JOB_ID = "33333333-3333-4333-8333-333333333333"
+const WF_ID = "44444444-4444-4444-8444-444444444444"
+const UI_ID = "ui_question_99"
+
+function wsEvent(data: Record<string, unknown>): ChatSocketEvent {
+  return {
+    type: CHAT_CARD_UPDATED_EVENT,
+    topic: `thread:${UID}\x00main`,
+    eventID: "1",
+    id: String(data.cardKey ?? ""),
+    clientMessageID: "",
+    messageID: "",
+    streamID: "",
+    graphID: "",
+    threadID: "main",
+    status: String(data.status ?? ""),
+    seq: 0,
+    sequence: 0,
+    agentID: "main",
+    authorUID: UID,
+    agentTitle: "",
+    role: "",
+    content: "",
+    error: "",
+    code: "",
+    retryable: false,
+    createdAt: "",
+    updatedAt: "",
+    failedAt: "",
+    data,
+  }
+}
+
+describe("chatCardState realtime mirroring and history hydration", () => {
+  beforeEach(() => {
+    clearHydratedChatCardStates()
+    clearGenUIAnswers()
+  })
+
+  it("mirrors tool approval approve and reject events across clients and patches the feed cache", () => {
+    const clientA = new QueryClient()
+    const clientB = new QueryClient()
+
+    const initialEnvelope = JSON.stringify({
+      kind: "tool_approval_proposal",
+      status: "awaiting_confirmation",
+      spec: { approvalId: APPROVAL_ID, toolName: "gmail_send" },
+    })
+    for (const qc of [clientA, clientB]) {
+      qc.setQueryData(["conversations", UID, "", "main"], {
+        pages: [
+          {
+            items: [
+              {
+                id: "pair-1",
+                timestamp: 1,
+                input: [],
+                output: [
+                  {
+                    type: "tool_call_response",
+                    toolCallResponse: {
+                      id: "tc-1",
+                      output: initialEnvelope,
+                    },
+                  },
+                ],
+              },
+            ],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      })
+    }
+
+    const approveEvent = wsEvent({
+      cardKey: toolApprovalCardKey(APPROVAL_ID),
+      kind: "tool_approval_proposal",
+      cardId: APPROVAL_ID,
+      status: "applied",
+      decidedByUid: UID,
+      decidedAt: "2026-12-02T20:00:00Z",
+      toolApproval: {
+        id: APPROVAL_ID,
+        status: "applied",
+        toolName: "gmail_send",
+        toolTitle: "Send Email",
+        arguments: { to: "alice@example.com" },
+        result: { sent: true },
+      },
+    })
+
+    expect(applyChatCardRealtimeEvent(approveEvent, UID, clientA)).toBe(true)
+    expect(applyChatCardRealtimeEvent(approveEvent, UID, clientB)).toBe(true)
+
+    for (const qc of [clientA, clientB]) {
+      const cachedRow = qc.getQueryData<{ status: string }>([
+        ...toolApprovalQueryKey(APPROVAL_ID),
+        UID,
+      ])
+      expect(cachedRow?.status).toBe("applied")
+
+      const feed = qc.getQueryData<{
+        pages: Array<{
+          items: Array<{
+            output: Array<{ toolCallResponse?: { output: string } }>
+          }>
+        }>
+      }>(["conversations", UID, "", "main"])
+      const patchedEnv = JSON.parse(
+        feed!.pages[0].items[0].output[0].toolCallResponse!.output
+      ) as { status: string }
+      expect(patchedEnv.status).toBe("applied")
+    }
+    expect(isCardHydrated(UID, toolApprovalCardKey(APPROVAL_ID))).toBe(true)
+
+    // Reject event also mirrors cleanly.
+    const rejectEvent = wsEvent({
+      cardKey: toolApprovalCardKey(APPROVAL_ID),
+      kind: "tool_approval_proposal",
+      cardId: APPROVAL_ID,
+      status: "rejected",
+      decidedByUid: UID,
+      toolApproval: {
+        id: APPROVAL_ID,
+        status: "rejected",
+        toolName: "gmail_send",
+        arguments: { to: "alice@example.com" },
+      },
+    })
+    applyChatCardRealtimeEvent(rejectEvent, UID, clientB)
+    expect(
+      clientB.getQueryData<{ status: string }>([
+        ...toolApprovalQueryKey(APPROVAL_ID),
+        UID,
+      ])?.status
+    ).toBe("rejected")
+  })
+
+  it("mirrors answered question cards (gen_ui) immediately over websocket", () => {
+    const qc = new QueryClient()
+    const event = wsEvent({
+      cardKey: genUICardKey(UI_ID),
+      kind: "gen_ui",
+      cardId: UI_ID,
+      status: "answered",
+      decidedByUid: UID,
+      answer: {
+        uiId: UI_ID,
+        actionId: "confirm",
+        actionLabel: "Confirm",
+        cardTitle: "Release?",
+        response: "Ship it now.",
+      },
+    })
+
+    expect(applyChatCardRealtimeEvent(event, UID, qc)).toBe(true)
+    flush()
+    expect(genUIAnswerFor(UI_ID)).toEqual({
+      label: "Confirm",
+      response: "Ship it now.",
+    })
+    expect(hydratedCardState(UID, genUICardKey(UI_ID))?.status).toBe("answered")
+  })
+
+  it("hydrates tool approvals, composio actions, question cards, jobs, workflows, and chat cards from history without extra GETs", () => {
+    const qc = new QueryClient()
+    hydrateChatCardStates(qc, UID, {
+      [toolApprovalCardKey(APPROVAL_ID)]: {
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "applied",
+        decidedByUid: UID,
+        toolApproval: {
+          id: APPROVAL_ID,
+          status: "applied",
+          toolName: "gmail_send",
+          arguments: { to: "bob@example.com" },
+        },
+      },
+      [composioActionCardKey(COMPOSIO_ID)]: {
+        cardKey: composioActionCardKey(COMPOSIO_ID),
+        kind: "composio_action_proposal",
+        cardId: COMPOSIO_ID,
+        status: "approved",
+        composioAction: {
+          proposalId: COMPOSIO_ID,
+          status: "approved",
+          toolkitSlug: "slack",
+          appName: "Slack",
+          toolSlug: "SLACK_SEND_MESSAGE",
+          actionName: "Send Message",
+          arguments: { channel: "#general", text: "Hi" },
+          expiresAt: "2026-12-03T00:00:00Z",
+          createdAt: "2026-12-02T00:00:00Z",
+        },
+      },
+      [genUICardKey(UI_ID)]: {
+        cardKey: genUICardKey(UI_ID),
+        kind: "gen_ui",
+        cardId: UI_ID,
+        status: "answered",
+        answer: {
+          uiId: UI_ID,
+          actionLabel: "Option B",
+          response: "Use Option B",
+        },
+      },
+      [chatCardStateKey("workflow-authoring:op-1")]: {
+        cardKey: chatCardStateKey("workflow-authoring:op-1"),
+        kind: "recipe_proposal",
+        cardId: "workflow-authoring:op-1",
+        status: "applied",
+        recipeId: "recipe-1",
+      },
+      [jobApprovalCardKey(JOB_ID)]: {
+        cardKey: jobApprovalCardKey(JOB_ID),
+        kind: "job_approval_proposal",
+        cardId: JOB_ID,
+        status: "pending",
+      },
+      [workflowApprovalCardKey(WF_ID)]: {
+        cardKey: workflowApprovalCardKey(WF_ID),
+        kind: "workflow_approval_proposal",
+        cardId: WF_ID,
+        status: "fanning_out",
+      },
+    })
+    flush()
+
+    expect(isCardHydrated(UID, toolApprovalCardKey(APPROVAL_ID))).toBe(true)
+    expect(
+      qc.getQueryData<{ status: string }>([
+        ...toolApprovalQueryKey(APPROVAL_ID),
+        UID,
+      ])?.status
+    ).toBe("applied")
+
+    expect(isCardHydrated(UID, composioActionCardKey(COMPOSIO_ID))).toBe(true)
+    expect(
+      qc.getQueryData<{ status: string }>(
+        composioActionProposalQueryKey(UID, COMPOSIO_ID)
+      )?.status
+    ).toBe("approved")
+
+    expect(genUIAnswerFor(UI_ID)).toEqual({
+      label: "Option B",
+      response: "Use Option B",
+    })
+
+    expect(
+      qc.getQueryData<{ status: string; recipeId: string }>([
+        "chat-card-status",
+        UID,
+        "workflow-authoring:op-1",
+      ])
+    ).toEqual({
+      status: "applied",
+      recipeId: "recipe-1",
+      automationId: "",
+    })
+
+    expect(hydratedCardState(UID, jobApprovalCardKey(JOB_ID))?.status).toBe(
+      "pending"
+    )
+    expect(hydratedCardState(UID, workflowApprovalCardKey(WF_ID))?.status).toBe(
+      "fanning_out"
+    )
+  })
+
+  it("ignores stale history hydration that arrives after a newer mirrored decision", () => {
+    const qc = new QueryClient()
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "applied",
+        updatedAt: "2026-12-02T20:05:00Z",
+        toolApproval: {
+          id: APPROVAL_ID,
+          status: "applied",
+          toolName: "run_shell",
+          arguments: { command: "ls" },
+        },
+      }),
+      UID,
+      qc
+    )
+
+    // Late history page fetched before the decision arrives with older pending state.
+    hydrateChatCardStates(qc, UID, {
+      [toolApprovalCardKey(APPROVAL_ID)]: {
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "pending",
+        updatedAt: "2026-12-02T20:00:00Z",
+        toolApproval: {
+          id: APPROVAL_ID,
+          status: "pending",
+          toolName: "run_shell",
+          arguments: { command: "ls" },
+        },
+      },
+    })
+
+    expect(
+      hydratedCardState(UID, toolApprovalCardKey(APPROVAL_ID))?.status
+    ).toBe("applied")
+    expect(
+      qc.getQueryData<{ status: string }>([
+        ...toolApprovalQueryKey(APPROVAL_ID),
+        UID,
+      ])?.status
+    ).toBe("applied")
+  })
+
+  it("does not suppress fallback GETs when payload validation fails, and handles status-only frames without creating synthetic rows", () => {
+    const qc = new QueryClient()
+
+    // Invalid toolApproval payload must NOT mark card hydrated.
+    hydrateChatCardStates(qc, UID, {
+      [toolApprovalCardKey(APPROVAL_ID)]: {
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "pending",
+        toolApproval: { invalid: true },
+      },
+    })
+    expect(isCardHydrated(UID, toolApprovalCardKey(APPROVAL_ID))).toBe(false)
+
+    // Status-only thread-topic frame (no toolApproval payload) records status
+    // without synthesizing an entitled ToolApproval row in QueryClient.
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "applied",
+        updatedAt: "2026-12-02T20:10:00Z",
+      }),
+      UID,
+      qc
+    )
+    expect(
+      hydratedCardState(UID, toolApprovalCardKey(APPROVAL_ID))?.status
+    ).toBe("applied")
+    expect(
+      qc.getQueryData([...toolApprovalQueryKey(APPROVAL_ID), UID])
+    ).toBeUndefined()
+  })
+
+  it("caps the hydrated card registry at 1000 LRU entries", () => {
+    const qc = new QueryClient()
+    const batch: Record<
+      string,
+      { cardKey: string; kind: string; cardId: string; status: string }
+    > = {}
+    for (let i = 0; i < 1025; i++) {
+      const id = `ui-lru-${i}`
+      const key = genUICardKey(id)
+      batch[key] = {
+        cardKey: key,
+        kind: "gen_ui",
+        cardId: id,
+        status: "pending",
+      }
+    }
+    hydrateChatCardStates(qc, UID, batch)
+    expect(isCardHydrated(UID, genUICardKey("ui-lru-0"))).toBe(false)
+    expect(isCardHydrated(UID, genUICardKey("ui-lru-1024"))).toBe(true)
+  })
+})

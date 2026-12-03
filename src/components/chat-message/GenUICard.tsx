@@ -424,9 +424,11 @@ export const GenUICard: Component<{
     saveGenUIDraft(props.value.uiId, { reply: next })
   const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
+  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
   const isResolved = createMemo(
     () =>
-      ["complete", "failed"].includes(props.value.state) &&
+      (["complete", "failed"].includes(props.value.state) ||
+        Boolean(priorAnswer())) &&
       !props.value.actions.some((action) => action.kind === "invoke")
   )
   // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
@@ -492,10 +494,15 @@ export const GenUICard: Component<{
     if (sent()) clearGenUIDraft(props.value.uiId)
   })
 
-  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
-
   const submit = async () => {
-    if (sending() || sent() || activeAction()) return
+    if (
+      sending() ||
+      sent() ||
+      activeAction() ||
+      (Boolean(priorAnswer()) &&
+        !props.value.actions.some((action) => action.kind === "invoke"))
+    )
+      return
     const problems = validateFields()
     setFieldErrors(problems)
     if (Object.keys(problems).length > 0) {

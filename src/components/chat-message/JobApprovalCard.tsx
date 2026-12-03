@@ -30,6 +30,11 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  hydratedCardState,
+  isCardHydrated,
+  jobApprovalCardKey,
+} from "@/lib/chatCardState"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useFeature } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
@@ -141,13 +146,20 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   }
   const canMutateScope = () => scopeReady() && activeGraph().canWrite === true
 
-  // Self-heal from live status when this card was left actionable: if the job
-  // was approved/cancelled elsewhere (jobs pane, another device) since this
-  // history loaded, reflect that instead of showing a stale Approve button.
-  const live = useAgentJobDetail(() =>
-    props.proposal.status === "awaiting_approval" && scopeReady()
-      ? props.proposal.jobId
-      : undefined
+  // Hydrate status from history/WS `cardStates` with zero GET polling. Keep the
+  // one-shot non-polling detail fetch enabled for unhydrated cards and for
+  // hydrated cards still `awaiting_approval` so `isStale` detects prompt edits.
+  const hydrated = () =>
+    hydratedCardState(user()?.uid, jobApprovalCardKey(props.proposal.jobId))
+  const live = useAgentJobDetail(
+    () =>
+      props.proposal.status === "awaiting_approval" &&
+      scopeReady() &&
+      (!isCardHydrated(user()?.uid, jobApprovalCardKey(props.proposal.jobId)) ||
+        hydrated()?.status === "awaiting_approval")
+        ? props.proposal.jobId
+        : undefined,
+    { poll: false }
   )
   // Optimistic override for the in-flight click; null = derive from server.
   const [override, setOverride] = createSignal<CardState | null>(null)
@@ -184,13 +196,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
+  // Shared status-selection rule so `isDispatched` and `local` stay consistent:
+  // a fresher decided live status supersedes a stale hydrated `awaiting_approval`.
+  const resolvedJobStatus = () => {
+    const liveStatus = live.isPending ? undefined : live.data?.status
+    const hydratedStatus = hydrated()?.status
+    if (liveStatus && liveStatus !== "awaiting_approval") return liveStatus
+    return hydratedStatus ?? liveStatus
+  }
   // Whether this job has been dispatched (approved), so the live row is
-  // authoritative. Reads the optimistic override + live status directly (not the
-  // `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
+  // authoritative. Reads the optimistic override + resolved status directly
+  // (not the `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
   const isDispatched = createMemo(() => {
     const o = override()
     if (o === "applied" || o === "applying") return true
-    const s = live.isPending ? undefined : live.data?.status
+    const s = resolvedJobStatus()
     return !!s && s !== "awaiting_approval"
   })
   // The harness the job will actually run with.
@@ -234,7 +254,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
     // back to the envelope status (what an awaiting card yields anyway) until
     // the live fetch lands avoids that.
-    const liveStatus = live.isPending ? undefined : live.data?.status
+    const liveStatus = resolvedJobStatus()
     const serverState = statusToCardState(liveStatus ?? props.proposal.status)
     const o = override()
     // Optimistic post-click states win for instant feedback; but a sticky

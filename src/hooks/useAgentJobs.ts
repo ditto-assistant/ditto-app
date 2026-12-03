@@ -65,8 +65,12 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
   return query
 }
 
-/** Get a single agent job by ID, polling until it reaches a terminal state. */
-export function useAgentJobDetail(jobId: () => string | undefined) {
+/** Get a single agent job by ID, polling until terminal unless disabled. */
+export function useAgentJobDetail(
+  jobId: () => string | undefined,
+  options: { poll?: boolean } = {}
+) {
+  const poll = options.poll ?? true
   const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
     // Reactive key: jobId() flips from "" to the real id when an approval card
@@ -78,15 +82,25 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     schema: AgentJobSchema,
     enabled: () => !!jobId() && activeKgID() !== undefined,
     // Poll while the job can still change, then stop — a
-    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
-    // one poller per stale approval card in an open chat) is wasted refetches.
-    refetchInterval: (q) => {
-      const status = q.state.data?.status
-      const terminal =
-        status === "completed" || status === "failed" || status === "cancelled"
-      return terminal ? false : 5_000
-    },
+    // completed/failed/cancelled job is immutable. Chat approval cards pass
+    // `poll: false` and receive live updates over WebSocket.
+    refetchInterval: poll
+      ? (q) => {
+          const status = q.state.data?.status
+          const terminal =
+            status === "completed" ||
+            status === "failed" ||
+            status === "cancelled"
+          return terminal ? false : 5_000
+        }
+      : false,
     staleTime: 0,
+    refetchOnWindowFocus: (q) => {
+      const status = q.state.data?.status
+      return (
+        status !== "completed" && status !== "failed" && status !== "cancelled"
+      )
+    },
   })
 }
 

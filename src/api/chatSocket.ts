@@ -104,6 +104,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "chat.progress",
   "chat.usage",
   "workflow.suggestion",
+  "chat.card.updated",
   "chat.compaction",
   "seed.memories",
   "reasoning.content",

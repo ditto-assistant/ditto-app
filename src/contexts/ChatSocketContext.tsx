@@ -39,6 +39,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { applyChatCardRealtimeEvent } from "@/lib/chatCardState"
 import {
   applyGroupChatRealtimeEvent,
   clearGroupChatStreams,
@@ -397,6 +398,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
+  const [needsReconnectCatchup, setNeedsReconnectCatchup] = createSignal(false)
   const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
     queryKey[0] === SESSIONS_HEAD_REFRESH[0]
       ? refreshSessionsKeepingDirectoryPages(queryClient)
@@ -596,6 +598,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities = null
     setCapabilities([])
     publishChatSocketCapabilities([])
+    setNeedsReconnectCatchup(false)
     failedMessageToasts.clear()
     clearGroupChatStreams()
     currentThreadTopic = ""
@@ -608,6 +611,21 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     setStatus("idle")
     publishChatSocketConnected(false)
   }
+
+  // Flush deferred reconnect history catch-up as soon as the in-flight local
+  // pending turn finishes while the socket is open.
+  createEffect(
+    () => ({
+      pending: needsReconnectCatchup(),
+      open: status() === "open",
+      hasLocalPending: conversation.hasActivePendingMessage(),
+    }),
+    ({ pending, open, hasLocalPending }) => {
+      if (!pending || !open || hasLocalPending) return
+      setNeedsReconnectCatchup(false)
+      conversation.invalidateAllConversations()
+    }
+  )
 
   // ONE socket per authed app session: create on sign-in, close on sign-out.
   // Keyed on the uid VALUE (not the user object identity) so auth-token
@@ -624,27 +642,45 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         userID: uid,
         replayActiveStreams: true,
       })
+      let hasOpenedOnce = false
       disposeStatus = next.onStatus((nextStatus) => {
         setStatus(nextStatus)
         if (nextStatus !== "open") {
           connectorUserTopicHydrated = false
           groupChatsHydratedOnOpen = false
-        } else if (!groupChatsHydratedOnOpen) {
-          groupChatsHydratedOnOpen = true
-          // Catch up any group-chat activity that landed while disconnected,
-          // independently of the user-topic subscription acknowledgement.
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHATS_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
-            refetchType: "active",
-          })
+        } else {
+          const isReconnect = hasOpenedOnce
+          hasOpenedOnce = true
+          if (!groupChatsHydratedOnOpen) {
+            groupChatsHydratedOnOpen = true
+            // Catch up any group-chat activity that landed while disconnected,
+            // independently of the user-topic subscription acknowledgement.
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHATS_QUERY_KEY],
+              refetchType: "active",
+            })
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHAT_QUERY_KEY],
+              refetchType: "active",
+            })
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
+              refetchType: "active",
+            })
+          }
+          // On WebSocket reconnect, catch up card states and missed turns across
+          // active and background cached threads using the conversation history
+          // endpoint (which carries authoritative cardStates), rather than
+          // per-card GET polling. If a local pending turn is active during
+          // reconnect, defer catch-up until that turn finishes so it is never lost.
+          if (isReconnect) {
+            if (conversation.hasActivePendingMessage()) {
+              setNeedsReconnectCatchup(true)
+            } else {
+              setNeedsReconnectCatchup(false)
+              conversation.invalidateAllConversations()
+            }
+          }
         }
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
@@ -696,6 +732,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
 
         if (applyAccountMergeRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
+        if (applyChatCardRealtimeEvent(event, uid, queryClient)) {
           return
         }
 

@@ -54,6 +54,7 @@ import {
 } from "@/lib/spaceTools"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
+import { hydrateChatCardStates } from "@/lib/chatCardState"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
@@ -1793,6 +1794,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         signal,
       })
       signal?.throwIfAborted()
+      hydrateChatCardStates(queryClient, uid, page.cardStates)
       for (const item of page.items) {
         if (!seen.has(item.id)) {
           result.items.push(item)

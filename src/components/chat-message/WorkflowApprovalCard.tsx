@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import { hydratedCardState, workflowApprovalCardKey } from "@/lib/chatCardState"
 import { queryClient } from "@/lib/queryClient"
 import { useCardOutcome } from "./cardOutcome"
 import {
@@ -75,12 +76,22 @@ export const WorkflowApprovalCard: Component<{
   const t = useT()
   const { user } = useAuth()
 
-  // Self-heal from live status when this card was left actionable (approved or
-  // cancelled elsewhere since this history loaded). Server-authoritative.
-  const live = useAgentWorkflowDetail(() =>
-    props.proposal.status === "awaiting_approval"
-      ? props.proposal.workflowId
-      : undefined
+  // Hydrate status from history/WS `cardStates` with zero GET polling. Keep the
+  // non-polling detail fetch enabled while the workflow is still actionable so
+  // `isStale` can detect a re-planned goal or cost estimate.
+  const hydrated = () =>
+    hydratedCardState(
+      user()?.uid,
+      workflowApprovalCardKey(props.proposal.workflowId)
+    )
+  const live = useAgentWorkflowDetail(
+    () => {
+      if (props.proposal.status !== "awaiting_approval") return undefined
+      const h = hydrated()
+      if (h && h.status !== "awaiting_approval") return undefined
+      return props.proposal.workflowId
+    },
+    { poll: false }
   )
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
@@ -89,7 +100,9 @@ export const WorkflowApprovalCard: Component<{
   const local = createMemo<CardState>(() => {
     // Guard the .data read so an enabled+first-fetching query doesn't suspend
     // ChatFeed to the app-level skeleton; fall back to the envelope status.
-    const liveStatus = live.isPending ? undefined : queryData(live)?.status
+    const liveStatus =
+      hydrated()?.status ??
+      (live.isPending ? undefined : queryData(live)?.status)
     const serverState = statusToCardState(liveStatus ?? props.proposal.status)
     const o = override()
     // Optimistic states win; a sticky "error" yields once the server is decided.
