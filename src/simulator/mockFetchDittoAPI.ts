@@ -34,8 +34,8 @@ import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
+  getSimulatorAllHosts,
   getSimulatorComputersList,
-  getSimulatorEnrolledHosts,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
   stopAllSimulatorComputers,
@@ -6019,26 +6019,6 @@ const handleSimulatorRequest = (
     }
     const updated = updateSimulatorLocalHost(id, body)
     if (!updated) {
-      if (id === "sim-host-laptop") {
-        return {
-          handled: true,
-          status: 200,
-          body: {
-            host: {
-              id,
-              name: "Peyton's MacBook Pro",
-              displayName: body.displayName ?? "Peyton's MacBook Pro",
-              kind: "desktop",
-              platform: "darwin",
-              online: true,
-              presence: "online",
-              enrolled: true,
-              revoked: false,
-              computerEnabled: body.computerEnabled ?? true,
-            },
-          },
-        }
-      }
       return {
         handled: true,
         status: 404,
@@ -6080,31 +6060,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        hosts: [
-          {
-            id: "sim-host-laptop",
-            name: "Peyton's MacBook Pro",
-            displayName: "Peyton's MacBook Pro",
-            kind: "cli",
-            platform: "darwin",
-            online: true,
-            presence: "online",
-            enrolled: false,
-            revoked: false,
-            computerEnabled: false,
-            lastSeenAt: simulatorTimestamp,
-            sessions: [
-              {
-                threadId: "external:inference-sim-named",
-                harness: "claude-code",
-                cwd: "~/code/ditto/ditto-app",
-                mode: "tui",
-                status: "idle",
-              },
-            ],
-          },
-          ...getSimulatorEnrolledHosts(),
-        ],
+        hosts: getSimulatorAllHosts(),
       },
     }
   }

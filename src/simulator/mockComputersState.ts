@@ -110,7 +110,33 @@ function makeDefaultHosts(): SimLocalHost[] {
   ]
 }
 
+function makeDefaultCliHost() {
+  return {
+    id: "sim-host-laptop",
+    name: "Peyton's MacBook Pro",
+    displayName: "Peyton's MacBook Pro",
+    kind: "cli" as const,
+    platform: "darwin",
+    online: true,
+    presence: "online",
+    enrolled: false,
+    revoked: false,
+    computerEnabled: false,
+    lastSeenAt: simulatorTimestamp,
+    sessions: [
+      {
+        threadId: "external:inference-sim-named",
+        harness: "claude-code",
+        cwd: "~/code/ditto/ditto-app",
+        mode: "tui",
+        status: "idle",
+      },
+    ],
+  }
+}
+
 let simHosts: SimLocalHost[] = makeDefaultHosts()
+let simCliHost = makeDefaultCliHost()
 let simCloudRunning = true
 const simSelections = new Map<string, string>()
 
@@ -146,6 +172,7 @@ function effectiveLocalPresence(host: SimLocalHost): string {
 
 export function resetSimulatorComputers(): void {
   simHosts = makeDefaultHosts()
+  simCliHost = makeDefaultCliHost()
   simCloudRunning = true
   simSelections.clear()
 }
@@ -292,6 +319,18 @@ export function updateSimulatorLocalHost(
   hostId: string,
   patch: { displayName?: string; computerEnabled?: boolean }
 ) {
+  if (hostId === simCliHost.id) {
+    if (typeof patch.displayName === "string" && patch.displayName.trim()) {
+      simCliHost.displayName = patch.displayName.trim()
+    }
+    if (typeof patch.computerEnabled === "boolean") {
+      simCliHost.computerEnabled = patch.computerEnabled
+    }
+    return {
+      ...simCliHost,
+      sessions: simCliHost.sessions.map((session) => ({ ...session })),
+    }
+  }
   const host = simHosts.find((h) => h.id === hostId && !h.revoked)
   if (!host) return null
   if (typeof patch.displayName === "string" && patch.displayName.trim()) {
@@ -336,6 +375,16 @@ export function revokeSimulatorLocalHost(hostId: string) {
     revoked: true,
     computerEnabled: false,
   }
+}
+
+export function getSimulatorAllHosts() {
+  return [
+    {
+      ...simCliHost,
+      sessions: simCliHost.sessions.map((session) => ({ ...session })),
+    },
+    ...getSimulatorEnrolledHosts(),
+  ]
 }
 
 export function getSimulatorEnrolledHosts() {
