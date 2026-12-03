@@ -184,17 +184,17 @@ export const ArtifactDeleteApprovalCard: Component<{
 
   return (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
-      <div class="my-2 rounded-lg border border-border bg-card p-4">
-        <div class="flex items-start gap-3">
-          <Trash2 size={18} class="mt-0.5 text-muted-foreground" />
+      <div class="not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-4">
+        <div class="flex min-w-0 items-start gap-3">
+          <Trash2 size={18} class="mt-0.5 shrink-0 text-muted-foreground" />
           <div class="min-w-0 flex-1">
             <p class="text-xs text-muted-foreground">
               <T>Delete artifact</T>
             </p>
-            <h3 class="font-medium wrap-break-word">
+            <h3 class="font-medium [overflow-wrap:anywhere]">
               {spec().title || spec().path}
             </h3>
-            <p class="mt-1 font-mono text-sm text-muted-foreground wrap-break-word">
+            <p class="mt-1 font-mono text-sm text-muted-foreground [overflow-wrap:anywhere]">
               {spec().path}
             </p>
 

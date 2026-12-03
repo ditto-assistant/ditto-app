@@ -117,17 +117,20 @@ export const BrowserActionApprovalCard: Component<{
 
   return (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
-      <div class="my-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
-        <div class="flex items-start gap-3">
-          <ShieldAlert size={18} class="mt-0.5 text-amber-600" />
+      <div class="not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
+        <div class="flex min-w-0 items-start gap-3">
+          <ShieldAlert size={18} class="mt-0.5 shrink-0 text-amber-600" />
           <div class="min-w-0 flex-1">
             <p class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">
               <T>Confirm browser action</T>
             </p>
-            <p class="mt-1 text-sm">
+            <p class="mt-1 text-sm [overflow-wrap:anywhere]">
               Ditto wants to{" "}
               <strong>{actionLabel(props.proposal.action)}</strong>{" "}
-              <span class="text-muted-foreground">{targetLabel()}</span>.
+              <span class="text-muted-foreground [overflow-wrap:anywhere]">
+                {targetLabel()}
+              </span>
+              .
             </p>
             <p class="mt-2 text-xs text-muted-foreground">
               Nothing happens until you confirm. CAPTCHA, MFA, and site security

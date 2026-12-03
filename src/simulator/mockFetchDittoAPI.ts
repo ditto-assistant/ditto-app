@@ -3267,6 +3267,105 @@ const handleSimulatorRequest = (
       body: { connected: false, supported: false },
     }
   }
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/tool-approvals/sim-long-t3-")
+  ) {
+    const approvalId = decodeURIComponent(
+      path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
+    )
+    const longMessage =
+      "Fix a layout bug in the chat approval cards when a T3 thread launch card contains a very long message or a large JSON arguments block. Reproduce the issue at desktop, tablet, and mobile viewports with a realistic long prompt and unbroken identifiers such as https://github.com/ditto-assistant/ditto-app/blob/main/src/components/chat-message/ToolApprovalCard.tsx?ref=68491e9b6103abcdef0123456789abcdef0123456789abcdef0123456789 and ensure the card stays bounded inside the chat column.\n\n" +
+      "Detailed checklist: ".repeat(35) +
+      "verify_no_single_character_column_collapse_and_keep_composer_and_jump_to_latest_anchored_in_place."
+    const longArgs = {
+      message: longMessage,
+      workspaceStrategy: {
+        mode: "worktree",
+        baseBranch: "origin/main",
+        startFromOrigin: true,
+        branchName:
+          "task/fix-chat-approval-card-layout-overflow-very-long-branch-name-20261202",
+        worktreePath:
+          "/Users/peyton/.t3/worktrees/heyditto-stack/t3-504641c5-62ab98ec3b9d0e26/workspaces/approval-card-layout",
+      },
+      projectId: "proj_t3_0123456789abcdef0123456789abcdef0123456789abcdef",
+      target: {
+        environmentId: "env_macbook_pro_m4_max_primary",
+        model: "gemini-4-neon",
+        options: {
+          reasoningEffort: "high",
+          tools: [
+            "read_file",
+            "edit_file",
+            "run_command",
+            "delegate_task",
+            "pull_request_create",
+          ],
+        },
+      },
+    }
+    if (approvalId === "sim-long-t3-launch-pending") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: approvalId,
+          status: "pending",
+          toolName: "mcp__t3-code__t3_thread_launch",
+          toolTitle:
+            "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+          arguments: longArgs,
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        },
+      }
+    }
+    if (approvalId === "sim-long-t3-launch-standing") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: approvalId,
+          status: "failed",
+          toolName: "mcp__t3-code__t3_thread_launch",
+          toolTitle: "Launch T3 Code thread (with standing bar)",
+          arguments: longArgs,
+          error:
+            "Upstream MCP timeout while calling https://t3.omniaura.internal/api/v1/threads/launch/0123456789abcdef0123456789abcdef",
+          standingApproval: {
+            eligible: true,
+            active: false,
+            actionLabel: "Launch T3 Code thread",
+            targetLabel: "heyditto-stack",
+            destructive: false,
+            outbound: false,
+          },
+        },
+      }
+    }
+    if (approvalId === "sim-long-t3-launch-decided") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: approvalId,
+          status: "applied",
+          toolName: "mcp__t3-code__t3_thread_launch",
+          toolTitle:
+            "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+          arguments: longArgs,
+          standingApproval: {
+            eligible: true,
+            active: false,
+            actionLabel: "Launch T3 Code thread",
+            targetLabel: "heyditto-stack",
+            destructive: false,
+            outbound: false,
+          },
+        },
+      }
+    }
+  }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
       handled: true,

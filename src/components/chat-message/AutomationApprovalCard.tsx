@@ -401,13 +401,18 @@ export const AutomationApprovalCard: Component<{
       }
     >
       <Show when={!collapse.collapsible()} fallback={decidedView()}>
-        <div class="my-2 rounded-lg border border-border bg-card p-4">
-          <div class="flex items-start gap-3">
-            <CalendarClock size={18} class="mt-0.5 text-muted-foreground" />
+        <div class="not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-4">
+          <div class="flex min-w-0 items-start gap-3">
+            <CalendarClock
+              size={18}
+              class="mt-0.5 shrink-0 text-muted-foreground"
+            />
             <div class="min-w-0 flex-1">
-              <h3 class="font-medium">{spec().name}</h3>
+              <h3 class="font-medium [overflow-wrap:anywhere]">
+                {spec().name}
+              </h3>
               <Show when={spec().description}>
-                <p class="text-sm text-muted-foreground">
+                <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">
                   {spec().description}
                 </p>
               </Show>
@@ -420,7 +425,9 @@ export const AutomationApprovalCard: Component<{
                 {spec().executionMode}
               </div>
               <Show when={spec().executionMode === "agentic" && spec().goal}>
-                <p class="mt-1 whitespace-pre-wrap text-sm">{spec().goal}</p>
+                <p class="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+                  {spec().goal}
+                </p>
               </Show>
 
               <Show when={(spec().allowedTools ?? []).length > 0}>

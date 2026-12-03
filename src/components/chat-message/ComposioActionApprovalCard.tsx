@@ -829,21 +829,27 @@ export const ComposioActionApprovalCard: Component<{
           )}
         </Show>
 
-        <details class="rounded-md border border-border px-3 py-2">
+        <details class="min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
             <T>Review exact arguments</T>
           </summary>
-          <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+          <pre
+            tabindex="0"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {argumentsJSON()}
           </pre>
         </details>
 
         <Show when={state() === "approved" && resultJSON()}>
-          <details class="mt-3 rounded-md border border-border px-3 py-2">
+          <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
             <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
               <T>Result</T>
             </summary>
-            <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+            <pre
+              tabindex="0"
+              class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
               {resultJSON()}
             </pre>
           </details>
@@ -854,17 +860,19 @@ export const ComposioActionApprovalCard: Component<{
     return (
       <Show when={!collapse.collapsible()} fallback={decidedView()}>
         <div
-          class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+          class="not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-destructive/30 bg-card p-4"
           data-composio-action-proposal={spec().proposalId}
         >
-          <div class="flex items-start gap-3">
+          <div class="flex min-w-0 items-start gap-3">
             <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
             <div class="min-w-0 flex-1">
               <p class="text-xs font-medium text-destructive">
                 <T>Confirmation required</T>
               </p>
-              <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
-              <p class="mt-1 text-sm text-muted-foreground">
+              <h3 class="mt-0.5 min-w-0 font-medium [overflow-wrap:anywhere]">
+                {spec().actionName}
+              </h3>
+              <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                 <T>Review this action before Ditto runs it in</T>{" "}
                 {spec().appName}
                 <Show when={spec().account}> · {spec().account}</Show>.
@@ -872,7 +880,7 @@ export const ComposioActionApprovalCard: Component<{
 
               <Show when={spec().target}>
                 {(target) => (
-                  <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+                  <div class="mt-3 min-w-0 max-w-full rounded-md border border-border bg-muted/40 px-3 py-2">
                     <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
                       <span>
                         <T>Target</T>
@@ -905,11 +913,14 @@ export const ComposioActionApprovalCard: Component<{
                 )}
               </Show>
 
-              <details class="mt-3 rounded-md border border-border px-3 py-2">
+              <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   <T>Review exact arguments</T>
                 </summary>
-                <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                <pre
+                  tabindex="0"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {argumentsJSON()}
                 </pre>
               </details>
@@ -918,12 +929,15 @@ export const ComposioActionApprovalCard: Component<{
               </p>
 
               <Show when={state() === "failed" || state() === "error"}>
-                <p class="mt-2 text-xs text-destructive" role="alert">
+                <p
+                  class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
+                  role="alert"
+                >
                   {errorMessage() || serverState()?.error}
                 </p>
               </Show>
 
-              <div class="mt-3 flex gap-2" aria-live="polite">
+              <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
                 <Show
                   when={
                     state() === "pending" ||
@@ -1010,18 +1024,21 @@ export const ComposioActionApprovalCard: Component<{
               </div>
 
               <Show when={state() === "approved" && resultJSON()}>
-                <details class="mt-3 rounded-md border border-border px-3 py-2">
+                <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
                   <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                     <T>Result</T>
                   </summary>
-                  <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                  <pre
+                    tabindex="0"
+                    class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
                     {resultJSON()}
                   </pre>
                 </details>
               </Show>
-              {standingBar()}
             </div>
           </div>
+          {standingBar()}
         </div>
       </Show>
     )
