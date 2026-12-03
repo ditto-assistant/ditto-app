@@ -365,11 +365,40 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                   class="grid grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/30 p-1"
                   role="tablist"
                   aria-label={t(msg("Computer sections"))}
+                  onKeyDown={(e) => {
+                    const order: Array<"settings" | "grants" | "activity"> = [
+                      "settings",
+                      "grants",
+                      "activity",
+                    ]
+                    const idx = order.indexOf(activeTab())
+                    let nextIdx = -1
+                    if (e.key === "ArrowRight") {
+                      nextIdx = (idx + 1) % order.length
+                    } else if (e.key === "ArrowLeft") {
+                      nextIdx = (idx - 1 + order.length) % order.length
+                    } else if (e.key === "Home") {
+                      nextIdx = 0
+                    } else if (e.key === "End") {
+                      nextIdx = order.length - 1
+                    }
+                    if (nextIdx >= 0) {
+                      e.preventDefault()
+                      const nextTab = order[nextIdx]!
+                      setActiveTab(nextTab)
+                      const targetBtn =
+                        e.currentTarget.querySelector<HTMLButtonElement>(
+                          `#computer-tab-${nextTab}`
+                        )
+                      targetBtn?.focus()
+                    }
+                  }}
                 >
                   <button
                     id="computer-tab-settings"
                     type="button"
                     role="tab"
+                    tabindex={activeTab() === "settings" ? 0 : -1}
                     aria-selected={
                       activeTab() === "settings" ? "true" : "false"
                     }
@@ -389,6 +418,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                     id="computer-tab-grants"
                     type="button"
                     role="tab"
+                    tabindex={activeTab() === "grants" ? 0 : -1}
                     aria-selected={activeTab() === "grants" ? "true" : "false"}
                     aria-controls="computer-tabpanel-grants"
                     data-testid="computer-tab-grants"
@@ -411,6 +441,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                     id="computer-tab-activity"
                     type="button"
                     role="tab"
+                    tabindex={activeTab() === "activity" ? 0 : -1}
                     aria-selected={
                       activeTab() === "activity" ? "true" : "false"
                     }
@@ -789,7 +820,19 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                         when={grants().length > 0}
                         fallback={
                           <div class="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-xs text-muted-foreground">
-                            {grantsQuery.isPending ? (
+                            {grantsQuery.isError ? (
+                              <div class="grid gap-2">
+                                <T>Couldn't load active grants.</T>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => void grantsQuery.refetch()}
+                                >
+                                  <T>Retry</T>
+                                </Button>
+                              </div>
+                            ) : grantsQuery.isPending ? (
                               <T>Loading active grants…</T>
                             ) : (
                               <T>

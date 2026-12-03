@@ -177,12 +177,23 @@ class ComputerLocalPolicy {
       localStoppedReason: null,
       deniedApps: [],
     };
+    const failClosed = {
+      ...defaults,
+      localStopped: true,
+      localStoppedReason: "policy_file_unreadable",
+    };
+    let stat;
     try {
-      const stat = fs.lstatSync(this.policyFile);
-      if (!stat.isFile() || stat.size > 64 * 1024) return defaults;
+      stat = fs.lstatSync(this.policyFile);
+    } catch (err) {
+      if (err?.code === "ENOENT") return defaults;
+      return failClosed;
+    }
+    if (!stat.isFile() || stat.size > 64 * 1024) return failClosed;
+    try {
       const parsed = JSON.parse(fs.readFileSync(this.policyFile, "utf8"));
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return defaults;
+        return failClosed;
       }
       const deniedApps = Array.isArray(parsed.deniedApps)
         ? [...new Set(parsed.deniedApps.map(normalizeAppEntry).filter(Boolean))].slice(
@@ -201,7 +212,7 @@ class ComputerLocalPolicy {
         deniedApps,
       };
     } catch {
-      return defaults;
+      return failClosed;
     }
   }
 
@@ -295,7 +306,7 @@ class ComputerLocalPolicy {
   /**
    * Evaluates Mac-local rules that the server cannot override.
    */
-  evaluate(toolName, args = {}, target = {}) {
+  evaluate(toolName, args = {}, target = {}, options = {}) {
     if (this.state.localStopped) {
       return {
         allowed: false,
@@ -334,6 +345,22 @@ class ComputerLocalPolicy {
             reason: `Refused locally: "${candidate}" is on this Mac's denied apps list.`,
           };
         }
+      }
+    }
+    if (options && options.requireVerifiedTarget === true) {
+      const hasTrustedIdentity =
+        Boolean(target && target.verified === true) &&
+        Boolean(
+          (typeof target.appBundleId === "string" && target.appBundleId.trim()) ||
+            (typeof target.appName === "string" && target.appName.trim()),
+        );
+      if (!hasTrustedIdentity) {
+        return {
+          allowed: false,
+          code: "denied_locally",
+          reason:
+            "Refused locally: target application identity could not be verified.",
+        };
       }
     }
     return { allowed: true };

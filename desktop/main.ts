@@ -581,8 +581,13 @@ const computerKillSwitch = registerComputerKillSwitch({
     }
   },
   openSafetySettings: () => {
+    const focusedCandidate = BrowserWindow.getFocusedWindow()
     const focused =
-      BrowserWindow.getFocusedWindow() ??
+      (focusedCandidate &&
+      !focusedCandidate.isDestroyed() &&
+      desktopAppWebContents.has(focusedCandidate.webContents)
+        ? focusedCandidate
+        : null) ??
       BrowserWindow.getAllWindows().find(
         (win) =>
           !win.isDestroyed() && desktopAppWebContents.has(win.webContents)

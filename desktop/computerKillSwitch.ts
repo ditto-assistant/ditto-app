@@ -215,25 +215,43 @@ export function registerComputerKillSwitch(
       // races with a reconnect, every new action is already refused locally.
       // If disk persistence fails, still stop the runtime and surface a clear
       // notice rather than aborting shutdown.
-      let persistError: unknown = null
+      let persistError: unknown
+      let persistFailed = false
       try {
         options.getLocalPolicy().stop(reason)
       } catch (error) {
+        persistFailed = true
         persistError = error
         options.logError("Failed to persist Mac-local STOP policy", error)
       }
+      let stopError: unknown
+      let stopFailed = false
       try {
         await options.stopComputerRuntime(reason)
       } catch (error) {
+        stopFailed = true
+        stopError = error
         options.logError("Stopping local computer runtime failed", error)
       }
       const next = emitStatus()
-      if (persistError) {
-        showNotice(
-          "Local computer stopped (could not save STOP flag)",
-          "Active sessions were stopped, but the STOP setting could not be saved to disk."
-        )
-        throw persistError
+      if (persistFailed || stopFailed) {
+        if (persistFailed && stopFailed) {
+          showNotice(
+            "Local computer STOP incomplete",
+            "The STOP setting could not be saved or active sessions confirmed stopped. Some sessions may still be running."
+          )
+        } else if (persistFailed) {
+          showNotice(
+            "Local computer stopped (could not save STOP flag)",
+            "Active sessions were stopped, but the STOP setting could not be saved to disk."
+          )
+        } else {
+          showNotice(
+            "Local computer STOP incomplete",
+            "The STOP setting was saved, but active sessions could not be confirmed stopped. Some sessions may still be running."
+          )
+        }
+        throw persistFailed ? persistError : stopError
       }
       showNotice(
         "Local computer control stopped",

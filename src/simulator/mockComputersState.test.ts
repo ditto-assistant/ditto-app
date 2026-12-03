@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  createSimulatorComputerGrant,
   getSimulatorAllHosts,
   getSimulatorComputersList,
+  listSimulatorComputerActions,
+  listSimulatorComputerGrants,
   resetSimulatorComputers,
+  stopAllSimulatorComputers,
   updateSimulatorLocalHost,
 } from "./mockComputersState"
 
@@ -57,5 +61,68 @@ describe("mockComputersState host persistence", () => {
         displayName: "Nope",
       })
     ).toBeNull()
+  })
+})
+
+describe("mockComputersState P2 grants and actions", () => {
+  beforeEach(() => {
+    resetSimulatorComputers()
+  })
+
+  it("audits and counts every unexpired grant cleared by Stop All, including non-active computer IDs", () => {
+    const inactiveId = "host:non-active-mac-9999"
+    createSimulatorComputerGrant(inactiveId, {
+      maxActionClass: "act",
+      appName: "Notes",
+      durationMinutes: 15,
+    })
+    expect(listSimulatorComputerGrants(inactiveId).grants).toHaveLength(1)
+
+    const res = stopAllSimulatorComputers()
+    expect(res.revokedGrantsCount).toBeGreaterThanOrEqual(1)
+    expect(listSimulatorComputerGrants(inactiveId).grants).toHaveLength(0)
+
+    const actions = listSimulatorComputerActions(inactiveId).actions
+    expect(
+      actions.some(
+        (a) =>
+          a.toolName === "grant_revoked" &&
+          a.summary.includes("stop_all") &&
+          a.computerId === inactiveId
+      )
+    ).toBe(true)
+  })
+
+  it("generates distinct action IDs for grant creations in the same millisecond", () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000)
+    try {
+      const compId = "host:same-ms-mac"
+      createSimulatorComputerGrant(compId, {
+        maxActionClass: "act",
+        appName: "Notes",
+      })
+      createSimulatorComputerGrant(compId, {
+        maxActionClass: "observe",
+        appName: "Safari",
+      })
+
+      const actions = listSimulatorComputerActions(compId).actions
+      expect(actions).toHaveLength(2)
+      expect(actions[0]!.id).not.toBe(actions[1]!.id)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it("caps listSimulatorComputerActions to at most 50 matching actions", () => {
+    const compId = "host:many-actions-mac"
+    for (let i = 0; i < 65; i++) {
+      createSimulatorComputerGrant(compId, {
+        maxActionClass: "observe",
+        appName: `App ${i}`,
+      })
+    }
+    const { actions } = listSimulatorComputerActions(compId)
+    expect(actions).toHaveLength(50)
   })
 })

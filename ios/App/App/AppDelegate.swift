@@ -33,7 +33,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let deny = UNNotificationAction(
             identifier: "DENY_ACTION",
             title: "Deny",
-            options: [.destructive]
+            options: [.destructive, .authenticationRequired]
         )
 
         let toolApprovalCategory = UNNotificationCategory(

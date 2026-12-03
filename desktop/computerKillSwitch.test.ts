@@ -149,4 +149,39 @@ describe("registerComputerKillSwitch", () => {
 
     handle.close()
   })
+
+  it("rejects and shows an incomplete-stop notice when stopComputerRuntime fails", async () => {
+    ipcHandlers.clear()
+    const policy = fakePolicy()
+    const runtimeErr = new Error("helper stop timed out")
+    const stopRuntime = vi.fn(async () => {
+      throw runtimeErr
+    })
+    const notify = vi.fn()
+    const logError = vi.fn()
+
+    const handle = registerComputerKillSwitch({
+      getLocalPolicy: () => policy,
+      stopComputerRuntime: stopRuntime,
+      trustedSender: () => true,
+      isAppContents: () => true,
+      logError,
+      platform: "darwin",
+      registerShortcut: () => true,
+      unregisterShortcut: vi.fn(),
+      createTray: () => null,
+      notify,
+    })
+
+    await expect(handle.triggerLocalStop("hotkey")).rejects.toThrow(
+      "helper stop timed out"
+    )
+    expect(handle.getStatus().localStopped).toBe(true)
+    expect(logError).toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify.mock.calls[0]?.[0]).toBe("Local computer STOP incomplete")
+    expect(notify.mock.calls[0]?.[1]).toContain("may still be running")
+
+    handle.close()
+  })
 })

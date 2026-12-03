@@ -101,3 +101,46 @@ test("ComputerLocalPolicy enforces built-in and user denied apps and redacts sec
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("ComputerLocalPolicy fails closed on unreadable or malformed policy files and unverified targets", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-policy-corrupt-"));
+  try {
+    // 1. Fresh install (ENOENT) starts unlocked.
+    const fresh = new ComputerLocalPolicy({ userDataDir: dir });
+    assert.equal(fresh.status().localStopped, false);
+
+    // 2. Truncated / malformed JSON after STOP fails closed rather than clearing STOP.
+    fs.writeFileSync(path.join(dir, "computer-local-policy.json"), "{truncated", "utf8");
+    const corrupt = new ComputerLocalPolicy({ userDataDir: dir });
+    assert.equal(corrupt.status().localStopped, true);
+    assert.equal(corrupt.status().localStoppedReason, "policy_file_unreadable");
+    const blocked = corrupt.evaluate("computer_click", { appName: "Notes" });
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.code, "local_stopped");
+
+    // 3. Invalid JSON shape (array) also fails closed.
+    fs.writeFileSync(path.join(dir, "computer-local-policy.json"), "[]", "utf8");
+    const badShape = new ComputerLocalPolicy({ userDataDir: dir });
+    assert.equal(badShape.status().localStopped, true);
+
+    // 4. Non-file (directory) at policy path also fails closed.
+    fs.rmSync(path.join(dir, "computer-local-policy.json"));
+    fs.mkdirSync(path.join(dir, "computer-local-policy.json"));
+    const nonFile = new ComputerLocalPolicy({ userDataDir: dir });
+    assert.equal(nonFile.status().localStopped, true);
+
+    // 5. requireVerifiedTarget refuses caller-supplied appName when trusted target is unverified.
+    fs.rmSync(path.join(dir, "computer-local-policy.json"), { recursive: true, force: true });
+    const policy = new ComputerLocalPolicy({ userDataDir: dir });
+    const unverified = policy.evaluate(
+      "computer_click",
+      { pid: 999, appName: "Notes" },
+      { verified: false },
+      { requireVerifiedTarget: true },
+    );
+    assert.equal(unverified.allowed, false);
+    assert.equal(unverified.code, "denied_locally");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

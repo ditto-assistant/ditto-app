@@ -549,14 +549,8 @@ export function stopAllSimulatorComputers() {
       disabledHostIds.push(host.id)
     }
   }
-  const activeComputerIds = new Set(
-    simHosts.filter((h) => !h.revoked).map((h) => `host:${h.id}`)
-  )
-  activeComputerIds.add(`host:${simCliHost.id}`)
   const now = Date.now()
-  const revokedGrants = simGrants.filter(
-    (g) => activeComputerIds.has(g.computerId) && Date.parse(g.expiresAt) > now
-  )
+  const revokedGrants = simGrants.filter((g) => Date.parse(g.expiresAt) > now)
   const revokedGrantsCount = revokedGrants.length
   const nowIso = new Date(now).toISOString()
   for (const grant of revokedGrants) {
@@ -606,7 +600,7 @@ export function createSimulatorComputerGrant(
   const mins = Math.max(1, Math.min(60, Number(body.durationMinutes) || 30))
   const now = new Date()
   const grant: SimComputerGrant = {
-    id: `grant-sim-${Date.now()}`,
+    id: `grant-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     computerId,
     maxActionClass: body.maxActionClass === "observe" ? "observe" : "act",
     appName: body.appName,
@@ -620,7 +614,7 @@ export function createSimulatorComputerGrant(
   simGrants = [grant, ...simGrants]
   simActions = [
     {
-      id: `action-sim-${Date.now()}`,
+      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       computerId,
       toolName: "grant_created",
       actionClass: "lifecycle",
@@ -657,7 +651,8 @@ export function revokeSimulatorComputerGrant(grantId: string) {
 }
 
 export function listSimulatorComputerActions(computerId: string) {
+  const actions = simActions.filter((a) => a.computerId === computerId)
   return {
-    actions: simActions.filter((a) => a.computerId === computerId),
+    actions: actions.slice(0, 50),
   }
 }

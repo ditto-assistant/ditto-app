@@ -136,4 +136,105 @@ describe("ComputerSettingsDialog P2 tabs (Settings / Grants / Activity)", () => 
       ).toBeTruthy()
     })
   })
+
+  it("supports ARIA arrow-key navigation and roving tabIndex on the tablist", async () => {
+    mockFetch.mockResolvedValue({ grants: [], actions: [] })
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <ComputerSettingsDialog
+          computer={sampleMac}
+          open={true}
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>
+    ))
+
+    const settingsTab = await screen.findByTestId("computer-tab-settings")
+    const grantsTab = screen.getByTestId("computer-tab-grants")
+    const activityTab = screen.getByTestId("computer-tab-activity")
+
+    expect(settingsTab.getAttribute("tabindex")).toBe("0")
+    expect(grantsTab.getAttribute("tabindex")).toBe("-1")
+    expect(activityTab.getAttribute("tabindex")).toBe("-1")
+
+    fireEvent.keyDown(settingsTab, { key: "ArrowRight" })
+    await waitFor(() => {
+      expect(grantsTab.getAttribute("aria-selected")).toBe("true")
+      expect(grantsTab.getAttribute("tabindex")).toBe("0")
+      expect(settingsTab.getAttribute("tabindex")).toBe("-1")
+      expect(document.activeElement).toBe(grantsTab)
+    })
+
+    fireEvent.keyDown(grantsTab, { key: "End" })
+    await waitFor(() => {
+      expect(activityTab.getAttribute("aria-selected")).toBe("true")
+      expect(document.activeElement).toBe(activityTab)
+    })
+
+    fireEvent.keyDown(activityTab, { key: "Home" })
+    await waitFor(() => {
+      expect(settingsTab.getAttribute("aria-selected")).toBe("true")
+      expect(document.activeElement).toBe(settingsTab)
+    })
+  })
+
+  it("shows a grant-load error with Retry instead of claiming there are no grants", async () => {
+    let shouldFail = true
+    mockFetch.mockImplementation(async (urlArg: unknown) => {
+      const url = typeof urlArg === "function" ? urlArg() : String(urlArg)
+      if (url.includes("/grants")) {
+        if (shouldFail) {
+          throw new Error("network down")
+        }
+        return {
+          grants: [
+            {
+              id: "grant-retry-1",
+              computerId: sampleMac.id,
+              maxActionClass: "observe",
+              appName: "Safari",
+              expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+              useCount: 0,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        }
+      }
+      return { actions: [] }
+    })
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryDelay: 10 } },
+    })
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <ComputerSettingsDialog
+          computer={sampleMac}
+          open={true}
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>
+    ))
+
+    fireEvent.click(await screen.findByTestId("computer-tab-grants"))
+    expect(
+      await screen.findByText(
+        "Couldn't load active grants.",
+        {},
+        { timeout: 3000 }
+      )
+    ).toBeTruthy()
+    expect(
+      screen.queryByText(
+        "No active grants. Ditto will ask before acting on this Mac."
+      )
+    ).toBeNull()
+
+    shouldFail = false
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(await screen.findByText("Observe in Safari")).toBeTruthy()
+  })
 })
