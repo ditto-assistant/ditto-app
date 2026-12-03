@@ -599,9 +599,19 @@ export async function loadAuthPage(
             `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}`
           )
         : Promise.resolve({ status: 200, data: null })
-    const [profile, access] = await Promise.all([
+    // A metadata-URL client's context is read only for its chat apps; a
+    // failure there just hides them.
+    const chatContextPromise =
+      clientID && urlClient && page.session?.canAccess
+        ? authAPI<ConsentContext>(
+            context,
+            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}`
+          ).catch(() => ({ status: 503, data: null }))
+        : Promise.resolve({ status: 200, data: null })
+    const [profile, access, urlChatContext] = await Promise.all([
       profilePromise,
       contextPromise,
+      chatContextPromise,
     ])
     const [agents, features] = page.session?.canAccess
       ? await Promise.all([
@@ -619,6 +629,11 @@ export async function loadAuthPage(
       params,
       profile: profile.data,
       context: access.data,
+      chatContext: urlClient
+        ? urlChatContext.status < 400
+          ? urlChatContext.data
+          : null
+        : access.data,
       agents: agents.data?.agents ?? [],
       features: features.data,
       contextFailed: access.status >= 400,

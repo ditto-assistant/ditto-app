@@ -1,4 +1,4 @@
-import { KeyRound, Link2, Pencil, Trash2 } from "lucide-solid"
+import { KeyRound, Link2, MessagesSquare, Pencil, Trash2 } from "lucide-solid"
 import {
   type Component,
   createEffect,
@@ -11,6 +11,10 @@ import { createStore, reconcile } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import type { OAuthGrant } from "@/api/oauth"
+import {
+  ConnectionChatApps,
+  grantCanReadChats,
+} from "@/components/chatApps/ConnectionChatApps"
 import {
   AgentPicker,
   MAIN_AGENT_ID,
@@ -31,6 +35,7 @@ import {
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   getMCPKeyDisplayName,
+  useChatAppChoices,
   useMCPKeysList,
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
@@ -39,6 +44,7 @@ import { track } from "@/lib/analytics"
 import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
+import { queryData } from "@/lib/queryData"
 
 function retainedRows<T, D>(
   query: { isSuccess: boolean; data?: D; error?: unknown },
@@ -145,6 +151,16 @@ const AgentConnectionsCard: Component = () => {
   const updateGrant = useUpdateOAuthGrant()
   const createAgent = useCreateChatAgent()
   const { showConfirmationDialog } = useConfirmationDialog()
+  // The person's chat apps with current bindings (DITTO-2804). An older
+  // backend has no such route; chat pickers then stay hidden.
+  const chatChoices = useChatAppChoices()
+  const chatsEnabled = () => queryData(chatChoices)?.enabled === true
+  const [chatEditing, setChatEditing] = createSignal<string | null>(null)
+  const canPickChats = (row: ConnectionRow) =>
+    chatsEnabled() &&
+    (!!row.key || (!!row.grant && grantCanReadChats(row.grant)))
+  const chatCount = (row: ConnectionRow) =>
+    (row.grant?.chatConnections ?? row.key?.chatConnections ?? []).length
 
   const retainedKeys = retainedRows(keysQuery, (data) => data.keys, "id")
   const retainedGrants = retainedRows(grantsQuery, (data) => data.grants, "id")
@@ -397,6 +413,12 @@ const AgentConnectionsCard: Component = () => {
                           {" · "}
                           <T>Last used</T>{" "}
                           {formatDate(row.lastUsedAt, t(msg("never")))}
+                          <Show when={canPickChats(row) && chatCount(row) > 0}>
+                            {" · "}
+                            {t(msg("Reads {{count}} chat apps"), {
+                              count: chatCount(row),
+                            })}
+                          </Show>
                         </p>
                       </>
                     }
@@ -436,6 +458,23 @@ const AgentConnectionsCard: Component = () => {
                   </Show>
                 </div>
                 <div class="flex shrink-0 gap-1">
+                  <Show when={canPickChats(row) && chatEditing() !== row.id}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      class="h-8 w-8"
+                      onClick={() => {
+                        void chatChoices.refetch()
+                        setChatEditing(row.id)
+                      }}
+                      aria-label={t(msg("Chat apps for {{name}}"), {
+                        name: row.name,
+                      })}
+                      title={t(msg("Chat apps"))}
+                    >
+                      <MessagesSquare class="h-4 w-4" />
+                    </Button>
+                  </Show>
                   <Show when={row.editable && editing() !== row.id}>
                     <Button
                       size="icon"
@@ -460,6 +499,16 @@ const AgentConnectionsCard: Component = () => {
                   </Button>
                 </div>
               </div>
+              <Show when={chatEditing() === row.id && canPickChats(row)}>
+                <ConnectionChatApps
+                  idPrefix={row.id.replace(":", "-")}
+                  choices={queryData(chatChoices)?.connections ?? []}
+                  grant={row.grant}
+                  mcpKey={row.key}
+                  onReloadChoices={() => void chatChoices.refetch()}
+                  onDone={() => setChatEditing(null)}
+                />
+              </Show>
             </div>
           )}
         </For>

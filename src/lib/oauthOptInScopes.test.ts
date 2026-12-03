@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { offeredOptInScopes, optInConsentFields } from "./oauthOptInScopes"
+import {
+  offeredOptInScopes,
+  offersChatApps,
+  optInConsentFields,
+} from "./oauthOptInScopes"
 
 describe("offeredOptInScopes", () => {
   it("offers the CRM scopes a client asked for, to anyone", () => {
@@ -64,5 +68,28 @@ describe("optInConsentFields", () => {
 
   it("refuses a CRM-only request with nothing ticked", () => {
     expect(optInConsentFields("partner:crm:read offline_access", [])).toBeNull()
+  })
+})
+
+describe("connected chats (DITTO-2804)", () => {
+  it("never lists chats:read as a plain opt-in box", () => {
+    expect(
+      offeredOptInScopes("mcp:read chats:read offline_access", true)
+    ).toEqual(["partner:crm:read", "partner:crm:write"])
+  })
+
+  it("offers chat apps to memory connectors only when the account may use them", () => {
+    expect(offersChatApps("mcp:read mcp:write offline_access", true)).toBe(true)
+    expect(offersChatApps("chats:read offline_access", true)).toBe(true)
+    expect(offersChatApps(undefined, true)).toBe(true)
+    expect(offersChatApps("mcp:read chats:read", false)).toBe(false)
+    expect(offersChatApps("openid email", true)).toBe(false)
+  })
+
+  it("drops a requested chats:read nobody confirmed", () => {
+    expect(
+      optInConsentFields("mcp:read chats:read offline_access", [])
+    ).toEqual({ scope: "mcp:read offline_access" })
+    expect(optInConsentFields("chats:read offline_access", [])).toBeNull()
   })
 })

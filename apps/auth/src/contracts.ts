@@ -77,6 +77,12 @@ export interface AuthPageData {
     params: Record<string, string>
     profile: ConsentProfile | null
     context: ConsentContext | null
+    /**
+     * The consent context read for its chat apps alone (DITTO-2804), for any
+     * MCP connector including a client-metadata URL, whose `context` stays
+     * null.
+     */
+    chatContext?: ConsentContext | null
     agents: ChatAgent[]
     features: FeaturesResponse | null
     contextFailed: boolean

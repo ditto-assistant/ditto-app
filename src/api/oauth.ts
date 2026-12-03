@@ -1,5 +1,10 @@
 import { z } from "zod"
 import type { User } from "firebase/auth"
+import {
+  type ChatAppPick,
+  ChatAppChoiceSchema,
+  ChatAppSelectedSchema,
+} from "@/api/mcpChatApps"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
@@ -55,6 +60,12 @@ export type OAuthAuthorizeRequest = {
    * the consent page approves as that account (approveAccountLink).
    */
   link_accounts?: number
+  /**
+   * The chat apps ticked under chats:read, each with the account_binding the
+   * screen showed. chats:read is granted only with at least one; a pick whose
+   * app changed meanwhile fails with mcp_chat_selection_changed.
+   */
+  chat_connections?: ChatAppPick[]
 }
 
 /** One inbound MCP OAuth grant (a Claude Desktop / Cursor connection). */
@@ -72,6 +83,8 @@ export const OAuthGrantSchema = z.object({
   createdAt: z.coerce.date(),
   lastUsedAt: z.coerce.date().nullable().default(null),
   revokedAt: z.coerce.date().nullable().default(null),
+  /** Chat apps this connection may read (needs chats:read). */
+  chatConnections: z.array(ChatAppSelectedSchema).default([]),
 })
 export type OAuthGrant = z.infer<typeof OAuthGrantSchema>
 
@@ -82,6 +95,8 @@ export const OAuthGrantsResponseSchema = z.object({
 export interface UpdateOAuthGrantInput {
   name?: string
   agentId?: string | null
+  /** Replaces the chat apps this connection may read; [] removes them all. */
+  chatConnections?: ChatAppPick[]
 }
 
 /**
@@ -146,6 +161,11 @@ export const ConsentContextSchema = z.object({
   // signing someone in or an app id used as the client. Absent on older
   // backends, which still refuse those links themselves.
   canLinkAccounts: z.boolean().optional(),
+  // Whether chats:read may be offered: an MCP connector on an account the
+  // connected-chats rollout reaches. Absent on older backends: never offered.
+  chatsEnabled: z.boolean().optional(),
+  /** The person's chat apps for the "Chat apps" group under chats:read. */
+  chatApps: z.array(ChatAppChoiceSchema).optional(),
 })
 
 export type ConsentContext = z.infer<typeof ConsentContextSchema>

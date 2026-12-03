@@ -375,3 +375,121 @@ describe("native app consent scope subsets", () => {
     expect(parseAppConsentForm(form(), data)).toBeNull()
   })
 })
+
+describe("chat apps on the native consent form (DITTO-2804)", () => {
+  function chatPage(): AuthPageData {
+    const p = page()
+    const context = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+      chatsEnabled: true,
+      chatApps: [
+        {
+          connection_id: "tg",
+          account_binding:
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          platform: "telegram",
+          platform_name: "Telegram",
+          label: "@a",
+          available: true,
+        },
+        {
+          connection_id: "slack",
+          account_binding:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          platform: "slack",
+          platform_name: "Slack",
+          label: "Acme",
+          available: true,
+        },
+      ],
+    }
+    p.oauth!.context = context
+    p.oauth!.chatContext = context
+    return p
+  }
+
+  it("sends nothing about chats when no app is ticked", () => {
+    const result = parseOAuthConsentForm(form(), chatPage())
+    expect(result?.scope?.split(" ")).not.toContain("chats:read")
+    expect(result?.chat_connections).toBeUndefined()
+  })
+
+  it("sends a ticked app with the binding the page showed", () => {
+    const result = parseOAuthConsentForm(
+      form({
+        chat_connection:
+          "tg:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      }),
+      chatPage()
+    )
+    expect(result?.scope?.split(" ")).toContain("chats:read")
+    expect(result?.chat_connections).toEqual([
+      {
+        connection_id: "tg",
+        account_binding:
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      },
+    ])
+  })
+
+  it("Select all means the apps the page showed, nothing connected since", () => {
+    const result = parseOAuthConsentForm(
+      form({
+        chat_all: "yes",
+        chat_shown: [
+          "tg:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "slack:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        ],
+      }),
+      chatPage()
+    )
+    expect(result?.chat_connections?.map((p) => p.connection_id)).toEqual([
+      "tg",
+      "slack",
+    ])
+  })
+
+  it("refuses an app this account does not have or a malformed pick", () => {
+    expect(
+      parseOAuthConsentForm(
+        form({
+          chat_connection:
+            "other:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }),
+        chatPage()
+      )
+    ).toBeNull()
+    expect(
+      parseOAuthConsentForm(form({ chat_connection: "tg:short" }), chatPage())
+    ).toBeNull()
+    expect(
+      parseOAuthConsentForm(
+        form({
+          chat_connection: [
+            "tg:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tg:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          ],
+        }),
+        chatPage()
+      )
+    ).toBeNull()
+  })
+
+  it("ignores chat picks when the account may not use chats", () => {
+    const p = chatPage()
+    p.oauth!.chatContext = { ...p.oauth!.chatContext!, chatsEnabled: false }
+    const result = parseOAuthConsentForm(
+      form({
+        chat_connection:
+          "tg:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      }),
+      p
+    )
+    expect(result?.chat_connections).toBeUndefined()
+    expect(result?.scope?.split(" ")).not.toContain("chats:read")
+  })
+})

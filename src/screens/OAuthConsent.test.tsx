@@ -67,6 +67,8 @@ const mocks = vi.hoisted(() => ({
     visibility?: string
     ownerName?: string
     canLinkAccounts?: boolean
+    chatsEnabled?: boolean
+    chatApps?: unknown[]
   },
   params: {
     client_id: "example-app",
@@ -1919,5 +1921,111 @@ describe("OAuth consent connecting several accounts", () => {
     expect(consentCanLinkAccounts("partner:guide offline_access", true)).toBe(
       false
     )
+  })
+})
+
+describe("OAuth consent: chat apps (DITTO-2804)", () => {
+  const apps = [
+    {
+      connection_id: "tg",
+      account_binding:
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      platform: "telegram",
+      platform_name: "Telegram",
+      label: "@alice",
+      available: true,
+    },
+    {
+      connection_id: "gone",
+      platform: "slack",
+      platform_name: "Slack",
+      label: "Acme",
+      available: false,
+      unavailable_reason: "disconnected",
+    },
+  ]
+  beforeEach(() => {
+    mocks.context = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+      chatsEnabled: true,
+      chatApps: apps,
+    }
+    mocks.features = {}
+    mocks.setUid("user")
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      err: new Error("Stop before redirect"),
+    })
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.client_id = "dcr-connector"
+    mocks.params.redirect_uri = "https://example.com/callback"
+    mocks.params._api_base = ""
+    mocks.params.resource = ""
+  })
+
+  it("lists chat apps with nothing ticked and asks for no chat access by default", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const group = await screen.findByTestId("oauth-chat-apps-group")
+    expect(group).toHaveTextContent("Telegram · @alice")
+    expect(
+      screen.getByRole("checkbox", { name: /Telegram · @alice/ })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("checkbox", { name: /Slack · Acme/ })
+    ).toBeDisabled()
+    await clickContinue()
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope.split(" ")).not.toContain("chats:read")
+    expect(body.chat_connections).toBeUndefined()
+  })
+
+  it("Select all grants chats:read with exactly the apps shown", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByTestId("oauth-chat-apps-group")
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
+    await clickContinue()
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope.split(" ")).toContain("chats:read")
+    expect(body.confirmed_scopes).toContain("chats:read")
+    expect(body.chat_connections).toEqual([
+      {
+        connection_id: "tg",
+        account_binding:
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      },
+    ])
+  })
+
+  it("asks the person to pick again when an app changed meanwhile", async () => {
+    mocks.authorize.mockResolvedValue({
+      err: Object.assign(new Error("changed"), {
+        code: "mcp_chat_selection_changed",
+      }),
+    })
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByTestId("oauth-chat-apps-group")
+    await fireEvent.click(
+      screen.getByRole("checkbox", { name: /Telegram · @alice/ })
+    )
+    await clickContinue()
+    expect(await screen.findByText(/Your chat apps changed/)).toBeVisible()
+    expect(
+      screen.getByRole("checkbox", { name: /Telegram · @alice/ })
+    ).not.toBeChecked()
+  })
+
+  it("shows no chat section when the account may not use chats", async () => {
+    mocks.context = { ...mocks.context!, chatsEnabled: false }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("button", { name: "Continue" })
+    expect(screen.queryByTestId("oauth-chat-apps-group")).toBeNull()
   })
 })

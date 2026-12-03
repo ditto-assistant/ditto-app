@@ -1,7 +1,13 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
-import { offeredOptInScopes, optInConsentFields } from "@/lib/oauthOptInScopes"
+import {
+  offeredOptInScopes,
+  offersChatApps,
+  optInConsentFields,
+} from "@/lib/oauthOptInScopes"
+import { CHAT_SELECTION_CHANGED, picksFor } from "@/api/mcpChatApps"
+import { ChatAppPicker } from "@/components/chatApps/ChatAppPicker"
 import {
   isPartnerGuideScope,
   isRetiredPartnerRequest,
@@ -57,7 +63,7 @@ import {
   spendingConsentFields,
   TOKENS_PER_USD,
 } from "@/lib/oauthSpendingConsent"
-import { getErrorMessage } from "@/types/errors"
+import { getErrorCode, getErrorMessage } from "@/types/errors"
 
 type ConsentState =
   | "idle"
@@ -229,12 +235,19 @@ export default function OAuthConsent() {
       apiBase() ?? "",
     ],
     queryFn: () => getConsentContext(clientId(), apiBase()),
-    enabled: !!user()?.uid && !!clientId() && !/^https?:\/\//i.test(clientId()),
+    // Asked for a client-metadata URL too, but only for its chat apps: such a
+    // client is never an app, so everything else it says is ignored below.
+    enabled: !!user()?.uid && !!clientId(),
     staleTime: 0,
     retry: false,
   }))
   const consentContext = () =>
-    contextQuery.isSuccess ? contextQuery.data : null
+    contextQuery.isSuccess && !/^https?:\/\//i.test(clientId())
+      ? contextQuery.data
+      : null
+  // Connected chats (DITTO-2804): whether chats:read may be offered, and the
+  // person's chat apps, for any MCP connector including a metadata URL.
+  const chatContext = () => (contextQuery.isSuccess ? contextQuery.data : null)
   // Not a registered app: a client-metadata URL never is, and the context
   // says so for anything else. Unknown (still loading, or an older backend)
   // keeps every requested scope on screen.
@@ -303,12 +316,16 @@ export default function OAuthConsent() {
   const [dailySpendTokens, setDailySpendTokens] = createSignal(
     DEFAULT_DAILY_SPEND_TOKENS
   )
+  // Chat apps ticked under chats:read: nothing until the person chooses.
+  const [pickedChatApps, setPickedChatApps] = createSignal<string[]>([])
+  const [chatAppsChanged, setChatAppsChanged] = createSignal(false)
   // Optional access is one account holder's consent: switching the acting
   // account starts over rather than carrying a tick or a cap to the next one.
   createEffect(
     () => user()?.uid,
     () => {
       setConfirmedOptIns([])
+      setPickedChatApps([])
       setSpendingEnabled(false)
       setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
     },
@@ -371,6 +388,14 @@ export default function OAuthConsent() {
     queryData(consentFeatures)?.features?.partner_program === true
   const offeredOptIns = () =>
     partnerConsent() ? [] : offeredOptInScopes(scope(), partnerProgram())
+  const chatAppsOffered = () =>
+    !partnerConsent() &&
+    offersChatApps(scope(), chatContext()?.chatsEnabled === true)
+  const chatApps = () => chatContext()?.chatApps ?? []
+  // Only apps still offered and available are sent, each with the binding
+  // the screen showed; with none, chats:read is not asked for at all.
+  const chatPicks = () =>
+    chatAppsOffered() ? picksFor(chatApps(), pickedChatApps()) : []
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -423,7 +448,8 @@ export default function OAuthConsent() {
       dailySpendTokens(),
       creatingAgent() ? undefined : selectedAgentIds(),
       automaticRouting(),
-      confirmedOptIns().filter((s) => offeredOptIns().includes(s))
+      confirmedOptIns().filter((s) => offeredOptIns().includes(s)),
+      chatPicks()
     )
   )
 
@@ -536,6 +562,15 @@ export default function OAuthConsent() {
     if (cancelRequested) return
 
     if (result.err) {
+      // A chat app was disconnected or reconnected as another account since
+      // the screen showed it: reload the list and let the person pick again.
+      if (getErrorCode(result.err) === CHAT_SELECTION_CHANGED) {
+        setPickedChatApps([])
+        setChatAppsChanged(true)
+        setConsentState("idle")
+        void contextQuery.refetch()
+        return
+      }
       setConsentState("error")
       setErrorMessage(getErrorMessage(result.err))
       return
@@ -1188,6 +1223,50 @@ export default function OAuthConsent() {
                             </label>
                           )}
                         </For>
+                      </fieldset>
+                    </Show>
+                    <Show when={!retiredPartner() && chatAppsOffered()}>
+                      <fieldset
+                        class="space-y-2 rounded-lg border border-border p-3"
+                        disabled={busy()}
+                        aria-describedby="oauth-chat-apps-description"
+                        data-testid="oauth-chat-apps-group"
+                      >
+                        <legend class="px-1 text-sm font-medium">
+                          <T>Chat apps</T>
+                        </legend>
+                        <p class="text-sm">
+                          {consentScopeLine("chats:read", t)}
+                        </p>
+                        <p
+                          id="oauth-chat-apps-description"
+                          class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                          <T>
+                            Off unless you choose apps. This app can read
+                            messages only in the apps you tick and can't send
+                            them. Apps you connect later are not added; change
+                            this any time in Settings → Agents.
+                          </T>
+                        </p>
+                        <Show when={chatAppsChanged()}>
+                          <p role="alert" class="text-xs text-destructive">
+                            <T>
+                              Your chat apps changed since this page loaded.
+                              Choose them again.
+                            </T>
+                          </p>
+                        </Show>
+                        <ChatAppPicker
+                          idPrefix="oauth"
+                          choices={chatApps()}
+                          selected={pickedChatApps()}
+                          onChange={(ids) => {
+                            setChatAppsChanged(false)
+                            setPickedChatApps(ids)
+                          }}
+                          disabled={busy()}
+                        />
                       </fieldset>
                     </Show>
                     <Show
