@@ -73,8 +73,8 @@ export function useAgentWorkflowDetail(
           return status && isWorkflowRunning(status) ? 3_000 : false
         }
       : false,
-    staleTime: poll ? 0 : Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: poll,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   })
   return query
 }

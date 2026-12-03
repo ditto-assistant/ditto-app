@@ -301,4 +301,51 @@ describe("Chat card history hydration and realtime websocket mirroring", () => {
     })
     expect(cardGetCalls).toHaveLength(0)
   })
+
+  it("renders status-only mirrored tool approval frames for non-decider thread viewers without controls or loading stall", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    // Non-decider viewer initially gets unavailable from history, then receives
+    // a status-only applied frame on the shared thread topic (no toolApproval payload).
+    hydrateChatCardStates(qc, "u1", {
+      [toolApprovalCardKey(APPROVAL_ID)]: {
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "unavailable",
+      },
+    })
+
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <ToolApprovalCard proposal={makeToolApprovalEnvelope()} />
+      </QueryClientProvider>
+    ))
+
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(api.get).not.toHaveBeenCalled()
+
+    applyChatCardRealtimeEvent(
+      wsCardEvent({
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "applied",
+        updatedAt: "2026-12-02T20:10:00Z",
+      }),
+      "u1",
+      qc
+    )
+    flush()
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Approved. Ditto is picking it up from here.")
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(api.get).not.toHaveBeenCalled()
+  })
 })

@@ -146,15 +146,17 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   }
   const canMutateScope = () => scopeReady() && activeGraph().canWrite === true
 
-  // Hydrate from history/WS `cardStates` with zero GET polling; fall back to a
-  // single non-polling GET only when this card was not hydrated by history/WS.
+  // Hydrate status from history/WS `cardStates` with zero GET polling. Keep the
+  // one-shot non-polling detail fetch enabled for unhydrated cards and for
+  // hydrated cards still `awaiting_approval` so `isStale` detects prompt edits.
   const hydrated = () =>
     hydratedCardState(user()?.uid, jobApprovalCardKey(props.proposal.jobId))
   const live = useAgentJobDetail(
     () =>
       props.proposal.status === "awaiting_approval" &&
       scopeReady() &&
-      !isCardHydrated(user()?.uid, jobApprovalCardKey(props.proposal.jobId))
+      (!isCardHydrated(user()?.uid, jobApprovalCardKey(props.proposal.jobId)) ||
+        hydrated()?.status === "awaiting_approval")
         ? props.proposal.jobId
         : undefined,
     { poll: false }

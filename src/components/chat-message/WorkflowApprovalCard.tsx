@@ -17,11 +17,7 @@ import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, Plural, T, useT, Var } from "@/i18n"
-import {
-  hydratedCardState,
-  isCardHydrated,
-  workflowApprovalCardKey,
-} from "@/lib/chatCardState"
+import { hydratedCardState, workflowApprovalCardKey } from "@/lib/chatCardState"
 import { queryClient } from "@/lib/queryClient"
 import { useCardOutcome } from "./cardOutcome"
 import {
@@ -80,22 +76,21 @@ export const WorkflowApprovalCard: Component<{
   const t = useT()
   const { user } = useAuth()
 
-  // Hydrate from history/WS `cardStates` with zero GET polling; fall back to a
-  // single non-polling GET only when this card was not hydrated by history/WS.
+  // Hydrate status from history/WS `cardStates` with zero GET polling. Keep the
+  // non-polling detail fetch enabled while the workflow is still actionable so
+  // `isStale` can detect a re-planned goal or cost estimate.
   const hydrated = () =>
     hydratedCardState(
       user()?.uid,
       workflowApprovalCardKey(props.proposal.workflowId)
     )
   const live = useAgentWorkflowDetail(
-    () =>
-      props.proposal.status === "awaiting_approval" &&
-      !isCardHydrated(
-        user()?.uid,
-        workflowApprovalCardKey(props.proposal.workflowId)
-      )
-        ? props.proposal.workflowId
-        : undefined,
+    () => {
+      if (props.proposal.status !== "awaiting_approval") return undefined
+      const h = hydrated()
+      if (h && h.status !== "awaiting_approval") return undefined
+      return props.proposal.workflowId
+    },
     { poll: false }
   )
   const [override, setOverride] = createSignal<CardState | null>(null)

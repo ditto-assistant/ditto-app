@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { render } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent, ChatSocketStatus } from "@/api/chatSocket"
@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => {
   let statusHandler: ((status: ChatSocketStatus) => void) | null = null
   let eventHandler: ((event: ChatSocketEvent) => void) | null = null
   const invalidateConversation = vi.fn()
-  const hasActivePendingMessage = vi.fn(() => false)
+  const invalidateAllConversations = vi.fn()
+  let pendingGetter: () => boolean = () => false
   const fetchDittoAPI = vi.fn()
   return {
     setStatusHandler: (fn: (status: ChatSocketStatus) => void) => {
@@ -26,10 +27,14 @@ const mocks = vi.hoisted(() => {
     setEventHandler: (fn: (event: ChatSocketEvent) => void) => {
       eventHandler = fn
     },
+    setPendingGetter: (fn: () => boolean) => {
+      pendingGetter = fn
+    },
     emitStatus: (s: ChatSocketStatus) => statusHandler?.(s),
     emitEvent: (e: ChatSocketEvent) => eventHandler?.(e),
     invalidateConversation,
-    hasActivePendingMessage,
+    invalidateAllConversations,
+    hasActivePendingMessage: () => pendingGetter(),
     fetchDittoAPI,
   }
 })
@@ -79,6 +84,7 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     invalidateConversation: mocks.invalidateConversation,
+    invalidateAllConversations: mocks.invalidateAllConversations,
     hasActivePendingMessage: mocks.hasActivePendingMessage,
     isLocalEcho: () => false,
     clearRemoteStream: vi.fn(),
@@ -97,13 +103,14 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
 describe("ChatSocketContext card state mirroring and reconnect catch-up", () => {
   beforeEach(() => {
     mocks.invalidateConversation.mockReset()
-    mocks.hasActivePendingMessage.mockReturnValue(false)
+    mocks.invalidateAllConversations.mockReset()
+    mocks.setPendingGetter(() => false)
     mocks.fetchDittoAPI.mockReset()
     clearHydratedChatCardStates()
     clearGenUIAnswers()
   })
 
-  it("updates card caches on chat.card.updated and catches up via conversation history on reconnect without per-card GETs", () => {
+  it("updates card caches on chat.card.updated and catches up all conversations via history on reconnect without per-card GETs", () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -118,7 +125,7 @@ describe("ChatSocketContext card state mirroring and reconnect catch-up", () => 
 
     // Initial open does NOT trigger redundant reconnect catch-up.
     mocks.emitStatus("open")
-    expect(mocks.invalidateConversation).not.toHaveBeenCalled()
+    expect(mocks.invalidateAllConversations).not.toHaveBeenCalled()
 
     // Live chat.card.updated mirrors approval and question card states.
     const approvalId = "99999999-9999-4999-8999-999999999999"
@@ -210,11 +217,37 @@ describe("ChatSocketContext card state mirroring and reconnect catch-up", () => 
       response: "Proceed",
     })
 
-    // Disconnect and reconnect -> catches up via conversation history endpoint, NOT per-card GETs.
+    // Disconnect and reconnect -> invalidates all cached conversations so both
+    // active and background threads catch up via history (not per-card GETs).
     mocks.emitStatus("connecting")
     mocks.emitStatus("open")
-    expect(mocks.invalidateConversation).toHaveBeenCalledTimes(1)
-    expect(mocks.invalidateConversation).toHaveBeenCalledWith("main", "")
+    expect(mocks.invalidateAllConversations).toHaveBeenCalledTimes(1)
     expect(mocks.fetchDittoAPI).not.toHaveBeenCalled()
+  })
+
+  it("defers reconnect history catch-up when a local pending turn is active and flushes it once the turn finishes", () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const [pending, setPending] = createSignal(true)
+    mocks.setPendingGetter(pending)
+
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <ChatSocketProvider>
+          <div>child</div>
+        </ChatSocketProvider>
+      </QueryClientProvider>
+    ))
+
+    mocks.emitStatus("open")
+    mocks.emitStatus("connecting")
+    mocks.emitStatus("open")
+    flush()
+    expect(mocks.invalidateAllConversations).not.toHaveBeenCalled()
+
+    setPending(false)
+    flush()
+    expect(mocks.invalidateAllConversations).toHaveBeenCalledTimes(1)
   })
 })

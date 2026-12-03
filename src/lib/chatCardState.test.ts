@@ -297,4 +297,109 @@ describe("chatCardState realtime mirroring and history hydration", () => {
       "fanning_out"
     )
   })
+
+  it("ignores stale history hydration that arrives after a newer mirrored decision", () => {
+    const qc = new QueryClient()
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "applied",
+        updatedAt: "2026-12-02T20:05:00Z",
+        toolApproval: {
+          id: APPROVAL_ID,
+          status: "applied",
+          toolName: "run_shell",
+          arguments: { command: "ls" },
+        },
+      }),
+      UID,
+      qc
+    )
+
+    // Late history page fetched before the decision arrives with older pending state.
+    hydrateChatCardStates(qc, UID, {
+      [toolApprovalCardKey(APPROVAL_ID)]: {
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "pending",
+        updatedAt: "2026-12-02T20:00:00Z",
+        toolApproval: {
+          id: APPROVAL_ID,
+          status: "pending",
+          toolName: "run_shell",
+          arguments: { command: "ls" },
+        },
+      },
+    })
+
+    expect(
+      hydratedCardState(UID, toolApprovalCardKey(APPROVAL_ID))?.status
+    ).toBe("applied")
+    expect(
+      qc.getQueryData<{ status: string }>([
+        ...toolApprovalQueryKey(APPROVAL_ID),
+        UID,
+      ])?.status
+    ).toBe("applied")
+  })
+
+  it("does not suppress fallback GETs when payload validation fails, and handles status-only frames without creating synthetic rows", () => {
+    const qc = new QueryClient()
+
+    // Invalid toolApproval payload must NOT mark card hydrated.
+    hydrateChatCardStates(qc, UID, {
+      [toolApprovalCardKey(APPROVAL_ID)]: {
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "pending",
+        toolApproval: { invalid: true },
+      },
+    })
+    expect(isCardHydrated(UID, toolApprovalCardKey(APPROVAL_ID))).toBe(false)
+
+    // Status-only thread-topic frame (no toolApproval payload) records status
+    // without synthesizing an entitled ToolApproval row in QueryClient.
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey: toolApprovalCardKey(APPROVAL_ID),
+        kind: "tool_approval_proposal",
+        cardId: APPROVAL_ID,
+        status: "applied",
+        updatedAt: "2026-12-02T20:10:00Z",
+      }),
+      UID,
+      qc
+    )
+    expect(
+      hydratedCardState(UID, toolApprovalCardKey(APPROVAL_ID))?.status
+    ).toBe("applied")
+    expect(
+      qc.getQueryData([...toolApprovalQueryKey(APPROVAL_ID), UID])
+    ).toBeUndefined()
+  })
+
+  it("caps the hydrated card registry at 1000 LRU entries", () => {
+    const qc = new QueryClient()
+    const batch: Record<
+      string,
+      { cardKey: string; kind: string; cardId: string; status: string }
+    > = {}
+    for (let i = 0; i < 1025; i++) {
+      const id = `ui-lru-${i}`
+      const key = genUICardKey(id)
+      batch[key] = {
+        cardKey: key,
+        kind: "gen_ui",
+        cardId: id,
+        status: "pending",
+      }
+    }
+    hydrateChatCardStates(qc, UID, batch)
+    expect(isCardHydrated(UID, genUICardKey("ui-lru-0"))).toBe(false)
+    expect(isCardHydrated(UID, genUICardKey("ui-lru-1024"))).toBe(true)
+  })
 })

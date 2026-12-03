@@ -383,7 +383,30 @@ export const ToolApprovalCard: Component<{
       auth.user()?.uid,
       toolApprovalCardKey(approvalId())
     )
-    if (hydrated?.status === "unavailable") return "unavailable"
+    if (hydrated) {
+      switch (hydrated.status) {
+        case "unavailable":
+          return "unavailable"
+        case "applied":
+        case "approved":
+          return "applied"
+        case "rejected":
+        case "denied":
+        case "dismissed":
+        case "cancelled":
+          return "rejected"
+        case "failed":
+          return "failed"
+        case "expired":
+          return "expired"
+        case "applying":
+          return "approving"
+        default:
+          // Status-only pending frame without an authorized ToolApproval row
+          // (non-decider thread viewer): never expose Approve/Reject controls.
+          return "unavailable"
+      }
+    }
     if (query.isError) {
       return isToolApprovalUnavailable(query.error)
         ? "unavailable"

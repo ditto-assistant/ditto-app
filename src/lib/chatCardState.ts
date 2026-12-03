@@ -1,9 +1,12 @@
 import type { InfiniteData, QueryClient } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { type Accessor, createSignal, type Setter } from "solid-js"
 import { z } from "zod"
 import { type ChatSocketEvent } from "@/api/chatSocket"
-import { ToolApprovalSchema } from "@/api/chatToolApprovals"
-import { ComposioActionProposalResponseSchema } from "@/api/composio"
+import { type ToolApproval, ToolApprovalSchema } from "@/api/chatToolApprovals"
+import {
+  type ComposioActionProposalResponse,
+  ComposioActionProposalResponseSchema,
+} from "@/api/composio"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
@@ -15,6 +18,8 @@ const composioProposalCacheKey = (uid: string, proposalId: string) =>
 
 export const CHAT_CARD_STATE_CAPABILITY = "chat_card_state_v1"
 export const CHAT_CARD_UPDATED_EVENT = "chat.card.updated"
+
+const MAX_HYDRATED_CARDS = 1000
 
 export const QuestionAnswerSchema = z.object({
   uiId: z.string(),
@@ -61,20 +66,31 @@ export const workflowApprovalCardKey = (workflowId: string) =>
 
 const scopedKey = (uid: string, cardKey: string) => `${uid}\x00${cardKey}`
 
-// Synchronous + reactive registry of server-authoritative card states hydrated
-// from conversation history responses or live chat.card.updated WebSocket frames.
-// Reading synchronously avoids a first-render GET race before Solid flushes
-// signals, while tracking the version signal keeps memos/effects reactive.
+// Synchronous + per-key reactive registry of server-authoritative card states
+// hydrated from conversation history responses or live chat.card.updated
+// WebSocket frames. Reading synchronously avoids a first-render GET race before
+// Solid flushes signals, while per-key signals ensure updating one card never
+// re-runs unrelated cards' memos or query option accessors.
 const hydratedCardMap = new Map<string, ChatCardState>()
-const [hydratedCardsVersion, setHydratedCardsVersion] = createSignal(0)
+const cardKeySignals = new Map<string, [Accessor<number>, Setter<number>]>()
+
+function signalForKey(key: string): [Accessor<number>, Setter<number>] {
+  let pair = cardKeySignals.get(key)
+  if (!pair) {
+    pair = createSignal(0)
+    cardKeySignals.set(key, pair)
+  }
+  return pair
+}
 
 export function hydratedCardState(
   uid: string | undefined,
   cardKey: string | undefined
 ): ChatCardState | undefined {
-  hydratedCardsVersion()
   if (!uid || !cardKey) return undefined
-  return hydratedCardMap.get(scopedKey(uid, cardKey))
+  const key = scopedKey(uid, cardKey)
+  signalForKey(key)[0]()
+  return hydratedCardMap.get(key)
 }
 
 export function isCardHydrated(
@@ -86,15 +102,51 @@ export function isCardHydrated(
 
 function recordHydratedCard(uid: string, state: ChatCardState): void {
   if (!uid || !state.cardKey) return
-  hydratedCardMap.set(scopedKey(uid, state.cardKey), state)
-  setHydratedCardsVersion((v) => v + 1)
+  const key = scopedKey(uid, state.cardKey)
+  hydratedCardMap.delete(key)
+  hydratedCardMap.set(key, state)
+  while (hydratedCardMap.size > MAX_HYDRATED_CARDS) {
+    const oldestKey = hydratedCardMap.keys().next().value
+    if (oldestKey === undefined) break
+    hydratedCardMap.delete(oldestKey)
+    const oldSig = cardKeySignals.get(oldestKey)
+    if (oldSig) {
+      oldSig[1]((v) => v + 1)
+      cardKeySignals.delete(oldestKey)
+    }
+  }
+  const existingSig = cardKeySignals.get(key)
+  if (existingSig) {
+    existingSig[1]((v) => v + 1)
+  }
 }
 
 /** Test-only reset. */
 export function clearHydratedChatCardStates(): void {
   hydratedCardMap.clear()
-  setHydratedCardsVersion((v) => v + 1)
+  for (const [, setVersion] of cardKeySignals.values()) {
+    setVersion((v) => v + 1)
+  }
+  cardKeySignals.clear()
 }
+
+const PENDING_LIKE_STATUSES = new Set([
+  "pending",
+  "awaiting_confirmation",
+  "awaiting_approval",
+])
+
+const SETTLED_STATUSES = new Set([
+  "applied",
+  "approved",
+  "rejected",
+  "denied",
+  "dismissed",
+  "answered",
+  "failed",
+  "expired",
+  "cancelled",
+])
 
 const SETTLED_TOOL_STATUSES = new Set([
   "applied",
@@ -106,25 +158,94 @@ const SETTLED_TOOL_STATUSES = new Set([
   "cancelled",
 ])
 
+function shouldAdoptCardState(
+  existing: ChatCardState | undefined,
+  incoming: ChatCardState
+): boolean {
+  if (!existing) return true
+  const existingMs = existing.updatedAt
+    ? Date.parse(existing.updatedAt)
+    : Number.NaN
+  const incomingMs = incoming.updatedAt
+    ? Date.parse(incoming.updatedAt)
+    : Number.NaN
+  if (
+    Number.isFinite(existingMs) &&
+    Number.isFinite(incomingMs) &&
+    existingMs > incomingMs
+  ) {
+    return false
+  }
+  // Never let a stale pending snapshot downgrade a settled state unless it
+  // carries a strictly newer server timestamp.
+  if (
+    SETTLED_STATUSES.has(existing.status) &&
+    PENDING_LIKE_STATUSES.has(incoming.status) &&
+    !(
+      Number.isFinite(existingMs) &&
+      Number.isFinite(incomingMs) &&
+      incomingMs > existingMs
+    )
+  ) {
+    return false
+  }
+  return true
+}
+
+const VALID_TOOL_APPROVAL_STATUSES = new Set<ToolApproval["status"]>([
+  "pending",
+  "applying",
+  "applied",
+  "rejected",
+  "failed",
+  "expired",
+])
+
+const VALID_COMPOSIO_STATUSES = new Set<
+  ComposioActionProposalResponse["status"]
+>(["pending", "executing", "approved", "denied", "failed", "expired"])
+
 function patchCardStateIntoQueryCaches(
   queryClient: QueryClient,
   uid: string,
   state: ChatCardState
 ): void {
-  recordHydratedCard(uid, state)
+  const existing = hydratedCardMap.get(scopedKey(uid, state.cardKey))
+  if (!shouldAdoptCardState(existing, state)) return
 
   switch (state.kind) {
     case "tool_approval_proposal": {
       if (state.toolApproval !== undefined) {
         const parsed = ToolApprovalSchema.safeParse(state.toolApproval)
-        if (parsed.success) {
-          queryClient.setQueryData(
-            [...toolApprovalQueryKey(state.cardId), uid],
-            parsed.data
-          )
+        if (!parsed.success) {
+          // Do not register as hydrated when payload validation fails, so the
+          // fallback GET can still load the authoritative row.
+          return
         }
+        queryClient.setQueryData(
+          [...toolApprovalQueryKey(state.cardId), uid],
+          parsed.data
+        )
+        recordHydratedCard(uid, state)
+        return
       }
-      break
+      // Status-only frame (shared-thread mirror or `unavailable` from history):
+      // record status in registry and patch any already-cached entitled row in
+      // place without writing a synthetic row into a non-decider's cache.
+      recordHydratedCard(uid, state)
+      if (
+        VALID_TOOL_APPROVAL_STATUSES.has(state.status as ToolApproval["status"])
+      ) {
+        const qk = [...toolApprovalQueryKey(state.cardId), uid]
+        queryClient.setQueryData<ToolApproval>(qk, (cached) => {
+          if (!cached || cached.status === state.status) return cached
+          return {
+            ...cached,
+            status: state.status as ToolApproval["status"],
+          }
+        })
+      }
+      return
     }
 
     case "composio_action_proposal": {
@@ -132,17 +253,39 @@ function patchCardStateIntoQueryCaches(
         const parsed = ComposioActionProposalResponseSchema.safeParse(
           state.composioAction
         )
-        if (parsed.success) {
-          queryClient.setQueryData(
-            composioProposalCacheKey(uid, state.cardId),
-            parsed.data
-          )
+        if (!parsed.success) {
+          return
         }
+        queryClient.setQueryData(
+          composioProposalCacheKey(uid, state.cardId),
+          parsed.data
+        )
+        recordHydratedCard(uid, state)
+        return
       }
-      break
+      recordHydratedCard(uid, state)
+      if (
+        VALID_COMPOSIO_STATUSES.has(
+          state.status as ComposioActionProposalResponse["status"]
+        )
+      ) {
+        const qk = composioProposalCacheKey(uid, state.cardId)
+        queryClient.setQueryData<ComposioActionProposalResponse>(
+          qk,
+          (cached) => {
+            if (!cached || cached.status === state.status) return cached
+            return {
+              ...cached,
+              status: state.status as ComposioActionProposalResponse["status"],
+            }
+          }
+        )
+      }
+      return
     }
 
     case "gen_ui": {
+      recordHydratedCard(uid, state)
       if (state.status === "answered" && state.answer?.response) {
         registerGenUIAnswer(state.cardId, {
           label: state.answer.actionLabel ?? "",
@@ -150,42 +293,45 @@ function patchCardStateIntoQueryCaches(
         })
         clearGenUIDraft(state.cardId)
       }
-      break
+      return
     }
 
     case "job_approval_proposal": {
+      recordHydratedCard(uid, state)
       queryClient.setQueriesData<Record<string, unknown>>(
         { queryKey: ["agent-job", state.cardId] },
-        (existing) => {
-          if (!existing || typeof existing !== "object") return existing
-          if (existing.status === state.status) return existing
-          return { ...existing, status: state.status }
+        (cached) => {
+          if (!cached || typeof cached !== "object") return cached
+          if (cached.status === state.status) return cached
+          return { ...cached, status: state.status }
         }
       )
-      break
+      return
     }
 
     case "workflow_approval_proposal": {
+      recordHydratedCard(uid, state)
       queryClient.setQueriesData<Record<string, unknown>>(
         { queryKey: ["agent-workflow", state.cardId] },
-        (existing) => {
-          if (!existing || typeof existing !== "object") return existing
-          if (existing.status === state.status) return existing
-          return { ...existing, status: state.status }
+        (cached) => {
+          if (!cached || typeof cached !== "object") return cached
+          if (cached.status === state.status) return cached
+          return { ...cached, status: state.status }
         }
       )
-      break
+      return
     }
 
     default: {
       // recipe_proposal, recipe_update_proposal, recipe_run_proposal,
       // feedback_followup_proposal, workflow-authoring:* and other chat cards.
+      recordHydratedCard(uid, state)
       queryClient.setQueryData(["chat-card-status", uid, state.cardId], {
         status: state.status,
         recipeId: state.recipeId ?? "",
         automationId: state.automationId ?? "",
       })
-      break
+      return
     }
   }
 }
@@ -332,6 +478,9 @@ function patchConversationFeedCaches(
  * Hydrate all server-authoritative card states returned on a conversation
  * history page directly into QueryClient caches and the reactive registry so
  * mounted cards render immediately with zero per-card GET requests.
+ *
+ * Preserves any newer realtime state already mirrored via WebSocket so a
+ * late-resolving history fetch never reverts a decided card back to pending.
  */
 export function hydrateChatCardStates(
   queryClient: QueryClient,
@@ -359,6 +508,8 @@ export function applyChatCardRealtimeEvent(
   const parsed = ChatCardStateSchema.safeParse(event.data)
   if (!parsed.success) return true
   const state = parsed.data
+  const existing = hydratedCardMap.get(scopedKey(uid, state.cardKey))
+  if (!shouldAdoptCardState(existing, state)) return true
   patchCardStateIntoQueryCaches(queryClient, uid, state)
   patchConversationFeedCaches(queryClient, uid, state)
   if (

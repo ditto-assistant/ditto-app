@@ -94,8 +94,8 @@ export function useAgentJobDetail(
           return terminal ? false : 5_000
         }
       : false,
-    staleTime: poll ? 0 : Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: poll,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   })
 }
 

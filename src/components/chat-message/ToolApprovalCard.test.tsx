@@ -445,39 +445,25 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("does not poll GET while applying and settles when realtime cache updates", async () => {
+  it("recovers an in-flight applying call and stops polling once settled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      api.get.mockResolvedValue(row("applying"))
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      const proposal = parseToolApprovalProposal(
-        envelope()
-      ) as ToolApprovalProposal
-      render(() => (
-        <QueryClientProvider client={client}>
-          <ToolApprovalCard proposal={proposal} />
-        </QueryClientProvider>
-      ))
+      api.get
+        .mockResolvedValueOnce(row("applying"))
+        .mockResolvedValue(row("applied"))
+      renderCards()
       await waitFor(() =>
         expect(screen.getByText("Running…")).toBeInTheDocument()
       )
-      const callsAfterInitial = api.get.mock.calls.length
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(api.get.mock.calls.length).toBe(callsAfterInitial)
-
-      client.setQueryData(
-        ["tool-approval", "approval-1", "user-1"],
-        row("applied")
-      )
-      flush()
+      await vi.advanceTimersByTimeAsync(2_500)
       await waitFor(() =>
         expect(
           screen.getByText("Approved. Ditto is picking it up from here.")
         ).toBeInTheDocument()
       )
-      expect(api.get.mock.calls.length).toBe(callsAfterInitial)
+      const callsAfterSettled = api.get.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(api.get.mock.calls.length).toBe(callsAfterSettled)
     } finally {
       vi.useRealTimers()
     }

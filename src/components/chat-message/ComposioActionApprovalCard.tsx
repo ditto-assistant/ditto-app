@@ -19,7 +19,11 @@ import {
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
-import { composioActionCardKey, isCardHydrated } from "@/lib/chatCardState"
+import {
+  composioActionCardKey,
+  hydratedCardState,
+  isCardHydrated,
+} from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import {
   clearGenUIDraft,
@@ -237,19 +241,31 @@ export const ComposioActionApprovalCard: Component<{
     }
   )
 
+  const hydratedState = () =>
+    hydratedCardState(
+      auth.user()?.uid,
+      composioActionCardKey(spec().proposalId)
+    )
+
   const serverQuery = useQuery(() => {
     const uid = auth.user()?.uid
     const proposalId = spec().proposalId
     const hydrated = isCardHydrated(uid, composioActionCardKey(proposalId))
+    const recoveringRun = awaitingRun()
     return {
       queryKey: composioActionProposalQueryKey(uid, proposalId),
       // Skip per-card GETs when history or WebSocket already hydrated this
       // card. State changes arrive over WebSocket (`chat.card.updated`) and
-      // reconnects catch up via the conversation history endpoint — no polling.
-      enabled: !!uid && !hydrated,
+      // reconnects catch up via conversation history — no polling unless
+      // explicitly recovering an executing decision whose POST response failed.
+      enabled: !!uid && (!hydrated || recoveringRun),
       staleTime: hydrated ? Number.POSITIVE_INFINITY : 0,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
+      refetchInterval: recoveringRun
+        ? (query: { state: { status: string } }) =>
+            query.state.status !== "error" ? 1500 : false
+        : false,
       queryFn: async () => {
         const userId = auth.user()?.uid
         if (!userId) throw new Error("Sign in to review this action")
@@ -276,9 +292,19 @@ export const ComposioActionApprovalCard: Component<{
     if (local) return local
     const shared = inFlight()
     if (shared) return shared === "approve" ? "approving" : "denying"
+    const rawHydratedStatus = hydratedState()?.status
+    const normalizedHydratedStatus =
+      rawHydratedStatus === "rejected"
+        ? "denied"
+        : rawHydratedStatus === "applying"
+          ? "executing"
+          : rawHydratedStatus
     switch (
       resolveComposioProposalStatus(
-        serverState()?.status,
+        serverState()?.status ??
+          (normalizedHydratedStatus as
+            | ComposioActionProposalResponse["status"]
+            | undefined),
         props.proposal.status
       )
     ) {
