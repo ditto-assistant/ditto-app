@@ -1,6 +1,6 @@
 ---
 name: demo-video
-description: Make a polished, narrated 1080p product demo video of a Ditto feature from the real app running in the simulator, with realistic renders of any third-party site (Discord, Slack, Google, etc.), a browser-window frame, a local voiceover, a music bed, UI sound effects and the Ditto logo intro/outro. Use when asked for a demo video, feature video, launch clip, walkthrough recording, social video, or "show off <feature>" with sound.
+description: Make a polished, narrated 1080p product demo video of a Ditto feature from the real app running in the simulator, with realistic renders of any third-party site (Discord, Slack, Google, etc.), a browser-window frame, a local voiceover, a music bed, UI sound effects, the Ditto logo intro/outro, and an SRT caption file every time. Use when asked for a demo video, feature video, launch clip, walkthrough recording, social video, or "show off <feature>" with sound.
 ---
 
 # Demo video
@@ -13,8 +13,15 @@ each new video.
 record.ts (Playwright)  ──► <work>/rec/<scene>/frames + events.json
 video.json (manifest)   ──► tts.py ──► <work>/audio/vo/*.wav
                         ──► render-chrome.ts ──► <work>/chrome/*.png
-                        ──► build.py ──► <work>/out/<output>.mp4
+                        ──► build.py ──► <work>/out/<output>.mp4 + <output>.srt
 ```
+
+**Every video ships with an SRT caption file.** Upload it with the post on X;
+captioned video does better there. build.py writes `<output>.srt` beside the
+MP4 and also embeds the same captions as a soft subtitle track. Captions come
+from the voiceover lines, timed to the cut: cue boundaries snap to real pauses
+in the voice audio, with at most two lines of 42 characters per cue. Never
+deliver a video without its `.srt`.
 
 `scripts/make.sh <example-dir>` runs all four steps. The work dir defaults to
 `.tmp/demo-video/<slug>/`, which is gitignored.
@@ -91,7 +98,9 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
 3. **`video.json`**: `vo` holds one line per scene, plus an outro line. The
    voice is `af_heart`; others are listed in Kokoro's `voices-v1.0.bin`, such
    as `am_michael` and `bf_emma`. Lines are spoken as written, so spell out
-   symbols ("slash ditto"). `chrome` holds the tab sets and URLs. Each entry in
+   symbols ("slash ditto"). Where the written form should differ, add a
+   `captions` entry (key → text) for that line, such as `/ditto`. Keep the
+   words the same, because cue timing follows the spoken line. `chrome` holds the tab sets and URLs. Each entry in
    `scenes` gives a scene's chrome variant, or `[{match, variant}]` rules matched
    against the scene's `url` events.
 4. **`record.ts`**: one `Scene` per beat. `s.click(locator)`, `s.type(text)`,
@@ -106,14 +115,20 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
    the scene's last frame. Better: add a `hold()` so the action fills the line.
 6. **Review**: read the frames for overlapping UI (toasts, pills, the Ditto
    face over text), wrong names and leftover simulator copy. Listen once.
-   Loudness is normalized to -16 LUFS.
+   Loudness is normalized to -16 LUFS. Read the `.srt`: wording, wraps, and
+   cue starts against `build/timeline.json`.
 
 ## Delivery
 
-- Upload: Drive `stage_file` → PUT → `resumable_upload`. Files uploaded through
-  the Ditto Drive connector belong to the requester's account, so no extra
-  share is needed.
-- For captions, delegate to another model with a precise brief: the feature,
+- Upload **both** files to the same Drive folder: the MP4 (Drive `stage_file`
+  → PUT → `resumable_upload`) and the `.srt` (`stage_file` → PUT →
+  `upload_file`, MIME type `application/x-subrip`). Files uploaded through the
+  Ditto Drive connector belong to the requester's account, so no extra share
+  is needed. Hand back both links.
+- An `.srt` matches only the cut it was built with. To caption an older cut,
+  run `scripts/captions.py <video.json> <work-dir> <out.srt>`. It needs that
+  cut's `build/timeline.json` and `audio/vo/`.
+- For the post text, delegate to another model with a precise brief: the feature,
   the beat-by-beat script, and "no invented features or availability claims".
   Give it the contact sheet.
 - Before posting publicly, get the marketing copy approved. Renders that use a

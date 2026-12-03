@@ -16,6 +16,9 @@
     "s7_discord": "Now anyone in your server can type slash ditto, and get answers from your Ditto, with its memory, under your bot's own name and avatar.",
     "s8_outro": "Bring your own Discord bot. Just ask Ditto."
   },
+  "captions": {
+    "s7_discord": "Now anyone in your server can type /ditto and get answers from your Ditto, with its memory, under your bot's own name and avatar."
+  },
   "outroVo": "s8_outro",
   "outroVoOffset": 1.6,
   "chrome": {
