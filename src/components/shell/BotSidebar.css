@@ -546,12 +546,6 @@
   color: var(--app-ink);
 }
 
-.bot-apps-head__btn[aria-pressed="true"] {
-  border-color: color-mix(in oklch, var(--app-ink) 16%, var(--app-line));
-  background: var(--app-control-hover);
-  color: var(--app-ink);
-}
-
 .bot-apps-head__hidden-pill,
 .bot-apps-head__done,
 .bot-apps-hidden__show-all,
@@ -647,14 +641,6 @@
   background: var(--app-control-hover);
 }
 
-.bot-apps-grid[data-labels="shown"] .bot-app-tile[aria-current="page"] {
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 16%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
-}
-
 .bot-app-tile:active {
   transform: scale(0.95);
 }
@@ -679,10 +665,6 @@
   white-space: nowrap;
 }
 
-.bot-app-tile[aria-current="page"] .bot-app-tile__label {
-  font-weight: 700;
-}
-
 .bot-app-tile__badge {
   position: absolute;
   top: -4px;
@@ -702,11 +684,6 @@
   font-weight: 700;
   line-height: 18px;
   pointer-events: none;
-}
-
-.bot-apps-grid[data-labels="shown"] .bot-app-tile__badge {
-  top: 0;
-  right: calc(50% - 24px);
 }
 
 .bot-app-tile__edit-badge {

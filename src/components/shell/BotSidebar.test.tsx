@@ -846,7 +846,7 @@ describe("BotSidebar", () => {
     }
     render(() => <BotSidebar />)
     const apps = screen.getByRole("list", { name: "Chat apps" })
-    // Defaults to compact tile view (labels hidden until toggled on).
+    // Always renders compact icon-only tile view (labels hidden).
     expect(apps).toHaveAttribute("data-labels", "hidden")
     const tileKeys = [...apps.querySelectorAll(".bot-app-tile")].map((el) =>
       el.getAttribute("data-app-key")

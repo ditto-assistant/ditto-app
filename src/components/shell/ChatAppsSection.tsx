@@ -6,7 +6,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { Minus, Plus, SlidersHorizontal, Type } from "lucide-solid"
+import { Minus, Plus, SlidersHorizontal } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   Tooltip,
@@ -26,13 +26,11 @@ import {
 import AppAvatar from "./AppAvatar"
 import {
   aiAppKey,
-  chatAppsShowLabels,
   hideChatApp,
   isChatAppHidden,
   messagingAppKey,
   showAllChatApps,
   showChatApp,
-  toggleChatAppsLabels,
 } from "./chatAppsPrefs"
 import {
   type SidebarContextMenuTrigger,
@@ -65,9 +63,9 @@ type SidebarAppEntry =
  * Connected first-party apps in the pane (Telegram, Slack, Discord… plus
  * backend-promoted AI apps like Claude, ChatGPT/Codex, Grok, Cursor…).
  *
- * Defaults to a compact home-screen tile grid (solid brand-color icon tiles,
+ * Always renders a compact home-screen tile grid (solid brand-color icon tiles,
  * no text labels) so accounts with many connected apps keep "Your agents"
- * immediately reachable. Users can toggle labels on/off and hide/restore apps.
+ * immediately reachable. Users can hide/restore apps from edit mode or context menu.
  */
 export default function ChatAppsSection(props: {
   apps: Accessor<
@@ -91,7 +89,6 @@ export default function ChatAppsSection(props: {
   const [editing, setEditing] = createSignal(false)
 
   const aiApps = () => props.aiApps?.() ?? []
-  const showLabels = () => chatAppsShowLabels()
 
   // The agent rows' rule: phone home is a full-screen inbox, not a pane
   // beside an open chat, so nothing is marked selected there.
@@ -150,10 +147,7 @@ export default function ChatAppsSection(props: {
   const heading = () =>
     aiApps().length > 0 ? t(msg("Apps")) : t(msg("Chat apps"))
 
-  const tileIconSize = (): number => {
-    if (props.mobile) return showLabels() ? 46 : 48
-    return showLabels() ? 36 : 38
-  }
+  const tileIconSize = (): number => (props.mobile ? 48 : 38)
 
   const scrollToTop = (anchor: HTMLElement | null) => {
     // Open the app's chats at their header, not at the offset the pane was scrolled to.
@@ -200,9 +194,6 @@ export default function ChatAppsSection(props: {
       ? t(msg("1 unread message"))
       : t(msg("{{count}} unread messages"), { count })
 
-  const labelsToggleLabel = () =>
-    showLabels() ? t(msg("Hide app labels")) : t(msg("Show app labels"))
-
   return (
     <Show when={hasAny()}>
       <section
@@ -228,26 +219,6 @@ export default function ChatAppsSection(props: {
                 {t(msg("{{count}} hidden"), { count: hiddenEntries().length })}
               </button>
             </Show>
-            <Tooltip
-              placement="bottom"
-              gutter={6}
-              open={props.mobile ? false : undefined}
-            >
-              <TooltipTrigger
-                type="button"
-                class="bot-apps-head__btn"
-                data-testid="apps-toggle-labels"
-                aria-pressed={showLabels() ? "true" : "false"}
-                aria-label={labelsToggleLabel()}
-                title={props.mobile ? labelsToggleLabel() : undefined}
-                onClick={() => toggleChatAppsLabels()}
-              >
-                <Type size={14} aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent class="bot-apps-tooltip">
-                {labelsToggleLabel()}
-              </TooltipContent>
-            </Tooltip>
             <Show
               when={editing()}
               fallback={
@@ -308,7 +279,7 @@ export default function ChatAppsSection(props: {
           <ul
             class="bot-apps-grid"
             aria-label={heading()}
-            data-labels={showLabels() ? "shown" : "hidden"}
+            data-labels="hidden"
             data-tile-style="solid"
           >
             <For each={visibleEntries()} keyed={(entry) => entry.key}>
@@ -321,8 +292,7 @@ export default function ChatAppsSection(props: {
                   editing()
                     ? t(msg("Hide {{name}}"), { name: entry().label })
                     : undefined
-                const tooltipEnabled = () =>
-                  !props.mobile && !showLabels() && !editing()
+                const tooltipEnabled = () => !props.mobile && !editing()
                 return (
                   <li class="bot-app-item">
                     <Tooltip
@@ -378,16 +348,7 @@ export default function ChatAppsSection(props: {
                             </span>
                           </Show>
                         </span>
-                        <Show
-                          when={showLabels()}
-                          fallback={
-                            <span class="sr-only">{entry().label}</span>
-                          }
-                        >
-                          <span class="bot-app-tile__label">
-                            {entry().label}
-                          </span>
-                        </Show>
+                        <span class="sr-only">{entry().label}</span>
                         <Show when={!editing() && entry().unread > 0}>
                           <span
                             class="bot-app-tile__badge"
