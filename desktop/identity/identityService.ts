@@ -20,6 +20,12 @@ import {
   type WsModule,
 } from "./tailnet"
 
+export interface ComputerUseCapabilitiesSnapshot {
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt?: string
+}
+
 /** The extracted ditto-desktop DesktopDevices surface this service drives. */
 export interface DevicesLike {
   hostId: string | null
@@ -31,6 +37,9 @@ export interface DevicesLike {
   claim(code: unknown): Promise<unknown>
   unpair(peer: unknown): Promise<unknown>
   request(peer: unknown, method: unknown, params: unknown): Promise<unknown>
+  updateComputerUseCapabilities?(
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ): void
 }
 
 export interface RemoteLike {
@@ -72,6 +81,7 @@ export interface IdentityDeps {
     getKey(): string
     getHostId(): string | null
     saveHostId(id: string | null): void
+    getComputerUseCapabilities?: () => ComputerUseCapabilitiesSnapshot | null
     onStatus(status: unknown): void
     maintenance: EngineMaintenanceLike
   }): DevicesLike
@@ -189,6 +199,7 @@ export class DesktopIdentity {
   private active: string | null = null
   private pending: PendingLink | null = null
   private devices: DevicesLike | null = null
+  private computerUseCapabilities: ComputerUseCapabilitiesSnapshot | null = null
   private remote: RemoteLike | null = null
   private endpoint: TailnetEndpoint | null = null
   private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
@@ -538,6 +549,13 @@ export class DesktopIdentity {
 
   // ---- Ditto device network ------------------------------------------------
 
+  updateComputerUseCapabilities(
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ): void {
+    this.computerUseCapabilities = snapshot
+    this.devices?.updateComputerUseCapabilities?.(snapshot)
+  }
+
   private ensureDevices(): DevicesLike {
     if (this.devices) return this.devices
     const uid = this.requireAccount()
@@ -556,6 +574,7 @@ export class DesktopIdentity {
         if (this.active === uid)
           this.deps.vault.updateSettings(uid, { hostId: id })
       },
+      getComputerUseCapabilities: () => this.computerUseCapabilities,
       onStatus: (status) => this.deps.emit({ type: "devices", status }),
     })
     return this.devices

@@ -264,6 +264,10 @@ if (release) {
       root,
       "desktop/entitlements.mac.plist"
     )
+    // Sign Ditto Computer Use.app and every sidecar with minimal hardened-runtime
+    // entitlements (desktop/entitlements.sidecar.plist) and staple the helper
+    // before sealing the outer Ditto.app (DITTO-3255).
+    config.mac.sign = join(root, "scripts/desktop/sign-mac.cjs")
     config.mac.notarize = notarizing
     // The DMG is the file people download, and Gatekeeper assesses it before
     // the app inside (DITTO-2435). Sign it with the same Developer ID here;

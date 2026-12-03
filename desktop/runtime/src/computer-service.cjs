@@ -269,14 +269,44 @@ class ComputerService {
       const status = await this.request({ method: "permissions_status" }, { host: true });
       return {
         ...base,
+        permissionsChecked: true,
         accessibility: status.accessibility === true,
         screenRecording: status.screen_recording === true,
       };
     } catch {
+      const pid = this.runtime?.pid;
+      let alive = false;
+      if (typeof pid === "number" && pid > 0) {
+        try {
+          process.kill(pid, 0);
+          alive = true;
+        } catch (err) {
+          alive = err?.code === "EPERM";
+        }
+      }
+      if (!alive) {
+        const deadRuntime = this.runtime;
+        this.runtime = null;
+        this.enabled = false;
+        if (deadRuntime?.directory) {
+          void fsp
+            .rm(deadRuntime.directory, { recursive: true, force: true })
+            .catch(() => {});
+        }
+        return {
+          ...base,
+          enabled: false,
+          running: false,
+          accessibility: false,
+          screenRecording: false,
+        };
+      }
       return {
         ...base,
-        enabled: false,
-        running: false,
+        enabled: this.enabled,
+        running: true,
+        permissionsChecked: false,
+        probeError: true,
         accessibility: false,
         screenRecording: false,
       };

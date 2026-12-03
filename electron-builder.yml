@@ -24,8 +24,10 @@ extraResources:
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
       - ditto-harness.node
       - grok
-      # Computer Use (DITTO-1001). Unsigned: Developer ID signing, notarization
-      # and TCC entitlements are owner-gated and not configured here.
+      # Computer Use (DITTO-1001, DITTO-3255). Local dev packs stay unsigned
+      # (`mac.identity: null`); release builds (`scripts/stage-desktop-package.mjs
+      # --release`) Developer ID sign, harden, notarize and staple the helper and
+      # every sidecar with `desktop/entitlements.sidecar.plist`.
       - ditto-computer-launcher
       - ditto-computer-use
       - "Ditto Computer Use.app/**"
@@ -43,6 +45,7 @@ mac:
   category: public.app-category.productivity
   extendInfo:
     NSMicrophoneUsageDescription: Ditto uses the microphone for live voice conversations when you choose live mode.
+    NSScreenCaptureUsageDescription: Ditto uses Screen Recording when you share or view your Mac with Ditto.
   icon: public/icons/desktop/icon.icns
   identity: null
   target:
