@@ -1,6 +1,6 @@
 ---
 name: demo-video
-description: Make a polished, narrated 1080p product demo video of a Ditto feature from the real app running in the simulator, with realistic renders of any third-party site (Discord, Slack, Google, etc.), a browser-window frame, a local voiceover, a music bed, UI sound effects, the Ditto logo intro/outro, and an SRT caption file every time. Use when asked for a demo video, feature video, launch clip, walkthrough recording, social video, or "show off <feature>" with sound.
+description: Produce and package a narrated Ditto product demo from the simulator. Use when asked to create or revise a feature demo, walkthrough, or social clip and deliver the finished MP4 with its matching SRT. For social publication of a finished video, use publish-demo-video.
 ---
 
 # Demo video
@@ -16,12 +16,10 @@ video.json (manifest)   ──► tts.py ──► <work>/audio/vo/*.wav
                         ──► build.py ──► <work>/out/<output>.mp4 + <output>.srt
 ```
 
-**Every video ships with an SRT caption file.** Upload it with the post on X;
-captioned video does better there. build.py writes `<output>.srt` beside the
-MP4 and also embeds the same captions as a soft subtitle track. Captions come
-from the voiceover lines, timed to the cut: cue boundaries snap to real pauses
-in the voice audio, with at most two lines of 42 characters per cue. Never
-deliver a video without its `.srt`.
+**Every video ships with an SRT caption file.** `build.py` writes `<output>.srt`
+beside the MP4 and embeds the same captions as a soft subtitle track. Cue
+boundaries snap to pauses in the voiceover, with at most two lines of 42
+characters per cue.
 
 `scripts/make.sh <example-dir>` runs all four steps. The work dir defaults to
 `.tmp/demo-video/<slug>/`, which is gitignored.
@@ -128,10 +126,12 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
 - An `.srt` matches only the cut it was built with. To caption an older cut,
   run `scripts/captions.py <video.json> <work-dir> <out.srt>`. It needs that
   cut's `build/timeline.json` and `audio/vo/`.
-- For the post text, delegate to another model with a precise brief: the feature,
-  the beat-by-beat script, and "no invented features or availability claims".
-  Give it the contact sheet.
-- Before posting publicly, get the marketing copy approved. Renders that use a
-  third party's look, such as Discord's, need a brand check before public use.
+- Include the video title and any supplied platform copy or requested copy
+  options in the handoff. Base draft copy on the reviewed cut and verified
+  feature behavior. Identify any pending public-use review, including a brand
+  check for renders that use a third party's look.
+- Use [`publish-demo-video`](../publish-demo-video/SKILL.md) when the user asks
+  to publish. Pass the matching MP4 and SRT links, the requested destinations,
+  and any selected post copy to that skill.
 - Commit reusable pieces: simulator fixtures, the example directory and
   improvements to these scripts. Never commit the MP4 or the logo clips.
