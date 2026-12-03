@@ -82,7 +82,11 @@ describe("transcriptMerge", () => {
     expect(joinTranscriptSegment('He said "hi"', "call Sarah")).toBe(
       'He said "hi" call Sarah'
     )
+    expect(joinTranscriptSegment('He said "hi!"', "and left")).toBe(
+      'He said "hi!" and left'
+    )
     expect(joinTranscriptSegment('Say "', "hello")).toBe('Say "hello')
+    expect(joinTranscriptSegment('("', "hello")).toBe('("hello')
     expect(joinTranscriptSegment("It", "'s working")).toBe("It's working")
   })
 

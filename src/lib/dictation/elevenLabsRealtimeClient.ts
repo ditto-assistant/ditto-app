@@ -128,7 +128,7 @@ export class ElevenLabsRealtimeClient {
   private closed = false
   private bufferedChunks: QueuedAudioChunk[] = []
   private connectTimer: ReturnType<typeof setTimeout> | null = null
-  private commitResolver: (() => void) | null = null
+  private commitResolver: ((acknowledged: boolean) => void) | null = null
   private commitTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -214,7 +214,7 @@ export class ElevenLabsRealtimeClient {
       this.closed = true
       this.sessionStarted = false
       this.bufferedChunks = []
-      this.resolveCommitWaiter()
+      this.resolveCommitWaiter(false)
       this.socket = null
       this.callbacks.onClose?.({
         code: event?.code,
@@ -255,32 +255,34 @@ export class ElevenLabsRealtimeClient {
     this.dispatchChunk(chunk)
   }
 
-  async commitAndClose(timeoutMs = 800): Promise<void> {
+  async commitAndClose(timeoutMs = 800): Promise<boolean> {
     if (this.closed || !this.socket) {
       this.close()
-      return
+      return false
     }
 
     this.committing = true
+    let acknowledged = false
 
     if (this.sessionStarted && this.socket.readyState === WS_OPEN) {
       this.dispatchChunk({ audioBase64: "", commit: true })
       if (!this.closed) {
-        await new Promise<void>((resolve) => {
+        acknowledged = await new Promise<boolean>((resolve) => {
           this.commitResolver = resolve
           this.commitTimer = setTimeout(() => {
-            this.resolveCommitWaiter()
+            this.resolveCommitWaiter(false)
           }, timeoutMs)
         })
       }
     }
 
     this.close()
+    return acknowledged
   }
 
   close(): void {
     this.clearConnectTimer()
-    this.resolveCommitWaiter()
+    this.resolveCommitWaiter(false)
     this.closingExpected = true
     this.closed = true
     this.sessionStarted = false
@@ -378,7 +380,7 @@ export class ElevenLabsRealtimeClient {
       const text = typeof parsed.text === "string" ? parsed.text : ""
       this.callbacks.onCommittedTranscript?.(text)
       if (this.committing) {
-        this.resolveCommitWaiter()
+        this.resolveCommitWaiter(true)
       }
       return
     }
@@ -391,7 +393,7 @@ export class ElevenLabsRealtimeClient {
 
     if (FATAL_SERVER_ERROR_TYPES.has(messageType)) {
       if (this.committing && NON_FATAL_COMMIT_CLOSE_ERRORS.has(messageType)) {
-        this.resolveCommitWaiter()
+        this.resolveCommitWaiter(true)
         return
       }
       const message =
@@ -405,7 +407,7 @@ export class ElevenLabsRealtimeClient {
   private fail(code: string, message: string): void {
     if (this.closed) return
     this.clearConnectTimer()
-    this.resolveCommitWaiter()
+    this.resolveCommitWaiter(false)
     this.closed = true
     this.sessionStarted = false
     this.bufferedChunks = []
@@ -434,13 +436,13 @@ export class ElevenLabsRealtimeClient {
     }
   }
 
-  private resolveCommitWaiter(): void {
+  private resolveCommitWaiter(acknowledged: boolean): void {
     if (this.commitTimer !== null) {
       clearTimeout(this.commitTimer)
       this.commitTimer = null
     }
     const resolver = this.commitResolver
     this.commitResolver = null
-    resolver?.()
+    resolver?.(acknowledged)
   }
 }

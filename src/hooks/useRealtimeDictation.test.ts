@@ -494,7 +494,106 @@ describe("useRealtimeDictation", () => {
     flush()
 
     expect(result).toBe("Retained portion")
-    expect(dictation.truncationWarning()).toContain("5-minute buffer")
+    expect(dictation.truncationWarning()).toContain("exceeded its buffer")
+
+    dispose()
+  })
+
+  it("falls back to batch when pre-token capture exactly fills the client buffer cap", async () => {
+    let resolveToken!: (value: unknown) => void
+    mockRequestRealtimeToken.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveToken = resolve
+      })
+    )
+    const createSocket = vi.fn()
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation({
+        maxPreSessionChunks: 2,
+        createSocket,
+      })
+      dispose = rootDispose
+    })
+
+    const startPromise = dictation.start("")
+    await Promise.resolve()
+    await Promise.resolve()
+
+    emitMicFrame(0.2, 480)
+    emitMicFrame(0.2, 480)
+
+    resolveToken({
+      ok: {
+        token: "sutkn_exact_cap",
+        modelId: "scribe_v3_live",
+        wsUrl: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
+        sampleRate: 16000,
+        audioFormat: "pcm_16000",
+        commitStrategy: "vad",
+      },
+    })
+    await startPromise
+    flush()
+
+    expect(dictation.status()).toBe("fallback-recording")
+    expect(createSocket).not.toHaveBeenCalled()
+
+    dispose()
+  })
+
+  it("batch-transcribes uncommitted audio when final commit times out on an open socket", async () => {
+    let socket!: MockSocket
+    mockRequestRealtimeToken.mockResolvedValueOnce({
+      ok: {
+        token: "sutkn_commit_timeout",
+        modelId: "scribe_v3_live",
+        wsUrl: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
+        sampleRate: 16000,
+        audioFormat: "pcm_16000",
+        commitStrategy: "vad",
+      },
+    })
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation({
+        createSocket: (url) => {
+          socket = new MockSocket(url)
+          return socket
+        },
+        commitTimeoutMs: 25,
+      })
+      dispose = rootDispose
+    })
+
+    await dictation.start("")
+    socket.openAndStart()
+    emitMicFrame(0.25, 480)
+    socket.emitMessage({
+      message_type: "committed_transcript",
+      text: "First part.",
+    })
+    emitMicFrame(0.3, 480)
+    socket.emitMessage({
+      message_type: "partial_transcript",
+      text: "Uncommitted tail",
+    })
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      ok: { text: "Final utterance rescued." },
+    })
+
+    // Socket stays open and never sends committed_transcript before commitTimeoutMs
+    const finalText = await dictation.stop()
+    flush()
+
+    expect(mockTranscribeAudio).toHaveBeenCalledOnce()
+    expect(finalText).toBe("First part. Final utterance rescued.")
+    expect(dictation.status()).toBe("idle")
 
     dispose()
   })

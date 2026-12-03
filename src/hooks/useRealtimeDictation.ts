@@ -75,7 +75,7 @@ const EMPTY_BARS = [12, 12, 12, 12, 12]
 const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 300 // 5 minutes at 16 kHz mono
 const DEFAULT_MAX_PRE_SESSION_CHUNKS = 64
 const FALLBACK_TRUNCATION_WARNING =
-  "Fallback recording exceeded the 5-minute buffer; transcript covers only the first 5 minutes."
+  "Fallback recording exceeded its buffer; transcript covers only the beginning of the recording."
 
 export function useRealtimeDictation(
   options: UseRealtimeDictationOptions = {}
@@ -383,10 +383,10 @@ export function useRealtimeDictation(
       return
     }
 
-    // If token minting took long enough to accumulate more audio than the
-    // pre-session socket buffer holds, fall back to batch instead of dropping
-    // the opening speech.
-    if (uncommittedPcmChunks.length > maxPreSessionChunks) {
+    // If token minting took long enough to fill or exceed the pre-session
+    // socket buffer, fall back to batch instead of overflowing before
+    // session_started or dropping opening speech.
+    if (uncommittedPcmChunks.length >= maxPreSessionChunks) {
       switchToFallbackRecording(
         "Live dictation took too long to connect. Recording will transcribe when you stop."
       )
@@ -515,10 +515,15 @@ export function useRealtimeDictation(
       realtimeClientRef = null
       commitTransportFailed = false
       updateStatus("finalizing")
-      await client.commitAndClose(options.commitTimeoutMs ?? 800)
+      const commitAcknowledged = await client.commitAndClose(
+        options.commitTimeoutMs ?? 800
+      )
       if (seq !== sessionSeq) return null
 
-      if (!commitTransportFailed) {
+      if (
+        !commitTransportFailed &&
+        (commitAcknowledged || uncommittedPcmChunks.length === 0)
+      ) {
         const finalized = finalizeDictationTranscript(transcriptRef)
         emitLiveText(finalized.state)
         setFallbackNotice(null)
@@ -528,8 +533,9 @@ export function useRealtimeDictation(
         return finalized.text
       }
 
-      // Transport failed during the final commit window: fall back to batch
-      // transcribing uncommitted audio so the final segment is not lost.
+      // Transport failed or commit timed out with buffered audio remaining:
+      // fall back to batch transcribing uncommitted audio so the final segment
+      // is not lost.
       const cleaned = clearPartialTranscript(transcriptRef)
       if (cleaned !== transcriptRef) {
         emitLiveText(cleaned)

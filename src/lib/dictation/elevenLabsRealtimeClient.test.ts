@@ -295,13 +295,41 @@ describe("ElevenLabsRealtimeClient", () => {
 
     const done = client.commitAndClose(800)
     socket.emitClose(1006, "transport_lost")
-    await done
+    expect(await done).toBe(false)
 
     expect(onClose).toHaveBeenCalledWith({
       code: 1006,
       reason: "transport_lost",
       expected: false,
     })
+  })
+
+  it("returns false from commitAndClose when the server never acknowledges before timeout", async () => {
+    let socket!: MockRealtimeSocket
+
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_commit_timeout",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      {}
+    )
+
+    client.connect()
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_timeout",
+      config: {},
+    })
+
+    const done = client.commitAndClose(250)
+    vi.advanceTimersByTime(250)
+    expect(await done).toBe(false)
+    expect(socket.closedWith?.code).toBe(1000)
   })
 
   it("fails with buffer_overflow instead of silently evicting pre-session chunks", () => {
