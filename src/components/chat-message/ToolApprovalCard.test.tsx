@@ -10,6 +10,11 @@ import {
 import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import {
+  clearHydratedChatCardStates,
+  hydrateChatCardStates,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 import {
@@ -137,6 +142,7 @@ describe("ToolApprovalCard", () => {
 
   afterEach(() => {
     cleanup()
+    clearHydratedChatCardStates()
     vi.clearAllMocks()
   })
 
@@ -464,6 +470,55 @@ describe("ToolApprovalCard", () => {
       const callsAfterSettled = api.get.mock.calls.length
       await vi.advanceTimersByTimeAsync(10_000)
       expect(api.get.mock.calls.length).toBe(callsAfterSettled)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("starts recovery polling when the approval response is applying but its websocket frame was dropped", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.get
+        .mockResolvedValueOnce(row("applying"))
+        .mockResolvedValue(row("applied"))
+      api.approve.mockResolvedValue({ ok: row("applying"), err: undefined })
+
+      const proposal = parseToolApprovalProposal(
+        envelope()
+      ) as ToolApprovalProposal
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      const cardKey = toolApprovalCardKey("approval-1")
+      // Simulate a stale hydrated `pending` snapshot from conversation history
+      // while the applying websocket frame is lost.
+      hydrateChatCardStates(client, "user-1", {
+        [cardKey]: {
+          cardKey,
+          kind: "tool_approval_proposal",
+          cardId: "approval-1",
+          status: "pending",
+          toolApproval: row("pending"),
+        },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ToolApprovalCard proposal={proposal} />
+        </QueryClientProvider>
+      ))
+
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      await waitFor(() =>
+        expect(screen.getByText("Running…")).toBeInTheDocument()
+      )
+      await vi.advanceTimersByTimeAsync(2_500)
+      await waitFor(() =>
+        expect(
+          screen.getByText("Approved. Ditto is picking it up from here.")
+        ).toBeInTheDocument()
+      )
+      expect(api.get).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }
