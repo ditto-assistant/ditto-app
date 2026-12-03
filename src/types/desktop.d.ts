@@ -701,6 +701,9 @@ export interface DesktopEgressTunnelStatus {
   state: "off" | "disconnected" | "connecting" | "connected"
   connected: boolean
   replaced?: boolean
+  revoked?: boolean
+  authFailed?: boolean
+  deviceId?: string
   seq?: number
   activeStreams: number
   totalStreams: number

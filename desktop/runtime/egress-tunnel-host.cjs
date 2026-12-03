@@ -270,8 +270,11 @@ function createEgressTunnelHost({
       }
       lastCreds = { uid, token, apiBase }
       const current = client.status()
-      if (!settings.enabled || current.revoked || current.authFailed) {
+      if (!settings.enabled || current.revoked) {
         return { ok: true, value: status() }
+      }
+      if (current.authFailed) {
+        client.stop()
       }
       await connectIfEnabled()
       return { ok: true, value: status() }

@@ -190,10 +190,28 @@ export function createMacOSSecureEnclaveHelper(
  * keychain). Private keys never leave this process or hardware.
  */
 export class DeviceKeyStore {
+  private readonly opQueue = new Map<string, Promise<void>>()
+
   constructor(
     private readonly vault: AccountVault,
     private readonly seHelper: SecureEnclaveHelper | null = null
   ) {}
+
+  private serialize<T>(uid: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.opQueue.get(uid) ?? Promise.resolve()
+    const run = prev.catch(() => {}).then(fn)
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    )
+    this.opQueue.set(uid, tail)
+    void tail.finally(() => {
+      if (this.opQueue.get(uid) === tail) {
+        this.opQueue.delete(uid)
+      }
+    })
+    return run
+  }
 
   private readRecord(uid: string): StoredDeviceKeyRecord | null {
     const raw = this.vault.readSecret(uid, SECRET_NAME)
@@ -359,57 +377,60 @@ export class DeviceKeyStore {
 
   /**
    * Non-blocking variant of ensureKey so Secure Enclave helper calls never
-   * block the Electron main process event loop during enrollment.
+   * block the Electron main process event loop during enrollment. Serialized
+   * per uid so a concurrent wipeKeyAsync completes before creating a new key.
    */
-  async ensureKeyAsync(uid: string): Promise<DevicePublicKeyInfo> {
-    const existing = this.readRecord(uid)
-    if (existing) {
-      if (existing.storage !== "secure_enclave") {
-        return this.toPublicInfo(existing)
-      }
-      if (this.seHelper && existing.seTag) {
-        const verified = this.seHelper.ensureAsync
-          ? await this.seHelper.ensureAsync(existing.seTag)
-          : this.seHelper.ensure(existing.seTag)
-        if (!verified) {
-          throw new Error(
-            "Secure Enclave helper could not verify the stored device key."
-          )
-        }
-        if (verified.publicKey === existing.publicKey) {
+  ensureKeyAsync(uid: string): Promise<DevicePublicKeyInfo> {
+    return this.serialize(uid, async () => {
+      const existing = this.readRecord(uid)
+      if (existing) {
+        if (existing.storage !== "secure_enclave") {
           return this.toPublicInfo(existing)
         }
-        const replaced: StoredDeviceKeyRecord = {
-          v: 1,
-          storage: "secure_enclave",
-          keyAlg: "p256",
-          publicKey: verified.publicKey,
-          seTag: existing.seTag,
+        if (this.seHelper && existing.seTag) {
+          const verified = this.seHelper.ensureAsync
+            ? await this.seHelper.ensureAsync(existing.seTag)
+            : this.seHelper.ensure(existing.seTag)
+          if (!verified) {
+            throw new Error(
+              "Secure Enclave helper could not verify the stored device key."
+            )
+          }
+          if (verified.publicKey === existing.publicKey) {
+            return this.toPublicInfo(existing)
+          }
+          const replaced: StoredDeviceKeyRecord = {
+            v: 1,
+            storage: "secure_enclave",
+            keyAlg: "p256",
+            publicKey: verified.publicKey,
+            seTag: existing.seTag,
+          }
+          this.vault.writeSecret(uid, SECRET_NAME, JSON.stringify(replaced))
+          return this.toPublicInfo(replaced)
         }
-        this.vault.writeSecret(uid, SECRET_NAME, JSON.stringify(replaced))
-        return this.toPublicInfo(replaced)
       }
-    }
 
-    const tag = accountTag(uid)
-    if (this.seHelper) {
-      const seKey = this.seHelper.ensureAsync
-        ? await this.seHelper.ensureAsync(tag)
-        : this.seHelper.ensure(tag)
-      if (seKey) {
-        const record: StoredDeviceKeyRecord = {
-          v: 1,
-          storage: "secure_enclave",
-          keyAlg: "p256",
-          publicKey: seKey.publicKey,
-          seTag: tag,
+      const tag = accountTag(uid)
+      if (this.seHelper) {
+        const seKey = this.seHelper.ensureAsync
+          ? await this.seHelper.ensureAsync(tag)
+          : this.seHelper.ensure(tag)
+        if (seKey) {
+          const record: StoredDeviceKeyRecord = {
+            v: 1,
+            storage: "secure_enclave",
+            keyAlg: "p256",
+            publicKey: seKey.publicKey,
+            seTag: tag,
+          }
+          this.vault.writeSecret(uid, SECRET_NAME, JSON.stringify(record))
+          return this.toPublicInfo(record)
         }
-        this.vault.writeSecret(uid, SECRET_NAME, JSON.stringify(record))
-        return this.toPublicInfo(record)
       }
-    }
 
-    return this.ensureKey(uid)
+      return this.ensureKey(uid)
+    })
   }
 
   /**
@@ -504,25 +525,28 @@ export class DeviceKeyStore {
 
   /**
    * Non-blocking variant of wipeKey: clears the vault entry immediately and
-   * removes the Secure Enclave key asynchronously without blocking the main loop.
+   * removes the Secure Enclave key asynchronously, serialized per uid so a
+   * concurrent re-enrollment cannot race the hardware key deletion.
    */
-  async wipeKeyAsync(uid: string): Promise<void> {
+  wipeKeyAsync(uid: string): Promise<void> {
     const rec = this.readRecord(uid)
     try {
       this.vault.writeSecret(uid, SECRET_NAME, null)
     } catch {
       /* Vault may already be cleared or unavailable during teardown. */
     }
-    if (rec?.storage === "secure_enclave" && rec.seTag) {
-      try {
-        if (this.seHelper?.removeAsync) {
-          await this.seHelper.removeAsync(rec.seTag)
-        } else {
-          this.seHelper?.remove(rec.seTag)
+    return this.serialize(uid, async () => {
+      if (rec?.storage === "secure_enclave" && rec.seTag) {
+        try {
+          if (this.seHelper?.removeAsync) {
+            await this.seHelper.removeAsync(rec.seTag)
+          } else {
+            this.seHelper?.remove(rec.seTag)
+          }
+        } catch {
+          /* Best effort SE cleanup. */
         }
-      } catch {
-        /* Best effort SE cleanup. */
       }
-    }
+    })
   }
 }

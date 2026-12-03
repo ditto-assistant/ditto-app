@@ -122,14 +122,7 @@ export default function DesktopDevicesPanel() {
       if (disposed || !api?.pollDeviceEnrollment) return
       const res = await unwrapIdentity(
         api.pollDeviceEnrollment(enrollmentId)
-      ).catch((error: unknown) => {
-        if (error instanceof DesktopIdentityError && error.code === "refused") {
-          setPendingEnrollment(undefined)
-          setProblem(error.userMessage || fallbackProblem())
-          void refresh()
-        }
-        return null
-      })
+      ).catch(() => null)
       if (disposed || pendingEnrollment()?.id !== enrollmentId) return
       const st = res?.enrollment?.status
       if (st === "pending") {
