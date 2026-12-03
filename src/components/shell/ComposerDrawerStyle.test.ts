@@ -98,53 +98,48 @@ describe("V2 mobile composer drawer styles", () => {
     )
   })
 
-  it("does not force an empty connected composer drawer to stay expanded", () => {
-    expect(feedStyles).toMatch(
-      /:not\([\s\S]*?min-height:\s*0;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom\)/
-    )
-    expect(feedStyles).toMatch(
-      /min-height:\s*var\(--connector-composer-space,\s*86px\)/
-    )
-  })
-
-  it("centers destination choices and reveals them only while composing", () => {
-    expect(feedStyles).toMatch(
-      /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;/
-    )
-    expect(feedStyles).toMatch(
-      /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;/
-    )
-  })
-
-  it("keeps destination controls visible and clickable without :has support", () => {
-    const fallback = feedStyles.match(
+  it("keeps connected destination choices persistently visible and clickable on blur", () => {
+    const shelf = feedStyles.match(
       /\.connector-destination-shelf\s*\{([^}]*)\}/
     )?.[1]
-    expect(fallback).toContain("pointer-events: none")
+    expect(shelf).toContain("justify-content: center")
+    expect(shelf).toContain("pointer-events: none")
+    expect(shelf).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
     expect(feedStyles).toMatch(
       /\.connector-destination-shelf \.connector-mode-option\[aria-pressed\]\s*\{[^}]*pointer-events:\s*auto;/
     )
-    expect(fallback).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
-    expect(feedStyles).toMatch(
-      /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf\s*\{[^}]*pointer-events:\s*none;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
+    expect(feedStyles).not.toMatch(
+      /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf/
+    )
+    expect(feedStyles).not.toMatch(
+      /\.connector-destination-shelf\s*\{[^}]*(?:visibility:\s*hidden|opacity:\s*0)/
     )
   })
 
-  it("keeps the destination dock expanded for disabled and action-needed composers", () => {
-    const focusedDock = feedStyles.slice(
-      feedStyles.indexOf("/* Both focused destinations"),
-      feedStyles.indexOf("/* The idle caption")
-    )
-    for (const condition of [
-      '.connector-composer[data-composer-disabled="true"]',
-      ".connector-composer-help.is-action-needed",
-    ]) {
-      expect(focusedDock).toContain(condition)
-    }
-    expect(focusedDock).toContain(
+  it("reserves stable connected dock height and overlap across focus and blur", () => {
+    const dockRule = feedStyles.match(
+      /\.product-shell \.has-inline-connector \.connector-composer-dock,\s*\.product-shell\s+\.has-inline-connector\s+>\s+\.mobile-command-region:not\(\.is-composer-hidden\)\s*\{([^}]*)\}/
+    )?.[1]
+    expect(dockRule).toContain(
       "min-height: max(var(--connector-composer-space, 86px), 188px)"
     )
-    expect(focusedDock).toContain("--connector-dock-overlap")
+    expect(dockRule).toContain(
+      "var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)"
+    )
+    expect(dockRule).toContain("flex-shrink: 0;")
+    expect(feedStyles).toMatch(
+      /\.product-shell \.has-inline-connector \.connector-composer-dock\s*\{[^}]*pointer-events:\s*none;/
+    )
+    expect(feedStyles).toMatch(
+      /\.product-shell \.has-inline-connector \.connector-composer\s*\{[^}]*pointer-events:\s*auto;/
+    )
+    expect(feedStyles).toContain("--connector-dock-overlap:")
+    expect(feedStyles).not.toMatch(
+      /\.chat-feed-container\.has-inline-connector:not\(\s*:has\([\s\S]*?\.connector-composer-dock/
+    )
+    expect(feedStyles).not.toMatch(
+      /\.chat-feed-container\.has-inline-connector:not\(\s*:has\([\s\S]*?\.connector-composer\s*\{/
+    )
     expect(connectorSurface).toContain('class="connector-composer-dock"')
   })
 
