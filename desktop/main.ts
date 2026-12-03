@@ -546,12 +546,28 @@ registerEdgeNode({
   logError: logDesktopError,
 })
 
+let desktopIdentityHandle:
+  | {
+      updateComputerUseCapabilities: (
+        snapshot: ComputerUseCapabilitiesSnapshot | null
+      ) => void
+      signEgressChallenge(
+        uid: string,
+        challenge: string
+      ): Promise<string | null>
+      handleEgressRevoked(uid: string): void
+    }
+  | undefined
+
 registerEgressTunnel({
   desktopMainDir,
   nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  signChallenge: (uid, challenge) =>
+    desktopIdentityHandle?.signEgressChallenge(uid, challenge) ?? null,
+  onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
 })
 
 registerSecurityKeyBridge({
@@ -570,7 +586,7 @@ registerLocalWallet({
   logError: logDesktopError,
 })
 
-const desktopIdentityHandle = registerDesktopIdentity({
+desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
   appWebContents: desktopAppWebContents,

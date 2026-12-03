@@ -1,0 +1,161 @@
+import { createPublicKey, verify as cryptoVerify } from "node:crypto"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { AccountVault, type SecretCipher } from "./accountVault"
+import {
+  computeKeyFingerprint,
+  DeviceKeyStore,
+  isValidHostAuthChallenge,
+  type SecureEnclaveHelper,
+} from "./deviceKey"
+
+const fakeCipher: SecretCipher = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text) => Buffer.from(`enc:${text}`, "utf8"),
+  decryptString: (buf) => {
+    const str = buf.toString("utf8")
+    if (!str.startsWith("enc:")) throw new Error("corrupt")
+    return str.slice(4)
+  },
+}
+
+const dirs: string[] = []
+afterEach(() => {
+  while (dirs.length) {
+    rmSync(dirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+function makeVault(): AccountVault {
+  const dir = mkdtempSync(join(tmpdir(), "ditto-device-key-test-"))
+  dirs.push(dir)
+  return new AccountVault(dir, fakeCipher)
+}
+
+const VALID_CHALLENGE =
+  "ditto-host-auth-v1\nhost:11111111-2222-3333-4444-555555555555\nnonce:abcDEF0123456789_-xyz\npurpose:hostbridge\nts:1700000000"
+
+describe("DeviceKeyStore", () => {
+  it("validates Ditto host auth challenge format strictly", () => {
+    expect(isValidHostAuthChallenge(VALID_CHALLENGE)).toBe(true)
+    expect(
+      isValidHostAuthChallenge(
+        VALID_CHALLENGE.replace("purpose:hostbridge", "purpose:desktop_egress")
+      )
+    ).toBe(true)
+    expect(isValidHostAuthChallenge("arbitrary text to sign")).toBe(false)
+    expect(
+      isValidHostAuthChallenge(
+        VALID_CHALLENGE.replace("purpose:hostbridge", "purpose:other")
+      )
+    ).toBe(false)
+    expect(isValidHostAuthChallenge(`${VALID_CHALLENGE}\nextra:1`)).toBe(false)
+  })
+
+  it("generates an Ed25519 keypair in AccountVault, signs valid challenges, and wipes cleanly", () => {
+    const vault = makeVault()
+    const store = new DeviceKeyStore(vault, null)
+
+    expect(store.getKeyInfo("user-1")).toBeNull()
+
+    const info = store.ensureKey("user-1")
+    expect(info.keyAlg).toBe("ed25519")
+    expect(info.storage).toBe("keychain")
+    expect(Buffer.from(info.publicKey, "base64").length).toBe(32)
+    expect(info.fingerprint).toBe(
+      computeKeyFingerprint("ed25519", info.publicKey)
+    )
+    expect(info.fingerprint.startsWith("sha256:")).toBe(true)
+
+    // Subsequent ensureKey returns the exact same keypair.
+    expect(store.ensureKey("user-1")).toEqual(info)
+
+    // Signs valid challenge and verifies with standard Ed25519 SPKI key.
+    const sigB64 = store.signChallenge("user-1", VALID_CHALLENGE)
+    const spkiPrefix = Buffer.from("302a300506032b6570032100", "hex")
+    const pubKey = createPublicKey({
+      key: Buffer.concat([spkiPrefix, Buffer.from(info.publicKey, "base64")]),
+      format: "der",
+      type: "spki",
+    })
+    expect(
+      cryptoVerify(
+        null,
+        Buffer.from(VALID_CHALLENGE, "utf8"),
+        pubKey,
+        Buffer.from(sigB64, "base64")
+      )
+    ).toBe(true)
+
+    // Refuses non-challenge strings.
+    expect(() => store.signChallenge("user-1", "sign my wallet tx")).toThrow(
+      /unrecognized host challenge/i
+    )
+
+    // Accounts are isolated.
+    expect(store.getKeyInfo("user-2")).toBeNull()
+
+    // Wiping removes the key so signing fails and a future ensureKey mints a new key.
+    store.wipeKey("user-1")
+    expect(store.getKeyInfo("user-1")).toBeNull()
+    expect(() => store.signChallenge("user-1", VALID_CHALLENGE)).toThrow()
+    const fresh = store.ensureKey("user-1")
+    expect(fresh.publicKey).not.toBe(info.publicKey)
+  })
+
+  it("prefers Secure Enclave P-256 helper when available and falls back when helper declines", () => {
+    const vault = makeVault()
+    const fakePub = Buffer.alloc(65, 7)
+    fakePub[0] = 0x04
+    const removed: string[] = []
+    const seHelper: SecureEnclaveHelper = {
+      ensure: () => ({ keyAlg: "p256", publicKey: fakePub.toString("base64") }),
+      sign: (_tag, challenge) =>
+        Buffer.from(`se-sig:${challenge.slice(0, 10)}`).toString("base64"),
+      remove: (tag) => {
+        removed.push(tag)
+      },
+    }
+
+    const store = new DeviceKeyStore(vault, seHelper)
+    const info = store.ensureKey("user-se")
+    expect(info.keyAlg).toBe("p256")
+    expect(info.storage).toBe("secure_enclave")
+    expect(store.signChallenge("user-se", VALID_CHALLENGE)).toBeTruthy()
+    store.wipeKey("user-se")
+    expect(removed.length).toBe(1)
+    expect(store.getKeyInfo("user-se")).toBeNull()
+
+    // Failing SE helper falls back transparently to Ed25519 in Keychain.
+    const failingHelper: SecureEnclaveHelper = {
+      ensure: () => null,
+      sign: () => null,
+      remove: () => {},
+    }
+    const fallbackStore = new DeviceKeyStore(vault, failingHelper)
+    const fallbackInfo = fallbackStore.ensureKey("user-fb")
+    expect(fallbackInfo.keyAlg).toBe("ed25519")
+    expect(fallbackInfo.storage).toBe("keychain")
+
+    // Transient SE helper error preserves the stored SE record instead of overwriting it.
+    const original = store.ensureKey("user-migrated")
+    const transientErrorStore = new DeviceKeyStore(vault, failingHelper)
+    expect(() => transientErrorStore.ensureKey("user-migrated")).toThrow(
+      /could not verify/i
+    )
+    expect(transientErrorStore.getKeyInfo("user-migrated")?.publicKey).toBe(
+      original.publicKey
+    )
+
+    // Restored SE record on a machine without SE helper reconciles cleanly to Keychain Ed25519.
+    const noSeStore = new DeviceKeyStore(vault, null)
+    const reconciled = noSeStore.ensureKey("user-migrated")
+    expect(reconciled.storage).toBe("keychain")
+    expect(reconciled.keyAlg).toBe("ed25519")
+    expect(
+      noSeStore.signChallenge("user-migrated", VALID_CHALLENGE)
+    ).toBeTruthy()
+  })
+})

@@ -20,6 +20,11 @@ interface EgressTunnelOptions {
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
+  signChallenge?: (
+    uid: string,
+    challenge: string
+  ) => string | null | Promise<string | null>
+  onRevoked?: (uid: string) => void
 }
 
 function readPrimaryDisplayMetrics(): Record<string, number> {
@@ -80,6 +85,8 @@ export function registerEgressTunnel(options: EgressTunnelOptions): void {
         allowLocal: !app.isPackaged,
         emit,
         logError: options.logError,
+        signChallenge: options.signChallenge,
+        onRevoked: options.onRevoked,
         getEnv: () =>
           collectBrowserEnvironment({
             locale: app.getLocale?.(),

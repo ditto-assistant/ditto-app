@@ -5,6 +5,8 @@ const WebSocket = require("ws");
 const RPC_PATH = "/ditto-desktop/v1";
 const MAX_FRAME = 65536;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const CLOSE_CODE_REVOKED = 4403;
+const VALID_PRESENCES = new Set(["online", "idle", "asleep", "locked"]);
 
 class DesktopDevices {
   constructor({
@@ -13,6 +15,10 @@ class DesktopDevices {
     getHostId = () => null,
     saveHostId = () => {},
     getComputerUseCapabilities = () => null,
+    getDeviceId = () => "",
+    getPublicKey = () => null,
+    signChallenge = null,
+    onRevoked = () => {},
     version,
     onStatus = () => {},
     maintenance,
@@ -24,6 +30,10 @@ class DesktopDevices {
     this.getHostId = getHostId;
     this.saveHostId = saveHostId;
     this.getComputerUseCapabilities = getComputerUseCapabilities;
+    this.getDeviceId = getDeviceId;
+    this.getPublicKey = getPublicKey;
+    this.signChallenge = typeof signChallenge === "function" ? signChallenge : null;
+    this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {};
     this.version = version;
     this.onStatus = onStatus;
     this.maintenance = maintenance;
@@ -35,6 +45,8 @@ class DesktopDevices {
     this.pendingCapabilitiesSync = false;
     this.socket = null;
     this.enabled = false;
+    this.revoked = false;
+    this.presence = "online";
     this.paired = new Set();
     this.pairingTokens = new Map();
     this.tunnels = new Map();
@@ -47,9 +59,48 @@ class DesktopDevices {
     return {
       ...this.state,
       enabled: this.enabled,
+      revoked: this.revoked,
+      presence: this.revoked ? "revoked" : this.state.online ? this.presence : "offline",
       hostId: this.hostId,
       pairedCount: this.paired.size,
     };
+  }
+  setPresence(state) {
+    if (!VALID_PRESENCES.has(state)) return this.status();
+    if (this.presence === state) return this.status();
+    this.presence = state;
+    if (this.state.online && this.socket?.readyState === this.WebSocket.OPEN) {
+      this.send({ type: "host.presence", state });
+    }
+    this.onStatus(this.status());
+    return this.status();
+  }
+  handleRevoked(detail = "This computer was revoked. Re-enroll to reconnect.") {
+    if (this.revoked) return;
+    this.revoked = true;
+    this.enabled = false;
+    clearTimeout(this.reconnect);
+    clearInterval(this.heartbeat);
+    const socket = this.socket;
+    this.socket = null;
+    socket?.terminate();
+    for (const client of this.clients) client.terminate();
+    this.clients.clear();
+    this.tunnels.clear();
+    this.paired.clear();
+    this.pairingTokens.clear();
+    this.hostId = null;
+    try {
+      this.saveHostId(null);
+    } catch {
+      /* Ignore persistence failures during revocation teardown. */
+    }
+    try {
+      this.onRevoked();
+    } catch {
+      /* Ignore callback failures during revocation teardown. */
+    }
+    this.report(false, detail);
   }
   report(online, detail) {
     this.state = { online, detail };
@@ -106,6 +157,10 @@ class DesktopDevices {
   start() {
     this.getKey();
     if (this.enabled) return this.status();
+    if (this.revoked) {
+      this.revoked = false;
+      this.presence = "online";
+    }
     this.enabled = true;
     this.connect();
     return this.status();
@@ -129,9 +184,16 @@ class DesktopDevices {
     this.lastPong = Date.now();
     const welcomeDeadline = setTimeout(() => socket.terminate(), 20000);
     socket.on("open", () => {
+      const deviceId = typeof this.getDeviceId === "function" ? this.getDeviceId() : "";
+      const keyInfo = typeof this.getPublicKey === "function" ? this.getPublicKey() : null;
       this.send({
         type: "hello",
         ...(this.hostId ? { hostId: this.hostId } : {}),
+        ...(deviceId ? { deviceId } : {}),
+        ...(keyInfo?.publicKey && keyInfo?.keyAlg
+          ? { publicKey: keyInfo.publicKey, keyAlg: keyInfo.keyAlg }
+          : {}),
+        presence: this.presence,
         kind: "desktop",
         name: os.hostname().replace(/\.local$/, ""),
         platform: os.platform(),
@@ -143,7 +205,40 @@ class DesktopDevices {
       if (this.socket !== socket) return;
       try {
         const frame = JSON.parse(bytes.toString());
-        if (frame.type === "welcome" && UUID.test(frame.hostId)) {
+        if (frame.type === "auth.challenge" && typeof frame.challenge === "string") {
+          const failSigning = () => {
+            if (this.socket !== socket) return;
+            this.enabled = false;
+            clearTimeout(this.reconnect);
+            this.report(
+              false,
+              "This computer could not sign the device authentication challenge. Check its device enrollment, then reconnect.",
+            );
+            socket.terminate();
+          };
+          if (!this.signChallenge) {
+            failSigning();
+            return;
+          }
+          Promise.resolve()
+            .then(() => this.signChallenge(frame.challenge))
+            .then((signature) => {
+              if (this.socket !== socket) return;
+              if (typeof signature !== "string" || !signature) {
+                failSigning();
+                return;
+              }
+              this.send({
+                type: "auth.response",
+                ...(typeof frame.hostId === "string" ? { hostId: frame.hostId } : {}),
+                ...(typeof frame.nonce === "string" ? { nonce: frame.nonce } : {}),
+                signature,
+              });
+            })
+            .catch(() => {
+              failSigning();
+            });
+        } else if (frame.type === "welcome" && UUID.test(frame.hostId)) {
           clearTimeout(welcomeDeadline);
           this.hostId = frame.hostId;
           this.saveHostId(frame.hostId);
@@ -171,17 +266,22 @@ class DesktopDevices {
         else if (frame.type === "env.open") this.openTunnel(frame);
         else if (frame.type === "env.close") this.tunnels.delete(frame.tunnelId);
         else if (frame.type === "env.frame") void this.onTunnelFrame(frame);
-        else if (frame.type === "error")
-          this.report(
-            false,
-            "Ditto rejected the device connection. Reconnect after checking sign-in.",
-          );
+        else if (frame.type === "error") {
+          if (frame.code === "host_revoked") {
+            this.handleRevoked();
+          } else {
+            this.report(
+              false,
+              "Ditto rejected the device connection. Reconnect after checking sign-in.",
+            );
+          }
+        }
       } catch {
         /* Invalid frames never invoke a command. */
       }
     });
     socket.on("error", () => {});
-    socket.on("close", () => {
+    socket.on("close", (code) => {
       clearTimeout(welcomeDeadline);
       if (this.socket !== socket) return;
       clearInterval(this.heartbeat);
@@ -189,6 +289,10 @@ class DesktopDevices {
       this.tunnels.clear();
       this.paired.clear();
       this.pairingTokens.clear();
+      if (code === CLOSE_CODE_REVOKED) {
+        this.handleRevoked();
+        return;
+      }
       if (this.enabled) {
         this.report(false, "Connection lost. Reconnecting…");
         this.reconnect = setTimeout(() => this.connect(), this.retry);
@@ -468,4 +572,4 @@ class DesktopDevices {
   }
 }
 
-module.exports = { DesktopDevices, RPC_PATH };
+module.exports = { DesktopDevices, RPC_PATH, CLOSE_CODE_REVOKED };

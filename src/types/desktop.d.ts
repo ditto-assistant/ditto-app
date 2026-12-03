@@ -345,9 +345,54 @@ export interface DesktopIdentityStatus {
 export interface DesktopDeviceStatus {
   online?: boolean
   enabled?: boolean
+  revoked?: boolean
+  presence?: "online" | "idle" | "asleep" | "locked" | "offline" | "revoked"
   detail?: string
   hostId?: string | null
   pairedCount?: number
+}
+
+export interface DesktopDeviceKeyStatus {
+  hasKey: boolean
+  deviceId: string
+  hostId: string | null
+  keyAlg: "ed25519" | "p256" | null
+  fingerprint: string | null
+  storage: "secure_enclave" | "keychain" | null
+}
+
+export interface DesktopDeviceEnrollmentStart {
+  status: "pending" | "already_enrolled"
+  enrollment?: {
+    id: string
+    code?: string
+    status: string
+    deviceName: string
+    keyAlg: string
+    keyFingerprint: string
+    expiresAt: string
+  }
+  host?: {
+    id: string
+    name: string
+    displayName?: string
+    presence?: string
+  }
+}
+
+export interface DesktopDeviceEnrollmentPoll {
+  enrollment: {
+    id: string
+    status: "pending" | "approved" | "denied" | "expired"
+    deviceName: string
+    keyFingerprint: string
+    expiresAt: string
+    host?: {
+      id: string
+      name: string
+      displayName?: string
+    }
+  }
 }
 
 export interface DesktopRemoteStatus {
@@ -385,6 +430,11 @@ export interface DittoDesktopIdentityAPI {
   devicesStatus(): IdentityCall<DesktopDeviceStatus>
   startDevices(): IdentityCall<DesktopDeviceStatus>
   stopDevices(): IdentityCall<DesktopDeviceStatus>
+  deviceKeyStatus?(): IdentityCall<DesktopDeviceKeyStatus>
+  startDeviceEnrollment?(): IdentityCall<DesktopDeviceEnrollmentStart>
+  pollDeviceEnrollment?(
+    enrollmentId: string
+  ): IdentityCall<DesktopDeviceEnrollmentPoll>
   listDevices(): IdentityCall<
     { id: string; name?: string; online?: boolean; paired?: boolean }[]
   >

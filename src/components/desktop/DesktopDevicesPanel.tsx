@@ -1,10 +1,12 @@
 import type { JSX } from "@solidjs/web"
 import { createSignal, For, onSettled, Show } from "solid-js"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { verifyDeviceCode } from "@/api/mcpKeys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
@@ -13,6 +15,8 @@ import {
   unwrapIdentity,
 } from "@/lib/desktopIdentity"
 import type {
+  DesktopDeviceEnrollmentStart,
+  DesktopDeviceKeyStatus,
   DesktopDeviceStatus,
   DesktopIdentityStatus,
   DesktopRemoteStatus,
@@ -30,9 +34,13 @@ const TAILNET_CONSENT = "publish-this-computer-on-my-tailnet"
 export default function DesktopDevicesPanel() {
   const t = useT()
   const confirm = useConfirmationDialog()
+  const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
   const api = desktopIdentity()
   const [status, setStatus] = createSignal<DesktopIdentityStatus>()
   const [devices, setDevices] = createSignal<DesktopDeviceStatus>()
+  const [deviceKey, setDeviceKey] = createSignal<DesktopDeviceKeyStatus>()
+  const [pendingEnrollment, setPendingEnrollment] =
+    createSignal<DesktopDeviceEnrollmentStart["enrollment"]>()
   const [remote, setRemote] = createSignal<DesktopRemoteStatus>()
   const [network, setNetwork] = createSignal<DesktopTailnetNetwork>()
   const [pairCode, setPairCode] = createSignal<string>()
@@ -43,6 +51,8 @@ export default function DesktopDevicesPanel() {
   const [busy, setBusy] = createSignal<string | null>(null)
   const [problem, setProblem] = createSignal<string>()
   let pollTimer: ReturnType<typeof setTimeout> | undefined
+  let enrollPollTimer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
 
   const fallbackProblem = () =>
     t(msg("Check this computer's connection and try again."))
@@ -68,14 +78,20 @@ export default function DesktopDevicesPanel() {
 
   const refresh = async () => {
     if (!api) return
-    const [next, deviceStatus, remoteStatus] = await Promise.allSettled([
-      unwrapIdentity(api.status()),
-      unwrapIdentity(api.devicesStatus()),
-      unwrapIdentity(api.remoteStatus()),
-    ])
+    const [next, deviceStatus, remoteStatus, keyStatus] =
+      await Promise.allSettled([
+        unwrapIdentity(api.status()),
+        unwrapIdentity(api.devicesStatus()),
+        unwrapIdentity(api.remoteStatus()),
+        api.deviceKeyStatus
+          ? unwrapIdentity(api.deviceKeyStatus())
+          : Promise.resolve(undefined),
+      ])
     if (next.status === "fulfilled") setStatus(next.value)
     if (deviceStatus.status === "fulfilled") setDevices(deviceStatus.value)
     if (remoteStatus.status === "fulfilled") setRemote(remoteStatus.value)
+    if (keyStatus.status === "fulfilled" && keyStatus.value)
+      setDeviceKey(keyStatus.value)
     const tailnet = await unwrapIdentity(api.tailnetStatus()).catch(
       () => undefined
     )
@@ -91,10 +107,56 @@ export default function DesktopDevicesPanel() {
       else if (event.type === "remote") setRemote(event.status)
     })
     return () => {
+      disposed = true
       removeListener()
       clearTimeout(pollTimer)
+      clearTimeout(enrollPollTimer)
+      setPendingEnrollment(undefined)
     }
   })
+
+  const pollEnrollment = (enrollmentId: string, failedAttempts = 0) => {
+    clearTimeout(enrollPollTimer)
+    if (disposed) return
+    enrollPollTimer = setTimeout(async () => {
+      if (disposed || !api?.pollDeviceEnrollment) return
+      const res = await unwrapIdentity(
+        api.pollDeviceEnrollment(enrollmentId)
+      ).catch(() => null)
+      if (disposed || pendingEnrollment()?.id !== enrollmentId) return
+      const st = res?.enrollment?.status
+      if (st === "pending") {
+        pollEnrollment(enrollmentId, 0)
+      } else if (!st && failedAttempts < 20) {
+        pollEnrollment(enrollmentId, failedAttempts + 1)
+      } else {
+        setPendingEnrollment(undefined)
+        if (st === "denied")
+          setProblem(t(msg("Enrollment request was denied.")))
+        else if (st === "expired")
+          setProblem(t(msg("Enrollment code expired. Try again.")))
+        else if (!st)
+          setProblem(t(msg("Couldn't check enrollment status. Try again.")))
+        void refresh()
+      }
+    }, 3000)
+  }
+
+  const startDeviceEnrollment = () =>
+    run("enroll-device", async () => {
+      if (!api?.startDeviceEnrollment) return
+      const res = await unwrapIdentity(api.startDeviceEnrollment())
+      if (res.status === "already_enrolled") {
+        setPendingEnrollment(undefined)
+        await refresh()
+        return
+      }
+      if (res.enrollment) {
+        setPendingEnrollment(res.enrollment)
+        pollEnrollment(res.enrollment.id)
+      }
+      await refresh()
+    })
 
   const poll = (intervalSeconds: number) => {
     clearTimeout(pollTimer)
@@ -256,6 +318,85 @@ export default function DesktopDevicesPanel() {
           )}
 
           <Show when={status()?.linked}>
+            <Show
+              when={
+                localComputersEnabled() && Boolean(api?.startDeviceEnrollment)
+              }
+            >
+              {section(
+                t(msg("Local computer identity")),
+                <div
+                  class="space-y-2"
+                  data-testid="desktop-local-computer-enrollment"
+                >
+                  <Show when={devices()?.revoked}>
+                    <p
+                      role="alert"
+                      class="text-sm font-medium text-destructive"
+                    >
+                      <T>
+                        This computer was revoked. Enroll again to generate a
+                        new device key.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show
+                    when={deviceKey()?.hasKey}
+                    fallback={
+                      <p class="text-sm text-muted-foreground">
+                        <T>
+                          Enroll this computer with a per-device key and approve
+                          it from Ditto on your phone or web.
+                        </T>
+                      </p>
+                    }
+                  >
+                    <p class="text-sm text-muted-foreground">
+                      {deviceKey()?.storage === "secure_enclave"
+                        ? t(msg("Hardware key (Secure Enclave P-256)"))
+                        : t(msg("Keychain key (Ed25519)"))}
+                      {deviceKey()?.fingerprint
+                        ? ` · ${deviceKey()!
+                            .fingerprint!.replace(/^sha256:/, "")
+                            .slice(0, 12)}…`
+                        : ""}
+                    </p>
+                  </Show>
+                  <Show when={pendingEnrollment()}>
+                    {(pending) => (
+                      <div
+                        class="space-y-1 rounded-md border border-border bg-muted/30 p-2.5 text-sm"
+                        role="status"
+                      >
+                        <p>
+                          <T>
+                            Approve this computer in Ditto Settings › On this
+                            computer on your phone or web, or enter code:
+                          </T>{" "}
+                          <code class="font-mono text-base font-semibold">
+                            {pending().code}
+                          </code>
+                        </p>
+                      </div>
+                    )}
+                  </Show>
+                  <div class="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      disabled={Boolean(busy())}
+                      onClick={() => void startDeviceEnrollment()}
+                    >
+                      {deviceKey()?.hasKey && !devices()?.revoked ? (
+                        <T>Check enrollment</T>
+                      ) : (
+                        <T>Enroll this computer</T>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Show>
+
             {section(
               t(msg("Ditto device network")),
               <div class="space-y-2">

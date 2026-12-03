@@ -76,6 +76,7 @@ import { createPersistedScrollPositions } from "@/lib/scroll-position-persistenc
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
   MobileSettingsSectionOwnerContext,
@@ -673,7 +674,8 @@ export function SettingsSurfaceContent(props: {
                     <Match
                       when={
                         activeTab() === "local-computer" &&
-                        isLocalComputerSettingsVisible()
+                        (isLocalComputerSettingsVisible() ||
+                          featureOn(FLAG_LOCAL_COMPUTERS))
                       }
                     >
                       {content.tabContent("local-computer")}
