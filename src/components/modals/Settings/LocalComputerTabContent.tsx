@@ -696,18 +696,23 @@ const LocalComputerTabContent: Component = () => {
                     </Show>
                   </Match>
                   <Match when={openDrawer() === "bridges"}>
-                    <Show when={desktop()?.capabilities?.obsidianStatus}>
+                    <Show when={showObsidian()}>
                       <DesktopObsidianPanel />
                     </Show>
                     <Show when={desktop()?.capabilities}>
-                      <DesktopOmniSynthPanel />
+                      <DesktopOmniSynthPanel
+                        onAccessChange={() => {
+                          const account = uid()
+                          if (account) void refreshCapabilities(account)
+                        }}
+                      />
                     </Show>
                   </Match>
                   <Match when={openDrawer() === "network"}>
                     <Show when={desktop()?.egressTunnel}>
                       <DesktopEgressTunnel />
                     </Show>
-                    <Show when={desktop()?.edgeNode}>
+                    <Show when={showEdge()}>
                       <DesktopEdgeNode />
                     </Show>
                   </Match>

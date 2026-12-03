@@ -284,6 +284,31 @@ describe("LocalComputerTabContent", () => {
     expect(screen.getByTestId("local-computer-scan-memory")).not.toBeDisabled()
   })
 
+  it("respects feature flags when gating Obsidian and Ditto Edge inside drawers", async () => {
+    installDesktopMock()
+    mocks.features = { obsidian: false, ditto_edge: false }
+    window.dittoDesktop!.capabilities!.obsidianStatus = vi
+      .fn()
+      .mockResolvedValue({
+        ok: true,
+        value: { enabled: false, vaults: [] },
+      })
+    render(() => <LocalComputerTabContent />)
+    flush()
+
+    fireEvent.click(screen.getByTestId("local-computer-open-bridges"))
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-omnisynth")).toBeInTheDocument()
+    )
+    expect(screen.queryByTestId("panel-obsidian")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("local-computer-open-network"))
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-egress")).toBeInTheDocument()
+    )
+    expect(screen.queryByTestId("panel-edge")).toBeNull()
+  })
+
   it("closes any open drawer and reloads account-scoped state on uid change", async () => {
     const { memoryStatus } = installDesktopMock()
     render(() => <LocalComputerTabContent />)

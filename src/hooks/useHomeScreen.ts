@@ -13,6 +13,7 @@ import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearActiveGroupChat } from "@/lib/groupChatState"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
 export type MainSurface =
@@ -625,7 +626,13 @@ const getLastSettingsTab = (): SettingsSurfaceTab => {
     const stored = normalizeSettingsSurfaceTab(
       localStorage.getItem(SETTINGS_LAST_TAB_KEY)
     )
-    if (stored && isSettingsTab(stored)) return stored
+    if (
+      stored &&
+      isSettingsTab(stored) &&
+      (stored !== "local-computer" || isLocalComputerSettingsVisible())
+    ) {
+      return stored
+    }
   } catch {
     // localStorage not available
   }

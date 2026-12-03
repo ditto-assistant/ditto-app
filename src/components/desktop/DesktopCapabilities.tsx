@@ -29,6 +29,7 @@ import type {
 } from "@/types/desktopCapabilities"
 
 const TERMINAL_KEY = "settings"
+const [piRefreshTick, setPiRefreshTick] = createSignal(0)
 
 function useAccountScopedRunner() {
   const { user } = useAuth()
@@ -44,7 +45,7 @@ function useAccountScopedRunner() {
     const result = await call(account)
     if (uid() !== account) return undefined
     if (!result?.ok) {
-      if (failure) setFailed(failure)
+      setFailed(failure)
       return undefined
     }
     setFailed("")
@@ -318,6 +319,11 @@ export function DesktopWorkspaceTasksPanel() {
         setBrowser(event.status)
       }
     })
+  })
+
+  createEffect(piRefreshTick, (tick) => {
+    if (tick === 0 || !uid() || !api) return
+    void refreshPi()
   })
 
   const placeBrowser = () => {
@@ -781,7 +787,7 @@ export function DesktopCodingEnginesPanel() {
 }
 
 /** Local OmniSynth bridge controls (Ditto Code access and chat Strudel relay). */
-export function DesktopOmniSynthPanel() {
+export function DesktopOmniSynthPanel(props: { onAccessChange?: () => void }) {
   const t = useT()
   const api = window.dittoDesktop?.capabilities
   const { uid, failed, setFailed, run } = useAccountScopedRunner()
@@ -834,6 +840,8 @@ export function DesktopOmniSynthPanel() {
                 t(msg("Couldn't change OmniSynth access."))
               )
               void refreshOmniSynth()
+              setPiRefreshTick((n) => n + 1)
+              props.onAccessChange?.()
             }}
           />
           <span class="text-sm text-muted-foreground">
