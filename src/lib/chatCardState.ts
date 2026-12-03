@@ -489,6 +489,43 @@ function patchConversationFeedCaches(
 }
 
 /**
+ * Synchronize a server-returned ToolApproval row (from an approve/reject
+ * response or a recovery refetch) into the query cache, hydrated card registry,
+ * and cached conversation feed envelopes so sibling cards and remounts mirror
+ * the settled state immediately even if WebSocket delivery is delayed or missed.
+ */
+export function syncToolApprovalCardState(
+  queryClient: QueryClient,
+  uid: string,
+  approval: ToolApproval
+): void {
+  if (!uid || !approval?.id) return
+  const cardKey = toolApprovalCardKey(approval.id)
+  const existing = hydratedCardMap.get(scopedKey(uid, cardKey))
+  const existingMs = existing?.updatedAt
+    ? Date.parse(existing.updatedAt)
+    : Number.NaN
+  const nextMs = Number.isFinite(existingMs)
+    ? Math.max(Date.now(), existingMs + 1)
+    : Date.now()
+  const state: ChatCardState = {
+    cardKey,
+    kind: "tool_approval_proposal",
+    cardId: approval.id,
+    status: approval.status,
+    toolApproval: approval,
+    updatedAt: new Date(nextMs).toISOString(),
+  }
+  if (!shouldAdoptCardState(existing, state)) return
+  queryClient.setQueryData(
+    [...toolApprovalQueryKey(approval.id), uid],
+    approval
+  )
+  recordHydratedCard(uid, state)
+  patchConversationFeedCaches(queryClient, uid, state)
+}
+
+/**
  * Hydrate all server-authoritative card states returned on a conversation
  * history page directly into QueryClient caches and the reactive registry so
  * mounted cards render immediately with zero per-card GET requests.
