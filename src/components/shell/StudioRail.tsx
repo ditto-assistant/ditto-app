@@ -436,7 +436,6 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               onClick={() => openAgentHistory(agent())}
               onContextMenu={(event) =>
                 contextMenus.openAgentContextMenu(event, agent(), {
-                  onOpen: () => openAgentHistory(agent()),
                   onShowHistory: () => openAgentHistory(agent()),
                   onNavigate: navigateToChats,
                 })
