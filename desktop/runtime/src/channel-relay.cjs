@@ -15,10 +15,36 @@ const MAX_DEADLINE_WINDOW_MS = 365_000
 const MAX_SEND_ATTACHMENTS = 10
 const MAX_SEND_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const MAX_SEND_TOTAL_BYTES = 100 * 1024 * 1024
+const MAX_GOOGLE_MESSAGES_SEND_ATTACHMENTS = 5
+const MAX_GOOGLE_MESSAGES_SEND_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const MAX_GOOGLE_MESSAGES_SEND_TOTAL_BYTES = 25 * 1024 * 1024
 const MAX_CONCURRENT_ATTACHMENT_SENDS = 2
 const ATTACHMENT_FETCH_TIMEOUT_MS = 60_000
 const HEARTBEAT_INTERVAL_MS = 20_000
 const PONG_STALE_MS = 60_000
+
+function serviceDisplayName(service) {
+  if (service === "googlemessages") return "Google Messages"
+  if (service === "discord") return "Discord"
+  return "local chat"
+}
+
+function attachmentLimitsForService(service) {
+  if (service === "googlemessages") {
+    return {
+      maxFiles: MAX_GOOGLE_MESSAGES_SEND_ATTACHMENTS,
+      maxFileBytes: MAX_GOOGLE_MESSAGES_SEND_ATTACHMENT_BYTES,
+      maxTotalBytes: MAX_GOOGLE_MESSAGES_SEND_TOTAL_BYTES,
+      maxTotalLabel: "25 MB",
+    }
+  }
+  return {
+    maxFiles: MAX_SEND_ATTACHMENTS,
+    maxFileBytes: MAX_SEND_ATTACHMENT_BYTES,
+    maxTotalBytes: MAX_SEND_TOTAL_BYTES,
+    maxTotalLabel: "100 MB",
+  }
+}
 
 function trustedDittoApiURL(base, allowLocal = false) {
   const url = new URL(base)
@@ -229,7 +255,7 @@ class ChannelRelay {
 
   async link(uid, token, base) {
     if (!this.skipJwtClaimCheck && !validateJwtForUid(token, uid)) {
-      throw new Error("Sign in again to connect local Discord tools.")
+      throw new Error("Sign in again to connect local chat tools.")
     }
     const url = channelRelayURL(base, this.allowLocal)
     if (
@@ -275,7 +301,7 @@ class ChannelRelay {
       const disconnected = () => {
         clearTimeout(timeout)
         if (this.socket === socket) this.stop()
-        if (!ready) reject(new Error("Local Discord cloud relay disconnected."))
+        if (!ready) reject(new Error("Local chat cloud relay disconnected."))
       }
       socket.on("error", disconnected)
       socket.on("close", disconnected)
@@ -361,7 +387,7 @@ class ChannelRelay {
       )
     } catch (error) {
       errorMessage = String(
-        error instanceof Error ? error.message : error || "Local Discord call failed.",
+        error instanceof Error ? error.message : error || "Local chat call failed.",
       ).slice(0, 800)
     } finally {
       if (this.socket === socket && this.leaseID === lease) {
@@ -381,7 +407,7 @@ class ChannelRelay {
     if (Buffer.byteLength(response) > MAX_FRAME_BYTES) {
       response = JSON.stringify({
         id: frame.id,
-        error: "Discord result exceeded maximum relay size; request a smaller limit.",
+        error: "Result exceeded maximum relay size; request a smaller limit.",
       })
     }
     if (socket.readyState === this.WebSocket.OPEN) {
@@ -397,15 +423,17 @@ class ChannelRelay {
     }
   }
 
-  async downloadStagedAttachments(rawAttachments, deadlineSec) {
+  async downloadStagedAttachments(service, rawAttachments, deadlineSec) {
     if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) return []
-    if (rawAttachments.length > MAX_SEND_ATTACHMENTS) {
+    const label = serviceDisplayName(service)
+    const limits = attachmentLimitsForService(service)
+    if (rawAttachments.length > limits.maxFiles) {
       throw new Error(
-        `Discord messages support at most ${MAX_SEND_ATTACHMENTS} attachments.`,
+        `${label} messages support at most ${limits.maxFiles} attachments.`,
       )
     }
     if (!this.base || !this.token) {
-      throw new Error("Local Discord cloud relay is not authenticated.")
+      throw new Error("Local chat cloud relay is not authenticated.")
     }
     const fetchFn = this.fetchImpl || globalThis.fetch
     if (typeof fetchFn !== "function") {
@@ -438,16 +466,18 @@ class ChannelRelay {
         typeof item.contentType === "string"
           ? item.contentType.split(";")[0].trim().toLowerCase().slice(0, 128)
           : ""
-      const remaining = MAX_SEND_TOTAL_BYTES - totalBytes
-      const cap = Math.min(MAX_SEND_ATTACHMENT_BYTES, remaining)
+      const remaining = limits.maxTotalBytes - totalBytes
+      const cap = Math.min(limits.maxFileBytes, remaining)
       if (cap <= 0) {
-        throw new Error("Attachments exceed the 100 MB Discord upload limit.")
+        throw new Error(
+          `Attachments exceed the ${limits.maxTotalLabel} ${label} upload limit.`,
+        )
       }
       if (
         Number.isFinite(Number(item.size)) &&
         Number(item.size) > cap
       ) {
-        throw new Error(`"${name}" exceeds the Discord upload size limit.`)
+        throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
       }
 
       const controller = new AbortController()
@@ -483,7 +513,7 @@ class ChannelRelay {
       const declared = Number(response.headers?.get?.("content-length") || 0)
       if (Number.isFinite(declared) && declared > cap) {
         await response.body?.cancel?.().catch(() => {})
-        throw new Error(`"${name}" exceeds the Discord upload size limit.`)
+        throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
       }
 
       let bytes
@@ -511,7 +541,7 @@ class ChannelRelay {
             size += buf.byteLength
             if (size > cap) {
               await response.body.cancel?.().catch(() => {})
-              throw new Error(`"${name}" exceeds the Discord upload size limit.`)
+              throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
             }
             chunks.push(buf)
           }
@@ -543,7 +573,7 @@ class ChannelRelay {
           if (bodyTimer) clearTimeout(bodyTimer)
         }
         if (arrBuf.byteLength > cap) {
-          throw new Error(`"${name}" exceeds the Discord upload size limit.`)
+          throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
         }
         bytes = new Uint8Array(arrBuf)
       }
@@ -731,11 +761,12 @@ class ChannelRelay {
           typeof params.replyToId === "string" ? params.replyToId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
         const target = resolveTargetAccount(service, params.accountId, status)
+        const label = serviceDisplayName(service)
         const hasAttachments = rawAttachments.length > 0
         if (hasAttachments) {
           if (this.pendingAttachmentSends >= MAX_CONCURRENT_ATTACHMENT_SENDS) {
             throw new Error(
-              "Ditto Desktop is already uploading Discord attachments; retry shortly.",
+              `Ditto Desktop is already uploading ${label} attachments; retry shortly.`,
             )
           }
           this.pendingAttachmentSends += 1
@@ -743,10 +774,10 @@ class ChannelRelay {
         let sent
         try {
           const attachments = hasAttachments
-            ? await this.downloadStagedAttachments(rawAttachments, deadlineSec)
+            ? await this.downloadStagedAttachments(service, rawAttachments, deadlineSec)
             : []
           if (Number.isFinite(deadlineSec) && this.now() >= deadlineSec * 1000) {
-            throw new Error("Timed out before sending to Discord.")
+            throw new Error(`Timed out before sending to ${label}.`)
           }
           const actionId =
             typeof params.actionId === "string" && UUID.test(params.actionId)

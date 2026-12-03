@@ -491,7 +491,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       const provider = session?.metadata?.provider?.toLowerCase() ?? ""
       return (
         ["whatsapp", "groupme"].includes(provider) ||
-        (provider === "discord" &&
+        ((provider === "discord" || provider === "googlemessages") &&
           session?.metadata?.source === "desktop-local")
       )
     }

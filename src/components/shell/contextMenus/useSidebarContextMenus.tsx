@@ -40,6 +40,7 @@ import {
 } from "@/lib/mainAgentIdentity"
 import { shareableAppOrigin } from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
+import { setLocalSelection } from "@/desktop/local-chat-state"
 
 export type SidebarContextMenuTrigger =
   | MouseEvent
@@ -433,6 +434,16 @@ export function useSidebarContextMenus() {
         label: t(msg("Manage connection")),
         icon: () => <BrandIcon name="connections-settings" />,
         onSelect: () => {
+          if (
+            app.provider === "googlemessages" &&
+            typeof window !== "undefined" &&
+            window.dittoDesktop?.channels
+          ) {
+            deps.surfaces.openChatDirectory()
+            setLocalSelection({ service: "googlemessages" })
+            options?.onNavigate?.()
+            return
+          }
           deps.surfaces.openSettings("apps")
           options?.onNavigate?.()
         },

@@ -704,11 +704,13 @@ export function localConnection(session: Session): Connection | null {
   const accountConnected =
     connected.length > 0 ? Boolean(matchedAccount) : Boolean(status?.connected)
   const shortLabel = localAccountShortLabel(matchedAccount)
+  const deviceNoun =
+    selection.service === "googlemessages" ? "this computer" : "this Mac"
   const sendHint = !canSendLocally(selection)
-    ? "This iMessage group is read-only on this Mac"
+    ? `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
     : connected.length > 1 && shortLabel
-      ? `Sends as ${shortLabel} from this Mac`
-      : "Sends as you from this Mac"
+      ? `Sends as ${shortLabel} from ${deviceNoun}`
+      : `Sends as you from ${deviceNoun}`
   return {
     id: targetAccountId
       ? `desktop-local:${selection.service}:${targetAccountId}`

@@ -59,7 +59,59 @@ function buildLocalMediaUrl(conversationId, messageId, attachmentId) {
   return `local-media://googlemessages/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}/${encodeURIComponent(attachmentId)}`
 }
 
-function sanitizeAttachmentsForClient(conversationId, messageId, rawAttachments) {
+function isConcreteMimeType(value) {
+  return (
+    typeof value === "string" &&
+    value.includes("/") &&
+    !value.endsWith("/*") &&
+    value.toLowerCase() !== "application/octet-stream"
+  )
+}
+
+function mergePreservedLocalAttachments(existingJson, incomingAttachments) {
+  const incoming = Array.isArray(incomingAttachments) ? incomingAttachments : []
+  if (!existingJson) return incoming
+  let existing = []
+  try {
+    const parsed = JSON.parse(existingJson)
+    if (Array.isArray(parsed)) existing = parsed
+  } catch {
+    return incoming
+  }
+  if (existing.length === 0) return incoming
+  const hasLocalOnlyBytes = (att) =>
+    Boolean(att && (att.localCached === true || (typeof att.inlineData === "string" && att.inlineData)))
+  if (incoming.length === 0) {
+    return existing.some(hasLocalOnlyBytes) ? existing : incoming
+  }
+  return incoming.map((att, idx) => {
+    const prev =
+      existing.find((entry) => entry && entry.id && entry.id === att.id) ||
+      existing[idx]
+    if (!prev) return att
+    const incomingHasKeys = Boolean(att.mediaId && att.decryptionKey)
+    const next = { ...att }
+    if (!incomingHasKeys) {
+      if (prev.localCached === true && !next.localCached) {
+        next.localCached = true
+      }
+      if (typeof prev.inlineData === "string" && prev.inlineData && !next.inlineData) {
+        next.inlineData = prev.inlineData
+      }
+    }
+    if (!isConcreteMimeType(next.contentType) && isConcreteMimeType(prev.contentType)) {
+      next.contentType = prev.contentType
+    }
+    return next
+  })
+}
+
+function sanitizeAttachmentsForClient(
+  conversationId,
+  messageId,
+  rawAttachments,
+  hasCachedFile = null,
+) {
   if (!Array.isArray(rawAttachments)) return []
   return rawAttachments.map((att, idx) => {
     const id =
@@ -75,6 +127,9 @@ function sanitizeAttachmentsForClient(conversationId, messageId, rawAttachments)
     const contentType = inferAttachmentContentType(att)
     const hasHttpsUrl =
       typeof att?.url === "string" && /^https:\/\//i.test(att.url.trim())
+    const localCachedAvailable =
+      att?.localCached === true &&
+      (typeof hasCachedFile === "function" ? hasCachedFile(id) : true)
     const downloadable = Boolean(
       (typeof att?.mediaId === "string" &&
         att.mediaId &&
@@ -85,7 +140,7 @@ function sanitizeAttachmentsForClient(conversationId, messageId, rawAttachments)
           typeof att?.thumbnailDecryptionKey === "string" &&
           att.thumbnailDecryptionKey) ||
         (typeof att?.inlineData === "string" && att.inlineData) ||
-        att?.localCached === true,
+        localCachedAvailable,
     )
     const url = hasHttpsUrl
       ? att.url.trim()
@@ -235,6 +290,10 @@ class GoogleMessagesChannel {
         exhausted INTEGER NOT NULL DEFAULT 0,
         last_fetched_at INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS media_cache(
+        cache_key TEXT PRIMARY KEY,
+        content_type TEXT NOT NULL DEFAULT ''
+      );
       CREATE INDEX IF NOT EXISTS idx_gm_messages_conv_ts
         ON messages(conversation_id, timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_gm_messages_action
@@ -310,7 +369,7 @@ class GoogleMessagesChannel {
 
   clearCache() {
     this.db.exec(
-      "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta;",
+      "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta; DELETE FROM media_cache;",
     )
     try {
       fs.rmSync(this.mediaCacheDir, { recursive: true, force: true })
@@ -893,7 +952,9 @@ class GoogleMessagesChannel {
           END,
           archived = CASE WHEN ? IS NOT NULL THEN ? ELSE conversations.archived END
       `)
-      const checkMsg = this.db.prepare("SELECT 1 FROM messages WHERE id = ?")
+      const checkMsg = this.db.prepare(
+        "SELECT attachments_json FROM messages WHERE id = ?",
+      )
       const upsertMsg = this.db.prepare(`
         INSERT INTO messages(
           id, conversation_id, content, timestamp, sender_id, sender_name,
@@ -947,7 +1008,13 @@ class GoogleMessagesChannel {
               "Bridge returned a message without an id, thread, or readable timestamp.",
             )
           }
-          const existed = Boolean(checkMsg.get(normalized.id))
+          const existingMsg = checkMsg.get(normalized.id)
+          const existed = Boolean(existingMsg)
+          const mergedAttachments = mergePreservedLocalAttachments(
+            existingMsg?.attachments_json,
+            normalized.attachments,
+          )
+          normalized.attachments = mergedAttachments
           upsertMsg.run(
             normalized.id,
             normalized.channelId,
@@ -956,7 +1023,7 @@ class GoogleMessagesChannel {
             normalized.author.id || "",
             normalized.author.displayName || "Unknown",
             normalized.author.isSelf ? 1 : 0,
-            JSON.stringify(normalized.attachments),
+            JSON.stringify(mergedAttachments),
             normalized.replyToId || "",
           )
           // Ensure a conversation row exists even if threads[] omitted it.
@@ -1135,7 +1202,9 @@ class GoogleMessagesChannel {
           END,
           archived = CASE WHEN ? IS NOT NULL THEN ? ELSE conversations.archived END
       `)
-      const checkMsg = this.db.prepare("SELECT 1 FROM messages WHERE id = ?")
+      const checkMsg = this.db.prepare(
+        "SELECT attachments_json FROM messages WHERE id = ?",
+      )
       const upsertMsg = this.db.prepare(`
         INSERT INTO messages(
           id, conversation_id, content, timestamp, sender_id, sender_name,
@@ -1199,7 +1268,13 @@ class GoogleMessagesChannel {
               "Bridge returned a message without an id, thread, or readable timestamp.",
             )
           }
-          const existed = Boolean(checkMsg.get(normalized.id))
+          const existingMsg = checkMsg.get(normalized.id)
+          const existed = Boolean(existingMsg)
+          const mergedAttachments = mergePreservedLocalAttachments(
+            existingMsg?.attachments_json,
+            normalized.attachments,
+          )
+          normalized.attachments = mergedAttachments
           upsertMsg.run(
             normalized.id,
             normalized.channelId,
@@ -1208,7 +1283,7 @@ class GoogleMessagesChannel {
             normalized.author.id || "",
             normalized.author.displayName || "Unknown",
             normalized.author.isSelf ? 1 : 0,
-            JSON.stringify(normalized.attachments),
+            JSON.stringify(mergedAttachments),
             normalized.replyToId || "",
           )
           const fallbackTitle = String(raw?.threadName || "").trim()
@@ -1647,6 +1722,12 @@ class GoogleMessagesChannel {
         row.conversation_id,
         row.id,
         rawAttachments,
+        accountId
+          ? (attId) =>
+              fs.existsSync(
+                this.mediaCachePath(accountId, row.conversation_id, row.id, attId),
+              )
+          : null,
       ),
     }
   }
@@ -1659,15 +1740,42 @@ class GoogleMessagesChannel {
     return path.join(this.mediaCacheDir, hash)
   }
 
-  writeMediaCache(cachePath, buf) {
+  writeMediaCache(cachePath, buf, contentType = "") {
+    if (!buf || buf.byteLength === 0 || buf.byteLength > this.maxMediaCacheBytes) {
+      return false
+    }
     try {
       fs.mkdirSync(this.mediaCacheDir, { recursive: true, mode: 0o700 })
       fs.writeFileSync(cachePath, buf, { mode: 0o600 })
+      const cacheKey = path.basename(cachePath)
+      if (isConcreteMimeType(contentType)) {
+        try {
+          this.db
+            .prepare(
+              `INSERT INTO media_cache(cache_key, content_type) VALUES(?, ?)
+               ON CONFLICT(cache_key) DO UPDATE SET content_type = excluded.content_type`,
+            )
+            .run(cacheKey, contentType.split(";")[0].trim().toLowerCase())
+        } catch {
+          // Metadata write failure must not block viewing media.
+        }
+      }
       this.pruneMediaCache(cachePath)
       return true
     } catch {
       // Cache write failures must not block viewing media.
       return false
+    }
+  }
+
+  readCachedMediaContentType(cachePath) {
+    try {
+      const row = this.db
+        .prepare("SELECT content_type FROM media_cache WHERE cache_key = ?")
+        .get(path.basename(cachePath))
+      return row && isConcreteMimeType(row.content_type) ? row.content_type : ""
+    } catch {
+      return ""
     }
   }
 
@@ -1708,6 +1816,13 @@ class GoogleMessagesChannel {
           fs.unlinkSync(entry.fullPath)
           totalBytes -= entry.size
           remainingFiles -= 1
+          try {
+            this.db
+              .prepare("DELETE FROM media_cache WHERE cache_key = ?")
+              .run(entry.name)
+          } catch {
+            // Best-effort metadata cleanup.
+          }
         } catch {
           // Ignore racing deletes.
         }
@@ -1768,7 +1883,8 @@ class GoogleMessagesChannel {
           }
           return {
             bytes: new Uint8Array(cached),
-            contentType: fallbackContentType,
+            contentType:
+              this.readCachedMediaContentType(cachePath) || fallbackContentType,
             filename,
           }
         }
@@ -1811,10 +1927,11 @@ class GoogleMessagesChannel {
       const buf = Buffer.isBuffer(result.bytes)
         ? result.bytes
         : Buffer.from(result.bytes)
-      if (cacheResult) this.writeMediaCache(cachePath, buf)
+      const resolvedContentType = result.contentType || fallbackContentType
+      if (cacheResult) this.writeMediaCache(cachePath, buf, resolvedContentType)
       return {
         bytes: new Uint8Array(buf),
-        contentType: result.contentType || fallbackContentType,
+        contentType: resolvedContentType,
         filename,
       }
     }
@@ -1962,10 +2079,15 @@ class GoogleMessagesChannel {
         const cached = this.writeMediaCache(
           this.mediaCachePath(saved.accountId, normalized.channelId, normalized.id, id),
           buf,
+          enc.contentType,
         )
         return {
           ...baseAtt,
           id,
+          ...(!isConcreteMimeType(baseAtt.contentType) &&
+          isConcreteMimeType(enc.contentType)
+            ? { contentType: enc.contentType }
+            : {}),
           ...(cached ? { localCached: true } : {}),
           ...(buf.byteLength <= 2 * 1024 * 1024 ? { inlineData: enc.data } : {}),
         }
@@ -2021,6 +2143,7 @@ class GoogleMessagesChannel {
           `INSERT INTO conversations(id, title, kind, latest_message_at, archived)
            VALUES(?, ?, ?, ?, 0)
            ON CONFLICT(id) DO UPDATE SET
+             title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE conversations.title END,
              latest_message_at = CASE
                WHEN excluded.latest_message_at > conversations.latest_message_at
                THEN excluded.latest_message_at
@@ -2029,7 +2152,7 @@ class GoogleMessagesChannel {
         )
         .run(
           conversationId,
-          String(response?.message?.threadName || conversationId),
+          String(response?.message?.threadName || "").trim(),
           response?.message?.threadKind === "group" ? "group" : "direct",
           normalized.timestamp,
         )

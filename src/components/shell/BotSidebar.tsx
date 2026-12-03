@@ -1719,17 +1719,18 @@ function UnifiedGoogleMessagesPane(props: {
     search,
     enabled: () => true,
   })
-  const cloudRows = createMemo(() =>
-    lane
+  const cloudRows = createMemo(() => {
+    const localConnected = channels().googlemessages?.status?.connected === true
+    return lane
       .sessions()
       .filter(
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
           !isDittoCodeSession(session) &&
-          session.metadata?.source !== "desktop-local"
+          (!localConnected || session.metadata?.source !== "desktop-local")
       )
-  )
+  })
   onSettled(() => {
     const gmState = channels().googlemessages
     if (!gmState?.status && !gmState?.loading) {

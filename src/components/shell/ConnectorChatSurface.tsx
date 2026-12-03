@@ -645,6 +645,7 @@ export const ConnectorAttachmentView: Component<{
         )
         if (token !== refreshToken) return ""
         localBlob = fetched.blob
+        if (objectURL) URL.revokeObjectURL(objectURL)
         objectURL = URL.createObjectURL(fetched.blob)
         setLocalURL(objectURL)
         setState("ready")
@@ -683,6 +684,7 @@ export const ConnectorAttachmentView: Component<{
       return ""
     }
     localBlob = result.ok
+    if (objectURL) URL.revokeObjectURL(objectURL)
     objectURL = URL.createObjectURL(result.ok)
     setLocalURL(objectURL)
     setState("ready")
@@ -1033,7 +1035,8 @@ export const ConnectorAttachmentView: Component<{
           <Show
             when={
               localURL().startsWith("blob:") ||
-              canFetchViaLocalDiscord(props.attachment.url)
+              (canFetchViaLocalDiscord(props.attachment.url) &&
+                !isLocalGoogleMedia())
             }
           >
             <button
@@ -1084,10 +1087,16 @@ const ConnectorImageCollage: Component<{
   const modal = useModal()
   const viewer = useMediaViewer()
   const [urls, setUrls] = createSignal<string[]>([])
-  const extraURLs: string[] = []
+  const extraURLs = new Map<number, string>()
   const extraRequests = new Map<number, AbortController>()
   let disposed = false
   const galleryId = `connector-${props.messageId}`
+
+  const recordExtraURL = (position: number, url: string) => {
+    const prev = extraURLs.get(position)
+    if (prev && prev !== url) URL.revokeObjectURL(prev)
+    extraURLs.set(position, url)
+  }
 
   const imageReady = (index: number, url: string) => {
     setUrls((current) => {
@@ -1117,7 +1126,7 @@ const ConnectorImageCollage: Component<{
         .then((fetched) => {
           if (disposed || controller.signal.aborted) return
           const url = URL.createObjectURL(fetched.blob)
-          extraURLs.push(url)
+          recordExtraURL(position, url)
           imageReady(position, url)
         })
         .catch(() => {
@@ -1142,7 +1151,7 @@ const ConnectorImageCollage: Component<{
           return
         }
         const url = URL.createObjectURL(result.ok)
-        extraURLs.push(url)
+        recordExtraURL(position, url)
         imageReady(position, url)
       })
       .catch(() => {
@@ -1162,7 +1171,8 @@ const ConnectorImageCollage: Component<{
         const useLocalDownload =
           !!ctx?.accountId &&
           !downloadUrl.startsWith("blob:") &&
-          isDiscordCDNURL(downloadUrl) &&
+          (isDiscordCDNURL(downloadUrl) ||
+            isLocalGoogleMediaURL(downloadUrl)) &&
           !!localBridge()?.channelFetchAttachment
         return {
           url: resolvedUrl,
@@ -1244,7 +1254,8 @@ const ConnectorImageCollage: Component<{
   onCleanup(() => {
     disposed = true
     extraRequests.forEach((controller) => controller.abort())
-    extraURLs.forEach((url) => URL.revokeObjectURL(url))
+    for (const url of extraURLs.values()) URL.revokeObjectURL(url)
+    extraURLs.clear()
   })
 
   return (
@@ -4169,12 +4180,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
 
-  const isDesktopSyncedDiscord = createMemo(
-    () =>
+  const isDesktopSyncedDiscord = createMemo(() => {
+    const provider = props.session.metadata?.provider?.toLowerCase()
+    return (
       !local() &&
-      props.session.metadata?.provider?.toLowerCase() === "discord" &&
+      (provider === "discord" || provider === "googlemessages") &&
       props.session.metadata?.source === "desktop-local"
-  )
+    )
+  })
+  const desktopSyncedProviderLabel = () =>
+    props.session.metadata?.provider?.toLowerCase() === "googlemessages"
+      ? "Google Messages"
+      : "Discord"
   const [desktopDiscordHydrate, setDesktopDiscordHydrate] = createSignal<
     "idle" | "loading" | "done" | "offline" | "error"
   >("idle")
@@ -4219,7 +4236,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         setDesktopDiscordHydrate("offline")
         if (beforeId) {
           toast.info(
-            t(msg("Open Ditto Desktop to load older Discord messages."))
+            t(msg("Open Ditto Desktop to load older {{provider}} messages."), {
+              provider: desktopSyncedProviderLabel(),
+            })
           )
         }
         return
@@ -4284,7 +4303,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       ...resolved,
       capabilities: {
         canSend: accountOnline,
-        canSendTyping: accountOnline,
+        canSendTyping: accountOnline && platform() === "discord",
         sendMode: accountOnline ? ("user" as const) : ("read_only" as const),
         sendHint: accountOnline
           ? acctLabel
@@ -4296,14 +4315,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             ? t(msg("Open Ditto Desktop to reply as {{account}}"), {
                 account: acctLabel,
               })
-            : t(msg("Open Ditto Desktop to reply to this Discord chat")),
+            : t(msg("Open Ditto Desktop to reply to this {{provider}} chat"), {
+                provider: desktopSyncedProviderLabel(),
+              }),
       },
     }
   })
   const cloudDiscordOnline = createMemo(() => {
     const conn = connection()
     if (!conn || !isDesktopSyncedDiscord()) return false
-    const acctId = cloudDiscordDisplay()?.accountId ?? ""
+    const rawAcctId =
+      cloudDiscordDisplay()?.accountId ||
+      props.session.metadata?.desktopAccountId ||
+      props.session.metadata?.accountId
+    const acctId = typeof rawAcctId === "string" ? rawAcctId.trim() : ""
     const onlineAccounts = conn.desktopAccounts ?? []
     return acctId
       ? onlineAccounts.includes(acctId)

@@ -2217,6 +2217,7 @@ export function LocalChatRows(props: {
   )
   const legacyCloudGoogleMessages = createMemo(() => {
     if (service() !== "googlemessages") return []
+    if (state()?.loading && (state()?.rows?.length ?? 0) === 0) return []
     const needle = effectiveSearch().trim().toLowerCase()
     const localIds = new Set((state()?.rows ?? []).map((r) => r.id))
     return (props.botSessions ?? []).filter((session) => {
@@ -4427,7 +4428,9 @@ function LocalChatSurfaceInner(props: {
                   disabled={busy()}
                   onClick={() => void disconnect()}
                 >
-                  Disconnect this Mac
+                  {service() === "googlemessages"
+                    ? "Disconnect this computer"
+                    : "Disconnect this Mac"}
                 </button>
               </Show>
             </div>
@@ -4479,7 +4482,11 @@ function LocalChatSurfaceInner(props: {
               class="connector-mode-option"
               aria-pressed="true"
               disabled={!canSendLocally(selection())}
-              aria-label={`Reply in ${localServiceName(service())} as yourself on this Mac`}
+              aria-label={
+                service() === "googlemessages"
+                  ? "Reply in Google Messages as yourself"
+                  : `Reply in ${localServiceName(service())} as yourself on this Mac`
+              }
               onClick={(event) =>
                 event.currentTarget
                   .closest("section")
