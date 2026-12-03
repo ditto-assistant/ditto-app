@@ -416,7 +416,6 @@ export class DesktopIdentity {
 
   private async stopAccountServices(): Promise<void> {
     this.abortTasksForPeer()
-    this.computerUseCapabilities = null
     this.devices?.stop()
     this.devices = null
     this.remote?.stop()

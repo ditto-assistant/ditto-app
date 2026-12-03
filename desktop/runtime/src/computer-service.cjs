@@ -285,7 +285,14 @@ class ComputerService {
         }
       }
       if (!alive) {
+        const deadRuntime = this.runtime;
         this.runtime = null;
+        this.enabled = false;
+        if (deadRuntime?.directory) {
+          void fsp
+            .rm(deadRuntime.directory, { recursive: true, force: true })
+            .catch(() => {});
+        }
         return {
           ...base,
           enabled: false,

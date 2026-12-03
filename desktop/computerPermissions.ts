@@ -151,7 +151,28 @@ export function registerComputerPermissions(
     try {
       const svc = getService()
       if (prepareFirst) {
-        await svc.prepare()
+        try {
+          await svc.prepare()
+        } catch (prepError) {
+          options.logError("Computer Use helper preparation failed", prepError)
+          let running = false
+          try {
+            const probe = await svc.status()
+            running = probe?.running === true
+          } catch {
+            running = false
+          }
+          const next = makeStatus({
+            helperRunning: running,
+            checked: false,
+            accessibility: lastStatus.accessibility,
+            screenRecording: lastStatus.screenRecording,
+            checkedAt: lastStatus.checkedAt,
+            error: sanitizeError(prepError),
+          })
+          emitStatus(next, { clearRemoteOnStop: !running })
+          return next
+        }
       }
       const raw = await svc.status()
       if (raw?.probeError === true || raw?.permissionsChecked === false) {

@@ -281,6 +281,10 @@ async function signMac(opts) {
     })
     notarizeAndStapleHelperApp(helperAppPath, notaryCredentials)
     helperNotarized = true
+  } else if (hasHelperApp && opts.identity) {
+    console.warn(
+      `${HELPER_APP_NAME}: notarization credentials absent; signing without notarizing/stapling (quarantined standalone copies may be blocked by Gatekeeper)`
+    )
   }
 
   const adjusted = buildAdjustedSignOptions(opts, {

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import {
   SettingsGroup,
@@ -55,10 +55,16 @@ export default function DesktopComputerPermissions(
   const [busy, setBusy] = createSignal<string | null>(null)
   const [actionProblem, setActionProblem] = createSignal<string>()
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   const visible = () =>
     Boolean(api) && (props.ignoreFeatureFlag === true || flag())
 
   const applyStatus = (next: DesktopComputerPermissionsStatus) => {
+    if (disposed) return
     setStatus(next)
     props.onPermissionsChange?.(next)
   }
@@ -66,7 +72,7 @@ export default function DesktopComputerPermissions(
   let checkInFlight = false
   let queuedManualCheck = false
   const runCheck = async (silent = false) => {
-    if (!api) return
+    if (!api || disposed) return
     if (checkInFlight) {
       if (!silent) {
         queuedManualCheck = true
@@ -82,21 +88,24 @@ export default function DesktopComputerPermissions(
     }
     try {
       const result = await api.check()
+      if (disposed) return
       if (result?.ok) {
+        setActionProblem(undefined)
         applyStatus(result.value)
-      } else if (!silent) {
+      } else {
         setActionProblem(
           result?.message ||
             t(msg("Couldn't check macOS permissions. Try again."))
         )
       }
     } catch {
-      if (!silent) {
-        setActionProblem(t(msg("Couldn't check macOS permissions. Try again.")))
-      }
+      if (disposed) return
+      setActionProblem(t(msg("Couldn't check macOS permissions. Try again.")))
     } finally {
       checkInFlight = false
-      if (queuedManualCheck) {
+      if (disposed) {
+        queuedManualCheck = false
+      } else if (queuedManualCheck) {
         queuedManualCheck = false
         void runCheck(false)
       } else if (!silent) {
@@ -106,11 +115,12 @@ export default function DesktopComputerPermissions(
   }
 
   const openPane = async (pane: DesktopComputerPermissionPane) => {
-    if (!api || busy()) return
+    if (!api || busy() || disposed) return
     setBusy(pane)
     setActionProblem(undefined)
     try {
       const result = await api.openSystemSettings(pane)
+      if (disposed) return
       if (result?.ok) {
         applyStatus(result.value)
       } else {
@@ -120,20 +130,22 @@ export default function DesktopComputerPermissions(
         )
       }
     } catch {
+      if (disposed) return
       setActionProblem(
         t(msg("Couldn't open macOS System Settings. Open it manually."))
       )
     } finally {
-      setBusy(null)
+      if (!disposed) setBusy(null)
     }
   }
 
   const restartHelper = async () => {
-    if (!api || busy()) return
+    if (!api || busy() || disposed) return
     setBusy("restart")
     setActionProblem(undefined)
     try {
       const result = await api.restartHelper()
+      if (disposed) return
       if (result?.ok) {
         applyStatus(result.value)
       } else {
@@ -143,20 +155,22 @@ export default function DesktopComputerPermissions(
         )
       }
     } catch {
+      if (disposed) return
       setActionProblem(
         t(msg("Couldn't restart Ditto Computer Use. Try again."))
       )
     } finally {
-      setBusy(null)
+      if (!disposed) setBusy(null)
     }
   }
 
   const revealHelper = async () => {
-    if (!api || busy()) return
+    if (!api || busy() || disposed) return
     setBusy("reveal")
     setActionProblem(undefined)
     try {
       const result = await api.revealHelper()
+      if (disposed) return
       if (!result?.ok) {
         setActionProblem(
           result?.message ||
@@ -164,9 +178,10 @@ export default function DesktopComputerPermissions(
         )
       }
     } catch {
+      if (disposed) return
       setActionProblem(t(msg("Couldn't reveal Ditto Computer Use in Finder.")))
     } finally {
-      setBusy(null)
+      if (!disposed) setBusy(null)
     }
   }
 

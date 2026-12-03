@@ -633,14 +633,21 @@ let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
   cancelGoogleMessagesSignIn("closed")
-  if ((!localRuntime && !channelRuntime) || drained) return
+  if ((!localRuntime && !channelRuntime && !sharedComputerService) || drained)
+    return
   event.preventDefault()
   quitting = true
   const runtime = localRuntime
   const chats = channelRuntime
+  const computer = sharedComputerService
   localRuntime = undefined
   channelRuntime = undefined
-  void Promise.allSettled([runtime?.close(), chats?.close()]).finally(() => {
+  sharedComputerService = undefined
+  void Promise.allSettled([
+    runtime?.close(),
+    chats?.close(),
+    computer?.stop(),
+  ]).finally(() => {
     drained = true
     app.quit()
   })
