@@ -46,7 +46,7 @@ extract_entitlement_keys() {
   local target="$1"
   local xml
   if ! xml="$("$codesign_bin" -d --entitlements - --xml "$target" 2>/dev/null)"; then
-    return 0
+    fail "Failed to inspect entitlements for $target"
   fi
   printf '%s\n' "$xml" | grep -oE '<key>[^<]+</key>' | sed 's|<key>||;s|</key>||' | sort || true
 }

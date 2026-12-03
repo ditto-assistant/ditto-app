@@ -214,12 +214,14 @@ function createComputerLiveHost({
     modules.computer ?? new ComputerService({ dataDir: userDataDir })
   let lastReportedPermissions = null
   const reportPermissions = (status) => {
-    if (
-      !status ||
-      status.running !== true ||
-      typeof onPermissionsChange !== "function"
-    )
+    if (typeof onPermissionsChange !== "function") return
+    if (!status || status.running !== true) {
+      if (lastReportedPermissions !== null) {
+        lastReportedPermissions = null
+        onPermissionsChange(null)
+      }
       return
+    }
     const key = `${status.accessibility === true}:${status.screenRecording === true}`
     if (key === lastReportedPermissions) return
     lastReportedPermissions = key

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import { createEffect, createSignal, onSettled, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import {
   SettingsGroup,
@@ -65,8 +65,17 @@ export default function DesktopComputerPermissions(
   }
 
   let checkInFlight = false
+  let queuedManualCheck = false
   const runCheck = async (silent = false) => {
-    if (!api || checkInFlight) return
+    if (!api) return
+    if (checkInFlight) {
+      if (!silent) {
+        queuedManualCheck = true
+        setBusy("check")
+        setProblem(undefined)
+      }
+      return
+    }
     checkInFlight = true
     if (!silent) {
       setBusy("check")
@@ -88,7 +97,12 @@ export default function DesktopComputerPermissions(
       }
     } finally {
       checkInFlight = false
-      if (!silent) setBusy(null)
+      if (queuedManualCheck) {
+        queuedManualCheck = false
+        void runCheck(false)
+      } else if (!silent) {
+        setBusy(null)
+      }
     }
   }
 
@@ -155,10 +169,13 @@ export default function DesktopComputerPermissions(
     }
   }
 
-  onSettled(() => {
-    if (!api) return
-    return api.onStatus((next) => applyStatus(next))
-  })
+  createEffect(
+    () => api,
+    (bridge) => {
+      if (!bridge) return
+      return bridge.onStatus((next) => applyStatus(next))
+    }
+  )
 
   // Check permissions once when the section becomes visible, and re-check live
   // when returning from macOS System Settings or while either grant is missing.

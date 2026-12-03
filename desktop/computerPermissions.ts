@@ -51,7 +51,9 @@ export interface RegisterComputerPermissionsOptions {
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
-  onPermissionsChange?: (snapshot: ComputerUseCapabilitiesSnapshot) => void
+  onPermissionsChange?: (
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ) => void
   platform?: string
   openExternal?: (url: string) => Promise<void>
   showItemInFolder?: (fullPath: string) => void
@@ -90,7 +92,9 @@ export function registerComputerPermissions(
 
   let closed = false
   let service: ComputerServiceLike | undefined
-  let lastStatus: ComputerPermissionsStatus = {
+  const makeStatus = (
+    patch: Partial<ComputerPermissionsStatus> = {}
+  ): ComputerPermissionsStatus => ({
     supported,
     platform,
     helperBundleId: HELPER_BUNDLE_ID,
@@ -100,7 +104,9 @@ export function registerComputerPermissions(
     screenRecording: false,
     checkedAt: null,
     error: null,
-  }
+    ...patch,
+  })
+  let lastStatus: ComputerPermissionsStatus = makeStatus()
   let lastReportedKey: string | null = null
 
   const emitStatus = (next: ComputerPermissionsStatus) => {
@@ -120,6 +126,9 @@ export function registerComputerPermissions(
           checkedAt: next.checkedAt,
         })
       }
+    } else if (!next.helperRunning && lastReportedKey !== null) {
+      lastReportedKey = null
+      options.onPermissionsChange?.(null)
     }
   }
 
@@ -138,28 +147,56 @@ export function registerComputerPermissions(
         await svc.prepare()
       }
       const raw = await svc.status()
-      const running = raw.running === true
-      const checkedAt = running ? now().toISOString() : lastStatus.checkedAt
-      const next: ComputerPermissionsStatus = {
-        supported: true,
-        platform,
-        helperBundleId: HELPER_BUNDLE_ID,
-        helperRunning: running,
-        checked: running,
-        accessibility: running && raw.accessibility === true,
-        screenRecording: running && raw.screenRecording === true,
-        checkedAt,
-        error: null,
+      const running = raw?.running === true
+      if (!running) {
+        const next = makeStatus({
+          helperRunning: false,
+          checked: false,
+          accessibility: lastStatus.accessibility,
+          screenRecording: lastStatus.screenRecording,
+          checkedAt: lastStatus.checkedAt,
+          error: prepareFirst
+            ? "Ditto Computer Use is not running. Try restarting the helper."
+            : null,
+        })
+        emitStatus(next)
+        return next
       }
+      if (
+        typeof raw.accessibility !== "boolean" ||
+        typeof raw.screenRecording !== "boolean"
+      ) {
+        const next = makeStatus({
+          helperRunning: true,
+          checked: false,
+          accessibility: lastStatus.accessibility,
+          screenRecording: lastStatus.screenRecording,
+          checkedAt: lastStatus.checkedAt,
+          error: "Ditto Computer Use returned an incomplete permission status.",
+        })
+        emitStatus(next)
+        return next
+      }
+      const next = makeStatus({
+        helperRunning: true,
+        checked: true,
+        accessibility: raw.accessibility,
+        screenRecording: raw.screenRecording,
+        checkedAt: now().toISOString(),
+        error: null,
+      })
       emitStatus(next)
       return next
     } catch (error) {
       options.logError("Computer Use permission check failed", error)
-      const next: ComputerPermissionsStatus = {
-        ...lastStatus,
+      const next = makeStatus({
         helperRunning: false,
+        checked: false,
+        accessibility: lastStatus.accessibility,
+        screenRecording: lastStatus.screenRecording,
+        checkedAt: lastStatus.checkedAt,
         error: sanitizeError(error),
-      }
+      })
       emitStatus(next)
       return next
     }

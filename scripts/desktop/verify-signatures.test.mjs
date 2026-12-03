@@ -94,6 +94,10 @@ EOF
     exit 0
     ;;
   *"--entitlements"*)
+    if [ "\${FAIL_ENTITLEMENTS:-}" = "$base" ]; then
+      echo "codesign: entitlement decode failed" >&2
+      exit 1
+    fi
     if [ "$base" = "Ditto.app" ]; then
       printf '%s\n' '<plist><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/><key>com.apple.security.device.audio-input</key><true/></dict></plist>'
     elif [ "\${LEAK_ENTITLEMENT:-}" = "$base" ]; then
@@ -229,6 +233,17 @@ test("verify-signatures.sh fails on leaked sidecar entitlement, missing helper s
     })
     assert.notEqual(missingUsage.status, 0)
     assert.match(missingUsage.stderr, /NSScreenCaptureUsageDescription/)
+
+    const failedEntitlements = runVerifier(root, app, {
+      FAIL_ENTITLEMENTS: "ditto-computer-launcher",
+    })
+    assert.notEqual(failedEntitlements.status, 0)
+    assert.match(failedEntitlements.stderr, /Failed to inspect entitlements/)
+
+    const failedVerify = runVerifier(root, app, {
+      FAIL_VERIFY: "Ditto Computer Use.app",
+    })
+    assert.notEqual(failedVerify.status, 0)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

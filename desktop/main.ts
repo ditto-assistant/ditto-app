@@ -515,7 +515,7 @@ let updateIdentityComputerUseCapabilities:
   | undefined
 
 const onComputerUsePermissionsChange = (
-  snapshot: ComputerUseCapabilitiesSnapshot
+  snapshot: ComputerUseCapabilitiesSnapshot | null
 ) => {
   updateIdentityComputerUseCapabilities?.(snapshot)
 }

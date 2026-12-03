@@ -64,7 +64,12 @@ function resolveNotaryCredentials(env = process.env) {
       env.APPLE_TEAM_ID,
     ]
   }
-  if (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) {
+  if (env.APPLE_API_KEY || env.APPLE_API_KEY_ID || env.APPLE_API_ISSUER) {
+    if (!(env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER)) {
+      throw new Error(
+        "APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER must all be set"
+      )
+    }
     if (!existsSync(env.APPLE_API_KEY)) {
       throw new Error(
         "APPLE_API_KEY must be the path to the App Store Connect .p8 key"
@@ -265,20 +270,20 @@ async function signMac(opts) {
   const hasHelperApp = existsSync(helperAppPath)
   const notaryCredentials = resolveNotaryCredentials(process.env)
 
-  if (hasHelperApp && opts.identity) {
+  let helperNotarized = false
+  if (hasHelperApp && opts.identity && notaryCredentials) {
     signHelperApp(helperAppPath, {
       identity: opts.identity,
       keychain: opts.keychain,
       entitlements: SIDECAR_ENTITLEMENTS,
     })
-    if (notaryCredentials) {
-      notarizeAndStapleHelperApp(helperAppPath, notaryCredentials)
-    }
+    notarizeAndStapleHelperApp(helperAppPath, notaryCredentials)
+    helperNotarized = true
   }
 
   const adjusted = buildAdjustedSignOptions(opts, {
     sidecarEntitlements: SIDECAR_ENTITLEMENTS,
-    skipHelperApp: hasHelperApp && Boolean(opts.identity),
+    skipHelperApp: helperNotarized,
   })
   const appBuilderMacCodeSign = require("app-builder-lib/out/codeSign/macCodeSign")
   return appBuilderMacCodeSign.sign(adjusted)

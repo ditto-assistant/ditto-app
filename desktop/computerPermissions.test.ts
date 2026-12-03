@@ -161,11 +161,11 @@ describe("registerComputerPermissions", () => {
       }),
       enable,
     }
-    const reported: {
+    const reported: ({
       accessibility: boolean
       screenRecording: boolean
       checkedAt: string
-    }[] = []
+    } | null)[] = []
     registerComputerPermissions({
       getComputerService: () => svc,
       trustedSender: () => true,
@@ -237,6 +237,22 @@ describe("registerComputerPermissions", () => {
       accessibility: true,
       screenRecording: false,
     })
+
+    // Helper probe failure marks status unchecked and clears stale remote capability.
+    ;(svc.status as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("socket closed")
+    )
+    const afterError = await handler({}, "check")
+    expect(afterError).toMatchObject({
+      ok: true,
+      value: {
+        helperRunning: false,
+        checked: false,
+        error: "socket closed",
+      },
+    })
+    expect(reported).toHaveLength(4)
+    expect(reported[3]).toBeNull()
 
     // Reveal helper in Finder works without enabling Computer Use.
     expect(await handler({}, "reveal-helper")).toEqual({

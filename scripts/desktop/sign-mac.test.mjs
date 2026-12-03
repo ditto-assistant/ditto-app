@@ -125,13 +125,47 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
     false
   )
   assert.equal(adjusted.ignore(`${APP}/Contents/PlugIns/foo.kext`), true)
+
+  // When helper was NOT notarized, outer signing must still sign it with sidecar entitlements.
+  const withoutNotary = buildAdjustedSignOptions(
+    {
+      app: APP,
+      optionsForFile: () => ({
+        entitlements: MAIN_ENTITLEMENTS,
+        hardenedRuntime: true,
+      }),
+    },
+    {
+      sidecarEntitlements: SIDECAR_ENTITLEMENTS,
+      skipHelperApp: false,
+    }
+  )
+  const helperPath = `${APP}/Contents/Resources/channel-sidecars/Ditto Computer Use.app`
+  assert.equal(withoutNotary.ignore(helperPath), false)
+  assert.equal(
+    withoutNotary.optionsForFile(helperPath).entitlements,
+    SIDECAR_ENTITLEMENTS
+  )
 })
 
-test("resolveNotaryCredentials returns null when absent and validates partial Apple ID config", () => {
+test("resolveNotaryCredentials returns null when absent and rejects partial Apple ID or API key config", () => {
   assert.equal(resolveNotaryCredentials({}), null)
   assert.throws(
     () => resolveNotaryCredentials({ APPLE_ID: "a@b.com" }),
     /APPLE_TEAM_ID/
+  )
+  assert.throws(
+    () => resolveNotaryCredentials({ APPLE_API_KEY_ID: "KEY123" }),
+    /APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER must all be set/
+  )
+  assert.throws(
+    () =>
+      resolveNotaryCredentials({
+        APPLE_API_KEY: "/nonexistent/key.p8",
+        APPLE_API_KEY_ID: "KEY123",
+        APPLE_API_ISSUER: "ISSUER456",
+      }),
+    /APPLE_API_KEY must be the path/
   )
   const fakeKeyFile = fileURLToPath(new URL("./sign-mac.cjs", import.meta.url))
   assert.deepEqual(

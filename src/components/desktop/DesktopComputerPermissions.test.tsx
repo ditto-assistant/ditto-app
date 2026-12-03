@@ -181,4 +181,85 @@ describe("DesktopComputerPermissions", () => {
       await screen.findByTestId("desktop-computer-permissions-unsupported")
     ).toBeTruthy()
   })
+
+  it("subscribes to live status events and unsubscribes on unmount", async () => {
+    setTestFlags({ local_computers: true })
+    const unsubscribe = vi.fn()
+    const { raw, push } = bridge(
+      permStatus({ accessibility: false, screenRecording: false })
+    )
+    const baseOnStatus = raw.onStatus
+    raw.onStatus = vi.fn((cb) => {
+      const inner = baseOnStatus(cb)
+      return () => {
+        unsubscribe()
+        inner()
+      }
+    })
+    const { unmount } = mount()
+    expect(
+      await screen.findByTestId("desktop-computer-permissions")
+    ).toBeTruthy()
+    await waitFor(() => expect(raw.onStatus).toHaveBeenCalledTimes(1))
+
+    push(permStatus({ accessibility: true, screenRecording: true }))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("permission-state-screen-recording").textContent
+      ).toBe("Allowed")
+    )
+
+    unmount()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it("queues a manual check when a silent focus poll is already in flight", async () => {
+    setTestFlags({ local_computers: true })
+    const { raw } = bridge(
+      permStatus({ accessibility: false, screenRecording: false })
+    )
+    let resolveSilent:
+      | ((value: { ok: true; value: DesktopComputerPermissionsStatus }) => void)
+      | undefined
+    let calls = 0
+    raw.check = vi.fn(() => {
+      calls += 1
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: true as const,
+          value: permStatus({ accessibility: false, screenRecording: false }),
+        })
+      }
+      if (calls === 2) {
+        return new Promise((resolve) => {
+          resolveSilent = resolve
+        })
+      }
+      return Promise.resolve({
+        ok: true as const,
+        value: permStatus({ accessibility: true, screenRecording: true }),
+      })
+    })
+    mount()
+    expect(
+      await screen.findByTestId("desktop-computer-permissions")
+    ).toBeTruthy()
+    await waitFor(() => expect(raw.check).toHaveBeenCalledTimes(1))
+
+    // Start a silent focus poll and click "Check again" while it is in flight.
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() => expect(raw.check).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByTestId("recheck-computer-permissions"))
+
+    resolveSilent?.({
+      ok: true,
+      value: permStatus({ accessibility: false, screenRecording: false }),
+    })
+    await waitFor(() => expect(raw.check).toHaveBeenCalledTimes(3))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("permission-state-screen-recording").textContent
+      ).toBe("Allowed")
+    )
+  })
 })
