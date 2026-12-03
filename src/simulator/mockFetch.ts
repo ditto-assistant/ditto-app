@@ -129,6 +129,7 @@ let simulatorDiscordInstalls: {
   createdAt: string
   botIdentity?: "canonical" | "byob"
   botApplicationId?: string
+  commandName?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -192,6 +193,47 @@ export const addSimulatorDiscordInstall = (
   simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
   return install
 }
+
+/**
+ * The command each own bot last registered, by application id. Like the
+ * command on Discord, it outlives the bot's installs: deleting the last one
+ * and connecting again without a choice keeps it, as the backend does.
+ */
+const simulatorDiscordCommands = new Map<string, string>()
+
+/** Clears simulated Discord installs and remembered commands (tests). */
+export function resetSimulatorDiscordInstalls(): void {
+  simulatorDiscordInstalls = []
+  simulatorDiscordCommands.clear()
+}
+
+/** The command an own bot answers to now (DITTO-3532); undefined if none. */
+export const simulatorDiscordCommand = (applicationId: string) =>
+  simulatorDiscordInstalls.find(
+    (install) =>
+      install.botIdentity === "byob" &&
+      install.botApplicationId === applicationId &&
+      install.commandName
+  )?.commandName ?? simulatorDiscordCommands.get(applicationId)
+
+/**
+ * Records an own bot's command on every server it is connected to, as the
+ * backend does: the command belongs to the bot, not the server.
+ */
+export const setSimulatorDiscordCommand = (
+  applicationId: string,
+  commandName: string
+) => {
+  simulatorDiscordCommands.set(applicationId, commandName)
+  simulatorDiscordInstalls = simulatorDiscordInstalls.map((install) =>
+    install.botIdentity === "byob" && install.botApplicationId === applicationId
+      ? { ...install, commandName }
+      : install
+  )
+}
+
+export const findSimulatorDiscordInstall = (id: string) =>
+  simulatorDiscordInstalls.find((install) => install.id === id)
 
 /**
  * Paths the legacy handlers in `fetchWithDittoHeadersForUser` below answer

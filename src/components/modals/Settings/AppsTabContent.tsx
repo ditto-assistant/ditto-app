@@ -2103,6 +2103,14 @@ export const DiscordBotPanel: Component<{
                               <span class="ml-1 font-mono text-xs">{id()}</span>
                             )}
                           </Show>
+                          {/* The command it answers to (DITTO-3532); older
+                              backends omit it, and then it is /ditto. */}
+                          <code
+                            class="ml-1 font-mono text-xs"
+                            data-testid="discord-install-command"
+                          >
+                            /{install.commandName || "ditto"}
+                          </code>
                         </span>
                       </Show>
                     </div>
