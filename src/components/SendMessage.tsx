@@ -419,11 +419,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { cn, isDocxFile, validateFileSizeCallback } from "@/lib/utils"
-import {
-  AttachmentUploadStatus,
-  AttachmentUploadSummaryLine,
-} from "@/components/composer/AttachmentUploadStatus"
-import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
+import { AttachmentUploadStatus } from "@/components/composer/AttachmentUploadStatus"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
   captureComposerMorph,
@@ -2244,12 +2240,6 @@ export default function SendMessage(props: SendMessageProps) {
     !aiDataConsentAccepted() &&
     !temporaryComposerActive() &&
     !codeComposerActive()
-  const attachmentUploadSummary = createMemo(() =>
-    summarizeAttachmentUploads(
-      [...images(), ...documents(), ...audios()].map(attachmentUploadState),
-      { deferred: attachmentUploadsDeferred() }
-    )
-  )
   const homePlacementPrefetch = createHomePlacementPrefetch()
   onCleanup(() => homePlacementPrefetch.clear())
   // Upload attachments while the user keeps composing (DITTO-835) instead of
@@ -8771,23 +8761,38 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     const items = event.clipboardData?.items
+    const pastedBlobs: File[] = []
     if (items) {
       for (let i = 0; i < items.length; i++) {
         if (items[i].type.indexOf("image") === -1) continue
         const blob = items[i].getAsFile()
-        if (blob) {
-          event.preventDefault()
-          if (rejectUnsupportedImageInput()) return
-          // Create a File object with a default name for validation
-          const file = new File([blob], "pasted-image.png", {
-            type: blob.type,
-          })
-          if (validateFileSizeCallback(file)) {
-            setImages((prev) => [...prev, file])
-          }
-          return
+        if (blob) pastedBlobs.push(blob)
+      }
+    }
+    if (pastedBlobs.length === 0 && event.clipboardData?.files?.length) {
+      for (const file of Array.from(event.clipboardData.files)) {
+        if (file.type.indexOf("image") !== -1) pastedBlobs.push(file)
+      }
+    }
+    if (pastedBlobs.length > 0) {
+      event.preventDefault()
+      if (rejectUnsupportedImageInput()) return
+      const validFiles: File[] = []
+      for (const blob of pastedBlobs) {
+        // Keep the pasted file's name when available so per-thumbnail status
+        // labels stay distinct; fall back to a default name for anonymous clips.
+        const name = blob.name?.trim() || "pasted-image.png"
+        const file = new File([blob], name, {
+          type: blob.type || "image/png",
+        })
+        if (validateFileSizeCallback(file)) {
+          validFiles.push(file)
         }
       }
+      if (validFiles.length > 0) {
+        setImages((prev) => [...prev, ...validFiles])
+      }
+      return
     }
 
     const pasteComposerTarget = isComposerTextElement(event.target)
@@ -9814,8 +9819,14 @@ export default function SendMessage(props: SendMessageProps) {
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
-          data-composer-expanded={composerExpanded() ? "true" : "false"}
-          data-composer-shape={composerExpanded() ? "expanded" : "compact"}
+          data-composer-expanded={
+            composerExpanded() || composerForceExpanded() ? "true" : "false"
+          }
+          data-composer-shape={
+            composerExpanded() || composerForceExpanded()
+              ? "expanded"
+              : "compact"
+          }
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
@@ -10356,13 +10367,6 @@ export default function SendMessage(props: SendMessageProps) {
                       </div>
                     )}
                   </For>
-
-                  <AttachmentUploadSummaryLine
-                    summary={attachmentUploadSummary()}
-                    onRetryFailed={() =>
-                      composerAttachmentUploads.retryAllFailed()
-                    }
-                  />
                 </div>
               </Show>
               <Show when={visibleArtifactMentions().length > 0}>

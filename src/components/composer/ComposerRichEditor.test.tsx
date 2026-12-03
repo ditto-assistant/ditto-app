@@ -156,4 +156,53 @@ describe("ComposerRichEditor", () => {
     dispatchPaste(unlockedField!, "0123456789abcdef")
     expect(unlockedField!.value).toBe("0123456789abcdef")
   })
+
+  it("inserts plain text when clipboard carries a string-kind image flavor, and delegates file items", () => {
+    let field: ComposerTextElement | undefined
+    const formPaste = vi.fn()
+
+    render(() => (
+      <form onPaste={formPaste}>
+        <ComposerRichEditor
+          ref={(el) => {
+            field = el
+          }}
+        />
+      </form>
+    ))
+
+    const stringImagePaste = new Event("paste", {
+      bubbles: true,
+      cancelable: true,
+    }) as ClipboardEvent
+    Object.defineProperty(stringImagePaste, "clipboardData", {
+      value: {
+        files: [],
+        items: [
+          { kind: "string", type: "text/plain" },
+          { kind: "string", type: "image/svg+xml" },
+        ],
+        getData: (type: string) =>
+          type === "text/plain" ? "copied label" : "",
+      },
+    })
+    field!.dispatchEvent(stringImagePaste)
+    expect(field!.value).toBe("copied label")
+
+    const fileItemPaste = new Event("paste", {
+      bubbles: true,
+      cancelable: true,
+    }) as ClipboardEvent
+    Object.defineProperty(fileItemPaste, "clipboardData", {
+      value: {
+        files: [],
+        items: [{ kind: "file", type: "image/png" }],
+        getData: () => "",
+      },
+    })
+    field!.dispatchEvent(fileItemPaste)
+    expect(fileItemPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(2)
+    expect(field!.value).toBe("copied label")
+  })
 })

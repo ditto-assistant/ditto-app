@@ -80,6 +80,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { answeredByMockFetchLegacy, fetchWithDittoHeaders } from "./mockFetch"
+import { applySimulatorUploadFault } from "./simulatorUploadFaults"
 import {
   clearSimulatorProfileAvatar,
   getSimulatorProfileAvatarURL,
@@ -8795,6 +8796,17 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     // Under the benchmark transport the answer is built after the request's
     // latency, as a server's is (DITTO-3065); a no-op without simWire.
     await awaitSimulatorLatency(record, options.signal)
+    const uploadFault = await applySimulatorUploadFault(
+      new URL(requestPath, "https://simulator.local").pathname,
+      options.method ?? "GET",
+      options.body,
+      options.signal
+    )
+    if (uploadFault) {
+      await finishSimulatorRequest(record, options.signal)
+      const bodyText = await uploadFault.text()
+      return { err: parseDittoErrorResponse(uploadFault, bodyText) }
+    }
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).

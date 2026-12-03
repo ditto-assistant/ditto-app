@@ -298,12 +298,6 @@ export class AttachmentUploadQueue<R> {
     this.launch(item, entry.kind, entry.scope)
   }
 
-  retryAllFailed(): void {
-    for (const [item, entry] of [...this.entries]) {
-      if (entry.status === "failed") this.retry(item)
-    }
-  }
-
   /**
    * Cancel and forget one attachment (the user removed it). An attempt a send
    * is already awaiting is left to finish and dropped once that send is done.
