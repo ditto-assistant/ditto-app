@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   aiAppKey,
   CHAT_APPS_PREFS_STORAGE_KEY,
+  chatAppsPrefsStorageKey,
   chatAppsShowLabels,
   chatAppsTileStyle,
   hideChatApp,
@@ -11,6 +12,7 @@ import {
   messagingAppKey,
   parseChatAppsPrefs,
   resetChatAppsPrefsForTests,
+  setChatAppsPrefsAccount,
   setChatAppsShowLabels,
   setChatAppsTileStyle,
   showAllChatApps,
@@ -94,5 +96,67 @@ describe("chatAppsPrefs", () => {
 
     showAllChatApps()
     expect(hiddenChatAppKeys().size).toBe(0)
+  })
+
+  it("synchronizes cross-tab storage updates so label/style toggles do not clobber hidden apps", () => {
+    setChatAppsPrefsAccount("user-tab-sync")
+    const key = chatAppsPrefsStorageKey("user-tab-sync")
+    const slackKey = messagingAppKey("slack")
+
+    // Simulate another tab hiding Slack in localStorage and firing a storage event.
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        showLabels: false,
+        tileStyle: "light",
+        hiddenApps: [slackKey],
+      })
+    )
+    window.dispatchEvent(new StorageEvent("storage", { key }))
+    expect(isChatAppHidden(slackKey)).toBe(true)
+
+    // Changing labels and tile style in this tab must keep Slack hidden.
+    toggleChatAppsLabels()
+    toggleChatAppsTileStyle()
+    expect(chatAppsShowLabels()).toBe(true)
+    expect(chatAppsTileStyle()).toBe("solid")
+    expect(isChatAppHidden(slackKey)).toBe(true)
+
+    const saved = JSON.parse(localStorage.getItem(key) ?? "{}")
+    expect(saved.hiddenApps).toEqual([slackKey])
+    localStorage.removeItem(key)
+  })
+
+  it("scopes preferences per active account UID and reloads cleanly on account switch", () => {
+    const discordKey = messagingAppKey("discord")
+    const slackKey = messagingAppKey("slack")
+
+    setChatAppsPrefsAccount("user-a")
+    hideChatApp(discordKey)
+    setChatAppsTileStyle("solid")
+    setChatAppsShowLabels(true)
+    expect(isChatAppHidden(discordKey)).toBe(true)
+    expect(chatAppsTileStyle()).toBe("solid")
+    expect(chatAppsShowLabels()).toBe(true)
+
+    // Switching to account B must not inherit account A's choices.
+    setChatAppsPrefsAccount("user-b")
+    expect(isChatAppHidden(discordKey)).toBe(false)
+    expect(chatAppsTileStyle()).toBe("light")
+    expect(chatAppsShowLabels()).toBe(false)
+
+    // Account B saves its own independent choices.
+    hideChatApp(slackKey)
+    expect(isChatAppHidden(slackKey)).toBe(true)
+
+    // Switching back to account A restores A's preferences without B's hidden apps.
+    setChatAppsPrefsAccount("user-a")
+    expect(isChatAppHidden(discordKey)).toBe(true)
+    expect(isChatAppHidden(slackKey)).toBe(false)
+    expect(chatAppsTileStyle()).toBe("solid")
+    expect(chatAppsShowLabels()).toBe(true)
+
+    localStorage.removeItem(chatAppsPrefsStorageKey("user-a"))
+    localStorage.removeItem(chatAppsPrefsStorageKey("user-b"))
   })
 })

@@ -9,6 +9,13 @@ export interface ChatAppsPrefs {
 
 export const CHAT_APPS_PREFS_STORAGE_KEY = "ditto.v2.chatAppsPrefs"
 
+export function chatAppsPrefsStorageKey(uid?: string | null): string {
+  const normalized = uid?.trim()
+  return normalized
+    ? `${CHAT_APPS_PREFS_STORAGE_KEY}:${normalized}`
+    : CHAT_APPS_PREFS_STORAGE_KEY
+}
+
 export const CHAT_APPS_PREFS_DEFAULTS: ChatAppsPrefs = {
   showLabels: false,
   tileStyle: "light",
@@ -48,24 +55,31 @@ export function parseChatAppsPrefs(value: unknown): ChatAppsPrefs {
   return { showLabels, tileStyle, hiddenApps }
 }
 
-function readStoredChatAppsPrefs(): ChatAppsPrefs {
+let activeAccountUid: string | null = null
+
+function readStoredChatAppsPrefs(
+  uid: string | null = activeAccountUid
+): ChatAppsPrefs {
   try {
-    const raw = localStorage.getItem(CHAT_APPS_PREFS_STORAGE_KEY)
+    const raw = localStorage.getItem(chatAppsPrefsStorageKey(uid))
     return raw ? parseChatAppsPrefs(JSON.parse(raw)) : parseChatAppsPrefs(null)
   } catch {
     return parseChatAppsPrefs(null)
   }
 }
 
-function persistChatAppsPrefs(prefs: ChatAppsPrefs): void {
+function persistChatAppsPrefs(
+  prefs: ChatAppsPrefs,
+  uid: string | null = activeAccountUid
+): void {
   try {
-    localStorage.setItem(CHAT_APPS_PREFS_STORAGE_KEY, JSON.stringify(prefs))
+    localStorage.setItem(chatAppsPrefsStorageKey(uid), JSON.stringify(prefs))
   } catch {
     // Private mode / quota — keep the choice for this session.
   }
 }
 
-const initial = readStoredChatAppsPrefs()
+const initial = readStoredChatAppsPrefs(activeAccountUid)
 
 const [showLabelsSignal, setShowLabelsSignal] = createSignal<boolean>(
   initial.showLabels
@@ -77,8 +91,36 @@ const [hiddenAppsSignal, setHiddenAppsSignal] = createSignal<
   ReadonlySet<string>
 >(new Set(initial.hiddenApps))
 
+function applyLoadedChatAppsPrefs(loaded: ChatAppsPrefs): void {
+  setShowLabelsSignal(loaded.showLabels)
+  setTileStyleSignal(loaded.tileStyle)
+  setHiddenAppsSignal(new Set(loaded.hiddenApps))
+  flush()
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    const key = chatAppsPrefsStorageKey(activeAccountUid)
+    if (event.key === key || event.key === null) {
+      applyLoadedChatAppsPrefs(readStoredChatAppsPrefs(activeAccountUid))
+    }
+  })
+}
+
+/**
+ * Scope chat-app sidebar preferences to the active signed-in UID so switching
+ * accounts in the same browser never carries one account's hidden apps or tile
+ * style onto another account.
+ */
+export function setChatAppsPrefsAccount(uid: string | null | undefined): void {
+  const normalized = uid?.trim() || null
+  if (normalized === activeAccountUid) return
+  activeAccountUid = normalized
+  applyLoadedChatAppsPrefs(readStoredChatAppsPrefs(activeAccountUid))
+}
+
 function snapshotAndPersist(next: ChatAppsPrefs): void {
-  persistChatAppsPrefs(next)
+  persistChatAppsPrefs(next, activeAccountUid)
   flush()
 }
 
@@ -153,20 +195,16 @@ export function showAllChatApps(): void {
 
 /** Reloads module signals from localStorage (used by tests after seeding storage). */
 export function hydrateChatAppsPrefsForTests(): void {
-  const loaded = readStoredChatAppsPrefs()
-  setShowLabelsSignal(loaded.showLabels)
-  setTileStyleSignal(loaded.tileStyle)
-  setHiddenAppsSignal(new Set(loaded.hiddenApps))
-  flush()
+  applyLoadedChatAppsPrefs(readStoredChatAppsPrefs(activeAccountUid))
 }
 
 /** Resets module signals and removes stored preferences between test cases. */
 export function resetChatAppsPrefsForTests(): void {
-  setShowLabelsSignal(CHAT_APPS_PREFS_DEFAULTS.showLabels)
-  setTileStyleSignal(CHAT_APPS_PREFS_DEFAULTS.tileStyle)
-  setHiddenAppsSignal(new Set<string>())
-  flush()
+  const prevKey = chatAppsPrefsStorageKey(activeAccountUid)
+  activeAccountUid = null
+  applyLoadedChatAppsPrefs({ ...CHAT_APPS_PREFS_DEFAULTS, hiddenApps: [] })
   try {
+    localStorage.removeItem(prevKey)
     localStorage.removeItem(CHAT_APPS_PREFS_STORAGE_KEY)
   } catch {
     // Ignore unavailable storage in non-DOM test environments.
