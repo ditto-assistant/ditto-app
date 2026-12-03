@@ -46,7 +46,6 @@ import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
 import MemoryShareDialog from "./MemoryShareDialog"
 import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
-import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
 import { usageCostLabel } from "./TokenUsageDisplay"
 import UsageDetailsDialog from "./UsageDetailsDialog"
@@ -78,7 +77,7 @@ interface MessageActionsProps {
   canCopy?: boolean
   /** A rating requires an actual output to evaluate, not activity alone. */
   canEvaluate?: boolean
-  /** Assistant default: Copy + More, with feedback inside More. */
+  /** Assistant default: Copy + More. */
   compact?: boolean
   /** Whether this row currently contains rendered Markdown that can be flattened. */
   canCopyUnformatted?: boolean
@@ -198,7 +197,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     isOptimistic: props.isOptimistic,
   }))
   const [copied, setCopied] = createSignal(false)
-  const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
   const [usageDialogOpen, setUsageDialogOpen] = createSignal(false)
   // Every reply carries these menus, but few are ever opened: mount each
@@ -209,7 +207,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   }
   const shareDialogMounted = openedOnce(shareDialogOpen)
   const usageDialogMounted = openedOnce(usageDialogOpen)
-  const flagDialogMounted = openedOnce(flagDialogOpen)
   // The model that answered, named as the model picker names it, and the price.
   const readModelName = modelNameReader(useOptionalQueryClient())
   const usageSummary = () => {
@@ -386,18 +383,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
     feedback.toggleFeedback(type)
-  }
-
-  const handleFlagSubmit = async (
-    reason: Parameters<typeof feedback.submitFlag>[0],
-    details?: string
-  ) => {
-    const success = await feedback.submitFlag(reason, details)
-    if (success) {
-      setFlagDialogOpen(false)
-      toast.success(t(msg("Report submitted. Thank you.")))
-    }
-    return success
   }
 
   const handleReadAloud = () => {
@@ -591,9 +576,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
-              // The report dialog or composer owns focus after its menu item is selected.
+              // The dialog or composer owns focus after its menu item is selected.
               if (
-                flagDialogOpen() ||
                 shareDialogOpen() ||
                 usageDialogOpen() ||
                 editFromMenu ||
@@ -693,41 +677,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   </span>
                 </DropdownMenuItem>
               </Show>
-            </Show>
-            <Show
-              when={
-                !props.isUser &&
-                props.compact &&
-                props.canEvaluate !== false &&
-                !props.hideActions.feedback &&
-                isWritable()
-              }
-            >
-              <DropdownMenuItem
-                class="gap-2"
-                disabled={props.isOptimistic || feedback.isSubmitting()}
-                onSelect={() => handleFeedbackClick("like")}
-              >
-                <ResponseActionIcon name="positive" />
-                <span>
-                  {feedback.feedbackType() === "like"
-                    ? t(msg("Remove like"))
-                    : t(msg("Helpful response"))}
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                class="gap-2"
-                disabled={props.isOptimistic || feedback.isSubmitting()}
-                onSelect={() => handleFeedbackClick("dislike")}
-              >
-                <ResponseActionIcon name="negative" />
-                <span>
-                  {feedback.feedbackType() === "dislike"
-                    ? t(msg("Remove dislike"))
-                    : t(msg("Unhelpful response"))}
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
             </Show>
             <Show when={!props.isUser && props.canCopyUnformatted}>
               <DropdownMenuItem
@@ -859,26 +808,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
             <Show
               when={
-                !props.isUser && !props.hideActions.feedback && isWritable()
-              }
-            >
-              <DropdownMenuItem
-                class="gap-2"
-                disabled={props.isOptimistic || feedback.isSubmitting()}
-                onSelect={() => {
-                  triggerLightHaptic()
-                  setFlagDialogOpen(true)
-                }}
-              >
-                <ResponseActionIcon name="flag" />
-                <span>
-                  <T>Report response</T>
-                </span>
-              </DropdownMenuItem>
-            </Show>
-
-            <Show
-              when={
                 !props.hideActions.delete &&
                 props.canDelete !== false &&
                 isWritable()
@@ -968,14 +897,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             returnFocus={() => moreActionsTrigger}
           />
         )}
-      </Show>
-      <Show when={flagDialogMounted()}>
-        <FeedbackFlagDialog
-          open={flagDialogOpen()}
-          onSubmit={handleFlagSubmit}
-          onClose={() => setFlagDialogOpen(false)}
-          returnFocus={() => moreActionsTrigger}
-        />
       </Show>
     </div>
   )
