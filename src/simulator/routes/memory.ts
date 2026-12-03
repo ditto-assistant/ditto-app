@@ -637,4 +637,7 @@ export const memoryRoutes: SimulatorRoute[] = [
     dictationCount += 1
     return { text }
   }),
+  route("POST", "/api/v4/users/:userID/transcribe/realtime-token", () =>
+    failure(503, "realtime dictation unavailable in simulator")
+  ),
 ]

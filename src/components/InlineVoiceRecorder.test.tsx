@@ -4,6 +4,7 @@ import { toast } from "@/lib/toast"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal, flush } from "solid-js"
 import InlineVoiceRecorder from "./InlineVoiceRecorder"
+import type { RealtimeDictationStatus } from "@/hooks/useRealtimeDictation"
 import type { VoicePhase } from "@/hooks/useVoiceRecorder"
 import type { JSX } from "@solidjs/web"
 
@@ -12,6 +13,10 @@ const mockTriggerHaptic = vi.fn()
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockOpenNativeAppSettings = vi.fn(async () => true)
 const mockAudioFile = new File(["audio"], "voice.webm", { type: "audio/webm" })
+const mockWavFile = new File(["wav"], "voice-dictation.wav", {
+  type: "audio/wav",
+})
+
 let mockRecorderPhase: VoicePhase = {
   state: "post-recording",
   audioFile: mockAudioFile,
@@ -38,8 +43,53 @@ const mockRecorder = {
   transcribe: vi.fn(async (): Promise<string | null> => null),
 }
 
+let dictationStatusSignal: ReturnType<
+  typeof createSignal<RealtimeDictationStatus>
+>
+let dictationPartialSignal: ReturnType<typeof createSignal<string>>
+let dictationLiveTextSignal: ReturnType<typeof createSignal<string>>
+let dictationFallbackNoticeSignal: ReturnType<
+  typeof createSignal<string | null>
+>
+let dictationErrorSignal: ReturnType<typeof createSignal<string | null>>
+let dictationPermissionErrorSignal: ReturnType<
+  typeof createSignal<typeof mockPermissionError>
+>
+let capturedOnLiveText: ((text: string) => void) | undefined
+
+const mockDictation = {
+  status: () => dictationStatusSignal[0](),
+  transcript: () => ({
+    baseText: "",
+    committedSegments: [],
+    partialText: dictationPartialSignal[0](),
+  }),
+  liveText: () => dictationLiveTextSignal[0](),
+  partialText: () => dictationPartialSignal[0](),
+  recordingTime: () => 4,
+  levelBars: () => [20, 45, 70, 50, 25],
+  fallbackNotice: () => dictationFallbackNoticeSignal[0](),
+  error: () => dictationErrorSignal[0](),
+  permissionError: () => dictationPermissionErrorSignal[0](),
+  fallbackAudioFile: () => mockWavFile,
+  start: vi.fn(async () => {}),
+  stop: vi.fn(async (): Promise<string | null> => "Plan my afternoon"),
+  cancel: vi.fn(() => "Existing draft"),
+  retryBatchTranscribe: vi.fn(
+    async (): Promise<string | null> => "Retried transcript"
+  ),
+  getFallbackAudioFile: vi.fn(() => mockWavFile),
+}
+
 vi.mock("@/hooks/useVoiceRecorder", () => ({
   useVoiceRecorder: () => mockRecorder,
+}))
+
+vi.mock("@/hooks/useRealtimeDictation", () => ({
+  useRealtimeDictation: (opts?: { onLiveText?: (text: string) => void }) => {
+    capturedOnLiveText = opts?.onLiveText
+    return mockDictation
+  },
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
@@ -85,6 +135,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 }))
 
 vi.mock("lucide-solid", () => ({
+  AlertCircle: () => <span />,
   AudioWaveform: () => <span />,
   Loader2: () => <span />,
   PenLine: () => <span />,
@@ -95,6 +146,7 @@ vi.mock("lucide-solid", () => ({
 describe("InlineVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    capturedOnLiveText = undefined
     mockEnsureAIDataConsent.mockResolvedValue(true)
     mockOpenNativeAppSettings.mockResolvedValue(true)
     mockRecorderPhase = {
@@ -104,63 +156,156 @@ describe("InlineVoiceRecorder", () => {
     mockRecorderError =
       "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead."
     mockPermissionError = null
+
+    dictationStatusSignal = createSignal<RealtimeDictationStatus>("streaming")
+    dictationPartialSignal = createSignal("")
+    dictationLiveTextSignal = createSignal("")
+    dictationFallbackNoticeSignal = createSignal<string | null>(null)
+    dictationErrorSignal = createSignal<string | null>(null)
+    dictationPermissionErrorSignal =
+      createSignal<typeof mockPermissionError>(null)
+    mockDictation.stop.mockResolvedValue("Plan my afternoon")
   })
 
-  it("inserts a dictation transcript after stopping without attaching audio", async () => {
-    mockRecorderError = null
-    mockRecorder.transcribe.mockResolvedValueOnce("Plan my afternoon")
-    const onTranscribe = vi.fn()
+  it("streams live dictation with compact level indicator and commits final text on stop", async () => {
+    const onLiveText = vi.fn()
+    const onDictationComplete = vi.fn()
     const onAttachAudio = vi.fn()
+
     render(() => (
       <InlineVoiceRecorder
         dictation
+        initialText="Today:"
         onAttachAudio={onAttachAudio}
-        onTranscribe={onTranscribe}
+        onTranscribe={vi.fn()}
+        onLiveText={onLiveText}
+        onDictationComplete={onDictationComplete}
         onCancel={vi.fn()}
       />
     ))
+
     await vi.waitFor(() => {
-      expect(onTranscribe).toHaveBeenCalledWith("Plan my afternoon")
+      expect(mockEnsureAIDataConsent).toHaveBeenCalledWith(
+        "voice_transcription"
+      )
+      expect(mockDictation.start).toHaveBeenCalledWith("Today:")
     })
-    expect(mockEnsureAIDataConsent).toHaveBeenCalledWith("voice_transcription")
-    expect(mockRecorder.transcribe).toHaveBeenCalledOnce()
+
+    expect(screen.getByTestId("dictation-level-indicator")).toBeInTheDocument()
+    expect(screen.getByTestId("dictation-status-label")).toHaveTextContent(
+      "Listening…"
+    )
+
+    // Partial transcript streams live into composer
+    capturedOnLiveText?.("Today: Plan my")
+    dictationPartialSignal[1]("Plan my")
+    flush()
+    expect(onLiveText).toHaveBeenCalledWith("Today: Plan my")
+    expect(screen.getByTestId("dictation-status-label")).toHaveTextContent(
+      "Dictating live"
+    )
+
+    fireEvent.click(screen.getByLabelText("Stop recording"))
+    await vi.waitFor(() => {
+      expect(onDictationComplete).toHaveBeenCalledWith("Plan my afternoon")
+    })
     expect(onAttachAudio).not.toHaveBeenCalled()
   })
 
-  it("keeps a failed dictation for manual retry instead of transcribing in a loop", async () => {
-    const [phase, setPhase] = createSignal<VoicePhase>({
-      state: "post-recording",
-      audioFile: mockAudioFile,
+  it("restores pre-dictation draft when live dictation is canceled", async () => {
+    const onRestoreText = vi.fn()
+    const onCancel = vi.fn()
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        initialText="Existing draft"
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onRestoreText={onRestoreText}
+        onCancel={onCancel}
+      />
+    ))
+
+    await vi.waitFor(() => {
+      expect(mockDictation.start).toHaveBeenCalledOnce()
     })
-    const phaseSpy = vi.spyOn(mockRecorder, "phase").mockImplementation(phase)
-    try {
-      render(() => (
-        <InlineVoiceRecorder
-          dictation
-          onAttachAudio={vi.fn()}
-          onTranscribe={vi.fn()}
-          onCancel={vi.fn()}
-        />
-      ))
-      await vi.waitFor(() => {
-        expect(mockRecorder.transcribe).toHaveBeenCalledOnce()
-      })
-      setPhase({ state: "transcribing", audioFile: mockAudioFile })
-      flush()
-      setPhase({ state: "post-recording", audioFile: mockAudioFile })
-      flush()
-      expect(mockRecorder.transcribe).toHaveBeenCalledOnce()
-      expect(screen.getByLabelText("Transcribe to text")).toBeEnabled()
-      fireEvent.click(screen.getByLabelText("Transcribe to text"))
-      await vi.waitFor(() => {
-        expect(mockRecorder.transcribe).toHaveBeenCalledTimes(2)
-      })
-    } finally {
-      phaseSpy.mockRestore()
-    }
+
+    fireEvent.click(screen.getByLabelText("Cancel recording"))
+    expect(mockDictation.cancel).toHaveBeenCalledOnce()
+    expect(onRestoreText).toHaveBeenCalledWith("Existing draft")
+    expect(onCancel).toHaveBeenCalledOnce()
   })
 
-  it("keeps attach/transcribe actions visible when transcription fails", () => {
+  it("surfaces fallback notice and manual retry recovery when streaming falls back and batch fails", async () => {
+    dictationStatusSignal[1]("fallback-recording")
+    dictationFallbackNoticeSignal[1](
+      "Live dictation unavailable. Recording will transcribe when you stop."
+    )
+    mockDictation.stop.mockResolvedValueOnce(null)
+
+    const onDictationComplete = vi.fn()
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={onDictationComplete}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByTestId("dictation-fallback-notice")).toHaveTextContent(
+      "Live dictation unavailable"
+    )
+    expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
+      "data-dictation-mode",
+      "fallback"
+    )
+
+    // Simulate batch failure entering post-recording recovery
+    dictationStatusSignal[1]("post-recording")
+    dictationErrorSignal[1](
+      "Transcription failed. Your audio has been saved. Temporary error"
+    )
+    flush()
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Transcription failed. Your audio has been saved."
+    )
+    fireEvent.click(screen.getByLabelText("Transcribe to text"))
+    await vi.waitFor(() => {
+      expect(mockDictation.retryBatchTranscribe).toHaveBeenCalledOnce()
+      expect(onDictationComplete).toHaveBeenCalledWith("Retried transcript")
+    })
+  })
+
+  it("aborts live dictation when AI data consent is denied", async () => {
+    mockEnsureAIDataConsent.mockResolvedValue(false)
+    const onCancel = vi.fn()
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onCancel={onCancel}
+      />
+    ))
+
+    await vi.waitFor(() => {
+      expect(toast.info).toHaveBeenCalledWith(
+        "AI processing permission is required before transcription."
+      )
+      expect(onCancel).toHaveBeenCalledOnce()
+    })
+    expect(mockDictation.start).not.toHaveBeenCalled()
+  })
+
+  it("keeps attach/transcribe actions visible when audio-message transcription fails", () => {
     const onAttachAudio = vi.fn()
     const onTranscribe = vi.fn()
     const onCancel = vi.fn()
@@ -189,7 +334,7 @@ describe("InlineVoiceRecorder", () => {
     expect(onCancel).not.toHaveBeenCalled()
   })
 
-  it("does not transcribe when AI data consent is denied", async () => {
+  it("does not transcribe audio message when AI data consent is denied", async () => {
     mockEnsureAIDataConsent.mockResolvedValue(false)
     const onAttachAudio = vi.fn()
     const onTranscribe = vi.fn()
@@ -215,7 +360,7 @@ describe("InlineVoiceRecorder", () => {
     expect(onTranscribe).not.toHaveBeenCalled()
   })
 
-  it("offers transcription and raw audio after a successful recording", () => {
+  it("offers transcription and raw audio after a successful audio-message recording", () => {
     mockRecorderError = null
 
     render(() => (

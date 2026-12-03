@@ -305,6 +305,21 @@ describe("composer reply preview and audio bar layout", () => {
     )
   })
 
+  it("keeps the composer textarea visible above the dictation controls during live dictation without overlapping controls", () => {
+    expect(studioChatStyles).toMatch(
+      /\.composer-form-body\[data-voice-recording="true"\]:not\(\s*\[data-voice-dictating="true"\]\s*\)\s*\.composer-message-box-row\s*\{\s*display:\s*none !important;/
+    )
+    expect(studioChatStyles).toMatch(
+      /\.composer-form-body\[data-voice-dictating="true"\]\s*\.composer-message-box-row\s*\{[\s\S]*?grid-column:\s*1 \/ -1;[\s\S]*?grid-row:\s*auto;[\s\S]*?order:\s*0;/
+    )
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-voice-recording="true"\]:not\(\s*\[data-voice-dictating="true"\]\s*\)\s*\.composer-message-box-row\s*\{\s*display:\s*none !important;/
+    )
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-voice-dictating="true"\]\s*\.composer-message-box-row\s*\{[\s\S]*?grid-column:\s*1 \/ -1;[\s\S]*?grid-row:\s*auto;[\s\S]*?order:\s*0;/
+    )
+  })
+
   it("clears the desktop context deck above the composer when the read-aloud audio bar is visible", () => {
     expect(studioChatStyles).toMatch(
       /\.audio-controls-overlay:has\([\s\S]*?\[data-v2-composer-layout="context"\][\s\S]*?\)\s*\{\s*margin-bottom:\s*64px;/
