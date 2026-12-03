@@ -1,9 +1,7 @@
 import { createSignal, flush } from "solid-js"
-import type { AppTileStyle } from "./appTileBrand"
 
 export interface ChatAppsPrefs {
   showLabels: boolean
-  tileStyle: AppTileStyle
   hiddenApps: readonly string[]
 }
 
@@ -18,11 +16,8 @@ export function chatAppsPrefsStorageKey(uid?: string | null): string {
 
 export const CHAT_APPS_PREFS_DEFAULTS: ChatAppsPrefs = {
   showLabels: false,
-  tileStyle: "light",
   hiddenApps: [],
 }
-
-const TILE_STYLES = new Set<string>(["light", "solid"])
 
 export const messagingAppKey = (provider: string): string =>
   `provider:${provider}`
@@ -38,10 +33,6 @@ export function parseChatAppsPrefs(value: unknown): ChatAppsPrefs {
     typeof record.showLabels === "boolean"
       ? record.showLabels
       : CHAT_APPS_PREFS_DEFAULTS.showLabels
-  const tileStyle: AppTileStyle =
-    typeof record.tileStyle === "string" && TILE_STYLES.has(record.tileStyle)
-      ? (record.tileStyle as AppTileStyle)
-      : CHAT_APPS_PREFS_DEFAULTS.tileStyle
   const hiddenApps = Array.isArray(record.hiddenApps)
     ? Array.from(
         new Set(
@@ -52,7 +43,7 @@ export function parseChatAppsPrefs(value: unknown): ChatAppsPrefs {
         )
       )
     : []
-  return { showLabels, tileStyle, hiddenApps }
+  return { showLabels, hiddenApps }
 }
 
 let activeAccountUid: string | null = null
@@ -84,16 +75,12 @@ const initial = readStoredChatAppsPrefs(activeAccountUid)
 const [showLabelsSignal, setShowLabelsSignal] = createSignal<boolean>(
   initial.showLabels
 )
-const [tileStyleSignal, setTileStyleSignal] = createSignal<AppTileStyle>(
-  initial.tileStyle
-)
 const [hiddenAppsSignal, setHiddenAppsSignal] = createSignal<
   ReadonlySet<string>
 >(new Set(initial.hiddenApps))
 
 function applyLoadedChatAppsPrefs(loaded: ChatAppsPrefs): void {
   setShowLabelsSignal(loaded.showLabels)
-  setTileStyleSignal(loaded.tileStyle)
   setHiddenAppsSignal(new Set(loaded.hiddenApps))
   flush()
 }
@@ -109,8 +96,8 @@ if (typeof window !== "undefined") {
 
 /**
  * Scope chat-app sidebar preferences to the active signed-in UID so switching
- * accounts in the same browser never carries one account's hidden apps or tile
- * style onto another account.
+ * accounts in the same browser never carries one account's hidden apps or
+ * label preference onto another account.
  */
 export function setChatAppsPrefsAccount(uid: string | null | undefined): void {
   const normalized = uid?.trim() || null
@@ -125,33 +112,18 @@ function snapshotAndPersist(next: ChatAppsPrefs): void {
 }
 
 export const chatAppsShowLabels = showLabelsSignal
-export const chatAppsTileStyle = tileStyleSignal
 export const hiddenChatAppKeys = hiddenAppsSignal
 
 export function setChatAppsShowLabels(show: boolean): void {
   setShowLabelsSignal(show)
   snapshotAndPersist({
     showLabels: show,
-    tileStyle: tileStyleSignal(),
     hiddenApps: [...hiddenAppsSignal()],
   })
 }
 
 export function toggleChatAppsLabels(): void {
   setChatAppsShowLabels(!showLabelsSignal())
-}
-
-export function setChatAppsTileStyle(style: AppTileStyle): void {
-  setTileStyleSignal(style)
-  snapshotAndPersist({
-    showLabels: showLabelsSignal(),
-    tileStyle: style,
-    hiddenApps: [...hiddenAppsSignal()],
-  })
-}
-
-export function toggleChatAppsTileStyle(): void {
-  setChatAppsTileStyle(tileStyleSignal() === "light" ? "solid" : "light")
 }
 
 export function isChatAppHidden(key: string): boolean {
@@ -165,7 +137,6 @@ export function hideChatApp(key: string): void {
   setHiddenAppsSignal(next)
   snapshotAndPersist({
     showLabels: showLabelsSignal(),
-    tileStyle: tileStyleSignal(),
     hiddenApps: [...next],
   })
 }
@@ -177,7 +148,6 @@ export function showChatApp(key: string): void {
   setHiddenAppsSignal(next)
   snapshotAndPersist({
     showLabels: showLabelsSignal(),
-    tileStyle: tileStyleSignal(),
     hiddenApps: [...next],
   })
 }
@@ -188,7 +158,6 @@ export function showAllChatApps(): void {
   setHiddenAppsSignal(next)
   snapshotAndPersist({
     showLabels: showLabelsSignal(),
-    tileStyle: tileStyleSignal(),
     hiddenApps: [],
   })
 }

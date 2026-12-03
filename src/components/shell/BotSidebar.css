@@ -442,21 +442,20 @@
   }
 }
 
-/* A connected app's icon tile (AppAvatar): squircle backdrop that keeps every
-   brand mark legible on any Ditto theme (light, dark, blue Tide, etc.).
-   "light" (default) uses a crisp white neutral tile; "solid" uses the app's
-   own brand color with a high-contrast glyph. */
+/* A connected app's icon tile (AppAvatar): solid brand-color squircle backdrop
+   with a high-contrast glyph so every mark stays legible on any Ditto theme
+   (light, dark, blue Tide, etc.). */
 .app-avatar {
   position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
   border-radius: 26%;
-  background: #ffffff;
-  color: #14161a;
+  background: var(--app-tile-bg, #334155);
+  color: #ffffff;
   box-shadow:
-    inset 0 0 0 1px color-mix(in oklch, var(--app-ink) 13%, transparent),
-    0 1px 2px rgb(0 0 0 / 0.08);
+    inset 0 0 0 1px rgb(255 255 255 / 0.2),
+    0 1px 2px rgb(0 0 0 / 0.14);
   line-height: 0;
   transition:
     background var(--app-motion-state) var(--app-ease-out-quart),
@@ -464,29 +463,21 @@
     transform var(--app-motion-state) var(--app-ease-out-quart);
 }
 
-.app-avatar[data-tile-style="solid"] {
-  background: var(--app-tile-bg, #334155);
-  color: #ffffff;
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.2),
-    0 1px 2px rgb(0 0 0 / 0.14);
-}
-
-.app-avatar[data-tile-style="solid"][data-tile-glyph="white"]
+.app-avatar[data-tile-glyph="white"]
   svg:not(.lucide)
   :is(path, circle, rect, polygon) {
   fill: #ffffff;
 }
 
-.app-avatar[data-tile-style="solid"] svg.lucide {
+.app-avatar svg.lucide {
   color: #ffffff;
 }
 
-.app-avatar[data-tile-style="solid"][data-tile-glyph="full-bleed"] {
+.app-avatar[data-tile-glyph="full-bleed"] {
   overflow: hidden;
 }
 
-.app-avatar[data-tile-style="solid"][data-tile-glyph="full-bleed"] img {
+.app-avatar[data-tile-glyph="full-bleed"] img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -599,48 +590,6 @@
 
 .bot-apps-head__done:hover {
   opacity: 0.9;
-}
-
-.bot-apps-edit-bar {
-  display: flex;
-  align-items: center;
-  padding: 2px 6px 4px;
-}
-
-.bot-apps-style-switch {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--app-line);
-  border-radius: 9px;
-  background: color-mix(in oklch, var(--app-ink) 5%, transparent);
-}
-
-.bot-apps-style-switch__opt {
-  min-height: 26px;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--app-muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background var(--app-motion-state) var(--app-ease-out-quart),
-    color var(--app-motion-state) var(--app-ease-out-quart);
-}
-
-.bot-apps-style-switch__opt:hover {
-  color: var(--app-ink);
-}
-
-.bot-apps-style-switch__opt[aria-pressed="true"] {
-  background: var(--app-surface);
-  color: var(--app-ink);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
 }
 
 .bot-apps-grid {
@@ -1222,7 +1171,6 @@
   .bot-recent .bot-thread__open,
   .bot-apps-head__hidden-pill,
   .bot-apps-head__done,
-  .bot-apps-style-switch__opt,
   .bot-apps-hidden__show-all,
   .bot-apps-empty__show {
     min-height: 44px;
@@ -1246,7 +1194,6 @@
     .bot-recent .bot-thread__open,
     .bot-apps-head__hidden-pill,
     .bot-apps-head__done,
-    .bot-apps-style-switch__opt,
     .bot-apps-hidden__show-all,
     .bot-apps-empty__show
   ) {

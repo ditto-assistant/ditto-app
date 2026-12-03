@@ -1,15 +1,13 @@
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { type AppTileStyle, appTileBrandFor } from "./appTileBrand"
-import { chatAppsTileStyle } from "./chatAppsPrefs"
+import { appTileBrandFor } from "./appTileBrand"
 import { centeredMarkSize } from "./PaperAvatar"
 
 /**
  * A connected app's icon tile (Telegram, Slack, Discord, Claude, ChatGPT/Codex…)
  * wherever the pane, rail, or drill-in header displays it.
  *
- * Uses a high-contrast squircle tile backdrop ("light" neutral white by default,
- * or "solid" brand color when chosen by the user) so blue and monochrome marks
- * never disappear against blue or dark Ditto themes.
+ * Always uses a solid brand-color squircle tile backdrop with a high-contrast
+ * glyph so marks remain legible on every Ditto theme (light or dark).
  */
 export default function AppAvatar(props: {
   provider: string
@@ -18,21 +16,11 @@ export default function AppAvatar(props: {
   active?: boolean
   /** Enable MCP AI-app brand marks (Claude, Codex, OpenAI, Grok, Cursor…). */
   mcpClient?: boolean
-  /** Override the user's chosen tile style when needed. */
-  tileStyle?: AppTileStyle
 }) {
-  const style = (): AppTileStyle => props.tileStyle ?? chatAppsTileStyle()
   const brand = () => appTileBrandFor(props.provider)
   const glyphSize = (): number => {
-    const currentStyle = style()
-    if (currentStyle === "solid") {
-      if (brand().solidGlyph === "full-bleed") return props.size
-      return centeredMarkSize(props.size, brand().solidScale ?? 0.6)
-    }
-    if (brand().solidGlyph === "full-bleed") {
-      return centeredMarkSize(props.size, 0.64)
-    }
-    return centeredMarkSize(props.size, 0.6)
+    if (brand().solidGlyph === "full-bleed") return props.size
+    return centeredMarkSize(props.size, brand().solidScale ?? 0.6)
   }
 
   return (
@@ -45,7 +33,7 @@ export default function AppAvatar(props: {
         "--app-tile-bg": brand().solidBg,
       }}
       data-provider={props.provider}
-      data-tile-style={style()}
+      data-tile-style="solid"
       data-tile-glyph={brand().solidGlyph}
       data-active={props.active ? "" : undefined}
     >

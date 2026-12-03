@@ -5,7 +5,11 @@ import type { ChatAgent } from "@/api/chatAgents"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import ChatAppsSection from "./ChatAppsSection"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
-import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
+import {
+  CHAT_APPS_PREFS_STORAGE_KEY,
+  hydrateChatAppsPrefsForTests,
+  resetChatAppsPrefsForTests,
+} from "./chatAppsPrefs"
 
 const mocks = vi.hoisted(() => ({
   activeProvider: "",
@@ -184,7 +188,13 @@ describe("ChatAppsSection", () => {
     expect(claudePath?.getAttribute("fill")).toBe("#D97757")
   })
 
-  it("switches between light backdrop and solid brand-color tile styles", () => {
+  it("always renders solid brand-color tiles with no light tile toggle", () => {
+    localStorage.setItem(
+      CHAT_APPS_PREFS_STORAGE_KEY,
+      JSON.stringify({ showLabels: false, tileStyle: "light", hiddenApps: [] })
+    )
+    hydrateChatAppsPrefsForTests()
+
     render(() => (
       <ContextMenuProvider>
         <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
@@ -192,17 +202,6 @@ describe("ChatAppsSection", () => {
     ))
 
     const list = screen.getByRole("list", { name: "Apps" })
-    expect(list).toHaveAttribute("data-tile-style", "light")
-    expect(
-      list.querySelector(".app-avatar[data-provider='discord']")
-    ).toHaveAttribute("data-tile-style", "light")
-
-    const styleToggle = screen.getByTestId("apps-toggle-style")
-    expect(styleToggle).toHaveAttribute("aria-pressed", "false")
-    fireEvent.click(styleToggle)
-    flush()
-
-    expect(styleToggle).toHaveAttribute("aria-pressed", "true")
     expect(list).toHaveAttribute("data-tile-style", "solid")
     const discordAvatar = list.querySelector(
       ".app-avatar[data-provider='discord']"
@@ -211,13 +210,15 @@ describe("ChatAppsSection", () => {
     expect(discordAvatar.style.getPropertyValue("--app-tile-bg")).toBe(
       "#5865f2"
     )
+    expect(screen.queryByTestId("apps-toggle-style")).toBeNull()
 
-    // Edit mode also exposes explicit Light tiles / Color tiles selector.
+    // Edit mode does not expose light/color tile style options.
     fireEvent.click(screen.getByTestId("apps-edit-toggle"))
     flush()
-    fireEvent.click(screen.getByTestId("apps-style-light"))
-    flush()
-    expect(list).toHaveAttribute("data-tile-style", "light")
+    expect(screen.queryByTestId("apps-edit-bar")).toBeNull()
+    expect(screen.queryByTestId("apps-style-light")).toBeNull()
+    expect(screen.queryByTestId("apps-style-solid")).toBeNull()
+    expect(list).toHaveAttribute("data-tile-style", "solid")
   })
 
   it("lets users hide apps in edit mode, shows hidden count, and restores them individually or all at once", () => {
@@ -230,16 +231,20 @@ describe("ChatAppsSection", () => {
     // Enter edit mode and hide Discord + Codex.
     fireEvent.click(screen.getByTestId("apps-edit-toggle"))
     flush()
-    expect(screen.getByTestId("apps-edit-bar")).toBeVisible()
+    expect(screen.getByTestId("apps-edit-toggle")).toHaveTextContent("Done")
 
     fireEvent.click(screen.getByRole("button", { name: "Hide Discord" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Hide Codex" }))
     flush()
 
-    // Hidden apps tray appears with restore controls.
+    // Hidden apps tray appears with restore controls and solid tiles.
     const hiddenArea = screen.getByTestId("apps-hidden-area")
     expect(hiddenArea).toBeVisible()
+    expect(screen.getByRole("list", { name: "Hidden apps" })).toHaveAttribute(
+      "data-tile-style",
+      "solid"
+    )
     expect(
       screen.getByRole("button", { name: "Show Discord" })
     ).toBeInTheDocument()

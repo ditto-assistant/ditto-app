@@ -1,8 +1,5 @@
-export type AppTileStyle = "light" | "solid"
-
 /**
- * How the inner icon renders when the user picks the solid brand-color tile
- * style:
+ * How the inner icon renders on a solid brand-color app tile:
  * - "white": recolor the SVG glyph to crisp white over the brand tile fill
  * - "original": keep the glyph's native colors (e.g. Telegram's white plane on
  *   blue circle, Slack's 4-color mark on aubergine)
@@ -11,11 +8,11 @@ export type AppTileStyle = "light" | "solid"
 export type AppTileGlyphMode = "white" | "original" | "full-bleed"
 
 export interface AppTileBrand {
-  /** Solid tile background color when tileStyle === "solid". */
+  /** Solid tile background color. */
   solidBg: string
   /** How the icon renders over solidBg. */
   solidGlyph: AppTileGlyphMode
-  /** Optional mark-to-tile size ratio override for solid tiles. */
+  /** Optional mark-to-tile size ratio override. */
   solidScale?: number
 }
 
