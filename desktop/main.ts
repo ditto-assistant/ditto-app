@@ -17,6 +17,11 @@ import { installLegacyImport } from "./legacyImport"
 import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
+import {
+  type ComputerServiceLike,
+  type ComputerUseCapabilitiesSnapshot,
+  registerComputerPermissions,
+} from "./computerPermissions"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -483,12 +488,54 @@ registerDesktopCapabilities({
   },
 })
 
+// Shared lazily-created ComputerService so Live Mode and Local Computers
+// permission onboarding never spawn two Ditto Computer Use.app helpers.
+let sharedComputerService: ComputerServiceLike | undefined
+function getSharedComputerService(): ComputerServiceLike {
+  if (!sharedComputerService) {
+    const { ComputerService } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/computer-service.cjs")
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/computer-service.cjs"
+          )
+    ) as {
+      ComputerService: new (opts: { dataDir: string }) => ComputerServiceLike
+    }
+    sharedComputerService = new ComputerService({
+      dataDir: app.getPath("userData"),
+    })
+  }
+  return sharedComputerService
+}
+
+let updateIdentityComputerUseCapabilities:
+  | ((snapshot: ComputerUseCapabilitiesSnapshot | null) => void)
+  | undefined
+
+const onComputerUsePermissionsChange = (
+  snapshot: ComputerUseCapabilitiesSnapshot
+) => {
+  updateIdentityComputerUseCapabilities?.(snapshot)
+}
+
 registerComputerLive({
   desktopMainDir,
   nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  getComputerService: getSharedComputerService,
+  onPermissionsChange: onComputerUsePermissionsChange,
+})
+
+registerComputerPermissions({
+  getComputerService: getSharedComputerService,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  onPermissionsChange: onComputerUsePermissionsChange,
 })
 
 registerEdgeNode({
@@ -523,7 +570,7 @@ registerLocalWallet({
   logError: logDesktopError,
 })
 
-registerDesktopIdentity({
+const desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
   appWebContents: desktopAppWebContents,
@@ -579,6 +626,8 @@ registerDesktopIdentity({
     }
   },
 })
+updateIdentityComputerUseCapabilities =
+  desktopIdentityHandle.updateComputerUseCapabilities
 
 let drained = false
 let quitting = false

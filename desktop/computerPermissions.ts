@@ -1,0 +1,256 @@
+import { app, BrowserWindow, ipcMain, shell } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+
+export const COMPUTER_PERMISSIONS_CHANNEL = "desktop:computer-permissions"
+export const COMPUTER_PERMISSIONS_EVENT_CHANNEL =
+  "desktop:computer-permissions-event"
+export const HELPER_BUNDLE_ID = "ai.heyditto.computer-use"
+
+const SYSTEM_SETTINGS_PANES = Object.freeze({
+  accessibility:
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  screenRecording:
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+})
+
+export type ComputerPermissionPane = keyof typeof SYSTEM_SETTINGS_PANES
+
+export interface ComputerUseCapabilitiesSnapshot {
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt: string
+}
+
+export interface ComputerPermissionsStatus {
+  supported: boolean
+  platform: string
+  helperBundleId: string
+  helperRunning: boolean
+  checked: boolean
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt: string | null
+  error: string | null
+}
+
+export interface ComputerServiceLike {
+  readonly paths: { app: string }
+  prepare(): Promise<void>
+  status(): Promise<{
+    enabled: boolean
+    running: boolean
+    accessibility: boolean
+    screenRecording: boolean
+  }>
+  restart(): Promise<unknown>
+  stop(): Promise<unknown>
+}
+
+export interface RegisterComputerPermissionsOptions {
+  getComputerService: () => ComputerServiceLike
+  trustedSender: (event: IpcMainInvokeEvent) => boolean
+  isAppContents: (contents: WebContents) => boolean
+  logError: (message: string, error?: unknown) => void
+  onPermissionsChange?: (snapshot: ComputerUseCapabilitiesSnapshot) => void
+  platform?: string
+  openExternal?: (url: string) => Promise<void>
+  showItemInFolder?: (fullPath: string) => void
+  now?: () => Date
+}
+
+function isPane(value: unknown): value is ComputerPermissionPane {
+  return value === "accessibility" || value === "screenRecording"
+}
+
+function sanitizeError(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  return text.trim().slice(0, 200) || "Could not check macOS permissions."
+}
+
+/**
+ * macOS TCC permission onboarding for Ditto Computer Use.app (DITTO-3255).
+ *
+ * Strictly read-only inspection + local System Settings deep-links + helper
+ * restart. Never calls `enable()`, never starts a computer session, and never
+ * activates any remote control relay.
+ */
+export function registerComputerPermissions(
+  options: RegisterComputerPermissionsOptions
+): {
+  refreshIfRunning: () => Promise<ComputerPermissionsStatus>
+  close: () => void
+} {
+  const platform = options.platform ?? process.platform
+  const supported = platform === "darwin"
+  const openExternal =
+    options.openExternal ?? ((url) => shell.openExternal(url))
+  const showItemInFolder =
+    options.showItemInFolder ?? ((fullPath) => shell.showItemInFolder(fullPath))
+  const now = options.now ?? (() => new Date())
+
+  let closed = false
+  let service: ComputerServiceLike | undefined
+  let lastStatus: ComputerPermissionsStatus = {
+    supported,
+    platform,
+    helperBundleId: HELPER_BUNDLE_ID,
+    helperRunning: false,
+    checked: false,
+    accessibility: false,
+    screenRecording: false,
+    checkedAt: null,
+    error: null,
+  }
+  let lastReportedKey: string | null = null
+
+  const emitStatus = (next: ComputerPermissionsStatus) => {
+    lastStatus = next
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
+        window.webContents.send(COMPUTER_PERMISSIONS_EVENT_CHANNEL, next)
+      }
+    }
+    if (next.checked && next.checkedAt) {
+      const key = `${next.accessibility}:${next.screenRecording}`
+      if (key !== lastReportedKey) {
+        lastReportedKey = key
+        options.onPermissionsChange?.({
+          accessibility: next.accessibility,
+          screenRecording: next.screenRecording,
+          checkedAt: next.checkedAt,
+        })
+      }
+    }
+  }
+
+  const getService = () => {
+    service ??= options.getComputerService()
+    return service
+  }
+
+  const queryHelperStatus = async (
+    prepareFirst: boolean
+  ): Promise<ComputerPermissionsStatus> => {
+    if (!supported) return lastStatus
+    try {
+      const svc = getService()
+      if (prepareFirst) {
+        await svc.prepare()
+      }
+      const raw = await svc.status()
+      const running = raw.running === true
+      const checkedAt = running ? now().toISOString() : lastStatus.checkedAt
+      const next: ComputerPermissionsStatus = {
+        supported: true,
+        platform,
+        helperBundleId: HELPER_BUNDLE_ID,
+        helperRunning: running,
+        checked: running,
+        accessibility: running && raw.accessibility === true,
+        screenRecording: running && raw.screenRecording === true,
+        checkedAt,
+        error: null,
+      }
+      emitStatus(next)
+      return next
+    } catch (error) {
+      options.logError("Computer Use permission check failed", error)
+      const next: ComputerPermissionsStatus = {
+        ...lastStatus,
+        helperRunning: false,
+        error: sanitizeError(error),
+      }
+      emitStatus(next)
+      return next
+    }
+  }
+
+  ipcMain.handle(
+    COMPUTER_PERMISSIONS_CHANNEL,
+    async (event, operation: unknown, ...args: unknown[]) => {
+      if (closed || !options.trustedSender(event)) {
+        return { ok: false, code: "unauthorized" }
+      }
+      switch (operation) {
+        case "status": {
+          if (!supported) return { ok: true, value: lastStatus }
+          if (!service) return { ok: true, value: lastStatus }
+          return { ok: true, value: await queryHelperStatus(false) }
+        }
+        case "check": {
+          if (!supported) return { ok: true, value: lastStatus }
+          return { ok: true, value: await queryHelperStatus(true) }
+        }
+        case "open-settings": {
+          const pane = args[0]
+          if (!isPane(pane)) {
+            return { ok: false, code: "invalid-operation" }
+          }
+          if (!supported) {
+            return { ok: false, code: "unsupported" }
+          }
+          try {
+            const svc = getService()
+            await svc.prepare()
+            await openExternal(SYSTEM_SETTINGS_PANES[pane])
+            return { ok: true, value: await queryHelperStatus(false) }
+          } catch (error) {
+            options.logError("Opening macOS System Settings failed", error)
+            return {
+              ok: false,
+              code: "open-settings-failed",
+              message: sanitizeError(error),
+            }
+          }
+        }
+        case "restart-helper": {
+          if (!supported) return { ok: false, code: "unsupported" }
+          try {
+            const svc = getService()
+            await svc.restart()
+            return { ok: true, value: await queryHelperStatus(false) }
+          } catch (error) {
+            options.logError("Restarting Computer Use helper failed", error)
+            return {
+              ok: false,
+              code: "restart-failed",
+              message: sanitizeError(error),
+            }
+          }
+        }
+        case "reveal-helper": {
+          if (!supported) return { ok: false, code: "unsupported" }
+          try {
+            const svc = getService()
+            await svc.prepare()
+            showItemInFolder(svc.paths.app)
+            return { ok: true, value: true }
+          } catch (error) {
+            options.logError("Revealing Computer Use helper failed", error)
+            return {
+              ok: false,
+              code: "reveal-failed",
+              message: sanitizeError(error),
+            }
+          }
+        }
+        default:
+          return { ok: false, code: "invalid-operation" }
+      }
+    }
+  )
+
+  app.on("before-quit", () => {
+    closed = true
+  })
+
+  return {
+    refreshIfRunning: async () => {
+      if (closed || !supported || !service) return lastStatus
+      return queryHelperStatus(false)
+    },
+    close: () => {
+      closed = true
+    },
+  }
+}

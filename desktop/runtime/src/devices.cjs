@@ -12,6 +12,7 @@ class DesktopDevices {
     getKey,
     getHostId = () => null,
     saveHostId = () => {},
+    getComputerUseCapabilities = () => null,
     version,
     onStatus = () => {},
     maintenance,
@@ -22,6 +23,7 @@ class DesktopDevices {
     this.getKey = getKey;
     this.getHostId = getHostId;
     this.saveHostId = saveHostId;
+    this.getComputerUseCapabilities = getComputerUseCapabilities;
     this.version = version;
     this.onStatus = onStatus;
     this.maintenance = maintenance;
@@ -29,6 +31,7 @@ class DesktopDevices {
     this.fetch = fetchImpl;
     const hostId = getHostId();
     this.hostId = typeof hostId === "string" && UUID.test(hostId) ? hostId : null;
+    this.computerUseCapabilities = null;
     this.socket = null;
     this.enabled = false;
     this.paired = new Set();
@@ -55,6 +58,45 @@ class DesktopDevices {
     const url = new URL(route, this.apiBase);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return url.toString();
+  }
+  buildCapabilities() {
+    const computerUse =
+      this.computerUseCapabilities ?? this.getComputerUseCapabilities?.() ?? null;
+    return {
+      harnesses: [],
+      attachments: false,
+      headless: false,
+      teleport: true,
+      ...(computerUse && typeof computerUse === "object"
+        ? {
+            computerUse: {
+              accessibility: computerUse.accessibility === true,
+              screenRecording: computerUse.screenRecording === true,
+              ...(typeof computerUse.checkedAt === "string" && computerUse.checkedAt
+                ? { checkedAt: computerUse.checkedAt }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
+  updateComputerUseCapabilities(snapshot) {
+    this.computerUseCapabilities =
+      snapshot && typeof snapshot === "object"
+        ? {
+            accessibility: snapshot.accessibility === true,
+            screenRecording: snapshot.screenRecording === true,
+            ...(typeof snapshot.checkedAt === "string" && snapshot.checkedAt
+              ? { checkedAt: snapshot.checkedAt }
+              : {}),
+          }
+        : null;
+    if (this.state.online && this.socket) {
+      this.send({
+        type: "host.capabilities",
+        capabilities: this.buildCapabilities(),
+      });
+    }
   }
   start() {
     this.getKey();
@@ -89,7 +131,7 @@ class DesktopDevices {
         name: os.hostname().replace(/\.local$/, ""),
         platform: os.platform(),
         version: this.version,
-        capabilities: { harnesses: [], attachments: false, headless: false, teleport: true },
+        capabilities: this.buildCapabilities(),
       });
     });
     socket.on("message", (bytes) => {

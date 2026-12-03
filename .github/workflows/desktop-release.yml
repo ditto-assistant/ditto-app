@@ -207,10 +207,7 @@ jobs:
             # judges first on a quarantined download (DITTO-2435): require it
             # signed by our team, notarized and stapled, with a notarized app inside.
             bash "$GITHUB_WORKSPACE/scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$VERSION" "$DESKTOP_TEAM_ID"
-            codesign --verify --deep --strict --verbose=2 "$app"
-            online="$GITHUB_WORKSPACE/scripts/desktop/apple-online-check.sh"
-            bash "$online" spctl --assess --type execute --verbose=2 "$app"
-            bash "$online" xcrun stapler validate "$app"
+            bash "$GITHUB_WORKSPACE/scripts/desktop/verify-signatures.sh" "$app" "$DESKTOP_TEAM_ID"
             # Verify the exact archive shipped to Squirrel, not only the
             # neighboring unpacked app that electron-builder produced.
             zip="Ditto-$VERSION-mac-arm64.zip"
@@ -221,9 +218,7 @@ jobs:
             [ -d "$zipped_app" ]
             bundled_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$zipped_app/Contents/Info.plist")"
             [ "$bundled_version" = "$VERSION" ] || { echo "::error::ZIP bundle version does not match the release version"; exit 1; }
-            codesign --verify --deep --strict --verbose=2 "$zipped_app"
-            bash "$online" spctl --assess --type execute --verbose=2 "$zipped_app"
-            bash "$online" xcrun stapler validate "$zipped_app"
+            bash "$GITHUB_WORKSPACE/scripts/desktop/verify-signatures.sh" "$zipped_app" "$DESKTOP_TEAM_ID"
           fi
           shasum -a 256 Ditto-*-mac-arm64.dmg Ditto-*-mac-arm64.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt

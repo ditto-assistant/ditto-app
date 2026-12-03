@@ -133,6 +133,10 @@ export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
 // chain gamma with a wallet and spends it at Ditto for usage credits. The
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+// Local computers (DITTO-3253 / DITTO-3255): macOS Computer Use permission
+// onboarding in Ditto Desktop and enrolled host capability reporting. Ships off
+// globally with no overrides; fails closed while unresolved.
+export const FLAG_LOCAL_COMPUTERS = "local_computers"
 
 // On-demand managed Bittensor spending wallets (DITTO-3510 / DITTO-3515):
 // strictly separate from sign-in wallets. Ships OFF by default.

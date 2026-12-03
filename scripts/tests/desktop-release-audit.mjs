@@ -40,6 +40,10 @@ for (const [snippet, reason] of [
     "fail when signing is required but unavailable",
   ],
   ["config.mac.hardenedRuntime = true", "sign with the hardened runtime"],
+  [
+    'config.mac.sign = join(root, "scripts/desktop/sign-mac.cjs")',
+    "sign Ditto Computer Use.app and sidecars with minimal sidecar entitlements and staple the helper (DITTO-3255)",
+  ],
   ["config.mac.notarize = notarizing", "notarize when credentials exist"],
   [
     "sign: true, writeUpdateInfo: false",
@@ -67,6 +71,12 @@ check(
   !JSON.stringify(builder.extraResources ?? []).includes("google-messages"),
   "electron-builder.yml must not package the Google Messages bridge"
 )
+check(
+  typeof builder.mac?.extendInfo?.NSScreenCaptureUsageDescription ===
+    "string" &&
+    builder.mac.extendInfo.NSScreenCaptureUsageDescription.trim().length > 0,
+  "electron-builder.yml must declare NSScreenCaptureUsageDescription for macOS Screen Recording"
+)
 
 const entitlements = read("desktop/entitlements.mac.plist")
 const granted = [...entitlements.matchAll(/<key>([^<]+)<\/key>/g)]
@@ -85,6 +95,15 @@ check(
       "com.apple.security.device.audio-input",
     ]),
   `hardened-runtime entitlements changed (${granted.join(", ")}); review and update this audit deliberately`
+)
+
+const sidecarEntitlements = read("desktop/entitlements.sidecar.plist")
+const sidecarGranted = [...sidecarEntitlements.matchAll(/<key>([^<]+)<\/key>/g)]
+  .map((m) => m[1])
+  .sort()
+check(
+  sidecarGranted.length === 0,
+  `desktop/entitlements.sidecar.plist must stay minimal with no relaxed entitlements (found: ${sidecarGranted.join(", ")})`
 )
 
 const workflow = parse(read(".github/workflows/desktop-release.yml"))
@@ -119,8 +138,14 @@ for (const [snippet, reason] of [
   ["bun install --frozen-lockfile", "install from the lockfile"],
   ["bun run desktop:dist", "build through desktop:dist"],
   ["hdiutil verify", "verify the DMG"],
-  ["codesign --verify --deep --strict", "verify the signature"],
-  ["xcrun stapler validate", "verify the notarization ticket"],
+  [
+    'scripts/desktop/verify-signatures.sh" "$app" "$DESKTOP_TEAM_ID"',
+    "verify Ditto.app, Ditto Computer Use.app and every sidecar signature and entitlements (DITTO-3255)",
+  ],
+  [
+    'scripts/desktop/verify-signatures.sh" "$zipped_app" "$DESKTOP_TEAM_ID"',
+    "verify extracted ZIP Ditto.app, helper and sidecar signatures (DITTO-3255)",
+  ],
   [
     'scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$VERSION" "$DESKTOP_TEAM_ID"',
     "verify the downloadable DMG is signed, notarized and stapled (DITTO-2435)",
@@ -161,15 +186,42 @@ for (const [snippet, reason] of [
   ],
   ["source=Notarized Developer ID", "require Gatekeeper's notarized verdict"],
   ["TeamIdentifier=$team", "require the expected signing team"],
-  ['--type execute "$app"', "assess the app inside the DMG"],
+  [
+    'verify-signatures.sh" "$app" "$team"',
+    "verify Ditto.app, Ditto Computer Use.app and sidecar signatures inside the DMG (DITTO-3255)",
+  ],
 ])
   check(verifyDmg.includes(snippet), `verify-dmg.sh must ${reason}`)
+const verifySignatures = read("scripts/desktop/verify-signatures.sh")
+for (const [snippet, reason] of [
+  ['--verify --deep --strict --verbose=2 "$app"', "deep-verify Ditto.app"],
+  [
+    '--verify --deep --strict --verbose=2 "$helper"',
+    "deep-verify Ditto Computer Use.app",
+  ],
+  [
+    'require_notarized "Ditto Computer Use.app" "$helper"',
+    "require Gatekeeper + stapled ticket on Ditto Computer Use.app",
+  ],
+  ["NSScreenCaptureUsageDescription", "require Screen Recording usage copy"],
+  ["NSAccessibilityUsageDescription", "require Accessibility usage copy"],
+  ["ai.heyditto.computer-use", "pin helper bundle identifier"],
+  ["ditto-computer-launcher", "verify computer-use launcher sidecar"],
+])
+  check(
+    verifySignatures.includes(snippet),
+    `verify-signatures.sh must ${reason}`
+  )
 const publish = read("scripts/desktop-publish-verified.sh")
 check(
   publish.includes(
     'scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$version" "$TEAM_ID"'
   ),
   "the publisher must verify the downloadable DMG before publication (DITTO-2435)"
+)
+check(
+  publish.includes('scripts/desktop/verify-signatures.sh" "$app" "$TEAM_ID"'),
+  "the publisher must verify Ditto.app, helper and sidecar signatures before publication (DITTO-3255)"
 )
 check(
   (publish.match(/"\$dmg" SHA256SUMS\.txt/g) ?? []).length === 2,

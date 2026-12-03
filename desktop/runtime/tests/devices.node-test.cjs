@@ -440,3 +440,77 @@ for (const invalidate of ["stop", "unpair", "close", "offline"]) {
     desktop.stop();
   });
 }
+
+test("DesktopDevices reports computerUse permission capabilities on hello and live updates", async (t) => {
+  const server = new WebSocket.WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(server, "listening");
+  t.after(() => server.close());
+
+  const hostId = randomUUID();
+  const received = [];
+  let peer;
+  let resolveOnline;
+  const onlineReady = new Promise((resolve) => {
+    resolveOnline = resolve;
+  });
+  const desktop = new DesktopDevices({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    getKey: () => "test-key",
+    version: "test",
+    getComputerUseCapabilities: () => ({
+      accessibility: true,
+      screenRecording: false,
+      checkedAt: "2026-12-03T05:00:00.000Z",
+    }),
+    onStatus: (status) => {
+      if (status.online) resolveOnline();
+    },
+    maintenance: { status: () => ({}), update: () => ({}) },
+  });
+  t.after(() => desktop.stop());
+
+  const connected = new Promise((resolve) =>
+    server.once("connection", (socket) => {
+      peer = socket;
+      socket.on("message", (bytes) => {
+        const frame = JSON.parse(bytes.toString());
+        received.push(frame);
+        if (frame.type === "hello") {
+          socket.send(
+            JSON.stringify({
+              type: "welcome",
+              hostId,
+              pairedHostIds: [],
+              heartbeatSeconds: 30,
+            }),
+          );
+          resolve();
+        }
+      });
+    }),
+  );
+
+  desktop.start();
+  await connected;
+  await onlineReady;
+  assert.equal(received[0].type, "hello");
+  assert.deepEqual(received[0].capabilities.computerUse, {
+    accessibility: true,
+    screenRecording: false,
+    checkedAt: "2026-12-03T05:00:00.000Z",
+  });
+
+  const nextFrame = once(peer, "message");
+  desktop.updateComputerUseCapabilities({
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-03T05:01:00.000Z",
+  });
+  const updated = JSON.parse((await nextFrame)[0].toString());
+  assert.equal(updated.type, "host.capabilities");
+  assert.deepEqual(updated.capabilities.computerUse, {
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-03T05:01:00.000Z",
+  });
+});

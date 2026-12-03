@@ -229,6 +229,7 @@ export interface DittoDesktopAPI {
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
+  computerPermissions?: DittoDesktopComputerPermissionsAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
@@ -560,6 +561,49 @@ export interface DittoDesktopComputerLiveAPI {
   ): Promise<DesktopComputerLiveResult<DesktopToolOutcome>>
   liveClientContext(message: unknown): void
   onEvent(callback: (event: DesktopComputerLiveEvent) => void): () => void
+}
+
+export type DesktopComputerPermissionPane = "accessibility" | "screenRecording"
+
+export type DesktopComputerPermissionsResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+/**
+ * macOS TCC permission onboarding snapshot for Ditto Computer Use.app
+ * (DITTO-3255). Read-only inspection + local System Settings deep-links only;
+ * never activates remote control.
+ */
+export interface DesktopComputerPermissionsStatus {
+  supported: boolean
+  platform: string
+  helperBundleId: string
+  helperRunning: boolean
+  checked: boolean
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt: string | null
+  error: string | null
+}
+
+/** Computer Use permission onboarding bridge (desktop/preloadComputerPermissions.ts). */
+export interface DittoDesktopComputerPermissionsAPI {
+  status(): Promise<
+    DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
+  >
+  check(): Promise<
+    DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
+  >
+  openSystemSettings(
+    pane: DesktopComputerPermissionPane
+  ): Promise<DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>>
+  restartHelper(): Promise<
+    DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
+  >
+  revealHelper(): Promise<DesktopComputerPermissionsResult<boolean>>
+  onStatus(
+    callback: (status: DesktopComputerPermissionsStatus) => void
+  ): () => void
 }
 
 export type DesktopEdgeNodeResult<T> =

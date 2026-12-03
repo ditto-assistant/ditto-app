@@ -39,6 +39,14 @@ interface ComputerLiveOptions {
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
+  /** Optional shared ComputerService instance so permission onboarding reuses the same helper. */
+  getComputerService?: () => unknown
+  /** Optional observer notified when helper permission status updates. */
+  onPermissionsChange?: (snapshot: {
+    accessibility: boolean
+    screenRecording: boolean
+    checkedAt: string
+  }) => void
 }
 
 // Computer Use and Unified Live (DITTO-1606, DITTO-1001, DITTO-1420). All
@@ -93,6 +101,10 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
         emit,
         notify,
         logError: options.logError,
+        onPermissionsChange: options.onPermissionsChange,
+        ...(options.getComputerService
+          ? { modules: { computer: options.getComputerService() } }
+          : {}),
       })
     }
     return host

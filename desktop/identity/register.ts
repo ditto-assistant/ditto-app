@@ -20,7 +20,11 @@ import {
 } from "../transport/tailscale"
 import { AccountVault, redactSecrets } from "./accountVault"
 import { resolveDesktopApiBase } from "./apiBase"
-import { DesktopIdentity, IdentityError } from "./identityService"
+import {
+  type ComputerUseCapabilitiesSnapshot,
+  DesktopIdentity,
+  IdentityError,
+} from "./identityService"
 import {
   choosePasskeyAccount,
   passkeyAccountLabel,
@@ -112,7 +116,11 @@ export function registerDesktopIdentity(options: {
   desktopAppOrigin: string
   authProviderOrigins: readonly string[]
   onAccountSwitch?: () => Promise<void> | void
-}): void {
+}): {
+  updateComputerUseCapabilities: (
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ) => void
+} {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
     ? join(app.getAppPath(), "desktop/runtime")
@@ -120,6 +128,8 @@ export function registerDesktopIdentity(options: {
   const load = createRequire(import.meta.url)
   const nativeModule = (name: string) => load(join(runtimeDir, "src", name))
   let identity: DesktopIdentity | undefined
+  let latestComputerUseCapabilities: ComputerUseCapabilitiesSnapshot | null =
+    null
 
   const emit = (event: unknown) => {
     for (const window of BrowserWindow.getAllWindows())
@@ -190,6 +200,9 @@ export function registerDesktopIdentity(options: {
       allowLoopbackPeers: options.smokeHooks,
       onAccountSwitch: options.onAccountSwitch,
     })
+    if (latestComputerUseCapabilities) {
+      identity.updateComputerUseCapabilities(latestComputerUseCapabilities)
+    }
     return identity
   }
 
@@ -225,4 +238,11 @@ export function registerDesktopIdentity(options: {
   app.on("before-quit", () => {
     void identity?.close()
   })
+
+  return {
+    updateComputerUseCapabilities(snapshot) {
+      latestComputerUseCapabilities = snapshot
+      identity?.updateComputerUseCapabilities(snapshot)
+    },
+  }
 }
