@@ -184,7 +184,8 @@ export class Scene {
     if ("x" in target) ({ x, y } = target)
     else {
       await target.scrollIntoViewIfNeeded()
-      const b = (await target.boundingBox())!
+      const b = await target.boundingBox()
+      if (!b) throw new Error(`moveTo: ${target} has no box (hidden or detached)`)
       x = b.x + b.width / 2
       y = b.y + b.height / 2
     }

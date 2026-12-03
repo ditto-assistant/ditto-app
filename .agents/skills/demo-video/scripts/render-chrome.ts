@@ -6,14 +6,14 @@
 import { chromium } from "playwright"
 import { mkdir, readFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 const [manifestPath, workDir] = process.argv.slice(2)
 if (!manifestPath || !workDir) throw new Error("usage: bun render-chrome.ts <video.json> <work-dir>")
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"))
 const out = resolve(workDir, "chrome")
 await mkdir(out, { recursive: true })
-const here = dirname(new URL(import.meta.url).pathname)
+const here = dirname(fileURLToPath(import.meta.url))
 const frame = pathToFileURL(resolve(here, "frame.html")).href
 // Repo root is four levels up from .agents/skills/demo-video/scripts.
 const dittoFav = pathToFileURL(resolve(here, "../../../../public/icons/round/favicon-64x64.png")).href

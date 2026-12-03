@@ -5,12 +5,12 @@
  *
  * usage: bun record.ts <work-dir>
  */
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { dirname, resolve } from "node:path"
 import { launch, newPage, openDittoChat, Scene, scrollTo, setCursor, sleep } from "../../scripts/record-lib"
 
 const W = resolve(process.argv[2] ?? ".tmp/demo-video/discord-byob")
-const SITE = pathToFileURL(resolve(dirname(new URL(import.meta.url).pathname), "site")).href + "/"
+const SITE = pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "site")).href + "/"
 const APP_ID = "1314587260913746021"
 // A made-up token, joined at runtime so it never sits in the repo as a
 // token-shaped literal (GitHub push protection blocks those).

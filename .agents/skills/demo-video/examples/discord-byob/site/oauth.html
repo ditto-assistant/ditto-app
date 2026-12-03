@@ -77,7 +77,7 @@
       <div id="perms"></div>
       <div class="fine"><span>🔒 The developer of Northstar Helper's privacy policy and terms of service apply to this application.</span><span>🕑 Active since Dec 3, 2026</span><span>🌐 Used in 1 server</span></div>
     </div>
-    <div class="foot"><button class="btn link">Back</button><button class="btn" id="authorize">Authorize</button></div>
+    <div class="foot"><button class="btn link" id="back">Back</button><button class="btn" id="authorize">Authorize</button></div>
   </div>
   <!-- done -->
   <div id="s3" class="hidden">
@@ -101,8 +101,11 @@
     q("#menu").classList.add("hidden")
     q("#selText").innerHTML = '<span style="display:flex;align-items:center;gap:10px;color:#fff"><span class="gicon" style="background:#c2410c">NB</span>Northstar Builders</span>'
     q("#cont").style.opacity = 1
+    picked = true
   }
-  q("#cont").onclick = () => { q("#s1").classList.add("hidden"); q("#s2").classList.remove("hidden") }
+  let picked = false
+  q("#cont").onclick = () => { if (!picked) return; q("#s1").classList.add("hidden"); q("#s2").classList.remove("hidden") }
+  q("#back").onclick = () => { q("#s2").classList.add("hidden"); q("#s1").classList.remove("hidden") }
   q("#authorize").onclick = () => { q("#s2").classList.add("hidden"); q("#s3").classList.remove("hidden") }
 </script>
 </body>
