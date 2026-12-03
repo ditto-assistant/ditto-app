@@ -470,6 +470,148 @@ describe("useChatAppsPrefsSync", () => {
     }
   })
 
+  it("preserves and retries a previous account's failed switch-flushed PATCH when switching back", async () => {
+    const queryClient = new QueryClient()
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const user1 = { uid: "user-1" }
+      const user2 = { uid: "user-2" }
+      setAuthUser(user1)
+
+      const user1StaleProfile = makeProfile({
+        order: ["provider:telegram", "provider:slack"],
+        hiddenApps: [],
+      })
+      const user1SyncedProfile = makeProfile({
+        order: ["provider:slack", "provider:telegram"],
+        hiddenApps: ["provider:discord"],
+      })
+      const user2Profile = makeProfile({
+        order: ["agent:ai-codex", "provider:discord"],
+        hiddenApps: [],
+      })
+
+      mocks.updateUserPreferences
+        .mockRejectedValueOnce(new Error("offline during switch"))
+        .mockResolvedValueOnce(user1SyncedProfile)
+
+      setRemoteProfile(user1StaleProfile)
+
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <Harness />
+        </QueryClientProvider>
+      ))
+      flush()
+
+      // Edit on user-1 and switch to user-2 before debounce fires; user-1's flushed PATCH fails.
+      reorderChatApps(
+        [messagingAppKey("telegram"), messagingAppKey("slack")],
+        messagingAppKey("slack"),
+        messagingAppKey("telegram")
+      )
+      hideChatApp(messagingAppKey("discord"))
+
+      setAuthUser(user2)
+      setProfileUpdatedAt(2)
+      setRemoteProfile(user2Profile)
+      flush()
+      await flushMicrotasks()
+
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
+      expect(chatAppOrder()).toEqual(["agent:ai-codex", "provider:discord"])
+      expect(isChatAppHidden("provider:discord")).toBe(false)
+
+      // Switch back to user-1 while user-1's stale profile is returned: local
+      // edits must NOT be overwritten and the failed PATCH must retry.
+      setAuthUser(user1)
+      setProfileUpdatedAt(3)
+      setRemoteProfile(user1StaleProfile)
+      flush()
+      await flushMicrotasks()
+
+      expect(chatAppOrder()).toEqual(["provider:slack", "provider:telegram"])
+      expect(isChatAppHidden("provider:discord")).toBe(true)
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(2)
+      expect(mocks.updateUserPreferences).toHaveBeenLastCalledWith(
+        {
+          chatApps: {
+            order: ["provider:slack", "provider:telegram"],
+            hiddenApps: ["provider:discord"],
+          },
+        },
+        undefined,
+        user1
+      )
+
+      // After retry succeeds, subsequent remote updates hydrate normally.
+      setProfileUpdatedAt(4)
+      setRemoteProfile(
+        makeProfile({
+          order: ["agent:ai-claude", "provider:slack"],
+          hiddenApps: [],
+        })
+      )
+      flush()
+      expect(chatAppOrder()).toEqual(["agent:ai-claude", "provider:slack"])
+      expect(isChatAppHidden("provider:discord")).toBe(false)
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it("flushes account-scoped preferences on account switch even while the new profile query is pending or without a QueryClient", async () => {
+    localStorage.setItem(
+      chatAppsPrefsStorageKey("user-2"),
+      JSON.stringify({
+        order: ["agent:ai-codex", "provider:slack"],
+        hiddenApps: ["provider:telegram"],
+      })
+    )
+
+    const queryClient = new QueryClient()
+    setRemoteProfile(
+      makeProfile({
+        order: ["provider:telegram", "provider:discord"],
+        hiddenApps: ["provider:slack"],
+      })
+    )
+
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    flush()
+    expect(chatAppOrder()).toEqual(["provider:telegram", "provider:discord"])
+    expect(isChatAppHidden("provider:slack")).toBe(true)
+
+    // Switch to user-2 while its profile query is still pending (early return path).
+    setProfilePending(true)
+    setAuthUser({ uid: "user-2" })
+    flush()
+    await flushMicrotasks()
+
+    expect(chatAppOrder()).toEqual(["agent:ai-codex", "provider:slack"])
+    expect(isChatAppHidden("provider:telegram")).toBe(true)
+    expect(isChatAppHidden("provider:slack")).toBe(false)
+
+    view.unmount()
+
+    // Also verify the no-QueryClient fallback flushes account switches.
+    setAuthUser({ uid: "user-1" })
+    render(() => <Harness />)
+    flush()
+    await flushMicrotasks()
+    expect(chatAppOrder()).toEqual(["provider:telegram", "provider:discord"])
+
+    setAuthUser({ uid: "user-2" })
+    flush()
+    await flushMicrotasks()
+    expect(chatAppOrder()).toEqual(["agent:ai-codex", "provider:slack"])
+    expect(isChatAppHidden("provider:telegram")).toBe(true)
+  })
+
   it("preserves local order when an older backend omits preferences.chatApps", () => {
     localStorage.setItem(
       chatAppsPrefsStorageKey("user-1"),

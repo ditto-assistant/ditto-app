@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { User as FirebaseUser } from "firebase/auth"
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, flush, onCleanup } from "solid-js"
 import type { ChatAppsPreferences, User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import {
@@ -23,15 +23,28 @@ interface ChatAppsSyncPayload {
   prefs: ChatAppsPrefs
 }
 
+interface AccountSyncState {
+  pendingRevision: number
+  unsyncedPayload: ChatAppsSyncPayload | null
+  inFlightCount: number
+  lastRetryDataUpdatedAt: number
+}
+
+function scopeAccountFromEffect(uid: string | null): void {
+  setChatAppsPrefsAccount(uid, { flush: false })
+  queueMicrotask(() => {
+    flush()
+  })
+}
+
 /**
  * Keeps per-user Apps tile layout (manual order and hidden apps) scoped to the
  * signed-in account and synchronized with `/api/v2/users/{uid}`.
  *
  * Local changes apply and persist to localStorage immediately for zero-flash
- * reloads, then debounce into a silent PATCH. While a local write is pending
- * or unsynced after a transient failure, stale profile refetches are ignored
- * so tiles never snap back, and failed edits retry on reconnection or the next
- * profile refresh.
+ * reloads, then debounce into a silent PATCH. Pending and failed sync state is
+ * tracked per UID so account switches flush and preserve retries without
+ * letting stale profile refetches overwrite unsaved local edits.
  */
 export function useChatAppsPrefsSync(): void {
   const { user } = useAuth()
@@ -47,7 +60,7 @@ export function useChatAppsPrefsSync(): void {
     createEffect(
       () => user()?.uid ?? null,
       (uid) => {
-        setChatAppsPrefsAccount(uid, { flush: false })
+        scopeAccountFromEffect(uid)
       }
     )
     return
@@ -57,14 +70,25 @@ export function useChatAppsPrefsSync(): void {
   const activeQueryClient = queryClient
 
   let localRevision = 0
-  let pendingRevision = 0
   let pendingPayload: ChatAppsSyncPayload | null = null
-  let unsyncedPayload: ChatAppsSyncPayload | null = null
-  let inFlightCount = 0
-  let lastRetryDataUpdatedAt = 0
   let syncTimer: ReturnType<typeof setTimeout> | undefined
   let lastScopedUid: string | null = null
   let lastScopedUser: FirebaseUser | null = null
+
+  const accountStates = new Map<string, AccountSyncState>()
+  const getAccountState = (uid: string): AccountSyncState => {
+    let state = accountStates.get(uid)
+    if (!state) {
+      state = {
+        pendingRevision: 0,
+        unsyncedPayload: null,
+        inFlightCount: 0,
+        lastRetryDataUpdatedAt: 0,
+      }
+      accountStates.set(uid, state)
+    }
+    return state
+  }
 
   const mutation = useMutation<User, Error, ChatAppsSyncPayload>(() => ({
     scope: { id: "v2-chat-apps-prefs" },
@@ -91,41 +115,42 @@ export function useChatAppsPrefsSync(): void {
         userQueryKey(variables.uid),
         (current) => mergeUserProfileUpdate(current, updatedUser)
       )
-      if (
-        variables.uid === lastScopedUid &&
-        variables.revision >= pendingRevision
-      ) {
-        pendingRevision = 0
-        unsyncedPayload = null
+      const state = accountStates.get(variables.uid)
+      if (state && variables.revision >= state.pendingRevision) {
+        state.pendingRevision = 0
+        state.unsyncedPayload = null
       }
       void activeQueryClient.invalidateQueries({
         queryKey: userQueryKey(variables.uid),
       })
     },
     onError: (error, variables) => {
-      // Keep pendingRevision and unsyncedPayload set until a later sync
-      // succeeds so stale profile refetches cannot overwrite unsaved local
-      // preferences.
-      if (
-        variables.uid === lastScopedUid &&
-        variables.revision >= pendingRevision
-      ) {
-        unsyncedPayload = variables
+      // Retain per-UID pendingRevision and unsyncedPayload even if the user
+      // switched accounts while this PATCH was in flight so returning to the
+      // account keeps local edits protected and retries reconciliation.
+      const state = getAccountState(variables.uid)
+      if (variables.revision >= state.pendingRevision) {
+        state.unsyncedPayload = variables
       }
       console.warn("Chat apps preferences not synced:", error)
     },
-    onSettled: () => {
-      inFlightCount = Math.max(0, inFlightCount - 1)
+    onSettled: (_data, _error, variables) => {
+      const state = accountStates.get(variables.uid)
+      if (state) {
+        state.inFlightCount = Math.max(0, state.inFlightCount - 1)
+      }
     },
   }))
 
   const dispatchMutation = (payload: ChatAppsSyncPayload): void => {
-    inFlightCount += 1
+    const state = getAccountState(payload.uid)
+    state.inFlightCount += 1
     mutation.mutate(payload)
   }
 
   const dispatchDeferredMutation = (payload: ChatAppsSyncPayload): void => {
-    inFlightCount += 1
+    const state = getAccountState(payload.uid)
+    state.inFlightCount += 1
     queueMicrotask(() => {
       mutation.mutate(payload)
     })
@@ -146,11 +171,19 @@ export function useChatAppsPrefsSync(): void {
     }
   }
 
-  const retryUnsyncedPayload = (defer = false): void => {
-    if (pendingPayload !== null || inFlightCount > 0) return
-    const payload = unsyncedPayload
-    if (!payload || payload.uid !== lastScopedUid) return
-    unsyncedPayload = null
+  const retryUnsyncedForUid = (
+    uid: string,
+    freshUser: FirebaseUser | null,
+    defer = false
+  ): void => {
+    if (pendingPayload?.uid === uid) return
+    const state = accountStates.get(uid)
+    if (!state || state.inFlightCount > 0 || !state.unsyncedPayload) return
+    const payload: ChatAppsSyncPayload =
+      freshUser && freshUser.uid === uid
+        ? { ...state.unsyncedPayload, user: freshUser }
+        : state.unsyncedPayload
+    state.unsyncedPayload = null
     if (defer) {
       dispatchDeferredMutation(payload)
     } else {
@@ -188,16 +221,11 @@ export function useChatAppsPrefsSync(): void {
     }) => {
       if (uid !== lastScopedUid) {
         const previousUid = lastScopedUid
-        const hadPending =
-          pendingPayload !== null && pendingPayload.uid === previousUid
-        const fallbackUnsynced =
-          !hadPending &&
-          unsyncedPayload !== null &&
-          unsyncedPayload.uid === previousUid
-            ? unsyncedPayload
-            : null
+        const previousUser = lastScopedUser
+        const hadPendingForPrevious =
+          previousUid !== null && pendingPayload?.uid === previousUid
 
-        if (hadPending) {
+        if (hadPendingForPrevious) {
           flushPendingSync(true)
         } else {
           if (syncTimer !== undefined) {
@@ -205,32 +233,37 @@ export function useChatAppsPrefsSync(): void {
             syncTimer = undefined
           }
           pendingPayload = null
-          if (fallbackUnsynced) {
-            dispatchDeferredMutation(fallbackUnsynced)
+          if (previousUid !== null) {
+            retryUnsyncedForUid(previousUid, previousUser, true)
           }
         }
 
         lastScopedUid = uid
         lastScopedUser = authUser
-        pendingRevision = 0
-        unsyncedPayload = null
-        lastRetryDataUpdatedAt = 0
-        setChatAppsPrefsAccount(uid, { flush: false })
+        scopeAccountFromEffect(uid)
+
+        if (uid) {
+          const nextState = accountStates.get(uid)
+          if (nextState?.unsyncedPayload && nextState.inFlightCount === 0) {
+            nextState.lastRetryDataUpdatedAt = dataUpdatedAt
+            retryUnsyncedForUid(uid, authUser, true)
+          }
+        }
       } else if (authUser) {
         lastScopedUser = authUser
       }
 
       if (!uid || pending || !chatApps) return
-      if (pendingRevision > 0) {
+      const state = accountStates.get(uid)
+      if (state && state.pendingRevision > 0) {
         if (
-          unsyncedPayload &&
-          unsyncedPayload.uid === uid &&
-          pendingPayload === null &&
-          inFlightCount === 0 &&
-          dataUpdatedAt > lastRetryDataUpdatedAt
+          state.unsyncedPayload &&
+          pendingPayload?.uid !== uid &&
+          state.inFlightCount === 0 &&
+          dataUpdatedAt > state.lastRetryDataUpdatedAt
         ) {
-          lastRetryDataUpdatedAt = dataUpdatedAt
-          retryUnsyncedPayload(true)
+          state.lastRetryDataUpdatedAt = dataUpdatedAt
+          retryUnsyncedForUid(uid, authUser, true)
         }
         return
       }
@@ -257,8 +290,10 @@ export function useChatAppsPrefsSync(): void {
           ? lastScopedUser
           : null
     if (!payloadUser) return
+    const state = getAccountState(activeUid)
     localRevision += 1
-    pendingRevision = localRevision
+    state.pendingRevision = localRevision
+    state.unsyncedPayload = null
     const payload: ChatAppsSyncPayload = {
       uid: activeUid,
       user: payloadUser,
@@ -269,13 +304,13 @@ export function useChatAppsPrefsSync(): void {
       },
     }
     pendingPayload = payload
-    unsyncedPayload = null
     if (syncTimer !== undefined) clearTimeout(syncTimer)
     syncTimer = setTimeout(() => flushPendingSync(false), SYNC_DEBOUNCE_MS)
   })
 
   const onOnline = (): void => {
-    retryUnsyncedPayload(false)
+    if (!lastScopedUid) return
+    retryUnsyncedForUid(lastScopedUid, lastScopedUser, false)
   }
   if (typeof window !== "undefined") {
     window.addEventListener("online", onOnline)
