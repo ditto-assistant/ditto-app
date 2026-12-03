@@ -61174,6 +61174,10 @@
       "source": "Approvals",
       "hash": "2bfc3471571e5c00"
     },
+    "Apps in the sidebar now use solid-color tiles for a more consistent look across the list.": {
+      "source": "Apps in the sidebar now use solid-color tiles for a more consistent look across the list.",
+      "hash": "2e805d48b317b01e"
+    },
     "Arrange Discord servers on desktop": {
       "source": "Arrange Discord servers on desktop",
       "hash": "0a6c4efb1877cfd7"
@@ -61394,6 +61398,10 @@
       "source": "Expand long approval details when needed",
       "hash": "fb90854abdc30967"
     },
+    "Feedback and report actions no longer appear in the message menu, leaving its options focused on working with the message.": {
+      "source": "Feedback and report actions no longer appear in the message menu, leaving its options focused on working with the message.",
+      "hash": "93581cd51f774cdc"
+    },
     "Find sidebar actions in one menu": {
       "source": "Find sidebar actions in one menu",
       "hash": "98e17df7ec4dd2f8"
@@ -61418,9 +61426,17 @@
       "source": "Google Messages on Ditto Desktop brings local and cloud conversations together, with chats syncing across devices. Spam filtering helps keep unwanted messages out, and Ditto encrypts media as it syncs.",
       "hash": "261e1ea93fcb634f"
     },
+    "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date.": {
+      "source": "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date.",
+      "hash": "349bf67bc76a6700"
+    },
     "Granted {{date}}": {
       "source": "Granted {{date}}",
       "hash": "5add8b141e286792"
+    },
+    "Handle sync delays and reconnects more smoothly": {
+      "source": "Handle sync delays and reconnects more smoothly",
+      "hash": "7490cbed11694ce6"
     },
     "Hidden ({{count}})": {
       "source": "Hidden ({{count}})",
@@ -61442,6 +61458,10 @@
       "source": "Hide from sidebar",
       "hash": "a96ec22ac9bff95b"
     },
+    "Improve Google Messages syncing on desktop": {
+      "source": "Improve Google Messages syncing on desktop",
+      "hash": "796aefa0567f3392"
+    },
     "Keep approval cards easy to read": {
       "source": "Keep approval cards easy to read",
       "hash": "b52e3a625fe28fdc"
@@ -61454,9 +61474,9 @@
       "source": "Keep Google Messages in sync",
       "hash": "4aa89dfa8706727f"
     },
-    "Keep your agents visible in Personal Space": {
-      "source": "Keep your agents visible in Personal Space",
-      "hash": "d62b8ce8fdd95010"
+    "Keep message actions focused": {
+      "source": "Keep message actions focused",
+      "hash": "d912f6173841c928"
     },
     "Label (e.g. Lium SN51 Compute)": {
       "source": "Label (e.g. Lium SN51 Compute)",
@@ -61638,13 +61658,13 @@
       "source": "See card updates across devices",
       "hash": "b7c380900fb1efc6"
     },
+    "See consistent app tiles": {
+      "source": "See consistent app tiles",
+      "hash": "1f3fdd18774ab80a"
+    },
     "See messages and attachments sooner": {
       "source": "See messages and attachments sooner",
       "hash": "e7b0981ceea78369"
-    },
-    "See more of your agents in the sidebar": {
-      "source": "See more of your agents in the sidebar",
-      "hash": "a64bd3d54d71cf52"
     },
     "See upload status on each attachment": {
       "source": "See upload status on each attachment",
@@ -61686,6 +61706,10 @@
       "source": "Show archived",
       "hash": "e9de9f2f7a8547e2"
     },
+    "Simplify message menus": {
+      "source": "Simplify message menus",
+      "hash": "1ff1c7c76706251f"
+    },
     "Spend Limits (Account Ceiling & Per-Wallet)": {
       "source": "Spend Limits (Account Ceiling & Per-Wallet)",
       "hash": "6c47c49e42b8d3e0"
@@ -61713,10 +61737,6 @@
     "Submit feedback": {
       "source": "Submit feedback",
       "hash": "4a101ec79a35b0a2"
-    },
-    "Synced messaging connectors no longer take up space in the Personal Space agent list, so they are less likely to crowd out your agents. AI Router agents and first-party AI apps remain available in their respective lists.": {
-      "source": "Synced messaging connectors no longer take up space in the Personal Space agent list, so they are less likely to crowd out your agents. AI Router agents and first-party AI apps remain available in their respective lists.",
-      "hash": "abebd438f001c38e"
     },
     "Team": {
       "source": "Team",
@@ -61789,38 +61809,6 @@
     "Your session is refreshing. Try deciding this payment again.": {
       "source": "Your session is refreshing. Try deciding this payment again.",
       "hash": "30e3ee6559ad00fb"
-    },
-    "Apps in the sidebar now use solid-color tiles for a more consistent look across the list.": {
-      "hash": "2e805d48b317b01e",
-      "source": "Apps in the sidebar now use solid-color tiles for a more consistent look across the list."
-    },
-    "Feedback and report actions no longer appear in the message menu, leaving its options focused on working with the message.": {
-      "hash": "93581cd51f774cdc",
-      "source": "Feedback and report actions no longer appear in the message menu, leaving its options focused on working with the message."
-    },
-    "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date.": {
-      "hash": "349bf67bc76a6700",
-      "source": "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date."
-    },
-    "Handle sync delays and reconnects more smoothly": {
-      "hash": "7490cbed11694ce6",
-      "source": "Handle sync delays and reconnects more smoothly"
-    },
-    "Improve Google Messages syncing on desktop": {
-      "hash": "796aefa0567f3392",
-      "source": "Improve Google Messages syncing on desktop"
-    },
-    "Keep message actions focused": {
-      "hash": "d912f6173841c928",
-      "source": "Keep message actions focused"
-    },
-    "See consistent app tiles": {
-      "hash": "1f3fdd18774ab80a",
-      "source": "See consistent app tiles"
-    },
-    "Simplify message menus": {
-      "hash": "1ff1c7c76706251f",
-      "source": "Simplify message menus"
     }
   }
 }
