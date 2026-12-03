@@ -1353,9 +1353,9 @@ export const WorkflowEditor: Component<{
       timezone: f.timezone,
       ...(f.runMode === "cron"
         ? { maxRuns: limits.maxRuns, expiresAt: limits.expiresAt }
-        : props.existing?.keepAutomation?.triggerType === "once"
-          ? {}
-          : { maxRuns: 0, expiresAt: null }),
+        : props.existing?.keepAutomation?.triggerType === "cron"
+          ? { maxRuns: 0, expiresAt: null }
+          : {}),
     }
   }
 

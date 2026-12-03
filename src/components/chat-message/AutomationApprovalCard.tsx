@@ -188,7 +188,7 @@ export const AutomationApprovalCard: Component<{
 
   // Once created, render the persisted entity rather than the original
   // proposal. This keeps edited schedules and other form changes visible.
-  const spec = (): AutomationWriteSpec =>
+  const spec = (): Automation | AutomationWriteSpec =>
     currentAutomation() ?? props.proposal.spec
   const implications = createMemo(() => props.proposal.implications ?? [])
 
@@ -243,8 +243,9 @@ export const AutomationApprovalCard: Component<{
     setState("applying")
     try {
       const key = props.idempotencyKey
+      const writeSpec: AutomationWriteSpec = props.proposal.spec
       const created = await mutation.mutate(
-        key ? { ...spec(), idempotencyKey: key } : spec()
+        key ? { ...writeSpec, idempotencyKey: key } : writeSpec
       )
       setPersistedAutomation(created)
       setState(null)

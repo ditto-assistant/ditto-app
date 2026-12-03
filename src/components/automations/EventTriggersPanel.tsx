@@ -144,12 +144,16 @@ const TriggerDeliveriesList: Component<{
                       class={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                         d.outcome === "admitted"
                           ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                          : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                          : d.outcome === "skipped_overlap"
+                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                            : "bg-muted text-muted-foreground"
                       }`}
                     >
                       {d.outcome === "skipped_overlap"
                         ? "skipped (overlap)"
-                        : d.outcome}
+                        : d.outcome === "unknown"
+                          ? "unknown (legacy)"
+                          : d.outcome}
                     </span>
                     <Show when={d.runStatus}>
                       <StatusBadge status={d.runStatus} />
@@ -260,29 +264,34 @@ export const EventTriggersPanel: Component<{
   const onCreateSubmit = async (e: Event) => {
     e.preventDefault()
     const isGenerate = secretMode() === "generate"
-    const parsedAuthor = authorId().trim()
-      ? Number.parseInt(authorId().trim(), 10)
-      : 0
+    const rawAuthor = authorId().trim()
+    const parsedAuthor = rawAuthor ? Number.parseInt(rawAuthor, 10) : 0
     if (
       kind() === "github" &&
-      authorId().trim() !== "" &&
-      (!Number.isFinite(parsedAuthor) || parsedAuthor < 0)
+      rawAuthor !== "" &&
+      (!/^\d+$/.test(rawAuthor) ||
+        !Number.isSafeInteger(parsedAuthor) ||
+        parsedAuthor < 0)
     ) {
       toast.error(t(msg("Author ID must be a non-negative integer")))
       return
     }
-    const created = await createTrigger.mutate({
-      kind: kind(),
-      generateSecret: isGenerate,
-      secretName: secretName().trim() || undefined,
-      passphrase: isGenerate ? passphrase() : undefined,
-      repository: kind() === "github" ? repository().trim() : undefined,
-      authorId:
-        kind() === "github" && parsedAuthor > 0 ? parsedAuthor : undefined,
-      actions: kind() === "github" ? actions() : undefined,
-    })
-    setFreshTrigger(created)
-    resetForm()
+    try {
+      const created = await createTrigger.mutate({
+        kind: kind(),
+        generateSecret: isGenerate,
+        secretName: secretName().trim() || undefined,
+        passphrase: isGenerate ? passphrase() : undefined,
+        repository: kind() === "github" ? repository().trim() : undefined,
+        authorId:
+          kind() === "github" && parsedAuthor > 0 ? parsedAuthor : undefined,
+        actions: kind() === "github" ? actions() : undefined,
+      })
+      setFreshTrigger(created)
+      resetForm()
+    } catch {
+      // The mutation reports the error; keep the form open for correction or retry.
+    }
   }
 
   const sendTest = async (triggerId: string, withCustomPayload: boolean) => {
@@ -301,9 +310,13 @@ export const EventTriggersPanel: Component<{
         return
       }
     }
-    await testTrigger.mutate({ triggerId, payload: parsed })
-    setExpandedDeliveries((prev) => ({ ...prev, [triggerId]: true }))
-    setTestingTriggerId(null)
+    try {
+      await testTrigger.mutate({ triggerId, payload: parsed })
+      setExpandedDeliveries((prev) => ({ ...prev, [triggerId]: true }))
+      setTestingTriggerId(null)
+    } catch {
+      // The mutation reports the error; keep the test drawer open for correction or retry.
+    }
   }
 
   const triggerList = () =>
@@ -761,6 +774,7 @@ export const EventTriggersPanel: Component<{
                           </button>
                         </div>
                         <Textarea
+                          aria-label={t(msg("Custom JSON payload"))}
                           value={testPayloadText()}
                           onInput={(e) =>
                             setTestPayloadText(e.currentTarget.value)

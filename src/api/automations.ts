@@ -662,7 +662,7 @@ export const AutomationEventTriggersResponseSchema = z.object({
 
 export const EventTriggerDeliverySchema = z.object({
   deliveryDigest: z.string(),
-  outcome: z.enum(["admitted", "skipped_overlap"]).or(z.string()),
+  outcome: z.enum(["admitted", "skipped_overlap", "unknown"]).or(z.string()),
   runId: z.string().optional().default(""),
   runStatus: z.string().optional().default(""),
   recipeRunId: z.string().optional().default(""),

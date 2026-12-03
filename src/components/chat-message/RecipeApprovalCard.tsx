@@ -1556,7 +1556,12 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
+    const summary =
+      cronSummary(s) ??
+      s.summary ??
+      (s.runMode === "event"
+        ? t(msg("Runs when an event arrives"))
+        : t(msg("Runs on a schedule")))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary

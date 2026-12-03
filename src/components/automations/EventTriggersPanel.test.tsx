@@ -200,7 +200,9 @@ describe("EventTriggersPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Test$/i }))
     flush()
 
-    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    const textarea = screen.getByRole("textbox", {
+      name: /Custom JSON payload/i,
+    }) as HTMLTextAreaElement
     textarea.value = "not-json"
     fireEvent.input(textarea)
     flush()
@@ -227,5 +229,112 @@ describe("EventTriggersPanel", () => {
       triggerId: "trig-1",
       payload: { event: "provider_failover", service: "chat" },
     })
+  })
+
+  it("rejects partially numeric GitHub author IDs without creating a trigger", async () => {
+    renderPanel()
+
+    fireEvent.click(screen.getByRole("button", { name: /Add trigger/i }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: /GitHub pull request/i })
+    )
+    flush()
+
+    const repoInput = screen.getByPlaceholderText(
+      "ditto-assistant/backend"
+    ) as HTMLInputElement
+    repoInput.value = "ditto-assistant/backend"
+    fireEvent.input(repoInput)
+
+    const authorInput = screen.getByPlaceholderText(
+      /Any author/i
+    ) as HTMLInputElement
+    authorInput.value = "12abc"
+    fireEvent.input(authorInput)
+
+    const passphraseInput = screen.getByPlaceholderText(
+      /Enter your vault passphrase/i
+    ) as HTMLInputElement
+    passphraseInput.value = "vault-pass-123"
+    fireEvent.input(passphraseInput)
+    flush()
+
+    fireEvent.submit(
+      screen.getByRole("button", { name: /Create trigger/i }).closest("form")!
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.createMutate).not.toHaveBeenCalled()
+
+    authorInput.value = "42"
+    fireEvent.input(authorInput)
+    flush()
+    mocks.createMutate.mockResolvedValueOnce({
+      ...sampleTrigger,
+      id: "trig-gh-1",
+      kind: "github",
+      repository: "ditto-assistant/backend",
+      authorId: 42,
+    })
+
+    fireEvent.submit(
+      screen.getByRole("button", { name: /Create trigger/i }).closest("form")!
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.createMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "github",
+        repository: "ditto-assistant/backend",
+        authorId: 42,
+      })
+    )
+  })
+
+  it("keeps the form open without an unhandled rejection when createTrigger rejects", async () => {
+    mocks.createMutate.mockRejectedValueOnce(new Error("vault locked"))
+    renderPanel()
+
+    fireEvent.click(screen.getByRole("button", { name: /Add trigger/i }))
+    flush()
+
+    const passphraseInput = screen.getByPlaceholderText(
+      /Enter your vault passphrase/i
+    ) as HTMLInputElement
+    passphraseInput.value = "vault-pass-123"
+    fireEvent.input(passphraseInput)
+    flush()
+
+    fireEvent.submit(
+      screen.getByRole("button", { name: /Create trigger/i }).closest("form")!
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.createMutate).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("button", { name: /Create trigger/i })).toBeTruthy()
+  })
+
+  it("renders legacy unknown delivery outcomes distinctly without labeling them admitted", () => {
+    mocks.deliveries = [
+      {
+        deliveryDigest: "legacy1234567890abcdef",
+        outcome: "unknown",
+        runId: "",
+        runStatus: "",
+        receivedAt: "2026-12-03T01:00:00Z",
+      },
+    ]
+    renderPanel()
+    fireEvent.click(screen.getByRole("button", { name: /Deliveries/i }))
+    flush()
+
+    expect(screen.getByText("unknown (legacy)")).toBeTruthy()
+    expect(screen.queryByText("admitted")).toBeNull()
   })
 })
