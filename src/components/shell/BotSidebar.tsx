@@ -1722,7 +1722,8 @@ function UnifiedGoogleMessagesPane(props: {
   const cloudRows = createMemo(() => {
     const gmState = channels().googlemessages
     const localConnected =
-      gmState?.status?.connected === true || gmState?.loading === true
+      gmState?.status?.connected === true ||
+      (gmState?.status?.connected !== false && gmState?.loading === true)
     return lane
       .sessions()
       .filter(

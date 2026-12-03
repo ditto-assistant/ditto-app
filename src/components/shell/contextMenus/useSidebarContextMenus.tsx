@@ -448,7 +448,7 @@ export function useSidebarContextMenus() {
               }[]
             }>(["connector-attention", uid])
             const hasActiveLegacyCloud =
-              attention === undefined ||
+              attention == null ||
               (attention.connections ?? []).some(
                 (conn) =>
                   conn.provider?.toLowerCase() === "googlemessages" &&
