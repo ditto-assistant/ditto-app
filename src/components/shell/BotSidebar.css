@@ -923,10 +923,6 @@
   opacity: 1;
 }
 
-.agent-row-menu__danger {
-  color: var(--app-danger, #e5484d);
-}
-
 @media (pointer: coarse) {
   .bot-row__toggle {
     min-height: 44px;

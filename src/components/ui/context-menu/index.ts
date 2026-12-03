@@ -14,4 +14,5 @@ export type {
   ContextMenuOpenOptions,
   ContextMenuPoint,
   ContextMenuSeparatorEntry,
+  ContextMenuSubmenuEntry,
 } from "./types"

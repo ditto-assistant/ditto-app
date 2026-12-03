@@ -47,6 +47,10 @@ export type SidebarContextMenuTrigger =
       readonly y: number
       readonly returnFocusTo?: HTMLElement | null
     }
+  | {
+      readonly anchor: HTMLElement
+      readonly returnFocusTo?: HTMLElement | null
+    }
 
 function buildChatDeepLink(threadId: string | null): string {
   const origin = shareableAppOrigin()
@@ -138,6 +142,8 @@ export function useSidebarContextMenus() {
     }
   }
 
+  let editRequest: AbortController | undefined
+
   const editAgent = async (agent: ChatAgent, displayName: string) => {
     const deps = getDeps()
     const principal = deps.auth.user()
@@ -145,6 +151,9 @@ export function useSidebarContextMenus() {
     const agentId = agent.kind === "main" ? "main" : agent.id
     const threadId = agent.mainThreadId || agentId
     if (!principal || graph === undefined || !threadId) return
+    editRequest?.abort()
+    const controller = new AbortController()
+    editRequest = controller
     try {
       const params = new URLSearchParams()
       if (graph) params.set("kg", graph)
@@ -152,8 +161,9 @@ export function useSidebarContextMenus() {
       const session = await fetchDittoAPIOrThrow(
         `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${qs ? `?${qs}` : ""}`,
         SessionSchema,
-        { user: principal }
+        { signal: controller.signal, user: principal }
       )
+      if (controller.signal.aborted || editRequest !== controller) return
       const resolvedMainAlias =
         threadId === "main" &&
         agentId === "main" &&
@@ -175,9 +185,15 @@ export function useSidebarContextMenus() {
       )
       deps.modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
     } catch {
-      toast.error(
-        t(msg("Could not load this agent’s configuration. Please try again."))
-      )
+      if (!controller.signal.aborted) {
+        toast.error(
+          t(msg("Could not load this agent’s configuration. Please try again."))
+        )
+      }
+    } finally {
+      if (editRequest === controller) {
+        editRequest = undefined
+      }
     }
   }
 
@@ -231,6 +247,16 @@ export function useSidebarContextMenus() {
   ): void => {
     if ("preventDefault" in trigger) {
       contextMenu.openFromEvent(trigger, entries, options)
+      return
+    }
+    if ("anchor" in trigger) {
+      contextMenu.openFromAnchor(trigger.anchor, entries, {
+        ...options,
+        returnFocusTo:
+          options?.returnFocusTo !== undefined
+            ? options.returnFocusTo
+            : trigger.returnFocusTo,
+      })
       return
     }
     contextMenu.openAt({ x: trigger.x, y: trigger.y }, entries, {
@@ -395,8 +421,8 @@ export function useSidebarContextMenus() {
       onArchive?: () => void
       onNavigate?: () => void
       onMoved?: () => void
-      onOpenProjects?: () => void
-      onOpenSkills?: () => void
+      newThread?: boolean
+      canCustomize?: boolean
       sections?: { id: string; name: string }[]
       sectionId?: string
       onNewSection?: () => void
@@ -404,6 +430,7 @@ export function useSidebarContextMenus() {
     }
   ) => {
     const deps = getDeps()
+    const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
         agent.kgId,
@@ -439,36 +466,113 @@ export function useSidebarContextMenus() {
             : t(msg("{{count}} unread chats"), { count: unreadChats })
           : undefined
 
+    const canMoveSpace =
+      canCustomize && canMoveChatAgent(agent) && canWriteAgentSpace()
+    const openMoveSpace = () => {
+      if (!canWriteAgentSpace()) {
+        toast.error(t(msg("You no longer have permission to move this agent.")))
+        return
+      }
+      openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
+        onMoved: options?.onMoved ?? options?.onNavigate,
+      })
+    }
+
+    const sectionItems: ContextMenuEntry[] = [
+      ...(options?.onMoveSection
+        ? (options.sections ?? [])
+            .filter((section) => section.id !== options.sectionId)
+            .map((section) => ({
+              kind: "item" as const,
+              id: `move-section-${section.id}`,
+              label: section.name,
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onMoveSection?.(section.id),
+            }))
+        : []),
+      ...(options?.sectionId && options?.onMoveSection
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-section-unassigned",
+              label: t(msg("Unassigned")),
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onMoveSection?.(null),
+            },
+          ]
+        : []),
+      ...(options?.onNewSection
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-new-section",
+              label: t(msg("New section")),
+              icon: () => <BrandIcon name="plus" />,
+              onSelect: () => options.onNewSection?.(),
+            },
+          ]
+        : []),
+    ]
+
+    const moveEntries: ContextMenuEntry[] =
+      sectionItems.length > 0
+        ? [
+            {
+              kind: "submenu",
+              id: "move-agent",
+              label: t(msg("Move to…")),
+              icon: () => <BrandIcon name="folder" />,
+              items: [
+                ...sectionItems,
+                ...(canMoveSpace
+                  ? [
+                      { kind: "separator" as const },
+                      {
+                        kind: "item" as const,
+                        id: "move-agent-space",
+                        label: t(msg("Another Space…")),
+                        icon: () => <ArrowRightLeft class="h-4 w-4" />,
+                        onSelect: openMoveSpace,
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ]
+        : canMoveSpace
+          ? [
+              {
+                kind: "item",
+                id: "move-agent-space",
+                label: t(msg("Move to another Space…")),
+                icon: () => <ArrowRightLeft class="h-4 w-4" />,
+                onSelect: openMoveSpace,
+              },
+            ]
+          : []
+
     const entries: ContextMenuEntry[] = [
       {
         kind: "header",
         label: name,
         subtitle,
       },
-      {
-        kind: "item",
-        id: "mark-all-read",
-        label: t(msg("Mark all read")),
-        icon: () => <BrandIcon name="check" />,
-        disabled: !hasUnread,
-        onSelect: () =>
-          runMarkAllRead(
-            { scope: "agent", agentId },
-            t(msg("Marked {{name}} as read"), { name })
-          ),
-      },
-      ...(options?.onOpen
+      ...(hasUnread
         ? [
             {
               kind: "item" as const,
-              id: "open-chat",
-              label: t(msg("Open chat")),
-              icon: () => <BrandIcon name="chat" />,
-              onSelect: () => options.onOpen?.(),
+              id: "mark-all-read",
+              label: t(msg("Mark all read")),
+              icon: () => <BrandIcon name="check" />,
+              onSelect: () =>
+                runMarkAllRead(
+                  { scope: "agent", agentId },
+                  t(msg("Marked {{name}} as read"), { name })
+                ),
             },
           ]
         : []),
-      ...(!deps.threadsFolded()
+      ...(options?.newThread !== false && !deps.threadsFolded()
         ? [
             {
               kind: "item" as const,
@@ -493,126 +597,39 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
-      ...(options?.onNewSection
-        ? [
-            {
-              kind: "item" as const,
-              id: "move-new-section",
-              label: t(msg("Move to new section")),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onNewSection?.(),
-            },
-          ]
-        : []),
-      ...(options?.onMoveSection
-        ? (options.sections ?? [])
-            .filter((section) => section.id !== options.sectionId)
-            .map((section) => ({
-              kind: "item" as const,
-              id: `move-section-${section.id}`,
-              label: t(msg("Move to {{name}}"), { name: section.name }),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onMoveSection?.(section.id),
-            }))
-        : []),
-      ...(options?.sectionId && options?.onMoveSection
-        ? [
-            {
-              kind: "item" as const,
-              id: "move-section-unassigned",
-              label: t(msg("Move to unassigned")),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onMoveSection?.(null),
-            },
-          ]
-        : []),
       { kind: "separator" },
-      ...(isPixelAgent
+      ...(canCustomize && isPixelAgent
         ? [
             {
               kind: "item" as const,
               id: "customize-agent",
-              label: t(msg("Customize appearance")),
+              label: t(msg("Customize")),
               icon: () => <BrandIcon name="customize" />,
               onSelect: () =>
                 openCustomizeAgentModal(agent, { focusField: "avatar" }),
             },
           ]
-        : []),
-      ...(agent.kind === "main" || agent.kind === "chat"
-        ? [
-            {
-              kind: "item" as const,
-              id: "rename-agent",
-              label: t(msg("Rename")),
-              icon: () => <BrandIcon name="edit" />,
-              onSelect: () =>
-                openCustomizeAgentModal(agent, { focusField: "name" }),
-            },
-          ]
-        : []),
+        : canCustomize && (agent.kind === "main" || agent.kind === "chat")
+          ? [
+              {
+                kind: "item" as const,
+                id: "rename-agent",
+                label: t(msg("Rename")),
+                icon: () => <BrandIcon name="edit" />,
+                onSelect: () =>
+                  openCustomizeAgentModal(agent, { focusField: "name" }),
+              },
+            ]
+          : []),
       {
         kind: "item",
         id: "edit-agent",
-        label: t(msg("Edit agent")),
+        label: isMain ? t(msg("Edit Ditto")) : t(msg("Edit agent")),
         icon: () => <BrandIcon name="sliders" />,
         onSelect: () => editAgent(agent, name),
       },
-      ...(options?.onOpenProjects
-        ? [
-            {
-              kind: "item" as const,
-              id: "agent-projects",
-              label: t(msg("Projects…")),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onOpenProjects?.(),
-            },
-          ]
-        : []),
-      ...(options?.onOpenSkills
-        ? [
-            {
-              kind: "item" as const,
-              id: "agent-skills",
-              label: t(msg("Skills…")),
-              icon: () => <BrandIcon name="sliders" />,
-              onSelect: () => options.onOpenSkills?.(),
-            },
-          ]
-        : []),
-      ...(canMoveChatAgent(agent) && canWriteAgentSpace()
-        ? [
-            {
-              kind: "item" as const,
-              id: "move-agent-space",
-              label: t(msg("Move to another Space…")),
-              icon: () => <ArrowRightLeft class="h-4 w-4" />,
-              onSelect: () => {
-                if (!canWriteAgentSpace()) {
-                  toast.error(
-                    t(msg("You no longer have permission to move this agent."))
-                  )
-                  return
-                }
-                openMoveAgentModal(
-                  agent,
-                  agent.kgId ?? deps.activeKgID() ?? "",
-                  { onMoved: options?.onMoved ?? options?.onNavigate }
-                )
-              },
-            },
-          ]
-        : []),
-      {
-        kind: "item",
-        id: "open-memory",
-        label: t(msg("Memory")),
-        icon: () => <BrandIcon name="memory-settings" />,
-        onSelect: () => {
-          deps.surfaces.openMemories()
-          options?.onNavigate?.()
-        },
-      },
+      ...moveEntries,
+      { kind: "separator" },
       {
         kind: "item",
         id: "copy-link",
@@ -871,3 +888,5 @@ export function useSidebarContextMenus() {
     openUnloadedThreadContextMenu,
   }
 }
+
+export type SidebarContextMenus = ReturnType<typeof useSidebarContextMenus>

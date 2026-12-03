@@ -64,6 +64,35 @@ describe("normalizeContextMenuEntries", () => {
       "item",
     ])
   })
+
+  it("drops empty submenus and normalizes submenu children", () => {
+    const noop = () => {}
+    const entries: ContextMenuEntry[] = [
+      { kind: "item", id: "a", label: "A", onSelect: noop },
+      {
+        kind: "submenu",
+        id: "empty",
+        label: "Empty",
+        items: [{ kind: "separator" }],
+      },
+      {
+        kind: "submenu",
+        id: "move",
+        label: "Move to…",
+        items: [
+          { kind: "separator" },
+          { kind: "item", id: "work", label: "Work", onSelect: noop },
+          { kind: "separator" },
+        ],
+      },
+    ]
+    const normalized = normalizeContextMenuEntries(entries)
+    expect(normalized).toHaveLength(2)
+    expect(normalized[1]?.kind).toBe("submenu")
+    if (normalized[1]?.kind === "submenu") {
+      expect(normalized[1].items.map((child) => child.kind)).toEqual(["item"])
+    }
+  })
 })
 
 describe("shouldAllowNativeContextMenu", () => {
@@ -268,6 +297,95 @@ describe("ContextMenuProvider", () => {
     target.dispatchEvent(shiftEvent)
     flush()
     expect(shiftEvent.defaultPrevented).toBe(false)
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
+
+  it("supports inline submenus via keyboard and pointer, and openFromAnchor toggling", () => {
+    const onMoveWork = vi.fn()
+    let anchorBtn!: HTMLButtonElement
+
+    function SubmenuHarness() {
+      const menu = useContextMenu()
+      return (
+        <button
+          ref={(el) => {
+            anchorBtn = el
+          }}
+          type="button"
+          data-testid="anchor-trigger"
+          aria-expanded={menu.isOpenFor(anchorBtn) ? "true" : "false"}
+          onClick={(event) =>
+            menu.openFromAnchor(
+              event.currentTarget,
+              [
+                {
+                  kind: "submenu",
+                  id: "move-to",
+                  label: "Move to…",
+                  items: [
+                    {
+                      kind: "item",
+                      id: "work",
+                      label: "Work",
+                      onSelect: onMoveWork,
+                    },
+                  ],
+                },
+              ],
+              { ariaLabel: "Agent actions" }
+            )
+          }
+        >
+          More
+        </button>
+      )
+    }
+
+    render(() => (
+      <AppTranslationProvider>
+        <ContextMenuProvider>
+          <SubmenuHarness />
+        </ContextMenuProvider>
+      </AppTranslationProvider>
+    ))
+    flush()
+
+    const trigger = screen.getByTestId("anchor-trigger")
+    fireEvent.click(trigger)
+    flush()
+
+    const menuEl = screen.getByRole("menu", { name: "Agent actions" })
+    expect(menuEl).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+
+    // ArrowDown highlights submenu trigger, ArrowRight expands it and moves highlight to "Work".
+    fireEvent.keyDown(menuEl, { key: "ArrowDown" })
+    flush()
+    fireEvent.keyDown(menuEl, { key: "ArrowRight" })
+    flush()
+    const workItem = screen.getByRole("menuitem", { name: "Work" })
+    expect(workItem).toHaveAttribute("data-active", "true")
+
+    // ArrowLeft collapses back to the submenu trigger.
+    fireEvent.keyDown(menuEl, { key: "ArrowLeft" })
+    flush()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+
+    // Clicking the submenu trigger expands it, and clicking "Work" runs the callback and closes.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Work" }))
+    flush()
+    expect(onMoveWork).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+
+    // Clicking the anchor trigger opens, and clicking it a second time toggles closed.
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.getByRole("menu", { name: "Agent actions" })).toBeVisible()
+    fireEvent.pointerDown(trigger)
+    fireEvent.click(trigger)
+    flush()
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 })

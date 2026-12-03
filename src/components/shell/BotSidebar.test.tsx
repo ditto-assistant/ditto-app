@@ -2172,32 +2172,37 @@ describe("BotSidebar", () => {
         return event
       }
 
-      // Long-pressing an agent row opens its context menu (including Projects,
-      // Skills, and section moves) and suppresses the trailing click.
+      // Long-pressing an agent row opens its consolidated context menu
+      // (with Move to… submenu and Archive agent) and suppresses the trailing click.
       const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
       ops.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 1 }))
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
       flush()
       expect(screen.getByTestId("ditto-context-menu")).toBeVisible()
       expect(
-        screen.getByRole("menuitem", { name: "Projects…" })
+        screen.getByRole("menuitem", { name: "Customize" })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("menuitem", { name: "Skills…" })
+        screen.getByRole("menuitem", { name: "Edit agent" })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("menuitem", { name: "Move to Work" })
+        screen.getByRole("menuitem", { name: "Move to…" })
       ).toBeInTheDocument()
       expect(
         screen.getByRole("menuitem", { name: "Archive agent" })
       ).toBeInTheDocument()
+      expect(screen.queryByRole("menuitem", { name: "Projects…" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Skills…" })).toBeNull()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+      flush()
+      expect(screen.getByRole("menuitem", { name: "Work" })).toBeInTheDocument()
 
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 1 }))
       fireEvent.click(ops)
       vi.advanceTimersByTime(20)
       expect(mocks.openThread).not.toHaveBeenCalled()
 
-      // Long-pressing Main Ditto opens its menu with Customize / Rename / Projects / Skills.
+      // Long-pressing Main Ditto opens its consolidated menu without dead/redundant entries.
       const ditto = screen.getByRole("button", { name: "Ditto" })
       ditto.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 2 }))
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
@@ -2206,11 +2211,19 @@ describe("BotSidebar", () => {
         screen.getByRole("menu", { name: "Ditto actions for Ditto" })
       ).toBeVisible()
       expect(
-        screen.getByRole("menuitem", { name: "Customize appearance" })
+        screen.getByRole("menuitem", { name: "Customize" })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("menuitem", { name: "Projects…" })
+        screen.getByRole("menuitem", { name: "Edit Ditto" })
       ).toBeInTheDocument()
+      expect(
+        screen.getByRole("menuitem", { name: "Copy link" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("menuitem", { name: "Mark all read" })
+      ).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()

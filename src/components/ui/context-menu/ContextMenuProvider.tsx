@@ -10,7 +10,7 @@ import {
 } from "solid-js"
 import { Portal } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
-import { Check } from "@/components/shell/AppIcons"
+import { Check, ChevronRight } from "@/components/shell/AppIcons"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
@@ -21,6 +21,7 @@ import type {
   ContextMenuItemEntry,
   ContextMenuOpenOptions,
   ContextMenuPoint,
+  ContextMenuSubmenuEntry,
 } from "./types"
 import "./context-menu.css"
 
@@ -30,10 +31,25 @@ type OpenMenuState = {
   entries: ContextMenuEntry[]
   ariaLabel?: string
   returnFocusTo: HTMLElement | null
+  anchorElement: HTMLElement | null
 }
+
+type FocusableMenuTarget =
+  | {
+      kind: "item"
+      key: string
+      entry: ContextMenuItemEntry
+      parentSubmenuId?: string
+    }
+  | {
+      kind: "submenu"
+      key: string
+      entry: ContextMenuSubmenuEntry
+    }
 
 export type ContextMenuController = {
   isOpen: Accessor<boolean>
+  isOpenFor: (anchor: HTMLElement | null) => boolean
   openAt: (
     point: ContextMenuPoint,
     entries: readonly ContextMenuEntry[],
@@ -44,19 +60,36 @@ export type ContextMenuController = {
     entries: readonly ContextMenuEntry[],
     options?: ContextMenuOpenOptions
   ) => boolean
+  openFromAnchor: (
+    anchor: HTMLElement,
+    entries: readonly ContextMenuEntry[],
+    options?: ContextMenuOpenOptions
+  ) => boolean
   close: (options?: { restoreFocus?: boolean }) => void
 }
 
+const EMPTY_SUBMENU_SET: ReadonlySet<string> = new Set()
+
 const NOOP_CONTROLLER: ContextMenuController = {
   isOpen: () => false,
+  isOpenFor: () => false,
   openAt: () => {},
   openFromEvent: () => false,
+  openFromAnchor: () => false,
   close: () => {},
 }
 
 const ContextMenuContext = createContext<ContextMenuController>(NOOP_CONTROLLER)
 
-/** Remove leading, trailing, or consecutive separators so dynamic menus stay clean. */
+function hasActionableEntry(entries: readonly ContextMenuEntry[]): boolean {
+  return entries.some(
+    (entry) =>
+      entry.kind === "item" ||
+      (entry.kind === "submenu" && hasActionableEntry(entry.items))
+  )
+}
+
+/** Remove leading, trailing, or consecutive separators and empty submenus so dynamic menus stay clean. */
 export function normalizeContextMenuEntries(
   entries: readonly ContextMenuEntry[]
 ): ContextMenuEntry[] {
@@ -67,6 +100,12 @@ export function normalizeContextMenuEntries(
       const prev = out[out.length - 1]
       if (!prev || prev.kind === "separator" || prev.kind === "header") continue
       out.push(entry)
+      continue
+    }
+    if (entry.kind === "submenu") {
+      const normalizedChildren = normalizeContextMenuEntries(entry.items)
+      if (!hasActionableEntry(normalizedChildren)) continue
+      out.push({ ...entry, items: normalizedChildren })
       continue
     }
     out.push(entry)
@@ -94,7 +133,7 @@ export function createContextMenuHandler(
   return (event: MouseEvent) => {
     if (shouldAllowNativeContextMenu(event)) return
     const entries = buildEntries()
-    if (!entries.some((entry) => entry.kind === "item")) return
+    if (!hasActionableEntry(entries)) return
     const trigger =
       event.currentTarget instanceof HTMLElement ? event.currentTarget : null
     const resolvedOptions = options?.()
@@ -112,25 +151,93 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   const t = useT()
   const [menu, setMenu] = createSignal<OpenMenuState | null>(null)
   const [position, setPosition] = createSignal<ContextMenuPoint>({ x: 0, y: 0 })
-  const [activeIndex, setActiveIndex] = createSignal<number>(-1)
+  const [activeKey, setActiveKey] = createSignal<string | null>(null)
+  const [expandedSubmenus, setExpandedSubmenus] =
+    createSignal<ReadonlySet<string>>(EMPTY_SUBMENU_SET)
   let menuRef: HTMLDivElement | undefined
   let openSeq = 0
+  let reclampFrame: number | undefined
 
-  const selectableIndices = createMemo(() => {
+  const itemKey = (id: string, parentSubmenuId?: string) =>
+    parentSubmenuId ? `sub:${parentSubmenuId}:${id}` : `item:${id}`
+  const submenuKey = (id: string) => `submenu:${id}`
+
+  const focusableTargets = createMemo<FocusableMenuTarget[]>(() => {
     const current = menu()
-    if (!current) return [] as number[]
-    const indices: number[] = []
-    current.entries.forEach((entry, index) => {
-      if (entry.kind === "item" && !entry.disabled) indices.push(index)
-    })
-    return indices
+    if (!current) return []
+    const expanded = expandedSubmenus()
+    const targets: FocusableMenuTarget[] = []
+    for (const entry of current.entries) {
+      if (entry.kind === "item") {
+        if (!entry.disabled) {
+          targets.push({
+            kind: "item",
+            key: itemKey(entry.id),
+            entry,
+          })
+        }
+      } else if (entry.kind === "submenu") {
+        if (!entry.disabled) {
+          targets.push({
+            kind: "submenu",
+            key: submenuKey(entry.id),
+            entry,
+          })
+          if (expanded.has(entry.id)) {
+            for (const child of entry.items) {
+              if (child.kind === "item" && !child.disabled) {
+                targets.push({
+                  kind: "item",
+                  key: itemKey(child.id, entry.id),
+                  entry: child,
+                  parentSubmenuId: entry.id,
+                })
+              }
+            }
+          }
+        }
+      }
+    }
+    return targets
   })
+
+  const measureAndClamp = (point: ContextMenuPoint): boolean => {
+    const el = menuRef
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    const measured = rect.width > 0 && rect.height > 0
+    const width = rect.width || el.offsetWidth || 220
+    const height = rect.height || el.offsetHeight || 200
+    const next = clampContextMenuPosition(
+      point,
+      { width, height },
+      { width: window.innerWidth, height: window.innerHeight }
+    )
+    setPosition((prev) =>
+      prev.x === next.x && prev.y === next.y ? prev : next
+    )
+    return measured
+  }
+
+  const scheduleReclamp = () => {
+    if (reclampFrame !== undefined) cancelAnimationFrame(reclampFrame)
+    reclampFrame = requestAnimationFrame(() => {
+      reclampFrame = undefined
+      const current = menu()
+      if (current) measureAndClamp(current.point)
+    })
+  }
 
   const close = (options?: { restoreFocus?: boolean }) => {
     const current = menu()
     if (!current) return
+    if (reclampFrame !== undefined) {
+      cancelAnimationFrame(reclampFrame)
+      reclampFrame = undefined
+    }
     setMenu(null)
-    setActiveIndex(-1)
+    setActiveKey(null)
+    setExpandedSubmenus(EMPTY_SUBMENU_SET)
     if (options?.restoreFocus && current.returnFocusTo?.isConnected) {
       current.returnFocusTo.focus({ preventScroll: true })
     }
@@ -142,7 +249,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     options?: ContextMenuOpenOptions
   ) => {
     const entries = normalizeContextMenuEntries(rawEntries)
-    if (!entries.some((entry) => entry.kind === "item")) {
+    if (!hasActionableEntry(entries)) {
       close()
       return
     }
@@ -154,13 +261,15 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           ? document.activeElement
           : null
     setPosition(point)
-    setActiveIndex(-1)
+    setActiveKey(null)
+    setExpandedSubmenus(EMPTY_SUBMENU_SET)
     setMenu({
       id: nextId,
       point,
       entries,
       ariaLabel: options?.ariaLabel,
       returnFocusTo: fallbackFocus,
+      anchorElement: options?.anchorElement ?? null,
     })
   }
 
@@ -171,7 +280,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   ): boolean => {
     if (shouldAllowNativeContextMenu(event)) return false
     const entries = normalizeContextMenuEntries(rawEntries)
-    if (!entries.some((entry) => entry.kind === "item")) return false
+    if (!hasActionableEntry(entries)) return false
     event.preventDefault()
     event.stopPropagation()
     const trigger =
@@ -180,6 +289,28 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       ...options,
       returnFocusTo:
         options?.returnFocusTo !== undefined ? options.returnFocusTo : trigger,
+    })
+    return true
+  }
+
+  const openFromAnchor = (
+    anchor: HTMLElement,
+    rawEntries: readonly ContextMenuEntry[],
+    options?: ContextMenuOpenOptions
+  ): boolean => {
+    const current = menu()
+    if (current && current.anchorElement === anchor) {
+      close({ restoreFocus: true })
+      return false
+    }
+    const entries = normalizeContextMenuEntries(rawEntries)
+    if (!hasActionableEntry(entries)) return false
+    const rect = anchor.getBoundingClientRect()
+    openAt({ x: rect.left, y: rect.bottom + 4 }, entries, {
+      ...options,
+      anchorElement: anchor,
+      returnFocusTo:
+        options?.returnFocusTo !== undefined ? options.returnFocusTo : anchor,
     })
     return true
   }
@@ -196,13 +327,27 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const itemDomId = (menuId: number, index: number) =>
-    `ditto-context-menu-${menuId}-item-${index}`
+  const toggleSubmenu = (submenuId: string, expand?: boolean): boolean => {
+    let nextExpanded = false
+    setExpandedSubmenus((prev) => {
+      const next = new Set(prev)
+      const currentlyOpen = next.has(submenuId)
+      nextExpanded = expand !== undefined ? expand : !currentlyOpen
+      if (nextExpanded) next.add(submenuId)
+      else next.delete(submenuId)
+      return next
+    })
+    scheduleReclamp()
+    return nextExpanded
+  }
 
-  const selectIndexWithKeyboard = (idx: number) => {
-    setActiveIndex(idx)
+  const domIdForKey = (menuId: number, key: string) =>
+    `ditto-context-menu-${menuId}-${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`
+
+  const selectKeyWithKeyboard = (key: string) => {
+    setActiveKey(key)
     const activeEl = menuRef?.querySelector<HTMLElement>(
-      `[data-context-menu-index="${idx}"]`
+      `[data-context-menu-key="${CSS.escape ? CSS.escape(key) : key}"]`
     )
     activeEl?.scrollIntoView?.({ block: "nearest" })
   }
@@ -214,29 +359,22 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     (current) => {
       if (!current) return
 
-      const updatePosition = () => {
-        const el = menuRef
-        if (!el) return
-        const rect = el.getBoundingClientRect()
-        const width = rect.width || el.offsetWidth || 220
-        const height = rect.height || el.offsetHeight || 200
-        setPosition(
-          clampContextMenuPosition(
-            current.point,
-            { width, height },
-            { width: window.innerWidth, height: window.innerHeight }
-          )
-        )
-      }
-
-      updatePosition()
+      const measured = measureAndClamp(current.point)
       const frame = requestAnimationFrame(() => {
-        updatePosition()
+        if (!measured) measureAndClamp(current.point)
         menuRef?.focus({ preventScroll: true })
       })
 
       const onPointerDown = (event: PointerEvent) => {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
+          return
+        }
+        // Let the trigger button's own click handler toggle the menu closed
+        // instead of closing on pointerdown and immediately reopening on click.
+        if (
+          event.target instanceof Node &&
+          current.anchorElement?.contains(event.target)
+        ) {
           return
         }
         close({ restoreFocus: true })
@@ -280,7 +418,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   const handleKeyDown = (event: KeyboardEvent) => {
     const current = menu()
     if (!current) return
-    const enabled = selectableIndices()
+    const targets = focusableTargets()
 
     if (event.key === "Escape") {
       event.preventDefault()
@@ -292,44 +430,84 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       close({ restoreFocus: false })
       return
     }
-    if (enabled.length === 0) return
+    if (targets.length === 0) return
 
-    const currentPos = enabled.indexOf(activeIndex())
+    const currentKey = activeKey()
+    const currentPos = currentKey
+      ? targets.findIndex((target) => target.key === currentKey)
+      : -1
+    const currentTarget = currentPos >= 0 ? targets[currentPos] : undefined
 
     if (event.key === "ArrowDown") {
       event.preventDefault()
       const next =
         currentPos === -1
-          ? enabled[0]!
-          : enabled[(currentPos + 1) % enabled.length]!
-      selectIndexWithKeyboard(next)
+          ? targets[0]!
+          : targets[(currentPos + 1) % targets.length]!
+      selectKeyWithKeyboard(next.key)
       return
     }
     if (event.key === "ArrowUp") {
       event.preventDefault()
       const next =
         currentPos === -1
-          ? enabled[enabled.length - 1]!
-          : enabled[(currentPos - 1 + enabled.length) % enabled.length]!
-      selectIndexWithKeyboard(next)
+          ? targets[targets.length - 1]!
+          : targets[(currentPos - 1 + targets.length) % targets.length]!
+      selectKeyWithKeyboard(next.key)
+      return
+    }
+    if (event.key === "ArrowRight") {
+      if (currentTarget?.kind === "submenu") {
+        event.preventDefault()
+        const submenuId = currentTarget.entry.id
+        if (!expandedSubmenus().has(submenuId)) {
+          toggleSubmenu(submenuId, true)
+        }
+        const firstChild = currentTarget.entry.items.find(
+          (child): child is ContextMenuItemEntry =>
+            child.kind === "item" && !child.disabled
+        )
+        if (firstChild) {
+          selectKeyWithKeyboard(itemKey(firstChild.id, submenuId))
+        }
+      }
+      return
+    }
+    if (event.key === "ArrowLeft") {
+      if (currentTarget?.kind === "item" && currentTarget.parentSubmenuId) {
+        event.preventDefault()
+        const parentId = currentTarget.parentSubmenuId
+        toggleSubmenu(parentId, false)
+        selectKeyWithKeyboard(submenuKey(parentId))
+        return
+      }
+      if (
+        currentTarget?.kind === "submenu" &&
+        expandedSubmenus().has(currentTarget.entry.id)
+      ) {
+        event.preventDefault()
+        toggleSubmenu(currentTarget.entry.id, false)
+      }
       return
     }
     if (event.key === "Home") {
       event.preventDefault()
-      selectIndexWithKeyboard(enabled[0]!)
+      selectKeyWithKeyboard(targets[0]!.key)
       return
     }
     if (event.key === "End") {
       event.preventDefault()
-      selectIndexWithKeyboard(enabled[enabled.length - 1]!)
+      selectKeyWithKeyboard(targets[targets.length - 1]!.key)
       return
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
-      const idx = activeIndex() >= 0 ? activeIndex() : enabled[0]!
-      const entry = idx >= 0 ? current.entries[idx] : undefined
-      if (entry?.kind === "item" && !entry.disabled) {
-        activateItem(entry)
+      const target = currentTarget ?? targets[0]
+      if (!target) return
+      if (target.kind === "submenu") {
+        toggleSubmenu(target.entry.id)
+      } else if (!target.entry.disabled) {
+        activateItem(target.entry)
       }
       return
     }
@@ -342,16 +520,12 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       !event.altKey
     ) {
       const needle = event.key.toLowerCase()
-      const start = currentPos === -1 ? 0 : (currentPos + 1) % enabled.length
-      for (let offset = 0; offset < enabled.length; offset += 1) {
-        const idx = enabled[(start + offset) % enabled.length]!
-        const candidate = current.entries[idx]
-        if (
-          candidate?.kind === "item" &&
-          candidate.label.trim().toLowerCase().startsWith(needle)
-        ) {
+      const start = currentPos === -1 ? 0 : (currentPos + 1) % targets.length
+      for (let offset = 0; offset < targets.length; offset += 1) {
+        const candidate = targets[(start + offset) % targets.length]!
+        if (candidate.entry.label.trim().toLowerCase().startsWith(needle)) {
           event.preventDefault()
-          selectIndexWithKeyboard(idx)
+          selectKeyWithKeyboard(candidate.key)
           return
         }
       }
@@ -360,9 +534,79 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
 
   const controller: ContextMenuController = {
     isOpen: () => menu() !== null,
+    isOpenFor: (anchor) => {
+      if (!anchor) return false
+      const current = menu()
+      return current !== null && current.anchorElement === anchor
+    },
     openAt,
     openFromEvent,
+    openFromAnchor,
     close,
+  }
+
+  const renderItemButton = (
+    menuId: number,
+    entry: ContextMenuItemEntry,
+    key: string,
+    index: number,
+    isNested = false
+  ) => {
+    const isCheckbox = entry.checked !== undefined
+    return (
+      <button
+        id={domIdForKey(menuId, key)}
+        type="button"
+        role={isCheckbox ? "menuitemcheckbox" : "menuitem"}
+        aria-checked={
+          isCheckbox ? (entry.checked ? "true" : "false") : undefined
+        }
+        aria-disabled={entry.disabled ? "true" : undefined}
+        disabled={entry.disabled}
+        tabindex="-1"
+        data-context-menu-item={entry.id}
+        data-context-menu-key={key}
+        data-context-menu-index={index}
+        data-active={activeKey() === key ? "true" : undefined}
+        data-danger={entry.danger ? "true" : undefined}
+        class={cn(
+          "ditto-context-menu__item",
+          isNested && "ditto-context-menu__item--nested"
+        )}
+        onPointerEnter={() => {
+          if (!entry.disabled && activeKey() !== key) setActiveKey(key)
+        }}
+        onPointerMove={() => {
+          if (!entry.disabled && activeKey() !== key) setActiveKey(key)
+        }}
+        onClick={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          activateItem(entry)
+        }}
+      >
+        <Show when={entry.icon}>
+          {(renderIcon) => (
+            <span class="ditto-context-menu__icon" aria-hidden="true">
+              {renderIcon()()}
+            </span>
+          )}
+        </Show>
+        <span class="ditto-context-menu__label">{entry.label}</span>
+        <Show when={entry.shortcut}>
+          {(shortcut) => (
+            <span class="ditto-context-menu__shortcut">{shortcut()}</span>
+          )}
+        </Show>
+        <Show when={isCheckbox}>
+          <span class="ditto-context-menu__check" aria-hidden="true">
+            <Show when={entry.checked}>
+              <Check size={14} />
+            </Show>
+          </span>
+        </Show>
+      </button>
+    )
   }
 
   return (
@@ -381,8 +625,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
               data-slot="context-menu-content"
               aria-label={current().ariaLabel ?? t(msg("Context menu"))}
               aria-activedescendant={
-                activeIndex() >= 0
-                  ? itemDomId(current().id, activeIndex())
+                activeKey()
+                  ? domIdForKey(current().id, activeKey()!)
                   : undefined
               }
               class={cn(
@@ -427,69 +671,100 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                       </div>
                     )
                   }
-                  const isCheckbox = entry.checked !== undefined
-                  return (
-                    <button
-                      id={itemDomId(current().id, index())}
-                      type="button"
-                      role={isCheckbox ? "menuitemcheckbox" : "menuitem"}
-                      aria-checked={
-                        isCheckbox
-                          ? entry.checked
-                            ? "true"
-                            : "false"
-                          : undefined
-                      }
-                      aria-disabled={entry.disabled ? "true" : undefined}
-                      disabled={entry.disabled}
-                      tabindex="-1"
-                      data-context-menu-item={entry.id}
-                      data-context-menu-index={index()}
-                      data-active={
-                        activeIndex() === index() ? "true" : undefined
-                      }
-                      data-danger={entry.danger ? "true" : undefined}
-                      class="ditto-context-menu__item"
-                      onPointerMove={() => {
-                        if (!entry.disabled) setActiveIndex(index())
-                      }}
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        activateItem(entry)
-                      }}
-                    >
-                      <Show when={entry.icon}>
-                        {(renderIcon) => (
+                  if (entry.kind === "submenu") {
+                    const key = submenuKey(entry.id)
+                    const expanded = () => expandedSubmenus().has(entry.id)
+                    return (
+                      <div
+                        class="ditto-context-menu__submenu"
+                        data-expanded={expanded() ? "true" : undefined}
+                      >
+                        <button
+                          id={domIdForKey(current().id, key)}
+                          type="button"
+                          role="menuitem"
+                          aria-haspopup="menu"
+                          aria-expanded={expanded() ? "true" : "false"}
+                          aria-disabled={entry.disabled ? "true" : undefined}
+                          disabled={entry.disabled}
+                          tabindex="-1"
+                          data-context-menu-item={entry.id}
+                          data-context-menu-key={key}
+                          data-context-menu-index={index()}
+                          data-active={activeKey() === key ? "true" : undefined}
+                          class="ditto-context-menu__item ditto-context-menu__submenu-trigger"
+                          onPointerEnter={() => {
+                            if (!entry.disabled && activeKey() !== key) {
+                              setActiveKey(key)
+                            }
+                          }}
+                          onPointerMove={() => {
+                            if (!entry.disabled && activeKey() !== key) {
+                              setActiveKey(key)
+                            }
+                          }}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            if (!entry.disabled) toggleSubmenu(entry.id)
+                          }}
+                        >
+                          <Show when={entry.icon}>
+                            {(renderIcon) => (
+                              <span
+                                class="ditto-context-menu__icon"
+                                aria-hidden="true"
+                              >
+                                {renderIcon()()}
+                              </span>
+                            )}
+                          </Show>
+                          <span class="ditto-context-menu__label">
+                            {entry.label}
+                          </span>
                           <span
-                            class="ditto-context-menu__icon"
+                            class="ditto-context-menu__chevron"
                             aria-hidden="true"
                           >
-                            {renderIcon()()}
+                            <ChevronRight size={14} />
                           </span>
-                        )}
-                      </Show>
-                      <span class="ditto-context-menu__label">
-                        {entry.label}
-                      </span>
-                      <Show when={entry.shortcut}>
-                        {(shortcut) => (
-                          <span class="ditto-context-menu__shortcut">
-                            {shortcut()}
-                          </span>
-                        )}
-                      </Show>
-                      <Show when={isCheckbox}>
-                        <span
-                          class="ditto-context-menu__check"
-                          aria-hidden="true"
-                        >
-                          <Show when={entry.checked}>
-                            <Check size={14} />
-                          </Show>
-                        </span>
-                      </Show>
-                    </button>
+                        </button>
+                        <Show when={expanded()}>
+                          <div
+                            role="group"
+                            aria-label={entry.label}
+                            class="ditto-context-menu__submenu-list"
+                          >
+                            <For each={entry.items}>
+                              {(child, childIndex) => {
+                                if (child.kind === "separator") {
+                                  return (
+                                    <div
+                                      role="separator"
+                                      class="ditto-context-menu__separator ditto-context-menu__separator--nested"
+                                    />
+                                  )
+                                }
+                                if (child.kind !== "item") return null
+                                return renderItemButton(
+                                  current().id,
+                                  child,
+                                  itemKey(child.id, entry.id),
+                                  childIndex(),
+                                  true
+                                )
+                              }}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+                    )
+                  }
+                  return renderItemButton(
+                    current().id,
+                    entry,
+                    itemKey(entry.id),
+                    index()
                   )
                 }}
               </For>

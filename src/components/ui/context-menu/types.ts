@@ -30,12 +30,23 @@ export type ContextMenuHeaderEntry = {
   subtitle?: string
 }
 
+export type ContextMenuSubmenuEntry = {
+  kind: "submenu"
+  id: string
+  label: string
+  icon?: () => JSX.Element
+  disabled?: boolean
+  items: readonly ContextMenuEntry[]
+}
+
 export type ContextMenuEntry =
   | ContextMenuItemEntry
   | ContextMenuSeparatorEntry
   | ContextMenuHeaderEntry
+  | ContextMenuSubmenuEntry
 
 export type ContextMenuOpenOptions = {
   ariaLabel?: string
   returnFocusTo?: HTMLElement | null
+  anchorElement?: HTMLElement | null
 }

@@ -1175,4 +1175,48 @@ describe("NewThreadModal", () => {
       screen.getByRole("button", { name: "Enable Delete Issue" })
     ).toBeInTheDocument()
   })
+
+  it("exposes Projects and Skills controls when editing an agent or Main Ditto, but not when creating or renaming a child chat", () => {
+    // Creating a new agent: no Projects/Skills buttons yet.
+    mockEditingSession = null
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Editing Main Ditto: Projects and Skills are available inside the editor.
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.getByTestId("edit-agent-skills-button")).toBeInTheDocument()
+    unmount()
+
+    // Renaming a child chat: no agent capability controls.
+    mockEditingSession = {
+      id: "child-1",
+      type: "chat",
+      title: "Quick question",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "normal",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
 })
