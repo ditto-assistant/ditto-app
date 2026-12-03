@@ -1,0 +1,329 @@
+/* Unified computer picker in chat details (DITTO-3256).
+ * Matches StudioShell's calm surface tokens (Operate mode): zero raw hex,
+ * crisp 1px hairlines, and 44px coarse-pointer hit targets. */
+
+.computer-picker {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 12px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--app-raised) 45%, transparent);
+}
+
+.computer-picker__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.computer-picker__title {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.computer-picker__active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 60%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--app-ink) 8%, transparent);
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.computer-picker__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.computer-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.computer-picker__item:hover {
+  background: var(--app-control-hover);
+}
+
+.computer-picker__item[data-selected="true"] {
+  border-color: color-mix(
+    in oklab,
+    var(--app-studio-accent, var(--app-ink)) 36%,
+    var(--app-line)
+  );
+  background: color-mix(in oklab, var(--app-surface) 88%, transparent);
+}
+
+.computer-picker__select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.computer-picker__select:focus-visible {
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
+  outline-offset: 2px;
+}
+
+.computer-picker__select:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.computer-picker__icon-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--app-ink) 9%, transparent);
+  color: var(--app-ink);
+}
+
+.computer-picker__dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--app-muted);
+}
+
+.computer-picker__icon-wrap .computer-picker__dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 2px var(--app-surface);
+}
+
+.computer-picker__dot[data-tone="online"] {
+  background: var(--color-emerald-500, var(--status-positive));
+}
+
+.computer-picker__dot[data-tone="warn"] {
+  background: var(--color-amber-500, oklch(0.769 0.188 70.08));
+}
+
+.computer-picker__dot[data-tone="muted"] {
+  background: color-mix(in oklab, var(--app-muted) 65%, transparent);
+}
+
+.computer-picker__copy {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.computer-picker__name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.computer-picker__name {
+  overflow: hidden;
+  color: var(--app-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.computer-picker__check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--app-studio-accent, var(--app-ink));
+}
+
+.computer-picker__sub {
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.computer-picker__sub[data-tone="warn"] {
+  color: var(--color-amber-500, var(--app-ink));
+}
+
+.computer-picker__action {
+  flex: none;
+  min-width: 44px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.computer-picker__action:hover {
+  background: var(--app-control-hover);
+}
+
+.computer-picker__action:focus-visible {
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
+  outline-offset: 2px;
+}
+
+.computer-picker__icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+}
+
+.computer-picker__icon-btn:hover {
+  border-color: var(--app-line);
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
+.computer-picker__icon-btn:focus-visible {
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
+  outline-offset: 2px;
+}
+
+.computer-picker__note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--app-ink) 6%, transparent);
+  color: var(--app-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.computer-picker__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklab, var(--app-line) 75%, transparent);
+}
+
+.computer-picker__hint {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.computer-picker__stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in oklab, var(--destructive) 32%, var(--app-line));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--destructive);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.computer-picker__stop:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+}
+
+.computer-picker__stop:focus-visible {
+  outline: 2px solid var(--destructive);
+  outline-offset: 2px;
+}
+
+.computer-picker__stop:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.computer-picker__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+@media (pointer: coarse) {
+  .computer-picker__select {
+    min-height: 44px;
+  }
+
+  .computer-picker__action,
+  .computer-picker__stop {
+    min-height: 44px;
+  }
+
+  .computer-picker__icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .computer-picker__item,
+  .computer-picker__stop {
+    transition: none;
+  }
+}

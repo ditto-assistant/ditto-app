@@ -119,7 +119,10 @@ export default function DesktopEgressTunnel() {
                     </Show>
                   }
                 >
-                  <T>Revoked — re-enroll this computer to reconnect.</T>
+                  <T>
+                    Revoked — re-enroll this computer, then turn off and back on
+                    to reconnect.
+                  </T>
                 </Show>
               </Show>
             </Show>

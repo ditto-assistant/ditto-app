@@ -33,6 +33,13 @@ import { handleMockAgentSkills } from "./mockAgentSkills"
 import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
+import {
+  getSimulatorComputersList,
+  revokeSimulatorLocalHost,
+  selectSimulatorComputer,
+  stopAllSimulatorComputers,
+  updateSimulatorLocalHost,
+} from "./mockComputersState"
 import { handleMockRecipes } from "./mockRecipes"
 import {
   simulatorReferralClaim,
@@ -5966,23 +5973,65 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && /^\/api\/v5\/computers(?:\?|$)/.test(path)) {
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const threadId = parsedUrl.searchParams.get("threadId") || "main"
+    const kgId = parsedUrl.searchParams.get("kgId") || ""
+    return {
+      handled: true,
+      status: 200,
+      body: getSimulatorComputersList(threadId, kgId),
+    }
+  }
+
+  if (path === "/api/v5/computers/selection" && method === "PUT") {
+    const body = (options.body ?? {}) as {
+      threadId?: string
+      kgId?: string
+      computerId?: string
+    }
+    const res = selectSimulatorComputer(
+      body.threadId || "main",
+      body.kgId || "",
+      body.computerId || ""
+    )
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (path === "/api/v5/computers/stop-all" && method === "POST") {
+    return {
+      handled: true,
+      status: 200,
+      body: stopAllSimulatorComputers(),
+    }
+  }
+
   if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
     const id = path.split("/").pop() || "sim-host-laptop"
+    const body = (options.body ?? {}) as {
+      displayName?: string
+      computerEnabled?: boolean
+    }
+    const updated = updateSimulatorLocalHost(id, body)
     return {
       handled: true,
       status: 200,
       body: {
-        host: {
+        host: updated ?? {
           id,
           name: "Peyton's MacBook Pro",
-          displayName: "Peyton's MacBook Pro",
+          displayName: body.displayName || "Peyton's MacBook Pro",
           kind: "desktop",
           platform: "darwin",
           online: true,
           presence: "online",
           enrolled: true,
           revoked: false,
-          computerEnabled: true,
+          computerEnabled: body.computerEnabled ?? true,
         },
       },
     }
@@ -5990,11 +6039,12 @@ const handleSimulatorRequest = (
 
   if (/^\/api\/v5\/hosts\/[^/]+\/revoke$/.test(path) && method === "POST") {
     const id = path.split("/")[4] || "sim-host-laptop"
+    const revoked = revokeSimulatorLocalHost(id)
     return {
       handled: true,
       status: 200,
       body: {
-        host: {
+        host: revoked ?? {
           id,
           name: "Peyton's MacBook Pro",
           displayName: "Peyton's MacBook Pro",

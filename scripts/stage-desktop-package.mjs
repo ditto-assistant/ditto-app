@@ -29,6 +29,13 @@ if (
   throw new Error(
     "Computer Use engine is missing. Run bun run desktop:build:computer before packaging."
   )
+if (
+  process.platform === "darwin" &&
+  !existsSync("desktop/runtime/native/bin/ditto-device-key")
+)
+  throw new Error(
+    "Device key helper is missing. Run bun run desktop:build:device-key before packaging."
+  )
 // --release builds the distributable DMG and ZIP from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
 const release = process.argv.includes("--release")

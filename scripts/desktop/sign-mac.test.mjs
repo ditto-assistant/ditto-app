@@ -91,6 +91,7 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
   for (const name of [
     "ditto-computer-launcher",
     "ditto-computer-use",
+    "ditto-device-key",
     "ditto-discord-sidecar",
     "ditto-telegram-sidecar",
     "ditto-security-key",

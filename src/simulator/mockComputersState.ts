@@ -1,0 +1,356 @@
+/**
+ * Stateful in-memory simulator backend for `/api/v5/computers*` and
+ * `/api/v5/hosts/{id}` mutations (DITTO-3256). Enables interactive picker,
+ * settings, and stop-all flows in the simulator and visual-review runs.
+ */
+
+import { simulatorTimestamp } from "./mockChatState"
+
+export interface SimComputerPermissions {
+  screenRecording: boolean
+  accessibility: boolean
+  checkedAt?: string
+}
+
+export interface SimLocalHost {
+  id: string
+  name: string
+  displayName: string
+  platform: string
+  version: string
+  rawPresence: "online" | "idle" | "asleep" | "locked" | "offline"
+  online: boolean
+  enabled: boolean
+  revoked: boolean
+  keyAlg: string
+  keyFingerprint: string
+  enrolledAt: string
+  lastSeenAt: string
+  lastActionAt?: string
+  lastActionSummary?: string
+  permissions: SimComputerPermissions
+  apps: string[]
+  harnesses: string[]
+}
+
+const DEFAULT_CLOUD_ID = "cloud:0f4d8c3a-51be-4a62-9a14-27c68b11e301"
+
+function makeDefaultHosts(): SimLocalHost[] {
+  return [
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Peyton's MacBook Pro",
+      displayName: "MacBook Pro",
+      platform: "darwin",
+      version: "1.4.0",
+      rawPresence: "online",
+      online: true,
+      enabled: true,
+      revoked: false,
+      keyAlg: "secure-enclave-p256",
+      keyFingerprint:
+        "sha256:9f24a10bc7e348d1f6a829e4c51073b8d9e2a41c7803f5d1a6b4e9c210f8a3c4",
+      enrolledAt: "2026-04-20T14:30:00.000Z",
+      lastSeenAt: simulatorTimestamp,
+      lastActionSummary: "Chrome · Linear",
+      permissions: {
+        screenRecording: true,
+        accessibility: true,
+        checkedAt: simulatorTimestamp,
+      },
+      apps: ["Google Chrome", "Cursor", "Terminal"],
+      harnesses: ["claude-code"],
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Studio Mac",
+      displayName: "Studio Mac",
+      platform: "darwin",
+      version: "1.4.0",
+      rawPresence: "asleep",
+      online: false,
+      enabled: true,
+      revoked: false,
+      keyAlg: "secure-enclave-p256",
+      keyFingerprint:
+        "sha256:4c8e12f9b3a70d52e91f6c4a82b73e0914d6a8c2f0e39b517a4d2c8f6e1b90a3",
+      enrolledAt: "2026-04-12T09:15:00.000Z",
+      lastSeenAt: "2026-04-30T08:10:00.000Z",
+      permissions: {
+        screenRecording: true,
+        accessibility: true,
+        checkedAt: "2026-04-30T08:10:00.000Z",
+      },
+      apps: ["Safari", "Xcode"],
+      harnesses: [],
+    },
+    {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Office iMac",
+      displayName: "Office iMac",
+      platform: "darwin",
+      version: "1.4.0",
+      rawPresence: "online",
+      online: true,
+      enabled: true,
+      revoked: false,
+      keyAlg: "p256",
+      keyFingerprint:
+        "sha256:7d15b4e2a9c830f612e4b7d9c0a385f1e6b294d8c3a71f0592e4b6d8a1c3f709",
+      enrolledAt: "2026-04-28T17:45:00.000Z",
+      lastSeenAt: simulatorTimestamp,
+      permissions: {
+        screenRecording: false,
+        accessibility: true,
+        checkedAt: simulatorTimestamp,
+      },
+      apps: ["Arc", "Slack"],
+      harnesses: [],
+    },
+  ]
+}
+
+let simHosts: SimLocalHost[] = makeDefaultHosts()
+let simCloudRunning = true
+const simSelections = new Map<string, string>()
+
+function scopeKey(threadId: string, kgId: string): string {
+  return `${kgId.trim()}::${threadId.trim() || "main"}`
+}
+
+function cloudIdForScope(threadId: string, kgId: string): string {
+  const key = scopeKey(threadId, kgId)
+  if (key === "::main") return DEFAULT_CLOUD_ID
+  // Stable deterministic UUID shape per simulator thread.
+  let hash = 0
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0
+  }
+  const hex = hash.toString(16).padStart(8, "0")
+  return `cloud:${hex}-51be-4a62-9a14-27c68b11e301`
+}
+
+function effectiveLocalPresence(host: SimLocalHost): string {
+  if (!host.enabled) return "disabled"
+  if (!host.online) {
+    if (host.rawPresence === "asleep" || host.rawPresence === "locked") {
+      return host.rawPresence
+    }
+    return "offline"
+  }
+  if (!host.permissions.screenRecording || !host.permissions.accessibility) {
+    return "permissions_needed"
+  }
+  return host.rawPresence || "online"
+}
+
+export function resetSimulatorComputers(): void {
+  simHosts = makeDefaultHosts()
+  simCloudRunning = true
+  simSelections.clear()
+}
+
+export function getSimulatorComputersList(threadId: string, kgId: string) {
+  const normThread = threadId.trim() || "main"
+  const normKg = kgId.trim()
+  const cloudId = cloudIdForScope(normThread, normKg)
+  const key = scopeKey(normThread, normKg)
+  const activeHosts = simHosts.filter((h) => !h.revoked)
+
+  let selectedId = simSelections.get(key) || cloudId
+  if (selectedId !== cloudId) {
+    const stillValid = activeHosts.some((h) => `host:${h.id}` === selectedId)
+    if (!stillValid) {
+      selectedId = cloudId
+      simSelections.delete(key)
+    }
+  }
+
+  const primaryDesktop = activeHosts.find((h) => h.online && h.enabled)
+
+  const computers = [
+    {
+      id: cloudId,
+      kind: "cloud" as const,
+      name: "Cloud computer",
+      displayName: "Cloud computer",
+      platform: "linux",
+      presence: simCloudRunning ? "running" : "idle",
+      online: simCloudRunning,
+      enabled: true,
+      selected: selectedId === cloudId,
+      capabilities: {
+        screen: true,
+        input: true,
+        browserCdp: true,
+        shell: true,
+      },
+      cloud: {
+        available: true,
+        running: simCloudRunning,
+        provider: "sn94",
+        egress: primaryDesktop
+          ? {
+              mode: "desktop" as const,
+              hostId: primaryDesktop.id,
+              hostName: primaryDesktop.displayName,
+            }
+          : { mode: "cloud" as const },
+      },
+    },
+    ...activeHosts.map((host) => {
+      const id = `host:${host.id}`
+      return {
+        id,
+        hostId: host.id,
+        kind: "local" as const,
+        name: host.name,
+        displayName: host.displayName || host.name,
+        platform: host.platform,
+        version: host.version,
+        presence: effectiveLocalPresence(host),
+        rawPresence: host.rawPresence,
+        online: host.online,
+        enabled: host.enabled,
+        selected: selectedId === id,
+        keyAlg: host.keyAlg,
+        keyFingerprint: host.keyFingerprint,
+        enrolledAt: host.enrolledAt,
+        lastSeenAt: host.lastSeenAt,
+        lastActionAt: host.lastActionAt ?? null,
+        lastActionSummary: host.lastActionSummary,
+        capabilitiesReportedAt: host.permissions.checkedAt ?? null,
+        capabilities: {
+          screen: host.permissions.screenRecording,
+          input: host.permissions.accessibility,
+          browserCdp: false,
+          shell: false,
+          permissions: host.permissions,
+          apps: host.apps,
+          harnesses: host.harnesses,
+        },
+      }
+    }),
+  ]
+
+  return {
+    threadId: normThread,
+    kgId: normKg,
+    selectedComputerId: selectedId,
+    defaultComputerId: cloudId,
+    computers,
+  }
+}
+
+export function selectSimulatorComputer(
+  threadId: string,
+  kgId: string,
+  computerId: string
+): { status: number; body: Record<string, unknown> } {
+  const normThread = threadId.trim() || "main"
+  const normKg = kgId.trim()
+  const cloudId = cloudIdForScope(normThread, normKg)
+  const key = scopeKey(normThread, normKg)
+
+  if (computerId === cloudId) {
+    simSelections.set(key, cloudId)
+    return {
+      status: 200,
+      body: {
+        threadId: normThread,
+        kgId: normKg,
+        selectedComputerId: cloudId,
+        defaultComputerId: cloudId,
+      },
+    }
+  }
+
+  const host = simHosts.find((h) => !h.revoked && `host:${h.id}` === computerId)
+  if (!host) {
+    return {
+      status: 404,
+      body: {
+        code: "computer_not_found",
+        message: "That computer is not available on your account.",
+      },
+    }
+  }
+
+  simSelections.set(key, computerId)
+  return {
+    status: 200,
+    body: {
+      threadId: normThread,
+      kgId: normKg,
+      selectedComputerId: computerId,
+      defaultComputerId: cloudId,
+    },
+  }
+}
+
+export function updateSimulatorLocalHost(
+  hostId: string,
+  patch: { displayName?: string; computerEnabled?: boolean }
+) {
+  const host = simHosts.find((h) => h.id === hostId && !h.revoked)
+  if (!host) return null
+  if (typeof patch.displayName === "string" && patch.displayName.trim()) {
+    host.displayName = patch.displayName.trim()
+  }
+  if (typeof patch.computerEnabled === "boolean") {
+    host.enabled = patch.computerEnabled
+  }
+  return {
+    id: host.id,
+    name: host.name,
+    displayName: host.displayName,
+    kind: "desktop",
+    platform: host.platform,
+    online: host.online,
+    presence: effectiveLocalPresence(host),
+    enrolled: true,
+    revoked: false,
+    computerEnabled: host.enabled,
+  }
+}
+
+export function revokeSimulatorLocalHost(hostId: string) {
+  const host = simHosts.find((h) => h.id === hostId)
+  if (!host) return null
+  host.revoked = true
+  host.online = false
+  host.enabled = false
+  const compId = `host:${host.id}`
+  for (const [k, v] of simSelections.entries()) {
+    if (v === compId) simSelections.delete(k)
+  }
+  return {
+    id: host.id,
+    name: host.name,
+    displayName: host.displayName,
+    kind: "desktop",
+    platform: host.platform,
+    online: false,
+    presence: "revoked",
+    enrolled: true,
+    revoked: true,
+    computerEnabled: false,
+  }
+}
+
+export function stopAllSimulatorComputers() {
+  const disabledHostIds: string[] = []
+  for (const host of simHosts) {
+    if (!host.revoked && host.enabled) {
+      host.enabled = false
+      disabledHostIds.push(host.id)
+    }
+  }
+  const cloudPaused = simCloudRunning
+  simCloudRunning = false
+  return {
+    disabledHostIds,
+    disabledCount: disabledHostIds.length,
+    cloudPaused,
+  }
+}

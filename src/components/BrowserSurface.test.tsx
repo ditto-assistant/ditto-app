@@ -104,6 +104,22 @@ vi.mock("@/components/ui/button", () => ({
     props: ComponentProps<"button"> & { variant?: string; size?: string }
   ) => <button {...omit(props, "variant", "size")} />,
 }))
+const localComputersFlagState = vi.hoisted(() => ({ enabled: false }))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => localComputersFlagState.enabled,
+}))
+vi.mock("@/components/computers/ComputerHeaderPicker", () => ({
+  ComputerHeaderPicker: () => (
+    <button
+      type="button"
+      data-computer-picker="true"
+      data-testid="browser-computer-picker"
+    >
+      MacBook Pro
+    </button>
+  ),
+}))
 vi.mock("@/lib/liveDockObstacles", () => ({
   registerComposerOccluder: vi.fn(),
 }))
@@ -132,6 +148,7 @@ afterEach(() => {
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
+  localComputersFlagState.enabled = false
 })
 
 describe("BrowserSurface connection failures", () => {
@@ -1408,5 +1425,30 @@ describe("BrowserSurface computer desktop mode", () => {
     await waitFor(() => expect(createBrowserSession).toHaveBeenCalledTimes(1))
     await vi.advanceTimersByTimeAsync(3_100)
     expect(listBrowserTabs).toHaveBeenCalledTimes(3)
+  })
+
+  it("renders the computer picker in the desktop header only when local_computers is enabled", async () => {
+    const desktopSession = {
+      id: "ditto-c-picker-flag",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-picker-flag/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+
+    localComputersFlagState.enabled = false
+    const first = render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Live computer")).toBeVisible()
+    expect(screen.queryByTestId("browser-computer-picker")).toBeNull()
+    first.unmount()
+
+    localComputersFlagState.enabled = true
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByTestId("browser-computer-picker")).toBeVisible()
   })
 })

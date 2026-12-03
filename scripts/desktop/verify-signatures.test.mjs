@@ -34,6 +34,7 @@ function createFixtureApp(root) {
   for (const name of [
     "ditto-computer-launcher",
     "ditto-computer-use",
+    "ditto-device-key",
     "ditto-discord-sidecar",
     "ditto-telegram-sidecar",
     "ditto-security-key",
@@ -193,7 +194,7 @@ test("verify-signatures.sh passes when app, helper, and all sidecars are properl
     assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`)
     assert.match(
       res.stdout,
-      /verified_app=1 verified_helper=1 verified_sidecars=5/
+      /verified_app=1 verified_helper=1 verified_sidecars=6/
     )
 
     const quoted = runVerifier(root, app, { QUOTED_DR_TEAM: "1" })

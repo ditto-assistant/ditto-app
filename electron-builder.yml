@@ -34,6 +34,8 @@ extraResources:
       # Hardware security key passthrough helper (macOS IOKit CTAP2 / Windows webauthn.dll).
       - ditto-security-key
       - ditto-security-key.exe
+      # macOS Secure Enclave P-256 device-key helper (DITTO-3254 / DITTO-3256).
+      - ditto-device-key
   - from: desktop/runtime/native-src
     to: channel-sidecars/licenses
     filter:

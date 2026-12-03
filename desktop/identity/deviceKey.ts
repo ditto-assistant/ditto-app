@@ -524,18 +524,19 @@ export class DeviceKeyStore {
   }
 
   /**
-   * Non-blocking variant of wipeKey: clears the vault entry immediately and
-   * removes the Secure Enclave key asynchronously, serialized per uid so a
-   * concurrent re-enrollment cannot race the hardware key deletion.
+   * Non-blocking variant of wipeKey: clears the vault entry and removes the
+   * Secure Enclave key inside the per-uid serialized queue so a concurrent
+   * ensureKeyAsync and wipeKeyAsync cannot interleave vault reads/writes or
+   * hardware key deletion.
    */
   wipeKeyAsync(uid: string): Promise<void> {
-    const rec = this.readRecord(uid)
-    try {
-      this.vault.writeSecret(uid, SECRET_NAME, null)
-    } catch {
-      /* Vault may already be cleared or unavailable during teardown. */
-    }
     return this.serialize(uid, async () => {
+      const rec = this.readRecord(uid)
+      try {
+        this.vault.writeSecret(uid, SECRET_NAME, null)
+      } catch {
+        /* Vault may already be cleared or unavailable during teardown. */
+      }
       if (rec?.storage === "secure_enclave" && rec.seTag) {
         try {
           if (this.seHelper?.removeAsync) {

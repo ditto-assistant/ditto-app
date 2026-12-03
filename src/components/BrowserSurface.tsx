@@ -31,7 +31,10 @@ import {
   suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { ComputerHeaderPicker } from "@/components/computers/ComputerHeaderPicker"
 import { Button } from "@/components/ui/button"
+import { useFeature } from "@/hooks/useFeatures"
 import { isDesktopApp } from "@/lib/platform"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
@@ -57,6 +60,7 @@ const WINDOW_SHADOW =
   " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
 export default function BrowserSurface() {
+  const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
   // A plain flag, not only the signal: a signal write is not visible to a
@@ -712,7 +716,8 @@ export default function BrowserSurface() {
     if (
       maximized() ||
       target.closest("button") ||
-      target.closest('[role="tablist"]')
+      target.closest('[role="tablist"]') ||
+      target.closest("[data-computer-picker]")
     ) {
       return
     }
@@ -769,11 +774,34 @@ export default function BrowserSurface() {
               <Show
                 when={minimized()}
                 fallback={
-                  <Show when={isDesktop()}>
-                    <span class={desktopStatusDotClass()} aria-hidden="true" />
-                    <span class="truncate text-xs font-medium text-foreground/90">
-                      Live computer
-                    </span>
+                  <Show
+                    when={isDesktop()}
+                    fallback={
+                      <Show when={localComputersEnabled()}>
+                        <ComputerHeaderPicker
+                          streamStatusDotClass={desktopStatusDotClass()}
+                        />
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={localComputersEnabled()}
+                      fallback={
+                        <>
+                          <span
+                            class={desktopStatusDotClass()}
+                            aria-hidden="true"
+                          />
+                          <span class="truncate text-xs font-medium text-foreground/90">
+                            Live computer
+                          </span>
+                        </>
+                      }
+                    >
+                      <ComputerHeaderPicker
+                        streamStatusDotClass={desktopStatusDotClass()}
+                      />
+                    </Show>
                     <Show when={activeEgress()?.mode === "desktop"}>
                       <span
                         class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"

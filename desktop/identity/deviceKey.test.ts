@@ -190,4 +190,48 @@ describe("DeviceKeyStore", () => {
       noSeStore.signChallenge("user-corrupt", VALID_CHALLENGE)
     ).toBeTruthy()
   })
+
+  it("serializes wipeKeyAsync vault read/clear after an in-flight ensureKeyAsync", async () => {
+    const vault = makeVault()
+    const { publicKey: ecPub } = generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+    })
+    const spki = ecPub.export({ format: "der", type: "spki" })
+    const fakePub = spki.subarray(spki.length - 65).toString("base64")
+    const events: string[] = []
+    let releaseEnsure!: () => void
+    const ensureGate = new Promise<void>((resolve) => {
+      releaseEnsure = resolve
+    })
+    const seHelper: SecureEnclaveHelper = {
+      ensure: () => ({ keyAlg: "p256", publicKey: fakePub }),
+      ensureAsync: async () => {
+        events.push("ensure:start")
+        await ensureGate
+        events.push("ensure:end")
+        return { keyAlg: "p256", publicKey: fakePub }
+      },
+      sign: () => null,
+      remove: () => {
+        events.push("remove")
+      },
+      removeAsync: async () => {
+        events.push("remove:async")
+      },
+    }
+
+    const store = new DeviceKeyStore(vault, seHelper)
+    const ensurePromise = store.ensureKeyAsync("user-race")
+    // Queue wipe while ensureKeyAsync is still awaiting the SE helper.
+    const wipePromise = store.wipeKeyAsync("user-race")
+    releaseEnsure()
+
+    await ensurePromise
+    await wipePromise
+
+    // Because readRecord + writeSecret(null) run inside serialize(), wipe saw
+    // the newly persisted SE record, cleared the vault, and removed the SE key.
+    expect(events).toEqual(["ensure:start", "ensure:end", "remove:async"])
+    expect(store.getKeyInfo("user-race")).toBeNull()
+  })
 })
