@@ -1765,8 +1765,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "voice_main_task":
-        break
-
       case "delegated_task": {
         if (mode() === "meeting") break
         const status = data.status as DelegatedTaskStatus
