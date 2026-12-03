@@ -1,0 +1,214 @@
+/**
+ * Shared recorder for Ditto demo videos (see ../SKILL.md).
+ *
+ * - A fake macOS cursor drawn into the page (headless has none), moved on a
+ *   slight arc with easing, with a press ripple on every click.
+ * - Scene: CDP screencast frames (JPEG, real timestamps) + an event log of
+ *   clicks, keys, url changes and cues that build.py turns into sound.
+ * - The browser can reach only 127.0.0.1/localhost, file:// and Google Fonts.
+ *
+ * Headless screencast captures at CSS pixels, so record at 1600x900: build.py
+ * places it 1:1 inside a browser window on a 1920x1080 canvas.
+ */
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright"
+import { mkdir, rm, writeFile } from "node:fs/promises"
+
+export const VIEWPORT = { width: 1600, height: 900 }
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const CURSOR_INIT = () => {
+  if (window.top !== window) return
+  const install = () => {
+    if (document.getElementById("__cur")) return
+    const c = document.createElement("div")
+    c.id = "__cur"
+    c.innerHTML = `<svg width="26" height="32" viewBox="0 0 26 32"><path d="M2 2 L2 25 L8 19.5 L12.5 29.5 L16.5 27.8 L12 18 L20 18 Z" fill="#111" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`
+    Object.assign(c.style, {
+      position: "fixed", left: "0px", top: "0px", zIndex: "2147483647", pointerEvents: "none",
+      transform: "translate(-2px,-2px)", filter: "drop-shadow(0 2px 3px rgba(0,0,0,.45))",
+      transition: "scale .08s", transformOrigin: "2px 2px",
+    })
+    document.documentElement.appendChild(c)
+    const st = (window as any).__curState ?? { x: 1200, y: 700 }
+    c.style.left = st.x + "px"
+    c.style.top = st.y + "px"
+  }
+  ;(window as any).__cur = {
+    install,
+    set(x: number, y: number) {
+      install()
+      const c = document.getElementById("__cur")!
+      c.style.left = x + "px"
+      c.style.top = y + "px"
+      ;(window as any).__curState = { x, y }
+    },
+    move(x: number, y: number, ms: number) {
+      install()
+      const c = document.getElementById("__cur")!
+      const sx = parseFloat(c.style.left), sy = parseFloat(c.style.top)
+      const t0 = performance.now()
+      const mx = (sx + x) / 2 + (y - sy) * 0.08, my = (sy + y) / 2 - (x - sx) * 0.08
+      return new Promise<void>((res) => {
+        const step = (t: number) => {
+          const k = Math.min(1, (t - t0) / ms)
+          const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
+          const px = (1 - e) * (1 - e) * sx + 2 * (1 - e) * e * mx + e * e * x
+          const py = (1 - e) * (1 - e) * sy + 2 * (1 - e) * e * my + e * e * y
+          c.style.left = px + "px"
+          c.style.top = py + "px"
+          ;(window as any).__curState = { x: px, y: py }
+          if (k < 1) requestAnimationFrame(step)
+          else res()
+        }
+        requestAnimationFrame(step)
+      })
+    },
+    press() {
+      install()
+      const c = document.getElementById("__cur")!
+      c.style.scale = "0.85"
+      const r = document.createElement("div")
+      Object.assign(r.style, {
+        position: "fixed", left: c.style.left, top: c.style.top, width: "10px", height: "10px",
+        marginLeft: "-5px", marginTop: "-5px", borderRadius: "50%",
+        border: "2px solid rgba(255,255,255,.9)", zIndex: "2147483646", pointerEvents: "none",
+      })
+      document.documentElement.appendChild(r)
+      r.animate([{ transform: "scale(1)", opacity: 0.9 }, { transform: "scale(4)", opacity: 0 }], { duration: 420, easing: "ease-out" }).onfinish = () => r.remove()
+      setTimeout(() => (c.style.scale = "1"), 120)
+    },
+  }
+  document.addEventListener("DOMContentLoaded", install)
+  // External links open nothing while recording; the next scene shows them.
+  document.addEventListener("click", (e) => {
+    const a = (e.target as Element)?.closest?.("a[target=_blank]")
+    if (a) e.preventDefault()
+  }, true)
+}
+
+export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext; errors: string[] }> {
+  const browser = await chromium.launch()
+  const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: "dark" })
+  // Local only. Fonts are the one exception, for the third-party renders.
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost|fonts\.(googleapis|gstatic)\.com)/, (r) => r.abort())
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
+  await ctx.addInitScript(CURSOR_INIT)
+  return { browser, ctx, errors: [] }
+}
+
+export async function newPage(ctx: BrowserContext, errors: string[], label: string): Promise<Page> {
+  const page = await ctx.newPage()
+  page.on("pageerror", (e) => errors.push(`${label}: ${e.message}`))
+  return page
+}
+
+/**
+ * Opens the simulator in `?demo` mode on a fresh Main Ditto chat and hides
+ * the "Jump to latest" pill, which otherwise covers inline cards while they
+ * scroll. The page must stay open: simulator state lives in it.
+ */
+export async function openDittoChat(page: Page, simURL = "http://127.0.0.1:3011/?demo") {
+  await page.goto(simURL)
+  await page.getByRole("button", { name: "Ditto actions for Ditto" }).waitFor({ timeout: 30_000 })
+  await sleep(1500)
+  await page.getByRole("button", { name: "Ditto actions for Ditto" }).click()
+  await page.getByRole("menuitem", { name: "New chat" }).click()
+  await sleep(1500)
+  await page.evaluate(() => {
+    const hide = () => document.querySelectorAll("button").forEach((b) => {
+      if (b.textContent?.trim() === "Jump to latest") (b as HTMLElement).style.visibility = "hidden"
+    })
+    new MutationObserver(hide).observe(document.body, { subtree: true, childList: true })
+    hide()
+  })
+}
+
+export async function setCursor(page: Page, x: number, y: number) {
+  await page.evaluate(([x, y]) => (window as any).__cur.set(x, y), [x, y] as const)
+}
+
+export async function scrollTo(loc: Locator, block: "start" | "center" | "end" = "center") {
+  await loc.evaluate((el, block) => el.scrollIntoView({ behavior: "smooth", block }), block)
+  await sleep(700)
+}
+
+export class Scene {
+  frames: { ts: number; file: string }[] = []
+  events: { t: number; type: string; data?: unknown }[] = []
+  t0 = 0
+  private n = 0
+  private cdp: any
+  private pending: Promise<unknown>[] = []
+  readonly dir: string
+
+  constructor(workDir: string, public name: string, public page: Page) {
+    this.dir = `${workDir}/rec/${name}`
+  }
+
+  /** Cue for build.py: click | key | paste | send | success | card | answer | message | url */
+  ev(type: string, data?: unknown) {
+    this.events.push({ t: Date.now() / 1000 - this.t0, type, data })
+  }
+
+  /** `url` is what the address bar shows; build.py picks the chrome from it. */
+  async start(url: string) {
+    await this.page.bringToFront()
+    await rm(this.dir, { recursive: true, force: true })
+    await mkdir(this.dir, { recursive: true })
+    this.cdp = await this.page.context().newCDPSession(this.page)
+    this.cdp.on("Page.screencastFrame", (f: any) => {
+      const file = `f${String(this.n++).padStart(5, "0")}.jpg`
+      this.frames.push({ ts: f.metadata.timestamp, file })
+      this.pending.push(writeFile(`${this.dir}/${file}`, Buffer.from(f.data, "base64")))
+      this.cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {})
+    })
+    await this.cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 })
+    await this.page.evaluate(() => (window as any).__cur?.install())
+    await sleep(150)
+    this.t0 = this.frames[0]?.ts ?? Date.now() / 1000
+    this.ev("url", url)
+  }
+
+  async stop() {
+    const end = Date.now() / 1000
+    await this.cdp.send("Page.stopScreencast")
+    await Promise.all(this.pending)
+    if (!this.frames.length) throw new Error(`${this.name}: no frames captured`)
+    await writeFile(`${this.dir}/frames.json`, JSON.stringify({ t0: this.t0, end, frames: this.frames }))
+    await writeFile(`${this.dir}/events.json`, JSON.stringify(this.events, null, 1))
+    console.log(`${this.name}: ${this.frames.length} frames, ${(end - this.t0).toFixed(2)}s`)
+  }
+
+  async moveTo(target: Locator | { x: number; y: number }, ms = 650) {
+    let x: number, y: number
+    if ("x" in target) ({ x, y } = target)
+    else {
+      await target.scrollIntoViewIfNeeded()
+      const b = (await target.boundingBox())!
+      x = b.x + b.width / 2
+      y = b.y + b.height / 2
+    }
+    await this.page.evaluate(([x, y, ms]) => (window as any).__cur.move(x, y, ms), [x, y, ms] as const)
+  }
+
+  async click(target: Locator, ms = 650, pause = 140) {
+    await this.moveTo(target, ms)
+    await sleep(pause)
+    await this.page.evaluate(() => (window as any).__cur.press())
+    this.ev("click")
+    await target.click()
+  }
+
+  /** Real keystrokes with human jitter; each one is a key sound. */
+  async type(text: string, min = 40, max = 95) {
+    for (const ch of text) {
+      await this.page.keyboard.type(ch)
+      this.ev("key", ch)
+      await sleep(min + Math.random() * (max - min))
+    }
+  }
+
+  hold(ms: number) {
+    return sleep(ms)
+  }
+}
