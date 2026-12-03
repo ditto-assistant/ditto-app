@@ -75,7 +75,7 @@ export function buildWebhookCurlExample(
   return [
     `TRIGGER_ID="${trigger.id}"`,
     `DELIVERY_ID="evt-$(date +%s)"`,
-    `SECRET="${secretPlaceholder}"`,
+    `printf 'Signing secret: '; read -r -s SECRET; printf '\\n'`,
     `BODY='{"event":"provider_failover","service":"chat","provider":"openrouter","reason":"503 upstream","health":{"errorRate":0.85},"occurredAt":"2026-12-03T00:00:00Z"}'`,
     `SIG="sha256=$(printf '%s.%s.%s' "$TRIGGER_ID" "$DELIVERY_ID" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $NF}')"`,
     `curl -X POST "${trigger.url}" \\`,

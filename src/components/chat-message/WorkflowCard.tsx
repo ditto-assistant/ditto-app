@@ -185,6 +185,7 @@ export const WorkflowCard: Component<{
   const when = createMemo(() => {
     const live = schedule()
     if (!live) return props.card.schedule
+    if (live.triggerType === "event") return t(msg("When an event arrives"))
     if (live.triggerType === "once")
       return live.runAt
         ? new Date(live.runAt).toLocaleString()
