@@ -35,6 +35,8 @@ const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
 
 export const computerPermissionsPreload = Object.freeze({
+  setAvailable: (available: boolean) =>
+    invoke("set-available", available === true),
   status: () => invoke("status"),
   check: () => invoke("check"),
   openSystemSettings: (pane: DesktopComputerPermissionPane) =>

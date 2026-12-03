@@ -44,6 +44,7 @@ app="${args[0]}"
 team="${args[1]:-HS4W876DT9}"
 [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || fail "Invalid Apple team ID: $team"
 [ -d "$app" ] || fail "App bundle not found: $app"
+app="$(cd "$app" && pwd)"
 
 extract_entitlement_keys() {
   local target="$1"

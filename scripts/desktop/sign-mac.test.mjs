@@ -170,6 +170,7 @@ test("resolveNotaryCredentials returns null when absent and rejects partial Appl
   const fakeKeyFile = fileURLToPath(new URL("./sign-mac.cjs", import.meta.url))
   assert.deepEqual(
     resolveNotaryCredentials({
+      APPLE_ID: "stray@example.com",
       APPLE_API_KEY: fakeKeyFile,
       APPLE_API_KEY_ID: "KEY123",
       APPLE_API_ISSUER: "ISSUER456",

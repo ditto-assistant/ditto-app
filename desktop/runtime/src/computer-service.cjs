@@ -274,10 +274,30 @@ class ComputerService {
         screenRecording: status.screen_recording === true,
       };
     } catch {
+      const pid = this.runtime?.pid;
+      let alive = false;
+      if (typeof pid === "number" && pid > 0) {
+        try {
+          process.kill(pid, 0);
+          alive = true;
+        } catch (err) {
+          alive = err?.code === "EPERM";
+        }
+      }
+      if (!alive) {
+        this.runtime = null;
+        return {
+          ...base,
+          enabled: false,
+          running: false,
+          accessibility: false,
+          screenRecording: false,
+        };
+      }
       return {
         ...base,
-        enabled: false,
-        running: false,
+        enabled: this.enabled,
+        running: true,
         permissionsChecked: false,
         probeError: true,
         accessibility: false,

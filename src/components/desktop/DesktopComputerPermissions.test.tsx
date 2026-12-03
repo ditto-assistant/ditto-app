@@ -43,6 +43,10 @@ function bridge(initial: DesktopComputerPermissionsStatus) {
   let current = initial
   let listener: ((status: DesktopComputerPermissionsStatus) => void) | undefined
   const api = {
+    setAvailable: vi.fn(async (available: boolean) => ({
+      ok: true as const,
+      value: available,
+    })),
     status: vi.fn(async () => ({ ok: true as const, value: current })),
     check: vi.fn(async () => ({ ok: true as const, value: current })),
     openSystemSettings: vi.fn(async () => ({
@@ -116,7 +120,7 @@ describe("DesktopComputerPermissions", () => {
     ).toBeTruthy()
     await waitFor(() => expect(raw.check).toHaveBeenCalledTimes(1))
     expect(
-      screen.getByTestId("permission-state-accessibility").textContent
+      (await screen.findByTestId("permission-state-accessibility")).textContent
     ).toBe("Allowed")
     expect(
       screen.getByTestId("permission-state-screen-recording").textContent

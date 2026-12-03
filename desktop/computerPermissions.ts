@@ -93,7 +93,9 @@ export function registerComputerPermissions(
   const now = options.now ?? (() => new Date())
 
   let closed = false
+  let available = false
   let service: ComputerServiceLike | undefined
+  let restartInFlight: Promise<ComputerPermissionsStatus> | null = null
   const makeStatus = (
     patch: Partial<ComputerPermissionsStatus> = {}
   ): ComputerPermissionsStatus => ({
@@ -227,16 +229,26 @@ export function registerComputerPermissions(
         return { ok: false, code: "unauthorized" }
       }
       switch (operation) {
+        case "set-available": {
+          if (typeof args[0] !== "boolean") {
+            return { ok: false, code: "invalid-operation" }
+          }
+          available = args[0]
+          return { ok: true, value: available }
+        }
         case "status": {
+          if (!available) return { ok: false, code: "unavailable" }
           if (!supported) return { ok: true, value: lastStatus }
           if (!service) return { ok: true, value: lastStatus }
           return { ok: true, value: await queryHelperStatus(false) }
         }
         case "check": {
+          if (!available) return { ok: false, code: "unavailable" }
           if (!supported) return { ok: true, value: lastStatus }
           return { ok: true, value: await queryHelperStatus(true) }
         }
         case "open-settings": {
+          if (!available) return { ok: false, code: "unavailable" }
           const pane = args[0]
           if (!isPane(pane)) {
             return { ok: false, code: "invalid-operation" }
@@ -246,7 +258,14 @@ export function registerComputerPermissions(
           }
           try {
             const svc = getService()
-            await svc.prepare()
+            try {
+              await svc.prepare()
+            } catch (prepError) {
+              options.logError(
+                "Preparing Computer Use helper before opening System Settings failed",
+                prepError
+              )
+            }
             await openExternal(SYSTEM_SETTINGS_PANES[pane])
             return { ok: true, value: await queryHelperStatus(false) }
           } catch (error) {
@@ -259,11 +278,22 @@ export function registerComputerPermissions(
           }
         }
         case "restart-helper": {
+          if (!available) return { ok: false, code: "unavailable" }
           if (!supported) return { ok: false, code: "unsupported" }
           try {
-            const svc = getService()
-            await svc.restart()
-            return { ok: true, value: await queryHelperStatus(false) }
+            if (!restartInFlight) {
+              const svc = getService()
+              restartInFlight = (async () => {
+                try {
+                  await svc.restart()
+                  return await queryHelperStatus(false)
+                } finally {
+                  restartInFlight = null
+                }
+              })()
+            }
+            const next = await restartInFlight
+            return { ok: true, value: next }
           } catch (error) {
             options.logError("Restarting Computer Use helper failed", error)
             return {
@@ -274,6 +304,7 @@ export function registerComputerPermissions(
           }
         }
         case "reveal-helper": {
+          if (!available) return { ok: false, code: "unavailable" }
           if (!supported) return { ok: false, code: "unsupported" }
           try {
             const svc = getService()

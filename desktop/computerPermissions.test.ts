@@ -70,8 +70,10 @@ describe("Computer Use permissions preload", () => {
       "openSystemSettings",
       "restartHelper",
       "revealHelper",
+      "setAvailable",
       "status",
     ])
+    await computerPermissionsPreload.setAvailable(true)
     await computerPermissionsPreload.status()
     await computerPermissionsPreload.check()
     await computerPermissionsPreload.openSystemSettings("accessibility")
@@ -80,6 +82,7 @@ describe("Computer Use permissions preload", () => {
     await computerPermissionsPreload.restartHelper()
     await computerPermissionsPreload.revealHelper()
     expect(electron.invoked).toEqual([
+      ["desktop:computer-permissions", "set-available", true],
       ["desktop:computer-permissions", "status"],
       ["desktop:computer-permissions", "check"],
       ["desktop:computer-permissions", "open-settings", "accessibility"],
@@ -118,6 +121,14 @@ describe("registerComputerPermissions", () => {
     })
 
     trusted = true
+    expect(await handler({}, "status")).toEqual({
+      ok: false,
+      code: "unavailable",
+    })
+    expect(await handler({}, "set-available", true)).toEqual({
+      ok: true,
+      value: true,
+    })
     const initial = await handler({}, "status")
     expect(initial).toMatchObject({
       ok: true,
@@ -176,6 +187,16 @@ describe("registerComputerPermissions", () => {
       now: () => new Date("2026-12-03T05:00:00.000Z"),
     })
     const handler = electron.handlers.get(COMPUTER_PERMISSIONS_CHANNEL)!
+
+    // Fails closed while local_computers availability has not been enabled.
+    expect(await handler({}, "check")).toEqual({
+      ok: false,
+      code: "unavailable",
+    })
+    expect(await handler({}, "set-available", true)).toEqual({
+      ok: true,
+      value: true,
+    })
 
     // Initial check: both false.
     const checked = await handler({}, "check")
@@ -273,6 +294,27 @@ describe("registerComputerPermissions", () => {
     })
     expect(electron.showItemInFolder).toHaveBeenCalledWith(svc.paths.app)
 
+    // Opening System Settings still deep-links even if helper preparation fails.
+    ;(svc.prepare as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("helper install busy")
+    )
+    const openEvenIfPrepFails = await handler(
+      {},
+      "open-settings",
+      "screenRecording"
+    )
+    expect(openEvenIfPrepFails).toMatchObject({ ok: true })
+
+    // Concurrent restart-helper calls coalesce into one svc.restart() call.
+    ;(svc.restart as ReturnType<typeof vi.fn>).mockClear()
+    const [r1, r2] = await Promise.all([
+      handler({}, "restart-helper"),
+      handler({}, "restart-helper"),
+    ])
+    expect(r1).toMatchObject({ ok: true })
+    expect(r2).toMatchObject({ ok: true })
+    expect(svc.restart).toHaveBeenCalledTimes(1)
+
     // Never activates remote control or calls enable().
     expect(enable).not.toHaveBeenCalled()
   })
@@ -289,6 +331,7 @@ describe("registerComputerPermissions", () => {
       platform: "linux",
     })
     const handler = electron.handlers.get(COMPUTER_PERMISSIONS_CHANNEL)!
+    await handler({}, "set-available", true)
     expect(await handler({}, "check")).toMatchObject({
       ok: true,
       value: { supported: false, platform: "linux" },

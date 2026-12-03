@@ -588,6 +588,9 @@ export interface DesktopComputerPermissionsStatus {
 
 /** Computer Use permission onboarding bridge (desktop/preloadComputerPermissions.ts). */
 export interface DittoDesktopComputerPermissionsAPI {
+  setAvailable?(
+    available: boolean
+  ): Promise<DesktopComputerPermissionsResult<boolean>>
   status(): Promise<
     DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
   >

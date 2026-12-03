@@ -182,7 +182,10 @@ export default function DesktopComputerPermissions(
   // when returning from macOS System Settings or while either grant is missing.
   createEffect(visible, (isVisible) => {
     if (!isVisible || !api) return
-    void runCheck(false)
+    let active = true
+    void Promise.resolve(api.setAvailable?.(true)).then(() => {
+      if (active) void runCheck(false)
+    })
     const onFocus = () => {
       if (document.visibilityState === "visible") {
         void runCheck(true)
@@ -191,6 +194,8 @@ export default function DesktopComputerPermissions(
     window.addEventListener("focus", onFocus)
     document.addEventListener("visibilitychange", onFocus)
     return () => {
+      active = false
+      void api.setAvailable?.(false)
       window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onFocus)
     }

@@ -47,23 +47,6 @@ function isHelperAppPath(appPath, filePath) {
 }
 
 function resolveNotaryCredentials(env = process.env) {
-  if (env.APPLE_ID || env.APPLE_APP_SPECIFIC_PASSWORD) {
-    if (
-      !(env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
-    ) {
-      throw new Error(
-        "APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID must all be set"
-      )
-    }
-    return [
-      "--apple-id",
-      env.APPLE_ID,
-      "--password",
-      env.APPLE_APP_SPECIFIC_PASSWORD,
-      "--team-id",
-      env.APPLE_TEAM_ID,
-    ]
-  }
   if (env.APPLE_API_KEY || env.APPLE_API_KEY_ID || env.APPLE_API_ISSUER) {
     if (!(env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER)) {
       throw new Error(
@@ -82,6 +65,23 @@ function resolveNotaryCredentials(env = process.env) {
       env.APPLE_API_KEY_ID,
       "--issuer",
       env.APPLE_API_ISSUER,
+    ]
+  }
+  if (env.APPLE_ID || env.APPLE_APP_SPECIFIC_PASSWORD) {
+    if (
+      !(env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
+    ) {
+      throw new Error(
+        "APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID must all be set"
+      )
+    }
+    return [
+      "--apple-id",
+      env.APPLE_ID,
+      "--password",
+      env.APPLE_APP_SPECIFIC_PASSWORD,
+      "--team-id",
+      env.APPLE_TEAM_ID,
     ]
   }
   return null
