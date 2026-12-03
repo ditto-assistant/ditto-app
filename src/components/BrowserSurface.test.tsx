@@ -1344,3 +1344,120 @@ describe("BrowserSurface computer desktop mode", () => {
     })
   })
 })
+
+describe("BrowserSurface clipboard request context", () => {
+  const mountClipboard = async (operation: "paste" | "copy") => {
+    const session = {
+      id: "clipboard-session",
+      mode: "browser" as const,
+      viewUrl: "/view",
+      page: { title: "Tab 1", url: "https://example.com" },
+    }
+    requestedSessionState.current = session
+    vi.mocked(createBrowserSession).mockResolvedValue(session)
+    vi.mocked(activateBrowserTab).mockResolvedValue(session)
+    vi.mocked(listBrowserTabs).mockResolvedValue([
+      { id: "one", title: "Tab 1", url: "https://example.com", active: true },
+      { id: "two", title: "Tab 2", url: "https://example.org", active: false },
+    ])
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const readText = vi.fn(async () => {
+      await pending
+      return "owned local text"
+    })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText, writeText },
+    })
+    vi.mocked(transferBrowserClipboard).mockImplementation(async (kind) => {
+      if (kind === "copy") await pending
+      return { text: kind === "copy" ? "owned remote text" : "" }
+    })
+    const view = render(() => <BrowserSurface />)
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+    await vi.advanceTimersByTimeAsync(3_100)
+    fireEvent.click(
+      screen.getByRole("button", {
+        name:
+          operation === "paste"
+            ? "Paste from clipboard into remote browser"
+            : "Copy selected remote browser text",
+      })
+    )
+    expect(
+      operation === "paste" ? readText : transferBrowserClipboard
+    ).toHaveBeenCalledTimes(1)
+    return { ...view, session, release, writeText }
+  }
+
+  for (const operation of ["paste", "copy"] as const) {
+    it.each(["completed", "pending", "away and back"] as const)(
+      `ignores a delayed ${operation} after a %s tab switch`,
+      async (change) => {
+        vi.useFakeTimers()
+        try {
+          const { release, writeText, session } =
+            await mountClipboard(operation)
+          let finishSwitch!: () => void
+          if (change === "pending") {
+            vi.mocked(activateBrowserTab).mockImplementationOnce(
+              () =>
+                new Promise((resolve) => {
+                  finishSwitch = () => resolve(session)
+                })
+            )
+          }
+          fireEvent.click(screen.getByRole("tab", { name: "Tab 2" }))
+          await vi.advanceTimersByTimeAsync(0)
+          if (change === "away and back") {
+            fireEvent.click(screen.getByRole("tab", { name: "Tab 1" }))
+            await vi.advanceTimersByTimeAsync(0)
+          }
+          release()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(writeText).not.toHaveBeenCalled()
+          if (operation === "paste")
+            expect(transferBrowserClipboard).not.toHaveBeenCalled()
+          expect(feedback.success).not.toHaveBeenCalled()
+          expect(feedback.info).toHaveBeenCalledWith(
+            `Remote browser changed. Try ${operation === "paste" ? "pasting" : "copying"} again.`,
+            expect.anything()
+          )
+          finishSwitch?.()
+          await vi.advanceTimersByTimeAsync(0)
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it.each(["account change", "unmount"])(
+      `ignores a delayed ${operation} after %s`,
+      async (end) => {
+        vi.useFakeTimers()
+        try {
+          const { release, writeText, unmount } =
+            await mountClipboard(operation)
+          if (end === "unmount") unmount()
+          else feedback.scope += 1
+          release()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(writeText).not.toHaveBeenCalled()
+          if (operation === "paste")
+            expect(transferBrowserClipboard).not.toHaveBeenCalled()
+          expect(feedback.info).not.toHaveBeenCalled()
+          expect(feedback.success).not.toHaveBeenCalled()
+          expect(feedback.error).not.toHaveBeenCalled()
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+    )
+  }
+})
