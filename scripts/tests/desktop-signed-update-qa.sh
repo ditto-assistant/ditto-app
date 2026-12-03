@@ -9,14 +9,14 @@ node -e 'const fs=require("fs");const p=require("./package.json");p.version="1.0
 export DITTO_DESKTOP_URL=http://127.0.0.1:39784/
 bun run desktop:dist
 ditto release/desktop/mac-arm64/Ditto.app "$qa/Ditto.app"
-bash scripts/desktop/verify-signatures.sh "$qa/Ditto.app" "${DESKTOP_TEAM_ID:-HS4W876DT9}"
+bash scripts/desktop/verify-signatures.sh --app-id ai.omniaura.ditto.desktop.updateqa "$qa/Ditto.app" "${DESKTOP_TEAM_ID:-HS4W876DT9}"
 node -e 'const fs=require("fs");const p=require("./package.json");p.version="1.0.1";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
 node scripts/stage-desktop-package.mjs --release
 ditto release/desktop/Ditto-1.0.1-mac-arm64.zip "$qa/Ditto-1.0.1-mac-arm64.zip"
 node scripts/desktop-update-metadata.mjs 1.0.1 "$qa/Ditto-1.0.1-mac-arm64.zip" "$qa/latest-mac.yml"
 mkdir "$qa/new"
 ditto -x -k "$qa/Ditto-1.0.1-mac-arm64.zip" "$qa/new"
-bash scripts/desktop/verify-signatures.sh "$qa/new/Ditto.app" "${DESKTOP_TEAM_ID:-HS4W876DT9}"
+bash scripts/desktop/verify-signatures.sh --app-id ai.omniaura.ditto.desktop.updateqa "$qa/new/Ditto.app" "${DESKTOP_TEAM_ID:-HS4W876DT9}"
 mkdir "$qa/adhoc"
 /usr/bin/ditto "$qa/new/Ditto.app" "$qa/adhoc/Ditto.app"
 codesign --force --deep --sign - "$qa/adhoc/Ditto.app"

@@ -5,8 +5,9 @@
 # (DITTO-3255).
 #
 # Usage:
-#   verify-signatures.sh [--offline] <path/to/Ditto.app> [expected-team-id]
+#   verify-signatures.sh [--offline] [--app-id <bundle-id>] <path/to/Ditto.app> [expected-team-id]
 #
+# Default expected app bundle ID is ai.omniaura.ditto.desktop.
 # Default expected team ID is HS4W876DT9 (Omni Aura LLC).
 # --offline skips spctl and stapler checks (for offline local checks only).
 set -euo pipefail
@@ -24,22 +25,31 @@ fail() {
 }
 
 offline=false
+app_id="ai.omniaura.ditto.desktop"
 args=()
-for arg in "$@"; do
-  case "$arg" in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --offline)
       offline=true
+      shift
+      ;;
+    --app-id)
+      [ "$#" -ge 2 ] || fail "--app-id requires a bundle identifier"
+      app_id="$2"
+      shift 2
       ;;
     --*)
-      fail "Unknown option: $arg"
+      fail "Unknown option: $1"
       ;;
     *)
-      args+=("$arg")
+      args+=("$1")
+      shift
       ;;
   esac
 done
 
-[ "${#args[@]}" -ge 1 ] && [ "${#args[@]}" -le 2 ] || fail "usage: verify-signatures.sh [--offline] <Ditto.app> [team-id]"
+[ "${#args[@]}" -ge 1 ] && [ "${#args[@]}" -le 2 ] || fail "usage: verify-signatures.sh [--offline] [--app-id <bundle-id>] <Ditto.app> [team-id]"
+[[ "$app_id" =~ ^[A-Za-z0-9.-]+$ ]] || fail "Invalid app bundle identifier: $app_id"
 app="${args[0]}"
 team="${args[1]:-HS4W876DT9}"
 [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || fail "Invalid Apple team ID: $team"
@@ -119,13 +129,13 @@ require_notarized() {
 echo "Verifying main app bundle: $app"
 app_plist="$app/Contents/Info.plist"
 [ -f "$app_plist" ] || fail "Ditto.app missing Contents/Info.plist"
-[ "$("$plist_buddy" -c 'Print :CFBundleIdentifier' "$app_plist" 2>/dev/null || true)" = "ai.omniaura.ditto.desktop" ] || fail "Unexpected CFBundleIdentifier on Ditto.app"
+[ "$("$plist_buddy" -c 'Print :CFBundleIdentifier' "$app_plist" 2>/dev/null || true)" = "$app_id" ] || fail "Unexpected CFBundleIdentifier on Ditto.app (expected $app_id)"
 require_plist_nonempty "Ditto.app" "$app_plist" "NSMicrophoneUsageDescription"
 require_plist_nonempty "Ditto.app" "$app_plist" "NSScreenCaptureUsageDescription"
 
 "$codesign_bin" --verify --deep --strict --verbose=2 "$app"
-require_dev_id_signature "Ditto.app" "$app" "ai.omniaura.ditto.desktop"
-require_designated_requirement "Ditto.app" "$app" "ai.omniaura.ditto.desktop"
+require_dev_id_signature "Ditto.app" "$app" "$app_id"
+require_designated_requirement "Ditto.app" "$app" "$app_id"
 
 expected_app_entitlements="$(printf '%s\n' \
   com.apple.security.cs.allow-jit \

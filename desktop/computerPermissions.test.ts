@@ -259,6 +259,25 @@ describe("registerComputerPermissions", () => {
       screenRecording: false,
     })
 
+    // Degraded probe when helper process is alive reports helperRunning=true, checked=false.
+    ;(svc.status as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      enabled: false,
+      running: true,
+      permissionsChecked: false,
+      probeError: true,
+      accessibility: false,
+      screenRecording: false,
+    })
+    const degraded = await handler({}, "check")
+    expect(degraded).toMatchObject({
+      ok: true,
+      value: {
+        helperRunning: true,
+        checked: false,
+      },
+    })
+    expect(reported).toHaveLength(3)
+
     // Transient probe failure marks status unchecked and preserves last known remote capability.
     ;(svc.status as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error("socket closed")

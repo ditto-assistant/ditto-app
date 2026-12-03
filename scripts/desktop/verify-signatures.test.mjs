@@ -70,7 +70,7 @@ case "$*" in
     ;;
   *"-dv"*)
     id="$base"
-    if [ "$base" = "Ditto.app" ]; then id="ai.omniaura.ditto.desktop"; fi
+    if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
     team="\${OVERRIDE_TEAM:-${TEAM}}"
     flags="\${OVERRIDE_FLAGS:-0x10000(runtime)}"
@@ -87,7 +87,7 @@ EOF
     ;;
   *"-dr"*)
     id="$base"
-    if [ "$base" = "Ditto.app" ]; then id="ai.omniaura.ditto.desktop"; fi
+    if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
     team="\${OVERRIDE_DR_TEAM:-${TEAM}}"
     if [ "\${QUOTED_DR_TEAM:-}" = "1" ]; then
@@ -156,7 +156,7 @@ if [[ "$plist" == *"Ditto Computer Use.app"* ]]; then
   esac
 else
   case "$cmd" in
-    *CFBundleIdentifier) echo "ai.omniaura.ditto.desktop" ;;
+    *CFBundleIdentifier) echo "\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}" ;;
     *NSMicrophoneUsageDescription) echo "Mic" ;;
     *NSScreenCaptureUsageDescription)
       if [ "\${MISSING_APP_SCREEN_USAGE:-}" = "1" ]; then exit 1; fi
@@ -167,7 +167,10 @@ fi
 `
   )
 
-  return spawnSync("bash", [SCRIPT, app, TEAM], {
+  const extraArgs = overrides._args ?? []
+  const envOverrides = { ...overrides }
+  delete envOverrides._args
+  return spawnSync("bash", [SCRIPT, ...extraArgs, app, TEAM], {
     encoding: "utf8",
     env: {
       ...process.env,
@@ -177,7 +180,7 @@ fi
       PLIST_BUDDY_BIN: plistBuddy,
       APPLE_CHECK_ATTEMPTS: "1",
       APPLE_CHECK_DELAY_SECONDS: "0",
-      ...overrides,
+      ...envOverrides,
     },
   })
 }
@@ -195,6 +198,16 @@ test("verify-signatures.sh passes when app, helper, and all sidecars are properl
 
     const quoted = runVerifier(root, app, { QUOTED_DR_TEAM: "1" })
     assert.equal(quoted.status, 0, `${quoted.stdout}\n${quoted.stderr}`)
+
+    const customAppId = runVerifier(root, app, {
+      OVERRIDE_APP_ID: "ai.omniaura.ditto.desktop.updateqa",
+      _args: ["--app-id", "ai.omniaura.ditto.desktop.updateqa"],
+    })
+    assert.equal(
+      customAppId.status,
+      0,
+      `${customAppId.stdout}\n${customAppId.stderr}`
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

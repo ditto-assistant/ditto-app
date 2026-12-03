@@ -183,9 +183,12 @@ export default function DesktopComputerPermissions(
   createEffect(visible, (isVisible) => {
     if (!isVisible || !api) return
     let active = true
-    void Promise.resolve(api.setAvailable?.(true)).then(() => {
-      if (active) void runCheck(false)
-    })
+    void Promise.resolve()
+      .then(() => api.setAvailable?.(true))
+      .catch(() => {})
+      .then(() => {
+        if (active) void runCheck(false)
+      })
     const onFocus = () => {
       if (document.visibilityState === "visible") {
         void runCheck(true)
@@ -195,7 +198,9 @@ export default function DesktopComputerPermissions(
     document.addEventListener("visibilitychange", onFocus)
     return () => {
       active = false
-      void api.setAvailable?.(false)
+      void Promise.resolve()
+        .then(() => api.setAvailable?.(false))
+        .catch(() => {})
       window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onFocus)
     }

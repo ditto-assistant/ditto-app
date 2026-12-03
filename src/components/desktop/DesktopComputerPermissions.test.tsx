@@ -266,4 +266,18 @@ describe("DesktopComputerPermissions", () => {
       ).toBe("Allowed")
     )
   })
+
+  it("still runs the initial permission check if setAvailable rejects", async () => {
+    setTestFlags({ local_computers: true })
+    const { raw } = bridge(
+      permStatus({ accessibility: true, screenRecording: false })
+    )
+    raw.setAvailable = vi.fn(() => Promise.reject(new Error("no handler")))
+    const { unmount } = mount()
+    expect(
+      (await screen.findByTestId("permission-state-accessibility")).textContent
+    ).toBe("Allowed")
+    expect(raw.check).toHaveBeenCalledTimes(1)
+    unmount()
+  })
 })

@@ -90,6 +90,9 @@ const DesktopEdgeNode = lazy(
 const DesktopObsidianPanel = lazy(
   () => import("@/components/desktop/DesktopObsidianPanel")
 )
+const DesktopComputerPermissions = lazy(
+  () => import("@/components/desktop/DesktopComputerPermissions")
+)
 
 type LocalComputerDrawer =
   | "engines"
@@ -669,6 +672,12 @@ const LocalComputerTabContent: Component = () => {
                 />
               </Show>
             </SettingsGroup>
+          </Show>
+
+          <Show when={desktop()?.computerPermissions}>
+            <Loading fallback={null}>
+              <DesktopComputerPermissions />
+            </Loading>
           </Show>
         </div>
 

@@ -148,11 +148,26 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
   )
 })
 
-test("resolveNotaryCredentials returns null when absent and rejects partial Apple ID or API key config", () => {
+test("resolveNotaryCredentials supports API key or keychain profile and refuses raw password argv", () => {
   assert.equal(resolveNotaryCredentials({}), null)
   assert.throws(
     () => resolveNotaryCredentials({ APPLE_ID: "a@b.com" }),
-    /APPLE_TEAM_ID/
+    /APPLE_NOTARY_KEYCHAIN_PROFILE/
+  )
+  assert.throws(
+    () =>
+      resolveNotaryCredentials({
+        APPLE_ID: "a@b.com",
+        APPLE_APP_SPECIFIC_PASSWORD: "secret",
+        APPLE_TEAM_ID: "HS4W876DT9",
+      }),
+    /APPLE_NOTARY_KEYCHAIN_PROFILE/
+  )
+  assert.deepEqual(
+    resolveNotaryCredentials({
+      APPLE_NOTARY_KEYCHAIN_PROFILE: "ditto-notary",
+    }),
+    ["--keychain-profile", "ditto-notary"]
   )
   assert.throws(
     () => resolveNotaryCredentials({ APPLE_API_KEY_ID: "KEY123" }),

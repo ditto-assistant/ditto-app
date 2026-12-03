@@ -156,7 +156,7 @@ export function registerComputerPermissions(
       const raw = await svc.status()
       if (raw?.probeError === true || raw?.permissionsChecked === false) {
         const next = makeStatus({
-          helperRunning: lastStatus.helperRunning,
+          helperRunning: raw?.running === true,
           checked: false,
           accessibility: lastStatus.accessibility,
           screenRecording: lastStatus.screenRecording,

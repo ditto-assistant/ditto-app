@@ -67,22 +67,13 @@ function resolveNotaryCredentials(env = process.env) {
       env.APPLE_API_ISSUER,
     ]
   }
+  if (env.APPLE_NOTARY_KEYCHAIN_PROFILE) {
+    return ["--keychain-profile", env.APPLE_NOTARY_KEYCHAIN_PROFILE]
+  }
   if (env.APPLE_ID || env.APPLE_APP_SPECIFIC_PASSWORD) {
-    if (
-      !(env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
-    ) {
-      throw new Error(
-        "APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID must all be set"
-      )
-    }
-    return [
-      "--apple-id",
-      env.APPLE_ID,
-      "--password",
-      env.APPLE_APP_SPECIFIC_PASSWORD,
-      "--team-id",
-      env.APPLE_TEAM_ID,
-    ]
+    throw new Error(
+      "Use APPLE_API_KEY + APPLE_API_KEY_ID + APPLE_API_ISSUER or APPLE_NOTARY_KEYCHAIN_PROFILE for helper notarization instead of passing APPLE_APP_SPECIFIC_PASSWORD on notarytool argv"
+    )
   }
   return null
 }
