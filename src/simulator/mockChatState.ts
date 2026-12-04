@@ -2220,10 +2220,14 @@ export const setSimulatorSessionMemorySaving = (
 // module needs no import of it.
 const sessionDeletedListeners = new Set<(sessionId: string) => void>()
 
+/** Registers a listener; returns the call that removes it (for HMR dispose). */
 export function onSimulatorSessionDeleted(
   listener: (sessionId: string) => void
-) {
+): () => void {
   sessionDeletedListeners.add(listener)
+  return () => {
+    sessionDeletedListeners.delete(listener)
+  }
 }
 
 export const deleteSimulatorSession = (sessionId: string) => {

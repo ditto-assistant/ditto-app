@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   createSimulatorSession,
   deleteSimulatorSession,
+  onSimulatorSessionDeleted,
 } from "@/simulator/mockChatState"
 import { writeSimulatorRecipe } from "@/simulator/mockRecipes"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
@@ -85,5 +86,18 @@ describe("guide in chat", () => {
     expect(guideTurn(dropped.id, "Lisbon")).toBeNull()
 
     deleteSimulatorSession(kept.id)
+  })
+})
+
+describe("onSimulatorSessionDeleted", () => {
+  it("stops calling a listener once it is removed", () => {
+    const seen: string[] = []
+    const stop = onSimulatorSessionDeleted((id) => seen.push(id))
+    const first = createSimulatorSession({ title: "first" })
+    deleteSimulatorSession(first.id)
+    stop()
+    const second = createSimulatorSession({ title: "second" })
+    deleteSimulatorSession(second.id)
+    expect(seen).toEqual([first.id])
   })
 })
