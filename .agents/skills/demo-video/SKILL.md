@@ -26,7 +26,10 @@ pauses in the voiceover.
 `.tmp/demo-video/<slug>/`, which is gitignored. To change only the voice, music
 or sound effects of a finished cut, rerun `tts.py` if the voice changed, then
 `build.py <video.json> <work> --audio-only`. That remixes onto the existing
-picture in seconds.
+picture in seconds. It refuses when the picture no longer fits the manifest.
+A new voice can do that: a line that runs past its scene's action lengthens
+the scene. Then either speed that one line up (`tts.lines`, see
+[Voice](#voice)) or run a full build.
 
 ## What makes it look real
 
@@ -138,7 +141,11 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
 6. **Review**: read the frames for overlapping UI (toasts, pills, the Ditto
    face over text), wrong names and leftover simulator copy. Listen once, with
    attention to music level under the voice, cue timing and repetitive sounds.
-   Loudness is normalized to -16 LUFS. Read the `.srt`: wording, wraps, and
+   Add `--stems` to write `build/stems/{voice,music,sfx}.wav` and print the
+   voice-over-music margin while the voice speaks (percentiles in dB, also in
+   `build/stems/report.json`). A low `p10` means the music competes with the
+   voice: lower `gainDb` or deepen `duckDb`. The master is -16 LUFS integrated and at most
+   -1 dBTP, as 48 kHz AAC. Read the `.srt`: wording, wraps, and
    cue starts against `build/timeline.json`.
 
 ## Voice
@@ -152,7 +159,8 @@ Add a `tts` block. Without one, `tts.py` uses Kokoro with the manifest's `voice`
   "voiceId": "WQP7cQUF5aAS6Axh5yaa",
   "model": "eleven_multilingual_v2",
   "stability": 0.5, "similarity": 0.75, "style": 0.0, "speed": 1.0,
-  "fallback": "kokoro", "kokoroVoice": "af_heart"
+  "fallback": "kokoro", "kokoroVoice": "af_heart", "kokoroSpeed": 1.0,
+  "lines": {"s7_discord": {"speed": 1.08, "kokoroSpeed": 1.1}}
 }
 ```
 
@@ -169,6 +177,11 @@ Add a `tts` block. Without one, `tts.py` uses Kokoro with the manifest's `voice`
 - Optional `outputFormat` (default `mp3_44100_128`, available on every plan),
   `seed`, `speakerBoost`, `languageCode` and `textNormalization` pass straight
   through to the API.
+- `speed` is ElevenLabs' delivery speed. `kokoroSpeed` (or the top-level
+  `voiceSpeed` in old manifests) is Kokoro's, used when Kokoro speaks.
+- `lines.<key>` overrides any setting for one line. Use it to speed up a line
+  that runs past its scene's action, which would otherwise lengthen the scene
+  and make `--audio-only` refuse the old picture.
 - Audio is cached in `<work>/audio/tts-cache/` by a hash of text, voice, model
   and settings, so a rerun bills only lines that changed. Use `--no-cache` to
   force fresh takes.
@@ -220,6 +233,12 @@ at it. Give the sound effects a palette or kit that suits the product surface.
 - `duckDb`: how far the music dips while the voice speaks (default -10). It
   uses a sidechain-style envelope with a 60 ms lookahead, 80 ms attack and
   450 ms release, holding through gaps between words.
+- `alignBar: {"bpm": 102, "beatsPerBar": 4, "bar": 24, "at": "s5_answer"}`
+  computes `offset` so that bar 24 (bar 1 is the track's first sample) lands
+  on a scene start, on seconds, or on an event (`"at": {"scene": "s5",
+  "event": "drop"}`). Use it to put a drop or a change on the payoff. A
+  negative result starts the track after the video starts. Don't also set
+  `offset`.
 - `offset` skips into the track. A track longer than the video is faded out
   over `fadeOut` ending at the last frame. A shorter one plays once and fades
   where it ends, unless `loop` is set. With `loopBars`, the loop cuts on a
@@ -236,10 +255,25 @@ at it. Give the sound effects a palette or kit that suits the product surface.
   Fmaj7–Am7–Dm9–Cmaj9 bed. It reads the top-level `bpm` and `musicGain`, and
   cues apply to it too.
 
+### Mix and master
+
+- The bus: a music file, an sfx palette or kit, or `"mix": {"limiter": true}`
+  sums voice, music and sfx at their set levels. It then catches peaks with a
+  look-ahead limiter (`mix.ceilingDb`, default -1). Old manifests keep the
+  original peak-scaled soft clip, which let one loud transient lower the whole
+  mix, so they rebuild sample-identically. `"mix": {"limiter": false}` forces
+  the old behavior.
+- The master, for every video: linear gain to -16 LUFS integrated, then a true
+  peak limiter, then 48 kHz AAC. build.py decodes the AAC and tightens the
+  ceiling until its true peak is at most -1 dBTP. There's no dynamic
+  compression.
+
 ### Sound effects
 
 ```json
-"sfx": {"palette": "wood", "kit": "sfx/", "gainDb": -4, "seed": 3}
+"sfx": {"palette": "wood", "kit": "sfx/", "gainDb": -4, "seed": 3,
+        "normalize": "per-type", "intro": {"notes": ["D5", "A5"]},
+        "types": {"tab": {"gainDb": -6}, "key": {"jitter": {"pitch": 40}}, "react": {"enabled": false}}}
 ```
 
 - `palette`: built-in synthesized sounds. `glass` is bright and bell-like,
@@ -248,14 +282,29 @@ at it. Give the sound effects a palette or kit that suits the product surface.
   pitch, decay and noise, so no two keystrokes match.
 - `kit`: a folder of samples named `<type>_<anything>.wav`. The types are
   `click`, `key`, `paste`, `send`, `whoosh`, `tab`, `success`, `chime`, `card`,
-  `answer`, `message` and `pop`. Give several variants per type, especially
-  `key`. Events fall back from a specific type to a general one (`success` to
-  `chime`, `send` and `tab` to `whoosh`, `answer` and `message` to `pop`), and
-  from there to the palette. A missing `paste` becomes two quick keys.
+  `answer`, `message`, `react`, `pop` and `intro`. Give several variants per
+  type, especially `key`. Events fall back from a specific type to a general
+  one (`success` to `chime`; `card` to `success`, then `chime`; `send` and
+  `tab` to `whoosh`; `answer`, `message` and `react` to `pop`), and from there
+  to the palette. A missing `paste` becomes two quick keys.
+- `normalize`: `per-type` (default) scales each type so its loudest variant
+  peaks at 1, keeping the variants' own dynamics. `per-file` first brings
+  every variant to the same short-term loudness. Use it for kits recorded at
+  uneven levels.
+- `types.<event>`: `gainDb`, `enabled: false` and `jitter` for one event type
+  (`click`, `key`, `paste`, `send`, `success`, `card`, `answer`, `message`,
+  `react`, `tab`).
+- `intro`: the sound under the logo intro. Absent or `true` gives the default
+  shimmer and C5+G5 bells. `false` gives none. `"kit"` uses the kit's
+  `intro_*.wav`, with its loudest moment on the logo landing.
+  `{"notes": ["D5", "A5"], "shimmer": true, "gainDb": 0}` rings bells in the
+  score's key.
 - Variants are picked at random from a seed, never the same one twice in a
   row (`"pick": "roundrobin"` cycles them in order instead). Each hit gets
-  small pitch, gain and timing jitter (keys ±70 cents, ±3 dB, ±8 ms). Override
-  it with `"jitter": {"pitch": 40, "gainDb": 2, "timeMs": 5}`. The seed
+  small pitch, gain and timing jitter (keys ±70 cents, ±3 dB, ±8 ms). Pitched
+  sounds (chimes, success, card, pops) get no pitch jitter, so they stay in
+  tune with the score. Override everything with `"jitter": {"pitch": 40,
+  "gainDb": 2, "timeMs": 5}`, or one type with `types.<event>.jitter`. The seed
   defaults to a hash of the slug, so a rebuild sounds the same and two videos
   sound different.
 - No `sfx` block, or `{"palette": "classic"}` without a kit, is the original
@@ -325,9 +374,11 @@ uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro
   python -I -m unittest discover -s .agents/skills/demo-video/scripts/tests
 ```
 
-They cover TTS cache keys and key hygiene, cue math, loops and fades, sfx
-selection and jitter, captions alignment, and an exact match with the original
-mix when the new blocks are absent.
+They cover TTS cache keys and key hygiene, cue math, loops and fades, bar
+alignment, sfx selection, jitter, types and intro, the bus limiter and master,
+a decoded 48 kHz AAC at most -1 dBTP, stems, captions alignment, `--audio-only`
+guards, and an exact match with the original mix when the new blocks are
+absent.
 
 ## Delivery
 
