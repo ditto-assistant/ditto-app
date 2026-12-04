@@ -177,6 +177,98 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByText("friend@example.com")).toBeNull()
   })
 
+  it("hides untrusted GitHub review details until the server row loads", () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards(
+      envelope({
+        toolName: "personal_github_submit_review",
+        toolTitle: "Submit GitHub review",
+        arguments: { actor: "spoofed-actor", repository: "spoofed/repo" },
+      })
+    )
+    expect(screen.queryByText(/spoofed-actor/)).toBeNull()
+    expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("shows the server-bound GitHub review and treats a failed receipt as uncertain", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("failed", review))
+    renderCards(envelope({ ...review, arguments: { actor: "wrong-person" } }))
+    await screen.findByText("reviewer")
+    expect(screen.getByText("acme/demo")).toBeInTheDocument()
+    expect(
+      screen.getByText("abcdef1234567890abcdef1234567890abcdef12")
+    ).toBeInTheDocument()
+    expect(screen.getByText("APPROVE")).toBeInTheDocument()
+    expect(screen.queryByText("wrong-person")).toBeNull()
+    expect(
+      screen.getByText(/Couldn't confirm whether GitHub received/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("The action failed and was not retried")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("refuses approval when a GitHub review's server row lacks its exact head", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          event: "APPROVE",
+          body: "",
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("distinguishes a review known not to have been sent", async () => {
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "personal_github_submit_review",
+        error:
+          "This review was not sent. Check the pull request and connection, then request a new approval.",
+      })
+    )
+    renderCards()
+    await screen.findByText("Review not sent")
+    expect(
+      screen.queryByText("Review outcome unconfirmed — check GitHub")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("tells the user how to check an in-flight GitHub review", async () => {
+    api.get.mockResolvedValue(
+      row("applying", { toolName: "personal_github_submit_review" })
+    )
+    renderCards()
+    await screen.findByText(
+      /check the pull request on GitHub before trying again/
+    )
+    expect(approveButtons()).toHaveLength(0)
+  })
+
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
     api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
     api.get

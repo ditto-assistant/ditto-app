@@ -169,6 +169,37 @@ export const appConnectionRoutes: SimulatorRoute[] = [
     const installation = getSimulatorDittoCodeInstallation()
     return installation ?? failure(409, "Connect GitHub first")
   }),
+  route("GET", "/api/v2/users/:userId/github/pull-requests", () => ({
+    items: [],
+    totalCount: 0,
+    incomplete: false,
+    hasMore: false,
+  })),
+  route(
+    "GET",
+    "/api/v2/users/:userId/github/pull-request-conversations",
+    () => ({
+      items: [],
+      unavailable: 0,
+      hasMore: false,
+    })
+  ),
+  route(
+    "POST",
+    "/api/v2/users/:userId/github/repos/:owner/:repo/pulls/:number/conversation",
+    ({ params }) => ({
+      threadId: `sim-pr-${params.owner}-${params.repo}-${params.number}`,
+      actor: { id: 1, login: "demo-user" },
+    })
+  ),
+  route(
+    "POST",
+    "/api/v2/users/:userId/github/repos/:owner/:repo/pulls/:number/conversation/start-new",
+    ({ params }) => ({
+      threadId: `sim-pr-${params.owner}-${params.repo}-${params.number}-new`,
+      actor: { id: 1, login: "demo-user" },
+    })
+  ),
 
   // --- Slack bot install ------------------------------------------------------
   route("GET", "/api/v2/users/:userId/slack/auth-url", () => {
