@@ -111,6 +111,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   }
 
   const isFinalizing = () => dictation.status() === "finalizing"
+  const isConnecting = () => dictation.status() === "connecting"
 
   const handleStop = async () => {
     if (pendingAction() !== null || isFinalizing()) return
@@ -328,13 +329,13 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
               </TooltipContent>
             </Tooltip>
 
-            {/* Scrolling right-to-left voice-memo waveform that cross-fades to Transcribing... on stop */}
+            {/* Scrolling right-to-left voice-memo waveform that cross-fades to Connecting.../Transcribing... */}
             <div class="relative flex flex-1 items-center min-w-0 h-9 overflow-hidden">
               <div
                 role="img"
                 aria-label={t(msg("Audio level indicator"))}
                 class={
-                  isFinalizing()
+                  isFinalizing() || isConnecting()
                     ? "dictation-waveform-track flex items-center justify-end gap-[3px] w-full h-full px-1 transition-opacity duration-200 opacity-20"
                     : "dictation-waveform-track flex items-center justify-end gap-[3px] w-full h-full px-1 transition-opacity duration-200"
                 }
@@ -366,9 +367,28 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
                 </div>
               </Show>
 
-              <span class="sr-only" data-testid="dictation-status-label">
-                {statusLabel()}
-              </span>
+              <Show
+                when={isConnecting()}
+                fallback={
+                  <span class="sr-only" data-testid="dictation-status-label">
+                    {statusLabel()}
+                  </span>
+                }
+              >
+                <div
+                  class="dictation-connecting-overlay absolute inset-0 flex items-center justify-center gap-1.5 pointer-events-none text-sm font-medium text-muted-foreground tracking-tight"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span data-testid="dictation-status-label">
+                    {statusLabel()}
+                  </span>
+                </div>
+              </Show>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">

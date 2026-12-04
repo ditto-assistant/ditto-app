@@ -255,6 +255,33 @@ describe("InlineVoiceRecorder", () => {
     expect(onDictationComplete).not.toHaveBeenCalled()
   })
 
+  it("shows visible Connecting... feedback while live dictation connects and hides it once streaming", async () => {
+    dictationStatusSignal[1]("connecting")
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={vi.fn()}
+        onDictationSend={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    const connectingLabel = screen.getByTestId("dictation-status-label")
+    expect(connectingLabel).toHaveTextContent("Connecting…")
+    expect(connectingLabel).not.toHaveClass("sr-only")
+
+    dictationStatusSignal[1]("streaming")
+    flush()
+
+    const streamingLabel = screen.getByTestId("dictation-status-label")
+    expect(streamingLabel).toHaveTextContent("Listening…")
+    expect(streamingLabel).toHaveClass("sr-only")
+  })
+
   it("keeps the bar geometry and cross-fades to Transcribing... while finalizing", async () => {
     dictationStatusSignal[1]("finalizing")
 

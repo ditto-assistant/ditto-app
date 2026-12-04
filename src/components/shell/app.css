@@ -13332,14 +13332,16 @@ html:not(.dark)
 
 .product-shell
   .composer-form-body[data-voice-dictating="true"]
-  .composer-message-box-row {
-  color: color-mix(in oklch, var(--app-ink) 84%, var(--app-muted));
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  color: color-mix(in oklch, var(--app-ink) 84%, var(--app-muted)) !important;
   transition: color 180ms ease;
 }
 
 .product-shell
   .composer-form-body[data-voice-wrapping-up="true"]
-  .composer-message-box-row {
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
   transition: color 180ms ease;
 }
 

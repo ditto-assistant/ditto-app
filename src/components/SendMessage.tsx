@@ -9000,6 +9000,7 @@ export default function SendMessage(props: SendMessageProps) {
   let dictationWrapUpTimer: ReturnType<typeof setTimeout> | null = null
   let dictationWrapUpTarget: string | null = null
   let dictationWrapUpScope: string | null = null
+  let dictationWrapUpLastWritten: string | null = null
 
   const cancelDictationWrapUp = () => {
     if (dictationWrapUpTimer !== null) {
@@ -9008,15 +9009,22 @@ export default function SendMessage(props: SendMessageProps) {
     }
     dictationWrapUpTarget = null
     dictationWrapUpScope = null
+    dictationWrapUpLastWritten = null
     setIsDictationWrappingUp(false)
   }
 
   const flushDictationWrapUp = () => {
     const target = dictationWrapUpTarget
     const scope = dictationWrapUpScope
+    const lastWritten = dictationWrapUpLastWritten
     if (target === null) return
     cancelDictationWrapUp()
-    if (scope !== null && scope === actionDraftScope()) {
+    if (
+      scope !== null &&
+      scope === actionDraftScope() &&
+      lastWritten !== null &&
+      composerText() === lastWritten
+    ) {
       setComposerText(target)
       flush()
     }
@@ -9047,10 +9055,15 @@ export default function SendMessage(props: SendMessageProps) {
     setIsDictationWrappingUp(true)
 
     let stepIndex = 0
+    dictationWrapUpLastWritten = steps[stepIndex]!
     setComposerText(steps[stepIndex]!)
+    flush()
 
     const tick = () => {
-      if (dictationWrapUpScope !== actionDraftScope()) {
+      if (
+        dictationWrapUpScope !== actionDraftScope() ||
+        composerText() !== dictationWrapUpLastWritten
+      ) {
         cancelDictationWrapUp()
         return
       }
@@ -9059,7 +9072,9 @@ export default function SendMessage(props: SendMessageProps) {
         cancelDictationWrapUp()
         return
       }
+      dictationWrapUpLastWritten = steps[stepIndex]!
       setComposerText(steps[stepIndex]!)
+      flush()
       if (stepIndex === steps.length - 1) {
         cancelDictationWrapUp()
         return
@@ -11207,6 +11222,16 @@ export default function SendMessage(props: SendMessageProps) {
                       }
                       onDictationSend={
                         isLiveDictating() ? handleLiveDictationSend : undefined
+                      }
+                      sendDisabled={
+                        isLiveDictating()
+                          ? showSalesPitch() ||
+                            isUploading() ||
+                            isAuthLoading() ||
+                            codeTaskStartPending() ||
+                            !!composerWriteBlockedReason() ||
+                            !!codeThreadReplyBlockedReason()
+                          : undefined
                       }
                       onRestoreText={
                         isLiveDictating()

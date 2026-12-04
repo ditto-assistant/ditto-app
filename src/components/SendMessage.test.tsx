@@ -1168,6 +1168,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
     onLiveText?: (text: string) => void
     onDictationComplete?: (finalText: string) => void
     onDictationSend?: (finalText: string) => void
+    sendDisabled?: boolean
     onRestoreText?: (text: string) => void
     onCancel: () => void
   }) => (
@@ -1175,6 +1176,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
       data-testid="inline-voice-recorder"
       data-dictation={props.dictation ? "true" : undefined}
       data-initial-text={props.initialText}
+      data-send-disabled={props.sendDisabled ? "true" : "false"}
     >
       <button
         aria-label="Mock transcribe voice recording"
@@ -6340,6 +6342,80 @@ describe("SendMessage", () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it("cancels dictation wrap-up without overwriting same-scope programmatic edits", async () => {
+      vi.useFakeTimers()
+      try {
+        mockMessage[1]("Draft")
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        fireEvent.click(
+          screen.getByLabelText(
+            "Mock complete live dictation with trailing wrap-up"
+          )
+        )
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and")
+
+        // Simulate a same-scope programmatic composer write (e.g. mention insertion)
+        // occurring while the wrap-up timer is still running.
+        mockMessage[1]("Draft live words and @repo/backend ")
+        flush()
+
+        // Submitting before the wrap-up timer completes must not overwrite the
+        // programmatic edit with the stale dictation target.
+        const sendBtn = screen.getByLabelText("Send message")
+        fireEvent.click(sendBtn)
+        flush()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(mockPrompt).toHaveBeenCalled()
+        expect(mockPrompt.mock.calls.at(-1)?.[0]?.input?.[0]?.content).toBe(
+          "Draft live words and @repo/backend "
+        )
+
+        // Ensure a second programmatic edit during wrap-up is also preserved
+        // when the wrap-up timer itself ticks.
+        mockMessage[1]("Draft")
+        flush()
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        fireEvent.click(
+          screen.getByLabelText(
+            "Mock complete live dictation with trailing wrap-up"
+          )
+        )
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and")
+
+        mockMessage[1]("Draft live words and @repo/ditto-app ")
+        flush()
+        vi.advanceTimersByTime(300)
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and @repo/ditto-app ")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("forwards composer send-blocked state to InlineVoiceRecorder sendDisabled", () => {
+      mockIsAuthLoading[1](true)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
+        "data-send-disabled",
+        "true"
+      )
+
+      mockIsAuthLoading[1](false)
+      flush()
+      expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
+        "data-send-disabled",
+        "false"
+      )
     })
 
     it("sends immediately when Send Now is clicked during live dictation", async () => {
