@@ -229,4 +229,49 @@ class WireProtoAndPbLiteTest {
         assertEquals(3, framesB.size)
         assertEquals(3, PbLiteCodec.decodeLongPollingPayload(PbLiteCodec.parseArray(framesB[1])).ack?.count)
     }
+
+    @Test
+    fun pbLiteHandlesLongMinValueAndMalformedMod4Len1Base64() {
+        val arr = PbLiteCodec.ArrayBuilder().apply {
+            putInt64(1, Long.MIN_VALUE)
+            putInt64(2, 42L)
+            putInt64(3, -9_007_199_254_740_991L)
+        }.build()
+        // Long.MIN_VALUE must be emitted as a String, not an unsafe JS number
+        assertEquals("-9223372036854775808", arr.get(0))
+        assertEquals(42L, arr.getLong(1))
+        assertEquals(-9_007_199_254_740_991L, arr.getLong(2))
+
+        // Base64 length % 4 == 1 must return empty bytes without throwing
+        assertArrayEquals(ByteArray(0), PbLiteCodec.decodeBase64Lenient("A"))
+        assertArrayEquals(ByteArray(0), PbLiteCodec.decodeBase64Lenient("ABCDE"))
+    }
+
+    @Test
+    fun wireProtoRejectsOverflowingSkipLengthAndDeepNestedGroups() {
+        // Unknown field #15 (length-delimited wire type 2) with length = Int.MAX_VALUE
+        val overflowBytes = WireProto.Writer().apply {
+            writeTag(15, WireProto.WIRE_LENGTH_DELIMITED)
+            writeRawVarint64(Int.MAX_VALUE.toLong())
+        }.toByteArray()
+        var overflowRejected = false
+        try {
+            Config.decode(overflowBytes)
+        } catch (_: IllegalArgumentException) {
+            overflowRejected = true
+        }
+        assertTrue("Expected IllegalArgumentException for overflowing skipExact length", overflowRejected)
+
+        // 110 nested START_GROUP tags for unknown field #15 -> must throw IllegalArgumentException (not StackOverflowError)
+        val deepGroupBytes = WireProto.Writer().apply {
+            repeat(110) { writeTag(15, WireProto.WIRE_START_GROUP) }
+        }.toByteArray()
+        var groupRejected = false
+        try {
+            Config.decode(deepGroupBytes)
+        } catch (_: IllegalArgumentException) {
+            groupRejected = true
+        }
+        assertTrue("Expected IllegalArgumentException for overly deep nested groups", groupRejected)
+    }
 }

@@ -552,10 +552,25 @@ object GmCrypto {
         val x = BigInteger(1, xBytes)
         val y = BigInteger(1, yBytes)
         val d = BigInteger(1, dBytes)
+        require(d > BigInteger.ZERO && d < p256Spec.order) {
+            "P-256 private scalar out of range"
+        }
         validatePointOnP256(x, y)
         val kf = KeyFactory.getInstance("EC")
         val pub = kf.generatePublic(ECPublicKeySpec(ECPoint(x, y), p256Spec))
         val priv = kf.generatePrivate(ECPrivateKeySpec(d, p256Spec))
+        // Verify private scalar d corresponds to public point (x, y) on P-256
+        val probe = "ditto-jwk-consistency-check".toByteArray(StandardCharsets.UTF_8)
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(priv, secureRandom)
+        signer.update(probe)
+        val probeSig = signer.sign()
+        val verifier = Signature.getInstance("SHA256withECDSA")
+        verifier.initVerify(pub)
+        verifier.update(probe)
+        require(verifier.verify(probeSig)) {
+            "EC JWK private scalar does not match public key coordinates"
+        }
         return KeyPair(pub, priv)
     }
 

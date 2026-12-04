@@ -27,8 +27,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class GmRuntimeManager private constructor(appContext: Context) {
     val context: Context = appContext.applicationContext
-    val vault: GmVault = AndroidKeyStoreGmVault(context)
-    val store: GmStore = SqliteGmStore(context)
+    val vault: AndroidKeyStoreGmVault = AndroidKeyStoreGmVault(context)
+    val store: GmStore = SqliteGmStore(context, fieldProtector = vault)
     private val listeners = CopyOnWriteArrayList<(GmChannelEvent) -> Unit>()
 
     val protocol: GmProtocolClient = GmProtocolClient(
@@ -178,7 +178,7 @@ class DittoGoogleMessagesPlugin : Plugin() {
 
     @PluginMethod
     fun channelCancelLogin(call: PluginCall) {
-        GmSignInCoordinator.cancel("Login cancelled")
+        GmSignInCoordinator.cancel(reason = "Login cancelled")
         scope.launch {
             try {
                 val status = runtime.engine.cancelLogin()
@@ -205,18 +205,7 @@ class DittoGoogleMessagesPlugin : Plugin() {
 
     @PluginMethod
     fun openGoogleMessagesApp(call: PluginCall) {
-        try {
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(GOOGLE_MESSAGES_PACKAGE)
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launchIntent)
-                call.resolve(JSObject().put("opened", true))
-            } else {
-                call.resolve(JSObject().put("opened", false))
-            }
-        } catch (e: Exception) {
-            call.resolve(JSObject().put("opened", false))
-        }
+        call.resolve(JSObject().put("opened", launchGoogleMessagesApp(context)))
     }
 
     // --- Conversations, Messages & Actions ---
@@ -531,6 +520,21 @@ class DittoGoogleMessagesPlugin : Plugin() {
 
     companion object {
         const val GOOGLE_MESSAGES_PACKAGE = "com.google.android.apps.messaging"
+
+        fun launchGoogleMessagesApp(context: Context): Boolean {
+            return try {
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(GOOGLE_MESSAGES_PACKAGE)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launchIntent)
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         private fun toJsObject(json: JSONObject): JSObject = JSObject(json.toString())
 

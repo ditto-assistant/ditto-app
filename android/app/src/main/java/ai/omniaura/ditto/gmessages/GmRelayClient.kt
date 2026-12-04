@@ -307,7 +307,7 @@ class GmRelayClient(
                     sendRpcError(webSocket, id, "Unsupported service: $service")
                     return@launch
                 }
-                val result = dispatchAction(action, params)
+                val result = dispatchAction(action, params, id)
                 sendRpcResult(webSocket, id, result)
             } catch (e: CancellationException) {
                 sendRpcError(webSocket, id, "Cancelled")
@@ -319,11 +319,17 @@ class GmRelayClient(
         }
     }
 
-    private suspend fun dispatchAction(action: String, params: JSONObject): Any {
+    private fun resolveChannelId(params: JSONObject): String =
+        params.optString("channelId", "")
+            .ifBlank { params.optString("conversationId", "") }
+            .ifBlank { params.optString("id", "") }
+            .trim()
+
+    private suspend fun dispatchAction(action: String, params: JSONObject, frameId: String): Any {
+        val acctId = engine.currentAccountId()
         return when (action) {
             "list_accounts" -> {
                 val arr = JSONArray()
-                val acctId = engine.currentAccountId()
                 if (engine.isPaired() && acctId.isNotEmpty()) {
                     val s = engine.protocol.currentSession()
                     arr.put(
@@ -335,33 +341,110 @@ class GmRelayClient(
                             .put("connected", true)
                     )
                 }
-                JSONObject().put("accounts", arr)
+                JSONObject()
+                    .put("service", "googlemessages")
+                    .put("accounts", arr)
+                    .put("requiresExplicitAccountId", false)
             }
             "list_conversations" -> {
-                val convs = engine.listConversations()
+                val query = params.optString("query", "").trim().lowercase()
+                val limit = params.optInt("limit", 40).coerceIn(1, 100)
+                val all = engine.listConversations()
+                val filtered = if (query.isEmpty()) {
+                    all
+                } else {
+                    all.filter { c -> "${c.title} ${c.handle}".lowercase().contains(query) }
+                }
                 val arr = JSONArray()
-                for (c in convs) arr.put(c.toPublicJson())
-                JSONObject().put("conversations", arr)
+                for (c in filtered.take(limit)) {
+                    arr.put(
+                        JSONObject()
+                            .put("id", c.id)
+                            .put("title", c.title)
+                            .put("kind", c.kind)
+                            .put("guildId", "")
+                            .put("guildName", "")
+                            .put("hasUnread", c.hasUnread)
+                            .put("latestMessageAt", c.latestMessageAt)
+                    )
+                }
+                JSONObject()
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("conversations", arr)
+                    .put("total", filtered.size)
             }
             "read_messages" -> {
-                val convId = params.optString("conversationId", params.optString("id", ""))
-                require(convId.isNotEmpty()) { "Missing conversationId" }
+                val convId = resolveChannelId(params)
+                require(convId.isNotEmpty()) { "channelId is required." }
                 val forCloudSync = params.optBoolean("forCloudSync", false)
                 if (forCloudSync && engine.isThreadExcludedFromCloudSync(activeUid, convId)) {
-                    throw IllegalStateException("Conversation is excluded from cloud sync")
+                    throw IllegalStateException("This chat is excluded from cloud sync on Ditto.")
                 }
-                val limit = params.optInt("limit", 50).coerceIn(1, 100)
+                val limit = params.optInt("limit", 30).coerceIn(1, 100)
                 val beforeId = params.optString("beforeId", "").takeIf { it.isNotBlank() }
                 val msgs = engine.fetchThreadMessages(convId, limit, beforeId)
                 val arr = JSONArray()
-                for (m in msgs) arr.put(m.toPublicJson())
-                JSONObject().put("messages", arr)
+                for (m in msgs) {
+                    val atts = JSONArray()
+                    for (att in m.attachments.take(10)) {
+                        val safeUrl = GmSyncEngine.sanitizeCloudUrl(att.url)
+                        atts.put(
+                            JSONObject().apply {
+                                put("type", GmSyncEngine.inferAttachmentType(att.contentType, att.filename))
+                                put("name", att.filename.ifEmpty { "Attachment" })
+                                if (safeUrl.isNotEmpty()) put("url", safeUrl)
+                                if (att.id.isNotEmpty()) put("sourceId", att.id)
+                                if (att.contentType.isNotEmpty()) put("contentType", att.contentType)
+                                if (att.size > 0L) put("size", att.size)
+                                if (att.width > 0L) put("width", att.width)
+                                if (att.height > 0L) put("height", att.height)
+                            }
+                        )
+                    }
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", m.id)
+                            put("channelId", m.conversationId.ifEmpty { convId })
+                            put("content", m.content)
+                            put("timestamp", m.timestampIso)
+                            if (m.editedAt.isNotEmpty()) put("editedAt", m.editedAt)
+                            put("replyToId", m.replyToId)
+                            m.author?.let { a ->
+                                put(
+                                    "author",
+                                    JSONObject().apply {
+                                        put("id", a.id)
+                                        put("displayName", a.displayName)
+                                        put("handle", a.handle)
+                                        val safeAvatar = GmSyncEngine.sanitizeCloudUrl(a.avatarUrl)
+                                        if (safeAvatar.isNotEmpty()) put("avatarUrl", safeAvatar)
+                                        put("isSelf", a.isSelf)
+                                    }
+                                )
+                            }
+                            put("attachments", atts)
+                            if (m.reactions.isNotEmpty()) {
+                                val rArr = JSONArray()
+                                for (r in m.reactions.filter { it.count > 0 }.take(30)) {
+                                    rArr.put(r.toJson())
+                                }
+                                put("reactions", rArr)
+                            }
+                        }
+                    )
+                }
+                JSONObject()
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("channelId", convId)
+                    .put("messages", arr)
             }
             "send_message" -> {
-                val convId = params.optString("conversationId", params.optString("id", ""))
-                require(convId.isNotEmpty()) { "Missing conversationId" }
-                val text = params.optString("text", "")
-                val actionId = params.optString("actionId", "").takeIf { it.isNotBlank() }
+                val convId = resolveChannelId(params)
+                require(convId.isNotEmpty()) { "channelId is required." }
+                val text = params.optString("content", "").ifBlank { params.optString("text", "") }.trim()
+                val actionId = params.optString("actionId", "").takeIf { it.isNotBlank() } ?: frameId
                 val replyToId = params.optString("replyToId", "").takeIf { it.isNotBlank() }
                 val stagedAttachments = downloadStagedAttachments(params.optJSONArray("attachments"))
                 val sent = engine.sendMessage(
@@ -371,35 +454,56 @@ class GmRelayClient(
                     replyToId = replyToId,
                     attachments = stagedAttachments,
                 )
-                sent.toPublicJson()
+                JSONObject()
+                    .put("sent", true)
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("channelId", convId)
+                    .put("message", sent.toPublicJson())
             }
             "react_message" -> {
-                val convId = params.optString("conversationId", params.optString("id", ""))
-                val msgId = params.optString("messageId", "")
-                val emoji = params.optString("emoji", "")
+                val convId = resolveChannelId(params)
+                val msgId = params.optString("messageId", "").trim()
+                val emoji = params.optString("emoji", "").trim()
                 val remove = params.optBoolean("remove", false)
-                require(msgId.isNotEmpty() && emoji.isNotEmpty()) { "Missing messageId or emoji" }
+                require(msgId.isNotEmpty() && emoji.isNotEmpty()) { "messageId and emoji are required." }
                 val ok = engine.reactMessage(convId, msgId, emoji, remove)
-                JSONObject().put("ok", ok)
+                JSONObject()
+                    .put("ok", ok)
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("channelId", convId)
+                    .put("messageId", msgId)
+                    .put("emoji", emoji)
+                    .put("removed", remove)
             }
             "delete_message" -> {
-                val convId = params.optString("conversationId", params.optString("id", ""))
-                val msgId = params.optString("messageId", "")
-                require(msgId.isNotEmpty()) { "Missing messageId" }
+                val convId = resolveChannelId(params)
+                val msgId = params.optString("messageId", "").trim()
+                require(msgId.isNotEmpty()) { "messageId is required." }
                 val ok = engine.deleteMessage(convId, msgId)
-                JSONObject().put("deleted", ok).put("id", msgId).put("channelId", convId)
+                JSONObject()
+                    .put("deleted", ok)
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("channelId", convId)
+                    .put("messageId", msgId)
             }
             "send_typing" -> {
-                val convId = params.optString("conversationId", params.optString("id", ""))
-                require(convId.isNotEmpty()) { "Missing conversationId" }
+                val convId = resolveChannelId(params)
+                require(convId.isNotEmpty()) { "channelId is required." }
                 engine.sendTyping(convId)
-                JSONObject().put("ok", true)
+                JSONObject()
+                    .put("ok", true)
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("channelId", convId)
             }
             else -> throw IllegalArgumentException("Unsupported relay action: $action")
         }
     }
 
-    private suspend fun downloadStagedAttachments(arr: JSONArray?): List<GmSendAttachmentInput> =
+    internal suspend fun downloadStagedAttachments(arr: JSONArray?): List<GmSendAttachmentInput> =
         withContext(Dispatchers.IO) {
             if (arr == null || arr.length() == 0) return@withContext emptyList()
             if (arr.length() > MAX_STAGED_ATTACHMENTS) {
@@ -411,11 +515,16 @@ class GmRelayClient(
 
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
-                val transferId = item.optString("transferId", "").trim()
-                require(SAFE_TRANSFER_ID.matches(transferId)) {
+                val transferId = item.optString("transferId", "").ifBlank { item.optString("id", "") }.trim()
+                require(SAFE_TRANSFER_ID.matches(transferId) && transferId != "." && !transferId.contains("..")) {
                     "Invalid attachment transferId"
                 }
-                val fileName = item.optString("filename", item.optString("name", "attachment"))
+                val rawName = item.optString("filename", "").ifBlank { item.optString("name", "attachment") }
+                val fileName = rawName
+                    .replace(Regex("[\\u0000-\\u001F\\u007F/\\\\]+"), "_")
+                    .trim()
+                    .take(120)
+                    .ifEmpty { "attachment" }
                 val declaredContentType = item.optString("contentType", "application/octet-stream")
                 val url = "$base/api/v5/desktop/channels/attachments/$transferId"
                 val req = Request.Builder()

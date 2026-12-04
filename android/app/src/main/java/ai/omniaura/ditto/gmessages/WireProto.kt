@@ -141,6 +141,13 @@ object WireProto {
         fun readString(): String = String(readBytes(), StandardCharsets.UTF_8)
 
         fun skipField(wireType: Int) {
+            skipField(wireType, 0)
+        }
+
+        private fun skipField(wireType: Int, depth: Int) {
+            if (depth > MAX_GROUP_SKIP_DEPTH) {
+                throw IllegalArgumentException("Protobuf group nesting exceeds maximum depth")
+            }
             when (wireType) {
                 WIRE_VARINT -> readRawVarint64()
                 WIRE_FIXED64 -> skipExact(8)
@@ -153,7 +160,7 @@ object WireProto {
                         val tag = readTag()
                         val wt = tag and 0x7
                         if (wt == WIRE_END_GROUP) break
-                        skipField(wt)
+                        skipField(wt, depth + 1)
                     }
                 }
                 WIRE_FIXED32 -> skipExact(4)
@@ -162,10 +169,14 @@ object WireProto {
         }
 
         private fun skipExact(count: Int) {
-            if (count < 0 || pos + count > data.size) {
+            if (count < 0 || count > data.size - pos) {
                 throw IllegalArgumentException("Truncated protobuf field skip: $count")
             }
             pos += count
+        }
+
+        companion object {
+            private const val MAX_GROUP_SKIP_DEPTH = 100
         }
     }
 

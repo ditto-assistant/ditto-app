@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import kotlin.math.abs
 
 /**
  * Clean-room serializer & deserializer for Google's positional JSON-array protobuf encoding
@@ -67,7 +66,7 @@ object PbLiteCodec {
 
         fun putInt64(fieldNum: Int, value: Long) {
             if (value != 0L) {
-                fields[fieldNum] = if (abs(value) <= MAX_SAFE_JS_INT) value else value.toString()
+                fields[fieldNum] = if (value in -MAX_SAFE_JS_INT..MAX_SAFE_JS_INT) value else value.toString()
             }
         }
 
@@ -207,6 +206,7 @@ object PbLiteCodec {
         val cleaned = input.trim().replace("\n", "").replace("\r", "")
         if (cleaned.isEmpty()) return ByteArray(0)
         val padded = when (cleaned.length % 4) {
+            1 -> return ByteArray(0)
             2 -> "$cleaned=="
             3 -> "$cleaned="
             else -> cleaned

@@ -490,7 +490,7 @@ class GmSyncEngine(
         }
         val claimId = actionId?.trim().orEmpty()
         if (claimId.isNotEmpty()) {
-            val existingClaim = store.tryAcquireSendClaim(claimId, conversationId)
+            val existingClaim = store.tryAcquireSendClaim(claimId, conversationId, nowMs = nowMs())
             if (existingClaim != null) {
                 if (existingClaim.status == "completed" && existingClaim.messageJson.isNotBlank()) {
                     return GmMessageDto.fromJson(JSONObject(existingClaim.messageJson), conversationId)
@@ -649,7 +649,8 @@ class GmSyncEngine(
 
     // --- Live Event Handling ---
 
-    internal fun handleUpdateEvents(events: UpdateEvents, @Suppress("UNUSED_PARAMETER") isOld: Boolean) {
+    internal fun handleUpdateEvents(events: UpdateEvents, isOld: Boolean) {
+        if (isOld) return
         val acctId = currentAccountId()
         events.conversationEvent?.let { ce ->
             val mapped = ce.data.mapNotNull { mapConversation(it, acctId) }
@@ -896,14 +897,13 @@ class GmSyncEngine(
                 convsArr.put(
                     JSONObject().apply {
                         put("threadId", c.id)
-                        put("threadName", c.title)
-                        put("threadKind", c.kind)
-                        if (c.handle.isNotEmpty()) put("handle", c.handle)
+                        put("threadName", utf8Truncate(c.title, MAX_THREAD_NAME_BYTES))
+                        put("threadKind", normalizeCloudThreadKind(c.kind))
+                        if (c.handle.isNotEmpty()) put("handle", c.handle.take(64))
                         val safeAvatar = sanitizeCloudUrl(c.avatarUrl)
                         if (safeAvatar.isNotEmpty()) put("avatarUrl", safeAvatar)
                         if (c.latestMessageAt.isNotEmpty()) put("latestMessageAt", c.latestMessageAt)
-                        put("hasUnread", c.hasUnread)
-                        put("archived", c.archived)
+                        if (c.archived) put("archived", true)
                     }
                 )
             }
@@ -934,17 +934,21 @@ class GmSyncEngine(
 
         val batchMessages = JSONArray()
         val batchPairs = mutableListOf<Pair<String, String>>()
+        val nonPersistablePairs = mutableListOf<Pair<String, String>>()
         var maxTs = 0L
         var lastId = ""
         for (threadId in orderedThreads) {
-            if (batchPairs.size >= MAX_INGEST_BATCH_SIZE) break
-            val deliveredIds = store.getDeliveredMessageIds(state.accountKey, threadId)
-            val msgs = store.listMessages(threadId, limit = MAX_INGEST_BATCH_SIZE)
+            val remaining = MAX_INGEST_BATCH_SIZE - batchPairs.size
+            if (remaining <= 0) break
+            val msgs = store.listUndeliveredMessages(state.accountKey, threadId, limit = remaining)
             val conv = store.getConversation(threadId)
             for (m in msgs) {
                 if (batchPairs.size >= MAX_INGEST_BATCH_SIZE) break
-                if (m.id in deliveredIds) continue
                 val normalized = normalizeCloudSyncMessage(m, conv)
+                if (normalized == null) {
+                    nonPersistablePairs.add(threadId to m.id)
+                    continue
+                }
                 batchMessages.put(normalized)
                 batchPairs.add(threadId to m.id)
                 if (m.timestampMs >= maxTs) {
@@ -953,9 +957,17 @@ class GmSyncEngine(
                 }
             }
         }
+        if (nonPersistablePairs.isNotEmpty()) {
+            store.markMessagesDelivered(state.accountKey, nonPersistablePairs)
+        }
         if (batchPairs.isEmpty()) return null
 
-        val nextCursor = "$maxTs:$lastId"
+        val candidateCursor = "$maxTs:$lastId"
+        val nextCursor = if (candidateCursor == state.cursor) {
+            "$candidateCursor:$now"
+        } else {
+            candidateCursor
+        }
         pendingIngestBatches[state.accountKey] = batchPairs
         val batch = JSONObject()
             .put("previousCursor", state.cursor)
@@ -1052,9 +1064,7 @@ class GmSyncEngine(
     private fun hasUndeliveredMessages(state: GmCloudSyncState, convs: List<GmConversationDto>): Boolean {
         for (c in convs) {
             if (c.id in state.excludedChatIds) continue
-            val delivered = store.getDeliveredMessageIds(state.accountKey, c.id)
-            val msgs = store.listMessages(c.id, limit = 5)
-            if (msgs.any { it.id !in delivered }) return true
+            if (store.hasAnyUndeliveredMessages(state.accountKey, c.id)) return true
         }
         return false
     }
@@ -1247,6 +1257,29 @@ class GmSyncEngine(
         private const val MAX_CATALOG_BATCH_SIZE = 200
         private const val MAX_INGEST_BATCH_SIZE = 100
         private const val MAX_CLOUD_URL_BYTES = 2048
+        private const val MAX_TEXT_BYTES = 32 * 1024
+        private const val MAX_THREAD_NAME_BYTES = 1024
+        private const val MAX_SENDER_NAME_BYTES = 1024
+        private const val MAX_ATTACHMENT_NAME_BYTES = 256
+        private val SUPPORTED_CLOUD_THREAD_KINDS = setOf("dm", "group", "group-dm", "channel", "supergroup")
+
+        fun normalizeCloudThreadKind(kind: String): String {
+            if (kind == "direct") return "dm"
+            if (kind in SUPPORTED_CLOUD_THREAD_KINDS) return kind
+            return "dm"
+        }
+
+        fun utf8Truncate(value: String, maxBytes: Int): String {
+            if (value.toByteArray(StandardCharsets.UTF_8).size <= maxBytes) return value
+            var end = value.length
+            while (end > 0 && value.substring(0, end).toByteArray(StandardCharsets.UTF_8).size > maxBytes) {
+                end--
+            }
+            if (end > 0 && Character.isHighSurrogate(value[end - 1])) {
+                end--
+            }
+            return value.substring(0, end)
+        }
 
         /**
          * Shared accountId formula (Section 4.1) — MUST match Ditto Desktop verbatim so
@@ -1306,42 +1339,65 @@ class GmSyncEngine(
             return JSONObject().apply {
                 put("url", normalizedUrl)
                 put("type", inferAttachmentType(att.contentType, att.filename))
-                if (att.filename.isNotEmpty()) put("name", att.filename)
-                if (att.id.isNotEmpty()) put("sourceId", att.id)
-                if (att.contentType.isNotEmpty()) put("contentType", att.contentType)
+                put("name", utf8Truncate(att.filename.ifEmpty { "Attachment" }, MAX_ATTACHMENT_NAME_BYTES).ifEmpty { "Attachment" })
+                if (att.id.isNotEmpty()) put("sourceId", utf8Truncate(att.id, 256))
+                if (att.contentType.isNotEmpty()) put("contentType", att.contentType.trim().take(128))
                 if (att.size > 0L) put("size", att.size)
                 if (att.width > 0L) put("width", att.width)
                 if (att.height > 0L) put("height", att.height)
             }
         }
 
-        fun normalizeCloudSyncMessage(m: GmMessageDto, conv: GmConversationDto?): JSONObject {
+        /**
+         * Normalizes a message into Ditto backend's exact `chatconnect.RawMessage` JSON schema
+         * (matching `desktop/runtime/src/chat-sync.cjs` and backend `DisallowUnknownFields()`).
+         * Returns `null` for non-persistable messages (empty text and no attachments).
+         */
+        fun normalizeCloudSyncMessage(m: GmMessageDto, conv: GmConversationDto?): JSONObject? {
             val attArr = JSONArray()
-            for (att in m.attachments) {
+            for (att in m.attachments.take(10)) {
                 normalizeCloudAttachment(att)?.let { attArr.put(it) }
             }
+            val text = utf8Truncate(m.content, MAX_TEXT_BYTES)
+            if (text.isBlank() && attArr.length() == 0) {
+                return null
+            }
+            val timestamp = m.timestampIso.ifBlank {
+                if (m.timestampMs > 0L) Instant.ofEpochMilli(m.timestampMs).toString() else ""
+            }
+            if (m.id.isBlank() || m.conversationId.isBlank() || timestamp.isBlank()) {
+                return null
+            }
+            val reactionsArr = JSONArray()
+            for (r in m.reactions.filter { it.count > 0 && it.emoji.isNotEmpty() }.take(30)) {
+                reactionsArr.put(
+                    JSONObject()
+                        .put("emoji", r.emoji.take(64))
+                        .put("count", r.count)
+                        .put("byMe", r.byMe)
+                )
+            }
+            val author = m.author
+            val handle = author?.handle?.trim().orEmpty()
+            val safeAvatar = sanitizeCloudUrl(author?.avatarUrl.orEmpty())
             return JSONObject().apply {
-                put("threadId", m.conversationId)
-                if (conv != null) {
-                    put("threadName", conv.title)
-                    put("threadKind", conv.kind)
+                put("threadId", m.conversationId.take(512))
+                put("threadName", utf8Truncate(conv?.title.orEmpty(), MAX_THREAD_NAME_BYTES))
+                put("threadKind", normalizeCloudThreadKind(conv?.kind ?: "direct"))
+                put("messageId", m.id.take(512))
+                put("timestamp", timestamp)
+                if (m.editedAt.isNotBlank()) put("editedAt", m.editedAt)
+                put("text", text)
+                put("senderId", (author?.id ?: "").take(512))
+                put("senderName", utf8Truncate(author?.displayName.orEmpty(), MAX_SENDER_NAME_BYTES))
+                if (handle.isNotEmpty() && handle.codePointCount(0, handle.length) <= 64) {
+                    put("senderHandle", handle)
                 }
-                put("messageId", m.id)
-                put("content", m.content)
-                put("timestamp", m.timestampIso)
-                if (m.replyToId.isNotEmpty()) put("replyToId", m.replyToId)
-                m.author?.let { a ->
-                    put(
-                        "author",
-                        JSONObject().apply {
-                            if (a.id.isNotEmpty()) put("id", a.id)
-                            if (a.displayName.isNotEmpty()) put("displayName", a.displayName)
-                            if (a.handle.isNotEmpty()) put("handle", a.handle)
-                            put("isSelf", a.isSelf)
-                        }
-                    )
-                }
-                if (attArr.length() > 0) put("attachments", attArr)
+                if (safeAvatar.isNotEmpty()) put("senderAvatarUrl", safeAvatar)
+                put("isFromSelf", author?.isSelf == true)
+                if (m.replyToId.isNotBlank()) put("replyToMessageId", m.replyToId.take(512))
+                put("attachments", attArr)
+                if (reactionsArr.length() > 0) put("reactions", reactionsArr)
             }
         }
     }

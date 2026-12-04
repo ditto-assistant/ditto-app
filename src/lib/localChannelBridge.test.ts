@@ -1,1 +1,682 @@
-{"commandId":"cmd_ozqiukxhiwmq","cwd":".","exitCode":0,"finishedAt":"2026-12-04T00:42:16.461Z","launcherFailed":false,"noticedMs":1,"oomKilled":false,"signal":null,"startMs":1,"startedAt":"2026-12-04T00:42:16.452Z","stderr":"","stderrTruncated":false,"stdout":"import { afterEach, beforeEach, describe, expect, it, vi } from \"vitest\"\nimport type { ChannelEvent } from \"@/types/desktopChannels\"\n\nconst mocks = vi.hoisted(() => {\n  const state = {\n    isNativePlatform: false,\n    platform: \"web\",\n  }\n\n  let eventCallback: ((event: ChannelEvent) => void) | null = null\n  const removeListener = vi.fn(async () => {\n    eventCallback = null\n  })\n\n  const plugin = {\n    channelStatus: vi.fn(),\n    channelLogin: vi.fn(),\n    channelCancelLogin: vi.fn(),\n    channelLogout: vi.fn(),\n    openGoogleMessagesApp: vi.fn(),\n    channelConversations: vi.fn(),\n    channelMessages: vi.fn(),\n    channelSend: vi.fn(),\n    channelReact: vi.fn(),\n    channelDelete: vi.fn(),\n    channelAck: vi.fn(),\n    channelTyping: vi.fn(),\n    channelFetchAttachment: vi.fn(),\n    chatSyncStatus: vi.fn(),\n    chatSyncSelect: vi.fn(),\n    chatSyncAccount: vi.fn(),\n    chatSyncTouch: vi.fn(),\n    chatSyncPrepare: vi.fn(),\n    chatSyncRegistered: vi.fn(),\n    chatSyncCatalogAck: vi.fn(),\n    chatSyncAck: vi.fn(),\n    chatSyncPaused: vi.fn(),\n    chatSyncFailed: vi.fn(),\n    channelRelayLink: vi.fn(),\n    channelRelayUnlink: vi.fn(),\n    channelRelayStatus: vi.fn(),\n    addListener: vi.fn(\n      async (\n        _eventName: \"channelEvent\",\n        listener: (event: ChannelEvent) => void\n      ) => {\n        eventCallback = listener\n        return { remove: removeListener }\n      }\n    ),\n  }\n\n  const registerPlugin = vi.fn(() => plugin)\n\n  return {\n    state,\n    plugin,\n    registerPlugin,\n    removeListener,\n    emitChannelEvent(event: ChannelEvent) {\n      eventCallback?.(event)\n    },\n    clearEventCallback() {\n      eventCallback = null\n    },\n  }\n})\n\nvi.mock(\"@capacitor/core\", () => ({\n  Capacitor: {\n    isNativePlatform: () => mocks.state.isNativePlatform,\n    getPlatform: () => mocks.state.platform,\n  },\n  registerPlugin: mocks.registerPlugin,\n}))\n\nimport {\n  getLocalChannelBridge,\n  getLocalServices,\n  hasLocalChannelBridge,\n  isAndroidGoogleMessagesPlatform,\n  openNativeGoogleMessagesApp,\n} from \"./localChannelBridge\"\n\ndescribe(\"localChannelBridge\", () => {\n  const originalUserAgent = Object.getOwnPropertyDescriptor(\n    navigator,\n    \"userAgent\"\n  )\n\n  function setUserAgent(ua: string): void {\n    Object.defineProperty(navigator, \"userAgent\", {\n      value: ua,\n      configurable: true,\n    })\n  }\n\n  beforeEach(() => {\n    mocks.state.isNativePlatform = false\n    mocks.state.platform = \"web\"\n    mocks.clearEventCallback()\n    delete (window as { dittoDesktop?: unknown }).dittoDesktop\n    vi.clearAllMocks()\n  })\n\n  afterEach(() => {\n    delete (window as { dittoDesktop?: unknown }).dittoDesktop\n    if (originalUserAgent) {\n      Object.defineProperty(navigator, \"userAgent\", originalUserAgent)\n    }\n  })\n\n  it(\"returns undefined and empty services on Web and iOS\", async () => {\n    expect(isAndroidGoogleMessagesPlatform()).toBe(false)\n    expect(hasLocalChannelBridge()).toBe(false)\n    expect(getLocalChannelBridge()).toBeUndefined()\n    expect(getLocalServices()).toEqual([])\n    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })\n    expect(mocks.registerPlugin).not.toHaveBeenCalled()\n\n    mocks.state.isNativePlatform = true\n    mocks.state.platform = \"ios\"\n\n    expect(isAndroidGoogleMessagesPlatform()).toBe(false)\n    expect(hasLocalChannelBridge()).toBe(false)\n    expect(getLocalChannelBridge()).toBeUndefined()\n    expect(getLocalServices()).toEqual([])\n    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })\n    expect(mocks.registerPlugin).not.toHaveBeenCalled()\n  })\n\n  it(\"passes through window.dittoDesktop.channels and Desktop services unchanged\", async () => {\n    const desktopChannels = {\n      channelStatus: vi.fn(),\n      channelConversations: vi.fn(),\n      channelMessages: vi.fn(),\n      channelSend: vi.fn(),\n      channelLogin: vi.fn(),\n      channelCancelLogin: vi.fn(),\n      channelLogout: vi.fn(),\n      messagesSettings: vi.fn(),\n      createPacket: vi.fn(),\n      onChannelEvent: vi.fn(() => () => {}),\n    }\n    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {\n      platform: \"electron\",\n      channels: desktopChannels,\n    }\n\n    setUserAgent(\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)\")\n    expect(isAndroidGoogleMessagesPlatform()).toBe(false)\n    expect(hasLocalChannelBridge()).toBe(true)\n    expect(getLocalChannelBridge()).toBe(desktopChannels)\n    expect(getLocalServices()).toEqual([\n      \"discord\",\n      \"telegram\",\n      \"googlemessages\",\n      \"imessage\",\n    ])\n    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })\n    expect(mocks.registerPlugin).not.toHaveBeenCalled()\n\n    setUserAgent(\"Mozilla/5.0 (X11; Linux x86_64)\")\n    expect(getLocalServices()).toEqual([\n      \"discord\",\n      \"telegram\",\n      \"googlemessages\",\n    ])\n\n    delete (window as { dittoDesktop?: unknown }).dittoDesktop\n    expect(getLocalChannelBridge()).toBeUndefined()\n    expect(getLocalServices()).toEqual([])\n  })\n\n  it(\"adapts DittoGoogleMessages Capacitor plugin on native Android without mutating window.dittoDesktop\", async () => {\n    mocks.state.isNativePlatform = true\n    mocks.state.platform = \"android\"\n\n    expect(isAndroidGoogleMessagesPlatform()).toBe(true)\n    expect(hasLocalChannelBridge()).toBe(true)\n    expect(getLocalServices()).toEqual([\"googlemessages\"])\n    expect(window.dittoDesktop).toBeUndefined()\n\n    const bridge = getLocalChannelBridge()\n    expect(bridge).toBeDefined()\n    expect(getLocalChannelBridge()).toBe(bridge)\n    expect(mocks.registerPlugin).toHaveBeenCalledTimes(1)\n    expect(mocks.registerPlugin).toHaveBeenCalledWith(\"DittoGoogleMessages\")\n    expect(window.dittoDesktop).toBeUndefined()\n\n    // Status & accounts\n    mocks.plugin.channelStatus.mockResolvedValueOnce({\n      connected: true,\n      configured: true,\n      user: { id: \"gm-pixel-9\", displayName: \"Pixel 9\" },\n      accounts: [\n        {\n          accountId: \"gm-pixel-9\",\n          connected: true,\n          user: { id: \"gm-pixel-9\", displayName: \"Pixel 9\" },\n        },\n      ],\n    })\n    const status = await bridge!.channelStatus(\"googlemessages\")\n    expect(status.connected).toBe(true)\n    expect(mocks.plugin.channelStatus).toHaveBeenCalledTimes(1)\n\n    // Login, cancel, logout\n    mocks.plugin.channelLogin.mockResolvedValueOnce({\n      connected: false,\n      loginPending: true,\n      pairingMethod: \"google\",\n      pairingEmoji: \"🚀\",\n      expiresInSeconds: 180,\n    })\n    const loginRes = await bridge!.channelLogin(\"googlemessages\", {\n      method: \"google\",\n    })\n    expect(loginRes.pairingEmoji).toBe(\"🚀\")\n    expect(mocks.plugin.channelLogin).toHaveBeenCalledWith({ method: \"google\" })\n\n    mocks.plugin.channelCancelLogin.mockResolvedValueOnce({ ok: true })\n    await bridge!.channelCancelLogin(\"googlemessages\")\n    expect(mocks.plugin.channelCancelLogin).toHaveBeenCalledTimes(1)\n\n    mocks.plugin.channelLogout.mockResolvedValueOnce({ ok: true })\n    await bridge!.channelLogout(\"googlemessages\", \"gm-pixel-9\")\n    expect(mocks.plugin.channelLogout).toHaveBeenCalledWith({\n      accountId: \"gm-pixel-9\",\n    })\n\n    // Conversations & messages\n    mocks.plugin.channelConversations.mockResolvedValueOnce({\n      conversations: [{ id: \"conv-1\", title: \"Mom\", kind: \"direct\" }],\n    })\n    const conversations = await bridge!.channelConversations(\n      \"googlemessages\",\n      \"gm-pixel-9\"\n    )\n    expect(conversations).toEqual([\n      { id: \"conv-1\", title: \"Mom\", kind: \"direct\" },\n    ])\n    expect(mocks.plugin.channelConversations).toHaveBeenCalledWith({\n      accountId: \"gm-pixel-9\",\n    })\n\n    mocks.plugin.channelMessages.mockResolvedValueOnce({\n      messages: [\n        {\n          id: \"msg-1\",\n          content: \"Hey!\",\n          timestamp: \"2026-12-03T18:00:00.000Z\",\n        },\n      ],\n    })\n    const messages = await bridge!.channelMessages(\n      \"googlemessages\",\n      \"conv-1\",\n      50,\n      \"msg-0\",\n      \"gm-pixel-9\"\n    )\n    expect(messages).toHaveLength(1)\n    expect(mocks.plugin.channelMessages).toHaveBeenCalledWith({\n      id: \"conv-1\",\n      limit: 50,\n      beforeId: \"msg-0\",\n      accountId: \"gm-pixel-9\",\n    })\n\n    // Send with base64-encoded attachment\n    const rawBytes = new Uint8Array([0x00, 0x01, 0x48, 0x69, 0xfe, 0xff])\n    mocks.plugin.channelSend.mockResolvedValueOnce({\n      id: \"msg-sent-1\",\n      content: \"Photo\",\n      timestamp: \"2026-12-03T18:05:00.000Z\",\n    })\n    const sent = await bridge!.channelSend(\n      \"googlemessages\",\n      \"conv-1\",\n      \"Photo\",\n      \"+15551234567\",\n      \"action-1\",\n      \"gm-pixel-9\",\n      {\n        replyToId: \"msg-1\",\n        attachments: [\n          {\n            name: \"pic.png\",\n            bytes: rawBytes,\n            contentType: \"image/png\",\n          },\n        ],\n      }\n    )\n    expect(sent).toEqual({\n      id: \"msg-sent-1\",\n      content: \"Photo\",\n      timestamp: \"2026-12-03T18:05:00.000Z\",\n    })\n    expect(mocks.plugin.channelSend).toHaveBeenCalledWith({\n      id: \"conv-1\",\n      text: \"Photo\",\n      actionId: \"action-1\",\n      accountId: \"gm-pixel-9\",\n      replyToId: \"msg-1\",\n      attachments: [\n        {\n          name: \"pic.png\",\n          bytesBase64: \"AAFIaf7/\",\n          contentType: \"image/png\",\n        },\n      ],\n    })\n\n    // Fetch attachment with base64 decoding\n    mocks.plugin.channelFetchAttachment.mockResolvedValueOnce({\n      bytesBase64: \"AAFIaf7/\",\n      contentType: \"image/png\",\n      filename: \"pic.png\",\n      url: \"local-media://googlemessages/media-1\",\n      refreshed: true,\n    })\n    const fetched = await bridge!.channelFetchAttachment!(\n      \"googlemessages\",\n      \"local-media://googlemessages/media-1\",\n      \"gm-pixel-9\",\n      \"conv-1\",\n      \"msg-sent-1\"\n    )\n    expect(Array.from(fetched.bytes)).toEqual(Array.from(rawBytes))\n    expect(fetched.contentType).toBe(\"image/png\")\n    expect(fetched.filename).toBe(\"pic.png\")\n    expect(fetched.url).toBe(\"local-media://googlemessages/media-1\")\n    expect(fetched.refreshed).toBe(true)\n    expect(mocks.plugin.channelFetchAttachment).toHaveBeenCalledWith({\n      url: \"local-media://googlemessages/media-1\",\n      accountId: \"gm-pixel-9\",\n      channelId: \"conv-1\",\n      messageId: \"msg-sent-1\",\n    })\n\n    // React, delete, ack, typing\n    mocks.plugin.channelReact.mockResolvedValueOnce({ ok: true })\n    await bridge!.channelReact!(\n      \"googlemessages\",\n      \"conv-1\",\n      \"msg-1\",\n      \"👍\",\n      false,\n      \"gm-pixel-9\"\n    )\n    expect(mocks.plugin.channelReact).toHaveBeenCalledWith({\n      id: \"conv-1\",\n      messageId: \"msg-1\",\n      emoji: \"👍\",\n      remove: false,\n      accountId: \"gm-pixel-9\",\n    })\n\n    mocks.plugin.channelDelete.mockResolvedValueOnce({\n      deleted: true,\n      id: \"msg-1\",\n      channelId: \"conv-1\",\n    })\n    await bridge!.channelDelete!(\n      \"googlemessages\",\n      \"conv-1\",\n      \"msg-1\",\n      \"gm-pixel-9\"\n    )\n    expect(mocks.plugin.channelDelete).toHaveBeenCalledWith({\n      id: \"conv-1\",\n      messageId: \"msg-1\",\n      accountId: \"gm-pixel-9\",\n    })\n\n    mocks.plugin.channelAck.mockResolvedValueOnce({ ok: true })\n    await bridge!.channelAck!(\"googlemessages\", \"conv-1\", \"msg-1\", \"gm-pixel-9\")\n    expect(mocks.plugin.channelAck).toHaveBeenCalledWith({\n      id: \"conv-1\",\n      messageId: \"msg-1\",\n      accountId: \"gm-pixel-9\",\n    })\n\n    mocks.plugin.channelTyping.mockResolvedValueOnce({ ok: true })\n    await bridge!.channelTyping!(\"googlemessages\", \"conv-1\", \"gm-pixel-9\")\n    expect(mocks.plugin.channelTyping).toHaveBeenCalledWith({\n      id: \"conv-1\",\n      accountId: \"gm-pixel-9\",\n    })\n\n    // Sync methods\n    mocks.plugin.chatSyncStatus.mockResolvedValueOnce({\n      statuses: [\n        {\n          key: \"gm:gm-pixel-9\",\n          provider: \"googlemessages\",\n          accountId: \"gm-pixel-9\",\n          chats: [],\n          error: \"\",\n          lastSynced: \"\",\n          queued: false,\n        },\n      ],\n    })\n    const syncStatuses = await bridge!.chatSyncStatus!(\"uid-1\")\n    expect(syncStatuses).toHaveLength(1)\n    expect(mocks.plugin.chatSyncStatus).toHaveBeenCalledWith({ uid: \"uid-1\" })\n\n    mocks.plugin.chatSyncSelect.mockResolvedValueOnce({ statuses: [] })\n    await bridge!.chatSyncSelect!(\n      \"uid-1\",\n      \"googlemessages\",\n      \"conv-1\",\n      false,\n      \"gm-pixel-9\"\n    )\n    expect(mocks.plugin.chatSyncSelect).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      provider: \"googlemessages\",\n      id: \"conv-1\",\n      enabled: false,\n      accountId: \"gm-pixel-9\",\n    })\n\n    mocks.plugin.chatSyncAccount.mockResolvedValueOnce({ statuses: [] })\n    await bridge!.chatSyncAccount!(\n      \"uid-1\",\n      \"googlemessages\",\n      \"gm-pixel-9\",\n      true\n    )\n    expect(mocks.plugin.chatSyncAccount).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      provider: \"googlemessages\",\n      accountId: \"gm-pixel-9\",\n      enabled: true,\n    })\n\n    mocks.plugin.chatSyncTouch.mockResolvedValueOnce(undefined)\n    await bridge!.chatSyncTouch!(\n      \"uid-1\",\n      \"googlemessages\",\n      \"conv-1\",\n      \"gm-pixel-9\",\n      { refreshCatalog: true, force: true }\n    )\n    expect(mocks.plugin.chatSyncTouch).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      provider: \"googlemessages\",\n      id: \"conv-1\",\n      accountId: \"gm-pixel-9\",\n      refreshCatalog: true,\n      force: true,\n    })\n\n    mocks.plugin.chatSyncPrepare.mockResolvedValueOnce({\n      work: {\n        kind: \"catalog\",\n        key: \"gm:gm-pixel-9\",\n        provider: \"googlemessages\",\n        sourceId: \"src-1\",\n        catalogDigest: \"digest-1\",\n      },\n    })\n    const work = await bridge!.chatSyncPrepare!(\"uid-1\")\n    expect(work?.kind).toBe(\"catalog\")\n\n    mocks.plugin.chatSyncRegistered.mockResolvedValueOnce(undefined)\n    await bridge!.chatSyncRegistered!(\"uid-1\", \"gm:gm-pixel-9\", {\n      sourceId: \"src-1\",\n      cursor: \"cur-1\",\n    })\n    expect(mocks.plugin.chatSyncRegistered).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      key: \"gm:gm-pixel-9\",\n      sourceId: \"src-1\",\n      cursor: \"cur-1\",\n    })\n\n    mocks.plugin.chatSyncCatalogAck.mockResolvedValueOnce(undefined)\n    await bridge!.chatSyncCatalogAck!(\"uid-1\", \"gm:gm-pixel-9\", \"digest-1\")\n    expect(mocks.plugin.chatSyncCatalogAck).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      key: \"gm:gm-pixel-9\",\n      catalogDigest: \"digest-1\",\n    })\n\n    mocks.plugin.chatSyncAck.mockResolvedValueOnce(undefined)\n    await bridge!.chatSyncAck!(\"uid-1\", \"gm:gm-pixel-9\", {\n      sourceId: \"src-1\",\n      cursor: \"cur-2\",\n    })\n    expect(mocks.plugin.chatSyncAck).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      key: \"gm:gm-pixel-9\",\n      sourceId: \"src-1\",\n      cursor: \"cur-2\",\n    })\n\n    mocks.plugin.chatSyncPaused.mockResolvedValueOnce(undefined)\n    await bridge!.chatSyncPaused!(\"uid-1\", \"gm:gm-pixel-9\")\n    expect(mocks.plugin.chatSyncPaused).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      key: \"gm:gm-pixel-9\",\n    })\n\n    mocks.plugin.chatSyncFailed.mockResolvedValueOnce(undefined)\n    await bridge!.chatSyncFailed!(\"uid-1\", \"gm:gm-pixel-9\", {\n      reason: \"offline\",\n      code: \"network_error\",\n      status: 503,\n    })\n    expect(mocks.plugin.chatSyncFailed).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      key: \"gm:gm-pixel-9\",\n      reason: \"offline\",\n      code: \"network_error\",\n      status: 503,\n    })\n\n    // Relay methods\n    mocks.plugin.channelRelayLink.mockResolvedValueOnce({\n      connected: true,\n      leaseID: \"lease-1\",\n    })\n    const relayLink = await bridge!.channelRelayLink!(\n      \"uid-1\",\n      \"tok-1\",\n      \"https://api.heyditto.ai\"\n    )\n    expect(relayLink).toEqual({ connected: true, leaseID: \"lease-1\" })\n    expect(mocks.plugin.channelRelayLink).toHaveBeenCalledWith({\n      uid: \"uid-1\",\n      token: \"tok-1\",\n      apiBase: \"https://api.heyditto.ai\",\n    })\n\n    mocks.plugin.channelRelayStatus.mockResolvedValueOnce({\n      connected: true,\n      leaseID: \"lease-1\",\n    })\n    expect(await bridge!.channelRelayStatus!()).toEqual({\n      connected: true,\n      leaseID: \"lease-1\",\n    })\n\n    mocks.plugin.channelRelayUnlink.mockResolvedValueOnce({\n      connected: false,\n      leaseID: \"\",\n    })\n    expect(await bridge!.channelRelayUnlink!()).toEqual({\n      connected: false,\n      leaseID: \"\",\n    })\n\n    // Open native Google Messages app\n    mocks.plugin.openGoogleMessagesApp.mockResolvedValueOnce({ opened: true })\n    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: true })\n    expect(mocks.plugin.openGoogleMessagesApp).toHaveBeenCalledTimes(1)\n\n    expect(window.dittoDesktop).toBeUndefined()\n  })\n\n  it(\"rejects non-googlemessages services and desktop-only operations cleanly on Android\", async () => {\n    mocks.state.isNativePlatform = true\n    mocks.state.platform = \"android\"\n    const bridge = getLocalChannelBridge()!\n\n    await expect(bridge.channelStatus(\"discord\")).rejects.toThrow(\n      /not available on Android/i\n    )\n    await expect(bridge.channelConversations(\"telegram\")).rejects.toThrow(\n      /not available on Android/i\n    )\n    await expect(bridge.channelMessages(\"imessage\", \"c1\", 20)).rejects.toThrow(\n      /not available on Android/i\n    )\n    await expect(bridge.channelSend(\"discord\", \"c1\", \"hi\")).rejects.toThrow(\n      /not available on Android/i\n    )\n    await expect(bridge.channelLogin(\"discord\")).rejects.toThrow(\n      /not available on Android/i\n    )\n    await expect(\n      bridge.chatSyncSelect!(\"uid-1\", \"discord\", \"c1\", true)\n    ).rejects.toThrow(/not available on Android/i)\n    await expect(\n      bridge.chatSyncAccount!(\"uid-1\", \"discord\", \"acct-1\", true)\n    ).rejects.toThrow(/not available on Android/i)\n    await expect(\n      bridge.chatSyncTouch!(\"uid-1\", \"discord\", \"c1\")\n    ).rejects.toThrow(/not available on Android/i)\n    await expect(bridge.messagesSettings()).rejects.toThrow(/macOS/i)\n    await expect(bridge.createPacket(\"googlemessages\", \"c1\")).rejects.toThrow(\n      /Ditto Desktop/i\n    )\n\n    expect(mocks.plugin.channelStatus).not.toHaveBeenCalled()\n    expect(mocks.plugin.channelConversations).not.toHaveBeenCalled()\n    expect(mocks.plugin.channelSend).not.toHaveBeenCalled()\n  })\n\n  it(\"forwards native channelEvent emissions to onChannelEvent subscribers and cleans up on unsubscribe\", async () => {\n    mocks.state.isNativePlatform = true\n    mocks.state.platform = \"android\"\n    const bridge = getLocalChannelBridge()!\n\n    const first = vi.fn()\n    const second = vi.fn()\n    const unsubFirst = bridge.onChannelEvent(first)\n    const unsubSecond = bridge.onChannelEvent(second)\n\n    await Promise.resolve()\n    expect(mocks.plugin.addListener).toHaveBeenCalledTimes(1)\n    expect(mocks.plugin.addListener).toHaveBeenCalledWith(\n      \"channelEvent\",\n      expect.any(Function)\n    )\n\n    const event: ChannelEvent = {\n      service: \"googlemessages\",\n      event: \"message.created\",\n      accountId: \"gm-pixel-9\",\n      data: { channelId: \"conv-1\", id: \"msg-42\" },\n    }\n    mocks.emitChannelEvent(event)\n\n    expect(first).toHaveBeenCalledWith(event)\n    expect(second).toHaveBeenCalledWith(event)\n\n    unsubFirst()\n    expect(mocks.removeListener).not.toHaveBeenCalled()\n\n    const statusEvent: ChannelEvent = {\n      service: \"googlemessages\",\n      event: \"connection.status\",\n    }\n    mocks.emitChannelEvent(statusEvent)\n    expect(first).toHaveBeenCalledTimes(1)\n    expect(second).toHaveBeenCalledTimes(2)\n\n    unsubSecond()\n    expect(mocks.removeListener).toHaveBeenCalledTimes(1)\n  })\n})\n","stdoutTruncated":false,"success":true,"timedOut":false}
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChannelEvent } from "@/types/desktopChannels"
+
+const mocks = vi.hoisted(() => {
+  const state = {
+    isNativePlatform: false,
+    platform: "web",
+  }
+
+  let eventCallback: ((event: ChannelEvent) => void) | null = null
+  const removeListener = vi.fn(async () => {
+    eventCallback = null
+  })
+
+  const plugin = {
+    channelStatus: vi.fn(),
+    channelLogin: vi.fn(),
+    channelCancelLogin: vi.fn(),
+    channelLogout: vi.fn(),
+    openGoogleMessagesApp: vi.fn(),
+    channelConversations: vi.fn(),
+    channelMessages: vi.fn(),
+    channelSend: vi.fn(),
+    channelReact: vi.fn(),
+    channelDelete: vi.fn(),
+    channelAck: vi.fn(),
+    channelTyping: vi.fn(),
+    channelFetchAttachment: vi.fn(),
+    chatSyncStatus: vi.fn(),
+    chatSyncSelect: vi.fn(),
+    chatSyncAccount: vi.fn(),
+    chatSyncTouch: vi.fn(),
+    chatSyncPrepare: vi.fn(),
+    chatSyncRegistered: vi.fn(),
+    chatSyncCatalogAck: vi.fn(),
+    chatSyncAck: vi.fn(),
+    chatSyncPaused: vi.fn(),
+    chatSyncFailed: vi.fn(),
+    channelRelayLink: vi.fn(),
+    channelRelayUnlink: vi.fn(),
+    channelRelayStatus: vi.fn(),
+    addListener: vi.fn(
+      async (
+        _eventName: "channelEvent",
+        listener: (event: ChannelEvent) => void
+      ) => {
+        eventCallback = listener
+        return { remove: removeListener }
+      }
+    ),
+  }
+
+  const registerPlugin = vi.fn(() => plugin)
+
+  return {
+    state,
+    plugin,
+    registerPlugin,
+    removeListener,
+    emitChannelEvent(event: ChannelEvent) {
+      eventCallback?.(event)
+    },
+    clearEventCallback() {
+      eventCallback = null
+    },
+  }
+})
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => mocks.state.isNativePlatform,
+    getPlatform: () => mocks.state.platform,
+  },
+  registerPlugin: mocks.registerPlugin,
+}))
+
+import {
+  getLocalChannelBridge,
+  getLocalServices,
+  hasLocalChannelBridge,
+  isAndroidGoogleMessagesPlatform,
+  openNativeGoogleMessagesApp,
+} from "./localChannelBridge"
+
+describe("localChannelBridge", () => {
+  const originalUserAgent = Object.getOwnPropertyDescriptor(
+    navigator,
+    "userAgent"
+  )
+
+  function setUserAgent(ua: string): void {
+    Object.defineProperty(navigator, "userAgent", {
+      value: ua,
+      configurable: true,
+    })
+  }
+
+  beforeEach(() => {
+    mocks.state.isNativePlatform = false
+    mocks.state.platform = "web"
+    mocks.clearEventCallback()
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    if (originalUserAgent) {
+      Object.defineProperty(navigator, "userAgent", originalUserAgent)
+    }
+  })
+
+  it("returns undefined and empty services on Web and iOS", async () => {
+    expect(isAndroidGoogleMessagesPlatform()).toBe(false)
+    expect(hasLocalChannelBridge()).toBe(false)
+    expect(getLocalChannelBridge()).toBeUndefined()
+    expect(getLocalServices()).toEqual([])
+    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })
+    expect(mocks.registerPlugin).not.toHaveBeenCalled()
+
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "ios"
+
+    expect(isAndroidGoogleMessagesPlatform()).toBe(false)
+    expect(hasLocalChannelBridge()).toBe(false)
+    expect(getLocalChannelBridge()).toBeUndefined()
+    expect(getLocalServices()).toEqual([])
+    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })
+    expect(mocks.registerPlugin).not.toHaveBeenCalled()
+  })
+
+  it("passes through window.dittoDesktop.channels and Desktop services unchanged", async () => {
+    const desktopChannels = {
+      channelStatus: vi.fn(),
+      channelConversations: vi.fn(),
+      channelMessages: vi.fn(),
+      channelSend: vi.fn(),
+      channelLogin: vi.fn(),
+      channelCancelLogin: vi.fn(),
+      channelLogout: vi.fn(),
+      messagesSettings: vi.fn(),
+      createPacket: vi.fn(),
+      onChannelEvent: vi.fn(() => () => {}),
+    }
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      channels: desktopChannels,
+    }
+
+    setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")
+    expect(isAndroidGoogleMessagesPlatform()).toBe(false)
+    expect(hasLocalChannelBridge()).toBe(true)
+    expect(getLocalChannelBridge()).toBe(desktopChannels)
+    expect(getLocalServices()).toEqual([
+      "discord",
+      "telegram",
+      "googlemessages",
+      "imessage",
+    ])
+    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })
+    expect(mocks.registerPlugin).not.toHaveBeenCalled()
+
+    setUserAgent("Mozilla/5.0 (X11; Linux x86_64)")
+    expect(getLocalServices()).toEqual([
+      "discord",
+      "telegram",
+      "googlemessages",
+    ])
+
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    expect(getLocalChannelBridge()).toBeUndefined()
+    expect(getLocalServices()).toEqual([])
+  })
+
+  it("adapts DittoGoogleMessages Capacitor plugin on native Android without mutating window.dittoDesktop", async () => {
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "android"
+
+    expect(isAndroidGoogleMessagesPlatform()).toBe(true)
+    expect(hasLocalChannelBridge()).toBe(true)
+    expect(getLocalServices()).toEqual(["googlemessages"])
+    expect(window.dittoDesktop).toBeUndefined()
+
+    const bridge = getLocalChannelBridge()
+    expect(bridge).toBeDefined()
+    expect(getLocalChannelBridge()).toBe(bridge)
+    expect(mocks.registerPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.registerPlugin).toHaveBeenCalledWith("DittoGoogleMessages")
+    expect(window.dittoDesktop).toBeUndefined()
+
+    // Status & accounts
+    mocks.plugin.channelStatus.mockResolvedValueOnce({
+      connected: true,
+      configured: true,
+      user: { id: "gm-pixel-9", displayName: "Pixel 9" },
+      accounts: [
+        {
+          accountId: "gm-pixel-9",
+          connected: true,
+          user: { id: "gm-pixel-9", displayName: "Pixel 9" },
+        },
+      ],
+    })
+    const status = await bridge!.channelStatus("googlemessages")
+    expect(status.connected).toBe(true)
+    expect(mocks.plugin.channelStatus).toHaveBeenCalledTimes(1)
+
+    // Login, cancel, logout
+    mocks.plugin.channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      pairingMethod: "google",
+      pairingEmoji: "🚀",
+      expiresInSeconds: 180,
+    })
+    const loginRes = await bridge!.channelLogin("googlemessages", {
+      method: "google",
+    })
+    expect(loginRes.pairingEmoji).toBe("🚀")
+    expect(mocks.plugin.channelLogin).toHaveBeenCalledWith({ method: "google" })
+
+    mocks.plugin.channelCancelLogin.mockResolvedValueOnce({ ok: true })
+    await bridge!.channelCancelLogin("googlemessages")
+    expect(mocks.plugin.channelCancelLogin).toHaveBeenCalledTimes(1)
+
+    mocks.plugin.channelLogout.mockResolvedValueOnce({ ok: true })
+    await bridge!.channelLogout("googlemessages", "gm-pixel-9")
+    expect(mocks.plugin.channelLogout).toHaveBeenCalledWith({
+      accountId: "gm-pixel-9",
+    })
+
+    // Conversations & messages
+    mocks.plugin.channelConversations.mockResolvedValueOnce({
+      conversations: [{ id: "conv-1", title: "Mom", kind: "direct" }],
+    })
+    const conversations = await bridge!.channelConversations(
+      "googlemessages",
+      "gm-pixel-9"
+    )
+    expect(conversations).toEqual([
+      { id: "conv-1", title: "Mom", kind: "direct" },
+    ])
+    expect(mocks.plugin.channelConversations).toHaveBeenCalledWith({
+      accountId: "gm-pixel-9",
+    })
+
+    mocks.plugin.channelMessages.mockResolvedValueOnce({
+      messages: [
+        {
+          id: "msg-1",
+          content: "Hey!",
+          timestamp: "2026-12-03T18:00:00.000Z",
+        },
+      ],
+    })
+    const messages = await bridge!.channelMessages(
+      "googlemessages",
+      "conv-1",
+      50,
+      "msg-0",
+      "gm-pixel-9"
+    )
+    expect(messages).toHaveLength(1)
+    expect(mocks.plugin.channelMessages).toHaveBeenCalledWith({
+      id: "conv-1",
+      limit: 50,
+      beforeId: "msg-0",
+      accountId: "gm-pixel-9",
+    })
+
+    // Send with base64-encoded attachment
+    const rawBytes = new Uint8Array([0x00, 0x01, 0x48, 0x69, 0xfe, 0xff])
+    mocks.plugin.channelSend.mockResolvedValueOnce({
+      id: "msg-sent-1",
+      content: "Photo",
+      timestamp: "2026-12-03T18:05:00.000Z",
+    })
+    const sent = await bridge!.channelSend(
+      "googlemessages",
+      "conv-1",
+      "Photo",
+      "+15551234567",
+      "action-1",
+      "gm-pixel-9",
+      {
+        replyToId: "msg-1",
+        attachments: [
+          {
+            name: "pic.png",
+            bytes: rawBytes,
+            contentType: "image/png",
+          },
+        ],
+      }
+    )
+    expect(sent).toEqual({
+      id: "msg-sent-1",
+      content: "Photo",
+      timestamp: "2026-12-03T18:05:00.000Z",
+    })
+    expect(mocks.plugin.channelSend).toHaveBeenCalledWith({
+      id: "conv-1",
+      text: "Photo",
+      actionId: "action-1",
+      accountId: "gm-pixel-9",
+      replyToId: "msg-1",
+      attachments: [
+        {
+          name: "pic.png",
+          bytesBase64: "AAFIaf7/",
+          contentType: "image/png",
+        },
+      ],
+    })
+
+    // Fetch attachment with base64 decoding
+    mocks.plugin.channelFetchAttachment.mockResolvedValueOnce({
+      bytesBase64: "AAFIaf7/",
+      contentType: "image/png",
+      filename: "pic.png",
+      url: "local-media://googlemessages/media-1",
+      refreshed: true,
+    })
+    const fetched = await bridge!.channelFetchAttachment!(
+      "googlemessages",
+      "local-media://googlemessages/media-1",
+      "gm-pixel-9",
+      "conv-1",
+      "msg-sent-1"
+    )
+    expect(Array.from(fetched.bytes)).toEqual(Array.from(rawBytes))
+    expect(fetched.contentType).toBe("image/png")
+    expect(fetched.filename).toBe("pic.png")
+    expect(fetched.url).toBe("local-media://googlemessages/media-1")
+    expect(fetched.refreshed).toBe(true)
+    expect(mocks.plugin.channelFetchAttachment).toHaveBeenCalledWith({
+      url: "local-media://googlemessages/media-1",
+      accountId: "gm-pixel-9",
+      channelId: "conv-1",
+      messageId: "msg-sent-1",
+    })
+
+    // React, delete, ack, typing
+    mocks.plugin.channelReact.mockResolvedValueOnce({ ok: true })
+    await bridge!.channelReact!(
+      "googlemessages",
+      "conv-1",
+      "msg-1",
+      "👍",
+      false,
+      "gm-pixel-9"
+    )
+    expect(mocks.plugin.channelReact).toHaveBeenCalledWith({
+      id: "conv-1",
+      messageId: "msg-1",
+      emoji: "👍",
+      remove: false,
+      accountId: "gm-pixel-9",
+    })
+
+    mocks.plugin.channelDelete.mockResolvedValueOnce({
+      deleted: true,
+      id: "msg-1",
+      channelId: "conv-1",
+    })
+    await bridge!.channelDelete!(
+      "googlemessages",
+      "conv-1",
+      "msg-1",
+      "gm-pixel-9"
+    )
+    expect(mocks.plugin.channelDelete).toHaveBeenCalledWith({
+      id: "conv-1",
+      messageId: "msg-1",
+      accountId: "gm-pixel-9",
+    })
+
+    mocks.plugin.channelAck.mockResolvedValueOnce({ ok: true })
+    await bridge!.channelAck!("googlemessages", "conv-1", "msg-1", "gm-pixel-9")
+    expect(mocks.plugin.channelAck).toHaveBeenCalledWith({
+      id: "conv-1",
+      messageId: "msg-1",
+      accountId: "gm-pixel-9",
+    })
+
+    mocks.plugin.channelTyping.mockResolvedValueOnce({ ok: true })
+    await bridge!.channelTyping!("googlemessages", "conv-1", "gm-pixel-9")
+    expect(mocks.plugin.channelTyping).toHaveBeenCalledWith({
+      id: "conv-1",
+      accountId: "gm-pixel-9",
+    })
+
+    // Sync methods
+    mocks.plugin.chatSyncStatus.mockResolvedValueOnce({
+      statuses: [
+        {
+          key: "gm:gm-pixel-9",
+          provider: "googlemessages",
+          accountId: "gm-pixel-9",
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ],
+    })
+    const syncStatuses = await bridge!.chatSyncStatus!("uid-1")
+    expect(syncStatuses).toHaveLength(1)
+    expect(mocks.plugin.chatSyncStatus).toHaveBeenCalledWith({ uid: "uid-1" })
+
+    mocks.plugin.chatSyncSelect.mockResolvedValueOnce({ statuses: [] })
+    await bridge!.chatSyncSelect!(
+      "uid-1",
+      "googlemessages",
+      "conv-1",
+      false,
+      "gm-pixel-9"
+    )
+    expect(mocks.plugin.chatSyncSelect).toHaveBeenCalledWith({
+      uid: "uid-1",
+      provider: "googlemessages",
+      id: "conv-1",
+      enabled: false,
+      accountId: "gm-pixel-9",
+    })
+
+    mocks.plugin.chatSyncAccount.mockResolvedValueOnce({ statuses: [] })
+    await bridge!.chatSyncAccount!(
+      "uid-1",
+      "googlemessages",
+      "gm-pixel-9",
+      true
+    )
+    expect(mocks.plugin.chatSyncAccount).toHaveBeenCalledWith({
+      uid: "uid-1",
+      provider: "googlemessages",
+      accountId: "gm-pixel-9",
+      enabled: true,
+    })
+
+    mocks.plugin.chatSyncTouch.mockResolvedValueOnce(undefined)
+    await bridge!.chatSyncTouch!(
+      "uid-1",
+      "googlemessages",
+      "conv-1",
+      "gm-pixel-9",
+      { refreshCatalog: true, force: true }
+    )
+    expect(mocks.plugin.chatSyncTouch).toHaveBeenCalledWith({
+      uid: "uid-1",
+      provider: "googlemessages",
+      id: "conv-1",
+      accountId: "gm-pixel-9",
+      refreshCatalog: true,
+      force: true,
+    })
+
+    mocks.plugin.chatSyncPrepare.mockResolvedValueOnce({
+      work: {
+        kind: "catalog",
+        key: "gm:gm-pixel-9",
+        provider: "googlemessages",
+        sourceId: "src-1",
+        catalogDigest: "digest-1",
+      },
+    })
+    const work = await bridge!.chatSyncPrepare!("uid-1")
+    expect(work?.kind).toBe("catalog")
+
+    mocks.plugin.chatSyncRegistered.mockResolvedValueOnce(undefined)
+    await bridge!.chatSyncRegistered!("uid-1", "gm:gm-pixel-9", {
+      sourceId: "src-1",
+      cursor: "cur-1",
+    })
+    expect(mocks.plugin.chatSyncRegistered).toHaveBeenCalledWith({
+      uid: "uid-1",
+      key: "gm:gm-pixel-9",
+      sourceId: "src-1",
+      cursor: "cur-1",
+    })
+
+    mocks.plugin.chatSyncCatalogAck.mockResolvedValueOnce(undefined)
+    await bridge!.chatSyncCatalogAck!("uid-1", "gm:gm-pixel-9", "digest-1")
+    expect(mocks.plugin.chatSyncCatalogAck).toHaveBeenCalledWith({
+      uid: "uid-1",
+      key: "gm:gm-pixel-9",
+      catalogDigest: "digest-1",
+    })
+
+    mocks.plugin.chatSyncAck.mockResolvedValueOnce(undefined)
+    await bridge!.chatSyncAck!("uid-1", "gm:gm-pixel-9", {
+      sourceId: "src-1",
+      cursor: "cur-2",
+    })
+    expect(mocks.plugin.chatSyncAck).toHaveBeenCalledWith({
+      uid: "uid-1",
+      key: "gm:gm-pixel-9",
+      sourceId: "src-1",
+      cursor: "cur-2",
+    })
+
+    mocks.plugin.chatSyncPaused.mockResolvedValueOnce(undefined)
+    await bridge!.chatSyncPaused!("uid-1", "gm:gm-pixel-9")
+    expect(mocks.plugin.chatSyncPaused).toHaveBeenCalledWith({
+      uid: "uid-1",
+      key: "gm:gm-pixel-9",
+    })
+
+    mocks.plugin.chatSyncFailed.mockResolvedValueOnce(undefined)
+    await bridge!.chatSyncFailed!("uid-1", "gm:gm-pixel-9", {
+      reason: "offline",
+      code: "network_error",
+      status: 503,
+    })
+    expect(mocks.plugin.chatSyncFailed).toHaveBeenCalledWith({
+      uid: "uid-1",
+      key: "gm:gm-pixel-9",
+      reason: "offline",
+      code: "network_error",
+      status: 503,
+    })
+
+    // Relay methods
+    mocks.plugin.channelRelayLink.mockResolvedValueOnce({
+      connected: true,
+      leaseID: "lease-1",
+    })
+    const relayLink = await bridge!.channelRelayLink!(
+      "uid-1",
+      "tok-1",
+      "https://api.heyditto.ai"
+    )
+    expect(relayLink).toEqual({ connected: true, leaseID: "lease-1" })
+    expect(mocks.plugin.channelRelayLink).toHaveBeenCalledWith({
+      uid: "uid-1",
+      token: "tok-1",
+      apiBase: "https://api.heyditto.ai",
+    })
+
+    mocks.plugin.channelRelayStatus.mockResolvedValueOnce({
+      connected: true,
+      leaseID: "lease-1",
+    })
+    expect(await bridge!.channelRelayStatus!()).toEqual({
+      connected: true,
+      leaseID: "lease-1",
+    })
+
+    mocks.plugin.channelRelayUnlink.mockResolvedValueOnce({
+      connected: false,
+      leaseID: "",
+    })
+    expect(await bridge!.channelRelayUnlink!()).toEqual({
+      connected: false,
+      leaseID: "",
+    })
+
+    // Open native Google Messages app
+    mocks.plugin.openGoogleMessagesApp.mockResolvedValueOnce({ opened: true })
+    expect(await openNativeGoogleMessagesApp()).toEqual({ opened: true })
+    expect(mocks.plugin.openGoogleMessagesApp).toHaveBeenCalledTimes(1)
+
+    expect(window.dittoDesktop).toBeUndefined()
+  })
+
+  it("rejects non-googlemessages services and desktop-only operations cleanly on Android", async () => {
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "android"
+    const bridge = getLocalChannelBridge()!
+
+    await expect(bridge.channelStatus("discord")).rejects.toThrow(
+      /not available on Android/i
+    )
+    await expect(bridge.channelConversations("telegram")).rejects.toThrow(
+      /not available on Android/i
+    )
+    await expect(bridge.channelMessages("imessage", "c1", 20)).rejects.toThrow(
+      /not available on Android/i
+    )
+    await expect(bridge.channelSend("discord", "c1", "hi")).rejects.toThrow(
+      /not available on Android/i
+    )
+    await expect(bridge.channelLogin("discord")).rejects.toThrow(
+      /not available on Android/i
+    )
+    await expect(
+      bridge.chatSyncSelect!("uid-1", "discord", "c1", true)
+    ).rejects.toThrow(/not available on Android/i)
+    await expect(
+      bridge.chatSyncAccount!("uid-1", "discord", "acct-1", true)
+    ).rejects.toThrow(/not available on Android/i)
+    await expect(
+      bridge.chatSyncTouch!("uid-1", "discord", "c1")
+    ).rejects.toThrow(/not available on Android/i)
+    await expect(bridge.messagesSettings()).rejects.toThrow(/macOS/i)
+    await expect(bridge.createPacket("googlemessages", "c1")).rejects.toThrow(
+      /Ditto Desktop/i
+    )
+
+    expect(mocks.plugin.channelStatus).not.toHaveBeenCalled()
+    expect(mocks.plugin.channelConversations).not.toHaveBeenCalled()
+    expect(mocks.plugin.channelSend).not.toHaveBeenCalled()
+  })
+
+  it("forwards native channelEvent emissions to onChannelEvent subscribers and cleans up on unsubscribe", async () => {
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "android"
+    const bridge = getLocalChannelBridge()!
+
+    const first = vi.fn()
+    const second = vi.fn()
+    const unsubFirst = bridge.onChannelEvent(first)
+    const unsubSecond = bridge.onChannelEvent(second)
+
+    await Promise.resolve()
+    expect(mocks.plugin.addListener).toHaveBeenCalledTimes(1)
+    expect(mocks.plugin.addListener).toHaveBeenCalledWith(
+      "channelEvent",
+      expect.any(Function)
+    )
+
+    const event: ChannelEvent = {
+      service: "googlemessages",
+      event: "message.created",
+      accountId: "gm-pixel-9",
+      data: { channelId: "conv-1", id: "msg-42" },
+    }
+    mocks.emitChannelEvent(event)
+
+    expect(first).toHaveBeenCalledWith(event)
+    expect(second).toHaveBeenCalledWith(event)
+
+    unsubFirst()
+    expect(mocks.removeListener).not.toHaveBeenCalled()
+
+    const statusEvent: ChannelEvent = {
+      service: "googlemessages",
+      event: "connection.status",
+    }
+    mocks.emitChannelEvent(statusEvent)
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(2)
+
+    unsubSecond()
+    expect(mocks.removeListener).toHaveBeenCalledTimes(1)
+  })
+
+  it("retries failed native channelEvent listener registration while subscribers remain", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.state.isNativePlatform = true
+      mocks.state.platform = "android"
+      const bridge = getLocalChannelBridge()!
+
+      mocks.plugin.addListener.mockRejectedValueOnce(
+        new Error("transient bridge error")
+      )
+
+      const received = vi.fn()
+      const unsub = bridge.onChannelEvent(received)
+
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(mocks.plugin.addListener).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(mocks.plugin.addListener).toHaveBeenCalledTimes(2)
+
+      const event: ChannelEvent = {
+        service: "googlemessages",
+        event: "conversations.updated",
+      }
+      mocks.emitChannelEvent(event)
+      expect(received).toHaveBeenCalledWith(event)
+
+      unsub()
+      expect(mocks.removeListener).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

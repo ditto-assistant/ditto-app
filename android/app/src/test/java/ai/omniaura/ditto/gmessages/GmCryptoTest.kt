@@ -150,6 +150,16 @@ class GmCryptoTest {
         assertTrue(GmCrypto.verifyRefreshToken(kp.public, reqId, ts, sig))
         assertTrue(GmCrypto.verifyRefreshToken(restored.public, reqId, ts, sig))
         assertFalse(GmCrypto.verifyRefreshToken(kp.public, reqId, ts + 1, sig))
+
+        // Mismatched private scalar d vs public point (x, y) must be rejected
+        val other = GmCrypto.ecKeyPairToJwk(GmCrypto.generateP256KeyPair())
+        val mismatched = org.json.JSONObject(jwk.toString()).put("d", other.getString("d"))
+        assertThrows<IllegalArgumentException> { GmCrypto.jwkToEcKeyPair(mismatched) }
+
+        // Zero scalar must be rejected
+        val zeroD = org.json.JSONObject(jwk.toString())
+            .put("d", java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32)))
+        assertThrows<IllegalArgumentException> { GmCrypto.jwkToEcKeyPair(zeroD) }
     }
 
     @Test

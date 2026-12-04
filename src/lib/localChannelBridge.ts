@@ -219,9 +219,18 @@ function createAndroidGoogleMessagesBridge(): DesktopChannelBridge &
   let nativeHandle: PluginListenerHandle | null = null
   let attaching = false
   let attachSeq = 0
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearRetryTimer(): void {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+  }
 
   function ensureNativeListener(): void {
     if (nativeHandle || attaching || listeners.size === 0) return
+    clearRetryTimer()
     attaching = true
     const seq = ++attachSeq
     void Promise.resolve(
@@ -256,6 +265,13 @@ function createAndroidGoogleMessagesBridge(): DesktopChannelBridge &
       .catch(() => {
         if (seq === attachSeq) {
           attaching = false
+          if (listeners.size > 0) {
+            clearRetryTimer()
+            retryTimer = setTimeout(() => {
+              retryTimer = null
+              ensureNativeListener()
+            }, 1000)
+          }
         }
       })
   }
@@ -263,6 +279,7 @@ function createAndroidGoogleMessagesBridge(): DesktopChannelBridge &
   function detachNativeListener(): void {
     attachSeq += 1
     attaching = false
+    clearRetryTimer()
     const handle = nativeHandle
     nativeHandle = null
     if (handle) {

@@ -62,17 +62,17 @@ data class GmAttachmentDto(
         if (height > 0L) put("height", height)
     }
 
-    fun toStorageJson(): JSONObject = toPublicJson().apply {
+    fun toStorageJson(protector: GmFieldProtector = PassThroughFieldProtector): JSONObject = toPublicJson().apply {
         if (mediaId.isNotEmpty()) put("_mediaId", mediaId)
-        if (decryptionKeyBase64.isNotEmpty()) put("_decryptionKey", decryptionKeyBase64)
+        if (decryptionKeyBase64.isNotEmpty()) put("_decryptionKey", protector.encryptString(decryptionKeyBase64))
         if (thumbnailMediaId.isNotEmpty()) put("_thumbnailMediaId", thumbnailMediaId)
         if (thumbnailDecryptionKeyBase64.isNotEmpty()) {
-            put("_thumbnailDecryptionKey", thumbnailDecryptionKeyBase64)
+            put("_thumbnailDecryptionKey", protector.encryptString(thumbnailDecryptionKeyBase64))
         }
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): GmAttachmentDto = GmAttachmentDto(
+        fun fromJson(obj: JSONObject, protector: GmFieldProtector = PassThroughFieldProtector): GmAttachmentDto = GmAttachmentDto(
             id = obj.optString("id", ""),
             filename = obj.optString("filename", ""),
             contentType = obj.optString("contentType", ""),
@@ -81,9 +81,9 @@ data class GmAttachmentDto(
             width = obj.optLong("width", 0L),
             height = obj.optLong("height", 0L),
             mediaId = obj.optString("_mediaId", ""),
-            decryptionKeyBase64 = obj.optString("_decryptionKey", ""),
+            decryptionKeyBase64 = protector.decryptString(obj.optString("_decryptionKey", "")),
             thumbnailMediaId = obj.optString("_thumbnailMediaId", ""),
-            thumbnailDecryptionKeyBase64 = obj.optString("_thumbnailDecryptionKey", ""),
+            thumbnailDecryptionKeyBase64 = protector.decryptString(obj.optString("_thumbnailDecryptionKey", "")),
         )
     }
 }
@@ -260,10 +260,18 @@ class BoundedMediaCache(
         if (!cacheDir.exists() && !cacheDir.mkdirs()) return
         val target = fileForKey(cacheKey)
         val tmp = File(cacheDir, "${target.name}.tmp")
-        tmp.writeBytes(data)
-        if (!tmp.renameTo(target)) {
-            target.delete()
-            tmp.renameTo(target)
+        try {
+            tmp.writeBytes(data)
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                if (!tmp.renameTo(target)) {
+                    tmp.delete()
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
         }
         target.setLastModified(System.currentTimeMillis())
         evictIfNeeded()
@@ -317,7 +325,12 @@ interface GmStore {
     fun getThreadSync(conversationId: String): GmThreadSyncState?
     fun upsertThreadSync(state: GmThreadSyncState)
 
-    fun tryAcquireSendClaim(actionId: String, conversationId: String): GmSendClaim?
+    fun tryAcquireSendClaim(
+        actionId: String,
+        conversationId: String,
+        nowMs: Long = System.currentTimeMillis(),
+        staleAfterMs: Long = DEFAULT_PENDING_CLAIM_TTL_MS,
+    ): GmSendClaim?
     fun completeSendClaim(actionId: String, conversationId: String, messageJson: String)
     fun releaseSendClaim(actionId: String)
 
@@ -327,7 +340,13 @@ interface GmStore {
 
     fun isMessageDelivered(accountKey: String, threadId: String, messageId: String): Boolean
     fun getDeliveredMessageIds(accountKey: String, threadId: String): Set<String>
+    fun listUndeliveredMessages(accountKey: String, conversationId: String, limit: Int): List<GmMessageDto>
+    fun hasAnyUndeliveredMessages(accountKey: String, conversationId: String): Boolean
     fun markMessagesDelivered(accountKey: String, pairs: List<Pair<String, String>>)
+
+    companion object {
+        const val DEFAULT_PENDING_CLAIM_TTL_MS = 120_000L
+    }
 
     fun enqueuePriorityThread(accountKey: String, threadId: String, requestedAtMs: Long = System.currentTimeMillis())
     fun listPriorityThreads(accountKey: String): List<String>
@@ -425,9 +444,21 @@ class InMemoryGmStore(private val mediaCacheDir: File? = null) : GmStore {
         threadSync[state.conversationId] = state
     }
 
-    override fun tryAcquireSendClaim(actionId: String, conversationId: String): GmSendClaim? {
-        val claim = GmSendClaim(actionId, "pending", conversationId)
-        return sendClaims.putIfAbsent(actionId, claim)
+    override fun tryAcquireSendClaim(
+        actionId: String,
+        conversationId: String,
+        nowMs: Long,
+        staleAfterMs: Long,
+    ): GmSendClaim? {
+        synchronized(sendClaims) {
+            val existing = sendClaims[actionId]
+            if (existing != null) {
+                val isStalePending = existing.status == "pending" && (nowMs - existing.createdAtMs) >= staleAfterMs
+                if (!isStalePending) return existing
+            }
+            sendClaims[actionId] = GmSendClaim(actionId, "pending", conversationId, "", nowMs)
+            return null
+        }
     }
 
     override fun completeSendClaim(actionId: String, conversationId: String, messageJson: String) {
@@ -457,6 +488,27 @@ class InMemoryGmStore(private val mediaCacheDir: File? = null) : GmStore {
             ?.map { it.removePrefix(prefix) }
             ?.toSet()
             ?: emptySet()
+    }
+
+    override fun listUndeliveredMessages(accountKey: String, conversationId: String, limit: Int): List<GmMessageDto> {
+        val map = messages[conversationId] ?: return emptyList()
+        val deliveredSet = getDeliveredMessageIds(accountKey, conversationId)
+        return map.values
+            .asSequence()
+            .filter { it.id !in deliveredSet }
+            .sortedWith(
+                compareBy<GmMessageDto> { it.timestampMs }
+                    .thenBy { it.rawOrder }
+                    .thenBy { it.id }
+            )
+            .take(maxOf(1, limit))
+            .toList()
+    }
+
+    override fun hasAnyUndeliveredMessages(accountKey: String, conversationId: String): Boolean {
+        val map = messages[conversationId] ?: return false
+        val deliveredSet = getDeliveredMessageIds(accountKey, conversationId)
+        return map.keys.any { it !in deliveredSet }
     }
 
     override fun markMessagesDelivered(accountKey: String, pairs: List<Pair<String, String>>) {
@@ -502,11 +554,18 @@ class InMemoryGmStore(private val mediaCacheDir: File? = null) : GmStore {
 
 // --- Android SQLite WAL Store ---
 
-class SqliteGmStore(context: Context) : GmStore {
+class SqliteGmStore(
+    context: Context,
+    private val fieldProtector: GmFieldProtector = PassThroughFieldProtector,
+) : GmStore {
     private val dbDir = File(context.noBackupFilesDir, "gmessages").apply { mkdirs() }
     private val dbPath = File(dbDir, "cache.db").absolutePath
     private val helper = DbHelper(context.applicationContext, dbPath)
     private val mediaCache = BoundedMediaCache(File(context.cacheDir, "gmessages-media"))
+
+    fun close() {
+        helper.close()
+    }
 
     private class DbHelper(context: Context, path: String) :
         SQLiteOpenHelper(context, path, null, DB_VERSION) {
@@ -695,7 +754,7 @@ class SqliteGmStore(context: Context) : GmStore {
         try {
             for (m in messages) {
                 val atts = JSONArray()
-                for (a in m.attachments) atts.put(a.toStorageJson())
+                for (a in m.attachments) atts.put(a.toStorageJson(fieldProtector))
                 val reacts = JSONArray()
                 for (r in m.reactions) reacts.put(r.toJson())
                 val cv = ContentValues().apply {
@@ -799,14 +858,22 @@ class SqliteGmStore(context: Context) : GmStore {
             getMessage(conversationId, messageId)?.attachments?.firstOrNull { it.url == url }?.let { return it }
         }
         val db = helper.readableDatabase
+        fun escapeLike(s: String): String = s
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        // Android's org.json.JSONObject escapes '/' as '\/'; match both the exact
+        // JSON-quoted representation and the unescaped URL safely with ESCAPE '\'.
+        val quotedUrl = escapeLike(JSONObject.quote(url))
+        val rawUrl = escapeLike(url)
         db.rawQuery(
-            "SELECT attachments_json FROM messages WHERE attachments_json LIKE ? LIMIT 20",
-            arrayOf("%$url%")
+            "SELECT attachments_json FROM messages WHERE attachments_json LIKE ? ESCAPE '\\' OR attachments_json LIKE ? ESCAPE '\\' LIMIT 20",
+            arrayOf("%$quotedUrl%", "%$rawUrl%")
         ).use { cur ->
             while (cur.moveToNext()) {
                 val arr = runCatching { JSONArray(cur.getString(0)) }.getOrNull() ?: continue
                 for (i in 0 until arr.length()) {
-                    val att = arr.optJSONObject(i)?.let { GmAttachmentDto.fromJson(it) } ?: continue
+                    val att = arr.optJSONObject(i)?.let { GmAttachmentDto.fromJson(it, fieldProtector) } ?: continue
                     if (att.url == url) return att
                 }
             }
@@ -842,7 +909,12 @@ class SqliteGmStore(context: Context) : GmStore {
         helper.writableDatabase.insertWithOnConflict("thread_sync", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    override fun tryAcquireSendClaim(actionId: String, conversationId: String): GmSendClaim? {
+    override fun tryAcquireSendClaim(
+        actionId: String,
+        conversationId: String,
+        nowMs: Long,
+        staleAfterMs: Long,
+    ): GmSendClaim? {
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
@@ -851,14 +923,18 @@ class SqliteGmStore(context: Context) : GmStore {
                 arrayOf(actionId)
             ).use { cur ->
                 if (cur.moveToFirst()) {
-                    db.setTransactionSuccessful()
-                    return GmSendClaim(
+                    val existing = GmSendClaim(
                         actionId = cur.getString(0),
                         status = cur.getString(1),
                         conversationId = cur.getString(2),
                         messageJson = cur.getString(3),
                         createdAtMs = cur.getLong(4),
                     )
+                    val isStalePending = existing.status == "pending" && (nowMs - existing.createdAtMs) >= staleAfterMs
+                    if (!isStalePending) {
+                        db.setTransactionSuccessful()
+                        return existing
+                    }
                 }
             }
             val cv = ContentValues().apply {
@@ -866,9 +942,9 @@ class SqliteGmStore(context: Context) : GmStore {
                 put("status", "pending")
                 put("conversation_id", conversationId)
                 put("message_json", "")
-                put("created_at", System.currentTimeMillis())
+                put("created_at", nowMs)
             }
-            db.insert("send_claims", null, cv)
+            db.insertWithOnConflict("send_claims", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
             return null
         } finally {
@@ -952,6 +1028,49 @@ class SqliteGmStore(context: Context) : GmStore {
             while (cur.moveToNext()) set.add(cur.getString(0))
         }
         return set
+    }
+
+    override fun listUndeliveredMessages(accountKey: String, conversationId: String, limit: Int): List<GmMessageDto> {
+        val db = helper.readableDatabase
+        val safeLimit = maxOf(1, limit)
+        val out = mutableListOf<GmMessageDto>()
+        db.rawQuery(
+            """
+            SELECT m.conversation_id, m.id, m.account_id, m.content, m.timestamp_ms, m.timestamp_iso,
+                   m.edited_at, m.author_json, m.attachments_json, m.reactions_json, m.reply_to_id, m.raw_order
+            FROM messages m
+            WHERE m.conversation_id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM cloud_sync_delivered d
+                  WHERE d.account_key = ? AND d.thread_id = m.conversation_id AND d.message_id = m.id
+              )
+            ORDER BY m.timestamp_ms ASC, m.raw_order ASC, m.id ASC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(conversationId, accountKey, safeLimit.toString())
+        ).use { cur ->
+            while (cur.moveToNext()) out.add(readMessageRow(cur))
+        }
+        return out
+    }
+
+    override fun hasAnyUndeliveredMessages(accountKey: String, conversationId: String): Boolean {
+        val db = helper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT 1
+            FROM messages m
+            WHERE m.conversation_id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM cloud_sync_delivered d
+                  WHERE d.account_key = ? AND d.thread_id = m.conversation_id AND d.message_id = m.id
+              )
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(conversationId, accountKey)
+        ).use { cur ->
+            return cur.moveToFirst()
+        }
     }
 
     override fun markMessagesDelivered(accountKey: String, pairs: List<Pair<String, String>>) {
@@ -1056,7 +1175,7 @@ class SqliteGmStore(context: Context) : GmStore {
         val atts = mutableListOf<GmAttachmentDto>()
         runCatching { JSONArray(cur.getString(8)) }.getOrNull()?.let { arr ->
             for (i in 0 until arr.length()) {
-                arr.optJSONObject(i)?.let { atts.add(GmAttachmentDto.fromJson(it)) }
+                arr.optJSONObject(i)?.let { atts.add(GmAttachmentDto.fromJson(it, fieldProtector)) }
             }
         }
         val reacts = mutableListOf<GmReactionDto>()

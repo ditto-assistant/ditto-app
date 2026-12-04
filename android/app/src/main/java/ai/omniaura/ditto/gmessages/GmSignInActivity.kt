@@ -31,32 +31,55 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GmSignInCoordinator {
     private val lock = Any()
+    private var nextAttemptId = 0L
+    private var pendingAttemptId = 0L
     private var pending: CompletableDeferred<Map<String, String>>? = null
+
+    internal const val EXTRA_ATTEMPT_ID = "ai.omniaura.ditto.gmessages.EXTRA_ATTEMPT_ID"
 
     fun startSignIn(context: Context): CompletableDeferred<Map<String, String>> {
         val deferred = CompletableDeferred<Map<String, String>>()
-        synchronized(lock) {
+        val attemptId = synchronized(lock) {
             pending?.cancel(CancellationException("Superseded by a new sign-in attempt"))
+            val id = ++nextAttemptId
+            pendingAttemptId = id
             pending = deferred
+            id
         }
         val intent = Intent(context.applicationContext, GmSignInActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(EXTRA_ATTEMPT_ID, attemptId)
         }
         context.applicationContext.startActivity(intent)
         return deferred
     }
 
-    internal fun deliverCookies(cookies: Map<String, String>) {
+    internal fun registerAttemptForTest(): Pair<Long, CompletableDeferred<Map<String, String>>> {
+        val deferred = CompletableDeferred<Map<String, String>>()
+        val attemptId = synchronized(lock) {
+            pending?.cancel(CancellationException("Superseded by a new sign-in attempt"))
+            val id = ++nextAttemptId
+            pendingAttemptId = id
+            pending = deferred
+            id
+        }
+        return attemptId to deferred
+    }
+
+    internal fun deliverCookies(attemptId: Long, cookies: Map<String, String>): Boolean {
         val target = synchronized(lock) {
+            if (attemptId != pendingAttemptId) return false
             val d = pending
             pending = null
             d
         }
         target?.complete(cookies)
+        return target != null
     }
 
-    internal fun cancel(reason: String = "Google sign-in cancelled") {
+    internal fun cancel(attemptId: Long? = null, reason: String = "Google sign-in cancelled") {
         val target = synchronized(lock) {
+            if (attemptId != null && attemptId != pendingAttemptId) return
             val d = pending
             pending = null
             d
@@ -76,6 +99,7 @@ class GmSignInActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val finished = AtomicBoolean(false)
+    private var attemptId: Long = 0L
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -90,6 +114,7 @@ class GmSignInActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        attemptId = intent?.getLongExtra(GmSignInCoordinator.EXTRA_ATTEMPT_ID, 0L) ?: 0L
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -172,7 +197,6 @@ class GmSignInActivity : AppCompatActivity() {
         val settings: WebSettings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.databaseEnabled = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.setSupportMultipleWindows(false)
@@ -218,7 +242,7 @@ class GmSignInActivity : AppCompatActivity() {
         if (hasAllRequired && finished.compareAndSet(false, true)) {
             mainHandler.removeCallbacks(pollRunnable)
             clearEphemeralWebViewState()
-            GmSignInCoordinator.deliverCookies(merged)
+            GmSignInCoordinator.deliverCookies(attemptId, merged)
             finish()
         }
     }
@@ -227,7 +251,7 @@ class GmSignInActivity : AppCompatActivity() {
         if (finished.compareAndSet(false, true)) {
             mainHandler.removeCallbacks(pollRunnable)
             clearEphemeralWebViewState()
-            GmSignInCoordinator.cancel(reason)
+            GmSignInCoordinator.cancel(attemptId, reason)
             finish()
         }
     }
@@ -256,7 +280,7 @@ class GmSignInActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(pollRunnable)
         clearEphemeralWebViewState()
         if (finished.compareAndSet(false, true)) {
-            GmSignInCoordinator.cancel("Google sign-in dismissed")
+            GmSignInCoordinator.cancel(attemptId, "Google sign-in dismissed")
         }
         webView?.destroy()
         webView = null

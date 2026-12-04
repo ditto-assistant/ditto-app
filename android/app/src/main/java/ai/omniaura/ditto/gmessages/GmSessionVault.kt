@@ -206,6 +206,58 @@ interface GmVault {
 }
 
 /**
+ * Protects sensitive per-record secrets (such as attachment decryption keys) at rest in SQLite.
+ */
+interface GmFieldProtector {
+    fun encryptString(plaintext: String): String
+    fun decryptString(stored: String): String
+}
+
+object PassThroughFieldProtector : GmFieldProtector {
+    override fun encryptString(plaintext: String): String = plaintext
+    override fun decryptString(stored: String): String = stored
+}
+
+/**
+ * Pure-JVM AES-256-GCM field protector for testing encrypted-at-rest storage without AndroidKeyStore.
+ */
+class AesGcmFieldProtector(private val rawKey: ByteArray = GmCrypto.randomBytes(32)) : GmFieldProtector {
+    init {
+        require(rawKey.size == 32) { "Field protector key must be 32 bytes" }
+    }
+
+    override fun encryptString(plaintext: String): String {
+        if (plaintext.isEmpty()) return ""
+        val iv = GmCrypto.randomBytes(12)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(rawKey, "AES"), GCMParameterSpec(128, iv))
+        val ct = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val combined = ByteArray(iv.size + ct.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(ct, 0, combined, iv.size, ct.size)
+        return ENC_PREFIX + Base64.getEncoder().encodeToString(combined)
+    }
+
+    override fun decryptString(stored: String): String {
+        if (stored.isEmpty()) return ""
+        if (!stored.startsWith(ENC_PREFIX)) return stored
+        return runCatching {
+            val raw = Base64.getDecoder().decode(stored.removePrefix(ENC_PREFIX))
+            if (raw.size <= 12 + 16) return ""
+            val iv = raw.copyOfRange(0, 12)
+            val ct = raw.copyOfRange(12, raw.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(rawKey, "AES"), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), StandardCharsets.UTF_8)
+        }.getOrDefault("")
+    }
+
+    companion object {
+        const val ENC_PREFIX = "enc:v1:"
+    }
+}
+
+/**
  * Pure-JVM in-memory vault for unit tests.
  */
 class InMemoryGmVault(initial: GmSessionState? = null) : GmVault {
@@ -230,27 +282,58 @@ class InMemoryGmVault(initial: GmSessionState? = null) : GmVault {
  * with owner-only permissions (`0600`) and atomic temp-file + rename. Never falls back to plaintext
  * and never uses `allowBackup`-eligible `filesDir` or `SharedPreferences`.
  */
-class AndroidKeyStoreGmVault(context: Context) : GmVault {
+class AndroidKeyStoreGmVault(context: Context) : GmVault, GmFieldProtector {
     private val dir = File(context.noBackupFilesDir, "gmessages")
     private val sessionFile = File(dir, "session.enc")
     private val lock = Any()
 
     override fun load(): GmSessionState? = synchronized(lock) {
         if (!sessionFile.exists()) return null
-        val raw = sessionFile.readBytes()
-        if (raw.size < 2 + 12 + 16) return null
-        val version = raw[0].toInt() and 0xFF
-        if (version != FORMAT_VERSION) return null
-        val ivLen = raw[1].toInt() and 0xFF
-        if (ivLen != 12 || raw.size < 2 + ivLen + 16) return null
-        val iv = raw.copyOfRange(2, 2 + ivLen)
-        val ciphertext = raw.copyOfRange(2 + ivLen, raw.size)
+        return runCatching {
+            val raw = sessionFile.readBytes()
+            if (raw.size < 2 + 12 + 16) return null
+            val version = raw[0].toInt() and 0xFF
+            if (version != FORMAT_VERSION) return null
+            val ivLen = raw[1].toInt() and 0xFF
+            if (ivLen != 12 || raw.size < 2 + ivLen + 16) return null
+            val iv = raw.copyOfRange(2, 2 + ivLen)
+            val ciphertext = raw.copyOfRange(2 + ivLen, raw.size)
+            val key = getOrCreateKey()
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            val plaintext = cipher.doFinal(ciphertext)
+            val json = JSONObject(String(plaintext, StandardCharsets.UTF_8))
+            GmSessionState.fromJson(json)
+        }.getOrNull()
+    }
+
+    override fun encryptString(plaintext: String): String = synchronized(lock) {
+        if (plaintext.isEmpty()) return ""
         val key = getOrCreateKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val plaintext = cipher.doFinal(ciphertext)
-        val json = JSONObject(String(plaintext, StandardCharsets.UTF_8))
-        GmSessionState.fromJson(json)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        require(iv.size == 12) { "Unexpected AndroidKeyStore GCM IV size: ${iv.size}" }
+        val ct = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val combined = ByteArray(iv.size + ct.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(ct, 0, combined, iv.size, ct.size)
+        AesGcmFieldProtector.ENC_PREFIX + Base64.getEncoder().encodeToString(combined)
+    }
+
+    override fun decryptString(stored: String): String = synchronized(lock) {
+        if (stored.isEmpty()) return ""
+        if (!stored.startsWith(AesGcmFieldProtector.ENC_PREFIX)) return stored
+        return runCatching {
+            val raw = Base64.getDecoder().decode(stored.removePrefix(AesGcmFieldProtector.ENC_PREFIX))
+            if (raw.size <= 12 + 16) return ""
+            val iv = raw.copyOfRange(0, 12)
+            val ct = raw.copyOfRange(12, raw.size)
+            val key = getOrCreateKey()
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), StandardCharsets.UTF_8)
+        }.getOrDefault("")
     }
 
     override fun save(state: GmSessionState) = synchronized(lock) {

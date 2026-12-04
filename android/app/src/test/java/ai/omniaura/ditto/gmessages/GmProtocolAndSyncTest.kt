@@ -314,7 +314,22 @@ class GmProtocolAndSyncTest {
         )
         store.upsertMessages(
             listOf(
-                GmMessageDto("m-1", "c-1", accountId, "Hi!", clock - 1000L, "2026-12-03T12:00:00Z", attachments = listOf(localMediaAtt)),
+                GmMessageDto(
+                    id = "m-1",
+                    conversationId = "c-1",
+                    accountId = accountId,
+                    content = "Hi!",
+                    timestampMs = clock - 1000L,
+                    timestampIso = "2026-12-03T12:00:00Z",
+                    author = GmParticipantDto(
+                        id = "p-alice",
+                        displayName = "Alice",
+                        handle = "+15550001111",
+                        isSelf = false,
+                    ),
+                    attachments = listOf(localMediaAtt),
+                    replyToId = "m-0",
+                ),
                 GmMessageDto("m-2", "c-2", accountId, "Secret", clock - 1000L, "2026-12-03T12:00:00Z"),
             )
         )
@@ -332,20 +347,43 @@ class GmProtocolAndSyncTest {
         val key = w1.getString("key")
         engine.chatSyncRegistered(uid, key, "src-uuid-1", "cur-0")
 
-        // Step 2: catalog (c-2 excluded!)
+        // Step 2: catalog (c-2 excluded; strict backend DisallowUnknownFields contract)
         val w2 = engine.chatSyncPrepare(uid)!!
         assertEquals("catalog", w2.getString("kind"))
-        assertEquals(1, w2.getJSONObject("batch").getJSONArray("conversations").length())
-        assertEquals("c-1", w2.getJSONObject("batch").getJSONArray("conversations").getJSONObject(0).getString("threadId"))
+        val catalogConvs = w2.getJSONObject("batch").getJSONArray("conversations")
+        assertEquals(1, catalogConvs.length())
+        val catItem = catalogConvs.getJSONObject(0)
+        assertEquals("c-1", catItem.getString("threadId"))
+        assertEquals("Alice", catItem.getString("threadName"))
+        assertEquals("dm", catItem.getString("threadKind"))
+        assertFalse("Catalog item must not include unknown hasUnread field", catItem.has("hasUnread"))
         engine.chatSyncCatalogAck(uid, key, w2.getString("catalogDigest"))
 
-        // Step 3: ingest (only c-1's m-1)
+        // Step 3: ingest (only c-1's m-1; strict backend RawMessage contract)
         val w3 = engine.chatSyncPrepare(uid)!!
         assertEquals("ingest", w3.getString("kind"))
-        val batchMsgs = w3.getJSONObject("batch").getJSONArray("messages")
+        val ingestBatch = w3.getJSONObject("batch")
+        assertTrue("cursor must advance from previousCursor", ingestBatch.getString("cursor") != ingestBatch.getString("previousCursor"))
+        val batchMsgs = ingestBatch.getJSONArray("messages")
         assertEquals(1, batchMsgs.length())
-        assertEquals("m-1", batchMsgs.getJSONObject(0).getString("messageId"))
-        engine.chatSyncAck(uid, key, "src-uuid-1", w3.getJSONObject("batch").getString("cursor"))
+        val msgObj = batchMsgs.getJSONObject(0)
+        assertEquals("m-1", msgObj.getString("messageId"))
+        assertEquals("c-1", msgObj.getString("threadId"))
+        assertEquals("dm", msgObj.getString("threadKind"))
+        assertEquals("Hi!", msgObj.getString("text"))
+        assertEquals("p-alice", msgObj.getString("senderId"))
+        assertEquals("Alice", msgObj.getString("senderName"))
+        assertEquals("+15550001111", msgObj.getString("senderHandle"))
+        assertEquals(false, msgObj.getBoolean("isFromSelf"))
+        assertEquals("m-0", msgObj.getString("replyToMessageId"))
+        assertFalse("RawMessage must use text, not content", msgObj.has("content"))
+        assertFalse("RawMessage must use flat sender fields, not nested author", msgObj.has("author"))
+        assertFalse("RawMessage must use replyToMessageId, not replyToId", msgObj.has("replyToId"))
+        val msgAtts = msgObj.getJSONArray("attachments")
+        assertEquals(1, msgAtts.length())
+        assertEquals("", msgAtts.getJSONObject(0).getString("url"))
+        assertEquals("m-1", msgAtts.getJSONObject(0).getString("sourceId"))
+        engine.chatSyncAck(uid, key, "src-uuid-1", ingestBatch.getString("cursor"))
 
         // Nothing left to ingest
         assertNull(engine.chatSyncPrepare(uid))
@@ -364,21 +402,160 @@ class GmProtocolAndSyncTest {
         try {
             val cache = BoundedMediaCache(tmpDir, maxBytes = 100L, maxFiles = 2)
             cache.put("k1", ByteArray(40) { 1 })
-            Thread.sleep(15)
+            val k1File = File(tmpDir, "${GmCrypto.sha256Hex("k1".toByteArray(StandardCharsets.UTF_8))}.bin")
+            assertTrue(k1File.setLastModified(1_700_000_001_000L))
+
             cache.put("k2", ByteArray(40) { 2 })
-            Thread.sleep(15)
+            val k2File = File(tmpDir, "${GmCrypto.sha256Hex("k2".toByteArray(StandardCharsets.UTF_8))}.bin")
+            assertTrue(k2File.setLastModified(1_700_000_002_000L))
+
             cache.put("k3", ByteArray(40) { 3 })
             // k1 should be evicted due to both maxFiles=2 and maxBytes=100
             assertNull(cache.get("k1"))
             assertNotNull(cache.get("k2"))
             assertNotNull(cache.get("k3"))
+            assertTrue(tmpDir.listFiles()?.none { it.name.endsWith(".tmp") } == true)
         } finally {
             tmpDir.deleteRecursively()
         }
     }
 
     @Test
-    fun relayClientValidatesHostsHandshakePresenceAndRpcDispatch() = runBlocking {
+    fun deriveAccountIdMatchesDesktopNodeGoldenVectorsByteForByte() {
+        assertEquals("gm-1-555-123-4567-f39a67bb4bdf", GmSyncEngine.deriveAccountId("+1 (555) 123-4567", ""))
+        assertEquals("gm-alice-example.com-ff8d9819fc0e", GmSyncEngine.deriveAccountId("alice@example.com", "sess-1"))
+        assertEquals("gm-0aad7da77d2e", GmSyncEngine.deriveAccountId("   ", "session-fallback-99"))
+        assertEquals("gm-1de8418304d4", GmSyncEngine.deriveAccountId("", ""))
+        assertEquals(
+            "gm-Very-Long-Display-Name-With-Spac-e033109cc0df",
+            GmSyncEngine.deriveAccountId("Very Long Display Name With Spaces & Symbols 1234567890", ""),
+        )
+    }
+
+    @Test
+    fun cookieMaxAgeZeroDeletesCookieConcurrentMergePreservesAllAndFlushAcksRequeues() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("").toString().trimEnd('/')
+            val client = GmProtocolClient(
+                endpoints = GmEndpoints(gaiaHost = baseUrl, bugleHost = baseUrl, uploadUrl = "$baseUrl/upload"),
+                retryBaseDelayMs = 10L,
+            )
+            client.restoreSession(
+                GmSessionState(
+                    pairingMethod = "google",
+                    cookies = mapOf("SID" to "val-1", "OSID" to "keep-me"),
+                )
+            )
+
+            // Max-Age=0 must delete SID instead of retaining SID=
+            client.mergeSetCookies(listOf("SID=; Path=/; Domain=.google.com; Max-Age=0"))
+            assertFalse(client.currentSession().cookies.containsKey("SID"))
+            assertEquals("keep-me", client.currentSession().cookies["OSID"])
+
+            // Concurrent cookie merges must preserve every cookie atomically
+            val jobs = (1..20).map { idx ->
+                async(Dispatchers.IO) {
+                    client.mergeSetCookies(listOf("C_$idx=v$idx; Path=/"))
+                }
+            }
+            jobs.forEach { it.await() }
+            for (idx in 1..20) {
+                assertEquals("v$idx", client.currentSession().cookies["C_$idx"])
+            }
+
+            // flushAcks with missing credentials must preserve queued ack IDs
+            client.queueAck("ack-1")
+            client.queueAck("ack-2")
+            client.flushAcks()
+            assertEquals(listOf("ack-1", "ack-2"), client.pendingAckSnapshot())
+
+            // flushAcks on HTTP 429 must requeue ack IDs in original order
+            client.updateSession {
+                it.copy(
+                    browser = Device(1L, "b-1", "GDitto"),
+                    authToken = byteArrayOf(1, 2, 3),
+                )
+            }
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "10"))
+            client.flushAcks()
+            assertEquals(listOf("ack-1", "ack-2"), client.pendingAckSnapshot())
+
+            // Subsequent HTTP 200 clears the queue
+            server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+            client.flushAcks()
+            assertTrue(client.pendingAckSnapshot().isEmpty())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun backgroundDrain401UnpairsAndReplayedOldUpdatesDoNotOverwriteLocalState() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(401).setBody("[]"))
+            val client = GmProtocolClient(
+                endpoints = GmEndpoints(gaiaHost = baseUrl, bugleHost = baseUrl, uploadUrl = "$baseUrl/upload"),
+                retryBaseDelayMs = 10L,
+            )
+            client.restoreSession(
+                GmSessionState(
+                    pairingMethod = "google",
+                    authToken = byteArrayOf(1, 2, 3),
+                    authTokenExpiresAtMs = System.currentTimeMillis() + 86_400_000L,
+                    aesKey = ByteArray(32) { 1 },
+                    hmacKey = ByteArray(32) { 2 },
+                    mobile = Device(1L, "mob", "GDitto"),
+                    browser = Device(1L, "MOB", "GDitto"),
+                    paired = true,
+                )
+            )
+            var unpairedFired = false
+            client.onUnpaired = { unpairedFired = true }
+            client.drainLongPoll(initialTimeoutMs = 1000L)
+            assertFalse("401 during background drain must clear paired state", client.currentSession().paired)
+            assertTrue("401 during background drain must fire onUnpaired", unpairedFired)
+
+            // Replayed old update events must NOT overwrite or delete newer local messages
+            val store = InMemoryGmStore()
+            val engine = GmSyncEngine(client, store, InMemoryGmVault())
+            store.upsertConversations(listOf(GmConversationDto("c-1", "gm-a", "Alice", "direct", rawUpdatedAt = 5_000L)))
+            store.upsertMessages(
+                listOf(
+                    GmMessageDto(
+                        id = "m-1",
+                        conversationId = "c-1",
+                        accountId = "gm-a",
+                        content = "newer local text",
+                        timestampMs = 5_000L,
+                        timestampIso = "2026-12-03T12:00:00Z",
+                    )
+                )
+            )
+            val staleDelete = UpdateEvents(
+                messageEvent = MessageEvent(
+                    data = listOf(
+                        Message(
+                            messageID = "m-1",
+                            conversationID = "c-1",
+                            messageStatus = MessageStatus(status = 300),
+                        )
+                    )
+                )
+            )
+            engine.handleUpdateEvents(staleDelete, isOld = true)
+            assertEquals("newer local text", store.getMessage("c-1", "m-1")?.content)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun relayClientValidatesHostsHandshakePresenceAndRpcDispatch() = runBlocking<Unit> {
         // Host allowlist checks (Section 4.3)
         assertTrue(GmRelayClient.isTrustedDittoApiBase("https://api.heyditto.ai"))
         assertTrue(GmRelayClient.isTrustedDittoApiBase("https://staging-api.heyditto.ai"))
@@ -397,6 +574,7 @@ class GmProtocolAndSyncTest {
         var capturedOrigin: String? = "UNSET"
         var capturedAuth: String? = null
 
+        var serverWs: WebSocket? = null
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.path == "/api/v5/desktop/channels/ws") {
@@ -404,7 +582,12 @@ class GmProtocolAndSyncTest {
                     capturedAuth = request.getHeader("Authorization")
                     return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                         override fun onOpen(webSocket: WebSocket, response: Response) {
+                            serverWs = webSocket
                             webSocket.send(JSONObject().put("type", "ready").put("leaseID", "lease-uuid-1").toString())
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
                         }
 
                         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -506,8 +689,176 @@ class GmProtocolAndSyncTest {
 
             relay.unlink()
             assertFalse(relay.status().connected)
+            serverWs?.close(1000, null)
         } finally {
-            server.shutdown()
+            runCatching { serverWs?.close(1000, null) }
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
+    fun relayClientContractCoversAccountsReadMessagesAndStagedAttachmentSecurity() = runBlocking<Unit> {
+        var capturedStageAuth: String? = null
+        var capturedStageOrigin: String? = "UNSET"
+        val rpcResponses = CopyOnWriteArrayList<JSONObject>()
+        val rpcLatch = CountDownLatch(2)
+        var serverWs: WebSocket? = null
+
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/api/v5/desktop/channels/ws" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            serverWs = webSocket
+                            webSocket.send(JSONObject().put("type", "ready").put("leaseID", "lease-2").toString())
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val msg = JSONObject(text)
+                            if (msg.optString("type") == "presence") {
+                                webSocket.send(
+                                    JSONObject()
+                                        .put("id", "acct-1")
+                                        .put("service", "googlemessages")
+                                        .put("action", "list_accounts")
+                                        .toString()
+                                )
+                                webSocket.send(
+                                    JSONObject()
+                                        .put("id", "read-1")
+                                        .put("service", "googlemessages")
+                                        .put("action", "read_messages")
+                                        .put("params", JSONObject().put("channelId", "c-1").put("limit", 10))
+                                        .toString()
+                                )
+                            } else if (msg.has("id")) {
+                                rpcResponses.add(msg)
+                                rpcLatch.countDown()
+                            }
+                        }
+                    })
+                    "/api/v5/desktop/channels/attachments/stage-uuid-1" -> {
+                        capturedStageAuth = request.getHeader("Authorization")
+                        capturedStageOrigin = request.getHeader("Origin")
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setHeader("Content-Type", "text/plain; charset=utf-8")
+                            .setBody("hello-staged-bytes")
+                    }
+                    "/api/v5/desktop/channels/attachments/stage-redir" -> {
+                        MockResponse()
+                            .setResponseCode(302)
+                            .setHeader("Location", "https://evil.example/leak")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val baseUrl = server.url("").toString().trimEnd('/')
+            val store = InMemoryGmStore()
+            val protocol = GmProtocolClient()
+            protocol.restoreSession(
+                GmSessionState(
+                    pairingMethod = "google",
+                    authToken = byteArrayOf(1),
+                    authTokenExpiresAtMs = System.currentTimeMillis() + 86_400_000L,
+                    aesKey = ByteArray(32) { 1 },
+                    hmacKey = ByteArray(32) { 2 },
+                    mobile = Device(1L, "mob", "GDitto"),
+                    browser = Device(1L, "MOB", "GDitto"),
+                    phoneNumber = "+15559998888",
+                    paired = true,
+                )
+            )
+            val engine = GmSyncEngine(protocol, store, InMemoryGmVault())
+            val acctId = engine.currentAccountId()
+            store.upsertConversations(listOf(GmConversationDto("c-1", acctId, "Mom", "direct")))
+            store.upsertMessages(
+                listOf(
+                    GmMessageDto(
+                        id = "m-1",
+                        conversationId = "c-1",
+                        accountId = acctId,
+                        content = "See photo",
+                        timestampMs = 1_733_000_000_000L,
+                        timestampIso = "2026-12-03T12:00:00Z",
+                        attachments = listOf(
+                            GmAttachmentDto(
+                                id = "att-1",
+                                filename = "photo.jpg",
+                                contentType = "image/jpeg",
+                                url = "local-media://googlemessages/c-1/m-1/att-1",
+                            )
+                        ),
+                    )
+                )
+            )
+            store.upsertThreadSync(GmThreadSyncState(conversationId = "c-1", fetchedAtMs = System.currentTimeMillis(), complete = true))
+
+            val relay = GmRelayClient(engine = engine, allowLocalhostDebug = true)
+            relay.link("u-1", "firebase-jwt-2", baseUrl)
+            assertTrue(rpcLatch.await(5, TimeUnit.SECONDS))
+
+            val acctResp = rpcResponses.first { it.optString("id") == "acct-1" }.getJSONObject("result")
+            assertEquals("googlemessages", acctResp.getString("service"))
+            assertEquals(false, acctResp.getBoolean("requiresExplicitAccountId"))
+            assertEquals(1, acctResp.getJSONArray("accounts").length())
+
+            val readResp = rpcResponses.first { it.optString("id") == "read-1" }.getJSONObject("result")
+            assertEquals("c-1", readResp.getString("channelId"))
+            val msgs = readResp.getJSONArray("messages")
+            assertEquals(1, msgs.length())
+            val att = msgs.getJSONObject(0).getJSONArray("attachments").getJSONObject(0)
+            assertFalse("local-media:// URL must not leak into relay response", att.has("url"))
+            assertEquals("att-1", att.getString("sourceId"))
+
+            // Staged attachment download accepts backend's `id` and `name`, strips path separators, sends Bearer without Origin
+            val staged = relay.downloadStagedAttachments(
+                org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "stage-uuid-1")
+                        .put("name", "../evil/report.txt")
+                        .put("contentType", "application/octet-stream")
+                )
+            )
+            assertEquals(1, staged.size)
+            assertEquals("hello-staged-bytes", String(staged[0].bytes, StandardCharsets.UTF_8))
+            assertEquals("text/plain", staged[0].contentType)
+            assertFalse(staged[0].name.contains("/"))
+            assertFalse(staged[0].name.contains("\\"))
+            assertEquals("Bearer firebase-jwt-2", capturedStageAuth)
+            assertNull("Staged attachment fetch must not send Origin header", capturedStageOrigin)
+
+            // Path-traversal transferId must be rejected
+            var caughtTraversal = false
+            try {
+                relay.downloadStagedAttachments(org.json.JSONArray().put(JSONObject().put("id", "..")))
+            } catch (_: IllegalArgumentException) {
+                caughtTraversal = true
+            }
+            assertTrue("Traversal transferId must be rejected", caughtTraversal)
+
+            // Redirect on staged attachment must throw SecurityException
+            var caughtRedirect = false
+            try {
+                relay.downloadStagedAttachments(org.json.JSONArray().put(JSONObject().put("id", "stage-redir")))
+            } catch (_: SecurityException) {
+                caughtRedirect = true
+            }
+            assertTrue("Redirect on staged attachment must be forbidden", caughtRedirect)
+
+            relay.unlink()
+            serverWs?.close(1000, null)
+        } finally {
+            runCatching { serverWs?.close(1000, null) }
+            runCatching { server.shutdown() }
         }
     }
 }

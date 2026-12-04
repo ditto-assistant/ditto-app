@@ -107,6 +107,8 @@ class GmProtocolClient(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val sessionLock = Any()
+
     @Volatile
     private var session: GmSessionState = GmSessionState()
 
@@ -120,8 +122,8 @@ class GmProtocolClient(
     private var ackFlusherJob: Job? = null
 
     private val pendingRpcResponses = ConcurrentHashMap<String, CompletableDeferred<RPCMessageData>>()
-    private val pendingAckIds = ConcurrentLinkedQueue<String>()
-    private val pendingAckCount = AtomicInteger(0)
+    private val ackLock = Any()
+    private val pendingAckIds = ArrayDeque<String>()
     private val oldMessageCountdown = AtomicInteger(0)
     private val lastLongPollActivityMs = AtomicLong(0L)
 
@@ -143,20 +145,25 @@ class GmProtocolClient(
     fun currentSession(): GmSessionState = session
 
     fun restoreSession(state: GmSessionState) {
-        session = state
-        refreshKeyPair = state.refreshKeyJwk.takeIf { it.isNotBlank() }?.let {
-            runCatching { GmCrypto.jwkToEcKeyPair(JSONObject(it)) }.getOrNull()
+        synchronized(sessionLock) {
+            session = state
+            refreshKeyPair = state.refreshKeyJwk.takeIf { it.isNotBlank() }?.let {
+                runCatching { GmCrypto.jwkToEcKeyPair(JSONObject(it)) }.getOrNull()
+            }
         }
         firstListConversationsSent.set(false)
     }
 
     fun clearSession() {
         stopLongPoll()
-        session = GmSessionState()
-        refreshKeyPair = null
+        synchronized(sessionLock) {
+            session = GmSessionState()
+            refreshKeyPair = null
+        }
         firstListConversationsSent.set(false)
-        pendingAckIds.clear()
-        pendingAckCount.set(0)
+        synchronized(ackLock) {
+            pendingAckIds.clear()
+        }
         for ((_, def) in pendingRpcResponses) {
             def.cancel(CancellationException("Session cleared"))
         }
@@ -177,15 +184,27 @@ class GmProtocolClient(
         } ?: GmCrypto.generateP256KeyPair()
         refreshKeyPair = kp
         val jwkStr = GmCrypto.ecKeyPairToJwk(kp).toString()
-        if (session.refreshKeyJwk != jwkStr) {
-            updateSession(session.copy(refreshKeyJwk = jwkStr))
+        updateSession { current ->
+            if (current.refreshKeyJwk == jwkStr) current else current.copy(refreshKeyJwk = jwkStr)
         }
         return kp
     }
 
-    private fun updateSession(next: GmSessionState) {
-        session = next
-        onSessionUpdated(next)
+    internal fun updateSession(transform: (GmSessionState) -> GmSessionState): GmSessionState {
+        val (changed, next) = synchronized(sessionLock) {
+            val prev = session
+            val updated = transform(prev)
+            if (updated == prev) {
+                false to prev
+            } else {
+                session = updated
+                true to updated
+            }
+        }
+        if (changed) {
+            onSessionUpdated(next)
+        }
+        return next
     }
 
     // --- Header Construction & Cookie Merging ---
@@ -226,23 +245,32 @@ class GmProtocolClient(
         return builder
     }
 
-    private fun mergeSetCookies(setCookieHeaders: List<String>) {
+    internal fun mergeSetCookies(setCookieHeaders: List<String>) {
         if (setCookieHeaders.isEmpty()) return
-        val updated = LinkedHashMap(session.cookies)
-        var changed = false
-        for (raw in setCookieHeaders) {
-            val firstPair = raw.substringBefore(';').trim()
-            val eqIdx = firstPair.indexOf('=')
-            if (eqIdx <= 0) continue
-            val name = firstPair.substring(0, eqIdx).trim()
-            val value = firstPair.substring(eqIdx + 1).trim()
-            if (name.isNotEmpty() && updated[name] != value) {
-                updated[name] = value
-                changed = true
+        updateSession { current ->
+            val updated = LinkedHashMap(current.cookies)
+            var changed = false
+            for (raw in setCookieHeaders) {
+                val parts = raw.split(';')
+                val firstPair = parts.firstOrNull()?.trim().orEmpty()
+                val eqIdx = firstPair.indexOf('=')
+                if (eqIdx <= 0) continue
+                val name = firstPair.substring(0, eqIdx).trim()
+                val value = firstPair.substring(eqIdx + 1).trim()
+                if (name.isEmpty()) continue
+                val maxAge = parts.drop(1)
+                    .firstOrNull { it.substringBefore('=').trim().equals("Max-Age", ignoreCase = true) }
+                    ?.substringAfter('=', "")
+                    ?.trim()
+                    ?.toLongOrNull()
+                if (maxAge != null && maxAge <= 0L) {
+                    if (updated.remove(name) != null) changed = true
+                } else if (updated[name] != value) {
+                    updated[name] = value
+                    changed = true
+                }
             }
-        }
-        if (changed) {
-            updateSession(session.copy(cookies = updated))
+            if (changed) current.copy(cookies = updated) else current
         }
     }
 
@@ -349,8 +377,10 @@ class GmProtocolClient(
         val text = String(bytes, StandardCharsets.UTF_8)
         val config = PbLiteCodec.decodeConfig(PbLiteCodec.parseArray(text))
         val email = config.deviceInfo?.email.orEmpty()
-        if (email.isNotEmpty() && email != session.email) {
-            updateSession(session.copy(email = email))
+        if (email.isNotEmpty()) {
+            updateSession { current ->
+                if (current.email == email) current else current.copy(email = email)
+            }
         }
         return config
     }
@@ -359,13 +389,13 @@ class GmProtocolClient(
 
     suspend fun signInGaia(cookies: Map<String, String>): SignInGaiaResponse {
         val sessionId = session.sessionId.ifEmpty { UUID.randomUUID().toString() }
-        updateSession(
-            session.copy(
+        updateSession { current ->
+            current.copy(
                 pairingMethod = "google",
                 cookies = LinkedHashMap(cookies),
                 sessionId = sessionId,
             )
-        )
+        }
         val kp = ensureRefreshKeyPair()
         val spki = GmCrypto.spkiPublicKeyBytes(kp.public)
         val uuidNoDashes = sessionId.replace("-", "")
@@ -420,8 +450,8 @@ class GmProtocolClient(
         val phoneSuffix = if (destPhoneTs != 0L) destPhoneTs else destPhoneFallback
         val phoneId = if (phoneSuffix != 0L) "${mobile.sourceID}/$phoneSuffix" else mobile.sourceID
 
-        updateSession(
-            session.copy(
+        updateSession { current ->
+            current.copy(
                 pairingMethod = "google",
                 authToken = tokenData.tachyonAuthToken,
                 authTokenExpiresAtMs = expiresAtMs,
@@ -431,14 +461,16 @@ class GmProtocolClient(
                 phoneId = phoneId,
                 sessionId = sessionId,
             )
-        )
+        }
         return resp
     }
 
     // --- Gaia UKEY2 Pairing ---
 
     suspend fun startGaiaPairing(cookies: Map<String, String>): GaiaPairingChallenge {
-        updateSession(session.copy(pairingMethod = "google", cookies = LinkedHashMap(cookies)))
+        updateSession { current ->
+            current.copy(pairingMethod = "google", cookies = LinkedHashMap(cookies))
+        }
         runCatching { fetchConfig() }
         signInGaia(cookies)
         startLongPoll(sendInitialSetActive = false)
@@ -507,13 +539,14 @@ class GmProtocolClient(
         if (respContainer.finishErrorType != 0) {
             throw mapGaiaFinishError(respContainer.finishErrorCode)
         }
-        val nextSession = session.copy(
-            aesKey = challenge.sessionKeys.aesKey,
-            hmacKey = challenge.sessionKeys.hmacKey,
-            sessionId = respContainer.sessionUUID.ifEmpty { challenge.sessionUuid },
-            paired = true,
-        )
-        updateSession(nextSession)
+        val nextSession = updateSession { current ->
+            current.copy(
+                aesKey = challenge.sessionKeys.aesKey,
+                hmacKey = challenge.sessionKeys.hmacKey,
+                sessionId = respContainer.sessionUUID.ifEmpty { challenge.sessionUuid },
+                paired = true,
+            )
+        }
         return nextSession
     }
 
@@ -552,7 +585,7 @@ class GmProtocolClient(
         val aesKey = GmCrypto.randomBytes(32)
         val hmacKey = GmCrypto.randomBytes(32)
         val sessionId = UUID.randomUUID().toString()
-        updateSession(
+        updateSession {
             GmSessionState(
                 pairingMethod = "qr",
                 aesKey = aesKey,
@@ -561,7 +594,7 @@ class GmProtocolClient(
                 sessionId = sessionId,
                 paired = false,
             )
-        )
+        }
         val container = AuthenticationContainer(
             authMessage = AuthMessage(
                 requestID = UUID.randomUUID().toString(),
@@ -589,13 +622,13 @@ class GmProtocolClient(
         val tokenData = resp.authKeyData
             ?: throw GmProtocolException("authentication_failed", "RegisterPhoneRelay missing authKeyData")
         val ttlMicros = if (tokenData.ttl > 0L) tokenData.ttl else DEFAULT_TOKEN_TTL_MICROS
-        updateSession(
-            session.copy(
+        updateSession { current ->
+            current.copy(
                 browser = resp.browser,
                 authToken = tokenData.tachyonAuthToken,
                 authTokenExpiresAtMs = System.currentTimeMillis() + (ttlMicros / 1000L),
             )
-        )
+        }
         val qrUrl = buildQrUrl(resp.pairingKey, aesKey, hmacKey)
         val validForSec = if (resp.validFor > 0L) resp.validFor / 1_000_000L else 60L
         val expiresAt = Instant.now().plusSeconds(validForSec).toString()
@@ -691,12 +724,12 @@ class GmProtocolClient(
         val td = resp.tokenData
             ?: throw GmProtocolException("authentication_failed", "RegisterRefresh missing tokenData")
         val ttlMicros = if (td.ttl > 0L) td.ttl else DEFAULT_TOKEN_TTL_MICROS
-        updateSession(
-            session.copy(
+        updateSession { current ->
+            current.copy(
                 authToken = td.tachyonAuthToken,
                 authTokenExpiresAtMs = System.currentTimeMillis() + (ttlMicros / 1000L),
             )
-        )
+        }
         return td
     }
 
@@ -704,25 +737,43 @@ class GmProtocolClient(
 
     fun queueAck(responseId: String) {
         if (responseId.isBlank()) return
-        if (pendingAckCount.get() >= MAX_QUEUED_ACKS) {
-            pendingAckIds.poll()
-            pendingAckCount.decrementAndGet()
+        synchronized(ackLock) {
+            while (pendingAckIds.size >= MAX_QUEUED_ACKS) {
+                pendingAckIds.removeFirst()
+            }
+            pendingAckIds.addLast(responseId)
         }
-        pendingAckIds.offer(responseId)
-        pendingAckCount.incrementAndGet()
+    }
+
+    internal fun pendingAckSnapshot(): List<String> = synchronized(ackLock) {
+        pendingAckIds.toList()
     }
 
     suspend fun flushAcks() {
-        val ids = mutableListOf<String>()
-        while (ids.size < MAX_QUEUED_ACKS) {
-            val id = pendingAckIds.poll() ?: break
-            pendingAckCount.decrementAndGet()
-            ids.add(id)
+        val ids = synchronized(ackLock) {
+            if (pendingAckIds.isEmpty()) return
+            val batch = ArrayList<String>(minOf(pendingAckIds.size, MAX_QUEUED_ACKS))
+            while (batch.size < MAX_QUEUED_ACKS && pendingAckIds.isNotEmpty()) {
+                batch.add(pendingAckIds.removeFirst())
+            }
+            batch
         }
-        if (ids.isEmpty()) return
+        fun requeueAcks() {
+            synchronized(ackLock) {
+                for (id in ids.asReversed()) {
+                    if (pendingAckIds.size >= MAX_QUEUED_ACKS) {
+                        pendingAckIds.removeLast()
+                    }
+                    pendingAckIds.addFirst(id)
+                }
+            }
+        }
         val s = session
-        val browser = s.browser ?: return
-        if (s.authToken.isEmpty()) return
+        val browser = s.browser
+        if (browser == null || s.authToken.isEmpty()) {
+            requeueAcks()
+            return
+        }
         val req = AckMessageRequest(
             authData = AuthMessage(
                 requestID = UUID.randomUUID().toString(),
@@ -735,13 +786,18 @@ class GmProtocolClient(
         )
         val url = "${activeHost()}/\$rpc/google.internal.communications.instantmessaging.v1.Messaging/AckMessages"
         val body = PbLiteCodec.encodeAckMessageRequest(req).toString()
-        runCatching {
+        try {
             executeHttpWithRetry {
                 applyStandardHeaders(
                     Request.Builder().url(url).post(body.toRequestBody(MEDIA_TYPE_PBLITE)),
                     contentType = CONTENT_TYPE_PBLITE,
                 ).build()
             }
+        } catch (e: CancellationException) {
+            requeueAcks()
+            throw e
+        } catch (_: Exception) {
+            requeueAcks()
         }
     }
 
@@ -818,6 +874,14 @@ class GmProtocolClient(
                 postEventTimeoutMs = postEventTimeoutMs,
                 onDataEventCounter = { eventCount.incrementAndGet() },
             )
+        }.onFailure { e ->
+            if (e is GmProtocolException &&
+                (e.code == "authentication_failed" || e.code == "unpaired")
+            ) {
+                updateSession { it.copy(paired = false) }
+                onConnectionStateChanged?.invoke(false, e.message)
+                onUnpaired?.invoke(e.message)
+            }
         }
         flushAcks()
         return eventCount.get()
@@ -927,21 +991,21 @@ class GmProtocolClient(
                 pairData.paired?.let { paired ->
                     val td = paired.tokenData
                     val ttlMicros = if (td != null && td.ttl > 0L) td.ttl else DEFAULT_TOKEN_TTL_MICROS
-                    updateSession(
-                        session.copy(
-                            mobile = paired.mobile ?: session.mobile,
-                            browser = paired.browser ?: session.browser,
-                            authToken = td?.tachyonAuthToken?.takeIf { it.isNotEmpty() } ?: session.authToken,
+                    updateSession { current ->
+                        current.copy(
+                            mobile = paired.mobile ?: current.mobile,
+                            browser = paired.browser ?: current.browser,
+                            authToken = td?.tachyonAuthToken?.takeIf { it.isNotEmpty() } ?: current.authToken,
                             authTokenExpiresAtMs = if (td != null) {
                                 System.currentTimeMillis() + (ttlMicros / 1000L)
-                            } else session.authTokenExpiresAtMs,
+                            } else current.authTokenExpiresAtMs,
                             paired = true,
                         )
-                    )
+                    }
                     onPaired?.invoke(paired)
                 }
                 pairData.revoked?.let {
-                    updateSession(session.copy(paired = false))
+                    updateSession { it.copy(paired = false) }
                     onUnpaired?.invoke("Pairing revoked on phone")
                 }
                 return true
@@ -956,7 +1020,7 @@ class GmProtocolClient(
                     rpc.encryptedData.isEmpty() &&
                     rpc.unencryptedData.contentEquals(GAIA_LOGGED_OUT_SENTINEL)
                 ) {
-                    updateSession(session.copy(paired = false))
+                    updateSession { it.copy(paired = false) }
                     onUnpaired?.invoke("Signed out from Google Messages on phone")
                     return true
                 }
@@ -1096,7 +1160,7 @@ class GmProtocolClient(
 
     suspend fun setActiveSession() {
         val newSessionId = UUID.randomUUID().toString()
-        updateSession(session.copy(sessionId = newSessionId))
+        updateSession { it.copy(sessionId = newSessionId) }
         sendRpc(
             action = GmActionType.GET_UPDATES,
             payloadBytes = ByteArray(0),
