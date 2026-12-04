@@ -1152,7 +1152,6 @@ describe("assistant outcome and action presentation", () => {
       pendingToolCallCount: 0,
       toolNames: ["run_code"],
     },
-    seedMemoryCount: 1,
   })
   const steeredParts = [
     { type: "seed_memories" as const, content: '{"memories":[]}' },
