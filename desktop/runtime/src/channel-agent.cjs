@@ -6,6 +6,33 @@ const {
   serviceCapability,
 } = require("./account-mux.cjs")
 
+function projectSlackAttachment(att) {
+  if (!att || typeof att !== "object") return null
+  return {
+    id: typeof att.id === "string" ? att.id : "",
+    filename: typeof att.filename === "string" ? att.filename : "",
+    contentType: typeof att.contentType === "string" ? att.contentType : "",
+    sizeBytes: Number.isFinite(att.sizeBytes) ? att.sizeBytes : 0,
+    downloadedOnDisk: Boolean(att.downloadedOnDisk),
+  }
+}
+
+function projectSlackFile(file) {
+  if (!file || typeof file !== "object") return null
+  return {
+    id: typeof file.id === "string" ? file.id : "",
+    accountId: typeof file.accountId === "string" ? file.accountId : "",
+    channelIds: Array.isArray(file.channelIds) ? file.channelIds : [],
+    filename: typeof file.filename === "string" ? file.filename : "",
+    title: typeof file.title === "string" ? file.title : "",
+    contentType: typeof file.contentType === "string" ? file.contentType : "",
+    filetype: typeof file.filetype === "string" ? file.filetype : "",
+    sizeBytes: Number.isFinite(file.sizeBytes) ? file.sizeBytes : 0,
+    createdAt: typeof file.createdAt === "string" ? file.createdAt : "",
+    downloadedOnDisk: Boolean(file.downloadedOnDisk),
+  }
+}
+
 // Per-task loopback bridge for Ditto Local chat agent tools (starting with
 // Discord; generic by service so Telegram and other local chat apps can plug in
 // next). The sandboxed agent receives only an ephemeral loopback port + bearer
@@ -170,7 +197,11 @@ async function startChannelAgent({
               timestamp: msg.timestamp || "",
               replyToId: msg.replyToId || "",
               ...(service === "slack" && Array.isArray(msg.attachments)
-                ? { attachments: msg.attachments }
+                ? {
+                    attachments: msg.attachments
+                      .map(projectSlackAttachment)
+                      .filter(Boolean),
+                  }
                 : {}),
               author: msg.author
                 ? {
@@ -205,7 +236,27 @@ async function startChannelAgent({
             service,
             accountId: target.accountId,
             query,
-            results: Array.isArray(hits) ? hits : [],
+            results: (Array.isArray(hits) ? hits : []).map((hit) => ({
+              id: hit.id || "",
+              channelId: hit.channelId || "",
+              channelTitle: hit.channelTitle || "",
+              channelKind: hit.channelKind || "channel",
+              workspaceName: hit.workspaceName || "",
+              content: hit.content || "",
+              timestamp: hit.timestamp || "",
+              replyToId: hit.replyToId || "",
+              author: hit.author
+                ? {
+                    id: hit.author.id || "",
+                    displayName: hit.author.displayName || "",
+                    handle: hit.author.handle || "",
+                    isSelf: Boolean(hit.author.isSelf),
+                  }
+                : null,
+              attachments: Array.isArray(hit.attachments)
+                ? hit.attachments.map(projectSlackAttachment).filter(Boolean)
+                : [],
+            })),
           }
           break
         }
@@ -228,7 +279,9 @@ async function startChannelAgent({
           result = {
             service,
             accountId: target.accountId,
-            files: Array.isArray(files) ? files : [],
+            files: (Array.isArray(files) ? files : [])
+              .map(projectSlackFile)
+              .filter(Boolean),
           }
           break
         }

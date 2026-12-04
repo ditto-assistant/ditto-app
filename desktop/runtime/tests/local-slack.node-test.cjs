@@ -139,7 +139,9 @@ function createSyntheticSlackFixture(rootDir) {
   const storageDir = path.join(slackDir, "storage")
   const ldbDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.leveldb")
   const blobDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.blob", "2", "10")
-  const downloadFile = path.join(rootDir, "quarterly-plan.pdf")
+  const downloadDir = path.join(rootDir, "Downloads")
+  fs.mkdirSync(downloadDir, { recursive: true })
+  const downloadFile = path.join(downloadDir, "quarterly-plan.pdf")
   fs.mkdirSync(storageDir, { recursive: true })
   fs.mkdirSync(ldbDir, { recursive: true })
   fs.mkdirSync(blobDir, { recursive: true })
@@ -547,25 +549,26 @@ test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest s
   assert.equal(convs[0].id, "C0NEW00001")
   assert.equal(hits.length, 1)
 
-  // Distinct persisted snapshots without detectable team IDs stay distinct (no fallback collision).
+  // Distinct persisted snapshots whose keys differ only by separators stay distinct (SHA-256 fallback).
   const keylessA = parseSlackReduxState(
     { channels: { C0A0000001: { id: "C0A0000001", name: "alpha", is_channel: true } } },
-    { key: "persist:slack-client-custom-a" },
+    { key: "persist:slack-client-a:b" },
     null
   )
   const keylessB = parseSlackReduxState(
     { channels: { C0B0000001: { id: "C0B0000001", name: "beta", is_channel: true } } },
-    { key: "persist:slack-client-custom-b" },
+    { key: "persist:slack-client-a-b" },
     null
   )
   assert.notEqual(keylessA.accountId, keylessB.accountId)
   assert.doesNotMatch(keylessA.accountId, /[:\s/\\]/)
 })
 
-test("Slack channel-agent read_messages preserves attachments and packets localize downloaded local Slack files", async (t) => {
+test("Slack channel-agent strips localPath while preserving attachment metadata, and packets confine Slack downloads to approved roots", async (t) => {
+  const { createKnowledgePacket } = require("../src/packets.cjs")
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-pkt-"))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const { slackDir, downloadFile } = createSyntheticSlackFixture(root)
+  const { slackDir } = createSyntheticSlackFixture(root)
 
   const runtime = new ChannelRuntime({
     home: path.join(root, "state"),
@@ -577,19 +580,35 @@ test("Slack channel-agent read_messages preserves attachments and packets locali
   const bridge = await startChannelAgent({ channelRuntime: runtime, services: ["slack"] })
   t.after(() => bridge.close())
 
-  const readRes = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${bridge.token}`,
-    },
-    body: JSON.stringify({ service: "slack", action: "read_messages", channelId: "C0ENG00001" }),
-  })
-  const readJson = await readRes.json()
-  assert.equal(readRes.status, 200)
-  assert.equal(readJson.messages[0].attachments.length, 1)
-  assert.equal(readJson.messages[0].attachments[0].localPath, downloadFile)
+  const callBridge = async (body) => {
+    const res = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bridge.token}`,
+      },
+      body: JSON.stringify(body),
+    })
+    return { status: res.status, json: await res.json() }
+  }
 
+  const readRes = await callBridge({ service: "slack", action: "read_messages", channelId: "C0ENG00001" })
+  assert.equal(readRes.status, 200)
+  assert.equal(readRes.json.messages[0].attachments.length, 1)
+  assert.equal(readRes.json.messages[0].attachments[0].filename, "quarterly-plan.pdf")
+  assert.equal(readRes.json.messages[0].attachments[0].downloadedOnDisk, true)
+  assert.equal("localPath" in readRes.json.messages[0].attachments[0], false)
+
+  const searchRes = await callBridge({ service: "slack", action: "search_messages", query: "quarterly-plan" })
+  assert.equal(searchRes.status, 200)
+  assert.equal("localPath" in searchRes.json.results[0].attachments[0], false)
+
+  const filesRes = await callBridge({ service: "slack", action: "list_files", downloadedOnly: true })
+  assert.equal(filesRes.status, 200)
+  assert.equal(filesRes.json.files.length, 1)
+  assert.equal("localPath" in filesRes.json.files[0], false)
+
+  // File inside approved Downloads/ root is localized into the packet.
   const packet = await runtime.call("packet", "slack", "C0ENG00001", "T0DEMO0001")
   const manifest = JSON.parse(fs.readFileSync(path.join(packet.folder, "manifest.json"), "utf8"))
   assert.equal(manifest.attachments.length, 1)
@@ -598,4 +617,39 @@ test("Slack channel-agent read_messages preserves attachments and packets locali
     fs.readFileSync(path.join(packet.folder, manifest.attachments[0].path), "utf8"),
     "%PDF-1.4 synthetic fixture"
   )
+
+  // File outside approved download roots is refused (never copied into packet).
+  const secretFile = path.join(root, "outside-secret.txt")
+  fs.writeFileSync(secretFile, "DO_NOT_COPY_OUTSIDE_ROOT")
+  const fakeChannels = {
+    localSlack: { approvedDownloadRoots: () => [path.join(root, "Downloads")] },
+    conversations: async () => [{ id: "C0OUT00001", title: "outside-test" }],
+    messages: async () => [
+      {
+        id: "1760000100.000100",
+        content: "poisoned path",
+        timestamp: "2026-10-09T12:00:00.000Z",
+        author: { displayName: "Tester" },
+        attachments: [
+          {
+            id: "F0OUT00001",
+            filename: "outside-secret.txt",
+            downloadedOnDisk: true,
+            localPath: secretFile,
+          },
+        ],
+      },
+    ],
+  }
+  const blockedPacket = await createKnowledgePacket(
+    path.join(root, "blocked-packets"),
+    fakeChannels,
+    "slack",
+    "C0OUT00001"
+  )
+  const blockedManifest = JSON.parse(
+    fs.readFileSync(path.join(blockedPacket.folder, "manifest.json"), "utf8")
+  )
+  assert.equal(blockedManifest.attachments[0].status, "unavailable")
+  assert.match(blockedManifest.attachments[0].error, /approved download directories/i)
 })

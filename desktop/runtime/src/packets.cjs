@@ -1,4 +1,5 @@
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -134,14 +135,35 @@ async function createKnowledgePacket(
               bytes = await download(url, Math.min(MAX_ATTACHMENT_BYTES, remaining));
             } else {
               const limit = Math.min(MAX_ATTACHMENT_BYTES, remaining);
+              const approvedRoots =
+                typeof channels?.localSlack?.approvedDownloadRoots === "function"
+                  ? channels.localSlack.approvedDownloadRoots()
+                  : [path.join(os.homedir(), "Downloads")];
               const lstat = await fs.lstat(slackLocalPath);
               if (!lstat.isFile() || lstat.isSymbolicLink()) {
                 throw new Error("Local Slack attachment is not a regular file.");
               }
+              const realFile = await fs.realpath(slackLocalPath);
+              let insideApprovedRoot = false;
+              for (const rootDir of approvedRoots) {
+                if (typeof rootDir !== "string" || !rootDir) continue;
+                try {
+                  const realRoot = await fs.realpath(rootDir);
+                  if (realFile === realRoot || realFile.startsWith(`${realRoot}${path.sep}`)) {
+                    insideApprovedRoot = true;
+                    break;
+                  }
+                } catch {
+                  // Ignore missing approved root.
+                }
+              }
+              if (!insideApprovedRoot) {
+                throw new Error("Local Slack attachment is outside approved download directories.");
+              }
               if (lstat.size > limit) {
                 throw new Error("Local Slack attachment exceeds packet size limit.");
               }
-              bytes = await fs.readFile(slackLocalPath);
+              bytes = await fs.readFile(realFile);
               if (bytes.length > limit) {
                 throw new Error("Local Slack attachment exceeds packet size limit.");
               }

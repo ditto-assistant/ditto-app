@@ -1,5 +1,6 @@
 "use strict"
 
+const crypto = require("node:crypto")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -1024,11 +1025,10 @@ function parseSlackReduxState(redux, meta = {}, rootState = null) {
     teamId = rootState.selectedWorkspaceId
   }
   if (!teamId) {
-    const keySlug =
+    teamId =
       typeof meta.key === "string" && meta.key
-        ? meta.key.replace(/[\s\x00-\x1f/\\:]+/g, "-").slice(0, 200)
-        : ""
-    teamId = keySlug ? `local-workspace-${keySlug}` : "local-workspace"
+        ? `local-workspace-k${crypto.createHash("sha256").update(meta.key).digest("hex").slice(0, 32)}`
+        : "local-workspace"
   }
 
   const rootWs = rootState?.workspaces?.get(teamId)
@@ -1511,11 +1511,26 @@ class LocalSlackReader {
       : typeof options.dataDir === "string" && options.dataDir.trim()
         ? [{ kind: "custom", dir: options.dataDir.trim() }]
         : null
+    this.customDownloadDirs =
+      Array.isArray(options.downloadDirs) && options.downloadDirs.length > 0
+        ? options.downloadDirs
+        : null
     this.cacheTtlMs =
       typeof options.cacheTtlMs === "number" && options.cacheTtlMs >= 0
         ? options.cacheTtlMs
         : CACHE_TTL_MS
     this.cached = null
+  }
+
+  approvedDownloadRoots() {
+    if (this.customDownloadDirs) return [...this.customDownloadDirs]
+    const roots = [path.join(this.homeDir, "Downloads")]
+    if (this.customDirs) {
+      for (const entry of this.customDirs) {
+        roots.push(path.join(path.dirname(entry.dir), "Downloads"))
+      }
+    }
+    return [...new Set(roots)]
   }
 
   candidates() {
