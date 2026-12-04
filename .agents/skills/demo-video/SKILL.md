@@ -5,9 +5,9 @@ description: Produce and package a narrated Ditto product demo from the simulato
 
 # Demo video
 
-One pipeline, many videos. The worked example `examples/discord-byob/` made the
-"Bring your own Discord bot" video end to end (86 s, about 10 MB). Copy it for
-each new video.
+One pipeline, many videos. Six worked examples under `examples/` each made one
+video end to end (see [Worked examples](#worked-examples)). Copy the closest one
+for each new video.
 
 ```
 record.ts (Playwright)  ──► <work>/rec/<scene>/frames + events.json
@@ -106,10 +106,56 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
   assistant" agents from the sidebar. It also opens a fresh Main Ditto chat and
   hides the "Jump to latest" pill, which otherwise covers cards while they
   scroll.
+- Every `record.ts` reads `SIM_URL` (default `http://127.0.0.1:3011`) through
+  `SIM_URL` in `record-lib.ts`, and adds its own query string, such as
+  `?demo&scenario=workflow-questions`. To record against another port:
+  `SIM_URL=http://127.0.0.1:3031 bun examples/<slug>/record.ts <work-dir>`.
 - Keep one Ditto page open for the whole recording. Simulator state lives in
-  the page.
+  the page. A video that shows a second person needs a second browser
+  context, like a second laptop: `newContext(browser)` from `record-lib.ts`
+  (see `examples/share-memory`). Pages in one context share storage and the
+  app's persisted query cache.
+- **Check production feature flags before filming.** The simulator turns every
+  flag on, so a video can show a feature users don't have. Look the flags up
+  (Backroom `list_feature_flags`) and turn off the ones users have off in the
+  recorder, before the app loads:
+  `sessionStorage.setItem("ditto-simulator-flags", JSON.stringify({ memory_facts: false }))`
+  in `ctx.addInitScript` (see `examples/memory-graph`).
+- **Frame variants** (`scripts/frame.html`, set per `chrome` entry in
+  `video.json`): a Chrome window with tabs and an address bar; plus an optional
+  `"profile": {"name": "Maya", "color": "#e8710a"}` chip, for videos that cut
+  between two people's browsers; or `{"app": "<window title>"}`, a native app
+  window with a plain title bar for editor and terminal scenes.
 - Capture is 1600×900 CSS px. Headless screencast ignores device scale, so
   don't raise it. Compose for that size.
+
+## Worked examples
+
+Each directory has `record.ts`, `video.json` and any local `site/` renders. Its
+simulator fixtures stay behind its `?scenario=` or `?demo`, so the default
+simulator is unchanged.
+None of these manifests has a `tts`, `music` or `sfx` block yet, so they
+render with the Kokoro voice and default sound. Before re-recording one, pick
+its voice and score (see [Voice](#voice) and [Music and sound](#music-and-sound)).
+
+- `discord-byob`: bring your own Discord bot, from the inline setup card to
+  `/ditto ask:` in a local Discord render.
+- `import-skill`: import a SKILL.md from a GitHub render as a guide, then @ it
+  in chat and Ditto follows it (`src/simulator/streams/guideInChat.ts`).
+- `share-memory`: Maya shares her Personal Space with Sam, and Sam's Ditto
+  answers from it only after he subscribes. Two browser contexts, profile
+  chips (`?scenario=share-memory` and `share-memory-friend`,
+  `src/simulator/scenarios/shareMemory.ts`).
+- `workflow-asks`: workflows that stop and ask a question on the chat card or
+  in a notification, then carry on (`?scenario=workflow-questions`,
+  `src/simulator/scenarios/workflowQuestions.ts`).
+- `memory-graph`: browse memories as a topic graph, open a source, delete an
+  outdated memory and see the answer change (`?demo` persona,
+  `src/simulator/demoMemoryPersona.ts`).
+- `workflows-as-code`: a workflow in a repo as TOML and TypeScript, checked
+  with tsc and applied with the CLI, then run and updated in the app. App-window
+  frames; the recorder applies it with `__dittoSimulator.applyWorkflow`
+  (`src/simulator/workflowApply.ts`).
 
 ## Write a new video
 
@@ -117,7 +163,7 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
    ask Ditto → do the thing → the payoff in the other app. Open on a plain
    request in Ditto's composer, like "Hey, I want to …", and end on the result
    happening for other people.
-2. **Copy the example**: `cp -r examples/discord-byob examples/<slug>`.
+2. **Copy the closest example**: `cp -r examples/discord-byob examples/<slug>`.
 3. **`video.json`**: `vo` holds one line per scene, plus an outro line. Pick a
    voice for this video (see [Voice](#voice)) rather than reusing the last
    video's. Lines are spoken as written, so spell out

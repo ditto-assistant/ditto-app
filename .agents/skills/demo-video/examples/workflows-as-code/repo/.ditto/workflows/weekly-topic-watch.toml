@@ -1,0 +1,37 @@
+managed = true
+name = "Weekly topic watch"
+slug = "weekly-topic-watch"
+description = "Gather recent notes and web updates on tracked topics, summarize what changed, and save a weekly brief."
+enabled = true
+
+[schedule]
+cron = "0 9 * * 1"
+timezone = "UTC"
+
+[[steps]]
+key = "gather"
+name = "Gather memories and web results"
+kind = "script"
+script_file = "workflows/weekly-topic-watch/gather.ts"
+allowed_tools = ["search_memories", "search_web"]
+timeout_seconds = 120
+max_tool_calls = 4
+
+[[steps]]
+key = "summarize"
+name = "Summarize changes"
+kind = "agentic"
+goal_file = "prompts/weekly-topic-watch.md"
+allowed_tools = ["read_links", "search_memories"]
+timeout_seconds = 300
+max_tool_calls = 10
+max_turns = 6
+
+[[steps]]
+key = "deliver"
+name = "Save brief and notify"
+kind = "script"
+script_file = "workflows/weekly-topic-watch/deliver.ts"
+allowed_tools = ["save_memory", "notify_me"]
+timeout_seconds = 120
+max_tool_calls = 4

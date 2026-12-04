@@ -1,6 +1,6 @@
 /**
  * "Bring your own Discord bot" — the worked example for ../../SKILL.md.
- * Ditto scenes: the real simulator build at 127.0.0.1:3011 (?demo).
+ * Ditto scenes: the real simulator build on SIM_URL (default 127.0.0.1:3011), ?demo.
  * Discord scenes: local renders in ./site (file://), all data fictional.
  *
  * usage: bun record.ts <work-dir>
