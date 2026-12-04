@@ -36,11 +36,15 @@ import {
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
 import {
+  inboxConnectedAnswer,
+  useConnectedInboxApps,
+} from "./inboxConnectedAnswer"
+import {
   inboxFirstSetupAnswered,
   needsEncryptionOffer,
 } from "./inboxFirstSteps"
 import { reportSetupWrite } from "./reportSetupWrite"
-import { claimSetupFollowUp } from "./setupFollowUp"
+import { answerSetupStep, claimSetupFollowUp } from "./setupFollowUp"
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
@@ -224,6 +228,45 @@ export default function ConversationalOnboardingController(props: {
         void patch.mutate({ completed: true }).catch(() => undefined)
       })
       return stop
+    }
+  )
+
+  // A Gmail or Google Calendar connection answers the inbox question even
+  // when the setup chat's card is gone by the time it lands. The backend
+  // queues Ditto's "Connected Gmail" turn in Main as the connection completes,
+  // and that first message swaps Main's empty state (the setup chat) for its
+  // messages, often before the card's catalog refetch shows the app as
+  // connected. The card then never records `inbox`, so the encryption offer
+  // never comes and the onboarding guide keeps offering Gmail. This controller
+  // outlives that swap, so it records the same answer from the same catalog;
+  // an account left stranded that way is answered on its next visit.
+  const awaitingInbox = () => {
+    if (reconsent || !inboxFirst() || props.setupFinished()) return false
+    if (!props.termsAccepted()) return false
+    if (!aiConsent.isLoading() && !aiConsent.hasAccepted()) return false
+    const inbox = props.steps().inbox
+    return inbox !== "completed" && inbox !== "skipped"
+  }
+  const connectedInbox = useConnectedInboxApps(awaitingInbox)
+  const answeredInbox = new Set<string>()
+  createEffect(
+    () => (awaitingInbox() ? connectedInbox().join(",") : ""),
+    (connected) => {
+      if (!connected) return
+      const uid = untrack(() => props.uid)
+      if (answeredInbox.has(uid)) return
+      answeredInbox.add(uid)
+      // A failure reports itself with a retry (answerSetupStep).
+      void answerSetupStep(
+        {
+          t,
+          uid: () => untrack(() => props.uid),
+          save: (body) => patch.mutate(body),
+          delivered: (delivery) =>
+            conversation?.invalidateConversation(delivery.threadId || "main"),
+        },
+        inboxConnectedAnswer(connected.split(","))
+      )
     }
   )
 
