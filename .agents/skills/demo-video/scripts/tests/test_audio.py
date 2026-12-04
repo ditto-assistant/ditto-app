@@ -220,7 +220,7 @@ class Cues(Fixture):
     def test_cues_shape_the_file_music_in_the_mix(self):
         track = self.root / "flat.wav"
         sf.write(track, np.full((SR * 30, 2), 0.1), SR)
-        base = {"file": str(track), "fadeIn": 0, "fadeOut": 0, "duckDb": 0}
+        base = {"file": str(track), "fadeIn": 0, "fadeOut": 0, "duckDb": 0, "normalize": False}
         M = {**self.M, "outroVo": None, "vo": {}, "music": base}
         rows = [{**r, "vo": None} for r in self.rows]
         cut = audio.Cut(rows, self.cut.total, self.main_end, 0.0)
@@ -230,7 +230,7 @@ class Cues(Fixture):
         self.assertAlmostEqual(lvl(9.0) / lvl(5.0), 0.1, places=3)
         # and the same through mix(): the music drops 20 dB after s2 starts
         out = audio.mix({**M, "music": {**base, "cues": [{"at": "s2", "gainDb": -20, "ramp": 0.01}]}, "sfx": {"gainDb": -200}}, self.work, cut, False)
-        lin = np.arctanh(out[:, 0] / 0.89)  # undo the final soft clip
+        lin = out[:, 0]  # a music file selects the linear bus limiter, which doesn't engage here
         self.assertAlmostEqual(np.abs(lin[int(9 * SR):int(9.5 * SR)]).mean() / np.abs(lin[int(5 * SR):int(5.5 * SR)]).mean(), 0.1, delta=0.002)
 
 
@@ -412,7 +412,7 @@ class SoundEffects(Fixture):
     def test_success_kit_type_wins_over_chime(self):
         fx = audio.Sfx({"kit": str(self.kit({"success": 2, "chime": 2}))}, self.work, None, "t")
         self.assertEqual(fx.sound("success")[1], "success")
-        self.assertEqual(fx.sound("card")[1], "chime")
+        self.assertEqual(fx.sound("card")[1], "success")  # card tries card, then success, then chime
 
     def test_palette_mix_is_reproducible_per_seed(self):
         cfg = {"palette": "glass", "seed": 11}
@@ -452,7 +452,7 @@ class SoundEffects(Fixture):
         self.assertEqual(a.shape[1], 2)
         self.assertTrue(np.array_equal(a, b))
         self.assertFalse(np.array_equal(a[:, 0], a[:, 1]))  # stereo music survives
-        self.assertLessEqual(np.abs(a).max(), 0.89)
+        self.assertLessEqual(np.abs(a).max(), audio.db(-1.0) + 1e-9)  # the bus limiter's ceiling
 
 
 class AudioOnlyRebuild(Fixture):

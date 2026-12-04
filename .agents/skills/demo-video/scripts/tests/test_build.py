@@ -7,6 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
+
 from helpers import SCRIPTS, load, make_work
 
 audio = load("audio")
@@ -93,10 +96,48 @@ class AudioOnlyCli(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def build(self, M):
+    def build(self, M, *flags):
         self.manifest.write_text(json.dumps(M))
-        return subprocess.run([sys.executable, "-I", str(SCRIPTS / "build.py"), str(self.manifest), str(self.work), "--audio-only"],
+        return subprocess.run([sys.executable, "-I", str(SCRIPTS / "build.py"), str(self.manifest), str(self.work), "--audio-only", *flags],
                               capture_output=True, text=True, env={**os.environ})
+
+    def ebur128(self, f):
+        """Integrated loudness and true peak, measured by ffmpeg (independent of audio.py)."""
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(f), "-map", "0:a", "-af", "ebur128=peak=true",
+                            "-f", "null", "-"], capture_output=True, text=True, check=True).stderr
+        summary = r[r.rindex("Summary:"):]
+        lufs = float(summary.split("I:")[1].split("LUFS")[0])
+        tp = float(summary.split("True peak:")[1].split("Peak:")[1].split("dBFS")[0])
+        return lufs, tp
+
+    def test_master_is_48k_at_most_minus_1_dbtp_even_with_a_hot_transient(self):
+        # a loud click kit at +18 dB: the old single-pass loudnorm let peaks like this through
+        kit = self.work / "kit"
+        kit.mkdir()
+        x = np.zeros(2400)
+        x[10:14] = [1, -1, 1, -1]
+        sf.write(kit / "click_01.wav", x, 48000)
+        r = self.build({**self.M, "sfx": {"kit": "kit/", "palette": "analog", "gainDb": 18}})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = self.work / "out/Test.mp4"
+        rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
+                               "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(rate, "48000")
+        lufs, tp = self.ebur128(out)
+        self.assertLessEqual(tp, -1.0)
+        self.assertAlmostEqual(lufs, -16.0, delta=1.0)
+        self.assertIn("AAC true peak", r.stdout)
+
+    def test_stems_and_margin_report(self):
+        r = self.build(self.M, "--stems")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for name in ("voice", "music", "sfx"):
+            v, sr = sf.read(self.work / f"build/stems/{name}.wav")
+            self.assertEqual(sr, 48000)
+            self.assertGreater(np.abs(v).max(), 0)
+        rep = json.loads((self.work / "build/stems/report.json").read_text())
+        self.assertGreater(rep["speakingWindows"], 0)
+        self.assertIn("voice over music while speaking", r.stdout)
 
     def test_matching_manifest_remixes(self):
         r = self.build(self.M)

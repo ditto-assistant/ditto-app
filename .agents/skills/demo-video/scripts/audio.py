@@ -10,12 +10,17 @@ Three manifest blocks drive it, and all are optional:
                      {"at": 12.5, "gainDb": -40, "ramp": 0.3},
                      {"scene": "s4", "event": "pause", "gainDb": -40}]}
   "sfx": {"kit": "sfx/", "palette": "wood", "gainDb": -4, "seed": 3}
+  "mix": {"limiter": true}
 
 With neither block the mix is sample-identical to the original pipeline: the
-synthesized Fmaj7-Am7-Dm9-Cmaj9 bed and the "classic" UI sounds.
-"""
-from __future__ import annotations
+synthesized Fmaj7-Am7-Dm9-Cmaj9 bed, the "classic" UI sounds and the original
+peak-scaled soft clip. A music file, an sfx palette or kit, or "mix.limiter"
+switches the bus to a look-ahead limiter instead. `master()` then sets the
+final loudness (-16 LUFS) and true peak for every video.
 
+Loadable on its own: no postponed annotations, so importlib can exec it
+without registering it in sys.modules first.
+"""
 import json
 import subprocess
 import tempfile
@@ -27,7 +32,8 @@ from typing import Callable
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import butter, resample_poly, sosfilt
+from scipy.ndimage import minimum_filter1d, uniform_filter1d
+from scipy.signal import butter, lfilter, resample_poly, sosfilt
 
 SR = 48000
 CTRL = 100  # control rate (Hz) for envelopes and automation
@@ -311,7 +317,22 @@ def weighted_rms_db(x: np.ndarray) -> float:
     return 20 * np.log10(np.sqrt(np.mean(y**2)) + 1e-12)
 
 
-def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: int) -> np.ndarray:
+def align_offset(cfg: dict, cut: "Cut | None") -> float:
+    """music.alignBar: the track offset that puts bar `bar` (bar 1 = the track's
+    first sample) on a scene start, event or second of the video. Negative
+    means the track starts after the video does."""
+    ab = cfg["alignBar"]
+    if "offset" in cfg:
+        raise ValueError("music: give either offset or alignBar, not both")
+    if cut is None:
+        raise ValueError("music.alignBar needs the cut")
+    bar_s = 60 / float(ab["bpm"]) * float(ab.get("beatsPerBar", 4))
+    at = ab.get("at", 0.0)
+    cue = at if isinstance(at, dict) else {"at": at}
+    return (float(ab.get("bar", 1)) - 1) * bar_s - cue_time(cue, cut)
+
+
+def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: int, cut: "Cut | None" = None) -> np.ndarray:
     """A rendered track (OmniSynth or any WAV/FLAC/MP3) laid under the cut.
     Returns (n, 2). The track is first normalized to MUSIC_REF_DB weighted RMS
     (about a streaming master), so gainDb means the same for every render."""
@@ -319,11 +340,18 @@ def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: 
     tr = read_audio(path)
     if tr.ndim == 1:
         tr = np.stack([tr, tr], axis=1)
-    tr = tr[int(float(cfg.get("offset", 0)) * SR) :]
+    offset = align_offset(cfg, cut) if cfg.get("alignBar") else float(cfg.get("offset", 0))
+    if offset < 0:  # the track starts after the video does
+        tr = np.concatenate([np.zeros((int(round(-offset * SR)), 2)), tr])
+    else:
+        tr = tr[int(round(offset * SR)) :]
     if not len(tr):
-        raise ValueError(f"music: offset {cfg.get('offset')} is past the end of {path.name}")
+        raise ValueError(f"music: offset {offset:.2f}s is past the end of {path.name}")
     if cfg.get("normalize", True):
-        tr = tr * db(MUSIC_REF_DB - weighted_rms_db(tr))
+        level = weighted_rms_db(tr)
+        if level < -70:  # silence or DC: nothing to normalize, and the gain would explode
+            raise ValueError(f"music: {path.name} is near-silent after a 150 Hz high-pass ({level:.0f} dB); set normalize: false to use it as is")
+        tr = tr * db(MUSIC_REF_DB - level)
     tr = tr * db(float(cfg.get("gainDb", -12)))
     fade_in, fade_out = float(cfg.get("fadeIn", 1.5)), float(cfg.get("fadeOut", 3.0))
     m = min(n, int(total * SR))  # the picture ends at `total`; the buffer runs 0.5 s past it
@@ -414,6 +442,50 @@ def intro_hit(buf, rng, intro_len):
     place(buf, tone(783.99, 2.5, d=0.9, harm=(1, .3)) * 0.18, intro_len - 0.9)
 
 
+NOTE_NAMES = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
+
+
+def note_midi(note) -> float:
+    """60, "C5" (= MIDI 72, the scientific octave + 1 like Strudel), "F#4", "Bb5"."""
+    if isinstance(note, (int, float)):
+        return float(note)
+    t = str(note).strip()
+    try:
+        pc = NOTE_NAMES[t[0].lower()]
+        acc = t[1:].count("#") - t[1:].count("b")
+        octave = int(t.lstrip("abcdefgABCDEFG#b") or 4)
+    except (KeyError, IndexError, ValueError):
+        raise ValueError(f"sfx.intro note {note!r}: use MIDI numbers or names like C5, F#4, Bb5") from None
+    return 12 * (octave + 1) + pc + acc
+
+
+def intro_sound(buf, cfg, fx: "Sfx", intro_len: float) -> None:
+    """sfx.intro: absent/true = the default shimmer + C5/G5 bells, false = none,
+    "kit" = the kit's intro_*.wav with its loudest point on the logo landing,
+    {"notes": [...], "shimmer": true, "gainDb": 0} = bells on your notes."""
+    land = intro_len - 0.9
+    if cfg is False:
+        return
+    if cfg in (None, True):
+        intro_hit(buf, fx.pick.rng, intro_len)
+        return
+    if cfg == "kit":
+        vs = fx.kit.sounds.get("intro")
+        if not vs:
+            raise ValueError("sfx.intro is \"kit\" but the kit has no intro_*.wav")
+        v = vs[fx.pick.index("intro", len(vs))]
+        place(buf, v * 0.5 * fx.gain, max(0.0, land - np.argmax(np.abs(v)) / SR))
+        return
+    if not isinstance(cfg, dict) or not cfg.get("notes"):
+        raise ValueError('sfx.intro: use false, "kit", or {"notes": ["D5", "A5"]}')
+    g = db(float(cfg.get("gainDb", 0)))
+    if cfg.get("shimmer", True):
+        k = int(3.2 * SR)
+        place(buf, bp(fx.pick.rng.standard_normal(k), 3000, 9000) * (np.arange(k) / k) ** 2 * 0.05 * g, 0.2)
+    for i, note in enumerate(cfg["notes"]):
+        place(buf, tone(midi(note_midi(note)), 2.5, d=0.9, harm=(1, .4, .2)) * (0.25 if i == 0 else 0.18) * g, land)
+
+
 # ------------------------------------------------------------------ sfx: palettes
 # Each generator takes an rng and returns one hit at peak ~1. Every call draws
 # fresh pitch, decay and noise, so no two hits are the same waveform.
@@ -502,12 +574,17 @@ PALETTE_NAMES = ["classic", *PALETTES]
 # Which kit types an event tries, in order; a built-in fallback always exists.
 EVENT_TYPES = {
     "click": ["click"], "key": ["key"], "paste": ["paste"], "send": ["send", "whoosh"],
-    "success": ["success", "chime"], "card": ["card", "chime"], "answer": ["answer", "pop"],
-    "message": ["message", "pop"], "tab": ["tab", "whoosh"],
+    "success": ["success", "chime"], "card": ["card", "success", "chime"], "answer": ["answer", "pop"],
+    "message": ["message", "pop"], "react": ["react", "pop"], "tab": ["tab", "whoosh"],
 }
+# Built-in sound for each event when the kit has none of its types.
+BUILTIN = {"success": "chime", "card": "chime", "answer": "pop", "message": "pop", "react": "pop",
+           "send": "whoosh", "tab": "whoosh"}
 # Level per event, matching the original mix, plus an onset offset.
 EVENT_GAIN = {"click": 0.55, "key": 0.35, "paste": 0.4, "send": 0.8, "success": 0.5, "card": 0.5,
-              "answer": 0.6, "message": 0.6, "tab": 0.9}
+              "answer": 0.6, "message": 0.6, "react": 0.45, "tab": 0.9}
+# Pitched sounds sit in the score's key: no pitch jitter unless asked for.
+PITCHED = {"chime", "success", "card", "pop", "answer", "message", "react", "intro"}
 # Built-in levels per sound, normalized to peak 1 above, scaled back to the
 # original's rough peaks so palettes sit at the same place in the mix.
 BUILTIN_PEAK = {"click": 0.9, "key": 0.7, "chime": 0.5, "pop": 0.55, "whoosh": 0.3}
@@ -523,7 +600,7 @@ class Kit:
     sounds: dict[str, list[np.ndarray]] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, folder: Path) -> "Kit":
+    def load(cls, folder: Path, normalize: str = "per-type") -> "Kit":
         if not folder.is_dir():
             raise FileNotFoundError(f"sfx kit {folder} is not a directory")
         sounds: dict[str, list[np.ndarray]] = {}
@@ -532,12 +609,23 @@ class Kit:
                 continue
             kind = f.stem.split("_", 1)[0].lower()
             sounds.setdefault(kind, []).append(mono(read_audio(f)))
-        # normalize each type to its loudest variant, so variants keep their
-        # relative dynamics but kits from different sources land at one level
+        if normalize not in ("per-type", "per-file"):
+            raise ValueError('sfx.normalize: "per-type" or "per-file"')
         for kind, vs in sounds.items():
+            if normalize == "per-file":  # every variant at the same short-term loudness
+                vs = [v / (short_term_rms(v) + 1e-9) for v in vs]
+            # then the type's loudest peak at 1: per-type keeps the variants'
+            # own relative dynamics, per-file evens them out first
             peak = max(np.abs(v).max() for v in vs) + 1e-9
             sounds[kind] = [v / peak for v in vs]
         return cls(sounds)
+
+
+def short_term_rms(v: np.ndarray, win: float = 0.05) -> float:
+    """RMS of the loudest `win`-second stretch: loudness for a short one-shot."""
+    k = max(1, min(len(v), int(win * SR)))
+    ms = np.convolve(v**2, np.ones(k) / k, mode="valid")
+    return float(np.sqrt(ms.max())) if len(ms) else 0.0
 
 
 class Picker:
@@ -564,10 +652,15 @@ class Picker:
         self.last[kind] = i
         return i
 
-    def jitter(self, kind: str, scale: dict | None = None) -> tuple[float, float, float]:
+    def jitter(self, kind: str, *scales: dict | None) -> tuple[float, float, float]:
+        """Ranges: the kind's default (pitched kinds get 0 cents), then each
+        override in order (global sfx.jitter, then sfx.types.<event>.jitter)."""
         cents, gdb, ms = JITTER.get(kind, JITTER_DEFAULT)
-        if scale is not None:
-            cents, gdb, ms = scale.get("pitch", cents), scale.get("gainDb", gdb), scale.get("timeMs", ms)
+        if kind in PITCHED:
+            cents = 0
+        for scale in scales:
+            if scale:
+                cents, gdb, ms = scale.get("pitch", cents), scale.get("gainDb", gdb), scale.get("timeMs", ms)
         u = self.rng.uniform(-1, 1, 3)
         return u[0] * cents, u[1] * gdb, u[2] * ms / 1000
 
@@ -591,18 +684,26 @@ class Sfx:
         if palette not in PALETTES:
             raise ValueError(f"sfx palette {palette!r}: choose one of {', '.join(PALETTES)} (or omit 'sfx' for classic)")
         self.palette = PALETTES[palette]
-        self.kit = Kit.load(resolve_path(cfg["kit"], work, manifest_dir)) if cfg.get("kit") else Kit()
+        norm = cfg.get("normalize", "per-type")
+        self.kit = Kit.load(resolve_path(cfg["kit"], work, manifest_dir), norm) if cfg.get("kit") else Kit()
         seed = cfg.get("seed", zlib.crc32(slug.encode()))
         self.pick = Picker(int(seed), cfg.get("pick", "random"))
         self.jit = cfg.get("jitter")
         self.gain = db(float(cfg.get("gainDb", 0)))
+        self.types = cfg.get("types") or {}
+        unknown = sorted(set(self.types) - set(EVENT_GAIN))
+        if unknown:
+            raise ValueError(f"sfx.types: unknown {', '.join(unknown)} (known: {', '.join(EVENT_GAIN)})")
+
+    def enabled(self, kind: str) -> bool:
+        return self.types.get(kind, {}).get("enabled", True)
 
     def sound(self, kind: str) -> tuple[np.ndarray, str]:
         for k in EVENT_TYPES.get(kind, [kind]):
             vs = self.kit.sounds.get(k)
             if vs:
                 return vs[self.pick.index(k, len(vs))], k
-        base = {"success": "chime", "card": "chime", "answer": "pop", "message": "pop", "send": "whoosh", "tab": "whoosh"}.get(kind, kind)
+        base = BUILTIN.get(kind, kind)
         if base == "paste":  # two quick keys (the kit's, if it has them), like the original
             a, b = (self.sound("key")[0] for _ in range(2))
             return _two(a, b * 0.85, 0.05), "paste"
@@ -610,8 +711,9 @@ class Sfx:
 
     def hit(self, kind: str) -> tuple[np.ndarray, float, float]:
         sig, k = self.sound(kind)
-        cents, gdb, dt = self.pick.jitter(k, self.jit)
-        return repitch(sig, cents), dt, EVENT_GAIN.get(kind, 0.5) * db(gdb) * self.gain
+        t = self.types.get(kind, {})
+        cents, gdb, dt = self.pick.jitter("chime" if kind in PITCHED else k, self.jit, t.get("jitter"))
+        return repitch(sig, cents), dt, EVENT_GAIN.get(kind, 0.5) * db(gdb + float(t.get("gainDb", 0))) * self.gain
 
 
 def palette_sfx(cfg: dict, cut: Cut, n: int, has_intro: bool, work: Path, manifest_dir: Path | None, slug: str) -> np.ndarray:
@@ -619,42 +721,63 @@ def palette_sfx(cfg: dict, cut: Cut, n: int, has_intro: bool, work: Path, manife
     buf = np.zeros(n)
     for i, sc in enumerate(cut.timeline):
         for e in sc["events"]:
-            if e["type"] not in EVENT_GAIN:
+            if e["type"] not in EVENT_GAIN or not fx.enabled(e["type"]):
                 continue  # url, pause and other markers are silent
             sig, dt, g = fx.hit(e["type"])
             chime_lag = 0.05 if e["type"] in ("success", "card") else 0.0
             place(buf, sig, max(0.0, sc["start"] + e["t"] + chime_lag + dt), g)
-        if i:
+        if i and fx.enabled("tab"):
             sig, dt, g = fx.hit("tab")
             place(buf, sig, sc["start"] - 0.12 + dt, g)
     if has_intro:
-        intro_hit(buf, fx.pick.rng, cut.intro)
+        intro_sound(buf, cfg.get("intro"), fx, cut.intro)
     return buf
 
 
 # ------------------------------------------------------------------ the mix
 
 
-def mix(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | None = None) -> np.ndarray:
-    """Final pre-loudnorm mix, shape (n, 2)."""
+@dataclass
+class Stems:
+    voice: np.ndarray  # (n,)
+    music: np.ndarray  # (n,) or (n, 2), at mix level: ducked, cued, gained
+    sfx: np.ndarray  # (n,), at mix level
+    mix: np.ndarray  # (n, 2), after the bus stage, before mastering
+
+
+def legacy_sfx_selected(sfx_cfg: dict | None) -> bool:
+    return not sfx_cfg or (sfx_cfg.get("palette", "classic") == "classic" and not sfx_cfg.get("kit"))
+
+
+def uses_bus_limiter(M: dict) -> bool:
+    """New manifests get a look-ahead bus limiter; old ones keep the original
+    peak-scaled soft clip so they rebuild sample-identically."""
+    explicit = (M.get("mix") or {}).get("limiter")
+    if explicit is not None:
+        return bool(explicit)
+    return bool((M.get("music") or {}).get("file")) or not legacy_sfx_selected(M.get("sfx"))
+
+
+def render(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | None = None) -> Stems:
     n = int((cut.total + 0.5) * SR)
     mix_vo = voice_track(M, work, cut, n)
 
     sfx_cfg = M.get("sfx")
-    if not sfx_cfg or (sfx_cfg.get("palette", "classic") == "classic" and not sfx_cfg.get("kit")):
+    if legacy_sfx_selected(sfx_cfg):
         mix_sfx = legacy_sfx(cut, n, has_intro) * db(float((sfx_cfg or {}).get("gainDb", 0)))
     else:
         mix_sfx = palette_sfx(sfx_cfg, cut, n, has_intro, work, manifest_dir, M.get("slug", "demo"))
+    sfx_term = mix_sfx * 0.9
 
     music = M.get("music") or {"synth": "default"}
     cues = music.get("cues") or []
     if music.get("file"):
-        bed = file_bed(music, work, manifest_dir, cut.total, n)
+        bed = file_bed(music, work, manifest_dir, cut.total, n, cut)
         g = sidechain(mix_vo, float(music.get("duckDb", -10)), float(music.get("duckAttack", 0.08)), float(music.get("duckRelease", 0.45)))
         if cues:
             g = g * 10 ** (automation(cues, cut, n) / 20)
         music_term = bed * g[:, None]
-        mix_ = mix_vo[:, None] + mix_sfx[:, None] * 0.9 + music_term
+        mix_ = mix_vo[:, None] + sfx_term[:, None] + music_term
     else:
         if music.get("synth", "default") != "default":
             raise ValueError(f"music.synth {music['synth']!r}: only 'default' exists")
@@ -663,10 +786,108 @@ def mix(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | Non
         gain = music.get("gain", M.get("musicGain", 1.4)) * db(float(music.get("gainDb", 0)))
         if cues:
             mus = mus * 10 ** (automation(cues, cut, n) / 20)
-        mix_ = mix_vo + mix_sfx * 0.9 + mus * duck * gain
+        music_term = mus * duck * gain
+        mix_ = mix_vo + sfx_term + music_term
         mix_ = np.stack([mix_, mix_], axis=1)
-    # the original's soft clip, applied to the stereo pair
-    return np.tanh(mix_ / max(np.abs(mix_).max(), 1e-9) * 1.3) * 0.89
+    if uses_bus_limiter(M):
+        out = limit(mix_, db(float((M.get("mix") or {}).get("ceilingDb", -1.0))), attack=0.003, hold=0.02)
+    else:  # the original's soft clip, applied to the stereo pair
+        out = np.tanh(mix_ / max(np.abs(mix_).max(), 1e-9) * 1.3) * 0.89
+    return Stems(mix_vo, music_term, sfx_term, out)
+
+
+def mix(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | None = None) -> np.ndarray:
+    """Pre-master mix, shape (n, 2)."""
+    return render(M, work, cut, has_intro, manifest_dir).mix
+
+
+# ------------------------------------------------------------------ limiting and mastering
+
+
+def limit(x: np.ndarray, ceiling: float, *, oversample: int = 1, attack: float = 0.005, hold: float = 0.04) -> np.ndarray:
+    """Look-ahead peak limiter (offline, so the look-ahead is free). The gain
+    needed at each sample is min-filtered over +/- `hold` and then averaged
+    over `attack`; because every average only sees minima that include the
+    sample itself, the result never exceeds `ceiling`. With oversample > 1 the
+    peaks are measured between samples too (true peak)."""
+    x2 = x if x.ndim == 2 else x[:, None]
+    if oversample > 1:
+        up = resample_poly(x2, oversample, 1, axis=0)
+        peak = np.abs(up).max(axis=1)[: len(x2) * oversample].reshape(len(x2), oversample).max(axis=1)
+    else:
+        peak = np.abs(x2).max(axis=1)
+    need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
+    if need.min() >= 1.0:
+        return x
+    a = max(1, int(attack * SR)) | 1
+    h = max(a // 2 + 1, int(hold * SR))
+    g = uniform_filter1d(minimum_filter1d(need, size=2 * h + 1, mode="nearest"), size=a, mode="nearest")
+    g = np.minimum(g, need)
+    return x * (g[:, None] if x.ndim == 2 else g)
+
+
+# BS.1770 K-weighting at 48 kHz (high shelf, then high-pass)
+_K1 = ([1.53512485958697, -2.69169618940638, 1.19839281085285], [1.0, -1.69065929318241, 0.73248077421585])
+_K2 = ([1.0, -2.0, 1.0], [1.0, -1.99004745483398, 0.99007225036621])
+
+
+def lufs(x: np.ndarray) -> float:
+    """Integrated loudness, ITU-R BS.1770 (400 ms blocks, 75 % overlap,
+    -70 LUFS absolute and -10 LU relative gates). Stereo channels sum."""
+    x2 = x if x.ndim == 2 else x[:, None]
+    y = lfilter(*_K2, lfilter(*_K1, x2, axis=0), axis=0)
+    blk, hop = int(0.4 * SR), int(0.1 * SR)
+    if len(y) < blk:
+        return -float("inf")
+    c = np.concatenate([np.zeros((1, y.shape[1])), np.cumsum(y**2, axis=0)])
+    starts = np.arange(0, len(y) - blk + 1, hop)
+    z = ((c[starts + blk] - c[starts]) / blk).sum(axis=1)
+    lk = -0.691 + 10 * np.log10(z + 1e-20)
+    z = z[lk > -70]
+    if not len(z):
+        return -float("inf")
+    rel = -0.691 + 10 * np.log10(z.mean()) - 10
+    z = z[-0.691 + 10 * np.log10(z) > rel]
+    return float(-0.691 + 10 * np.log10(z.mean()))
+
+
+def true_peak_db(x: np.ndarray, oversample: int = 4) -> float:
+    x2 = x if x.ndim == 2 else x[:, None]
+    return float(20 * np.log10(np.abs(resample_poly(x2, oversample, 1, axis=0)).max() + 1e-20))
+
+
+def master(x: np.ndarray, target_lufs: float = -16.0, ceiling_dbtp: float = -2.0) -> tuple[np.ndarray, dict]:
+    """Linear gain to the loudness target, then a true-peak limiter. No
+    dynamic compression, so the mix's balance is kept."""
+    y = x
+    for _ in range(3):  # limiting can shave a little loudness; re-aim
+        y = limit(y * db(target_lufs - lufs(y)), db(ceiling_dbtp), oversample=4, attack=0.002, hold=0.01)
+        if abs(lufs(y) - target_lufs) < 0.1:
+            break
+    return y, {"lufs": round(lufs(y), 2), "truePeakDb": round(true_peak_db(y), 2), "ceilingDb": ceiling_dbtp}
+
+
+# ------------------------------------------------------------------ QA
+
+
+def margin_report(st: Stems) -> dict:
+    """Voice over music while the voice speaks: 400 ms windows, weighted RMS."""
+    hp = butter(2, 150, btype="high", fs=SR, output="sos")
+    win, hop = int(0.4 * SR), int(0.1 * SR)
+
+    def frames_db(x):
+        y = sosfilt(hp, mono(x))
+        c = np.concatenate([[0.0], np.cumsum(y**2)])
+        st_ = np.arange(0, max(1, len(y) - win + 1), hop)
+        return 10 * np.log10((c[np.minimum(st_ + win, len(y))] - c[st_]) / win + 1e-20)
+
+    v, m = frames_db(st.voice), frames_db(st.music)
+    speaking = v > v.max() - 30
+    margin = (v - m)[speaking]
+    if not len(margin):
+        return {"speakingWindows": 0}
+    p = {f"p{q}": round(float(np.percentile(margin, q)), 1) for q in (5, 10, 25, 50, 90)}
+    return {"speakingWindows": int(len(margin)), "minDb": round(float(margin.min()), 1), **p}
 
 
 def cut_from_build(work: Path, total: float, main_end: float, intro: float, xf: float) -> Cut:
