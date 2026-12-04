@@ -123,4 +123,15 @@ describe("assistant response presentation evidence", () => {
       }).copyableText
     ).toBe("Useful **answer**.")
   })
+
+  it("counts tool results a bounded feed summarized as saved output", () => {
+    expect(
+      assistantResponsePresentation({ parts: metadata, feedHiddenToolResults: 5 })
+        .kind
+    ).toBe("output")
+    expect(
+      assistantResponsePresentation({ parts: metadata, feedHiddenToolResults: 0 })
+        .kind
+    ).toBe("unknown")
+  })
 })

@@ -1130,6 +1130,67 @@ describe("assistant outcome and action presentation", () => {
       "true"
     )
   })
+
+  // A steered turn (backend agent_steer.go) ends after its tool round with
+  // no prose. The bounded feed sends none of those tool parts, only the
+  // activity summary, and the row adds its seed memories and usage. That
+  // turn did save its work: it must not read as "No reply was saved."
+  const steeredFeed = (activity?: { toolResultCount: number }) => ({
+    revision: "1",
+    graph: "",
+    session: "main",
+    inputStats: { total: 1, hidden: 0 },
+    outputStats: { total: 10, hidden: 10 },
+    activity: activity && {
+      revision: "1",
+      total: 10,
+      toolCallCount: 5,
+      answerStart: 10,
+      toolResultCount: activity.toolResultCount,
+      reasoningCount: 0,
+      failedToolCount: 0,
+      pendingToolCallCount: 0,
+      toolNames: ["run_code"],
+    },
+    seedMemoryCount: 1,
+  })
+  const steeredParts = [
+    { type: "seed_memories" as const, content: '{"memories":[]}' },
+    { type: "token_usage" as const, content: '{"inputTokens":100}' },
+  ]
+
+  it("does not say no reply was saved for a feed turn that only ran tools", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={steeredParts}
+        feed={steeredFeed({ toolResultCount: 5 })}
+        timestamp={new Date("2026-12-04T15:10:53Z")}
+        isUser={false}
+        menuProps={{ id: "steered-feed-turn" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+  })
+
+  it("still says no reply was saved when the feed held back no tool results", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={steeredParts}
+        feed={{
+          ...steeredFeed({ toolResultCount: 0 }),
+          outputStats: { total: 1, hidden: 1 },
+        }}
+        timestamp={new Date("2026-12-04T15:10:53Z")}
+        isUser={false}
+        menuProps={{ id: "reasoning-only-feed-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("response-outcome-unknown")).toHaveTextContent(
+      "No reply was saved."
+    )
+  })
 })
 
 describe("compact conversation metadata", () => {

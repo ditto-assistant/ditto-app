@@ -54,6 +54,13 @@ export function assistantResponsePresentation(options: {
   legacyText?: string
   isStreaming?: boolean
   isHiddenPart?: (part: ContentV2) => boolean
+  /**
+   * Tool results a bounded feed turn (DITTO-2802) summarized behind its
+   * Details row instead of sending. They are recorded results like any sent
+   * one, so a turn that only did work (a steer ended it after its tool round)
+   * did save a reply; it just has no prose.
+   */
+  feedHiddenToolResults?: number
 }): AssistantResponsePresentation {
   const parts = (options.parts ?? []).filter(
     (part) => !options.isHiddenPart?.(part)
@@ -69,6 +76,7 @@ export function assistantResponsePresentation(options: {
     : (options.legacyText ?? "")
   const hasVisibleOutput =
     copyableText.trim().length > 0 ||
+    (options.feedHiddenToolResults ?? 0) > 0 ||
     parts.some((part) => {
       if (MEDIA_TYPES.has(part.type)) return !!part.content?.trim()
       if (part.type === "tool_result") {
