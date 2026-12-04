@@ -4,9 +4,11 @@ usage: python -I captions.py <video.json> <work-dir> [out.srt]
 
 Each voice line starts where build.py placed it (build/timeline.json). It is
 split into cues of at most two lines of 42 characters, cutting at sentences,
-then clauses, then words. Cue boundaries are first placed by character share
-of the line, then snapped to the nearest real pause in that line's audio, so
-cues change when the voice does. A manifest `captions` entry replaces the
+then clauses, then words. When tts.py saved per-character timings for the line
+(<key>.align.json, from ElevenLabs), each cue starts as its first word is
+spoken and ends after its last. Otherwise cue boundaries are placed by
+character share of the line, then snapped to the nearest real pause in that
+line's audio, so cues change when the voice does. A manifest `captions` entry replaces the
 spoken text where reading differs from speaking ("slash ditto" -> "/ditto").
 """
 import json
@@ -87,9 +89,66 @@ def pauses(wav: Path) -> tuple[list[float], float, float, float]:
     return gaps, onset, offset, len(v) / sr
 
 
+def aligned_edges(chunks: list[str], spoken: str, align: dict) -> list[float] | None:
+    """Cue edges from per-character times, or None when they don't fit the line.
+
+    Chunks are the caption text, which may differ from the spoken text (a
+    `captions` override). Identical text maps chunks exactly; otherwise each
+    boundary goes to the same share of the spoken line, moved to a word start.
+    """
+    chars, starts, ends = align.get("characters"), align.get("start"), align.get("end")
+    if not chars or "".join(chars) != spoken or not (len(chars) == len(starts) == len(ends)):
+        return None
+    caption = " ".join(chunks)
+    cuts: list[int] = []  # index in `spoken` where each later chunk begins
+    if caption == " ".join(spoken.split()):
+        # same words: each later chunk begins at a known word index
+        word_starts = [m.start() for m in re.finditer(r"\S+", spoken)]
+        w = 0
+        for c in chunks[:-1]:
+            w += len(c.split())
+            cuts.append(word_starts[w])
+    else:
+        total, acc = sum(len(c) for c in chunks), 0
+        for c in chunks[:-1]:
+            acc += len(c)
+            i = round(len(spoken) * acc / total)
+            while 0 < i < len(spoken) and not (spoken[i - 1].isspace() and not spoken[i].isspace()):
+                i += 1
+            cuts.append(min(i, len(spoken) - 1))
+    voiced = [k for k, ch in enumerate(chars) if not ch.isspace()]
+    if not voiced:
+        return None
+    onset, offset = starts[voiced[0]], ends[voiced[-1]]
+    edges = [onset]
+    for i in cuts:
+        prev = max((k for k in voiced if k < i), default=voiced[0])
+        nxt = min((k for k in voiced if k >= i), default=voiced[-1])
+        gap = max(0.0, starts[nxt] - ends[prev])
+        edges.append(max(edges[-1], starts[nxt] - min(0.1, gap / 2)))  # switch just before the next word
+    edges.append(offset + 0.25)
+    return edges
+
+
 def ts(t: float) -> str:
     ms = max(0, int(round(t * 1000)))
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+
+
+def paused_edges(chunks: list[str], wav: Path) -> list[float]:
+    """Cue edges by character share, snapped to real pauses in the audio."""
+    gaps, onset, offset, _ = pauses(wav)
+    total = sum(len(c) for c in chunks)
+    t, acc = onset, 0
+    bounds = []
+    for c in chunks[:-1]:
+        acc += len(c)
+        guess = onset + (offset - onset) * acc / total
+        near = [g for g in gaps if abs(g - guess) <= 0.6 and g > t + MIN_CUE_S]
+        b = min(near, key=lambda g: abs(g - guess)) if near else guess
+        bounds.append(b)
+        t = b
+    return [onset, *bounds, offset + 0.25]
 
 
 def build_srt(manifest: dict, work: Path) -> str:
@@ -101,19 +160,11 @@ def build_srt(manifest: dict, work: Path) -> str:
     text_for = {**manifest["vo"], **manifest.get("captions", {})}
     cues: list[tuple[float, float, str]] = []
     for at, key in placed:
-        gaps, onset, offset, _ = pauses(work / f"audio/vo/{key}.wav")
         chunks = [c for c in split_cues(text_for[key]) if c]
-        total = sum(len(c) for c in chunks)
-        t, acc = onset, 0
-        bounds = []
-        for c in chunks[:-1]:
-            acc += len(c)
-            guess = onset + (offset - onset) * acc / total
-            near = [g for g in gaps if abs(g - guess) <= 0.6 and g > t + MIN_CUE_S]
-            b = min(near, key=lambda g: abs(g - guess)) if near else guess
-            bounds.append(b)
-            t = b
-        edges = [onset, *bounds, offset + 0.25]
+        af = work / f"audio/vo/{key}.align.json"
+        edges = aligned_edges(chunks, manifest["vo"][key], json.loads(af.read_text())) if af.exists() else None
+        if edges is None:
+            edges = paused_edges(chunks, work / f"audio/vo/{key}.wav")
         for i, c in enumerate(chunks):
             cues.append((at + edges[i], at + edges[i + 1], wrap(c)))
     # never overlap the next cue; keep a short floor so nothing flashes
