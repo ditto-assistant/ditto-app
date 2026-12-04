@@ -764,6 +764,19 @@ interface ConversationContextType {
     turnID: string
   ) => void
   /**
+   * The durable queue row says turn `turnID` saved pair `pairID`
+   * (`metadata.resultPairID`). Rename that turn's `remote-<turnID>` row to the
+   * pair, as `pair.created`/`stream.done` would have, so a device that missed
+   * those frames (backgrounded through an approval pause, reconnect with
+   * `resume.miss`) does not keep the sent message pinned as the newest row.
+   */
+  adoptQueuedTurnPair: (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string,
+    pairID: string
+  ) => void
+  /**
    * Forget a command turn's `remote-<turnID>` row, e.g. when its failed turn
    * is dismissed: the timeline hides that row only while the turn is failed.
    */
@@ -3153,6 +3166,37 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           })),
         }
     )
+  }
+
+  const adoptQueuedTurnPair = (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string,
+    pairID: string
+  ): void => {
+    if (!turnID || !pairID || /^(remote|sending|pending)-/.test(pairID)) return
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (!existing?.some((message) => message.id === pendingMessageId)) return
+    // A slot still streaming this turn finishes the way stream.done would,
+    // so its buffered output and render key go with the rename.
+    const slot = latestStoreSnapshot(
+      () =>
+        streamingStore.bySession[
+          getConversationStreamKey(cacheSessionId, graphID)
+        ]
+    )
+    if (slot?.remoteTurnID === turnID) {
+      finishRemoteStream(cacheSessionId, pairID, graphID, { turnID })
+      return
+    }
+    finalizeCommandMessage(cacheSessionId, graphID, pendingMessageId, pairID)
   }
 
   const restartCommandMessage = (
@@ -5751,6 +5795,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     presentRemoteArtifact,
     setRemotePairID,
     restartCommandMessage,
+    adoptQueuedTurnPair,
     discardCommandMessage,
     finishRemoteStream,
     confirmRemoteStreamCompletion,
