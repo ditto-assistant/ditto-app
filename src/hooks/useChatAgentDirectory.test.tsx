@@ -598,4 +598,49 @@ describe("clearAgentDirectoryUnread", () => {
     expect(byId.get("main")?.pendingApprovals).toBe(0)
     expect(byId.get("helper")?.pendingApprovals).toBe(2)
   })
+
+  // In a Space the Main row's id is `main:<kgID>`, while Mark all read asks
+  // for agent "main" (the id the backend scopes by).
+  it("clears a Space Main row marked read as agent main", () => {
+    const client = new QueryClient()
+    const kg = "app_1_user"
+    const key = ["sessions", kg, "user", "agent-directory"]
+    const agent = (id: string, kind: string, pendingApprovals: number) => ({
+      id,
+      kind,
+      name: id,
+      kgId: kg,
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      metadata: {},
+      connections: [],
+      unreadChats: 0,
+      unreadMessages: 0,
+      pendingApprovals,
+    })
+    client.setQueryData(key, {
+      pageParams: [undefined],
+      pages: [
+        {
+          agents: [agent(`main:${kg}`, "main", 8), agent("helper", "chat", 2)],
+        },
+      ],
+    })
+
+    clearAgentDirectoryUnread(
+      client,
+      { kgID: kg, uid: "user" },
+      { agentId: "main" }
+    )
+
+    const pages = (
+      client.getQueryData(key) as {
+        pages: { agents: { id: string; pendingApprovals?: number }[] }[]
+      }
+    ).pages
+    const byId = new Map(pages[0].agents.map((a) => [a.id, a]))
+    expect(byId.get(`main:${kg}`)?.pendingApprovals).toBe(0)
+    expect(byId.get("helper")?.pendingApprovals).toBe(2)
+  })
 })

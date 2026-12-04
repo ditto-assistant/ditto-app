@@ -523,6 +523,17 @@ describe("ToolApprovalCard", () => {
     expect(card).not.toBeNull()
     expect(card).toHaveAttribute("data-approval-expired")
     expect(card?.className).toContain("opacity-60")
+    expect(screen.queryByText("Ready for you to review and send.")).toBeNull()
+    expect(
+      screen.queryByText(
+        "Ditto is waiting for your answer and continues once you decide."
+      )
+    ).toBeNull()
+    expect(
+      screen.getByText(
+        "No longer waiting. Ask Ditto again if you still want this."
+      )
+    ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     for (const button of screen.queryAllByRole("button")) {
       fireEvent.click(button)

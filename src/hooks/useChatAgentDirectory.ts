@@ -438,8 +438,23 @@ export function clearAgentDirectoryUnread(
   // Mark all read also acknowledges the approval cards the agent parked so
   // far (the backend stops counting them toward "Needs you"); the approvals
   // themselves stay pending and decidable in the thread.
+  // "main" is how the menu and the backend name the Space's Main agent; its
+  // directory row can carry the Space-scoped id `main:<kgID>`.
+  const isTarget = (agent: {
+    id: string
+    kind?: string
+    kgId?: string
+  }): boolean =>
+    !targetAgentId ||
+    agent.id === targetAgentId ||
+    (targetAgentId === "main" &&
+      (agent.kgId || "") === scope.kgID &&
+      (agent.kind === "main" ||
+        (!!scope.kgID && agent.id === `main:${scope.kgID}`)))
   const matches = (agent: {
     id: string
+    kind?: string
+    kgId?: string
     unreadChats?: number
     unreadMessages?: number
     pendingApprovals?: number
@@ -447,7 +462,7 @@ export function clearAgentDirectoryUnread(
     ((agent.unreadChats ?? 0) > 0 ||
       (agent.unreadMessages ?? 0) > 0 ||
       (agent.pendingApprovals ?? 0) > 0) &&
-    (!targetAgentId || agent.id === targetAgentId)
+    isTarget(agent)
 
   client.setQueriesData<InfiniteData<ChatSidebarList>>(
     {

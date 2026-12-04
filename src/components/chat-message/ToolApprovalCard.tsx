@@ -1299,15 +1299,25 @@ export const ToolApprovalCard: Component<{
                         {(app) => <span class="font-medium">{app()} · </span>}
                       </Show>
                       <Show
-                        when={isSend()}
+                        when={state() === "expired"}
                         fallback={
-                          <T>
-                            Ditto is waiting for your answer and continues once
-                            you decide.
-                          </T>
+                          <Show
+                            when={isSend()}
+                            fallback={
+                              <T>
+                                Ditto is waiting for your answer and continues
+                                once you decide.
+                              </T>
+                            }
+                          >
+                            <T>Ready for you to review and send.</T>
+                          </Show>
                         }
                       >
-                        <T>Ready for you to review and send.</T>
+                        <T>
+                          No longer waiting. Ask Ditto again if you still want
+                          this.
+                        </T>
                       </Show>
                     </>
                   }
