@@ -124,7 +124,10 @@ async function startPiTask({
           services: [
             "discord",
             "googlemessages",
-            ...(process.platform === "darwin" ? ["slack"] : []),
+            ...((channelRuntime.supportedServices?.has("slack") ??
+            process.platform === "darwin")
+              ? ["slack"]
+              : []),
           ],
           signal: channelAbort.signal,
         })

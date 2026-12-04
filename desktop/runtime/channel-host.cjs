@@ -9,6 +9,7 @@ const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
 const {
   ChatAccountMultiplexer,
+  serviceCapability,
   validateAccountId,
 } = require("./src/account-mux.cjs")
 
@@ -322,6 +323,9 @@ class ChannelRuntime {
       ...services,
       ...(localSlack || slackDataDirs ? ["slack"] : []),
     ])
+    if (localSlack === false) {
+      this.supportedServices.delete("slack")
+    }
     this.sync = new Sync(this.home, this.channels)
     this.relay = new Relay({
       channelRuntime: this,
@@ -629,7 +633,7 @@ class ChannelRuntime {
         })
       }
       case "send": {
-        if (service === "slack")
+        if (serviceCapability(service)?.readOnly)
           throw new Error(
             "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud."
           )

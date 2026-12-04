@@ -469,3 +469,58 @@ test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sen
   assert.equal(sendRes.status, 400)
   assert.match(sendRes.json.error, /read-only/i)
 })
+
+test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest snapshot precedence, .sst fingerprint, and async loader", async (t) => {
+  // Snappy 4-byte literal length with high bit set must throw instead of looping.
+  assert.throws(() => snappyDecompress(Buffer.from([0x10, 0xfc, 0xfa, 0xff, 0xff, 0xff])))
+  // Implausible declared length must throw before allocating.
+  assert.throws(() => snappyDecompress(Buffer.from([0x80, 0x80, 0x80, 0x20, 0x00, 0x41])))
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-hardened-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const { slackDir } = createSyntheticSlackFixture(root)
+
+  // Multi-byte KeyPrefix (dbId=300, storeId=260) + newer blob for same workspace T0DEMO0001.
+  const multiDbDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.blob", "300", "10")
+  fs.mkdirSync(multiDbDir, { recursive: true })
+  const newerRedux = {
+    bootData: { user_id: "U0NEW00001" },
+    teams: { T0DEMO0001: { id: "T0DEMO0001", name: "Acme Synthetic", domain: "acme-synthetic" } },
+    members: { U0NEW00001: { id: "U0NEW00001", name: "newuser", is_self: true, profile: { display_name: "New User" } } },
+    channels: { C0NEW00001: { id: "C0NEW00001", name: "fresh-channel", is_channel: true } },
+    messages: {
+      C0NEW00001: {
+        "1760000999.000100": { ts: "1760000999.000100", user: "U0NEW00001", text: "Newest snapshot wins" },
+      },
+    },
+  }
+  fs.writeFileSync(path.join(multiDbDir, "1020"), encodeIdbBlob(newerRedux))
+
+  const multiBytePrefix = Buffer.from([(1 << 5) | (1 << 2) | 0, 0x2c, 0x01, 0x04, 0x01, 0x03, 0x01])
+  const newerKeyStr = "persist:slack-client-T0DEMO0001-U0NEW00001"
+  const newerKey = Buffer.concat([multiBytePrefix, encodeVarint(newerKeyStr.length), encodeUtf16be(newerKeyStr)])
+  const olderKey = buildBlobEntryKey(2, 1, "persist:slack-client-T0DEMO0001-U0SELF0001")
+  const ldbDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.leveldb")
+  fs.writeFileSync(
+    path.join(ldbDir, "000002.log"),
+    buildLevelDbWal([
+      { seq: 20, type: 1, key: olderKey, value: buildBlobEntryValue(0x1012) },
+      { seq: 21, type: 1, key: newerKey, value: buildBlobEntryValue(0x1020) },
+    ])
+  )
+
+  const reader = new LocalSlackReader({ dataDirs: [slackDir] })
+  const fp1 = reader.computeFingerprint(slackDir)
+  fs.writeFileSync(path.join(ldbDir, "000003.sst"), Buffer.from("synthetic-sst-touch"))
+  const fp2 = reader.computeFingerprint(slackDir)
+  assert.notEqual(fp1, fp2, ".sst file changes must update cache fingerprint")
+
+  const [status, convs, hits] = await Promise.all([
+    reader.statusAsync(),
+    reader.conversationsAsync(),
+    reader.searchMessagesAsync("Newest snapshot wins"),
+  ])
+  assert.equal(status.connected, true)
+  assert.equal(convs[0].id, "C0NEW00001")
+  assert.equal(hits.length, 1)
+})

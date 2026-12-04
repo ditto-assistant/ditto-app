@@ -4064,12 +4064,13 @@ function LocalChatSurfaceInner(props: {
                   <p>
                     {service() === "imessage"
                       ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                      : service() === "slack"
-                        ? state()?.status?.permissionDenied
-                          ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-                          : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
-                        : state()?.status?.configured === false
-                          ? "This build needs the local chat component configured before sign-in is available."
+                      : state()?.status?.configured === false &&
+                          !state()?.status?.permissionDenied
+                        ? "This build needs the local chat component configured before sign-in is available."
+                        : service() === "slack"
+                          ? state()?.status?.permissionDenied
+                            ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+                            : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
                           : service() === "discord"
                             ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
                             : service() === "googlemessages"
@@ -4531,9 +4532,8 @@ function LocalChatSurfaceInner(props: {
                 <button
                   type="button"
                   onClick={() =>
-                    void (service() === "slack"
-                      ? (bridge().slackSettings?.() ??
-                        bridge().messagesSettings())
+                    void (service() === "slack" && bridge().slackSettings
+                      ? bridge().slackSettings!()
                       : bridge().messagesSettings())
                   }
                 >

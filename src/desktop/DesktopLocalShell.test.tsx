@@ -1004,4 +1004,120 @@ describe("DesktopLocalShell local Slack access (no Ditto sign-in)", () => {
     await fireEvent.click(getByTestId("local-slack-open-privacy"))
     expect(slackSettings).toHaveBeenCalledTimes(1)
   })
+
+  it("shows a retry action when initial local Slack status fails and clears viewer on disconnect", async () => {
+    const channelStatus = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Temporary Slack cache read error"))
+      .mockResolvedValueOnce({
+        connected: true,
+        readOnly: true,
+        permissionDenied: false,
+        reason: "connected",
+        accounts: [
+          {
+            accountId: "T0TEST0001",
+            connected: true,
+            user: { id: "T0TEST0001", displayName: "Synthetic HQ" },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        connected: false,
+        readOnly: true,
+        permissionDenied: true,
+        reason: "permission_denied",
+        detail: "Full Disk Access revoked.",
+      })
+    const channelConversations = vi.fn().mockResolvedValue([
+      {
+        id: "C0ENG00001",
+        accountId: "T0TEST0001",
+        title: "engineering",
+        kind: "channel",
+        cachedMessageCount: 1,
+      },
+    ])
+    const channelMessages = vi.fn().mockResolvedValue([
+      {
+        id: "1760000100.000100",
+        channelId: "C0ENG00001",
+        content: "Cached engineering update",
+        timestamp: "2026-10-09T12:00:00.000Z",
+        author: { displayName: "Alice", isSelf: false },
+        attachments: [],
+      },
+    ])
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+      channels: {
+        channelStatus,
+        channelConversations,
+        channelMessages,
+        slackSettings: vi.fn().mockResolvedValue({ ok: true }),
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: false,
+              codex: false,
+              t3: false,
+              btcli: false,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [],
+            recommendedEngineId: "",
+            btcliDetected: false,
+            t3Detected: false,
+            harnessAvailable: false,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: false },
+        }),
+        onEvent: () => () => {},
+      },
+    }
+
+    const { getByTestId, queryByTestId, getByLabelText } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    // Initial error keeps panel reachable with a Retry button.
+    await waitFor(() => {
+      expect(getByTestId("local-slack-retry")).toBeTruthy()
+    })
+
+    // Retrying succeeds and lets the user open a channel.
+    await fireEvent.click(getByTestId("local-slack-retry"))
+    await waitFor(() => {
+      expect(getByTestId("local-slack-channel-C0ENG00001")).toBeTruthy()
+    })
+    await fireEvent.click(getByTestId("local-slack-channel-C0ENG00001"))
+    await waitFor(() => {
+      expect(getByTestId("desktop-local-slack-viewer").textContent).toContain(
+        "Cached engineering update"
+      )
+    })
+
+    // Refreshing after access is revoked clears the open Slack viewer.
+    await fireEvent.click(getByLabelText("Refresh local Slack cache"))
+    await waitFor(() => {
+      expect(getByTestId("local-slack-permission-prompt")).toBeTruthy()
+      expect(queryByTestId("desktop-local-slack-viewer")).toBeNull()
+    })
+  })
 })

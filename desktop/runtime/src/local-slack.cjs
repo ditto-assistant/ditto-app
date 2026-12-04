@@ -29,6 +29,11 @@ const MACOS_APPSTORE_RELATIVE = path.join(
 const MAX_SNAPPY_BYTES = 128 * 1024 * 1024
 const MAX_BLOB_FILE_BYTES = 64 * 1024 * 1024
 const MAX_LDB_FILE_BYTES = 32 * 1024 * 1024
+const MAX_MANIFEST_FILES = 128
+const MAX_MANIFEST_TOTAL_BYTES = 128 * 1024 * 1024
+const MAX_ROOT_STATE_BYTES = 16 * 1024 * 1024
+const MAX_FALLBACK_BLOB_FILES = 32
+const MAX_FALLBACK_TOTAL_BYTES = 64 * 1024 * 1024
 const CACHE_TTL_MS = 5000
 const PERSIST_KEY_PREFIX = "persist:slack-client-"
 const PERSIST_KEY_PREFIX_UTF16BE = utf16beBytes(PERSIST_KEY_PREFIX)
@@ -80,6 +85,11 @@ function snappyDecompress(src, maxBytes = MAX_SNAPPY_BYTES) {
   if (!Number.isSafeInteger(declaredLen) || declaredLen < 0 || declaredLen > maxBytes) {
     throw new Error("Snappy payload exceeds safety size limit.")
   }
+  const compressedRemaining = src.length - hdr.nextOffset
+  // Max Snappy expansion is 64 bytes per 3-byte copy (21.33x); cap at 32x + 64 before allocating.
+  if (declaredLen > compressedRemaining * 32 + 64) {
+    throw new Error("Snappy declared length is implausible for compressed input.")
+  }
   const out = Buffer.allocUnsafe(declaredLen)
   let srcPos = hdr.nextOffset
   let dstPos = 0
@@ -96,14 +106,20 @@ function snappyDecompress(src, maxBytes = MAX_SNAPPY_BYTES) {
       } else {
         const extra = lenCode - 59
         if (srcPos + extra > src.length) throw new Error("Truncated Snappy literal length.")
-        length = 0
+        let rawLen = 0
         for (let k = 0; k < extra; k += 1) {
-          length |= src[srcPos + k] << (8 * k)
+          rawLen += src[srcPos + k] * 256 ** k
         }
         srcPos += extra
-        length += 1
+        length = rawLen + 1
       }
-      if (srcPos + length > src.length || dstPos + length > declaredLen) {
+      if (
+        !Number.isSafeInteger(length) ||
+        length <= 0 ||
+        length > maxBytes ||
+        srcPos + length > src.length ||
+        dstPos + length > declaredLen
+      ) {
         throw new Error("Truncated Snappy literal.")
       }
       src.copy(out, dstPos, srcPos, srcPos + length)
@@ -145,6 +161,27 @@ function snappyDecompress(src, maxBytes = MAX_SNAPPY_BYTES) {
   return out.subarray(0, dstPos)
 }
 
+function tryDeserializeV8(v8Slice) {
+  if (v8Slice.length < 2 || v8Slice[0] !== 0xff) return { ok: false, value: null }
+  try {
+    return { ok: true, value: v8.deserialize(v8Slice) }
+  } catch {
+    // Electron's V8 serialization format can be 1 minor version ahead of host Node
+    // (e.g., V8 v16 in Electron 34+ vs V8 v15 in Node 22/24/26) while keeping
+    // identical object/array/string tags for Redux JSON-like state.
+    if (v8Slice[1] !== HOST_V8_SERIALIZATION_VERSION) {
+      const patched = Buffer.from(v8Slice)
+      patched[1] = HOST_V8_SERIALIZATION_VERSION
+      try {
+        return { ok: true, value: v8.deserialize(patched) }
+      } catch {
+        return { ok: false, value: null }
+      }
+    }
+    return { ok: false, value: null }
+  }
+}
+
 /**
  * Decodes Chromium's Blink IDBValueWrapper -> Blink SerializedScriptValue -> V8 ValueSerializer.
  */
@@ -152,8 +189,9 @@ function decodeIdbValueWrapper(raw) {
   if (!Buffer.isBuffer(raw) || raw.length < 4) return null
 
   let payload = raw
-  // Chromium IDBValueWrapper prefix: 0xff 0x11 <compressionType>
-  // compressionType: 0x01 = uncompressed, 0x02 = Snappy, 0x03 = Zstd
+  // Chromium Blink IDBValueWrapper prefix: 0xff 0x11 <compressionType>
+  // Verified on live macOS Slack Desktop 4.52.162 blob 2/10/1012 (`ff 11 02 9d d2 ac 06 0c ff 15 fe 00`):
+  // 0x01 = uncompressed, 0x02 = Snappy, 0x03 = Zstd.
   if (raw[0] === 0xff && raw[1] === 0x11 && raw.length > 3) {
     const compression = raw[2]
     if (compression === 0x01) {
@@ -167,81 +205,82 @@ function decodeIdbValueWrapper(raw) {
     }
   }
 
-  // Strip Blink SerializedScriptValue envelope if present:
-  //   0xff <blinkVersion (varint, typically 0x14..0x17)>
-  //   optional 0xfe <trailerVersion> <uint64le trailerOffset> <uint32le trailerSize>
-  // followed by V8 ValueSerializer header: 0xff <v8Version (typically 0x0d..0x11)>
-  let offset = 0
-  if (payload.length >= 2 && payload[0] === 0xff) {
-    const firstVer = payload[1]
-    // Blink versions are >= 17 (0x11) while V8 versions are <= 16 (0x10) today,
-    // and Blink wraps a second 0xff <v8Ver> header right after its own header/trailer.
-    if (firstVer >= 0x11) {
-      offset = 2
-      if (offset < payload.length && payload[offset] === 0xfe) {
-        // kTrailerOffsetTag (1B) + version (1B) + offset (8B) + size (4B) = 14B
-        offset += 14
-      }
+  // Strip Blink SerializedScriptValue envelope if present (trying standard 14B trailer offset
+  // plus fallback scan for V8 header 0xff <0x0d..0x12> 0x6f in case trailer length varies).
+  const candidateOffsets = []
+  if (payload.length >= 2 && payload[0] === 0xff && payload[1] >= 0x11) {
+    if (payload.length >= 16 && payload[2] === 0xfe) {
+      candidateOffsets.push(16)
+    }
+    candidateOffsets.push(2)
+  } else {
+    candidateOffsets.push(0)
+  }
+
+  const scanLimit = Math.min(payload.length - 3, 64)
+  for (let i = 0; i <= scanLimit; i += 1) {
+    if (
+      payload[i] === 0xff &&
+      payload[i + 1] >= 0x0d &&
+      payload[i + 1] <= 0x12 &&
+      payload[i + 2] === 0x6f
+    ) {
+      if (!candidateOffsets.includes(i)) candidateOffsets.push(i)
     }
   }
 
-  if (offset >= payload.length || payload[offset] !== 0xff) {
-    // Fallback: locate V8 header (0xff <0x0d..0x12> 0x6f = BeginJSObject) near the start.
-    const scanLimit = Math.min(payload.length - 3, 64)
-    let found = -1
-    for (let i = 0; i <= scanLimit; i += 1) {
-      if (
-        payload[i] === 0xff &&
-        payload[i + 1] >= 0x0d &&
-        payload[i + 1] <= 0x12 &&
-        payload[i + 2] === 0x6f
-      ) {
-        found = i
-        break
-      }
-    }
-    if (found < 0) return null
-    offset = found
+  for (const offset of candidateOffsets) {
+    if (offset < 0 || offset >= payload.length || payload[offset] !== 0xff) continue
+    const decoded = tryDeserializeV8(payload.subarray(offset))
+    if (decoded.ok) return decoded.value
   }
-
-  const v8Slice = payload.subarray(offset)
-  try {
-    return v8.deserialize(v8Slice)
-  } catch {
-    // Electron's V8 serialization format can be 1 minor version ahead of host Node
-    // (e.g., V8 v16 in Electron 34+ vs V8 v15 in Node 22/24/26) while keeping
-    // identical object/array/string tags for Redux JSON-like state.
-    if (v8Slice.length >= 2 && v8Slice[0] === 0xff && v8Slice[1] !== HOST_V8_SERIALIZATION_VERSION) {
-      const patched = Buffer.from(v8Slice)
-      patched[1] = HOST_V8_SERIALIZATION_VERSION
-      try {
-        return v8.deserialize(patched)
-      } catch {
-        return null
-      }
-    }
-    return null
-  }
+  return null
 }
 
 /**
- * Parses a Chromium IndexedDB string key starting at `offset` (keyType 0x01 + varint len + UTF-16BE).
+ * Decodes Chromium IndexedDB KeyPrefix byte-packed (database_id, object_store_id, index_id).
+ */
+function decodeIdbKeyPrefix(keyBuf) {
+  if (keyBuf.length < 4) return null
+  const header = keyBuf[0]
+  const dbBytes = ((header >> 5) & 0x07) + 1
+  const storeBytes = ((header >> 2) & 0x07) + 1
+  const indexBytes = (header & 0x03) + 1
+  const totalLen = 1 + dbBytes + storeBytes + indexBytes
+  if (totalLen > keyBuf.length) return null
+  const readLE = (off, len) => {
+    let val = 0
+    for (let i = 0; i < len; i += 1) val += keyBuf[off + i] * 256 ** i
+    return val
+  }
+  const dbId = readLE(1, dbBytes)
+  const storeId = readLE(1 + dbBytes, storeBytes)
+  const indexId = readLE(1 + dbBytes + storeBytes, indexBytes)
+  if (
+    !Number.isSafeInteger(dbId) ||
+    !Number.isSafeInteger(storeId) ||
+    !Number.isSafeInteger(indexId)
+  ) {
+    return null
+  }
+  return { dbId, storeId, indexId, nextOffset: totalLen }
+}
+
+/**
+ * Parses a Chromium IndexedDB string key starting after KeyPrefix (keyType 0x01 + varint len + UTF-16BE).
  */
 function parseIdbPersistKey(keyBuf) {
-  const idx = keyBuf.indexOf(PERSIST_KEY_PREFIX_UTF16BE)
-  if (idx < 3) return null
-  // IndexedDB key layout before UTF-16BE string:
-  // [headerByte (0x00)] [dbId varint] [storeId varint] [indexId varint] [keyType=0x01] [strLen varint] [UTF-16BE chars]
-  // IndexId: 1 = ObjectStoreDataKey (inline value), 3 = BlobEntryKey (external blob metadata)
-  const dbId = keyBuf[1]
-  const indexId = keyBuf[3]
+  const prefix = decodeIdbKeyPrefix(keyBuf)
+  if (!prefix) return null
+  const idx = keyBuf.indexOf(PERSIST_KEY_PREFIX_UTF16BE, prefix.nextOffset)
+  if (idx < prefix.nextOffset) return null
   const keyStr = decodeUtf16be(keyBuf.subarray(idx))
   if (!keyStr.startsWith(PERSIST_KEY_PREFIX)) return null
   const suffix = keyStr.slice(PERSIST_KEY_PREFIX.length)
   const parts = suffix.split("-")
   const teamId = parts[0] && SLACK_ID_PATTERN.test(parts[0]) ? parts[0] : ""
   const userId = parts[1] && SLACK_ID_PATTERN.test(parts[1]) ? parts[1] : ""
-  return { key: keyStr, dbId, indexId, teamId, userId }
+  return { key: keyStr, dbId: prefix.dbId, indexId: prefix.indexId, teamId, userId }
 }
 
 /**
@@ -344,22 +383,34 @@ function readSstBlock(fileBuf, offset, size) {
   }
   if (block.length < 4) return []
   const numRestarts = block.readUInt32LE(block.length - 4)
+  if (numRestarts === 0 || numRestarts > Math.floor((block.length - 4) / 4)) return []
   const limit = block.length - 4 - numRestarts * 4
   if (limit < 0 || limit > block.length) return []
+  const restartOffsets = new Set()
+  let prevRestart = -1
+  for (let i = 0; i < numRestarts; i += 1) {
+    const rOff = block.readUInt32LE(limit + i * 4)
+    if (i === 0 && rOff !== 0) return []
+    if (rOff >= limit || rOff <= prevRestart) return []
+    prevRestart = rOff
+    restartOffsets.add(rOff)
+  }
 
   const entries = []
+  const seenOffsets = new Set()
   let pos = 0
   let prevKey = Buffer.alloc(0)
   while (pos < limit) {
+    seenOffsets.add(pos)
     const shared = readVarint(block, pos)
-    if (!shared) break
+    if (!shared) return []
     const nonShared = readVarint(block, shared.nextOffset)
-    if (!nonShared) break
+    if (!nonShared) return []
     const valLen = readVarint(block, nonShared.nextOffset)
-    if (!valLen) break
+    if (!valLen) return []
     pos = valLen.nextOffset
-    if (pos + nonShared.value + valLen.value > limit) break
-    if (shared.value > prevKey.length) break
+    if (pos + nonShared.value + valLen.value > limit) return []
+    if (shared.value > prevKey.length) return []
     const key = Buffer.concat([
       prevKey.subarray(0, shared.value),
       block.subarray(pos, pos + nonShared.value),
@@ -369,6 +420,10 @@ function readSstBlock(fileBuf, offset, size) {
     pos += valLen.value
     prevKey = key
     entries.push({ key, value })
+  }
+  if (pos !== limit) return []
+  for (const rOff of restartOffsets) {
+    if (!seenOffsets.has(rOff)) return []
   }
   return entries
 }
@@ -446,11 +501,16 @@ function readSlackIndexedDbManifest(leveldbDir) {
     })
   }
 
+  // Scan newest LevelDB files first within an aggregate byte/file budget.
   const files = names
     .filter((name) => name.endsWith(".ldb") || name.endsWith(".sst") || name.endsWith(".log"))
     .sort()
+    .reverse()
 
+  let filesRead = 0
+  let bytesRead = 0
   for (const name of files) {
+    if (filesRead >= MAX_MANIFEST_FILES || bytesRead >= MAX_MANIFEST_TOTAL_BYTES) break
     const full = path.join(leveldbDir, name)
     let stat
     try {
@@ -459,12 +519,15 @@ function readSlackIndexedDbManifest(leveldbDir) {
       continue
     }
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_LDB_FILE_BYTES) continue
+    if (bytesRead + stat.size > MAX_MANIFEST_TOTAL_BYTES) continue
     let buf
     try {
       buf = fs.readFileSync(full)
     } catch {
       continue
     }
+    filesRead += 1
+    bytesRead += buf.length
     if (name.endsWith(".log")) {
       readLevelDbWal(buf, consider)
     } else {
@@ -510,8 +573,10 @@ function readSlackIndexedDbManifest(leveldbDir) {
 }
 
 function blobPathForRef(blobRoot, dbId, blobNumber) {
+  // Chromium IndexedDBBackingStore::GetBlobFileNameForKey formats bucket (`blobNumber >> 8`)
+  // and filename as lowercase hex (verified on live macOS Slack 4.52.162: `2/10/1012`).
   const hex = blobNumber.toString(16)
-  const bucket = (blobNumber >>> 8).toString(16).padStart(2, "0")
+  const bucket = Math.floor(blobNumber / 256).toString(16).padStart(2, "0")
   return path.join(blobRoot, String(dbId), bucket, hex)
 }
 
@@ -700,10 +765,7 @@ function formatMpimName(rawName, members, selfUserId) {
   return rawName || "Group DM"
 }
 
-function readRootState(slackDir) {
-  const filePath = path.join(slackDir, "storage", "root-state.json")
-  const raw = fs.readFileSync(filePath, "utf8")
-  const parsed = JSON.parse(raw)
+function parseRootStateWorkspaces(parsed) {
   const workspaces = new Map()
   if (parsed?.workspaces && typeof parsed.workspaces === "object") {
     for (const [id, ws] of Object.entries(parsed.workspaces)) {
@@ -718,6 +780,14 @@ function readRootState(slackDir) {
       })
     }
   }
+  return workspaces
+}
+
+function readRootState(slackDir) {
+  const filePath = path.join(slackDir, "storage", "root-state.json")
+  const raw = fs.readFileSync(filePath, "utf8")
+  const parsed = JSON.parse(raw)
+  const workspaces = parseRootStateWorkspaces(parsed)
 
   const downloads = []
   if (parsed?.downloads && typeof parsed.downloads === "object") {
@@ -731,6 +801,65 @@ function readRootState(slackDir) {
         if (downloadPath) {
           try {
             const st = fs.statSync(downloadPath)
+            if (st.isFile()) {
+              existsOnDisk = true
+              sizeBytes = st.size
+            }
+          } catch {
+            existsOnDisk = false
+          }
+        }
+        downloads.push({
+          id: typeof dl.id === "string" && dl.id ? dl.id : downloadId,
+          teamId: typeof dl.teamId === "string" && dl.teamId ? dl.teamId : teamId,
+          userId: typeof dl.userId === "string" ? dl.userId : "",
+          url: stripUrlQuery(dl.url),
+          downloadState: typeof dl.downloadState === "string" ? dl.downloadState : "",
+          downloadPath,
+          filename: downloadPath ? path.basename(downloadPath) : "",
+          existsOnDisk,
+          sizeBytes,
+          startTime: typeof dl.startTime === "number" ? dl.startTime : 0,
+          endTime: typeof dl.endTime === "number" ? dl.endTime : 0,
+        })
+      }
+    }
+  }
+
+  return {
+    workspaces,
+    selectedWorkspaceId:
+      typeof parsed?.workspacesMeta?.selectedWorkspaceId === "string"
+        ? parsed.workspacesMeta.selectedWorkspaceId
+        : "",
+    selectedUserId:
+      typeof parsed?.workspacesMeta?.selectedUserId === "string"
+        ? parsed.workspacesMeta.selectedUserId
+        : "",
+    downloads,
+  }
+}
+
+async function readRootStateAsync(slackDir) {
+  const filePath = path.join(slackDir, "storage", "root-state.json")
+  const stFile = await fs.promises.stat(filePath)
+  if (!stFile.isFile() || stFile.size === 0 || stFile.size > MAX_ROOT_STATE_BYTES) return null
+  const raw = await fs.promises.readFile(filePath, "utf8")
+  const parsed = JSON.parse(raw)
+  const workspaces = parseRootStateWorkspaces(parsed)
+
+  const downloads = []
+  if (parsed?.downloads && typeof parsed.downloads === "object") {
+    for (const [teamId, teamDownloads] of Object.entries(parsed.downloads)) {
+      if (!teamDownloads || typeof teamDownloads !== "object") continue
+      for (const [downloadId, dl] of Object.entries(teamDownloads)) {
+        if (!dl || typeof dl !== "object") continue
+        const downloadPath = typeof dl.downloadPath === "string" ? dl.downloadPath : ""
+        let existsOnDisk = false
+        let sizeBytes = 0
+        if (downloadPath) {
+          try {
+            const st = await fs.promises.stat(downloadPath)
             if (st.isFile()) {
               existsOnDisk = true
               sizeBytes = st.size
@@ -1406,10 +1535,10 @@ class LocalSlackReader {
 
   computeFingerprint(slackDir) {
     const parts = [slackDir]
-    const check = (filePath) => {
+    const check = (filePath, label = path.basename(filePath)) => {
       try {
         const st = fs.statSync(filePath)
-        parts.push(`${path.basename(filePath)}:${st.size}:${Math.trunc(st.mtimeMs)}`)
+        parts.push(`${label}:${st.size}:${Math.trunc(st.mtimeMs)}`)
       } catch {
         // Absent
       }
@@ -1418,16 +1547,38 @@ class LocalSlackReader {
     const ldbDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.leveldb")
     try {
       for (const name of fs.readdirSync(ldbDir).sort()) {
-        if (name.endsWith(".ldb") || name.endsWith(".log") || name === "CURRENT") {
+        if (
+          name.endsWith(".ldb") ||
+          name.endsWith(".sst") ||
+          name.endsWith(".log") ||
+          name === "CURRENT" ||
+          name.startsWith("MANIFEST-")
+        ) {
           check(path.join(ldbDir, name))
         }
       }
     } catch {
       // Absent
     }
+    // Check blob directory & bucket directory mtimes (O(buckets)) without walking every blob file.
     const blobRoot = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.blob")
-    for (const blob of collectBlobFiles(blobRoot)) {
-      parts.push(`blob:${path.relative(blobRoot, blob.path)}:${blob.size}:${Math.trunc(blob.mtimeMs)}`)
+    check(blobRoot, "blob-root")
+    try {
+      for (const dbEntry of fs.readdirSync(blobRoot, { withFileTypes: true })) {
+        if (!dbEntry.isDirectory()) continue
+        const dbDir = path.join(blobRoot, dbEntry.name)
+        check(dbDir, `blob-db:${dbEntry.name}`)
+        try {
+          for (const bucketEntry of fs.readdirSync(dbDir, { withFileTypes: true })) {
+            if (!bucketEntry.isDirectory()) continue
+            check(path.join(dbDir, bucketEntry.name), `blob-b:${dbEntry.name}/${bucketEntry.name}`)
+          }
+        } catch {
+          // Ignore unreadable db dir
+        }
+      }
+    } catch {
+      // Absent
     }
     return parts.join("|")
   }
@@ -1443,18 +1594,26 @@ class LocalSlackReader {
     }
 
     const now = Date.now()
+    let fingerprint = null
     if (
       this.cached &&
       this.cached.dir === probe.dir &&
       now - this.cached.loadedAt < this.cacheTtlMs
     ) {
-      const fp = this.computeFingerprint(probe.dir)
-      if (fp === this.cached.fingerprint) {
+      // Throttle stat checks within 500ms; otherwise verify lightweight directory/table fingerprint.
+      if (now - this.cached.checkedAt < 500) {
+        return this.cached.snapshot
+      }
+      fingerprint = this.computeFingerprint(probe.dir)
+      if (fingerprint === this.cached.fingerprint) {
+        this.cached.checkedAt = now
         return this.cached.snapshot
       }
     }
 
-    const fingerprint = this.computeFingerprint(probe.dir)
+    if (fingerprint === null) {
+      fingerprint = this.computeFingerprint(probe.dir)
+    }
     let rootState = null
     let rootStatePermDenied = false
     try {
@@ -1505,7 +1664,8 @@ class LocalSlackReader {
         const raw = fs.readFileSync(blobPath)
         const decoded = decodeIdbValueWrapper(raw)
         const ws = parseSlackReduxState(decoded, ref, rootState)
-        if (ws) {
+        // manifest.blobs is sorted newest-first; keep the newest snapshot per workspace.
+        if (ws && !workspaces.has(ws.accountId)) {
           seenKeys.add(dedupeKey)
           workspaces.set(ws.accountId, ws)
         }
@@ -1545,9 +1705,19 @@ class LocalSlackReader {
       }
     }
 
-    // 2. Fallback: if LevelDB had no resolved blobs (e.g. mid-compaction), scan blob files directly.
+    // 2. Bounded fallback: if LevelDB had no resolved blobs (e.g. mid-compaction), scan newest blobs up to budget.
     if (workspaces.size === 0) {
+      let scannedFiles = 0
+      let scannedBytes = 0
       for (const blob of collectBlobFiles(blobRoot)) {
+        if (
+          scannedFiles >= MAX_FALLBACK_BLOB_FILES ||
+          scannedBytes + blob.size > MAX_FALLBACK_TOTAL_BYTES
+        ) {
+          break
+        }
+        scannedFiles += 1
+        scannedBytes += blob.size
         try {
           const raw = fs.readFileSync(blob.path)
           const decoded = decodeIdbValueWrapper(raw)
@@ -1571,13 +1741,298 @@ class LocalSlackReader {
       dir: probe.dir,
       fingerprint,
       loadedAt: now,
+      checkedAt: now,
       snapshot,
     }
     return snapshot
   }
 
+  /**
+   * Non-blocking async snapshot loader using fs.promises + event-loop yields and
+   * single-flight deduplication so shared Electron runtime channels stay responsive.
+   */
+  async loadSnapshotAsync() {
+    if (this._inFlightSnapshot) return this._inFlightSnapshot
+    const run = (async () => {
+      const yieldTick = () => new Promise((resolve) => setImmediate(resolve))
+      const probe = this.probeLocation()
+      if (probe.state !== "readable") {
+        return {
+          probe,
+          workspaces: new Map(),
+          permissionDenied: probe.state === "permission_denied",
+        }
+      }
+
+      const now = Date.now()
+      let fingerprint = null
+      if (
+        this.cached &&
+        this.cached.dir === probe.dir &&
+        now - this.cached.loadedAt < this.cacheTtlMs
+      ) {
+        if (now - this.cached.checkedAt < 500) {
+          return this.cached.snapshot
+        }
+        fingerprint = this.computeFingerprint(probe.dir)
+        if (fingerprint === this.cached.fingerprint) {
+          this.cached.checkedAt = now
+          return this.cached.snapshot
+        }
+      }
+
+      if (fingerprint === null) {
+        fingerprint = this.computeFingerprint(probe.dir)
+      }
+
+      let rootState = null
+      let permDenied = false
+      try {
+        rootState = await readRootStateAsync(probe.dir)
+      } catch (err) {
+        if (isPermissionError(err)) permDenied = true
+      }
+
+      const idbRoot = path.join(probe.dir, "IndexedDB")
+      const ldbDir = path.join(idbRoot, "https_app.slack.com_0.indexeddb.leveldb")
+      const blobRoot = path.join(idbRoot, "https_app.slack.com_0.indexeddb.blob")
+
+      let ldbNames = []
+      try {
+        ldbNames = await fs.promises.readdir(ldbDir)
+      } catch (err) {
+        if (isPermissionError(err)) permDenied = true
+      }
+      try {
+        await fs.promises.readdir(blobRoot)
+      } catch (err) {
+        if (isPermissionError(err)) permDenied = true
+      }
+
+      if (permDenied) {
+        const deniedProbe = {
+          state: "permission_denied",
+          dir: probe.dir,
+          installKind: probe.installKind,
+          permissionRequired:
+            probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
+          detail:
+            probe.installKind === "appstore"
+              ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+              : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        }
+        return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
+      }
+
+      const latestByCompositeKey = new Map()
+      const consider = ({ seq, type, key, value }) => {
+        const parsed = parseIdbPersistKey(key)
+        if (!parsed || (parsed.indexId !== 1 && parsed.indexId !== 3)) return
+        const composite = `${parsed.indexId}:${parsed.key}`
+        const prev = latestByCompositeKey.get(composite)
+        if (prev && prev.seq > seq) return
+        latestByCompositeKey.set(composite, { seq, type, parsed, value: Buffer.from(value) })
+      }
+
+      const tableFiles = ldbNames
+        .filter((name) => name.endsWith(".ldb") || name.endsWith(".sst") || name.endsWith(".log"))
+        .sort()
+        .reverse()
+      let filesRead = 0
+      let bytesRead = 0
+      for (const name of tableFiles) {
+        if (filesRead >= MAX_MANIFEST_FILES || bytesRead >= MAX_MANIFEST_TOTAL_BYTES) break
+        const full = path.join(ldbDir, name)
+        try {
+          const st = await fs.promises.stat(full)
+          if (!st.isFile() || st.size === 0 || st.size > MAX_LDB_FILE_BYTES) continue
+          if (bytesRead + st.size > MAX_MANIFEST_TOTAL_BYTES) continue
+          const buf = await fs.promises.readFile(full)
+          filesRead += 1
+          bytesRead += buf.length
+          if (name.endsWith(".log")) readLevelDbWal(buf, consider)
+          else readLevelDbSst(buf, consider)
+        } catch {
+          // Ignore unreadable transient LevelDB table
+        }
+        await yieldTick()
+      }
+
+      const blobs = []
+      const inlineValues = []
+      for (const entry of latestByCompositeKey.values()) {
+        if (entry.type !== 1) continue
+        if (entry.parsed.indexId === 3) {
+          const meta = parseBlobEntryValue(entry.value)
+          if (meta) {
+            blobs.push({
+              key: entry.parsed.key,
+              dbId: entry.parsed.dbId,
+              teamId: entry.parsed.teamId,
+              userId: entry.parsed.userId,
+              blobNumber: meta.blobNumber,
+              seq: entry.seq,
+            })
+          }
+        } else if (entry.parsed.indexId === 1) {
+          const ver = readVarint(entry.value, 0)
+          if (ver && ver.nextOffset < entry.value.length) {
+            inlineValues.push({
+              key: entry.parsed.key,
+              dbId: entry.parsed.dbId,
+              teamId: entry.parsed.teamId,
+              userId: entry.parsed.userId,
+              rawValue: entry.value.subarray(ver.nextOffset),
+              seq: entry.seq,
+            })
+          }
+        }
+      }
+      blobs.sort((a, b) => b.seq - a.seq)
+      inlineValues.sort((a, b) => b.seq - a.seq)
+
+      const workspaces = new Map()
+      const seenKeys = new Set()
+
+      for (const ref of blobs) {
+        const dedupeKey = ref.teamId ? `${ref.teamId}:${ref.userId}` : ref.key
+        if (seenKeys.has(dedupeKey)) continue
+        const blobPath = blobPathForRef(blobRoot, ref.dbId, ref.blobNumber)
+        try {
+          const stat = await fs.promises.stat(blobPath)
+          if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BLOB_FILE_BYTES) continue
+          const raw = await fs.promises.readFile(blobPath)
+          await yieldTick()
+          const decoded = decodeIdbValueWrapper(raw)
+          const ws = parseSlackReduxState(decoded, ref, rootState)
+          if (ws && !workspaces.has(ws.accountId)) {
+            seenKeys.add(dedupeKey)
+            workspaces.set(ws.accountId, ws)
+          }
+        } catch (err) {
+          if (isPermissionError(err)) {
+            return {
+              probe: {
+                state: "permission_denied",
+                dir: probe.dir,
+                installKind: probe.installKind,
+                permissionRequired:
+                  probe.installKind === "appstore"
+                    ? "app_data_or_full_disk_access"
+                    : "full_disk_access",
+                detail:
+                  "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+              },
+              workspaces: new Map(),
+              permissionDenied: true,
+            }
+          }
+        }
+      }
+
+      for (const inlineRef of inlineValues) {
+        const dedupeKey = inlineRef.teamId ? `${inlineRef.teamId}:${inlineRef.userId}` : inlineRef.key
+        if (seenKeys.has(dedupeKey)) continue
+        try {
+          const decoded = decodeIdbValueWrapper(inlineRef.rawValue)
+          const ws = parseSlackReduxState(decoded, inlineRef, rootState)
+          if (ws && !workspaces.has(ws.accountId)) {
+            seenKeys.add(dedupeKey)
+            workspaces.set(ws.accountId, ws)
+          }
+        } catch {
+          // Ignore undecodable inline record.
+        }
+        await yieldTick()
+      }
+
+      if (workspaces.size === 0) {
+        let scannedFiles = 0
+        let scannedBytes = 0
+        for (const blob of collectBlobFiles(blobRoot)) {
+          if (
+            scannedFiles >= MAX_FALLBACK_BLOB_FILES ||
+            scannedBytes + blob.size > MAX_FALLBACK_TOTAL_BYTES
+          ) {
+            break
+          }
+          scannedFiles += 1
+          scannedBytes += blob.size
+          try {
+            const raw = await fs.promises.readFile(blob.path)
+            await yieldTick()
+            const decoded = decodeIdbValueWrapper(raw)
+            const ws = parseSlackReduxState(decoded, {}, rootState)
+            if (ws && !workspaces.has(ws.accountId)) {
+              workspaces.set(ws.accountId, ws)
+            }
+          } catch {
+            // Ignore non-Redux blobs.
+          }
+        }
+      }
+
+      const snapshot = {
+        probe,
+        workspaces,
+        permissionDenied: false,
+        rootState,
+      }
+      this.cached = {
+        dir: probe.dir,
+        fingerprint,
+        loadedAt: now,
+        checkedAt: now,
+        snapshot,
+      }
+      return snapshot
+    })()
+
+    this._inFlightSnapshot = run
+    try {
+      return await run
+    } finally {
+      if (this._inFlightSnapshot === run) {
+        this._inFlightSnapshot = null
+      }
+    }
+  }
+
+  async statusAsync() {
+    const snap = await this.loadSnapshotAsync()
+    return this._formatStatus(snap)
+  }
+
+  async conversationsAsync(accountId = "") {
+    const snap = await this.loadSnapshotAsync()
+    return this._formatConversations(snap, accountId)
+  }
+
+  async messagesAsync(conversationId, limit = 80, beforeId = "", accountId = "") {
+    if (typeof conversationId !== "string" || !conversationId.trim()) {
+      throw new Error("Choose a Slack conversation.")
+    }
+    const snap = await this.loadSnapshotAsync()
+    return this._formatMessages(snap, conversationId, limit, beforeId, accountId)
+  }
+
+  async searchMessagesAsync(query, options = {}) {
+    const q = typeof query === "string" ? query.trim() : ""
+    if (!q) return []
+    const snap = await this.loadSnapshotAsync()
+    return this._formatSearch(snap, q, options)
+  }
+
+  async listFilesAsync(options = {}) {
+    const snap = await this.loadSnapshotAsync()
+    return this._formatFiles(snap, options)
+  }
+
   status() {
-    const snap = this.loadSnapshot()
+    return this._formatStatus(this.loadSnapshot())
+  }
+
+  _formatStatus(snap) {
     if (snap.probe.state !== "readable") {
       return {
         connected: false,
@@ -1660,7 +2115,10 @@ class LocalSlackReader {
   }
 
   conversations(accountId = "") {
-    const snap = this.loadSnapshot()
+    return this._formatConversations(this.loadSnapshot(), accountId)
+  }
+
+  _formatConversations(snap, accountId = "") {
     if (snap.permissionDenied) throw new Error(snap.probe.detail)
     const targetWorkspaces = this.resolveWorkspaces(snap, accountId)
     const rows = targetWorkspaces.flatMap((ws) => ws.conversations)
@@ -1680,7 +2138,10 @@ class LocalSlackReader {
     if (typeof conversationId !== "string" || !conversationId.trim()) {
       throw new Error("Choose a Slack conversation.")
     }
-    const snap = this.loadSnapshot()
+    return this._formatMessages(this.loadSnapshot(), conversationId, limit, beforeId, accountId)
+  }
+
+  _formatMessages(snap, conversationId, limit = 80, beforeId = "", accountId = "") {
     if (snap.permissionDenied) throw new Error(snap.probe.detail)
     const targetWorkspaces = this.resolveWorkspaces(snap, accountId)
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit) || 80))
@@ -1709,7 +2170,10 @@ class LocalSlackReader {
   searchMessages(query, options = {}) {
     const q = typeof query === "string" ? query.trim() : ""
     if (!q) return []
-    const snap = this.loadSnapshot()
+    return this._formatSearch(this.loadSnapshot(), q, options)
+  }
+
+  _formatSearch(snap, q, options = {}) {
     if (snap.permissionDenied) throw new Error(snap.probe.detail)
     const targetWorkspaces = this.resolveWorkspaces(snap, options.accountId || "")
     const channelFilter = typeof options.channelId === "string" ? options.channelId.trim() : ""
@@ -1743,7 +2207,10 @@ class LocalSlackReader {
   }
 
   listFiles(options = {}) {
-    const snap = this.loadSnapshot()
+    return this._formatFiles(this.loadSnapshot(), options)
+  }
+
+  _formatFiles(snap, options = {}) {
     if (snap.permissionDenied) throw new Error(snap.probe.detail)
     const targetWorkspaces = this.resolveWorkspaces(snap, options.accountId || "")
     const channelFilter = typeof options.channelId === "string" ? options.channelId.trim() : ""

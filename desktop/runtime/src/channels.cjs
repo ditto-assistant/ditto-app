@@ -11,6 +11,7 @@ const { LocalSlackReader } = require("./local-slack.cjs");
 const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
 const {
   ChatAccountMultiplexer,
+  serviceCapability,
   validateAccountId,
 } = require("./account-mux.cjs");
 
@@ -552,7 +553,7 @@ class LocalChannels {
       }
     }
     if (service === "slack") {
-      return this.localSlack.status();
+      return this.localSlack.statusAsync();
     }
     const client = this.sidecar(service);
     if (service === "discord") {
@@ -681,7 +682,7 @@ class LocalChannels {
     if (service === "slack") {
       this.localSlack.invalidateCache();
       this.invalidateConversations(service);
-      return this.localSlack.status();
+      return this.localSlack.statusAsync();
     }
     if (service === "googlemessages") {
       this.invalidateConversations(service);
@@ -784,7 +785,7 @@ class LocalChannels {
         handle: row.handle || row.chat_identifier || null,
       }));
     } else if (service === "slack") {
-      value = this.localSlack.conversations(safeAccountId);
+      value = await this.localSlack.conversationsAsync(safeAccountId);
     } else {
       const params = safeAccountId ? { accountId: safeAccountId } : undefined;
       value = await this.sidecar(service).request("conversations.list", params, 60000);
@@ -816,7 +817,7 @@ class LocalChannels {
       return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "slack") {
-      return this.localSlack.messages(conversationId, safeLimit, beforeId, safeAccountId);
+      return this.localSlack.messagesAsync(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -858,7 +859,7 @@ class LocalChannels {
       throw new Error("Local message search is supported only for local Slack.");
     }
     const safeAccountId = validateAccountId(options?.accountId);
-    return this.localSlack.searchMessages(query, {
+    return this.localSlack.searchMessagesAsync(query, {
       accountId: safeAccountId,
       channelId: typeof options?.channelId === "string" ? options.channelId : "",
       limit: options?.limit,
@@ -870,7 +871,7 @@ class LocalChannels {
       throw new Error("Local file listing is supported only for local Slack.");
     }
     const safeAccountId = validateAccountId(options?.accountId);
-    return this.localSlack.listFiles({
+    return this.localSlack.listFilesAsync({
       accountId: safeAccountId,
       channelId: typeof options?.channelId === "string" ? options.channelId : "",
       downloadedOnly: Boolean(options?.downloadedOnly),
@@ -912,7 +913,7 @@ class LocalChannels {
         attachments,
       });
     }
-    if (service === "slack") {
+    if (serviceCapability(service)?.readOnly) {
       throw new Error(
         "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud.",
       );

@@ -1,6 +1,10 @@
 const http = require("node:http")
 const crypto = require("node:crypto")
-const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs")
+const {
+  normalizeAccounts,
+  resolveTargetAccount,
+  serviceCapability,
+} = require("./account-mux.cjs")
 
 // Per-task loopback bridge for Ditto Local chat agent tools (starting with
 // Discord; generic by service so Telegram and other local chat apps can plug in
@@ -183,38 +187,51 @@ async function startChannelAgent({
           }
           const query = typeof input.query === "string" ? input.query.trim() : ""
           if (!query) throw new Error("query is required.")
+          const status = await channelRuntime.call("status", service)
+          const target = resolveTargetAccount(service, input.accountId, status)
           const limit =
             Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100
               ? input.limit
               : 30
           const hits = await channelRuntime.call("search", service, query, {
-            accountId: typeof input.accountId === "string" ? input.accountId : "",
+            accountId: target.accountId,
             channelId: typeof input.channelId === "string" ? input.channelId : "",
             limit,
           })
-          result = { service, query, results: Array.isArray(hits) ? hits : [] }
+          result = {
+            service,
+            accountId: target.accountId,
+            query,
+            results: Array.isArray(hits) ? hits : [],
+          }
           break
         }
         case "list_files": {
           if (service !== "slack") {
             throw new Error(`Local file listing is not supported for ${service}.`)
           }
+          const status = await channelRuntime.call("status", service)
+          const target = resolveTargetAccount(service, input.accountId, status)
           const limit =
             Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 200
               ? input.limit
               : 50
           const files = await channelRuntime.call("files", service, {
-            accountId: typeof input.accountId === "string" ? input.accountId : "",
+            accountId: target.accountId,
             channelId: typeof input.channelId === "string" ? input.channelId : "",
             downloadedOnly: Boolean(input.downloadedOnly),
             limit,
           })
-          result = { service, files: Array.isArray(files) ? files : [] }
+          result = {
+            service,
+            accountId: target.accountId,
+            files: Array.isArray(files) ? files : [],
+          }
           break
         }
         case "send_message":
         case "reply_message": {
-          if (service === "slack") {
+          if (serviceCapability(service)?.readOnly) {
             throw new Error(
               "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud.",
             )

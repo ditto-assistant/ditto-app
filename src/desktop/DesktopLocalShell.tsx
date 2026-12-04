@@ -209,6 +209,7 @@ export default function DesktopLocalShell() {
   const [gammaBusy, setGammaBusy] = createSignal(false)
   // Direct macOS local Slack Desktop cache (read-only, zero Ditto sign-in).
   const [slackStatus, setSlackStatus] = createSignal<LocalStatus | null>(null)
+  const [slackLoadError, setSlackLoadError] = createSignal<string | null>(null)
   const [slackChannels, setSlackChannels] = createSignal<LocalConversation[]>(
     []
   )
@@ -230,12 +231,14 @@ export default function DesktopLocalShell() {
   let cachedTrialSession: DesktopFreeInferenceSession | null = null
   let unsubscribeCapabilities: (() => void) | undefined
   let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
+  let slackSearchTimer: ReturnType<typeof setTimeout> | undefined
   let signInRunId = 0
 
   onCleanup(() => {
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = undefined
     if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
+    if (slackSearchTimer !== undefined) clearTimeout(slackSearchTimer)
     if (signingIn()) cancelDesktopDittoSignIn()
   })
 
@@ -471,6 +474,20 @@ export default function DesktopLocalShell() {
   const channelBridge = (): DesktopChannelBridge | undefined =>
     window.dittoDesktop?.channels as DesktopChannelBridge | undefined
 
+  const clearLocalSlackViewer = () => {
+    slackMsgReqSeq += 1
+    slackSearchReqSeq += 1
+    if (slackSearchTimer !== undefined) {
+      clearTimeout(slackSearchTimer)
+      slackSearchTimer = undefined
+    }
+    setActiveSlackChannel(null)
+    setSlackMessages([])
+    setSlackLoadingMessages(false)
+    setSlackQuery("")
+    setSlackSearchHits([])
+  }
+
   const refreshLocalSlack = async () => {
     const channels = channelBridge()
     if (!channels?.channelStatus) return
@@ -478,9 +495,11 @@ export default function DesktopLocalShell() {
     try {
       const status = await channels.channelStatus("slack")
       if (req !== slackReqSeq) return
+      setSlackLoadError(null)
       setSlackStatus(status)
       if (!status?.connected) {
         setSlackChannels([])
+        clearLocalSlackViewer()
         return
       }
       const connectedAccts = (status.accounts ?? []).filter(
@@ -492,17 +511,41 @@ export default function DesktopLocalShell() {
           connectedAccts.map((acct) =>
             channels
               .channelConversations("slack", acct.accountId)
+              .then((items) =>
+                (Array.isArray(items) ? items : []).map((row) =>
+                  row.accountId ? row : { ...row, accountId: acct.accountId }
+                )
+              )
               .catch(() => [] as LocalConversation[])
           )
         )
         rows = lists.flat()
       } else {
-        rows = await channels.channelConversations("slack").catch(() => [])
+        const singleAcctId = connectedAccts[0]?.accountId
+        const items = await channels
+          .channelConversations("slack")
+          .catch(() => [] as LocalConversation[])
+        rows = (Array.isArray(items) ? items : []).map((row) =>
+          row.accountId || !singleAcctId
+            ? row
+            : { ...row, accountId: singleAcctId }
+        )
       }
       if (req !== slackReqSeq) return
-      setSlackChannels(Array.isArray(rows) ? rows : [])
-    } catch {
-      // Non-macOS or unavailable local Slack bridge stays hidden cleanly.
+      setSlackChannels(rows)
+    } catch (err) {
+      if (req !== slackReqSeq) return
+      const message = err instanceof Error ? err.message : String(err ?? "")
+      // Non-macOS runtimes reject unsupported services with "Choose a local chat service."
+      if (/Choose a local chat service/i.test(message)) {
+        setSlackLoadError(null)
+        return
+      }
+      setSlackChannels([])
+      clearLocalSlackViewer()
+      setSlackLoadError(
+        message || t(msg("Could not check local Slack Desktop cache."))
+      )
     }
   }
 
@@ -532,36 +575,63 @@ export default function DesktopLocalShell() {
     }
   }
 
-  const handleSearchLocalSlack = async (value: string) => {
+  const runLocalSlackSearch = async (query: string, req: number) => {
+    const channels = channelBridge()
+    if (!channels?.channelSearch) return
+    try {
+      const hits = await channels.channelSearch("slack", query, { limit: 15 })
+      if (req !== slackSearchReqSeq) return
+      setSlackSearchHits(Array.isArray(hits) ? hits : [])
+    } catch {
+      if (req !== slackSearchReqSeq) return
+      setSlackSearchHits([])
+      toast.error(t(msg("Could not search local Slack messages.")))
+    }
+  }
+
+  const handleSearchLocalSlack = (value: string) => {
     setSlackQuery(value)
+    if (slackSearchTimer !== undefined) {
+      clearTimeout(slackSearchTimer)
+      slackSearchTimer = undefined
+    }
     const q = value.trim()
+    const req = ++slackSearchReqSeq
     if (!q) {
       setSlackSearchHits([])
       return
     }
-    const channels = channelBridge()
-    if (!channels?.channelSearch) return
-    const req = ++slackSearchReqSeq
-    try {
-      const hits = await channels.channelSearch("slack", q, { limit: 15 })
-      if (req !== slackSearchReqSeq) return
-      setSlackSearchHits(Array.isArray(hits) ? hits : [])
-    } catch {
-      if (req === slackSearchReqSeq) setSlackSearchHits([])
-    }
+    slackSearchTimer = setTimeout(() => {
+      slackSearchTimer = undefined
+      void runLocalSlackSearch(q, req)
+    }, 220)
   }
 
   const handleOpenSlackPrivacySettings = async () => {
     const channels = channelBridge()
-    if (!channels) return
-    await (channels.slackSettings?.() ?? channels.messagesSettings?.()).catch(
-      () => {}
-    )
+    const openSettings = channels?.slackSettings ?? channels?.messagesSettings
+    if (!openSettings) {
+      toast.error(
+        t(
+          msg(
+            "Open macOS System Settings → Privacy & Security → Full Disk Access."
+          )
+        )
+      )
+      return
+    }
+    try {
+      await openSettings()
+    } catch {
+      toast.error(t(msg("Could not open macOS Privacy & Security settings.")))
+    }
   }
 
   const showLocalSlackPanel = () => {
     const st = slackStatus()
-    return Boolean(st && (st.connected || st.permissionDenied))
+    return Boolean(
+      (st && (st.connected || st.permissionDenied)) || slackLoadError()
+    )
   }
 
   onSettled(() => {
@@ -1158,23 +1228,42 @@ export default function DesktopLocalShell() {
                         data-testid="local-slack-permission-prompt"
                       >
                         <p class="desktop-local-meta-note">
-                          {slackStatus()?.detail ||
+                          {slackLoadError() ||
+                            slackStatus()?.detail ||
                             t(
                               msg(
                                 "Allow Ditto Desktop to access Slack data in macOS Privacy & Security settings."
                               )
                             )}
                         </p>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          data-testid="local-slack-open-privacy"
-                          class="w-full text-xs"
-                          onClick={() => void handleOpenSlackPrivacySettings()}
+                        <Show
+                          when={Boolean(slackLoadError())}
+                          fallback={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid="local-slack-open-privacy"
+                              class="w-full text-xs"
+                              onClick={() =>
+                                void handleOpenSlackPrivacySettings()
+                              }
+                            >
+                              <T>Open Privacy Settings</T>
+                            </Button>
+                          }
                         >
-                          <T>Open Privacy Settings</T>
-                        </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-testid="local-slack-retry"
+                            class="w-full text-xs"
+                            onClick={() => void refreshLocalSlack()}
+                          >
+                            <T>Retry local Slack</T>
+                          </Button>
+                        </Show>
                       </div>
                     }
                   >
@@ -1186,7 +1275,7 @@ export default function DesktopLocalShell() {
                         class="directory-search-input"
                         value={slackQuery()}
                         onInput={(e) =>
-                          void handleSearchLocalSlack(e.currentTarget.value)
+                          handleSearchLocalSlack(e.currentTarget.value)
                         }
                         placeholder={t(msg("Search local Slack…"))}
                         aria-label={t(msg("Search local Slack"))}
@@ -1204,7 +1293,11 @@ export default function DesktopLocalShell() {
                               class="desktop-local-memory-card desktop-local-slack-hit"
                               onClick={() => {
                                 const conv = slackChannels().find(
-                                  (c) => c.id === hit.channelId
+                                  (c) =>
+                                    c.id === hit.channelId &&
+                                    (!hit.accountId ||
+                                      !c.accountId ||
+                                      c.accountId === hit.accountId)
                                 ) ?? {
                                   id: hit.channelId || "",
                                   accountId: hit.accountId,
