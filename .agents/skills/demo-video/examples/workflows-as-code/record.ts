@@ -96,7 +96,14 @@ const applyInDitto = async (def: unknown) => {
 // ---------------------------------------------------------------- editor helpers
 const ed = await newPage(ctx, errors, "editor")
 await ed.goto(SITE + "editor.html")
-await sleep(1200)
+// The editor caches its glyph width on first measure (charW in editor.html),
+// so the web fonts must be in before any pos/caret/squiggle call. Request
+// them explicitly (unused faces load lazily), then wait for every load.
+await ed.evaluate(async () => {
+  await Promise.all([document.fonts.load('13px "JetBrains Mono"'), document.fonts.load('500 13px "JetBrains Mono"'), document.fonts.load("13px Inter")])
+  await document.fonts.ready
+})
+await sleep(600)
 await ed.evaluate((f) => (window as any).ed.load(f), files)
 await ed.evaluate((p) => (window as any).ed.open(p), TOML)
 await setCursor(ed, 1150, 620)
