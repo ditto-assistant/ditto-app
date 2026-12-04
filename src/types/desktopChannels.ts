@@ -88,6 +88,43 @@ export interface DesktopChannelBridge {
     beforeId?: string,
     accountId?: string
   ) => Promise<LocalMessage[]>
+  channelSearch?: (
+    service: LocalService,
+    query: string,
+    options?: { accountId?: string; channelId?: string; limit?: number }
+  ) => Promise<
+    (LocalMessage & {
+      channelTitle?: string
+      channelKind?: string
+      workspaceName?: string
+    })[]
+  >
+  channelFiles?: (
+    service: LocalService,
+    options?: {
+      accountId?: string
+      channelId?: string
+      downloadedOnly?: boolean
+      limit?: number
+    }
+  ) => Promise<
+    {
+      id: string
+      filename: string
+      title?: string
+      contentType?: string
+      filetype?: string
+      size?: number
+      permalink?: string
+      localPath?: string
+      downloadedOnDisk: boolean
+      createdAt?: string
+      accountId?: string
+      workspaceName?: string
+      channelIds?: string[]
+      authorName?: string
+    }[]
+  >
   channelSend: (
     service: LocalService,
     id: string,
@@ -197,6 +234,7 @@ export interface DesktopChannelBridge {
   channelCancelLogin: (service: LocalService) => Promise<unknown>
   channelLogout: (service: LocalService, accountId?: string) => Promise<unknown>
   messagesSettings: () => Promise<unknown>
+  slackSettings?: () => Promise<unknown>
   createPacket: (
     service: LocalService,
     id: string,

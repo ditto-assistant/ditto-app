@@ -121,7 +121,11 @@ async function startPiTask({
       ? await channelAgent({
           channelRuntime,
           approve: approveChannelAction,
-          services: ["discord", "googlemessages"],
+          services: [
+            "discord",
+            "googlemessages",
+            ...(process.platform === "darwin" ? ["slack"] : []),
+          ],
           signal: channelAbort.signal,
         })
       : null

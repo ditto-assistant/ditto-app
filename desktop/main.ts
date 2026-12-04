@@ -275,7 +275,7 @@ for (const [channel, mode] of [
         if (
           mode === "channel" &&
           method === "messages-settings" &&
-          scope === "imessage"
+          (scope === "imessage" || scope === "slack")
         ) {
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"

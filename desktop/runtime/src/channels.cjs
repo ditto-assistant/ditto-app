@@ -7,6 +7,7 @@ const { promisify } = require("node:util");
 const readline = require("node:readline");
 const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
+const { LocalSlackReader } = require("./local-slack.cjs");
 const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
 const {
   ChatAccountMultiplexer,
@@ -376,6 +377,11 @@ class LocalChannels {
           })
         : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
+    this.localSlack =
+      options?.localSlack ||
+      new LocalSlackReader(
+        options?.slackDataDirs ? { dataDirs: options.slackDataDirs } : undefined,
+      );
     this.cache = new Map();
     this.cacheVersions = new Map();
     this.serviceCacheVersions = new Map();
@@ -545,6 +551,9 @@ class LocalChannels {
         };
       }
     }
+    if (service === "slack") {
+      return this.localSlack.status();
+    }
     const client = this.sidecar(service);
     if (service === "discord") {
       const current = await client.request("status");
@@ -593,6 +602,11 @@ class LocalChannels {
   }
 
   async startLogin(service, options = {}) {
+    if (service === "slack") {
+      throw new Error(
+        "Local Slack reads Slack Desktop data directly via macOS permissions and does not require sign-in.",
+      );
+    }
     if (service === "googlemessages") {
       if (!this.googleMessages) {
         throw new Error("Local Google Messages bridge is not configured in this build.");
@@ -664,6 +678,11 @@ class LocalChannels {
   }
 
   async logout(service, accountId = "") {
+    if (service === "slack") {
+      this.localSlack.invalidateCache();
+      this.invalidateConversations(service);
+      return this.localSlack.status();
+    }
     if (service === "googlemessages") {
       this.invalidateConversations(service);
       this.loginCodes.delete(service);
@@ -764,6 +783,8 @@ class LocalChannels {
         latestMessageAt: row.latest_message_at,
         handle: row.handle || row.chat_identifier || null,
       }));
+    } else if (service === "slack") {
+      value = this.localSlack.conversations(safeAccountId);
     } else {
       const params = safeAccountId ? { accountId: safeAccountId } : undefined;
       value = await this.sidecar(service).request("conversations.list", params, 60000);
@@ -793,6 +814,9 @@ class LocalChannels {
         throw new Error("Local Google Messages bridge is not configured in this build.");
       }
       return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
+    }
+    if (service === "slack") {
+      return this.localSlack.messages(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -829,6 +853,31 @@ class LocalChannels {
     );
   }
 
+  async searchMessages(service, query, options = {}) {
+    if (service !== "slack") {
+      throw new Error("Local message search is supported only for local Slack.");
+    }
+    const safeAccountId = validateAccountId(options?.accountId);
+    return this.localSlack.searchMessages(query, {
+      accountId: safeAccountId,
+      channelId: typeof options?.channelId === "string" ? options.channelId : "",
+      limit: options?.limit,
+    });
+  }
+
+  async listFiles(service, options = {}) {
+    if (service !== "slack") {
+      throw new Error("Local file listing is supported only for local Slack.");
+    }
+    const safeAccountId = validateAccountId(options?.accountId);
+    return this.localSlack.listFiles({
+      accountId: safeAccountId,
+      channelId: typeof options?.channelId === "string" ? options.channelId : "",
+      downloadedOnly: Boolean(options?.downloadedOnly),
+      limit: options?.limit,
+    });
+  }
+
   async send(
     service,
     conversationId,
@@ -862,6 +911,11 @@ class LocalChannels {
         attachmentPaths,
         attachments,
       });
+    }
+    if (service === "slack") {
+      throw new Error(
+        "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud.",
+      );
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");

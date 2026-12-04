@@ -57,7 +57,7 @@ async function createKnowledgePacket(
   conversationId,
   accountId = "",
 ) {
-  if (!["discord", "telegram", "imessage", "googlemessages"].includes(service))
+  if (!["discord", "telegram", "imessage", "slack", "googlemessages"].includes(service))
     throw new Error("Unsupported chat source.");
   let effectiveAccountId = accountId;
   if (service === "googlemessages") {

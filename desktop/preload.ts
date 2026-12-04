@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   identity: identityBridge,
   channels: {
     messagesSettings: () => channelCall("messages-settings", "imessage"),
+    slackSettings: () => channelCall("messages-settings", "slack"),
     channelStatus: (service: string) => channelCall("status", service),
     channelAccounts: (service: string) => channelCall("accounts", service),
     channelSetMultiAccount: (enabled: boolean) =>
@@ -37,6 +38,20 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       beforeId?: string,
       accountId?: string
     ) => channelCall("messages", service, id, limit, beforeId, accountId),
+    channelSearch: (
+      service: string,
+      query: string,
+      options?: { accountId?: string; channelId?: string; limit?: number }
+    ) => channelCall("search", service, query, options),
+    channelFiles: (
+      service: string,
+      options?: {
+        accountId?: string
+        channelId?: string
+        downloadedOnly?: boolean
+        limit?: number
+      }
+    ) => channelCall("files", service, options),
     channelLogin: (
       service: string,
       options?: { addAccount?: boolean; method?: "google" | "qr" }

@@ -800,3 +800,208 @@ describe("DesktopLocalShell gamma review fixes", () => {
     )
   })
 })
+
+describe("DesktopLocalShell local Slack access (no Ditto sign-in)", () => {
+  afterEach(() => {
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    document.getElementById("toast-root")?.remove()
+    vi.restoreAllMocks()
+  })
+
+  it("browses and searches local macOS Slack cache without Ditto sign-in", async () => {
+    const channelStatus = vi.fn().mockResolvedValue({
+      connected: true,
+      readOnly: true,
+      reason: "connected",
+      detail:
+        "Reading local Slack cache (1 workspace, 1 channel, 1 cached message).",
+      accounts: [
+        {
+          accountId: "T0DEMO0001",
+          connected: true,
+          user: { id: "T0DEMO0001", displayName: "Acme Synthetic" },
+        },
+      ],
+    })
+    const channelConversations = vi.fn().mockResolvedValue([
+      {
+        id: "C0ENG00001",
+        accountId: "T0DEMO0001",
+        title: "engineering",
+        kind: "channel",
+        guildId: "T0DEMO0001",
+        guildName: "Acme Synthetic",
+        cachedMessageCount: 2,
+      },
+    ])
+    const channelMessages = vi.fn().mockResolvedValue([
+      {
+        id: "1760000100.000100",
+        channelId: "C0ENG00001",
+        content: "Ship local Slack reader without cloud login",
+        timestamp: "2026-10-10T10:00:00.000Z",
+        author: { id: "U0ALICE001", displayName: "Alice" },
+        attachments: [
+          { id: "F1", filename: "plan.pdf", downloadedOnDisk: true },
+        ],
+      },
+    ])
+    const channelSearch = vi.fn().mockResolvedValue([
+      {
+        id: "1760000100.000100",
+        channelId: "C0ENG00001",
+        channelTitle: "engineering",
+        channelKind: "channel",
+        content: "Ship local Slack reader without cloud login",
+        timestamp: "2026-10-10T10:00:00.000Z",
+        author: { id: "U0ALICE001", displayName: "Alice" },
+      },
+    ])
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+      channels: {
+        channelStatus,
+        channelConversations,
+        channelMessages,
+        channelSearch,
+        slackSettings: vi.fn(),
+        messagesSettings: vi.fn(),
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: true,
+              codex: false,
+              t3: false,
+              btcli: false,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [
+              {
+                id: "cli:claude",
+                kind: "cli",
+                provider: "claude",
+                label: "Claude Code",
+                badge: "Claude Code",
+                detail: "Local Claude Code CLI",
+              },
+            ],
+            recommendedEngineId: "cli:claude",
+            btcliDetected: false,
+            t3Detected: false,
+            harnessAvailable: true,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
+        }),
+        onEvent: () => () => {},
+      },
+    }
+
+    const { getByTestId } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    await waitFor(() => {
+      expect(getByTestId("desktop-local-slack-panel")).toBeTruthy()
+      expect(getByTestId("local-slack-channel-C0ENG00001")).toBeTruthy()
+    })
+
+    await fireEvent.input(getByTestId("local-slack-search-input"), {
+      target: { value: "local Slack" },
+    })
+    await waitFor(() => {
+      expect(getByTestId("local-slack-search-results").textContent).toContain(
+        "Ship local Slack reader without cloud login"
+      )
+    })
+
+    await fireEvent.click(getByTestId("local-slack-channel-C0ENG00001"))
+    await waitFor(() => {
+      const viewer = getByTestId("desktop-local-slack-viewer")
+      expect(viewer.textContent).toContain(
+        "Ship local Slack reader without cloud login"
+      )
+      expect(viewer.textContent).toContain("plan.pdf (on disk)")
+      expect(viewer.textContent).toContain("no Ditto sign-in required")
+    })
+  })
+
+  it("shows macOS Privacy Settings action when local Slack access is denied", async () => {
+    const slackSettings = vi.fn().mockResolvedValue({ ok: true })
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+      channels: {
+        channelStatus: vi.fn().mockResolvedValue({
+          connected: false,
+          readOnly: true,
+          permissionDenied: true,
+          reason: "permission_denied",
+          detail:
+            "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        }),
+        channelConversations: vi.fn(),
+        channelMessages: vi.fn(),
+        slackSettings,
+        messagesSettings: vi.fn(),
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: false,
+              codex: false,
+              t3: false,
+              btcli: false,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [],
+            recommendedEngineId: "",
+            btcliDetected: false,
+            t3Detected: false,
+            harnessAvailable: false,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: false },
+        }),
+        onEvent: () => () => {},
+      },
+    }
+
+    const { getByTestId } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    await waitFor(() => {
+      expect(getByTestId("local-slack-permission-prompt")).toBeTruthy()
+    })
+    await fireEvent.click(getByTestId("local-slack-open-privacy"))
+    expect(slackSettings).toHaveBeenCalledTimes(1)
+  })
+})

@@ -177,8 +177,48 @@ async function startChannelAgent({
           }
           break
         }
+        case "search_messages": {
+          if (service !== "slack") {
+            throw new Error(`Local message search is not supported for ${service}.`)
+          }
+          const query = typeof input.query === "string" ? input.query.trim() : ""
+          if (!query) throw new Error("query is required.")
+          const limit =
+            Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100
+              ? input.limit
+              : 30
+          const hits = await channelRuntime.call("search", service, query, {
+            accountId: typeof input.accountId === "string" ? input.accountId : "",
+            channelId: typeof input.channelId === "string" ? input.channelId : "",
+            limit,
+          })
+          result = { service, query, results: Array.isArray(hits) ? hits : [] }
+          break
+        }
+        case "list_files": {
+          if (service !== "slack") {
+            throw new Error(`Local file listing is not supported for ${service}.`)
+          }
+          const limit =
+            Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 200
+              ? input.limit
+              : 50
+          const files = await channelRuntime.call("files", service, {
+            accountId: typeof input.accountId === "string" ? input.accountId : "",
+            channelId: typeof input.channelId === "string" ? input.channelId : "",
+            downloadedOnly: Boolean(input.downloadedOnly),
+            limit,
+          })
+          result = { service, files: Array.isArray(files) ? files : [] }
+          break
+        }
         case "send_message":
         case "reply_message": {
+          if (service === "slack") {
+            throw new Error(
+              "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud.",
+            )
+          }
           const isReply = input.action === "reply_message"
           if (typeof input.channelId !== "string" || !input.channelId.trim()) {
             throw new Error("channelId is required.")
