@@ -33,6 +33,35 @@ describe("parseDomainInput", () => {
     })
   })
 
+  it("reduces a pasted URL to its bare hostname", () => {
+    expect(
+      parseDomainInput("https://user:pw@App.Example.com:8080/x", platform)
+    ).toEqual({ hostname: "app.example.com" })
+    expect(parseDomainInput("my-shop.heyditto.app:443", platform)).toEqual({
+      subdomain: "my-shop",
+    })
+  })
+
+  it("rejects labels the backend would refuse", () => {
+    for (const bad of [
+      "my shop",
+      "my_shop",
+      "-",
+      "ab",
+      "a--b",
+      "-shop",
+      "shop-",
+      "x".repeat(64),
+      "bad_name.heyditto.app",
+      "app.exa mple.com",
+    ]) {
+      expect(parseDomainInput(bad, platform)).toBeNull()
+    }
+    expect(parseDomainInput("x".repeat(63), platform)).toEqual({
+      subdomain: "x".repeat(63),
+    })
+  })
+
   it("returns null for empty input", () => {
     expect(parseDomainInput("   ", platform)).toBeNull()
     expect(parseDomainInput("https://", platform)).toBeNull()

@@ -136,7 +136,13 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   }
 
   const copy = async (value: string) => {
-    if (await copyTextToClipboard(value)) toast.success(t(msg("Copied")))
+    if (await copyTextToClipboard(value)) {
+      toast.success(t(msg("Copied")))
+    } else {
+      toast.error(
+        t(msg("Couldn't copy. Select the text and copy it manually."))
+      )
+    }
   }
 
   const preview = () => {
@@ -148,7 +154,16 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   }
 
   return (
-    <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        if (open) return
+        // A draft typed for one app must not be submitted to the next app
+        // this dialog opens for.
+        setInput("")
+        props.onClose()
+      }}
+    >
       <DialogContent class="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader class="text-left">
           <DialogTitle>

@@ -93,23 +93,40 @@ export async function removeAppDomain(
 }
 
 /**
+ * A platform label the backend accepts: 3 to 63 lowercase letters, digits and
+ * single hyphens, not starting or ending with a hyphen (backend
+ * ValidatePlatformLabel; reserved names are still refused there).
+ */
+const PLATFORM_LABEL = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/
+
+function validPlatformLabel(label: string): boolean {
+  return PLATFORM_LABEL.test(label) && !label.includes("--")
+}
+
+/**
  * Splits what a person typed into the request the backend expects: a bare
  * name ("my-shop") claims a platform subdomain, anything with a dot is a
  * domain they own. A full platform hostname ("my-shop.heyditto.app") is
- * treated as the bare name, since that is what the person meant.
+ * treated as the bare name, since that is what the person meant. A pasted URL
+ * is reduced to its hostname (scheme, userinfo, port, path dropped).
+ * Returns null for anything that cannot be a valid request.
  */
 export function parseDomainInput(
   raw: string,
   platformDomain: string
 ): { subdomain: string } | { hostname: string } | null {
   let value = raw.trim().toLowerCase()
-  value = value.replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "")
-  value = value.replace(/\.$/, "")
-  if (!value) return null
+  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/[/?#].*$/, "")
+  value = value
+    .replace(/^[^@]*@/, "")
+    .replace(/:\d*$/, "")
+    .replace(/\.$/, "")
+  if (!value || /[^a-z0-9.\-\u0080-\uffff]/.test(value)) return null
   const suffix = `.${platformDomain}`
   if (value.endsWith(suffix)) {
     const label = value.slice(0, -suffix.length)
-    return label && !label.includes(".") ? { subdomain: label } : null
+    return validPlatformLabel(label) ? { subdomain: label } : null
   }
-  return value.includes(".") ? { hostname: value } : { subdomain: value }
+  if (value.includes(".")) return { hostname: value }
+  return validPlatformLabel(value) ? { subdomain: value } : null
 }
