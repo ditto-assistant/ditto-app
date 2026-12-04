@@ -66,6 +66,10 @@ import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import {
+  getLocalServices,
+  hasLocalChannelBridge,
+} from "@/lib/localChannelBridge"
 import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
 import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
@@ -812,7 +816,7 @@ export default function Shell(props: ShellProps) {
       const target = normalizeChatSidebarProvider(provider)
       if (
         (target === "discord" || target === "googlemessages") &&
-        window.dittoDesktop?.channels
+        getLocalServices().includes(target)
       )
         return true
       const providers = sidebarCounts?.()?.providers
@@ -1096,7 +1100,7 @@ export default function Shell(props: ShellProps) {
         setContactContext,
       }}
     >
-      <Show when={window.dittoDesktop?.channels}>
+      <Show when={hasLocalChannelBridge()}>
         <Loading fallback={null}>
           <DesktopChatSync user={user} />
         </Loading>

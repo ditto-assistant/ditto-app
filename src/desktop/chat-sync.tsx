@@ -5,6 +5,10 @@ import type { User } from "firebase/auth"
 import { setConnectionSyncEnabled } from "@/api/connectors"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  getLocalChannelBridge,
+  isAndroidGoogleMessagesPlatform,
+} from "@/lib/localChannelBridge"
 import { toast } from "@/lib/toast"
 import {
   AuthRequiredError,
@@ -63,7 +67,7 @@ const DEFAULT_SYNC_WAIT_MESSAGE =
   "Cloud sync is waiting. Your local chats and queued page are safe. Retry when the service is available."
 
 const bridge = () =>
-  window.dittoDesktop?.channels as
+  getLocalChannelBridge() as
     | (Partial<DesktopSyncBridge> & Partial<DesktopChannelBridge>)
     | undefined
 
@@ -95,7 +99,9 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
     const message = failure.backendMessage?.trim()
     const reason =
       code === "desktop_chat_unavailable"
-        ? "Desktop cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
+        ? isAndroidGoogleMessagesPlatform()
+          ? "Local cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
+          : "Desktop cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
         : code === "desktop_chat_checkpoint_conflict" || status === 409
           ? "Cloud sync checkpoint changed. Reconciling on the next sync."
           : message || failure.message
@@ -519,7 +525,11 @@ export function AccountCloudSyncControl(props: {
     if (!principal || statusUnknown()) return
     const api = bridge()
     if (!hasChatSyncBridge(api) || typeof api.chatSyncAccount !== "function") {
-      setError("Update Ditto Desktop to manage account-level cloud sync.")
+      setError(
+        isAndroidGoogleMessagesPlatform()
+          ? "Update Ditto to manage account-level cloud sync."
+          : "Update Ditto Desktop to manage account-level cloud sync."
+      )
       return
     }
     setBusy(true)
@@ -831,7 +841,11 @@ export function ChatSyncHeaderButton(props: {
     }
     const api = bridge()
     if (!hasChatSyncBridge(api)) {
-      toast.error("Update Ditto Desktop to manage cloud sync.")
+      toast.error(
+        isAndroidGoogleMessagesPlatform()
+          ? "Update Ditto to manage cloud sync."
+          : "Update Ditto Desktop to manage cloud sync."
+      )
       return
     }
     const nextInclude = accountEnabled() ? excluded() : false

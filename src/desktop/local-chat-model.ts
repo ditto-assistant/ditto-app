@@ -1,19 +1,17 @@
+import {
+  getLocalServices,
+  isAndroidGoogleMessagesPlatform,
+} from "@/lib/localChannelBridge"
+
 export type LocalService =
   | "discord"
   | "telegram"
   | "imessage"
   | "googlemessages"
+export { getLocalServices }
 // Messages on this Mac (iMessage) exists only on macOS; the main process also
 // refuses it elsewhere.
-export const localServices: LocalService[] =
-  typeof window !== "undefined" && window.dittoDesktop?.channels
-    ? [
-        "discord",
-        "telegram",
-        "googlemessages",
-        ...(/Mac/i.test(navigator.userAgent) ? (["imessage"] as const) : []),
-      ]
-    : []
+export const localServices: LocalService[] = getLocalServices()
 export const localServiceName = (service: LocalService) =>
   ({
     discord: "Discord",
@@ -1052,7 +1050,9 @@ export async function sendLocalMessage(
   if (!canSendLocally(selection))
     throw new Error(
       selection.service === "googlemessages"
-        ? "This conversation is read-only on this computer."
+        ? isAndroidGoogleMessagesPlatform()
+          ? "This conversation is read-only on this device."
+          : "This conversation is read-only on this computer."
         : "This conversation is read-only on this Mac."
     )
   const { service, conversation } = selection

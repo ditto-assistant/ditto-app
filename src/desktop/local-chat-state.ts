@@ -4,6 +4,11 @@ import type { Session } from "@/api/sessions"
 import type { DesktopChannelBridge } from "@/types/desktopChannels"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import {
+  getLocalChannelBridge,
+  getLocalServices,
+  isAndroidGoogleMessagesPlatform,
+} from "@/lib/localChannelBridge"
+import {
   canSendLocally,
   connectedLocalAccounts,
   isLocalSessionID,
@@ -18,9 +23,8 @@ import {
   type LocalStatus,
 } from "./local-chat-model"
 import { touchLocalChatForSync } from "./chat-sync"
-export { isLocalSessionID, localServiceName, localServices }
-export const bridge = () =>
-  window.dittoDesktop?.channels as DesktopChannelBridge
+export { getLocalServices, isLocalSessionID, localServiceName, localServices }
+export const bridge = () => getLocalChannelBridge() as DesktopChannelBridge
 interface ChannelState {
   status?: LocalStatus
   rows: LocalConversation[]
@@ -638,7 +642,7 @@ export function initializeLocalChannels() {
 // component first imports this module.
 export const localSessions = createRoot(() =>
   createMemo<Session[]>(() =>
-    localServices.flatMap((service) =>
+    getLocalServices().flatMap((service) =>
       (channels()[service]?.rows ?? []).map((row) => ({
         id: localSessionID(service, row.id, row.accountId),
         type: "external" as const,
@@ -705,7 +709,11 @@ export function localConnection(session: Session): Connection | null {
     connected.length > 0 ? Boolean(matchedAccount) : Boolean(status?.connected)
   const shortLabel = localAccountShortLabel(matchedAccount)
   const deviceNoun =
-    selection.service === "googlemessages" ? "this computer" : "this Mac"
+    selection.service === "googlemessages"
+      ? isAndroidGoogleMessagesPlatform()
+        ? "this device"
+        : "this computer"
+      : "this Mac"
   const sendHint = !canSendLocally(selection)
     ? `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
     : connected.length > 1 && shortLabel

@@ -1,0 +1,534 @@
+package ai.omniaura.ditto.gmessages
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+data class GmRelayStatus(
+    val connected: Boolean,
+    val leaseID: String,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("connected", connected)
+        .put("leaseID", leaseID)
+}
+
+/**
+ * Clean-room OkHttp WebSocket client for Ditto's Outbound Channel Relay
+ * (`WSS /api/v5/desktop/channels/ws`).
+ *
+ * Pure JVM (no Android SDK imports), testable against OkHttp MockWebServer.
+ *
+ * Security & reliability invariants:
+ * - Connects ONLY to trusted Ditto API hosts (plus localhost/127.0.0.1 when debug flag enabled)
+ * - Sends `Authorization: Bearer <token>` and NO `Origin` header
+ * - Waits up to 10 s for `{ type: "ready", leaseID }` before broadcasting `presence`
+ * - 20 s WebSocket ping interval + 60 s activity/pong watchdog
+ * - UUID dedupe (`maxPending = 8`, `maxSeen = 4096`, `maxFrameBytes = 256 KiB`)
+ * - Staged attachment download from `/api/v5/desktop/channels/attachments/{transferId}`
+ *   with `followRedirects = false`, max 5 files / 10 MiB each / 25 MiB total
+ */
+class GmRelayClient(
+    private val engine: GmSyncEngine,
+    baseHttpClient: OkHttpClient = defaultHttpClient(),
+    private val allowLocalhostDebug: Boolean = false,
+    private val readyTimeoutMs: Long = 10_000L,
+    private val pingIntervalSeconds: Long = 20L,
+    private val pongWatchdogMs: Long = 60_000L,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+) {
+    private val wsClient: OkHttpClient = baseHttpClient.newBuilder()
+        .pingInterval(pingIntervalSeconds, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    private val attachmentClient: OkHttpClient = baseHttpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var activeSocket: WebSocket? = null
+
+    @Volatile
+    private var activeUid: String = ""
+
+    @Volatile
+    private var activeToken: String = ""
+
+    @Volatile
+    private var activeApiBase: String = ""
+
+    @Volatile
+    private var leaseId: String = ""
+
+    private val connectedFlag = AtomicBoolean(false)
+    private val lastActivityMs = AtomicLong(0L)
+    private var watchdogJob: Job? = null
+
+    private val pendingIds = ConcurrentHashMap.newKeySet<String>()
+    private val seenIdsLock = Any()
+    private val seenIds = object : LinkedHashMap<String, Boolean>(256, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > MAX_SEEN
+    }
+
+    fun status(): GmRelayStatus = GmRelayStatus(
+        connected = connectedFlag.get() && leaseId.isNotEmpty(),
+        leaseID = if (connectedFlag.get()) leaseId else "",
+    )
+
+    suspend fun link(uid: String, token: String, apiBase: String): GmRelayStatus {
+        require(uid.isNotBlank()) { "Relay uid is required" }
+        require(token.isNotBlank()) { "Relay bearer token is required" }
+        require(isTrustedDittoApiBase(apiBase, allowLocalhostDebug)) {
+            "Untrusted Ditto API host: $apiBase"
+        }
+
+        // Reuse live socket if already linked for the same uid & host, refreshing token and presence.
+        if (connectedFlag.get() && activeUid == uid && activeApiBase == apiBase && activeSocket != null) {
+            activeToken = token
+            sendPresence(activeSocket)
+            return status()
+        }
+
+        unlink()
+        activeUid = uid
+        activeToken = token
+        activeApiBase = apiBase
+
+        val wsUrl = buildRelayWsUrl(apiBase)
+        val readyDeferred = CompletableDeferred<String>()
+        val req = Request.Builder()
+            .url(wsUrl)
+            .header("Authorization", "Bearer $token")
+            .removeHeader("Origin")
+            .build()
+
+        val socket = wsClient.newWebSocket(
+            req,
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    lastActivityMs.set(nowMs())
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    lastActivityMs.set(nowMs())
+                    if (text.toByteArray(StandardCharsets.UTF_8).size > MAX_FRAME_BYTES) {
+                        return
+                    }
+                    val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
+                    val type = obj.optString("type", "")
+                    if (type == "ready") {
+                        val lid = obj.optString("leaseID", "")
+                        if (lid.isNotEmpty()) {
+                            leaseId = lid
+                            connectedFlag.set(true)
+                            readyDeferred.complete(lid)
+                            sendPresence(webSocket)
+                        }
+                        return
+                    }
+                    if (type == "pong" || type == "ping") {
+                        if (type == "ping") {
+                            webSocket.send(JSONObject().put("type", "pong").toString())
+                        }
+                        return
+                    }
+                    // Incoming RPC request frame: { id, service, action, params, deadline }
+                    val rpcId = obj.optString("id", "")
+                    val action = obj.optString("action", "")
+                    if (rpcId.isNotEmpty() && action.isNotEmpty()) {
+                        handleIncomingRpcFrame(webSocket, obj)
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    markDisconnected(webSocket, readyDeferred, "Relay closing ($code): $reason")
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    markDisconnected(webSocket, readyDeferred, "Relay closed ($code): $reason")
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    markDisconnected(webSocket, readyDeferred, t.message ?: "Relay WebSocket failure")
+                }
+            }
+        )
+        activeSocket = socket
+
+        return try {
+            withTimeout(readyTimeoutMs) {
+                readyDeferred.await()
+            }
+            startWatchdog(socket)
+            status()
+        } catch (e: Exception) {
+            unlink()
+            throw e
+        }
+    }
+
+    fun unlink(): GmRelayStatus {
+        watchdogJob?.cancel()
+        watchdogJob = null
+        val sock = activeSocket
+        activeSocket = null
+        connectedFlag.set(false)
+        leaseId = ""
+        pendingIds.clear()
+        runCatching { sock?.close(1000, "unlink") }
+        return status()
+    }
+
+    fun broadcastPresence() {
+        if (connectedFlag.get()) {
+            sendPresence(activeSocket)
+        }
+    }
+
+    private fun startWatchdog(socket: WebSocket) {
+        watchdogJob?.cancel()
+        lastActivityMs.set(nowMs())
+        watchdogJob = scope.launch {
+            while (isActive && connectedFlag.get() && activeSocket === socket) {
+                delay(5_000L)
+                val idleMs = nowMs() - lastActivityMs.get()
+                if (idleMs > pongWatchdogMs) {
+                    socket.close(1001, "pong watchdog timeout")
+                    markDisconnected(socket, null, "pong watchdog timeout")
+                    break
+                }
+            }
+        }
+    }
+
+    private fun markDisconnected(
+        socket: WebSocket,
+        readyDeferred: CompletableDeferred<String>?,
+        reason: String,
+    ) {
+        if (activeSocket === socket) {
+            activeSocket = null
+            connectedFlag.set(false)
+            leaseId = ""
+            watchdogJob?.cancel()
+            watchdogJob = null
+        }
+        readyDeferred?.completeExceptionally(IllegalStateException(reason))
+    }
+
+    private fun sendPresence(webSocket: WebSocket?) {
+        if (webSocket == null) return
+        val accounts = JSONArray()
+        val acctId = engine.currentAccountId()
+        if (engine.isPaired() && acctId.isNotEmpty()) {
+            val s = engine.protocol.currentSession()
+            accounts.put(
+                JSONObject()
+                    .put("service", "googlemessages")
+                    .put("accountId", acctId)
+                    .put("displayName", s.accountDisplayName)
+                    .put("handle", s.phoneNumber.ifEmpty { s.email })
+                    .put("connected", true)
+            )
+        }
+        val frame = JSONObject()
+            .put("type", "presence")
+            .put("accounts", accounts)
+            .put("capabilities", JSONArray().put("send_attachments"))
+        webSocket.send(frame.toString())
+    }
+
+    private fun handleIncomingRpcFrame(webSocket: WebSocket, frame: JSONObject) {
+        val id = frame.optString("id", "").trim()
+        val service = frame.optString("service", "").trim()
+        val action = frame.optString("action", "").trim()
+        val params = frame.optJSONObject("params") ?: JSONObject()
+
+        if (id.isEmpty() || id.length > 128) return
+
+        // Reject expired or out-of-window deadlines
+        val deadlineMs = parseDeadlineMs(frame.opt("deadline"))
+        if (deadlineMs != null) {
+            val now = nowMs()
+            if (deadlineMs < now || deadlineMs > now + MAX_DEADLINE_WINDOW_MS) {
+                sendRpcError(webSocket, id, "RPC deadline expired or out of window")
+                return
+            }
+        }
+
+        // Dedupe + concurrency cap
+        synchronized(seenIdsLock) {
+            if (seenIds.containsKey(id) || pendingIds.contains(id)) {
+                return
+            }
+            if (pendingIds.size >= MAX_PENDING) {
+                sendRpcError(webSocket, id, "Relay concurrency limit reached")
+                return
+            }
+            seenIds[id] = true
+            pendingIds.add(id)
+        }
+
+        scope.launch {
+            try {
+                if (service.isNotEmpty() && service != "googlemessages") {
+                    sendRpcError(webSocket, id, "Unsupported service: $service")
+                    return@launch
+                }
+                val result = dispatchAction(action, params)
+                sendRpcResult(webSocket, id, result)
+            } catch (e: CancellationException) {
+                sendRpcError(webSocket, id, "Cancelled")
+            } catch (e: Exception) {
+                sendRpcError(webSocket, id, e.message ?: "Relay action $action failed")
+            } finally {
+                pendingIds.remove(id)
+            }
+        }
+    }
+
+    private suspend fun dispatchAction(action: String, params: JSONObject): Any {
+        return when (action) {
+            "list_accounts" -> {
+                val arr = JSONArray()
+                val acctId = engine.currentAccountId()
+                if (engine.isPaired() && acctId.isNotEmpty()) {
+                    val s = engine.protocol.currentSession()
+                    arr.put(
+                        JSONObject()
+                            .put("service", "googlemessages")
+                            .put("accountId", acctId)
+                            .put("displayName", s.accountDisplayName)
+                            .put("handle", s.phoneNumber.ifEmpty { s.email })
+                            .put("connected", true)
+                    )
+                }
+                JSONObject().put("accounts", arr)
+            }
+            "list_conversations" -> {
+                val convs = engine.listConversations()
+                val arr = JSONArray()
+                for (c in convs) arr.put(c.toPublicJson())
+                JSONObject().put("conversations", arr)
+            }
+            "read_messages" -> {
+                val convId = params.optString("conversationId", params.optString("id", ""))
+                require(convId.isNotEmpty()) { "Missing conversationId" }
+                val forCloudSync = params.optBoolean("forCloudSync", false)
+                if (forCloudSync && engine.isThreadExcludedFromCloudSync(activeUid, convId)) {
+                    throw IllegalStateException("Conversation is excluded from cloud sync")
+                }
+                val limit = params.optInt("limit", 50).coerceIn(1, 100)
+                val beforeId = params.optString("beforeId", "").takeIf { it.isNotBlank() }
+                val msgs = engine.fetchThreadMessages(convId, limit, beforeId)
+                val arr = JSONArray()
+                for (m in msgs) arr.put(m.toPublicJson())
+                JSONObject().put("messages", arr)
+            }
+            "send_message" -> {
+                val convId = params.optString("conversationId", params.optString("id", ""))
+                require(convId.isNotEmpty()) { "Missing conversationId" }
+                val text = params.optString("text", "")
+                val actionId = params.optString("actionId", "").takeIf { it.isNotBlank() }
+                val replyToId = params.optString("replyToId", "").takeIf { it.isNotBlank() }
+                val stagedAttachments = downloadStagedAttachments(params.optJSONArray("attachments"))
+                val sent = engine.sendMessage(
+                    conversationId = convId,
+                    text = text,
+                    actionId = actionId,
+                    replyToId = replyToId,
+                    attachments = stagedAttachments,
+                )
+                sent.toPublicJson()
+            }
+            "react_message" -> {
+                val convId = params.optString("conversationId", params.optString("id", ""))
+                val msgId = params.optString("messageId", "")
+                val emoji = params.optString("emoji", "")
+                val remove = params.optBoolean("remove", false)
+                require(msgId.isNotEmpty() && emoji.isNotEmpty()) { "Missing messageId or emoji" }
+                val ok = engine.reactMessage(convId, msgId, emoji, remove)
+                JSONObject().put("ok", ok)
+            }
+            "delete_message" -> {
+                val convId = params.optString("conversationId", params.optString("id", ""))
+                val msgId = params.optString("messageId", "")
+                require(msgId.isNotEmpty()) { "Missing messageId" }
+                val ok = engine.deleteMessage(convId, msgId)
+                JSONObject().put("deleted", ok).put("id", msgId).put("channelId", convId)
+            }
+            "send_typing" -> {
+                val convId = params.optString("conversationId", params.optString("id", ""))
+                require(convId.isNotEmpty()) { "Missing conversationId" }
+                engine.sendTyping(convId)
+                JSONObject().put("ok", true)
+            }
+            else -> throw IllegalArgumentException("Unsupported relay action: $action")
+        }
+    }
+
+    private suspend fun downloadStagedAttachments(arr: JSONArray?): List<GmSendAttachmentInput> =
+        withContext(Dispatchers.IO) {
+            if (arr == null || arr.length() == 0) return@withContext emptyList()
+            if (arr.length() > MAX_STAGED_ATTACHMENTS) {
+                throw IllegalArgumentException("Too many staged attachments (max $MAX_STAGED_ATTACHMENTS)")
+            }
+            val base = activeApiBase.trimEnd('/')
+            var totalBytes = 0L
+            val out = mutableListOf<GmSendAttachmentInput>()
+
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val transferId = item.optString("transferId", "").trim()
+                require(SAFE_TRANSFER_ID.matches(transferId)) {
+                    "Invalid attachment transferId"
+                }
+                val fileName = item.optString("filename", item.optString("name", "attachment"))
+                val declaredContentType = item.optString("contentType", "application/octet-stream")
+                val url = "$base/api/v5/desktop/channels/attachments/$transferId"
+                val req = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("Authorization", "Bearer $activeToken")
+                    .removeHeader("Origin")
+                    .build()
+
+                attachmentClient.newCall(req).execute().use { resp ->
+                    if (resp.isRedirect) {
+                        throw SecurityException("Staged attachment redirects are forbidden")
+                    }
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Failed to fetch staged attachment ($transferId): HTTP ${resp.code}")
+                    }
+                    val stream = resp.body?.byteStream()
+                        ?: throw IllegalStateException("Empty staged attachment body")
+                    val baos = ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var fileBytes = 0L
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n == -1) break
+                        fileBytes += n
+                        totalBytes += n
+                        if (fileBytes > MAX_SINGLE_ATTACHMENT_BYTES) {
+                            throw IllegalArgumentException("Staged attachment exceeds 10 MiB limit")
+                        }
+                        if (totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+                            throw IllegalArgumentException("Total staged attachments exceed 25 MiB limit")
+                        }
+                        baos.write(buf, 0, n)
+                    }
+                    val ct = resp.header("Content-Type")?.substringBefore(';')?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: declaredContentType
+                    out.add(GmSendAttachmentInput(name = fileName, bytes = baos.toByteArray(), contentType = ct))
+                }
+            }
+            out
+        }
+
+    private fun sendRpcResult(webSocket: WebSocket, id: String, result: Any) {
+        val frame = JSONObject().put("id", id).put("result", result).toString()
+        if (frame.toByteArray(StandardCharsets.UTF_8).size > MAX_FRAME_BYTES) {
+            sendRpcError(webSocket, id, "Relay response exceeds 256 KiB frame limit")
+            return
+        }
+        webSocket.send(frame)
+    }
+
+    private fun sendRpcError(webSocket: WebSocket, id: String, message: String) {
+        val bounded = message.take(512)
+        val frame = JSONObject().put("id", id).put("error", bounded).toString()
+        webSocket.send(frame)
+    }
+
+    companion object {
+        const val MAX_PENDING = 8
+        const val MAX_SEEN = 4096
+        const val MAX_FRAME_BYTES = 256 * 1024
+        const val MAX_STAGED_ATTACHMENTS = 5
+        const val MAX_SINGLE_ATTACHMENT_BYTES = 10L * 1024L * 1024L
+        const val MAX_TOTAL_ATTACHMENT_BYTES = 25L * 1024L * 1024L
+        private const val MAX_DEADLINE_WINDOW_MS = 10L * 60L * 1000L
+
+        private val TRUSTED_HOST_REGEX =
+            Regex("^(api|staging-api|(pr|be|br)-\\d+-api)\\.heyditto\\.ai$", RegexOption.IGNORE_CASE)
+        private val SAFE_TRANSFER_ID = Regex("^[A-Za-z0-9._-]{1,128}$")
+
+        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .build()
+
+        fun isTrustedDittoApiBase(apiBase: String, allowLocalhostDebug: Boolean = false): Boolean {
+            val trimmed = apiBase.trim()
+            if (trimmed.isEmpty()) return false
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+            if (uri.rawUserInfo != null || uri.rawAuthority?.contains('@') == true) return false
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase() ?: return false
+            if (TRUSTED_HOST_REGEX.matches(host)) {
+                return scheme == "https" || scheme == "wss"
+            }
+            if (allowLocalhostDebug && (host == "127.0.0.1" || host == "localhost")) {
+                return scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss"
+            }
+            return false
+        }
+
+        fun buildRelayWsUrl(apiBase: String): String {
+            val trimmed = apiBase.trim().trimEnd('/')
+            val wsBase = when {
+                trimmed.startsWith("https://", ignoreCase = true) ->
+                    "wss://" + trimmed.substring("https://".length)
+                trimmed.startsWith("http://", ignoreCase = true) ->
+                    "ws://" + trimmed.substring("http://".length)
+                else -> trimmed
+            }
+            return "$wsBase/api/v5/desktop/channels/ws"
+        }
+
+        internal fun parseDeadlineMs(raw: Any?): Long? = when (raw) {
+            is Number -> {
+                val v = raw.toLong()
+                if (v < 10_000_000_000L) v * 1000L else v
+            }
+            is String -> {
+                val t = raw.trim()
+                t.toLongOrNull()?.let { if (it < 10_000_000_000L) it * 1000L else it }
+                    ?: runCatching { Instant.parse(t).toEpochMilli() }.getOrNull()
+            }
+            else -> null
+        }
+    }
+}

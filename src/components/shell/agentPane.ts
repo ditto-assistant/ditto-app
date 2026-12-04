@@ -16,6 +16,7 @@ import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import { getLocalServices } from "@/lib/localChannelBridge"
 import {
   dittoCodeAgentIds,
   isDittoCodeAgent,
@@ -407,11 +408,16 @@ export function useAgentPaneDirectory() {
         provider: normalizeChatSidebarProvider(row.provider),
       }))
       .filter((row) => MESSAGING_APPS.has(row.provider) && row.total > 0)
-    // On Ditto Desktop, Discord and Google Messages combine local and cloud
-    // views under one unified entry instead of separate "on this Mac" tiles.
-    if (typeof window !== "undefined" && window.dittoDesktop?.channels) {
+    // On platforms with a local channel bridge (Ditto Desktop for Discord +
+    // Google Messages; Android for Google Messages), combine local and cloud
+    // views under one unified entry instead of separate local tiles.
+    const availableLocalServices = getLocalServices()
+    const unifiedProviders = (["discord", "googlemessages"] as const).filter(
+      (provider) => availableLocalServices.includes(provider)
+    )
+    if (unifiedProviders.length > 0) {
       const unified = [...rows]
-      for (const provider of ["discord", "googlemessages"] as const) {
+      for (const provider of unifiedProviders) {
         if (!unified.some((row) => row.provider === provider)) {
           unified.push({ provider, total: 0, pinned: 0, unread: 0 })
         }

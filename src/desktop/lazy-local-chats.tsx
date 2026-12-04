@@ -1,4 +1,5 @@
 import { lazy, Loading, Show } from "solid-js"
+import { hasLocalChannelBridge } from "@/lib/localChannelBridge"
 import type * as Local from "./local-chats"
 
 const Rows = lazy(() =>
@@ -20,7 +21,7 @@ export function LocalChatRows(
   props: Parameters<typeof Local.LocalChatRows>[0]
 ) {
   return (
-    <Show when={window.dittoDesktop?.channels}>
+    <Show when={hasLocalChannelBridge()}>
       <Loading>
         <Rows {...props} />
       </Loading>
@@ -29,7 +30,7 @@ export function LocalChatRows(
 }
 export function LocalChatRow(props: Parameters<typeof Local.LocalChatRow>[0]) {
   return (
-    <Show when={window.dittoDesktop?.channels}>
+    <Show when={hasLocalChannelBridge()}>
       <Loading>
         <Row {...props} />
       </Loading>
@@ -40,7 +41,7 @@ export function LocalChatSurface(
   props: Parameters<typeof Local.LocalChatSurface>[0]
 ) {
   return (
-    <Show when={window.dittoDesktop?.channels}>
+    <Show when={hasLocalChannelBridge()}>
       <Loading>
         <Surface {...props} />
       </Loading>
