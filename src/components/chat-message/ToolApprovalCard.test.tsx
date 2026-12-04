@@ -499,10 +499,38 @@ describe("ToolApprovalCard", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
     expect(
-      screen.getByText("Expired — nothing was sent or changed")
+      screen.getByText("Expired, older approval. Nothing was sent or changed.")
     ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     expect(screen.queryByText("suspense fallback")).toBeNull()
+  })
+
+  // Regression: an approval card left pending while the conversation moved
+  // on lapses. Scrolling back up still shows it, grayed out and labelled as
+  // an older approval, and no tap on it can run the tool, even when the
+  // cached row still says "pending".
+  it("renders a lapsed pending card grayed out and never executes it on tap", async () => {
+    api.get.mockResolvedValue(
+      row("pending", { expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    const { container } = renderCards(
+      envelope({ expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    await waitFor(() =>
+      expect(screen.getByText("Expired, older approval")).toBeInTheDocument()
+    )
+    const card = container.querySelector("[data-tool-approval]")
+    expect(card).not.toBeNull()
+    expect(card).toHaveAttribute("data-approval-expired")
+    expect(card?.className).toContain("opacity-60")
+    expect(approveButtons()).toHaveLength(0)
+    for (const button of screen.queryAllByRole("button")) {
+      fireEvent.click(button)
+    }
+    fireEvent.click(card as Element)
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(api.reject).not.toHaveBeenCalled()
   })
 
   it("discards a late decision after switching accounts", async () => {

@@ -1242,8 +1242,9 @@ export const ToolApprovalCard: Component<{
     return (
       <Show when={!collapse.collapsible()} fallback={decidedView()}>
         <div
-          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
+          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() || state() === "expired" ? "border-border" : "border-destructive/30"} ${state() === "expired" ? "opacity-60" : ""}`}
           data-tool-approval={approvalId()}
+          data-approval-expired={state() === "expired" ? "" : undefined}
         >
           <div class="flex min-w-0 items-start gap-3">
             <Show
@@ -1267,11 +1268,18 @@ export const ToolApprovalCard: Component<{
             </Show>
             <div class="min-w-0 flex-1">
               <p
-                class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+                class={`text-xs font-medium ${whatsAppApproved() || state() === "expired" ? "text-muted-foreground" : "text-destructive"}`}
               >
                 <Show
                   when={whatsAppApproved()}
-                  fallback={<T>Approval required</T>}
+                  fallback={
+                    <Show
+                      when={state() === "expired"}
+                      fallback={<T>Approval required</T>}
+                    >
+                      <T>Expired, older approval</T>
+                    </Show>
+                  }
                 >
                   <T>Approved</T>
                 </Show>
@@ -1613,7 +1621,10 @@ export const ToolApprovalCard: Component<{
                           {state() === "rejected" ? (
                             <T>Rejected. Nothing was sent or changed.</T>
                           ) : state() === "expired" ? (
-                            <T>Expired — nothing was sent or changed</T>
+                            <T>
+                              Expired, older approval. Nothing was sent or
+                              changed.
+                            </T>
                           ) : (
                             <T>The action failed and was not retried</T>
                           )}

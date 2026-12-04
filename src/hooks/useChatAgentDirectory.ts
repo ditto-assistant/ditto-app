@@ -286,6 +286,7 @@ export async function refreshSessionsKeepingDirectoryPages(
 type AgentSnapshot = {
   unreadChats: number
   unreadMessages: number
+  pendingApprovals: number
   lastActivityAt: number | null
   lastMessageAt: number | null
 }
@@ -293,11 +294,13 @@ type LocalRead = AgentSnapshot & { seq: number }
 const snapshotOf = (agent: {
   unreadChats?: number
   unreadMessages?: number
+  pendingApprovals?: number
   lastActivityAt?: Date | null
   lastMessage?: { at: Date }
 }): AgentSnapshot => ({
   unreadChats: agent.unreadChats ?? 0,
   unreadMessages: agent.unreadMessages ?? 0,
+  pendingApprovals: agent.pendingApprovals ?? 0,
   // Dates restored from the persisted cache can be strings.
   lastActivityAt: timestampMs(agent.lastActivityAt),
   lastMessageAt: timestampMs(agent.lastMessage?.at),
@@ -305,6 +308,7 @@ const snapshotOf = (agent: {
 const sameSnapshot = (a: AgentSnapshot, b: AgentSnapshot): boolean =>
   a.unreadChats === b.unreadChats &&
   a.unreadMessages === b.unreadMessages &&
+  a.pendingApprovals === b.pendingApprovals &&
   a.lastActivityAt === b.lastActivityAt &&
   a.lastMessageAt === b.lastMessageAt
 let localReadSeq = 0
@@ -339,6 +343,7 @@ function keepLocalReads(
           ...agent,
           unreadChats: prior.unreadChats,
           unreadMessages: prior.unreadMessages,
+          pendingApprovals: prior.pendingApprovals,
         }
       : agent
   }
@@ -430,12 +435,18 @@ export function clearAgentDirectoryUnread(
   options?: { agentId?: string }
 ): void {
   const targetAgentId = options?.agentId?.trim() || ""
+  // Mark all read also acknowledges the approval cards the agent parked so
+  // far (the backend stops counting them toward "Needs you"); the approvals
+  // themselves stay pending and decidable in the thread.
   const matches = (agent: {
     id: string
     unreadChats?: number
     unreadMessages?: number
+    pendingApprovals?: number
   }): boolean =>
-    ((agent.unreadChats ?? 0) > 0 || (agent.unreadMessages ?? 0) > 0) &&
+    ((agent.unreadChats ?? 0) > 0 ||
+      (agent.unreadMessages ?? 0) > 0 ||
+      (agent.pendingApprovals ?? 0) > 0) &&
     (!targetAgentId || agent.id === targetAgentId)
 
   client.setQueriesData<InfiniteData<ChatSidebarList>>(
@@ -476,7 +487,16 @@ export function clearAgentDirectoryUnread(
       const zeroUnread = <T extends ChatSidebarList["agents"][number]>(
         agent: T
       ): T =>
-        matches(agent) ? { ...agent, unreadChats: 0, unreadMessages: 0 } : agent
+        matches(agent)
+          ? {
+              ...agent,
+              unreadChats: 0,
+              unreadMessages: 0,
+              ...(agent.pendingApprovals !== undefined
+                ? { pendingApprovals: 0 }
+                : {}),
+            }
+          : agent
       return {
         ...old,
         pages: old.pages.map((page) => ({
