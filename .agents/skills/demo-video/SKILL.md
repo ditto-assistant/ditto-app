@@ -263,11 +263,58 @@ at it. Give the sound effects a palette or kit that suits the product surface.
 
 ### Composing the score with OmniSynth
 
-> **Placeholder.** This section is reserved for the `omnisynth` CLI, which is
-> being built separately. It will describe how to compose and render a
-> per-video track to `music/track.wav` and how to carry its tempo into
-> `loopBars`. Until it lands, use any royalty-free or self-made render with
-> the `music` block above, or fall back to `{"synth": "default"}`.
+[OmniSynth](https://github.com/omniaura/omnisynth)'s `omnisynth` CLI writes,
+checks and renders Strudel tracks to WAV. Run it from a checkout (`bun install`
+once, then `bun cli/omnisynth.mjs <command>`, or `npm link` for an `omnisynth`
+bin). Its `docs/CLI.md` is the reference, including a Strudel genre cookbook.
+
+1. **Pick one genre and mood per video**, from what the demo is about.
+   Examples: unhurried lofi for memory and recall, bright 7/8 fusion for
+   workflows as code, warm boom bap for a social or Discord feature. Never
+   reuse a bed: check the earlier videos' `music/*.strudel` and go elsewhere.
+2. **Cut first.** Do a full build (the synth bed is fine as a placeholder) and
+   take the length `L` of the cut from `ffprobe out/<output>.mp4`. Render the
+   track at least 15 s longer than `L`. The extra room lets you move `offset`
+   and lets `fadeOut` land on music rather than silence.
+3. **Compose, check, render, analyze:**
+
+   ```sh
+   omnisynth compose "<genre>, <mood>, bed under narration for a demo of <feature>" \
+     --bpm 86 --key "D dorian" --seconds $((L + 15)) --taste \
+     --out examples/<slug>/music/<name>.strudel
+   omnisynth check examples/<slug>/music/<name>.strudel        # every edit; under 1 s
+   omnisynth render examples/<slug>/music/<name>.strudel --out <work>/music/track.wav \
+     --seconds $((L + 15)) --tail 2 --fade-out 3 --normalize -14
+   omnisynth analyze <work>/music/track.wav                    # LUFS, BPM, energy over time
+   ```
+
+   `--taste` folds the requester's music taste, taken from their Ditto memories
+   through `heyditto` (log in with `heyditto login`), into the brief. Use it
+   when the video is for a particular person. `compose` spends Ditto Router
+   credits. Edit the `.strudel` by hand freely and re-`check` after each edit.
+   Then set `music.file` to `music/track.wav` and `loopBars.bpm` to the track's
+   tempo, and run `build.py --audio-only`.
+4. **Score the story with cues.** Write `music.cues` as the narrative: the beat
+   drops out (`gainDb: -40`) when a workflow pauses to ask the user, and comes
+   back on the user's answer, cued on a recorded event. It swells into the
+   payoff and settles under the outro line. In Strudel, `arrange()` and
+   `.mask()` give sections that fit the scene lengths in timeline.json.
+5. **A matching SFX kit.** Render short one-shots in the track's key, using the
+   track's instruments: a Rhodes or vibraphone `chime` on a chord tone, a
+   muted `key` tick, a soft `pop`, a filtered-noise `whoosh`. Render each
+   variant separately into `<work>/sfx/<type>_NN.wav`, changing the note or
+   `--seed`, and point `sfx.kit` at `sfx/`:
+
+   ```sh
+   for n in d5 f5 a5 c6; do sed "s/NOTE/$n/" examples/<slug>/music/sfx/chime.strudel > /tmp/chime.strudel
+     omnisynth render /tmp/chime.strudel --out <work>/sfx/chime_$n.wav --seconds 0.9 --tail 0.5; done
+   ```
+
+**Commit the source, never the audio:** `examples/<slug>/music/<name>.strudel`
+(plus `music/sfx/*.strudel` templates). Renders are deterministic for the
+same source, seed and cached samples, so the WAVs can always be rebuilt in the
+work dir. If the track uses a sample bank, note its license from
+`omnisynth sounds --type banks` in the handoff.
 
 ### Checking the audio
 
