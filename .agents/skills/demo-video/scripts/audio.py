@@ -383,27 +383,31 @@ def align_offset(cfg: dict, cut: "Cut | None") -> float:
     return (float(ab.get("bar", 1)) - 1) * bar_s - cue_time(cue, cut)
 
 
-def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: int, cut: "Cut | None" = None) -> np.ndarray:
-    """A rendered track (OmniSynth or any WAV/FLAC/MP3) laid under the cut.
-    Returns (n, 2). The track is first normalized to MUSIC_REF_DB weighted RMS
-    (about a streaming master), so gainDb means the same for every render."""
-    path = resolve_path(cfg["file"], work, manifest_dir)
-    tr = read_audio(path)
-    if tr.ndim == 1:
-        tr = np.stack([tr, tr], axis=1)
+def _offset_track(tr: np.ndarray, cfg: dict, cut: "Cut | None", name: str) -> tuple[np.ndarray, int]:
+    """(track from its offset on, delay in samples). A negative offset delays
+    the track's start; the delay is applied once, after normalizing and
+    looping, so it neither skews the level nor repeats."""
     offset = align_offset(cfg, cut) if cfg.get("alignBar") else float(cfg.get("offset", 0))
-    # A negative offset delays the track's start; the delay is applied once,
-    # after normalizing and looping, so it neither skews the level nor repeats.
     delay = int(round(-offset * SR)) if offset < 0 else 0
     tr = tr[int(round(max(offset, 0.0) * SR)) :]
     if not len(tr):
-        raise ValueError(f"music: offset {offset:.2f}s is past the end of {path.name}")
+        raise ValueError(f"music: offset {offset:.2f}s is past the end of {name}")
+    return tr, delay
+
+
+def _normalize_gain(tr: np.ndarray, cfg: dict, name: str) -> float:
+    """The linear gain that brings `tr` to MUSIC_REF_DB (if normalize) plus gainDb."""
+    g = 1.0
     if cfg.get("normalize", True):
         level = weighted_rms_db(tr)
         if level < -70:  # silence or DC: nothing to normalize, and the gain would explode
-            raise ValueError(f"music: {path.name} is near-silent after a 150 Hz high-pass ({level:.0f} dB); set normalize: false to use it as is")
-        tr = tr * db(MUSIC_REF_DB - level)
-    tr = tr * db(float(cfg.get("gainDb", -12)))
+            raise ValueError(f"music: {name} is near-silent after a 150 Hz high-pass ({level:.0f} dB); set normalize: false to use it as is")
+        g = db(MUSIC_REF_DB - level)
+    return g * db(float(cfg.get("gainDb", -12)))
+
+
+def _lay(tr: np.ndarray, delay: int, cfg: dict, total: float, n: int) -> np.ndarray:
+    """Fades, loop or fade-out-at-end, then the delay: (n, 2)."""
     fade_in, fade_out = float(cfg.get("fadeIn", 1.5)), float(cfg.get("fadeOut", 3.0))
     bed = np.zeros((n, 2))
     m = min(n, int(total * SR)) - delay  # the picture ends at `total`; the buffer runs 0.5 s past it
@@ -419,6 +423,72 @@ def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: 
         seg = tr * fade_curve(len(tr), fade_in, fade_out)[:, None]
     bed[delay : delay + len(seg)] = seg
     return bed
+
+
+def _stereo(tr: np.ndarray) -> np.ndarray:
+    return np.stack([tr, tr], axis=1) if tr.ndim == 1 else tr
+
+
+def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: int, cut: "Cut | None" = None) -> np.ndarray:
+    """A rendered track (OmniSynth or any WAV/FLAC/MP3) laid under the cut.
+    Returns (n, 2). The track is first normalized to MUSIC_REF_DB weighted RMS
+    (about a streaming master), so gainDb means the same for every render."""
+    path = resolve_path(cfg["file"], work, manifest_dir)
+    tr, delay = _offset_track(_stereo(read_audio(path)), cfg, cut, path.name)
+    tr = tr * _normalize_gain(tr, cfg, path.name)
+    return _lay(tr, delay, cfg, total, n)
+
+
+def parse_voice_eq(val, where: str = "music.voiceEq") -> list[dict] | None:
+    """voiceEq config -> bands, or None when off."""
+    if val is True:
+        val = {}
+    if val in (None, False):
+        return None
+    if not isinstance(val, dict):
+        raise ValueError(f"{where}: true, false, or {{bands: [{{f, q, gainDb}}], attack, release}}")
+    return voice_eq_bands(val)
+
+
+def stems_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: int, cut: "Cut | None",
+              mix_vo: np.ndarray) -> np.ndarray:
+    """music.stems: {name: file | {file, gainDb, cues, voiceEq}}. All stems share
+    the bus's offset, loop and fades, so they stay in sync. They are normalized
+    together (one gain from their sum, which keeps the render's balance), then
+    each gets its own gain, cue automation and voice EQ before they are summed."""
+    stems = cfg["stems"]
+    if cfg.get("file"):
+        raise ValueError("music: give either file or stems, not both")
+    if not isinstance(stems, dict) or not stems:
+        raise ValueError("music.stems: an object of {name: file or {file, gainDb, cues, voiceEq}}")
+    specs, tracks = {}, {}
+    for name, spec in stems.items():
+        spec = {"file": spec} if isinstance(spec, str) else spec
+        if not isinstance(spec, dict) or not spec.get("file"):
+            raise ValueError(f"music.stems.{name}: needs a file")
+        path = resolve_path(spec["file"], work, manifest_dir)
+        specs[name], tracks[name] = spec, _stereo(read_audio(path))
+    length = max(len(t) for t in tracks.values())  # renders of one song: pad short tails with silence
+    tracks = {k: np.pad(t, ((0, length - len(t)), (0, 0))) for k, t in tracks.items()}
+    cut_tracks = {}
+    delay = 0
+    for k, t in tracks.items():
+        cut_tracks[k], delay = _offset_track(t, cfg, cut, f"stem {k}")
+    g = _normalize_gain(sum(cut_tracks.values()), cfg, "the stems' sum")
+    bus = np.zeros((n, 2))
+    for k, t in cut_tracks.items():
+        spec = specs[k]
+        bed = _lay(t * g * db(float(spec.get("gainDb", 0))), delay, cfg, total, n)
+        if spec.get("cues"):
+            bed *= 10 ** (automation(spec["cues"], cut, n) / 20)[:, None]
+        bands = parse_voice_eq(spec.get("voiceEq"), f"music.stems.{k}.voiceEq")
+        if bands:
+            eq_cfg = spec["voiceEq"] if isinstance(spec["voiceEq"], dict) else {}
+            act = voice_activity(mix_vo, float(eq_cfg.get("attack", cfg.get("duckAttack", 0.08))),
+                                 float(eq_cfg.get("release", cfg.get("duckRelease", 0.45))))
+            bed = voice_eq(bed, act, bands)
+        bus += bed
+    return bus
 
 
 def resolve_path(p: str, work: Path, manifest_dir: Path | None) -> Path:
@@ -750,12 +820,38 @@ class Sfx:
         bad = sorted(k for k, v in self.types.items() if not isinstance(v, dict))
         if bad:
             raise ValueError(f"sfx.types: {', '.join(bad)} must be objects like {{\"gainDb\": -6}} or {{\"enabled\": false}}")
+        self.counts: dict[str, int] = {}
+        self.last_play: dict[str, float] = {}
+        for k, v in self.types.items():
+            if "every" in v and not (isinstance(v["every"], int) and v["every"] >= 1):
+                raise ValueError(f"sfx.types.{k}.every: a whole number >= 1")
+            if "maxRate" in v and not (isinstance(v["maxRate"], (int, float)) and v["maxRate"] > 0):
+                raise ValueError(f"sfx.types.{k}.maxRate: events per second, > 0")
         unknown = sorted(set(self.types) - set(EVENT_GAIN))
         if unknown:
             raise ValueError(f"sfx.types: unknown {', '.join(unknown)} (known: {', '.join(EVENT_GAIN)})")
 
     def enabled(self, kind: str) -> bool:
         return self.types.get(kind, {}).get("enabled", True)
+
+    def thin(self, kind: str, at: float) -> bool:
+        """True when this event should play. types.<event>.every N plays every
+        Nth one (the 1st, N+1th, ...); maxRate caps plays per second. Skipped
+        events draw nothing from the rng, so a seed stays reproducible."""
+        t = self.types.get(kind, {})
+        every, rate = t.get("every"), t.get("maxRate")
+        if every is None and rate is None:
+            return True
+        seen = self.counts.get(kind, 0)
+        self.counts[kind] = seen + 1
+        if every is not None and seen % int(every):
+            return False
+        if rate is not None:
+            last = self.last_play.get(kind)
+            if last is not None and at - last < 1 / float(rate) - 1e-9:
+                return False
+            self.last_play[kind] = at
+        return True
 
     def sound(self, kind: str) -> tuple[np.ndarray, str]:
         for k in EVENT_TYPES.get(kind, [kind]):
@@ -782,10 +878,12 @@ def palette_sfx(cfg: dict, cut: Cut, n: int, has_intro: bool, work: Path, manife
         for e in sc["events"]:
             if e["type"] not in EVENT_GAIN or not fx.enabled(e["type"]):
                 continue  # url, pause and other markers are silent
+            if not fx.thin(e["type"], sc["start"] + e["t"]):
+                continue
             sig, dt, g = fx.hit(e["type"])
             chime_lag = 0.05 if e["type"] in ("success", "card") else 0.0
             place(buf, sig, max(0.0, sc["start"] + e["t"] + chime_lag + dt), g)
-        if i and fx.enabled("tab"):
+        if i and fx.enabled("tab") and fx.thin("tab", sc["start"] - 0.12):
             sig, dt, g = fx.hit("tab")
             place(buf, sig, sc["start"] - 0.12 + dt, g)
     if has_intro:
@@ -816,7 +914,8 @@ def uses_bus_limiter(M: dict) -> bool:
     explicit = (M.get("mix") or {}).get("limiter")
     if explicit is not None:
         return bool(explicit)
-    return bool((M.get("music") or {}).get("file")) or not legacy_sfx_selected(M.get("sfx"))
+    music = M.get("music") or {}
+    return bool(music.get("file") or "stems" in music) or not legacy_sfx_selected(M.get("sfx"))
 
 
 def render(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | None = None) -> Stems:
@@ -832,20 +931,19 @@ def render(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | 
 
     music = M.get("music") or {"synth": "default"}
     cues = music.get("cues") or []
-    eq_cfg = music.get("voiceEq")
-    if eq_cfg is True:
-        eq_cfg = {}
-    if eq_cfg not in (None, False) and not isinstance(eq_cfg, dict):
-        raise ValueError("music.voiceEq: true, false, or {bands: [{f, q, gainDb}], attack, release}")
-    bands, music_dry = (voice_eq_bands(eq_cfg) if isinstance(eq_cfg, dict) else None), None
+    bands, music_dry = parse_voice_eq(music.get("voiceEq")), None
+    eq_cfg = music.get("voiceEq") if isinstance(music.get("voiceEq"), dict) else {}
 
     def eq(x):  # same detector as the duck, with its own (default: the duck's) timing
         act = voice_activity(mix_vo, float(eq_cfg.get("attack", music.get("duckAttack", 0.08))),
                              float(eq_cfg.get("release", music.get("duckRelease", 0.45))))
         return voice_eq(x, act, bands)
 
-    if music.get("file"):
-        bed = file_bed(music, work, manifest_dir, cut.total, n, cut)
+    if music.get("file") or "stems" in music:
+        if "stems" in music:
+            bed = stems_bed(music, work, manifest_dir, cut.total, n, cut, mix_vo)
+        else:
+            bed = file_bed(music, work, manifest_dir, cut.total, n, cut)
         g = sidechain(mix_vo, float(music.get("duckDb", -10)), float(music.get("duckAttack", 0.08)), float(music.get("duckRelease", 0.45)))
         if cues:
             g = g * 10 ** (automation(cues, cut, n) / 20)

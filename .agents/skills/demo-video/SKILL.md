@@ -220,8 +220,14 @@ Add a `tts` block. Without one, `tts.py` uses Kokoro with the manifest's `voice`
   `auto`. `auto` uses ElevenLabs when a key is present and Kokoro otherwise.
 - With no key, or if ElevenLabs fails (bad key, out of credits, unknown voice),
   `tts.py` prints the reason. It then switches every line to Kokoro only when
-  `"fallback": "kokoro"` is set; otherwise it exits 2. A cut never mixes two
-  voices. Leave the fallback out of a manifest you are about to publish.
+  `"fallback": "kokoro"` is set *and* no line has a cached ElevenLabs take;
+  otherwise it exits 2. A cut never mixes two voices, and a fallback never
+  replaces cached takes. Without a key, a complete cache is simply reused.
+  Leave the fallback out of a manifest you are about to publish.
+- `--cache-only` never calls a provider and never writes the cache. Every
+  line must already have a cached ElevenLabs take for its current settings,
+  and no key is needed. Otherwise it lists the misses, exits 2, and writes
+  nothing. Use it to rebuild a cut on a machine without the key.
 - `model`: `eleven_multilingual_v2` is the default. ElevenLabs documents it as
   the stable long-form narration model, and it returns character timestamps.
   `eleven_v4` is their newest and most expressive model. Try it with
@@ -278,6 +284,13 @@ at it. Give the sound effects a palette or kit that suits the product surface.
 - `file`: WAV, FLAC or anything ffmpeg reads, mono or stereo. A relative path
   is resolved against the manifest's directory first, then the work dir.
   Don't commit large renders; keep them in the work dir.
+- `stems` instead of `file`: the song's stems, mixed on the music bus, e.g.
+  `{"drums": "music/track.orbit1.wav", "keys": {"file": "music/track.orbit2.wav", "gainDb": -2, "cues": [{"at": "s4", "gainDb": -60}], "voiceEq": true}}`.
+  The stems share the bus's `offset`, `alignBar`, `loop` and fades, so they
+  stay in sync. A shorter stem is padded with silence. They are normalized
+  together, from their sum, which keeps the render's balance. Each stem then
+  gets its own `gainDb`, `cues` and `voiceEq`, and the bus's `gainDb`, duck,
+  `cues` and `voiceEq` apply on top. That makes "drums out, keys stay" one cue.
 - Level: the track is normalized to -14 dB (a weighted RMS, roughly a streaming
   master), then `gainDb` is applied (default -12). The voice sits near -21.5
   dB, so -12 puts the music about 5 dB under the voice and -18 about 11 dB
@@ -352,7 +365,9 @@ at it. Give the sound effects a palette or kit that suits the product surface.
   uneven levels.
 - `types.<event>`: `gainDb`, `enabled: false` and `jitter` for one event type
   (`click`, `key`, `paste`, `send`, `success`, `card`, `answer`, `message`,
-  `react`, `tab`).
+  `react`, `tab`). To thin dense bursts, such as fast typing, use
+  `every: N` (play the 1st, N+1th, … event) and `maxRate` (at most that many
+  per second). Skipped events draw nothing from the seed.
 - `intro`: the sound under the logo intro. Absent or `true` gives the default
   shimmer and C5+G5 bells. `false` gives none. `"kit"` uses the kit's
   `intro_*.wav`, with its loudest moment on the logo landing.
@@ -401,7 +416,9 @@ bin). Its `docs/CLI.md` is the reference, including a Strudel genre cookbook.
    when the video is for a particular person. `compose` spends Ditto Router
    credits. Edit the `.strudel` by hand freely and re-`check` after each edit.
    Then set `music.file` to `music/track.wav` and `loopBars.bpm` to the track's
-   tempo, and run `build.py --audio-only`.
+   tempo, and run `build.py --audio-only`. To cue layers separately, render
+   with `--stems` (one WAV per Strudel orbit, e.g. drums on `.orbit(1)` and
+   keys on `.orbit(2)`) and list them under `music.stems`.
 4. **Score the story with cues.** Write `music.cues` as the narrative: the beat
    drops out (`gainDb: -40`) when a workflow pauses to ask the user, and comes
    back on the user's answer, cued on a recorded event. It swells into the
