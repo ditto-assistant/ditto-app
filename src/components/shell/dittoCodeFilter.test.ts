@@ -194,6 +194,25 @@ describe("Router endpoint agents", () => {
 })
 
 describe("Ditto Code agent identity", () => {
+  it("hides a bound PR conversation and its directory agent without hiding unrelated chats", () => {
+    const pr = {
+      id: "pr-thread",
+      agentId: "owner",
+      metadata: { personalPR: true },
+    } as Session
+    const ordinary = {
+      id: "ordinary",
+      agentId: "owner",
+      metadata: {},
+    } as Session
+    const agent = ChatAgentSchema.parse({
+      id: "owner",
+      metadata: { personalPR: true },
+    })
+    const result = withoutDittoCode([pr, ordinary], [agent])
+    expect(result.sessions).toEqual([ordinary])
+    expect(result.agents).toEqual([])
+  })
   it.each([
     { name: "inference:ditto-code" },
     { name: "Ordinary", metadata: { source: "ditto-code" } },

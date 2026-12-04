@@ -1581,6 +1581,9 @@
 }
 .personal-prs-list li {
   border-bottom: 1px solid var(--app-line);
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .personal-prs-row {
   display: flex;
@@ -1588,6 +1591,7 @@
   align-items: flex-start;
   gap: 4px;
   width: 100%;
+  min-width: 0;
   min-height: 56px;
   padding: 10px 12px;
   border: 0;
