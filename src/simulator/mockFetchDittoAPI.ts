@@ -138,6 +138,7 @@ import {
   isShareMemoryFriendScenario,
   isShareMemoryScenario,
   SHARE_MEMORY_FRIEND,
+  SHARE_MEMORY_OWNER,
   shareMemorySharesToMe,
 } from "./scenarios/shareMemory"
 import {
@@ -1277,6 +1278,13 @@ type SimulatorFriendship = {
 }
 
 let simulatorFriendshipIdCounter = 2
+// Friendship 2's other person: Sam, or Maya when the friend scenario plays
+// Sam (the current user is then Sam, so he can't be his own friend).
+const simulatorSecondFriend = toSimulatorFriendUser(
+  isShareMemoryFriendScenario()
+    ? SHARE_MEMORY_OWNER
+    : simulatorFriendDirectory[1]
+)
 let simulatorFriendships: SimulatorFriendship[] = [
   {
     id: 1,
@@ -1295,9 +1303,9 @@ let simulatorFriendships: SimulatorFriendship[] = [
     // accepted friends.
     status: isShareMemoryScenario() ? "accepted" : "pending",
     direction: "incoming",
-    requester: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    requester: simulatorSecondFriend,
     recipient: simulatorSelfFriendUser,
-    friend: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    friend: simulatorSecondFriend,
     friendEmail: null,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,

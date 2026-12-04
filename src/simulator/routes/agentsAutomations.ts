@@ -139,6 +139,17 @@ const findAutomation = (id: string) =>
   automations.find((automation) => automation.id === id)
 
 /**
+ * The schedule a multi-step workflow has now, from its automation row, or
+ * null when it has none (never set, or deleted in Settings).
+ */
+export function simulatorRecipeSchedule(
+  recipeId: string
+): { cronExpr: string; timezone: string } | null {
+  const row = automations.find((automation) => automation.recipeId === recipeId)
+  return row ? { cronExpr: row.cronExpr, timezone: row.timezone } : null
+}
+
+/**
  * Sets (or with `cronExpr` null, removes) the schedule of a multi-step
  * workflow, in place: the row keeps its id and run count. Used by
  * workflowApply.ts, as the backend's applyRecipeSchedule.

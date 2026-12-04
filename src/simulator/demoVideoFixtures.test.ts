@@ -126,3 +126,41 @@ describe("share-memory chat turn", () => {
     expect(await run(true, "What's the weather?")).toBeUndefined()
   })
 })
+
+describe("share-memory friendships", () => {
+  afterEach(() => {
+    setSearch("")
+    vi.resetModules()
+  })
+
+  // The fixture is built when the module loads, so each side loads it fresh.
+  const friendsOf = async (search: string) => {
+    setSearch(search)
+    vi.resetModules()
+    const { z } = await import("zod")
+    const { fetchDittoAPI } = await import("./mockFetchDittoAPI")
+    const { SIMULATOR_USER_ID } = await import("./simulatorConfig")
+    const result = await fetchDittoAPI(
+      `/api/v4/users/${SIMULATOR_USER_ID}/friends`,
+      z.unknown()
+    )
+    if (result.err) throw result.err
+    // Each friendship's other person.
+    return (result.ok as Array<{ friend: { username: string } | null }>).map(
+      (friendship) => friendship.friend?.username
+    )
+  }
+
+  it("gives Sam Maya as a friend, never himself", async () => {
+    const sam = await friendsOf("?demo&scenario=share-memory-friend")
+    expect(sam).toContain("mayarivera")
+    expect(sam).not.toContain("sampatel")
+    expect(sam).not.toContain(undefined)
+  })
+
+  it("gives Maya Sam as an accepted friend", async () => {
+    const maya = await friendsOf("?demo&scenario=share-memory")
+    expect(maya).toContain("sampatel")
+    expect(maya).not.toContain("mayarivera")
+  })
+})

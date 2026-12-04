@@ -23,7 +23,10 @@ import {
   setSimulatorAppliedStepOutputs,
   writeSimulatorRecipe,
 } from "./mockRecipes"
-import { setSimulatorRecipeSchedule } from "./routes/agentsAutomations"
+import {
+  setSimulatorRecipeSchedule,
+  simulatorRecipeSchedule,
+} from "./routes/agentsAutomations"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 export interface SimulatorWorkflowStep {
@@ -57,7 +60,19 @@ export interface SimulatorWorkflowApplied {
 }
 
 const idsBySlug = new Map<string, string>()
-const schedules = new Map<string, string>()
+
+// The workflow's schedule as it stands, read from its automation row rather
+// than remembered from the last apply: Settings can edit or delete the row.
+const scheduleKeyOf = (
+  schedule: { cron: string; timezone?: string } | null | undefined
+) => (schedule ? `${schedule.cron} ${schedule.timezone ?? "UTC"}` : "")
+
+function currentScheduleKey(recipeId: string) {
+  const row = simulatorRecipeSchedule(recipeId)
+  return row
+    ? scheduleKeyOf({ cron: row.cronExpr, timezone: row.timezone })
+    : ""
+}
 
 const STEP_FIELDS = [
   ["name", "name"],
@@ -101,9 +116,8 @@ export function applySimulatorWorkflow(
   const id = idsBySlug.get(def.slug) ?? `sim-workflow-${def.slug}`
   const existing = findSimulatorRecipe(id)
   const specs = def.steps.map(stepSpec)
-  const scheduleKey = def.schedule
-    ? `${def.schedule.cron} ${def.schedule.timezone ?? "UTC"}`
-    : ""
+  const scheduleKey = scheduleKeyOf(def.schedule)
+  const scheduleChanged = currentScheduleKey(id) !== scheduleKey
   const changes: string[] = []
   if (!existing) {
     changes.push("name")
@@ -127,7 +141,7 @@ export function applySimulatorWorkflow(
     for (const saved of existing.steps)
       if (!specs.some((spec) => spec.key === saved.outputKey))
         changes.push(`steps[${saved.outputKey}]`)
-    if ((schedules.get(id) ?? "") !== scheduleKey) changes.push("schedule")
+    if (scheduleChanged) changes.push("schedule")
   }
 
   idsBySlug.set(def.slug, id)
@@ -149,7 +163,7 @@ export function applySimulatorWorkflow(
       id: existing?.steps.find((s) => s.outputKey === spec.key)?.id,
     })),
   })
-  if ((schedules.get(id) ?? "") !== scheduleKey) {
+  if (scheduleChanged)
     setSimulatorRecipeSchedule(
       id,
       def.name,
@@ -160,7 +174,5 @@ export function applySimulatorWorkflow(
           }
         : null
     )
-    schedules.set(id, scheduleKey)
-  }
   return { action: existing ? "update" : "create", workflowId: id, changes }
 }
