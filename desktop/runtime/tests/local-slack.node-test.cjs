@@ -11,6 +11,7 @@ const {
   snappyDecompress,
   decodeIdbValueWrapper,
   readSlackIndexedDbManifest,
+  parseSlackReduxState,
 } = require("../src/local-slack.cjs")
 const { ChannelRuntime } = require("../channel-host.cjs")
 const { startChannelAgent } = require("../src/channel-agent.cjs")
@@ -545,4 +546,56 @@ test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest s
   assert.equal(status.connected, true)
   assert.equal(convs[0].id, "C0NEW00001")
   assert.equal(hits.length, 1)
+
+  // Distinct persisted snapshots without detectable team IDs stay distinct (no fallback collision).
+  const keylessA = parseSlackReduxState(
+    { channels: { C0A0000001: { id: "C0A0000001", name: "alpha", is_channel: true } } },
+    { key: "persist:slack-client-custom-a" },
+    null
+  )
+  const keylessB = parseSlackReduxState(
+    { channels: { C0B0000001: { id: "C0B0000001", name: "beta", is_channel: true } } },
+    { key: "persist:slack-client-custom-b" },
+    null
+  )
+  assert.notEqual(keylessA.accountId, keylessB.accountId)
+  assert.doesNotMatch(keylessA.accountId, /[:\s/\\]/)
+})
+
+test("Slack channel-agent read_messages preserves attachments and packets localize downloaded local Slack files", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-pkt-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const { slackDir, downloadFile } = createSyntheticSlackFixture(root)
+
+  const runtime = new ChannelRuntime({
+    home: path.join(root, "state"),
+    binaryDir: path.join(root, "bin"),
+    slackDataDirs: [slackDir],
+  })
+  t.after(async () => runtime.close())
+
+  const bridge = await startChannelAgent({ channelRuntime: runtime, services: ["slack"] })
+  t.after(() => bridge.close())
+
+  const readRes = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${bridge.token}`,
+    },
+    body: JSON.stringify({ service: "slack", action: "read_messages", channelId: "C0ENG00001" }),
+  })
+  const readJson = await readRes.json()
+  assert.equal(readRes.status, 200)
+  assert.equal(readJson.messages[0].attachments.length, 1)
+  assert.equal(readJson.messages[0].attachments[0].localPath, downloadFile)
+
+  const packet = await runtime.call("packet", "slack", "C0ENG00001", "T0DEMO0001")
+  const manifest = JSON.parse(fs.readFileSync(path.join(packet.folder, "manifest.json"), "utf8"))
+  assert.equal(manifest.attachments.length, 1)
+  assert.equal(manifest.attachments[0].status, "localized")
+  assert.equal(
+    fs.readFileSync(path.join(packet.folder, manifest.attachments[0].path), "utf8"),
+    "%PDF-1.4 synthetic fixture"
+  )
 })

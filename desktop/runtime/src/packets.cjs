@@ -120,9 +120,32 @@ async function createKnowledgePacket(
           status: "unavailable",
         };
         const url = attachmentUrl(attachment);
-        if (url && remaining > 0) {
+        const slackLocalPath =
+          service === "slack" &&
+          attachment.downloadedOnDisk === true &&
+          typeof attachment.localPath === "string" &&
+          path.isAbsolute(attachment.localPath)
+            ? attachment.localPath
+            : "";
+        if ((url || slackLocalPath) && remaining > 0) {
           try {
-            const bytes = await download(url, Math.min(MAX_ATTACHMENT_BYTES, remaining));
+            let bytes;
+            if (url) {
+              bytes = await download(url, Math.min(MAX_ATTACHMENT_BYTES, remaining));
+            } else {
+              const limit = Math.min(MAX_ATTACHMENT_BYTES, remaining);
+              const lstat = await fs.lstat(slackLocalPath);
+              if (!lstat.isFile() || lstat.isSymbolicLink()) {
+                throw new Error("Local Slack attachment is not a regular file.");
+              }
+              if (lstat.size > limit) {
+                throw new Error("Local Slack attachment exceeds packet size limit.");
+              }
+              bytes = await fs.readFile(slackLocalPath);
+              if (bytes.length > limit) {
+                throw new Error("Local Slack attachment exceeds packet size limit.");
+              }
+            }
             // Sources may omit IDs, or IDs can collide after filename normalization.
             const filename = `${attachments.length + 1}-${safeName(message.id)}-${safeName(attachment.id)}-${safeName(attachment.filename || "file")}`;
             await fs.mkdir(path.join(staging, "attachments"), { recursive: true, mode: 0o700 });

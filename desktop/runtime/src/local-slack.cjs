@@ -31,6 +31,8 @@ const MAX_BLOB_FILE_BYTES = 64 * 1024 * 1024
 const MAX_LDB_FILE_BYTES = 32 * 1024 * 1024
 const MAX_MANIFEST_FILES = 128
 const MAX_MANIFEST_TOTAL_BYTES = 128 * 1024 * 1024
+const MAX_RESOLVED_BLOB_FILES = 16
+const MAX_RESOLVED_BLOB_BYTES = 128 * 1024 * 1024
 const MAX_ROOT_STATE_BYTES = 16 * 1024 * 1024
 const MAX_FALLBACK_BLOB_FILES = 32
 const MAX_FALLBACK_TOTAL_BYTES = 64 * 1024 * 1024
@@ -371,7 +373,7 @@ function readLevelDbWal(buf, emitEntry) {
       pos += length
       if (levelDbMaskedCrc32c(fragType, slice) !== storedCrc) {
         pending = []
-        continue
+        break
       }
       if (fragType === 1) {
         pending = []
@@ -1021,7 +1023,13 @@ function parseSlackReduxState(redux, meta = {}, rootState = null) {
   if (!teamId && rootState?.selectedWorkspaceId) {
     teamId = rootState.selectedWorkspaceId
   }
-  if (!teamId) teamId = "local-workspace"
+  if (!teamId) {
+    const keySlug =
+      typeof meta.key === "string" && meta.key
+        ? meta.key.replace(/[\s\x00-\x1f/\\:]+/g, "-").slice(0, 200)
+        : ""
+    teamId = keySlug ? `local-workspace-${keySlug}` : "local-workspace"
+  }
 
   const rootWs = rootState?.workspaces?.get(teamId)
   const reduxTeam = redux.teams?.[teamId]
@@ -1722,13 +1730,24 @@ class LocalSlackReader {
 
     // 1. Resolve active snapshots from LevelDB (external blobs + inline values)
     const manifest = readSlackIndexedDbManifest(ldbDir)
+    let resolvedBlobFiles = 0
+    let resolvedBlobBytes = 0
     for (const ref of manifest.blobs) {
+      if (
+        resolvedBlobFiles >= MAX_RESOLVED_BLOB_FILES ||
+        resolvedBlobBytes >= MAX_RESOLVED_BLOB_BYTES
+      ) {
+        break
+      }
       const dedupeKey = ref.teamId ? `${ref.teamId}:${ref.userId}` : ref.key
       if (seenKeys.has(dedupeKey)) continue
       const blobPath = blobPathForRef(blobRoot, ref.dbId, ref.blobNumber)
       try {
         const stat = fs.statSync(blobPath)
         if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BLOB_FILE_BYTES) continue
+        if (resolvedBlobBytes + stat.size > MAX_RESOLVED_BLOB_BYTES) continue
+        resolvedBlobFiles += 1
+        resolvedBlobBytes += stat.size
         const raw = fs.readFileSync(blobPath)
         const decoded = decodeIdbValueWrapper(raw)
         const ws = parseSlackReduxState(decoded, ref, rootState)
@@ -1969,13 +1988,24 @@ class LocalSlackReader {
       const seenKeys = new Set()
       let blobPermDenied = false
 
+      let resolvedBlobFiles = 0
+      let resolvedBlobBytes = 0
       for (const ref of blobs) {
+        if (
+          resolvedBlobFiles >= MAX_RESOLVED_BLOB_FILES ||
+          resolvedBlobBytes >= MAX_RESOLVED_BLOB_BYTES
+        ) {
+          break
+        }
         const dedupeKey = ref.teamId ? `${ref.teamId}:${ref.userId}` : ref.key
         if (seenKeys.has(dedupeKey)) continue
         const blobPath = blobPathForRef(blobRoot, ref.dbId, ref.blobNumber)
         try {
           const stat = await fs.promises.stat(blobPath)
           if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BLOB_FILE_BYTES) continue
+          if (resolvedBlobBytes + stat.size > MAX_RESOLVED_BLOB_BYTES) continue
+          resolvedBlobFiles += 1
+          resolvedBlobBytes += stat.size
           const raw = await fs.promises.readFile(blobPath)
           await yieldTick()
           const decoded = decodeIdbValueWrapper(raw)

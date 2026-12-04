@@ -569,6 +569,11 @@ export default function DesktopLocalShell() {
         )
       }
       setSlackChannels(rows)
+      const activeQuery = slackQuery().trim()
+      if (activeQuery) {
+        const searchReq = ++slackSearchReqSeq
+        void runLocalSlackSearch(activeQuery, searchReq)
+      }
     } catch (err) {
       if (req !== slackReqSeq) return
       const message = err instanceof Error ? err.message : String(err ?? "")

@@ -169,6 +169,9 @@ async function startChannelAgent({
               content: msg.content || "",
               timestamp: msg.timestamp || "",
               replyToId: msg.replyToId || "",
+              ...(service === "slack" && Array.isArray(msg.attachments)
+                ? { attachments: msg.attachments }
+                : {}),
               author: msg.author
                 ? {
                     id: msg.author.id || "",
