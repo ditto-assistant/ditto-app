@@ -196,9 +196,18 @@ class ElevenLabs(Base):
         self.assertFalse((self.work / "audio/vo/durations.json").exists())
         self.assert_no_key_anywhere()
 
+    def test_failure_after_a_take_was_cached_refuses_to_replace_it(self):
+        os.environ["ELEVENLABS_API_KEY"] = KEY
+        http = FakeEL([200, 401])  # first line works and is cached, second fails
+        rc = self.run_tts(self.manifest({"voiceId": "v", "fallback": "kokoro", "outputFormat": "wav_24000"}), http=http)
+        self.assertEqual(rc, 2)
+        self.assertIn("Not falling back to Kokoro: 1 of 2 lines have cached ElevenLabs takes", "\n".join(self.logs))
+        self.assertFalse((self.work / "audio/vo/durations.json").exists())
+        self.assert_no_key_anywhere()
+
     def test_auth_failure_with_fallback_uses_kokoro_for_every_line(self):
         os.environ["ELEVENLABS_API_KEY"] = KEY
-        http = FakeEL([200, 401])  # first line works, second fails: still one voice for the cut
+        http = FakeEL([401])  # nothing cached yet: falling back replaces nothing
         vo = self.work / "audio/vo"
         vo.mkdir(parents=True)
         (vo / "a.align.json").write_text("{}")  # stale alignment from an earlier run
@@ -270,6 +279,63 @@ class ElevenLabs(Base):
         self.assertEqual((len(v), sr), (2400, 24000))
         v, sr = tts.decode(wav_bytes(0.25, 22050), "wav_22050")
         self.assertEqual(sr, 22050)
+
+
+class CacheOnly(Base):
+    CFG = {"voiceId": "v", "outputFormat": "wav_24000", "fallback": "kokoro"}
+
+    def fill_cache(self, keys=("a", "b")):
+        os.environ["ELEVENLABS_API_KEY"] = KEY
+        m = json.loads(self.manifest(self.CFG).read_text())
+        m["vo"] = {k: v for k, v in m["vo"].items() if k in keys}
+        p = self.root / "partial.json"
+        p.write_text(json.dumps(m))
+        self.assertEqual(self.run_tts(p, http=FakeEL()), 0)
+        del os.environ["ELEVENLABS_API_KEY"]
+        self.logs.clear()
+
+    def no_http(self, *a):
+        raise AssertionError("a provider was called")
+
+    def test_cache_only_serves_every_line_without_a_key_or_any_call(self):
+        self.fill_cache()
+        before = {f.name: f.read_bytes() for f in (self.work / "audio/tts-cache").iterdir()}
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), "--cache-only", http=self.no_http, kokoro=self.no_http), 0)
+        self.assertEqual({f.name: f.read_bytes() for f in (self.work / "audio/tts-cache").iterdir()}, before)
+        self.assertTrue((self.work / "audio/vo/a.align.json").exists())
+        self.assertTrue(all("cached" in line for line in self.logs if line.startswith(("a ", "b "))))
+
+    def test_cache_only_with_a_miss_writes_nothing(self):
+        self.fill_cache(("a",))
+        vo = self.work / "audio/vo"
+        before = {f.name: f.read_bytes() for f in vo.iterdir()}
+        os.environ["ELEVENLABS_API_KEY"] = KEY  # even with a key, never call
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), "--cache-only", http=self.no_http, kokoro=self.no_http), 2)
+        self.assertIn("no cached ElevenLabs take for b", self.logs[-1])
+        self.assertEqual({f.name: f.read_bytes() for f in vo.iterdir()}, before)
+
+    def test_cache_only_rejects_kokoro_and_no_cache(self):
+        m = self.manifest({"provider": "kokoro"})
+        self.assertEqual(self.run_tts(m, "--cache-only", http=self.no_http, kokoro=self.no_http), 2)
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), "--cache-only", "--no-cache", http=self.no_http), 2)
+
+    def test_no_key_with_fallback_reuses_a_complete_cache(self):
+        self.fill_cache()
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=self.no_http, kokoro=self.no_http), 0)
+        self.assertIn("tts: every line has a cached ElevenLabs take; no key needed", self.logs)
+        self.assertTrue((self.work / "audio/vo/a.align.json").exists())
+
+    def test_no_key_with_fallback_never_replaces_a_partial_cache(self):
+        self.fill_cache(("a",))
+        vo = self.work / "audio/vo"
+        before = (vo / "a.wav").read_bytes()
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=self.no_http, kokoro=self.no_http), 2)
+        self.assertIn("Uncached: b", self.logs[-1])
+        self.assertEqual((vo / "a.wav").read_bytes(), before)
+
+    def test_no_key_with_fallback_and_an_empty_cache_still_uses_kokoro(self):
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=self.no_http), 0)
+        self.assertIn("Falling back to Kokoro", "\n".join(self.logs))
 
 
 class RealHttp(Base):

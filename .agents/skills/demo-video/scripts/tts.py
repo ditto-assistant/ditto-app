@@ -1,6 +1,6 @@
 """Voiceover lines -> WAV files, with ElevenLabs or Kokoro (see ../SKILL.md).
 
-usage: python -I tts.py <video.json> <work-dir> [--key-file PATH] [--no-cache]
+usage: python -I tts.py <video.json> <work-dir> [--key-file PATH] [--no-cache | --cache-only]
 
 Reads `vo` (key -> text) and the voice settings from the manifest, and writes
 <work-dir>/audio/vo/<key>.wav plus durations.json. ElevenLabs lines also get
@@ -19,8 +19,14 @@ Reads `vo` (key -> text) and the voice settings from the manifest, and writes
   errors, URLs, cache keys or files.
 - ElevenLabs audio is cached in <work-dir>/audio/tts-cache by a hash of
   (text, voice, model, settings, format), so reruns don't bill again.
-- Without a key, or if ElevenLabs fails, the run falls back to Kokoro only when
-  the manifest says `"fallback": "kokoro"`. Otherwise it stops with exit code 2.
+- --cache-only never calls a provider and never writes the cache: every
+  ElevenLabs line must already be cached (no key needed), or it stops with
+  exit code 2 and writes nothing.
+- Without a key, cached ElevenLabs takes are reused when every line has one.
+  Otherwise, or if ElevenLabs fails, the run falls back to Kokoro only when
+  the manifest says `"fallback": "kokoro"` and no line has a cached
+  ElevenLabs take (a fallback never replaces them). Otherwise it stops with
+  exit code 2.
 """
 from __future__ import annotations
 
@@ -147,12 +153,10 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
     voice, body, fmt = el_request(text, cfg)
     h = cache_key(voice, body, fmt)
     audio_f, align_f = cache / f"{h}.{fmt.split('_')[0]}", cache / f"{h}.align.json"
-    if use_cache and audio_f.exists():
-        try:
-            align = json.loads(align_f.read_text()) if align_f.exists() else None
-            return *decode(audio_f.read_bytes(), fmt), align, True
-        except (TTSError, ValueError, OSError):
-            pass  # a damaged cache entry: request the line again
+    if use_cache:
+        hit = cached_take(text, cfg, cache)
+        if hit:
+            return *hit, True  # a damaged entry reads as a miss: request the line again
 
     url = f"{base.rstrip('/')}/v1/text-to-speech/{voice}/with-timestamps?output_format={fmt}"
     headers = {"xi-api-key": key, "Content-Type": "application/json", "Accept": "application/json"}
@@ -185,6 +189,20 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
         align_f.unlink()
     write_atomic(audio_f, audio)  # last: its presence marks a complete entry
     return v, sr, align, False
+
+
+def cached_take(text: str, cfg: dict, cache: Path) -> tuple[np.ndarray, int, dict | None] | None:
+    """The cached ElevenLabs take for this line and settings, or None. Reads only."""
+    voice, body, fmt = el_request(text, cfg)
+    h = cache_key(voice, body, fmt)
+    audio_f, align_f = cache / f"{h}.{fmt.split('_')[0]}", cache / f"{h}.align.json"
+    if not audio_f.exists():
+        return None
+    try:
+        align = json.loads(align_f.read_text()) if align_f.exists() else None
+        return *decode(audio_f.read_bytes(), fmt), align
+    except (TTSError, ValueError, OSError):
+        return None
 
 
 def describe(status: int, raw: bytes) -> str:
@@ -239,6 +257,12 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
     if "--no-cache" in argv:
         argv.remove("--no-cache")
         use_cache = False
+    cache_only = "--cache-only" in argv
+    if cache_only:
+        argv.remove("--cache-only")
+        if not use_cache:
+            log("tts: --cache-only and --no-cache contradict each other")
+            return 2
     if len(argv) != 2:
         log(__doc__.split("\n\n")[1])
         return 2
@@ -252,8 +276,13 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
     kvoice = (cfg or {}).get("kokoroVoice") or M.get("voice", "af_heart")
     kspeed = (cfg or {}).get("kokoroSpeed") or M.get("voiceSpeed", 1.0)
 
+    if cache_only and provider == "auto":
+        provider = "elevenlabs"  # the cache holds ElevenLabs takes only
+    if cache_only and provider == "kokoro":
+        log("tts: --cache-only covers ElevenLabs takes; Kokoro lines are synthesized locally and never cached")
+        return 2
     key, redact = None, Redactor(None)
-    if provider in ("elevenlabs", "auto"):
+    if provider in ("elevenlabs", "auto") and not cache_only:
         try:
             key, src = load_key(key_file)
         except TTSError as e:
@@ -276,9 +305,33 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         return False
 
     lines: dict[str, tuple[np.ndarray, int, dict | None, str]] = {}
-    if provider == "elevenlabs":
+    cache = work / "audio/tts-cache"
+    cached = {k: cached_take(text, line_cfg(cfg, k), cache) for k, text in M["vo"].items()} if provider == "elevenlabs" and use_cache else {}
+    have = [k for k, v in cached.items() if v]
+
+    def keep_cached_takes(reason: str) -> bool:
+        """Refuse a Kokoro fallback that would replace cached ElevenLabs takes
+        (including ones this run just made)."""
+        have = [k for k, text in M["vo"].items() if use_cache and cached_take(text, line_cfg(cfg, k), cache)]
+        if have and (cfg or {}).get("fallback") == "kokoro":
+            missing = [k for k in M["vo"] if k not in have]
+            log(f"tts: {reason}. Not falling back to Kokoro: {len(have)} of {len(M['vo'])} lines have cached "
+                f"ElevenLabs takes, and a cut never mixes voices. Uncached: {', '.join(missing)}. "
+                "Set the key to fill them in, or delete audio/tts-cache to start over with Kokoro.")
+            return True
+        return False
+
+    if provider == "elevenlabs" and (cache_only or not key) and len(have) == len(M["vo"]):
+        lines = {k: (*cached[k][:2], cached[k][2], "cached") for k in M["vo"]}
+        log("tts: every line has a cached ElevenLabs take" + ("" if cache_only else "; no key needed"))
+    elif provider == "elevenlabs" and cache_only:
+        missing = [k for k in M["vo"] if k not in have]
+        log(f"tts: --cache-only: no cached ElevenLabs take for {', '.join(missing)} (with these settings). Nothing written.")
+        return 2
+    elif provider == "elevenlabs":
         if not key:
-            if not fail_or_fallback("ElevenLabs needs an API key: set ELEVENLABS_API_KEY or pass --key-file (see SKILL.md)"):
+            reason = "ElevenLabs needs an API key: set ELEVENLABS_API_KEY or pass --key-file (see SKILL.md)"
+            if keep_cached_takes(reason) or not fail_or_fallback(reason):
                 return 2
             provider = "kokoro"
         else:
@@ -289,7 +342,7 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
                                                  use_cache=use_cache, backoff=backoff)
                     lines[k] = (v, sr, align, "cached" if hit else "elevenlabs")
             except TTSError as e:
-                if not fail_or_fallback(redact(str(e))):
+                if keep_cached_takes(redact(str(e))) or not fail_or_fallback(redact(str(e))):
                     return 2
                 provider, lines = "kokoro", {}  # never mix two voices in one cut
     if provider == "kokoro":
