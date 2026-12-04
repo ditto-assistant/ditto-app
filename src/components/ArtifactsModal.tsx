@@ -272,6 +272,8 @@ import {
   useAgentJobEvents,
 } from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
+import AppDomainsDialog from "@/components/AppDomainsDialog"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -7546,6 +7548,24 @@ ${instruction}`
     queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
   }
 
+  const appDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const [appDomainsFor, setAppDomainsFor] = createSignal<{
+    target: AppDomainTarget
+    name: string
+  } | null>(null)
+  // Captures the write target when opened, like publishing does, so the
+  // dialog keeps addressing the same app if the active workspace changes.
+  const openAppDomains = (projectDir: string) => {
+    const uid = authUser()?.uid
+    if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+    setAppDomainsFor({
+      target: { userId: uid, projectDir, kgID: target.kgID },
+      name: projectDir,
+    })
+  }
+
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
@@ -8807,6 +8827,18 @@ ${instruction}`
                                               <RefreshCw class="h-4 w-4" />
                                               <T>Publish changes</T>
                                             </DropdownMenuItem>
+                                            <Show when={appDomainsEnabled()}>
+                                              <DropdownMenuItem
+                                                onSelect={() =>
+                                                  openAppDomains(
+                                                    project().projectDir
+                                                  )
+                                                }
+                                              >
+                                                <Globe class="h-4 w-4" />
+                                                <T>Custom domains</T>
+                                              </DropdownMenuItem>
+                                            </Show>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
@@ -9355,6 +9387,18 @@ ${instruction}`
                                             <RefreshCw class="h-4 w-4" />
                                             <T>Publish changes</T>
                                           </DropdownMenuItem>
+                                          <Show when={appDomainsEnabled()}>
+                                            <DropdownMenuItem
+                                              onSelect={() =>
+                                                openAppDomains(
+                                                  project().projectDir
+                                                )
+                                              }
+                                            >
+                                              <Globe class="h-4 w-4" />
+                                              <T>Custom domains</T>
+                                            </DropdownMenuItem>
+                                          </Show>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
@@ -10638,6 +10682,14 @@ ${instruction}`
             data={detailsData()}
             onClose={() => setDetailsData(null)}
           />
+          <Show when={appDomainsEnabled()}>
+            <AppDomainsDialog
+              open={appDomainsFor() !== null}
+              onClose={() => setAppDomainsFor(null)}
+              target={appDomainsFor()?.target ?? null}
+              projectName={appDomainsFor()?.name ?? ""}
+            />
+          </Show>
         </div>
       </Match>
     </Switch>
