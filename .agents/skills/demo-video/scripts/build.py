@@ -76,6 +76,8 @@ if AUDIO_ONLY:
         implied = audio.implied_timeline(M, REC, vo_d, bool(intro), INTRO, XF)
     except (ValueError, FileNotFoundError) as e:
         sys.exit(f"--audio-only: {e}")
+    if not implied:
+        sys.exit("--audio-only: the manifest has no scenes")
     MAIN_END = implied[-1]["start"] + implied[-1]["dur"]
     TOTAL = MAIN_END + (OUTRO - XF if outro else 0)
     pic = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(TMP / "video.mp4")],

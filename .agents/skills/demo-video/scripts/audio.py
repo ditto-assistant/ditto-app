@@ -703,6 +703,8 @@ def audio_only_problems(built: list[dict], implied: list[dict], total: float, pi
     """Why the last full build's picture can't take a soundtrack for the
     manifest as it is now. Empty means --audio-only is safe."""
     names_b, names_i = [r["scene"] for r in built], [r["scene"] for r in implied]
+    if not names_i:
+        return ["the manifest has no scenes"]
     if names_b != names_i:
         return [f"scene list changed: built {names_b}, manifest now {names_i}"]
     out = []
@@ -712,6 +714,7 @@ def audio_only_problems(built: list[dict], implied: list[dict], total: float, pi
         elif abs(b["dur"] - i["dur"]) > 1e-3 or abs(b["start"] - i["start"]) > 1e-3:
             out.append(f"scene {i['scene']!r}: now {i['dur']:.2f}s from {i['start']:.2f}s, built {b['dur']:.2f}s from {b['start']:.2f}s "
                        "(a longer voice line, or a changed intro)")
-    if abs(picture - total) > 2 / fps:
+    # each scene MP4 and each cross-fade can round by up to a frame
+    if abs(picture - total) > (len(implied) + 2) / fps:
         out.append(f"the manifest implies {total:.2f}s but the built picture is {picture:.2f}s (intro/outro changed?)")
     return out

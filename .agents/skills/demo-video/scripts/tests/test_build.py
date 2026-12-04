@@ -59,9 +59,16 @@ class ImpliedTimeline(unittest.TestCase):
     def test_picture_duration_mismatch(self):
         imp = self.implied()
         end = imp[-1]["start"] + imp[-1]["dur"]
-        self.assertEqual(self.problems(imp, end + 5.4, end + 5.4 + 0.03), [])  # within a frame
+        self.assertEqual(self.problems(imp, end + 5.4, end + 5.4 + 0.1), [])  # 2 scenes: up to 4 frames of rounding
+        self.assertIn("implies", self.problems(imp, end + 5.4, end + 5.4 + 0.2)[0])
         msg = self.problems(imp, end + 5.4, end)
         self.assertIn("implies", msg[0])
+
+    def test_empty_scene_list(self):
+        self.assertEqual(self.problems_empty(), ["the manifest has no scenes"])
+
+    def problems_empty(self):
+        return audio.audio_only_problems(self.built, [], 0.0, 0.0, 30)
 
     def test_missing_voice_duration_is_explained(self):
         with self.assertRaisesRegex(ValueError, "not in audio/vo/durations.json"):
@@ -102,6 +109,12 @@ class AudioOnlyCli(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("scene list changed", r.stderr)
         self.assertFalse((self.work / "out/Test.mp4").exists())
+
+    def test_empty_scene_list_is_rejected_cleanly(self):
+        r = self.build({**self.M, "scenes": []})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the manifest has no scenes", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_duration_change_is_rejected(self):
         (self.work / "audio/vo/durations.json").write_text(json.dumps({"s1": 6.0, "s2": 0.5, "s3_outro": 0.5}))
