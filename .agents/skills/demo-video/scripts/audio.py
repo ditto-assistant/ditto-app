@@ -242,9 +242,18 @@ def _bandpass(f: float, q: float):
 
 def voice_eq_bands(cfg: dict) -> list[dict]:
     bands = cfg.get("bands") or VOICE_EQ_BANDS
+    if not isinstance(bands, list):
+        raise ValueError("music.voiceEq.bands must be a list of {f, q, gainDb}")
     for b in bands:
-        if not (20 <= float(b["f"]) < SR / 2) or float(b.get("q", 1.0)) <= 0:
-            raise ValueError(f"music.voiceEq band {b}: f must be 20 Hz..{SR // 2} Hz and q > 0")
+        if not isinstance(b, dict) or "f" not in b or "gainDb" not in b:
+            raise ValueError(f"music.voiceEq band {b}: needs f and gainDb (q is optional, default 1)")
+        try:
+            ok = 20 <= float(b["f"]) < SR / 2 and float(b.get("q", 1.0)) > 0
+            float(b["gainDb"])
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ValueError(f"music.voiceEq band {b}: needs numeric f (20 Hz..{SR // 2} Hz), q > 0 and gainDb")
     return [{"f": float(b["f"]), "q": float(b.get("q", 1.0)), "gainDb": float(b["gainDb"])} for b in bands]
 
 

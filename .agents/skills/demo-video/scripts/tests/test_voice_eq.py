@@ -69,6 +69,9 @@ class VoiceEq(unittest.TestCase):
             self.render(voiceEq="yes")
         with self.assertRaises(ValueError):
             self.render(voiceEq={"bands": [{"f": 5, "gainDb": -3}]})
+        for bad in ([{"f": 200}], [{"gainDb": -3}], ["200"], {"f": 200}, [{"f": "x", "gainDb": -3}], [{"f": 200, "gainDb": None}]):
+            with self.assertRaises(ValueError, msg=bad):
+                self.render(voiceEq={"bands": bad})
 
     def test_works_on_the_synth_bed_too_and_legacy_stays_identical(self):
         legacy = audio.render(self.M, self.work, self.cut, True)
