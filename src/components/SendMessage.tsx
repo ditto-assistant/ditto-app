@@ -2,6 +2,10 @@ import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
+import {
+  buildDictationWrapUpSteps,
+  computeWrapUpStepIntervalMs,
+} from "@/lib/dictation/wrapUpReveal"
 import { readTrajectoryControl } from "@/lib/trajectoryControl"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
 import {
@@ -5856,6 +5860,7 @@ export default function SendMessage(props: SendMessageProps) {
         reason: "Finish live dictation before sending.",
       }
     }
+    flushDictationWrapUp()
     if (
       !isCurrentPrincipal() ||
       appliedAccountScope() !== activeComposerAccountScope() ||
@@ -8566,6 +8571,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: ComposerTextElement }
   ) => {
+    cancelDictationWrapUp()
     if (!composerFieldBelongsToActiveAccount()) {
       const uid = authUser()?.uid
       if (
@@ -8990,8 +8996,102 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(true)
   }
 
+  const [isDictationWrappingUp, setIsDictationWrappingUp] = createSignal(false)
+  let dictationWrapUpTimer: ReturnType<typeof setTimeout> | null = null
+  let dictationWrapUpTarget: string | null = null
+  let dictationWrapUpScope: string | null = null
+  let dictationWrapUpLastWritten: string | null = null
+
+  const cancelDictationWrapUp = () => {
+    if (dictationWrapUpTimer !== null) {
+      clearTimeout(dictationWrapUpTimer)
+      dictationWrapUpTimer = null
+    }
+    dictationWrapUpTarget = null
+    dictationWrapUpScope = null
+    dictationWrapUpLastWritten = null
+    setIsDictationWrappingUp(false)
+  }
+
+  const flushDictationWrapUp = () => {
+    const target = dictationWrapUpTarget
+    const scope = dictationWrapUpScope
+    const lastWritten = dictationWrapUpLastWritten
+    if (target === null) return
+    cancelDictationWrapUp()
+    if (
+      scope !== null &&
+      scope === actionDraftScope() &&
+      lastWritten !== null &&
+      composerText() === lastWritten
+    ) {
+      setComposerText(target)
+      flush()
+    }
+  }
+
+  const startDictationWrapUp = (
+    displayedText: string,
+    finalText: string,
+    scope: string
+  ) => {
+    cancelDictationWrapUp()
+    const steps = buildDictationWrapUpSteps(displayedText, finalText)
+    if (steps.length === 0) return
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    if (prefersReducedMotion || steps.length <= 1) {
+      setComposerText(finalText)
+      return
+    }
+
+    const intervalMs = computeWrapUpStepIntervalMs(steps.length)
+    dictationWrapUpTarget = finalText
+    dictationWrapUpScope = scope
+    setIsDictationWrappingUp(true)
+
+    let stepIndex = 0
+    dictationWrapUpLastWritten = steps[stepIndex]!
+    setComposerText(steps[stepIndex]!)
+    flush()
+
+    const tick = () => {
+      if (
+        dictationWrapUpScope !== actionDraftScope() ||
+        composerText() !== dictationWrapUpLastWritten
+      ) {
+        cancelDictationWrapUp()
+        return
+      }
+      stepIndex += 1
+      if (stepIndex >= steps.length) {
+        cancelDictationWrapUp()
+        return
+      }
+      dictationWrapUpLastWritten = steps[stepIndex]!
+      setComposerText(steps[stepIndex]!)
+      flush()
+      if (stepIndex === steps.length - 1) {
+        cancelDictationWrapUp()
+        return
+      }
+      dictationWrapUpTimer = setTimeout(tick, intervalMs)
+    }
+
+    dictationWrapUpTimer = setTimeout(tick, intervalMs)
+  }
+
+  onCleanup(() => {
+    cancelDictationWrapUp()
+  })
+
   const startDictation = () => {
     if (isSimulator) return gate()
+    flushDictationWrapUp()
     track("media", { action: "view", context: "dictation" })
     setDictationBaseText(composerText())
     setDictationScope(actionDraftScope())
@@ -8999,14 +9099,28 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(true)
   }
 
-  // Cancel live dictation cleanly if the active thread, workspace, account, or
-  // composer surface changes so streaming callbacks never overwrite another draft.
+  // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
+  // thread, workspace, account, or composer surface changes so streaming
+  // callbacks never overwrite another draft.
   createEffect(
-    () => [isLiveDictating(), actionDraftScope(), dictationScope()] as const,
-    ([dictating, currentScope, startedScope]) => {
+    () =>
+      [
+        isLiveDictating(),
+        isDictationWrappingUp(),
+        actionDraftScope(),
+        dictationScope(),
+      ] as const,
+    ([dictating, wrappingUp, currentScope, startedScope]) => {
       if (dictating && startedScope !== null && currentScope !== startedScope) {
         setDictationScope(null)
         setIsVoiceRecording(false)
+      }
+      if (
+        wrappingUp &&
+        dictationWrapUpScope !== null &&
+        currentScope !== dictationWrapUpScope
+      ) {
+        cancelDictationWrapUp()
       }
     }
   )
@@ -9017,6 +9131,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleVoiceAttachAudio = (audioFile: File) => {
+    cancelDictationWrapUp()
     setIsVoiceRecording(false)
     if (rejectUnsupportedAudioInput()) return
     if (!validateFileSizeCallback(audioFile)) return
@@ -9026,6 +9141,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleVoiceTranscribe = (text: string) => {
+    cancelDictationWrapUp()
     setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
     appendToComposerText(text)
@@ -9037,6 +9153,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleLiveDictationRestore = (text: string) => {
+    cancelDictationWrapUp()
     const matchesScope = dictationScope() === actionDraftScope()
     setDictationScope(null)
     if (!matchesScope) return
@@ -9044,13 +9161,32 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleLiveDictationComplete = (finalText: string) => {
-    const matchesScope = dictationScope() === actionDraftScope()
+    const scope = dictationScope()
+    const matchesScope = scope !== null && scope === actionDraftScope()
+    const displayedBeforeComplete = composerText()
     setDictationScope(null)
     setIsVoiceRecording(false)
     if (!matchesScope) return
     track("compose", { action: "transcribe", context: "voice_dictation" })
-    setComposerText(finalText)
+    startDictationWrapUp(displayedBeforeComplete, finalText, scope)
     if (canFocusTextareaNode(textAreaRef)) {
+      textAreaRef.focus({ preventScroll: true })
+    }
+  }
+
+  const handleLiveDictationSend = (finalText: string) => {
+    cancelDictationWrapUp()
+    const scope = dictationScope()
+    const matchesScope = scope !== null && scope === actionDraftScope()
+    setDictationScope(null)
+    setIsVoiceRecording(false)
+    if (!matchesScope) return
+    track("compose", { action: "transcribe", context: "voice_dictation_send" })
+    setComposerText(finalText)
+    flush()
+    if (finalText.trim() || hasComposerAttachments()) {
+      void handleSubmit()
+    } else if (canFocusTextareaNode(textAreaRef)) {
       textAreaRef.focus({ preventScroll: true })
     }
   }
@@ -9901,6 +10037,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           data-voice-dictating={isLiveDictating() ? "true" : undefined}
+          data-voice-wrapping-up={isDictationWrappingUp() ? "true" : undefined}
           style={{
             "--app-picker-space":
               composerPickerSpace() !== undefined
@@ -11083,12 +11220,26 @@ export default function SendMessage(props: SendMessageProps) {
                           ? handleLiveDictationComplete
                           : undefined
                       }
+                      onDictationSend={
+                        isLiveDictating() ? handleLiveDictationSend : undefined
+                      }
+                      sendDisabled={
+                        isLiveDictating()
+                          ? showSalesPitch() ||
+                            isUploading() ||
+                            isAuthLoading() ||
+                            codeTaskStartPending() ||
+                            !!composerWriteBlockedReason() ||
+                            !!codeThreadReplyBlockedReason()
+                          : undefined
+                      }
                       onRestoreText={
                         isLiveDictating()
                           ? handleLiveDictationRestore
                           : undefined
                       }
                       onCancel={() => {
+                        cancelDictationWrapUp()
                         setDictationScope(null)
                         setIsVoiceRecording(false)
                       }}
