@@ -836,6 +836,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       for (const entry of links) {
         const [turnID, clientMessageID, pairID] = entry.split("|")
         linkPendingDeleteTurn(turnID, pairID, clientMessageID)
+        // The same link settles a sent row whose pair.created/stream.done
+        // this device missed (backgrounded through an approval pause,
+        // reconnected with resume.miss); otherwise it stays the newest row.
+        conversationHistory.adoptQueuedTurnPair(
+          activeThreadId() ?? null,
+          activeGraph().kgID,
+          turnID,
+          pairID
+        )
       }
     }
   )
