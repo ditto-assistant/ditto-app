@@ -54,7 +54,11 @@ import {
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
-import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+  markSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
   beginSimulatorRequest,
@@ -131,6 +135,12 @@ import {
 } from "./simulatorScenario"
 import { createSimulatorTerms, SIMULATOR_TERMS } from "./termsState"
 import {
+  isShareMemoryFriendScenario,
+  isShareMemoryScenario,
+  SHARE_MEMORY_FRIEND,
+  shareMemorySharesToMe,
+} from "./scenarios/shareMemory"
+import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
   wideCsvContent,
@@ -155,6 +165,11 @@ import {
 } from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaGraph,
+  isDemoPersonaPair,
+} from "./demoMemoryPersona"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -1069,6 +1084,14 @@ const simulatorUsageBlocked = (): boolean =>
 
 let simulatorHandleClaimed = false
 
+// ?scenario=share-memory-friend plays Maya's friend Sam on the same mocks.
+if (isShareMemoryFriendScenario()) {
+  Object.assign(simulatorUser, SHARE_MEMORY_FRIEND, {
+    profileDescription: "",
+    profileLinks: [],
+  })
+}
+
 export const simulatorUserResponse = () => {
   const base = {
     ...simulatorUser,
@@ -1268,7 +1291,9 @@ let simulatorFriendships: SimulatorFriendship[] = [
   },
   {
     id: 2,
-    status: "pending",
+    // Accepted for the share-memory demo: the backend shares only with
+    // accepted friends.
+    status: isShareMemoryScenario() ? "accepted" : "pending",
     direction: "incoming",
     requester: toSimulatorFriendUser(simulatorFriendDirectory[1]),
     recipient: simulatorSelfFriendUser,
@@ -1938,21 +1963,37 @@ export const simulatorExternalMemories = [
 
 // Graphs Maya subscribes to (Settings > Knowledge graphs). routes/memory.ts
 // appends on subscribe and removes on unsubscribe.
-export const simulatorKGSubscriptions = [
-  {
-    id: 81,
-    subscriberUserId: SIMULATOR_USER_ID,
-    graphUserId: "sim-graph-owner",
-    graphUsername: "minos",
-    graphFirstName: "Minos",
-    graphLastName: "Tester",
-    graphTitle: "Research workspace",
-    graphDescription: "Simulator subscription",
-    graphEnabled: true,
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+export const simulatorKGSubscriptions = (
+  isShareMemoryScenario()
+    ? []
+    : [
+        {
+          id: 81,
+          subscriberUserId: SIMULATOR_USER_ID,
+          graphUserId: "sim-graph-owner",
+          graphUsername: "minos",
+          graphFirstName: "Minos",
+          graphLastName: "Tester",
+          graphTitle: "Research workspace",
+          graphDescription: "Simulator subscription",
+          graphEnabled: true,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ]
+) as Array<{
+  id: number
+  subscriberUserId: string
+  graphUserId: string
+  graphUsername: string
+  graphFirstName: string
+  graphLastName: string
+  graphTitle: string
+  graphDescription: string
+  graphEnabled: boolean
+  createdAt: string
+  updatedAt: string
+}>
 
 // Whole-graph insight report served by GET /insights/latest and an unscoped
 // POST /insights/generate.
@@ -2049,20 +2090,26 @@ export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
   },
 ]
 
-const simulatorSharesToMe = [
-  {
-    id: 91,
-    graphUserId: "sim-sharer",
-    kgId: "shared_graph",
-    graphUsername: "ariadne",
-    graphFirstName: "Ariadne",
-    graphLastName: "Tester",
-    graphTitle: "Shared research",
-    graphDescription: "Simulator invitation",
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+// The share-memory demo starts with only Sam's invitation from Maya (or, on
+// Maya's side, none).
+const simulatorSharesToMe = isShareMemoryScenario()
+  ? isShareMemoryFriendScenario()
+    ? shareMemorySharesToMe()
+    : []
+  : [
+      {
+        id: 91,
+        graphUserId: "sim-sharer",
+        kgId: "shared_graph",
+        graphUsername: "ariadne",
+        graphFirstName: "Ariadne",
+        graphLastName: "Tester",
+        graphTitle: "Shared research",
+        graphDescription: "Simulator invitation",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    ]
 const simulatorDismissedSharesToMe = new Set<string>()
 
 export const simulatorInsightReport = {
@@ -2366,6 +2413,14 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
         },
       },
     ]
+// workflow-questions (the demo video account): every app is healthy, so the
+// bell holds only what the video is about.
+if (largeSpaceAccountScenario() === "workflow-questions")
+  simulatorConnections = simulatorConnections.map((connection) => ({
+    ...connection,
+    status: connection.status === "error" ? "active" : connection.status,
+    lastError: "",
+  }))
 
 if (
   typeof window !== "undefined" &&
@@ -3932,6 +3987,8 @@ const handleSimulatorRequest = (
   // Friend shares (owner side) live in routes/memory.ts so a share or revoke
   // shows up in the next list read.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/subscribers/.test(path)) {
+    // Nobody follows either Space yet in the share-memory demo.
+    if (isShareMemoryScenario()) return { handled: true, status: 200, body: [] }
     return {
       handled: true,
       status: 200,
@@ -7222,6 +7279,8 @@ const handleSimulatorRequest = (
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
+    if (demoMemoryPersonaActive() && !largeGraph)
+      return { handled: true, status: 200, body: demoPersonaGraph(params) }
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
@@ -7545,7 +7604,11 @@ const handleSimulatorRequest = (
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
-    const deleted = deleteSimulatorConversation(pairID)
+    // The `?demo` persona's memories live outside the chat sessions.
+    const personaPair =
+      isDemoPersonaPair(pairID) && !isSimulatorPairDeleted(pairID)
+    if (personaPair) markSimulatorPairDeleted(pairID)
+    const deleted = deleteSimulatorConversation(pairID) || personaPair
     return {
       handled: true,
       status: 200,

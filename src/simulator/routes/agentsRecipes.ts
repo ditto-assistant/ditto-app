@@ -19,6 +19,7 @@ import {
   ensureSimulatorRecipeSeed,
   findSimulatorRecipe,
   saveSimulatorRecipe,
+  simulatorAppliedStepOutput,
 } from "../mockRecipes"
 import {
   DOCS_REVIEW_RECIPE_ID,
@@ -26,6 +27,14 @@ import {
   DOCS_REVIEW_RUN_ID,
   isWorkflowsDocsInteractiveScenario,
 } from "../scenarios/workflowsDocs"
+import {
+  isWorkflowQuestionsScenario,
+  WQ_PLAN_DRAFT,
+  WQ_PLAN_RECIPE_ID,
+  WQ_PLAN_RUN_ID,
+  WQ_REVIEW_RECIPE_ID,
+  wqReviewFromAnswers,
+} from "../scenarios/workflowQuestions"
 import { setSimulatorCardFields } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
@@ -71,6 +80,8 @@ function pushEvent(
 
 /** Each simulated step "works" this long, so a run is watchable end to end. */
 const STEP_MS = 3_500
+/** The demo video account's steps are quicker, so a run fits its scene. */
+const stepMs = () => (isWorkflowQuestionsScenario() ? 1_500 : STEP_MS)
 
 // Per-run execution cursor: which recipe step runs next and when it started.
 const cursors = new Map<string, { index: number; stepStartedMs: number }>()
@@ -95,8 +106,34 @@ const AI_NEWS_FIRST_OUTPUT = JSON.stringify({
   count: 0,
 })
 
-function stepOutput(recipe: Recipe, step: Recipe["steps"][number]) {
+function stepOutput(
+  recipe: Recipe,
+  step: Recipe["steps"][number],
+  run?: RecipeRun
+) {
   if (recipe.id === SIM_AI_NEWS_RECIPE_ID) return AI_NEWS_FIRST_OUTPUT
+  // A workflow applied as code answers with the outputs it was given.
+  const applied = simulatorAppliedStepOutput(recipe.id, step.outputKey ?? "")
+  if (applied.found) return applied.output
+  // workflow-questions: the review is written from the answers given on the
+  // run's question step, the plan is the day's draft.
+  if (recipe.id === WQ_REVIEW_RECIPE_ID && step.kind === "agentic") {
+    const asked = run?.stepRuns.find((s) => s.kind === "ask")?.output
+    return wqReviewFromAnswers(
+      asked && typeof asked === "object"
+        ? (asked as Record<string, unknown>)
+        : {}
+    )
+  }
+  if (recipe.id === WQ_PLAN_RECIPE_ID && step.kind === "agentic")
+    return WQ_PLAN_DRAFT
+  if (
+    (recipe.id === WQ_REVIEW_RECIPE_ID || recipe.id === WQ_PLAN_RECIPE_ID) &&
+    step.kind === "script"
+  )
+    return step.script?.includes("save_artifact")
+      ? "done"
+      : { status: "ok", itemsProcessed: 9 }
   if (step.kind === "script") return { status: "ok", itemsProcessed: 12 }
   // A research step answers in JSON text, as real AI steps often do; the run
   // page lays it out instead of dumping it.
@@ -132,8 +169,14 @@ function stepOutput(recipe: Recipe, step: Recipe["steps"][number]) {
   ].join("\n")
 }
 
-const savedPath = (recipe: Recipe) =>
-  `workflows/${slug(recipe.name)}-${new Date().toISOString().slice(0, 10)}.md`
+const savedPath = (recipe: Recipe) => {
+  // The ready-made weekly review saves where its template says.
+  if (recipe.id === WQ_PLAN_RECIPE_ID)
+    return `plans/day-plan-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.md`
+  if (recipe.id === WQ_REVIEW_RECIPE_ID)
+    return `reviews/weekly-review-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.md`
+  return `workflows/${slug(recipe.name)}-${new Date().toISOString().slice(0, 10)}.md`
+}
 
 /**
  * A step that calls save_artifact files a real simulator artifact, and records
@@ -388,7 +431,7 @@ function completeStep(
 ) {
   Object.assign(stepRun, {
     status: "completed",
-    output: stepOutput(recipe, step),
+    output: stepOutput(recipe, step, run),
     inputTokens: 4_200,
     outputTokens: 640,
     costMillicents: 90,
@@ -397,7 +440,12 @@ function completeStep(
   })
   for (const tool of step.allowedTools.filter((t) => t !== "save_artifact"))
     pushEvent(run, "tool_call", { tool, tier: "read" }, stepRun.id)
-  if (step.allowedTools.includes("save_artifact"))
+  if (
+    step.allowedTools.includes("save_artifact") ||
+    (isWorkflowQuestionsScenario() &&
+      step.kind === "script" &&
+      step.script?.includes("save_artifact"))
+  )
     saveArtifactFor(run, recipe, stepRun)
   pushEvent(run, "step_completed", {}, stepRun.id)
 }
@@ -470,7 +518,7 @@ function advance(run: RecipeRun) {
       run.status = "awaiting_input"
       break
     }
-    const doneAt = cursor.stepStartedMs + STEP_MS
+    const doneAt = cursor.stepStartedMs + stepMs()
     if (now < doneAt) break
     const finishedAt = new Date(doneAt).toISOString()
     const gated = step.allowedTools.find(
@@ -545,13 +593,14 @@ function runRecipe(
   kgId: string,
   // A run that is already under way when the account is first seen: its id,
   // how it was started and how long ago.
-  seeded?: { id: string; trigger: RecipeRun["trigger"]; agoMs: number }
+  seeded?: { id: string; trigger: RecipeRun["trigger"]; agoMs: number },
+  startedBy: RecipeRun["trigger"] = "manual"
 ): RecipeRun {
   if (!seeded) runCounter += 1
   const at = seeded
     ? new Date(Date.now() - seeded.agoMs).toISOString()
     : nowISO()
-  const trigger = seeded?.trigger ?? "manual"
+  const trigger = seeded?.trigger ?? startedBy
   const run: RecipeRun = {
     id: seeded?.id ?? `sim-recipe-run-${runCounter}`,
     recipeId: recipe.id,
@@ -590,6 +639,15 @@ function runRecipe(
 }
 
 /**
+ * Starts a run of a multi-step workflow, as its schedule's "Run now" does
+ * (an automation in recipe mode dispatches one).
+ */
+export function startSimulatorRecipeRun(recipeId: string, kgId = "") {
+  const recipe = findSimulatorRecipe(recipeId)
+  return recipe && recipe.steps.length ? runRecipe(recipe, kgId) : undefined
+}
+
+/**
  * workflows-docs-interactive: the weekly review's run, started from a chat a
  * minute ago, so by now it has looked back at the week and is stopped on its
  * questions. Made the first time runs are read, when the recipe exists.
@@ -605,6 +663,45 @@ function seedDocsRun() {
     trigger: "chat",
     agoMs: DOCS_REVIEW_RUN_AGO_MS,
   })
+}
+
+/**
+ * workflow-questions: this morning's scheduled run of "Plan my day, then
+ * check with me", which has drafted the plan and is stopped on its question.
+ */
+function seedPlanRun() {
+  if (!isWorkflowQuestionsScenario()) return
+  if (runs.some((run) => run.id === WQ_PLAN_RUN_ID)) return
+  ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
+  const recipe = findSimulatorRecipe(WQ_PLAN_RECIPE_ID)
+  if (!recipe) return
+  runRecipe(recipe, "", {
+    id: WQ_PLAN_RUN_ID,
+    trigger: "scheduled",
+    // Its 8:00 schedule this morning, or 20 minutes ago before then.
+    agoMs: Math.max(20 * 60_000, Date.now() - new Date().setHours(8, 0, 0, 0)),
+  })
+}
+
+/**
+ * A workflow picked under @ in the composer: the pick is the go-ahead, so the
+ * turn starts it (backend chatv2-workflow-run.go startPickedWorkflow) with a
+ * "chat" trigger. Undefined when it is not a saved, active workflow, or
+ * when it is a guide, which runs as the conversation itself
+ * (streams/guideInChat.ts).
+ */
+export function startSimulatorChatRun(recipeId: string) {
+  ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
+  const recipe = findSimulatorRecipe(recipeId)
+  if (
+    !recipe ||
+    recipe.runsInChat ||
+    recipe.status !== "active" ||
+    !recipe.steps.length
+  )
+    return undefined
+  const run = runRecipe(recipe, "", undefined, "chat")
+  return { run, recipe }
 }
 
 /** Resume a parked run once nothing is left waiting on the user. */
@@ -1271,6 +1368,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
 
   route("GET", `${USER}/recipes/:id/runs`, ({ params }) => {
     seedDocsRun()
+    seedPlanRun()
     return {
       runs: runs
         .filter((run) => run.recipeId === params.id)
@@ -1310,6 +1408,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
 
   route("GET", `${USER}/recipe-runs/:runId`, ({ params }) => {
     seedDocsRun()
+    seedPlanRun()
     const run = runs.find((candidate) => candidate.id === params.runId)
     if (!run) return failure(404, "This run no longer exists.")
     advance(run)

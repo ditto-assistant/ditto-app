@@ -28,6 +28,11 @@ import {
 } from "./routes/agentsRecipes"
 import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
 import { setSimulatorFlags } from "./simulatorFlags"
+import {
+  applySimulatorWorkflow,
+  type SimulatorWorkflowApplied,
+  type SimulatorWorkflowDefinition,
+} from "./workflowApply"
 import { bumpSimulatorPairRevision } from "./conversationFeed"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import { patchOnboardingProfile } from "@/api/onboardingProfile"
@@ -507,6 +512,10 @@ declare global {
        * with a technical error alone. null clears it.
        */
       failNextRun: (kind?: SimulatorRunFailure | null) => void
+      /** apply_workflow (workflows as code), matched by slug; see workflowApply.ts. */
+      applyWorkflow: (
+        definition: SimulatorWorkflowDefinition
+      ) => Promise<SimulatorWorkflowApplied>
       /** What the app sent, for assertions: tries, draft entries, seen chips. */
       workflowRequestLog: () => {
         tries: readonly Record<string, unknown>[]
@@ -1659,6 +1668,14 @@ export function installSimulatorControls(
     termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
     failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
+    applyWorkflow: async (definition) => {
+      const applied = applySimulatorWorkflow(definition)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["recipes"] }),
+        queryClient.invalidateQueries({ queryKey: ["automations"] }),
+      ])
+      return applied
+    },
     workflowRequestLog: () => ({
       tries: simulatorRehearsalRequests(),
       draftEntries: simulatorDraftEntries(),

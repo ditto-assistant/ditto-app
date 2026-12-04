@@ -6,6 +6,7 @@
  * `scenario.reset` see and control it, and every mutation is logged.
  */
 
+import { simulatorScenario } from "../simulatorScenario"
 import {
   json,
   route,
@@ -190,7 +191,10 @@ const COLLECTION = "notifications"
 const PREFS = "notificationPreferences"
 
 export function seedNotifications({ state }: Pick<SetupContext, "state">) {
-  for (const item of simulatorNotificationSeed()) state.insert(COLLECTION, item)
+  // workflow-questions (the demo video account) starts with an empty bell.
+  if (simulatorScenario() !== "workflow-questions")
+    for (const item of simulatorNotificationSeed())
+      state.insert(COLLECTION, item)
   state.insert(PREFS, { id: "me", preferences: {} })
 }
 
