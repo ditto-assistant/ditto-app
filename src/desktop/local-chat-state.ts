@@ -150,7 +150,10 @@ export async function refreshChannel(
       let rows: LocalConversation[] = []
       let partialError = ""
       if (status.connected) {
-        if (service === "discord" && connected.length > 1) {
+        if (
+          (service === "discord" || service === "slack") &&
+          connected.length > 1
+        ) {
           let failedCount = 0
           let firstError: unknown = null
           const perAccount = await Promise.all(

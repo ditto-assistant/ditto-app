@@ -275,8 +275,15 @@ for (const [channel, mode] of [
         if (
           mode === "channel" &&
           method === "messages-settings" &&
-          scope === "imessage"
+          (scope === "imessage" || scope === "slack")
         ) {
+          if (process.platform !== "darwin") {
+            return {
+              ok: false,
+              message:
+                "System privacy settings shortcut is only available on macOS.",
+            }
+          }
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
           )

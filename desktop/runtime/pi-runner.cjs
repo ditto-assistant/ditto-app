@@ -117,11 +117,19 @@ async function startPiTask({
     if (browserBridge) bridges.push(browserBridge)
     const omnisynthBridge = omnisynth ? await omnisynthAgent(omnisynth) : null
     if (omnisynthBridge) bridges.push(omnisynthBridge)
+    const channelServices = [
+      "discord",
+      "googlemessages",
+      ...((channelRuntime?.supportedServices?.has("slack") ??
+      process.platform === "darwin")
+        ? ["slack"]
+        : []),
+    ]
     const channelBridge = channelRuntime
       ? await channelAgent({
           channelRuntime,
           approve: approveChannelAction,
-          services: ["discord", "googlemessages"],
+          services: channelServices,
           signal: channelAbort.signal,
         })
       : null
@@ -184,6 +192,7 @@ async function startPiTask({
             ? {
                 DITTO_CHANNEL_AGENT_PORT: String(channelBridge.port),
                 DITTO_CHANNEL_AGENT_TOKEN: channelBridge.token,
+                DITTO_CHANNEL_SERVICES: channelServices.join(","),
               }
             : {}),
         },

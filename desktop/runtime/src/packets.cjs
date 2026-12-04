@@ -1,4 +1,5 @@
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -57,7 +58,7 @@ async function createKnowledgePacket(
   conversationId,
   accountId = "",
 ) {
-  if (!["discord", "telegram", "imessage", "googlemessages"].includes(service))
+  if (!["discord", "telegram", "imessage", "slack", "googlemessages"].includes(service))
     throw new Error("Unsupported chat source.");
   let effectiveAccountId = accountId;
   if (service === "googlemessages") {
@@ -120,9 +121,63 @@ async function createKnowledgePacket(
           status: "unavailable",
         };
         const url = attachmentUrl(attachment);
-        if (url && remaining > 0) {
+        const slackLocalPath =
+          service === "slack" &&
+          attachment.downloadedOnDisk === true &&
+          typeof attachment.localPath === "string" &&
+          path.isAbsolute(attachment.localPath)
+            ? attachment.localPath
+            : "";
+        if ((url || slackLocalPath) && remaining > 0) {
           try {
-            const bytes = await download(url, Math.min(MAX_ATTACHMENT_BYTES, remaining));
+            let bytes;
+            if (url) {
+              bytes = await download(url, Math.min(MAX_ATTACHMENT_BYTES, remaining));
+            } else {
+              const limit = Math.min(MAX_ATTACHMENT_BYTES, remaining);
+              const approvedRoots =
+                typeof channels?.localSlack?.approvedDownloadRoots === "function"
+                  ? channels.localSlack.approvedDownloadRoots()
+                  : [
+                      path.join(os.homedir(), "Downloads"),
+                      path.join(
+                        os.homedir(),
+                        "Library",
+                        "Containers",
+                        "com.tinyspeck.slackmacgap",
+                        "Data",
+                        "Downloads",
+                      ),
+                    ];
+              const lstat = await fs.lstat(slackLocalPath);
+              if (!lstat.isFile() || lstat.isSymbolicLink()) {
+                throw new Error("Local Slack attachment is not a regular file.");
+              }
+              const realFile = await fs.realpath(slackLocalPath);
+              let insideApprovedRoot = false;
+              for (const rootDir of approvedRoots) {
+                if (typeof rootDir !== "string" || !rootDir) continue;
+                try {
+                  const realRoot = await fs.realpath(rootDir);
+                  if (realFile === realRoot || realFile.startsWith(`${realRoot}${path.sep}`)) {
+                    insideApprovedRoot = true;
+                    break;
+                  }
+                } catch {
+                  // Ignore missing approved root.
+                }
+              }
+              if (!insideApprovedRoot) {
+                throw new Error("Local Slack attachment is outside approved download directories.");
+              }
+              if (lstat.size > limit) {
+                throw new Error("Local Slack attachment exceeds packet size limit.");
+              }
+              bytes = await fs.readFile(realFile);
+              if (bytes.length > limit) {
+                throw new Error("Local Slack attachment exceeds packet size limit.");
+              }
+            }
             // Sources may omit IDs, or IDs can collide after filename normalization.
             const filename = `${attachments.length + 1}-${safeName(message.id)}-${safeName(attachment.id)}-${safeName(attachment.filename || "file")}`;
             await fs.mkdir(path.join(staging, "attachments"), { recursive: true, mode: 0o700 });

@@ -4064,13 +4064,18 @@ function LocalChatSurfaceInner(props: {
                   <p>
                     {service() === "imessage"
                       ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                      : state()?.status?.configured === false
+                      : state()?.status?.configured === false &&
+                          !state()?.status?.permissionDenied
                         ? "This build needs the local chat component configured before sign-in is available."
-                        : service() === "discord"
-                          ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
-                          : service() === "googlemessages"
-                            ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
-                            : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                        : service() === "slack"
+                          ? state()?.status?.permissionDenied
+                            ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+                            : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
+                          : service() === "discord"
+                            ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                            : service() === "googlemessages"
+                              ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
+                              : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                   </p>
                   <Show
                     when={
@@ -4463,6 +4468,7 @@ function LocalChatSurfaceInner(props: {
               <Show
                 when={
                   service() !== "imessage" &&
+                  service() !== "slack" &&
                   !state()?.status?.connected &&
                   state()?.status?.configured !== false
                 }
@@ -4516,11 +4522,33 @@ function LocalChatSurfaceInner(props: {
                 </button>
               </Show>
               <Show
-                when={service() === "imessage" && !state()?.status?.connected}
+                when={
+                  (service() === "imessage" ||
+                    (service() === "slack" &&
+                      state()?.status?.permissionDenied)) &&
+                  !state()?.status?.connected
+                }
               >
                 <button
                   type="button"
-                  onClick={() => void bridge().messagesSettings()}
+                  onClick={() => {
+                    const ch = bridge()
+                    const openSettings =
+                      service() === "slack"
+                        ? ch?.slackSettings
+                        : ch?.messagesSettings
+                    if (!openSettings) {
+                      setError(
+                        "Open macOS System Settings → Privacy & Security → Full Disk Access."
+                      )
+                      return
+                    }
+                    void Promise.resolve(openSettings()).catch(() => {
+                      setError(
+                        "Could not open macOS Privacy & Security settings."
+                      )
+                    })
+                  }}
                 >
                   Open Full Disk Access settings
                 </button>
@@ -4535,6 +4563,7 @@ function LocalChatSurfaceInner(props: {
               <Show
                 when={
                   service() !== "imessage" &&
+                  service() !== "slack" &&
                   state()?.status?.connected &&
                   !(
                     service() === "discord" &&

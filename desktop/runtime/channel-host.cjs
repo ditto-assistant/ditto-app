@@ -9,6 +9,7 @@ const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
 const {
   ChatAccountMultiplexer,
+  serviceCapability,
   validateAccountId,
 } = require("./src/account-mux.cjs")
 
@@ -67,7 +68,7 @@ const services = new Set([
   "discord",
   "telegram",
   "googlemessages",
-  ...(process.platform === "darwin" ? ["imessage"] : []),
+  ...(process.platform === "darwin" ? ["imessage", "slack"] : []),
 ])
 // Messages on this Mac has no per-account identity; the local database is the account.
 const IMESSAGE_ACCOUNT = "this-mac"
@@ -275,6 +276,9 @@ class ChannelRuntime {
     discordDeps = undefined,
     googleMessages = undefined,
     googleMessagesDeps = undefined,
+    localSlack = undefined,
+    slackDataDirs = undefined,
+    slackDownloadDirs = undefined,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -313,7 +317,17 @@ class ChannelRuntime {
       discordDeps,
       googleMessages,
       googleMessagesDeps,
+      localSlack,
+      slackDataDirs,
+      slackDownloadDirs,
     })
+    this.supportedServices = new Set([
+      ...services,
+      ...(localSlack || slackDataDirs ? ["slack"] : []),
+    ])
+    if (localSlack === false) {
+      this.supportedServices.delete("slack")
+    }
     this.sync = new Sync(this.home, this.channels)
     this.relay = new Relay({
       channelRuntime: this,
@@ -475,7 +489,8 @@ class ChannelRuntime {
     if (method === "set-multi-account") {
       return this.setMultiAccountEnabled(Boolean(service))
     }
-    if (!services.has(service)) throw new Error("Choose a local chat service.")
+    if (!this.supportedServices.has(service))
+      throw new Error("Choose a local chat service.")
     switch (method) {
       case "status":
         return this.status(service)
@@ -487,12 +502,24 @@ class ChannelRuntime {
         const accountId = await this.resolveReadAccount(service, args[0])
         return this.channels.conversations(
           service,
-          service === "discord" || service === "googlemessages"
+          service === "discord" ||
+            service === "googlemessages" ||
+            service === "slack"
             ? accountId
             : undefined
         )
       }
       case "login": {
+        if (
+          serviceCapability(service)?.readOnly ||
+          serviceCapability(service)?.loginMethod === "system"
+        ) {
+          throw new Error(
+            service === "slack"
+              ? "Local Slack reads Slack Desktop data directly via macOS permissions and does not require sign-in."
+              : `${service} uses system permissions and does not support manual sign-in.`
+          )
+        }
         const options = args[0] && typeof args[0] === "object" ? args[0] : {}
         const addAccount = Boolean(options.addAccount)
         if (
@@ -565,12 +592,63 @@ class ChannelRuntime {
           id,
           limit,
           beforeId,
-          service === "discord" || service === "googlemessages"
+          service === "discord" ||
+            service === "googlemessages" ||
+            service === "slack"
             ? accountId
             : undefined
         )
       }
+      case "search": {
+        if (service !== "slack")
+          throw new Error(
+            "Local message search is supported only for local Slack."
+          )
+        const query =
+          typeof args[0] === "string" ? args[0].trim().slice(0, 500) : ""
+        if (!query) return []
+        const rawOpts = args[1] && typeof args[1] === "object" ? args[1] : {}
+        const accountId = optionalId(rawOpts.accountId, 256)
+        const channelId = optionalId(rawOpts.channelId, 150)
+        const limit =
+          Number.isSafeInteger(rawOpts.limit) &&
+          rawOpts.limit >= 1 &&
+          rawOpts.limit <= 100
+            ? rawOpts.limit
+            : 30
+        return this.channels.searchMessages(service, query, {
+          accountId,
+          channelId,
+          limit,
+        })
+      }
+      case "files": {
+        if (service !== "slack")
+          throw new Error(
+            "Local file listing is supported only for local Slack."
+          )
+        const rawOpts = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const accountId = optionalId(rawOpts.accountId, 256)
+        const channelId = optionalId(rawOpts.channelId, 150)
+        const downloadedOnly = Boolean(rawOpts.downloadedOnly)
+        const limit =
+          Number.isSafeInteger(rawOpts.limit) &&
+          rawOpts.limit >= 1 &&
+          rawOpts.limit <= 200
+            ? rawOpts.limit
+            : 50
+        return this.channels.listFiles(service, {
+          accountId,
+          channelId,
+          downloadedOnly,
+          limit,
+        })
+      }
       case "send": {
+        if (serviceCapability(service)?.readOnly)
+          throw new Error(
+            "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud."
+          )
         const id = conversation(args[0])
         const content = args[1]
         const actionId = args[2]
@@ -948,7 +1026,9 @@ class ChannelRuntime {
           this.channels,
           service,
           conversation(args[0]),
-          service === "discord" || service === "googlemessages"
+          service === "discord" ||
+            service === "googlemessages" ||
+            service === "slack"
             ? accountId
             : undefined
         )
