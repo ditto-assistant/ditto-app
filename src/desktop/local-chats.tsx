@@ -4532,10 +4532,17 @@ function LocalChatSurfaceInner(props: {
                 <button
                   type="button"
                   onClick={() => {
+                    const ch = bridge()
                     const openSettings =
-                      service() === "slack" && bridge().slackSettings
-                        ? bridge().slackSettings!
-                        : bridge().messagesSettings
+                      service() === "slack"
+                        ? ch?.slackSettings
+                        : ch?.messagesSettings
+                    if (!openSettings) {
+                      setError(
+                        "Open macOS System Settings → Privacy & Security → Full Disk Access."
+                      )
+                      return
+                    }
                     void Promise.resolve(openSettings()).catch(() => {
                       setError(
                         "Could not open macOS Privacy & Security settings."

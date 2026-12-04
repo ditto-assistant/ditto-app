@@ -86,6 +86,28 @@ function buildBlobEntryValue(blobNumber) {
   ])
 }
 
+const TEST_CRC32C_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i += 1) {
+    let c = i
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0x82f63b78 ^ (c >>> 1) : c >>> 1
+    }
+    table[i] = c >>> 0
+  }
+  return table
+})()
+
+function levelDbMaskedCrc32c(fragType, payload) {
+  let crc = 0xffffffff
+  crc = TEST_CRC32C_TABLE[(crc ^ fragType) & 0xff] ^ (crc >>> 8)
+  for (let i = 0; i < payload.length; i += 1) {
+    crc = TEST_CRC32C_TABLE[(crc ^ payload[i]) & 0xff] ^ (crc >>> 8)
+  }
+  crc = (crc ^ 0xffffffff) >>> 0
+  return ((((crc >>> 15) | (crc << 17)) >>> 0) + 0xa282ead8) >>> 0
+}
+
 function buildLevelDbWal(entries) {
   // Single FULL WAL record holding a WriteBatch of Put (type=1) / Delete (type=0) ops.
   const bodyParts = []
@@ -105,7 +127,7 @@ function buildLevelDbWal(entries) {
   }
   const batch = Buffer.concat(bodyParts)
   const recHdr = Buffer.alloc(7)
-  recHdr.writeUInt32LE(0, 0) // crc unused in read-only scan
+  recHdr.writeUInt32LE(levelDbMaskedCrc32c(1, batch), 0)
   recHdr.writeUInt16LE(batch.length, 4)
   recHdr[6] = 1 // FULL record
   return Buffer.concat([recHdr, batch])

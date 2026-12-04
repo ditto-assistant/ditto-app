@@ -691,6 +691,15 @@ class LocalChannels {
 
   async logout(service, accountId = "") {
     if (service === "slack") {
+      if (!this.localSlack) {
+        return {
+          connected: false,
+          configured: false,
+          readOnly: true,
+          detail: "Local Slack reader is disabled in this runtime.",
+          accounts: [],
+        };
+      }
       this.localSlack.invalidateCache();
       this.invalidateConversations(service);
       return this.localSlack.statusAsync();
@@ -796,6 +805,9 @@ class LocalChannels {
         handle: row.handle || row.chat_identifier || null,
       }));
     } else if (service === "slack") {
+      if (!this.localSlack) {
+        throw new Error("Local Slack reader is disabled in this runtime.");
+      }
       value = await this.localSlack.conversationsAsync(safeAccountId);
     } else {
       const params = safeAccountId ? { accountId: safeAccountId } : undefined;
@@ -828,6 +840,9 @@ class LocalChannels {
       return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "slack") {
+      if (!this.localSlack) {
+        throw new Error("Local Slack reader is disabled in this runtime.");
+      }
       return this.localSlack.messagesAsync(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "imessage") {
@@ -869,6 +884,9 @@ class LocalChannels {
     if (service !== "slack") {
       throw new Error("Local message search is supported only for local Slack.");
     }
+    if (!this.localSlack) {
+      throw new Error("Local Slack reader is disabled in this runtime.");
+    }
     const safeAccountId = validateAccountId(options?.accountId);
     return this.localSlack.searchMessagesAsync(query, {
       accountId: safeAccountId,
@@ -880,6 +898,9 @@ class LocalChannels {
   async listFiles(service, options = {}) {
     if (service !== "slack") {
       throw new Error("Local file listing is supported only for local Slack.");
+    }
+    if (!this.localSlack) {
+      throw new Error("Local Slack reader is disabled in this runtime.");
     }
     const safeAccountId = validateAccountId(options?.accountId);
     return this.localSlack.listFilesAsync({

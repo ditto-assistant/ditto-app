@@ -280,7 +280,7 @@ for (const [channel, mode] of [
           if (process.platform !== "darwin") {
             return {
               ok: false,
-              error:
+              message:
                 "System privacy settings shortcut is only available on macOS.",
             }
           }

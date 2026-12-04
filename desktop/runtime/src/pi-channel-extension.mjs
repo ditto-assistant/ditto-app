@@ -152,9 +152,7 @@ export default function (pi) {
             .filter(Boolean),
         )
       : null
-  const slackEnabled = configuredServices
-    ? configuredServices.has("slack")
-    : process.platform === "darwin"
+  const slackEnabled = Boolean(configuredServices?.has("slack"))
 
   if (slackEnabled) {
     register(

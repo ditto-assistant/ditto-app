@@ -295,6 +295,28 @@ function parseBlobEntryValue(valBuf) {
   return { blobNumber: blobNum.value }
 }
 
+const CRC32C_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i += 1) {
+    let c = i
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0x82f63b78 ^ (c >>> 1) : c >>> 1
+    }
+    table[i] = c >>> 0
+  }
+  return table
+})()
+
+function levelDbMaskedCrc32c(fragType, payload) {
+  let crc = 0xffffffff
+  crc = CRC32C_TABLE[(crc ^ fragType) & 0xff] ^ (crc >>> 8)
+  for (let i = 0; i < payload.length; i += 1) {
+    crc = CRC32C_TABLE[(crc ^ payload[i]) & 0xff] ^ (crc >>> 8)
+  }
+  crc = (crc ^ 0xffffffff) >>> 0
+  return ((((crc >>> 15) | (crc << 17)) >>> 0) + 0xa282ead8) >>> 0
+}
+
 /**
  * Parses LevelDB WriteBatch records from a WAL `.log` file.
  * LevelDB log blocks are 32 KiB; each fragment has [4B crc][2B len][1B type: 1=FULL,2=FIRST,3=MIDDLE,4=LAST].
@@ -337,6 +359,7 @@ function readLevelDbWal(buf, emitEntry) {
     const blockEnd = Math.min(blockStart + BLOCK_SIZE, buf.length)
     let pos = blockStart
     while (pos + 7 <= blockEnd) {
+      const storedCrc = buf.readUInt32LE(pos)
       const length = buf.readUInt16LE(pos + 4)
       const fragType = buf[pos + 6]
       pos += 7
@@ -346,6 +369,10 @@ function readLevelDbWal(buf, emitEntry) {
       }
       const slice = buf.subarray(pos, pos + length)
       pos += length
+      if (levelDbMaskedCrc32c(fragType, slice) !== storedCrc) {
+        pending = []
+        continue
+      }
       if (fragType === 1) {
         pending = []
         processRecord(slice)
@@ -613,6 +640,38 @@ function collectBlobFiles(blobRoot) {
     }
   }
   walk(blobRoot, 0)
+  found.sort((a, b) => b.mtimeMs - a.mtimeMs || b.size - a.size)
+  return found
+}
+
+async function collectBlobFilesAsync(blobRoot, yieldTick) {
+  const found = []
+  async function walk(dir, depth) {
+    if (depth > 4) return
+    let entries
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(full, depth + 1)
+      } else if (entry.isFile()) {
+        try {
+          const stat = await fs.promises.stat(full)
+          if (stat.size > 0 && stat.size <= MAX_BLOB_FILE_BYTES) {
+            found.push({ path: full, size: stat.size, mtimeMs: stat.mtimeMs })
+          }
+        } catch {
+          // Ignore unreadable transient blob files.
+        }
+      }
+      if (found.length % 32 === 0) await yieldTick()
+    }
+  }
+  await walk(blobRoot, 0)
   found.sort((a, b) => b.mtimeMs - a.mtimeMs || b.size - a.size)
   return found
 }
@@ -1702,7 +1761,8 @@ class LocalSlackReader {
     }
 
     // 2. Bounded fallback: if LevelDB had no resolved blobs (e.g. mid-compaction), scan newest blobs up to budget.
-    if (workspaces.size === 0) {
+    // Skip fallback when an active manifest blob was permission-denied so stale blobs cannot mask denial.
+    if (workspaces.size === 0 && !blobPermDenied) {
       let scannedFiles = 0
       let scannedBytes = 0
       for (const blob of collectBlobFiles(blobRoot)) {
@@ -1948,10 +2008,10 @@ class LocalSlackReader {
         await yieldTick()
       }
 
-      if (workspaces.size === 0) {
+      if (workspaces.size === 0 && !blobPermDenied) {
         let scannedFiles = 0
         let scannedBytes = 0
-        for (const blob of collectBlobFiles(blobRoot)) {
+        for (const blob of await collectBlobFilesAsync(blobRoot, yieldTick)) {
           if (
             scannedFiles >= MAX_FALLBACK_BLOB_FILES ||
             scannedBytes + blob.size > MAX_FALLBACK_TOTAL_BYTES

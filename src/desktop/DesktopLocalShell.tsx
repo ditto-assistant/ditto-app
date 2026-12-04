@@ -645,7 +645,7 @@ export default function DesktopLocalShell() {
 
   const handleOpenSlackPrivacySettings = async () => {
     const channels = channelBridge()
-    const openSettings = channels?.slackSettings ?? channels?.messagesSettings
+    const openSettings = channels?.slackSettings
     if (!openSettings) {
       toast.error(
         t(
