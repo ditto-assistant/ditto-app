@@ -139,6 +139,18 @@ class AudioOnlyCli(unittest.TestCase):
         self.assertGreater(rep["speakingWindows"], 0)
         self.assertIn("voice over music while speaking", r.stdout)
 
+    def test_phone_check_and_voice_eq_in_the_report(self):
+        t = np.arange(48000 * 12) / 48000
+        x = (np.sin(2 * np.pi * 200 * t) + np.sin(2 * np.pi * 3000 * t)) * 0.1
+        sf.write(self.work / "m.wav", np.stack([x, x], 1), 48000)
+        r = self.build({**self.M, "music": {"file": "m.wav", "voiceEq": True}}, "--phone")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rep = json.loads((self.work / "build/stems/report.json").read_text())
+        self.assertIn("p50", rep["phone"])
+        self.assertEqual([b["f"] for b in rep["voiceEq"]["bands"]], [200.0, 3000.0])
+        self.assertIn("through a phone speaker", r.stdout)
+        self.assertIn("voice EQ: 200 Hz", r.stdout)
+
     def test_matching_manifest_remixes(self):
         r = self.build(self.M)
         self.assertEqual(r.returncode, 0, r.stderr)

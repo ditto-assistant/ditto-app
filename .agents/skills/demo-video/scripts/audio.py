@@ -191,9 +191,23 @@ def voice_track(M: dict, work: Path, cut: Cut, n: int) -> np.ndarray:
 
 def sidechain(vo: np.ndarray, depth_db: float, attack: float = 0.08, release: float = 0.45,
               lookahead: float = 0.06, hold: float = 0.15) -> np.ndarray:
-    """Per-sample linear gain that dips by `depth_db` while the voice speaks.
-    Voice activity is measured at CTRL Hz, held across short gaps between
-    words, then smoothed with separate attack and release time constants."""
+    """Per-sample linear gain that dips by `depth_db` while the voice speaks."""
+    s, hop = _activity_frames(vo, attack, release, lookahead, hold)
+    g_db = depth_db * s
+    curve = np.interp(np.arange(len(vo)) / hop, np.arange(len(s)), g_db)
+    return 10 ** (curve / 20)
+
+
+def voice_activity(vo: np.ndarray, attack: float = 0.08, release: float = 0.45,
+                   lookahead: float = 0.06, hold: float = 0.15) -> np.ndarray:
+    """The duck's voice envelope, per sample, 0 (silent) to 1 (speaking)."""
+    s, hop = _activity_frames(vo, attack, release, lookahead, hold)
+    return np.interp(np.arange(len(vo)) / hop, np.arange(len(s)), s)
+
+
+def _activity_frames(vo, attack, release, lookahead, hold):
+    """Voice activity at CTRL Hz, held across short gaps between words, then
+    smoothed with separate attack and release time constants."""
     hop = SR // CTRL
     frames = len(vo) // hop + 1
     pad = np.zeros(frames * hop)
@@ -213,9 +227,37 @@ def sidechain(vo: np.ndarray, depth_db: float, attack: float = 0.08, release: fl
     for i, a in enumerate(active):
         y += ((ka if a > y else kr) * (a - y))
         s[i] = y
-    g_db = depth_db * s
-    curve = np.interp(np.arange(len(vo)) / hop, np.arange(frames), g_db)
-    return 10 ** (curve / 20)
+    return s, hop
+
+
+VOICE_EQ_BANDS = [{"f": 200, "q": 1.0, "gainDb": -3}, {"f": 3000, "q": 1.0, "gainDb": -3}]
+
+
+def _bandpass(f: float, q: float):
+    """RBJ band-pass with 0 dB peak gain: x + (G - 1) * bp(x) is a peaking EQ."""
+    w = 2 * np.pi * f / SR
+    alpha = np.sin(w) / (2 * q)
+    return np.array([alpha, 0, -alpha]) / (1 + alpha), np.array([1, -2 * np.cos(w) / (1 + alpha), (1 - alpha) / (1 + alpha)])
+
+
+def voice_eq_bands(cfg: dict) -> list[dict]:
+    bands = cfg.get("bands") or VOICE_EQ_BANDS
+    for b in bands:
+        if not (20 <= float(b["f"]) < SR / 2) or float(b.get("q", 1.0)) <= 0:
+            raise ValueError(f"music.voiceEq band {b}: f must be 20 Hz..{SR // 2} Hz and q > 0")
+    return [{"f": float(b["f"]), "q": float(b.get("q", 1.0)), "gainDb": float(b["gainDb"])} for b in bands]
+
+
+def voice_eq(x: np.ndarray, activity: np.ndarray, bands: list[dict]) -> np.ndarray:
+    """Narrator-keyed dynamic EQ: each band dips by up to its gainDb, scaled by
+    the voice envelope (0..1), so the music only thins where and while the
+    voice needs the room (chest around 200 Hz, consonants around 3 kHz)."""
+    y = x.copy()
+    for b in bands:
+        k = 10 ** (b["gainDb"] * activity / 20) - 1  # 0 when silent
+        band = lfilter(*_bandpass(b["f"], b["q"]), x, axis=0)
+        y += band * (k[:, None] if x.ndim == 2 else k)
+    return y
 
 
 # ------------------------------------------------------------------ music
@@ -751,6 +793,8 @@ class Stems:
     music: np.ndarray  # (n,) or (n, 2), at mix level: ducked, cued, gained
     sfx: np.ndarray  # (n,), at mix level
     mix: np.ndarray  # (n, 2), after the bus stage, before mastering
+    music_dry: np.ndarray | None = None  # music without music.voiceEq, when it is on
+    eq_bands: list | None = None
 
 
 def legacy_sfx_selected(sfx_cfg: dict | None) -> bool:
@@ -779,11 +823,26 @@ def render(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | 
 
     music = M.get("music") or {"synth": "default"}
     cues = music.get("cues") or []
+    eq_cfg = music.get("voiceEq")
+    if eq_cfg is True:
+        eq_cfg = {}
+    if eq_cfg not in (None, False) and not isinstance(eq_cfg, dict):
+        raise ValueError("music.voiceEq: true, false, or {bands: [{f, q, gainDb}], attack, release}")
+    bands, music_dry = (voice_eq_bands(eq_cfg) if isinstance(eq_cfg, dict) else None), None
+
+    def eq(x):  # same detector as the duck, with its own (default: the duck's) timing
+        act = voice_activity(mix_vo, float(eq_cfg.get("attack", music.get("duckAttack", 0.08))),
+                             float(eq_cfg.get("release", music.get("duckRelease", 0.45))))
+        return voice_eq(x, act, bands)
+
     if music.get("file"):
         bed = file_bed(music, work, manifest_dir, cut.total, n, cut)
         g = sidechain(mix_vo, float(music.get("duckDb", -10)), float(music.get("duckAttack", 0.08)), float(music.get("duckRelease", 0.45)))
         if cues:
             g = g * 10 ** (automation(cues, cut, n) / 20)
+        if bands:
+            music_dry = bed * g[:, None]
+            bed = eq(bed)
         music_term = bed * g[:, None]
         mix_ = mix_vo[:, None] + sfx_term[:, None] + music_term
     else:
@@ -794,6 +853,9 @@ def render(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | 
         gain = music.get("gain", M.get("musicGain", 1.4)) * db(float(music.get("gainDb", 0)))
         if cues:
             mus = mus * 10 ** (automation(cues, cut, n) / 20)
+        if bands:
+            music_dry = mus * duck * gain
+            mus = eq(mus)
         music_term = mus * duck * gain
         mix_ = mix_vo + sfx_term + music_term
         mix_ = np.stack([mix_, mix_], axis=1)
@@ -801,7 +863,7 @@ def render(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | 
         out = limit(mix_, db(float((M.get("mix") or {}).get("ceilingDb", -1.0))), attack=0.003, hold=0.02)
     else:  # the original's soft clip, applied to the stereo pair
         out = np.tanh(mix_ / max(np.abs(mix_).max(), 1e-9) * 1.3) * 0.89
-    return Stems(mix_vo, music_term, sfx_term, out)
+    return Stems(mix_vo, music_term, sfx_term, out, music_dry, bands)
 
 
 def mix(M: dict, work: Path, cut: Cut, has_intro: bool, manifest_dir: Path | None = None) -> np.ndarray:
@@ -883,24 +945,65 @@ def master(x: np.ndarray, target_lufs: float = -16.0, ceiling_dbtp: float = -2.0
 # ------------------------------------------------------------------ QA
 
 
-def margin_report(st: Stems) -> dict:
-    """Voice over music while the voice speaks: 400 ms windows, weighted RMS."""
-    hp = butter(2, 150, btype="high", fs=SR, output="sos")
+# The phone-speaker simulation the listening reviews use. Only its linear
+# part is applied per stem: the compressor and limiter that follow apply one
+# gain to the whole mix at each instant, which leaves the voice-over-music
+# ratio unchanged.
+PHONE_FILTER = ("pan=mono|c0=0.5*c0+0.5*c1,highpass=f=280:poles=2,highpass=f=280:poles=2,"
+                "equalizer=f=2800:t=q:w=1.2:g=5,equalizer=f=600:t=q:w=1:g=-2,lowpass=f=12000,"
+                "acompressor=threshold=-18dB:ratio=3:attack=5:release=80,alimiter=limit=0.9")
+PHONE_LINEAR = PHONE_FILTER.split(",acompressor")[0]
+
+
+def phone(x: np.ndarray) -> np.ndarray:
+    """A stem through the phone speaker's linear filter chain (ffmpeg), mono."""
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = Path(d) / "in.wav", Path(d) / "out.wav"
+        sf.write(src, x if x.ndim == 2 else np.stack([x, x], 1), SR, subtype="FLOAT")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-af", PHONE_LINEAR, "-c:a", "pcm_f32le", str(dst)],
+                       check=True)
+        y, _ = sf.read(dst)
+    y = mono(y)
+    return y[: len(x)] if len(y) >= len(x) else np.pad(y, (0, len(x) - len(y)))
+
+
+def _frames_db(x, weight=True):
     win, hop = int(0.4 * SR), int(0.1 * SR)
+    y = sosfilt(butter(2, 150, btype="high", fs=SR, output="sos"), mono(x)) if weight else mono(x)
+    c = np.concatenate([[0.0], np.cumsum(y**2)])
+    st_ = np.arange(0, max(1, len(y) - win + 1), hop)
+    return 10 * np.log10((c[np.minimum(st_ + win, len(y))] - c[st_]) / win + 1e-20)
 
-    def frames_db(x):
-        y = sosfilt(hp, mono(x))
-        c = np.concatenate([[0.0], np.cumsum(y**2)])
-        st_ = np.arange(0, max(1, len(y) - win + 1), hop)
-        return 10 * np.log10((c[np.minimum(st_ + win, len(y))] - c[st_]) / win + 1e-20)
 
-    v, m = frames_db(st.voice), frames_db(st.music)
-    speaking = v > v.max() - 30
+def _margins(v, m, speaking):
     margin = (v - m)[speaking]
-    if not len(margin):
-        return {"speakingWindows": 0}
     p = {f"p{q}": round(float(np.percentile(margin, q)), 1) for q in (5, 10, 25, 50, 90)}
-    return {"speakingWindows": int(len(margin)), "minDb": round(float(margin.min()), 1), **p}
+    return {"minDb": round(float(margin.min()), 1), **p}
+
+
+def margin_report(st: Stems, phone_check: bool = False) -> dict:
+    """Voice over music while the voice speaks: 400 ms windows, weighted RMS.
+    With music.voiceEq on, also how much each band of the music dipped while
+    the voice spoke, and the median margin it bought. With phone_check, the
+    same margins measured through a phone speaker."""
+    v = _frames_db(st.voice)
+    speaking = v > v.max() - 30
+    if not speaking.any():
+        return {"speakingWindows": 0}
+    out = {"speakingWindows": int(speaking.sum()), **_margins(v, _frames_db(st.music), speaking)}
+    if st.music_dry is not None:
+        bands = []
+        for b in st.eq_bands:
+            ba = _bandpass(b["f"], b["q"])
+            wet = _frames_db(lfilter(*ba, mono(st.music)), weight=False)
+            dry = _frames_db(lfilter(*ba, mono(st.music_dry)), weight=False)
+            bands.append({"f": b["f"], "gainDb": b["gainDb"], "dipWhileSpeakingDb": round(float(np.median((wet - dry)[speaking])), 1)})
+        dry_p50 = _margins(v, _frames_db(st.music_dry), speaking)["p50"]
+        out["voiceEq"] = {"bands": bands, "p50GainDb": round(out["p50"] - dry_p50, 1)}
+    if phone_check:
+        pv = _frames_db(phone(st.voice))
+        out["phone"] = _margins(pv, _frames_db(phone(st.music)), speaking)
+    return out
 
 
 def cut_from_build(work: Path, total: float, main_end: float, intro: float, xf: float) -> Cut:
