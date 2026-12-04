@@ -1,13 +1,14 @@
 """Assemble a demo video from recorded scenes (see ../SKILL.md).
 
-usage: python -I build.py <video.json> <work-dir> [--audio-only] [--stems]
+usage: python -I build.py <video.json> <work-dir> [--audio-only] [--stems [--phone]]
 
 --audio-only remixes the soundtrack (voice, music, sound effects, captions) onto
 the picture from the last full build, without re-encoding any video. Use it to
 try another score, cue sheet or sfx kit in seconds.
 --stems also writes build/stems/{voice,music,sfx}.wav at their mix levels and
 prints (and saves to build/stems/report.json) how far the voice sits over the
-music while it speaks.
+music while it speaks. --phone adds the same margins measured through a phone
+speaker simulation (audio.PHONE_FILTER's linear chain).
 
 The soundtrack is mastered in numpy to -16 LUFS (linear gain, no compression)
 with a true-peak limiter, and muxed as 48 kHz AAC whose decoded true peak is
@@ -41,7 +42,8 @@ def load_module(name):
 audio = load_module("audio")
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 AUDIO_ONLY = "--audio-only" in sys.argv[1:]
-STEMS = "--stems" in sys.argv[1:]
+PHONE = "--phone" in sys.argv[1:]
+STEMS = "--stems" in sys.argv[1:] or PHONE
 TARGET_LUFS, MAX_DBTP = -16.0, -1.0
 manifest_path = Path(args[0]).resolve()
 M = json.loads(manifest_path.read_text())
@@ -159,9 +161,15 @@ if STEMS:
     (TMP / "stems").mkdir(exist_ok=True)
     for name in ("voice", "music", "sfx"):
         sf.write(TMP / "stems" / f"{name}.wav", getattr(stems, name), SR, subtype="FLOAT")
-    report = audio.margin_report(stems)
+    report = audio.margin_report(stems, phone_check=PHONE)
     (TMP / "stems/report.json").write_text(json.dumps(report, indent=1))
-    print("voice over music while speaking (dB): " + ", ".join(f"{k} {v}" for k, v in report.items()))
+    flat = {k: v for k, v in report.items() if not isinstance(v, dict)}
+    print("voice over music while speaking (dB): " + ", ".join(f"{k} {v}" for k, v in flat.items()))
+    if "voiceEq" in report:
+        print("voice EQ: " + ", ".join(f"{b['f']:g} Hz {b['dipWhileSpeakingDb']} dB" for b in report["voiceEq"]["bands"])
+              + f"; median margin +{report['voiceEq']['p50GainDb']} dB")
+    if "phone" in report:
+        print("through a phone speaker (dB): " + ", ".join(f"{k} {v}" for k, v in report["phone"].items()))
 
 out = W / "out" / M["output"]
 out.parent.mkdir(exist_ok=True)

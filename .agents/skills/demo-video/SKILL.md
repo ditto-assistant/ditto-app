@@ -191,7 +191,11 @@ Before re-recording one, pick its voice and score (see [Voice](#voice) and
    attention to music level under the voice, cue timing and repetitive sounds.
    Add `--stems` to write `build/stems/{voice,music,sfx}.wav` and print the
    voice-over-music margin while the voice speaks (percentiles in dB, also in
-   `build/stems/report.json`). A low `p10` means the music competes with the
+   `build/stems/report.json`). With `music.voiceEq` on, the report also shows
+   each band's dip while the voice speaks and the median margin it added.
+   `--phone` (implies `--stems`) adds the same margins measured through a
+   phone-speaker simulation. Bass disappears on a phone, so a low phone `p10`
+   means the music's mids or presence band compete with the voice. A low `p10` means the music competes with the
    voice: lower `gainDb` or deepen `duckDb`. The master is -16 LUFS integrated and at most
    -1 dBTP, as 48 kHz AAC. Read the `.srt`: wording, wraps, and
    cue starts against `build/timeline.json`.
@@ -281,6 +285,13 @@ at it. Give the sound effects a palette or kit that suits the product surface.
 - `duckDb`: how far the music dips while the voice speaks (default -10). It
   uses a sidechain-style envelope with a 60 ms lookahead, 80 ms attack and
   450 ms release, holding through gaps between words.
+- `voiceEq`: a narrator-keyed dynamic EQ on top of the duck. It is off by
+  default. `true` dips 200 Hz (chest) and 3 kHz (consonants) by 3 dB while
+  the voice speaks, with Q 1. To set it yourself, use
+  `{"bands": [{"f": 200, "q": 1, "gainDb": -3}, {"f": 3000, "q": 1, "gainDb": -3}], "attack": 0.08, "release": 0.45}`.
+  It follows the duck's voice envelope, and its attack and release default to
+  the duck's. Reach for it when listeners say the music muddies or masks the
+  voice but a deeper duck makes the bed pump.
 - `alignBar: {"bpm": 102, "beatsPerBar": 4, "bar": 24, "at": "s5_answer"}`
   computes `offset` so that bar 24 (bar 1 is the track's first sample) lands
   on a scene start, on seconds, or on an event (`"at": {"scene": "s5",
