@@ -116,12 +116,14 @@ export function parseDomainInput(
   platformDomain: string
 ): { subdomain: string } | { hostname: string } | null {
   let value = raw.trim().toLowerCase()
+  // Userinfo is only stripped from a real URL ("https://user@host"); a bare
+  // "jane@example.com" or "mailto:" address is an email, not a domain.
+  const isURL = /^[a-z][a-z0-9+.-]*:\/\//.test(value)
   value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/[/?#].*$/, "")
-  value = value
-    .replace(/^[^@]*@/, "")
-    .replace(/:\d*$/, "")
-    .replace(/\.$/, "")
+  if (isURL) value = value.replace(/^[^@]*@/, "").replace(/:\d*$/, "")
+  value = value.replace(/\.$/, "")
   if (!value || /[^a-z0-9.\-\u0080-\uffff]/.test(value)) return null
+  if (value.split(".").some((label) => label === "")) return null
   const suffix = `.${platformDomain}`
   if (value.endsWith(suffix)) {
     const label = value.slice(0, -suffix.length)

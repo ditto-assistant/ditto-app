@@ -37,9 +37,9 @@ describe("parseDomainInput", () => {
     expect(
       parseDomainInput("https://user:pw@App.Example.com:8080/x", platform)
     ).toEqual({ hostname: "app.example.com" })
-    expect(parseDomainInput("my-shop.heyditto.app:443", platform)).toEqual({
-      subdomain: "my-shop",
-    })
+    expect(
+      parseDomainInput("https://my-shop.heyditto.app:443/", platform)
+    ).toEqual({ subdomain: "my-shop" })
   })
 
   it("rejects labels the backend would refuse", () => {
@@ -60,6 +60,18 @@ describe("parseDomainInput", () => {
     expect(parseDomainInput("x".repeat(63), platform)).toEqual({
       subdomain: "x".repeat(63),
     })
+  })
+
+  it("rejects empty labels and email addresses", () => {
+    for (const bad of [
+      "a..b.com",
+      ".example.com",
+      "jane@example.com",
+      "mailto:jane@example.com",
+      "example.com:8080",
+    ]) {
+      expect(parseDomainInput(bad, platform)).toBeNull()
+    }
   })
 
   it("returns null for empty input", () => {
