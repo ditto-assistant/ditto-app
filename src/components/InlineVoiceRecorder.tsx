@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  ArrowUp,
   AudioWaveform,
   Loader2,
   PenLine,
@@ -9,6 +10,7 @@ import {
 import {
   createEffect,
   createMemo,
+  createSignal,
   For,
   Match,
   onCleanup,
@@ -52,6 +54,10 @@ interface InlineVoiceRecorderProps {
   onLiveText?: (text: string) => void
   /** Live dictation finish callback with final merged composer text. */
   onDictationComplete?: (finalText: string) => void
+  /** Live dictation finish-and-send callback with final merged composer text. */
+  onDictationSend?: (finalText: string) => void
+  /** Disable the inline Send Now dictation button when composer cannot send. */
+  sendDisabled?: boolean
   /** Live dictation cancel callback restoring pre-dictation composer text. */
   onRestoreText?: (text: string) => void
   onCancel: () => void
@@ -69,6 +75,10 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const dictation = useRealtimeDictation({
     onLiveText: (text) => props.onLiveText?.(text),
   })
+
+  const [pendingAction, setPendingAction] = createSignal<
+    "stop" | "send" | null
+  >(null)
 
   let disposed = false
   onCleanup(() => {
@@ -100,7 +110,11 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     }
   }
 
+  const isFinalizing = () => dictation.status() === "finalizing"
+
   const handleStop = async () => {
+    if (pendingAction() !== null || isFinalizing()) return
+    setPendingAction("stop")
     track("compose", {
       action: "record_stop",
       context: "voice_dictation",
@@ -108,6 +122,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     })
     const finalText = await dictation.stop()
     if (disposed) return
+    setPendingAction(null)
     if (finalText !== null) {
       notifyIfTruncated()
       if (props.onDictationComplete) {
@@ -118,7 +133,31 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     }
   }
 
+  const handleSendNow = async () => {
+    if (pendingAction() !== null || isFinalizing() || props.sendDisabled) return
+    setPendingAction("send")
+    track("compose", {
+      action: "send_now",
+      context: "voice_dictation",
+      duration: dictation.recordingTime(),
+    })
+    const finalText = await dictation.stop()
+    if (disposed) return
+    setPendingAction(null)
+    if (finalText !== null) {
+      notifyIfTruncated()
+      if (props.onDictationSend) {
+        props.onDictationSend(finalText)
+      } else if (props.onDictationComplete) {
+        props.onDictationComplete(finalText)
+      } else {
+        props.onTranscribe(finalText)
+      }
+    }
+  }
+
   const handleCancel = () => {
+    setPendingAction(null)
     track("compose", { action: "cancel", context: "voice_dictation" })
     const restored = dictation.cancel()
     props.onRestoreText?.(restored)
@@ -156,6 +195,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
 
   const statusLabel = () => {
     const current = dictation.status()
+    if (current === "finalizing") return t(msg("Transcribing…"))
     if (current === "connecting") return t(msg("Connecting…"))
     if (current === "fallback-recording") return t(msg("Recording…"))
     if (current === "streaming") {
@@ -166,11 +206,17 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     return t(msg("Listening…"))
   }
 
+  const visibleWaveformSamples = createMemo(() => {
+    const samples = dictation.waveformSamples()
+    return samples.length > 0 ? samples : [0, 0, 0]
+  })
+
   return (
     <div
       class="flex flex-col gap-1.5 w-full relative min-h-11 flex-shrink-0 rounded-lg border border-border bg-card px-2.5 py-1.5"
       data-testid="inline-voice-recorder"
       data-dictation="true"
+      data-dictation-finalizing={isFinalizing() ? "true" : undefined}
       data-dictation-mode={
         dictation.status() === "fallback-recording" ||
         dictation.status() === "post-recording"
@@ -230,12 +276,13 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
           </div>
         </Match>
 
-        {/* Active streaming, connecting, or fallback recording */}
+        {/* Active streaming, connecting, fallback recording, or finalizing wrap-up */}
         <Match
           when={
             dictation.status() === "connecting" ||
             dictation.status() === "streaming" ||
-            dictation.status() === "fallback-recording"
+            dictation.status() === "fallback-recording" ||
+            dictation.status() === "finalizing"
           }
         >
           <Show when={dictation.fallbackNotice()}>
@@ -263,13 +310,13 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
             </div>
           </Show>
 
-          <div class="flex items-center gap-2 w-full min-w-0">
+          <div class="flex items-center gap-2.5 w-full min-w-0">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="h-10 w-10 shrink-0 rounded-full"
+                  class="inline-dictation-cancel h-10 w-10 shrink-0 rounded-full"
                   onClick={handleCancel}
                   aria-label={t(msg("Cancel recording"))}
                 >
@@ -281,83 +328,94 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
               </TooltipContent>
             </Tooltip>
 
-            {/* Compact level indicator */}
-            <div
-              role="img"
-              aria-label={t(msg("Audio level indicator"))}
-              class="flex items-end gap-[2px] h-5 w-6 shrink-0"
-              data-testid="dictation-level-indicator"
-            >
-              <For each={dictation.levelBars()}>
-                {(height) => (
-                  <div
-                    class="flex-1 bg-primary rounded-full transition-[height] duration-75 ease-out min-w-[2px]"
-                    style={{ height: `${height}%` }}
-                  />
-                )}
-              </For>
-            </div>
-
-            <div class="flex items-center gap-1.5 min-w-0 flex-1 text-xs text-muted-foreground">
-              <Show
-                when={dictation.status() === "connecting"}
-                fallback={
-                  <span
-                    class={
-                      dictation.status() === "streaming"
-                        ? "h-2 w-2 rounded-full bg-primary animate-pulse shrink-0"
-                        : "h-2 w-2 rounded-full bg-amber-500 shrink-0"
-                    }
-                    aria-hidden="true"
-                  />
+            {/* Scrolling right-to-left voice-memo waveform that cross-fades to Transcribing... on stop */}
+            <div class="relative flex flex-1 items-center min-w-0 h-9 overflow-hidden">
+              <div
+                role="img"
+                aria-label={t(msg("Audio level indicator"))}
+                class={
+                  isFinalizing()
+                    ? "dictation-waveform-track flex items-center justify-end gap-[3px] w-full h-full px-1 transition-opacity duration-200 opacity-20"
+                    : "dictation-waveform-track flex items-center justify-end gap-[3px] w-full h-full px-1 transition-opacity duration-200"
                 }
+                data-testid="dictation-level-indicator"
+                data-waveform="true"
               >
-                <Loader2
-                  class="h-3.5 w-3.5 animate-spin shrink-0 text-primary"
-                  aria-hidden="true"
-                />
+                <For each={visibleWaveformSamples()}>
+                  {(sample) => (
+                    <span
+                      class="dictation-waveform-bar shrink-0 rounded-full transition-[height] duration-75 ease-out"
+                      style={{
+                        height: `${Math.max(3, Math.round(3 + sample * 19))}px`,
+                      }}
+                    />
+                  )}
+                </For>
+              </div>
+
+              <Show when={isFinalizing()}>
+                <div
+                  class="dictation-finalizing-overlay absolute inset-0 flex items-center justify-center pointer-events-none"
+                  data-testid="dictation-finalizing-label"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span class="text-sm font-medium text-muted-foreground tracking-tight">
+                    <T>Transcribing…</T>
+                  </span>
+                </div>
               </Show>
-              <span class="truncate" data-testid="dictation-status-label">
+
+              <span class="sr-only" data-testid="dictation-status-label">
                 {statusLabel()}
               </span>
             </div>
 
-            <span class="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
-              {formatTime(dictation.recordingTime())}
-            </span>
+            <div class="flex items-center gap-2 shrink-0">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    class="inline-dictation-stop h-10 w-10 shrink-0 rounded-full"
+                    disabled={isFinalizing() || pendingAction() !== null}
+                    onClick={() => void handleStop()}
+                    aria-label={t(msg("Stop recording"))}
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <Square class="h-3.5 w-3.5 fill-current rounded-[2px]" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <T>Stop recording</T>
+                </TooltipContent>
+              </Tooltip>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="destructive"
-                  size="icon"
-                  class="inline-voice-stop h-10 w-10 shrink-0 rounded-full"
-                  onClick={() => void handleStop()}
-                  aria-label={t(msg("Stop recording"))}
-                  onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                >
-                  <Square class="h-4 w-4 fill-current" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <T>Stop recording</T>
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </Match>
-
-        {/* Finalizing live commit or running fallback batch transcription */}
-        <Match when={dictation.status() === "finalizing"}>
-          <div class="flex items-center gap-2 w-full justify-center py-1">
-            <Loader2 class="h-4 w-4 animate-spin text-primary shrink-0" />
-            <span class="text-sm text-muted-foreground">
-              <Show
-                when={dictation.fallbackNotice()}
-                fallback={<T>Finishing dictation...</T>}
-              >
-                <T>Transcribing...</T>
+              <Show when={props.onDictationSend}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="default"
+                      size="icon"
+                      class="inline-dictation-send h-10 w-10 shrink-0 rounded-full"
+                      disabled={
+                        isFinalizing() ||
+                        pendingAction() !== null ||
+                        Boolean(props.sendDisabled)
+                      }
+                      onClick={() => void handleSendNow()}
+                      aria-label={t(msg("Send dictated message"))}
+                      onPointerDown={() => triggerHaptic(HapticPattern.Medium)}
+                    >
+                      <ArrowUp class="h-4 w-4 stroke-[2.25]" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <T>Send now</T>
+                  </TooltipContent>
+                </Tooltip>
               </Show>
-            </span>
+            </div>
           </div>
         </Match>
 

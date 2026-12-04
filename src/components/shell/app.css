@@ -13267,6 +13267,82 @@ html:not(.dark)
   ) !important;
 }
 
+/* Live dictation controls: subtle circular Cancel & Stop, crisp primary Send Now,
+   and right-to-left scrolling voice-memo dot/bar waveform. */
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  :is(button.inline-dictation-cancel, button.inline-dictation-stop) {
+  background: var(--app-raised) !important;
+  color: var(--app-ink) !important;
+  transition:
+    background-color 140ms ease,
+    opacity 160ms ease,
+    transform 120ms ease;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  :is(button.inline-dictation-cancel, button.inline-dictation-stop):hover:not(
+    :disabled
+  ) {
+  background: color-mix(
+    in oklch,
+    var(--app-raised) 82%,
+    var(--app-ink)
+  ) !important;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-send {
+  background: var(--app-ink) !important;
+  color: var(--app-surface) !important;
+  transition:
+    opacity 160ms ease,
+    transform 120ms ease;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-send:disabled,
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-stop:disabled {
+  opacity: 0.45 !important;
+}
+
+.dictation-waveform-track {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 14%,
+    black 100%
+  );
+  mask-image: linear-gradient(to right, transparent 0%, black 14%, black 100%);
+}
+
+.dictation-waveform-bar {
+  width: 2.5px;
+  background: color-mix(
+    in oklch,
+    var(--app-ink, currentColor) 82%,
+    transparent
+  );
+}
+
+.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row {
+  color: color-mix(in oklch, var(--app-ink) 84%, var(--app-muted));
+  transition: color 180ms ease;
+}
+
+.product-shell
+  .composer-form-body[data-voice-wrapping-up="true"]
+  .composer-message-box-row {
+  transition: color 180ms ease;
+}
+
 .product-shell .composer-plus-slot button > .brand-icon .chat-plus-mark {
   transform-box: view-box;
   transform-origin: center;

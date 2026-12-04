@@ -58,6 +58,7 @@ export interface UseRealtimeDictationReturn {
   partialText: Accessor<string>
   recordingTime: Accessor<number>
   levelBars: Accessor<number[]>
+  waveformSamples: Accessor<number[]>
   fallbackNotice: Accessor<string | null>
   truncationWarning: Accessor<string | null>
   error: Accessor<string | null>
@@ -72,6 +73,9 @@ export interface UseRealtimeDictationReturn {
 
 const MINI_BAR_COUNT = 5
 const EMPTY_BARS = [12, 12, 12, 12, 12]
+const WAVEFORM_MAX_BARS = 56
+const WAVEFORM_TICK_MS = 85
+const DEFAULT_COMMIT_TIMEOUT_MS = 1500
 const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 300 // 5 minutes at 16 kHz mono
 const DEFAULT_MAX_PRE_SESSION_CHUNKS = 64
 const FALLBACK_TRUNCATION_WARNING =
@@ -90,6 +94,7 @@ export function useRealtimeDictation(
   )
   const [recordingTime, setRecordingTime] = createSignal(0)
   const [levelBars, setLevelBars] = createSignal<number[]>(EMPTY_BARS)
+  const [waveformSamples, setWaveformSamples] = createSignal<number[]>([])
   const [fallbackNotice, setFallbackNotice] = createSignal<string | null>(null)
   const [truncationWarning, setTruncationWarning] = createSignal<string | null>(
     null
@@ -114,6 +119,9 @@ export function useRealtimeDictation(
   let processorNodeRef: ScriptProcessorNode | null = null
   let muteGainRef: GainNode | null = null
   let timerIntervalRef: ReturnType<typeof setInterval> | null = null
+  let waveformIntervalRef: ReturnType<typeof setInterval> | null = null
+  let peakLevelSinceLastTick = 0
+  let waveformBuffer: number[] = []
   let tokenAbortRef: AbortController | null = null
   let realtimeClientRef: ElevenLabsRealtimeClient | null = null
   let allPcmChunks: Int16Array[] = []
@@ -151,6 +159,21 @@ export function useRealtimeDictation(
     return { samples: currentSamples + chunk.length, truncated: false }
   }
 
+  const shapeWaveformAmplitude = (level: number): number => {
+    if (level <= 0.04) return 0
+    return Math.min(1, Math.pow(level, 0.72))
+  }
+
+  const pushWaveformSample = (level: number) => {
+    const amplitude = shapeWaveformAmplitude(level)
+    const next =
+      waveformBuffer.length >= WAVEFORM_MAX_BARS
+        ? [...waveformBuffer.slice(1), amplitude]
+        : [...waveformBuffer, amplitude]
+    waveformBuffer = next
+    setWaveformSamples(next)
+  }
+
   const updateMiniBars = (level: number) => {
     const weights = [0.65, 0.9, 1.0, 0.85, 0.6]
     const bars = weights.map((weight, index) => {
@@ -166,6 +189,11 @@ export function useRealtimeDictation(
       clearInterval(timerIntervalRef)
       timerIntervalRef = null
     }
+    if (waveformIntervalRef !== null) {
+      clearInterval(waveformIntervalRef)
+      waveformIntervalRef = null
+    }
+    peakLevelSinceLastTick = 0
     if (processorNodeRef) {
       processorNodeRef.onaudioprocess = null
       try {
@@ -252,6 +280,9 @@ export function useRealtimeDictation(
     setTruncationWarning(null)
     setFallbackAudioFile(null)
     setRecordingTime(0)
+    waveformBuffer = []
+    peakLevelSinceLastTick = 0
+    setWaveformSamples([])
     updateTranscript(createDictationTranscript(baseText))
     updateStatus("requesting-mic")
 
@@ -327,7 +358,13 @@ export function useRealtimeDictation(
         const channel = event.inputBuffer.getChannelData(0)
         if (!channel || channel.length === 0) return
 
-        updateMiniBars(computeRmsLevel(channel))
+        const rmsLevel = computeRmsLevel(channel)
+        updateMiniBars(rmsLevel)
+        peakLevelSinceLastTick = Math.max(peakLevelSinceLastTick, rmsLevel)
+        if (waveformBuffer.length === 0) {
+          pushWaveformSample(peakLevelSinceLastTick)
+          peakLevelSinceLastTick = 0
+        }
 
         const resampled = resampleFloat32(
           channel,
@@ -367,6 +404,12 @@ export function useRealtimeDictation(
     timerIntervalRef = setInterval(() => {
       setRecordingTime((prev) => prev + 1)
     }, 1000)
+
+    waveformIntervalRef = setInterval(() => {
+      if (seq !== sessionSeq) return
+      pushWaveformSample(peakLevelSinceLastTick)
+      peakLevelSinceLastTick = 0
+    }, WAVEFORM_TICK_MS)
 
     const abortController = new AbortController()
     tokenAbortRef = abortController
@@ -517,7 +560,7 @@ export function useRealtimeDictation(
       commitTransportFailed = false
       updateStatus("finalizing")
       const commitAcknowledged = await client.commitAndClose(
-        options.commitTimeoutMs ?? 800
+        options.commitTimeoutMs ?? DEFAULT_COMMIT_TIMEOUT_MS
       )
       if (seq !== sessionSeq) return null
 
@@ -597,6 +640,9 @@ export function useRealtimeDictation(
     uncommittedPcmTruncated = false
     commitTransportFailed = false
     setRecordingTime(0)
+    waveformBuffer = []
+    peakLevelSinceLastTick = 0
+    setWaveformSamples([])
     setFallbackNotice(null)
     setTruncationWarning(null)
     setError(null)
@@ -620,6 +666,7 @@ export function useRealtimeDictation(
     partialText,
     recordingTime,
     levelBars,
+    waveformSamples,
     fallbackNotice,
     truncationWarning,
     error,

@@ -1167,6 +1167,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
     onTranscribe: (text: string) => void
     onLiveText?: (text: string) => void
     onDictationComplete?: (finalText: string) => void
+    onDictationSend?: (finalText: string) => void
     onRestoreText?: (text: string) => void
     onCancel: () => void
   }) => (
@@ -1192,8 +1193,28 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
         onClick={() =>
           props.onDictationComplete?.(
             props.initialText
-              ? `${props.initialText} final words.`
-              : "final words."
+              ? `${props.initialText} live words.`
+              : "live words."
+          )
+        }
+      />
+      <button
+        aria-label="Mock complete live dictation with trailing wrap-up"
+        onClick={() =>
+          props.onDictationComplete?.(
+            props.initialText
+              ? `${props.initialText} live words and trailing wrap up.`
+              : "live words and trailing wrap up."
+          )
+        }
+      />
+      <button
+        aria-label="Mock send live dictation now"
+        onClick={() =>
+          props.onDictationSend?.(
+            props.initialText
+              ? `${props.initialText} sent right away.`
+              : "sent right away."
           )
         }
       />
@@ -6281,9 +6302,60 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
       expect(mockMessage[0]()).toBe("Existing draft live words")
       fireEvent.click(screen.getByLabelText("Mock complete live dictation"))
-      expect(mockMessage[0]()).toBe("Existing draft final words.")
+      expect(mockMessage[0]()).toBe("Existing draft live words.")
       expect(composerFrame).not.toHaveAttribute("data-voice-dictating")
       expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("wraps up trailing words smoothly after Stop and flushes the full text if submitted mid-wrap-up", () => {
+      vi.useFakeTimers()
+      try {
+        mockMessage[1]("Draft")
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(mockMessage[0]()).toBe("Draft live words")
+
+        fireEvent.click(
+          screen.getByLabelText(
+            "Mock complete live dictation with trailing wrap-up"
+          )
+        )
+        flush()
+
+        // Normal composer bar returns immediately while trailing words stream in
+        expect(
+          screen.queryByTestId("inline-voice-recorder")
+        ).not.toBeInTheDocument()
+        expect(mockMessage[0]()).toBe("Draft live words and")
+
+        vi.advanceTimersByTime(60)
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and trailing")
+
+        vi.advanceTimersByTime(300)
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and trailing wrap up.")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("sends immediately when Send Now is clicked during live dictation", async () => {
+      mockMessage[1]("Draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock send live dictation now"))
+      flush()
+
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
     })
 
     it("restores the existing draft when live dictation is canceled", () => {
