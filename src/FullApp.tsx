@@ -34,6 +34,7 @@ import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { useAuth } from "@/hooks/useAuth"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { getLocalChannelBridge } from "@/lib/localChannelBridge"
 import { isDesktopApp } from "@/lib/platform"
 import ConsentGate, {
   LinkedAPIConsentGate,
@@ -810,10 +811,7 @@ const FullApp = () => {
                                 </Loading>
                               </Show>
                               <Show
-                                when={
-                                  window.dittoDesktop?.channels
-                                    ?.channelRelayLink
-                                }
+                                when={getLocalChannelBridge()?.channelRelayLink}
                               >
                                 <Loading fallback={null}>
                                   <DesktopChannelRelayController />

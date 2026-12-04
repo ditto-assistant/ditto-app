@@ -15,6 +15,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import ai.omniaura.ditto.gmessages.DittoGoogleMessagesPlugin;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 import android.webkit.WebView;
@@ -52,6 +53,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
+        registerPlugin(DittoGoogleMessagesPlugin.class);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
         getBridge().addWebViewListener(new WebViewListener() {

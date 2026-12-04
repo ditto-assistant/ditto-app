@@ -16,6 +16,7 @@ import type { Session } from "@/api/sessions"
 import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
+import { getLocalServices } from "@/lib/localChannelBridge"
 import {
   channels,
   clearLocalSelection,
@@ -932,7 +933,7 @@ export default function BotSidebar(props: {
         <Match
           when={(() => {
             const current = sidebarDrill()
-            if (!window.dittoDesktop?.channels) return false
+            if (!getLocalServices().includes("discord")) return false
             return (
               (current?.kind === "app" && current.provider === "discord") ||
               (current?.kind === "local" && current.service === "discord")
@@ -949,7 +950,7 @@ export default function BotSidebar(props: {
         <Match
           when={(() => {
             const current = sidebarDrill()
-            if (!window.dittoDesktop?.channels) return false
+            if (!getLocalServices().includes("googlemessages")) return false
             return (
               (current?.kind === "app" &&
                 current.provider === "googlemessages") ||
@@ -969,7 +970,7 @@ export default function BotSidebar(props: {
           when={(() => {
             const current = sidebarDrill()
             return (
-              !window.dittoDesktop?.channels &&
+              !getLocalServices().includes("discord") &&
               current?.kind === "app" &&
               current.provider === "discord"
             )

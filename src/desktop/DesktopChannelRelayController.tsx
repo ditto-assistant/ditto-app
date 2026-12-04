@@ -1,19 +1,20 @@
 import { createEffect } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { getLocalChannelBridge } from "@/lib/localChannelBridge"
 
 const INITIAL_BACKOFF_MS = 2_000
 const MAX_BACKOFF_MS = 60_000
 const HEARTBEAT_RECONCILE_MS = 60_000
 
 /**
- * Keeps Ditto Desktop's authenticated outbound local channel relay (Discord
- * as-yourself) linked for the currently signed-in account so Main Ditto and
- * custom agents across Desktop, Web, and Mobile can read live channels and send
- * Ditto-approved messages while Discord credentials stay on this Mac.
+ * Keeps Ditto's authenticated outbound local channel relay linked for the
+ * currently signed-in account so Main Ditto and custom agents across Desktop,
+ * Web, and Mobile can read live channels and send Ditto-approved messages while
+ * credentials stay on this device.
  */
 export default function DesktopChannelRelayController() {
-  const api = window.dittoDesktop?.channels
+  const api = getLocalChannelBridge()
   if (!api?.channelRelayLink) return null
   const auth = useAuth()
 
