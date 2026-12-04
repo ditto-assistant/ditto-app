@@ -11,18 +11,22 @@ each new video.
 
 ```
 record.ts (Playwright)  ──► <work>/rec/<scene>/frames + events.json
-video.json (manifest)   ──► tts.py ──► <work>/audio/vo/*.wav
+video.json (manifest)   ──► tts.py (ElevenLabs or Kokoro) ──► <work>/audio/vo/*.wav (+ *.align.json)
                         ──► render-chrome.ts ──► <work>/chrome/*.png
-                        ──► build.py ──► <work>/out/<output>.mp4 + <output>.srt
+                        ──► build.py (+ audio.py) ──► <work>/out/<output>.mp4 + <output>.srt
 ```
 
 **Every video ships with an SRT caption file.** `build.py` writes `<output>.srt`
-beside the MP4 and embeds the same captions as a soft subtitle track. Cue
-boundaries snap to pauses in the voiceover, with at most two lines of 42
-characters per cue.
+beside the MP4 and embeds the same captions as a soft subtitle track. Cues
+hold at most two lines of 42 characters. Cue starts follow the voice's
+per-character timing when ElevenLabs supplied it. Otherwise they snap to
+pauses in the voiceover.
 
 `scripts/make.sh <example-dir>` runs all four steps. The work dir defaults to
-`.tmp/demo-video/<slug>/`, which is gitignored.
+`.tmp/demo-video/<slug>/`, which is gitignored. To change only the voice, music
+or sound effects of a finished cut, rerun `tts.py` if the voice changed, then
+`build.py <video.json> <work> --audio-only`. That remixes onto the existing
+picture in seconds.
 
 ## What makes it look real
 
@@ -61,6 +65,24 @@ curl -LO https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-fil
 
 Also needed: `ffmpeg`, `uv` and Playwright Chromium.
 
+ElevenLabs is the voice for new videos whenever a key is available. The key is
+a secret. Never print it, paste it into chat, log it, write it to a file in the
+repo or work dir, or put it in a manifest. Pipe it from Secret Manager straight
+into the process:
+
+```sh
+# The value goes from gcloud into the env var and is never echoed.
+ELEVENLABS_API_KEY="$(gcloud secrets versions access latest --secret=<secret> --project=<project>)" \
+  scripts/make.sh examples/<slug>
+# or for tts.py alone, as a file descriptor that never touches disk:
+uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro-onnx python -I \
+  scripts/tts.py examples/<slug>/video.json <work> \
+  --key-file <(gcloud secrets versions access latest --secret=<secret> --project=<project>)
+```
+
+If gcloud asks you to re-authenticate, run `gcloud auth login` first. Don't
+work around it.
+
 Logo intro and outro: download `ditto-logo_intro_4s_1080p.mp4` and
 `ditto-logo_outro_6s_1080p.mp4` from the team Drive (search by name). Save
 them as `<work>/assets/intro.mp4` and `outro.mp4`. Omit `intro`/`outro` in
@@ -93,9 +115,9 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
    request in Ditto's composer, like "Hey, I want to …", and end on the result
    happening for other people.
 2. **Copy the example**: `cp -r examples/discord-byob examples/<slug>`.
-3. **`video.json`**: `vo` holds one line per scene, plus an outro line. The
-   voice is `af_heart`; others are listed in Kokoro's `voices-v1.0.bin`, such
-   as `am_michael` and `bf_emma`. Lines are spoken as written, so spell out
+3. **`video.json`**: `vo` holds one line per scene, plus an outro line. Pick a
+   voice for this video (see [Voice](#voice)) rather than reusing the last
+   video's. Lines are spoken as written, so spell out
    symbols ("slash ditto"). Where the written form should differ, add a
    `captions` entry (key → text) for that line, such as `/ditto`. Keep the
    words the same, because cue timing follows the spoken line. `chrome` holds the tab sets and URLs. Each entry in
@@ -105,16 +127,160 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
    `s.hold(ms)` and `s.ev(cue)` cover most of it. Cues become sound:
    `click`/`key` (automatic), `paste`, `send` (whoosh), `success`/`card`
    (chime), `answer`/`message` (pop). Use `url` for an address-bar change in
-   the middle of a scene. Hard cuts between scenes read as tab switches.
+   the middle of a scene. Hard cuts between scenes read as tab switches. Any
+   other name, such as `s.ev("drop")` or `s.ev("pause")`, is silent. Use these
+   as markers for music cues.
 5. **Run** `scripts/make.sh examples/<slug>`. Check the timing with
    `build/timeline.json` and a contact sheet:
    `ffmpeg -ss <t> -i out.mp4 -frames:v 1 t.jpg` at several points, combined
    with `xstack`. If a voice line runs longer than its action, build.py holds
    the scene's last frame. Better: add a `hold()` so the action fills the line.
 6. **Review**: read the frames for overlapping UI (toasts, pills, the Ditto
-   face over text), wrong names and leftover simulator copy. Listen once.
+   face over text), wrong names and leftover simulator copy. Listen once, with
+   attention to music level under the voice, cue timing and repetitive sounds.
    Loudness is normalized to -16 LUFS. Read the `.srt`: wording, wraps, and
    cue starts against `build/timeline.json`.
+
+## Voice
+
+Add a `tts` block. Without one, `tts.py` uses Kokoro with the manifest's `voice`
+(default `af_heart`) and `voiceSpeed`, as old manifests do.
+
+```json
+"tts": {
+  "provider": "elevenlabs",
+  "voiceId": "WQP7cQUF5aAS6Axh5yaa",
+  "model": "eleven_multilingual_v2",
+  "stability": 0.5, "similarity": 0.75, "style": 0.0, "speed": 1.0,
+  "fallback": "kokoro", "kokoroVoice": "af_heart"
+}
+```
+
+- `provider` is `elevenlabs` (the default inside a `tts` block), `kokoro`, or
+  `auto`. `auto` uses ElevenLabs when a key is present and Kokoro otherwise.
+- With no key, or if ElevenLabs fails (bad key, out of credits, unknown voice),
+  `tts.py` prints the reason. It then switches every line to Kokoro only when
+  `"fallback": "kokoro"` is set; otherwise it exits 2. A cut never mixes two
+  voices. Leave the fallback out of a manifest you are about to publish.
+- `model`: `eleven_multilingual_v2` is the default. ElevenLabs documents it as
+  the stable long-form narration model, and it returns character timestamps.
+  `eleven_v4` is their newest and most expressive model. Try it with
+  `"model": "eleven_v4"` and compare the result before using it.
+- Optional `outputFormat` (default `mp3_44100_128`, available on every plan),
+  `seed`, `speakerBoost`, `languageCode` and `textNormalization` pass straight
+  through to the API.
+- Audio is cached in `<work>/audio/tts-cache/` by a hash of text, voice, model
+  and settings, so a rerun bills only lines that changed. Use `--no-cache` to
+  force fresh takes.
+- ElevenLabs also returns per-character timing (`<key>.align.json`).
+  `captions.py` uses it to start each cue on its first word.
+
+Voices to start from. These are ElevenLabs Infinity voices, which stay
+available long term; ElevenLabs retires its old Default voices on 2026-12-31:
+
+| Voice | `voiceId` | Use for |
+|---|---|---|
+| Elara: Crisp Pro Narrator | `WQP7cQUF5aAS6Axh5yaa` | the default; clear, polished product walkthroughs |
+| Caleb: Trusted Guide | `AaOhDHYJ1XLZk74lXhdE` | calm, warm male how-to narration |
+| Jade: Upbeat and Natural | `g7LVvkPWALzPxOQbF6OE` | short, energetic social clips |
+
+Browse the Voice Library for more, and vary voices across a series. If the API
+returns 404 for a voice, add it to My Voices in the library first.
+
+## Music and sound
+
+Score every video for its own mood: a calm explainer, a punchy launch clip
+and a playful feature tour shouldn't share a track. The synthesized bed is only
+a fallback. Render a track per video (see the next section) and point `music`
+at it. Give the sound effects a palette or kit that suits the product surface.
+
+### Music
+
+```json
+"music": {
+  "file": "music/track.wav", "gainDb": -12, "duckDb": -10,
+  "fadeIn": 1.5, "fadeOut": 3, "offset": 0,
+  "loop": true, "loopBars": {"bpm": 86, "beatsPerBar": 4},
+  "cues": [
+    {"at": "s3_paste", "gainDb": -6},
+    {"at": 12.5, "gainDb": -40, "ramp": 0.3},
+    {"scene": "s4", "event": "pause", "gainDb": -40},
+    {"scene": "s7", "event": "message", "nth": 0, "offset": -0.2, "gainDb": 0, "ramp": 1}
+  ]
+}
+```
+
+- `file`: WAV, FLAC or anything ffmpeg reads, mono or stereo. A relative path
+  is resolved against the manifest's directory first, then the work dir.
+  Don't commit large renders; keep them in the work dir.
+- Level: the track is normalized to -14 dB (a weighted RMS, roughly a streaming
+  master), then `gainDb` is applied (default -12). The voice sits near -21.5
+  dB, so -12 puts the music about 5 dB under the voice and -18 about 11 dB
+  under. The final mix is still loudness-normalized to -16 LUFS.
+- `duckDb`: how far the music dips while the voice speaks (default -10). It
+  uses a sidechain-style envelope with a 60 ms lookahead, 80 ms attack and
+  450 ms release, holding through gaps between words.
+- `offset` skips into the track. A track longer than the video is faded out
+  over `fadeOut` ending at the last frame. A shorter one plays once and fades
+  where it ends, unless `loop` is set. With `loopBars`, the loop cuts on a
+  whole bar and crossfades over one beat, so the downbeats stay on the grid.
+  `loopCrossfade` sets the crossfade in seconds.
+- `cues` automate the music level, in dB relative to `gainDb`. Each cue ramps
+  linearly in dB from the current level to its `gainDb` over `ramp` seconds
+  (default 0.5), then holds. `at` is a scene name (its start), absolute
+  seconds in the final video (logo intro included), or `"end"`. Alternatively
+  give `scene` and `event` (with optional `nth` and `data`) to cue on a
+  recorded event, such as a silent `s.ev("drop")` marker. `offset` shifts any
+  cue. Use cues to drop out for a reveal and to swell into the payoff.
+- `{"synth": "default"}`, or no `music` block, is the original
+  Fmaj7–Am7–Dm9–Cmaj9 bed. It reads the top-level `bpm` and `musicGain`, and
+  cues apply to it too.
+
+### Sound effects
+
+```json
+"sfx": {"palette": "wood", "kit": "sfx/", "gainDb": -4, "seed": 3}
+```
+
+- `palette`: built-in synthesized sounds. `glass` is bright and bell-like,
+  `wood` is marimba and knocks, `analog` is synth blips, and `soft` (the
+  default) is muffled and gentle. Every hit is newly generated with its own
+  pitch, decay and noise, so no two keystrokes match.
+- `kit`: a folder of samples named `<type>_<anything>.wav`. The types are
+  `click`, `key`, `paste`, `send`, `whoosh`, `tab`, `success`, `chime`, `card`,
+  `answer`, `message` and `pop`. Give several variants per type, especially
+  `key`. Events fall back from a specific type to a general one (`success` to
+  `chime`, `send` and `tab` to `whoosh`, `answer` and `message` to `pop`), and
+  from there to the palette. A missing `paste` becomes two quick keys.
+- Variants are picked at random from a seed, never the same one twice in a
+  row (`"pick": "roundrobin"` cycles them in order instead). Each hit gets
+  small pitch, gain and timing jitter (keys ±70 cents, ±3 dB, ±8 ms). Override
+  it with `"jitter": {"pitch": 40, "gainDb": 2, "timeMs": 5}`. The seed
+  defaults to a hash of the slug, so a rebuild sounds the same and two videos
+  sound different.
+- No `sfx` block, or `{"palette": "classic"}` without a kit, is the original
+  sound set, unchanged. `gainDb` works with every option.
+
+### Composing the score with OmniSynth
+
+> **Placeholder.** This section is reserved for the `omnisynth` CLI, which is
+> being built separately. It will describe how to compose and render a
+> per-video track to `music/track.wav` and how to carry its tempo into
+> `loopBars`. Until it lands, use any royalty-free or self-made render with
+> the `music` block above, or fall back to `{"synth": "default"}`.
+
+### Checking the audio
+
+Run the tests after changing any script:
+
+```sh
+uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro-onnx \
+  python -I -m unittest discover -s .agents/skills/demo-video/scripts/tests
+```
+
+They cover TTS cache keys and key hygiene, cue math, loops and fades, sfx
+selection and jitter, captions alignment, and an exact match with the original
+mix when the new blocks are absent.
 
 ## Delivery
 
@@ -134,4 +300,5 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
   to publish. Pass the matching MP4 and SRT links, the requested destinations,
   and any selected post copy to that skill.
 - Commit reusable pieces: simulator fixtures, the example directory and
-  improvements to these scripts. Never commit the MP4 or the logo clips.
+  improvements to these scripts. Never commit the MP4, the logo clips, music
+  renders or anything holding a key.
