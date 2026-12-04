@@ -134,9 +134,11 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
 Each directory has `record.ts`, `video.json` and any local `site/` renders. Its
 simulator fixtures stay behind its `?scenario=` or `?demo`, so the default
 simulator is unchanged.
-None of these manifests has a `tts`, `music` or `sfx` block yet, so they
-render with the Kokoro voice and default sound. Before re-recording one, pick
-its voice and score (see [Voice](#voice) and [Music and sound](#music-and-sound)).
+
+None of these manifests has a `tts`, `music` or `sfx` block yet, so they render
+with the Kokoro voice, the original music bed and the `soft` effects palette.
+Before re-recording one, pick its voice and score (see [Voice](#voice) and
+[Music and sound](#music-and-sound)).
 
 - `discord-byob`: bring your own Discord bot, from the inline setup card to
   `/ditto ask:` in a local Discord render.
