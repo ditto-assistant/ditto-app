@@ -27,7 +27,11 @@ const QUOTED_QUESTION = /["“]([^"”\n]+\?)["”]/g
  * Ditto feed has no session id; it is keyed "".
  */
 const following = new Map<string, string[]>()
-onSimulatorSessionDeleted((sessionId) => following.delete(sessionId))
+const stopForgetting = onSimulatorSessionDeleted((sessionId) =>
+  following.delete(sessionId)
+)
+// A hot reload re-runs this module: drop the old listener and its map.
+import.meta.hot?.dispose(stopForgetting)
 
 /** Keeps the questions left, and drops the chat once none are. */
 function remember(sessionId: string | undefined, left: string[]) {
