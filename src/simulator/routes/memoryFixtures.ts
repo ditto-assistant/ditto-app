@@ -33,6 +33,12 @@ import {
   largeSpaceSubjectForMemory,
 } from "../scenarios/largeSpace"
 import { simulatorScenario } from "../simulatorScenario"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaMemories,
+  demoPersonaPairDetails,
+  demoPersonaSubjects,
+} from "../demoMemoryPersona"
 
 export type SimulatorMemoryRecord = Omit<Memory, "timestamp"> & {
   timestamp: Date | string
@@ -135,8 +141,13 @@ export const markSimulatorPairDeleted = (pairID: string) => {
   deletedPairIDs.add(pairID)
 }
 
+export const isSimulatorPairDeleted = (pairID: string) =>
+  deletedPairIDs.has(pairID)
+
 const pairDetailsByID = () =>
-  simulatorTopSubjectDetails as Record<
+  (demoMemoryPersonaActive()
+    ? { ...simulatorTopSubjectDetails, ...demoPersonaPairDetails() }
+    : simulatorTopSubjectDetails) as Record<
     string,
     {
       id: string
@@ -181,6 +192,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorSearchMemories,
     ...subjectOnlyMemories,
     ...recalledMemories(),
+    ...(demoMemoryPersonaActive() ? demoPersonaMemories() : []),
   ]
 }
 
@@ -255,6 +267,9 @@ function subjectCatalog(): Map<string, SimulatorSubjectRecord> {
     }
     catalog.set(subject.id, { ...subject })
   }
+  if (demoMemoryPersonaActive())
+    for (const subject of demoPersonaSubjects(isSimulatorPairDeleted))
+      add(subject)
   for (const node of simulatorGraphSubjects) {
     add({
       id: node.id,

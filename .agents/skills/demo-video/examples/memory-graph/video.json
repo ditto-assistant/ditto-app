@@ -1,0 +1,96 @@
+{
+  "slug": "memory-graph",
+  "output": "Ditto-See-Everything-Your-AI-Remembers.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "voice": "af_heart",
+  "bpm": 96,
+  "musicGain": 1.4,
+  "vo": {
+    "s1_ask": "What does your AI actually remember about you? With Ditto, you can just ask.",
+    "s2_answer": "It answers from your memories, and shows which ones it used. But wait. You moved out of Austin months ago.",
+    "s3_topics": "Most assistants show memory as a flat list. Ditto maps it. Open Library, then Memories, to see your topics, and search for one.",
+    "s4_graph": "Each dot is a subject, linked to the ones you talk about together. Pan and zoom to explore. There's Austin.",
+    "s5_source": "Click it to see its memories, then open one to see the exact question and answer it came from.",
+    "s6_delete": "It's out of date, so delete it. It's permanently removed from your memory.",
+    "s7_payoff": "Tell Ditto what changed, and ask again. Now the answer is right.",
+    "s8_outro": "See everything your AI remembers. Just ask Ditto."
+  },
+  "outroVo": "s8_outro",
+  "outroVoOffset": 1.6,
+  "chrome": {
+    "chat": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "memories": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/files/memories"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_ask",
+      "vo": "s1_ask",
+      "voOffset": 0.3,
+      "chrome": "chat"
+    },
+    {
+      "name": "s2_answer",
+      "vo": "s2_answer",
+      "voOffset": 0.2,
+      "chrome": "chat"
+    },
+    {
+      "name": "s3_topics",
+      "vo": "s3_topics",
+      "voOffset": 0.3,
+      "chrome": [
+        {
+          "match": "/files/memories",
+          "variant": "memories"
+        },
+        {
+          "match": "app.heyditto.ai",
+          "variant": "chat"
+        }
+      ]
+    },
+    {
+      "name": "s4_graph",
+      "vo": "s4_graph",
+      "voOffset": 1.8,
+      "chrome": "memories"
+    },
+    {
+      "name": "s5_source",
+      "vo": "s5_source",
+      "voOffset": 0.2,
+      "chrome": "memories"
+    },
+    {
+      "name": "s6_delete",
+      "vo": "s6_delete",
+      "voOffset": 0.2,
+      "chrome": "memories"
+    },
+    {
+      "name": "s7_payoff",
+      "vo": "s7_payoff",
+      "voOffset": 4.2,
+      "chrome": "chat"
+    }
+  ]
+}
