@@ -333,6 +333,37 @@ class CacheOnly(Base):
         self.assertIn("Uncached: b", self.logs[-1])
         self.assertEqual((vo / "a.wav").read_bytes(), before)
 
+    def test_auto_without_a_key_reuses_or_protects_cached_takes(self):
+        self.fill_cache()
+        auto = {**self.CFG, "provider": "auto"}
+        auto.pop("fallback")
+        self.assertEqual(self.run_tts(self.manifest(auto), http=self.no_http, kokoro=self.no_http), 0)
+        self.assertIn("tts: every line has a cached ElevenLabs take; no key needed", self.logs)
+        for f in (self.work / "audio/tts-cache").glob("*.wav"):
+            f.unlink()
+            break  # now only one line is cached
+        before = {f.name: f.read_bytes() for f in (self.work / "audio/vo").iterdir()}
+        self.assertEqual(self.run_tts(self.manifest(auto), http=self.no_http, kokoro=self.no_http), 2)
+        self.assertIn("Not falling back to Kokoro: 1 of 2", self.logs[-1])
+        self.assertEqual({f.name: f.read_bytes() for f in (self.work / "audio/vo").iterdir()}, before)
+
+    def test_keyed_runs_do_not_prescan_the_cache(self):
+        self.fill_cache()
+        os.environ["ELEVENLABS_API_KEY"] = KEY
+        calls = []
+        real = tts.cached_take
+
+        def counting(*a, **k):
+            calls.append(1)
+            return real(*a, **k)
+
+        tts.cached_take = counting
+        try:
+            self.assertEqual(self.run_tts(self.manifest(self.CFG), http=self.no_http), 0)
+        finally:
+            tts.cached_take = real
+        self.assertEqual(len(calls), 2)  # one read per line, inside el_synth
+
     def test_no_key_with_fallback_and_an_empty_cache_still_uses_kokoro(self):
         self.assertEqual(self.run_tts(self.manifest(self.CFG), http=self.no_http), 0)
         self.assertIn("Falling back to Kokoro", "\n".join(self.logs))

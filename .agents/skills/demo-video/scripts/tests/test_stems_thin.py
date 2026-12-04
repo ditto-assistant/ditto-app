@@ -105,6 +105,20 @@ class Thinning(Fixture):
             with self.assertRaises(ValueError, msg=bad):
                 self.fx(key=bad)
 
+    def test_tab_thinning_covers_scene_transitions(self):
+        cfg = {"palette": "glass", "seed": 2}
+        on = audio.palette_sfx(cfg, self.cut, self.n, False, self.work, None, "t")
+        thin = audio.palette_sfx({**cfg, "types": {"tab": {"maxRate": 0.01}}}, self.cut, self.n, False, self.work, None, "t")
+        tab_at = int((7.4 - 0.12) * SR)  # the only transition, s1 -> s2; nothing has played yet, so it plays
+        self.assertTrue(np.array_equal(on[tab_at : tab_at + 2000], thin[tab_at : tab_at + 2000]))
+        fx = audio.Sfx({**cfg, "types": {"tab": {"every": 2}}}, self.work, None, "t")
+        self.assertEqual([fx.thin("tab", t) for t in (1.0, 2.0, 3.0)], [True, False, True])
+        two = audio.Cut([*self.rows, {**self.rows[1], "scene": "s3", "start": 10.9, "events": []}], 15.4, 14.4, 4.0, 0.6)
+        n2 = int((two.total + 0.5) * SR)
+        a = audio.palette_sfx({**cfg, "types": {"tab": {"every": 2}}}, two, n2, False, self.work, None, "t")
+        second = int((10.9 - 0.12) * SR)
+        self.assertLess(np.abs(a[second : second + 2000]).max(), 1e-6)  # the 2nd transition is thinned out
+
     def test_thinned_mix_is_sparser_and_reproducible(self):
         cfg = {"palette": "glass", "seed": 2}
         full = audio.palette_sfx(cfg, self.cut, self.n, False, self.work, None, "t")

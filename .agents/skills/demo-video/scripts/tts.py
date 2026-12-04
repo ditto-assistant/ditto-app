@@ -291,11 +291,20 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         redact = Redactor(key)
         if key:
             log(f"tts: ElevenLabs key from {src}")
-        if provider == "auto":
-            provider = "elevenlabs" if key else "kokoro"
-    if provider not in ("elevenlabs", "kokoro"):
+        if provider == "auto" and key:
+            provider = "elevenlabs"
+    if provider not in ("elevenlabs", "kokoro", "auto"):
         log(f"tts: unknown provider {provider!r} (elevenlabs, kokoro or auto)")
         return 2
+    cache = work / "audio/tts-cache"
+    # Read the cache up front only where it decides something: --cache-only and
+    # keyless runs. A keyed run reads each line's cache entry as it goes.
+    scan = use_cache and (cache_only or not key) and provider in ("elevenlabs", "auto")
+    cached = {k: cached_take(text, line_cfg(cfg, k), cache) for k, text in M["vo"].items()} if scan else {}
+    have = [k for k, v in cached.items() if v]
+    falls_back = (cfg or {}).get("fallback") == "kokoro" or provider == "auto"
+    if provider == "auto":  # no key: Kokoro, unless ElevenLabs takes are cached (reuse or protect them)
+        provider = "elevenlabs" if have else "kokoro"
 
     def fail_or_fallback(reason: str) -> bool:
         if (cfg or {}).get("fallback") == "kokoro":
@@ -305,15 +314,12 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         return False
 
     lines: dict[str, tuple[np.ndarray, int, dict | None, str]] = {}
-    cache = work / "audio/tts-cache"
-    cached = {k: cached_take(text, line_cfg(cfg, k), cache) for k, text in M["vo"].items()} if provider == "elevenlabs" and use_cache else {}
-    have = [k for k, v in cached.items() if v]
 
     def keep_cached_takes(reason: str) -> bool:
         """Refuse a Kokoro fallback that would replace cached ElevenLabs takes
         (including ones this run just made)."""
         have = [k for k, text in M["vo"].items() if use_cache and cached_take(text, line_cfg(cfg, k), cache)]
-        if have and (cfg or {}).get("fallback") == "kokoro":
+        if have and falls_back:
             missing = [k for k in M["vo"] if k not in have]
             log(f"tts: {reason}. Not falling back to Kokoro: {len(have)} of {len(M['vo'])} lines have cached "
                 f"ElevenLabs takes, and a cut never mixes voices. Uncached: {', '.join(missing)}. "

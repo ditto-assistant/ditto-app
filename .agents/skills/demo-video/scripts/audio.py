@@ -883,7 +883,7 @@ def palette_sfx(cfg: dict, cut: Cut, n: int, has_intro: bool, work: Path, manife
             sig, dt, g = fx.hit(e["type"])
             chime_lag = 0.05 if e["type"] in ("success", "card") else 0.0
             place(buf, sig, max(0.0, sc["start"] + e["t"] + chime_lag + dt), g)
-        if i and fx.enabled("tab"):
+        if i and fx.enabled("tab") and fx.thin("tab", sc["start"] - 0.12):
             sig, dt, g = fx.hit("tab")
             place(buf, sig, sc["start"] - 0.12 + dt, g)
     if has_intro:
