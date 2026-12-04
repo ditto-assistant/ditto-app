@@ -241,6 +241,29 @@ class ElevenLabs(Base):
         self.assertEqual(http.calls, [])
         self.assertEqual(seen, [("bf_emma", 1.1), ("bf_emma", 1.1)])
 
+    def test_undecodable_audio_follows_the_fallback_rule_and_is_not_cached(self):
+        os.environ["ELEVENLABS_API_KEY"] = KEY
+
+        def garbage(url, headers, body, timeout):
+            return 200, json.dumps({"audio_base64": base64.b64encode(b"not audio").decode()}).encode()
+
+        self.assertEqual(self.run_tts(self.manifest({"voiceId": "v", "outputFormat": "wav_24000"}), http=garbage), 2)
+        self.assertIn("could not decode wav_24000 audio", "\n".join(self.logs))
+        self.assertEqual(list((self.work / "audio/tts-cache").glob("*")) if (self.work / "audio/tts-cache").exists() else [], [])
+        self.assertEqual(self.run_tts(self.manifest({"voiceId": "v", "outputFormat": "wav_24000", "fallback": "kokoro"}), http=garbage), 0)
+        self.assert_no_key_anywhere()
+
+    def test_damaged_cache_entry_is_fetched_again(self):
+        os.environ["ELEVENLABS_API_KEY"] = KEY
+        http = FakeEL()
+        m = self.manifest({"voiceId": "v", "outputFormat": "wav_24000"})
+        self.run_tts(m, http=http)
+        for f in (self.work / "audio/tts-cache").glob("*.wav"):
+            f.write_bytes(b"truncated")
+        self.assertEqual(self.run_tts(m, http=http), 0)
+        self.assertEqual(len(http.calls), 4)
+        self.assertEqual(list((self.work / "audio/tts-cache").glob("*.part")), [])
+
     def test_pcm_and_mp3_formats_decode(self):
         pcm = (np.sin(np.arange(2400) / 5) * 8000).astype("<i2").tobytes()
         v, sr = tts.decode(pcm, "pcm_24000")

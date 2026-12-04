@@ -112,18 +112,32 @@ def cache_key(voice: str, body: dict, fmt: str) -> str:
 
 
 def decode(audio: bytes, fmt: str) -> tuple[np.ndarray, int]:
-    codec, rate = fmt.split("_")[0], int(fmt.split("_")[1])
-    if codec == "pcm":
-        return np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768, rate
+    """Audio bytes -> (mono samples, rate). Any failure is a TTSError, so the
+    manifest's fallback rule applies to bad audio too."""
     try:
-        v, sr = sf.read(io.BytesIO(audio))
-    except Exception:  # an mp3 on an old libsndfile: decode with ffmpeg
-        with tempfile.TemporaryDirectory() as d:
-            src, wav = Path(d) / f"in.{codec}", Path(d) / "out.wav"
-            src.write_bytes(audio)
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), str(wav)], check=True)
-            v, sr = sf.read(wav)
+        codec, rate = fmt.split("_")[0], int(fmt.split("_")[1])
+        if codec == "pcm":
+            v, sr = np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768, rate
+        else:
+            try:
+                v, sr = sf.read(io.BytesIO(audio))
+            except Exception:  # an mp3 on an old libsndfile: decode with ffmpeg
+                with tempfile.TemporaryDirectory() as d:
+                    src, wav = Path(d) / f"in.{codec}", Path(d) / "out.wav"
+                    src.write_bytes(audio)
+                    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), str(wav)], check=True, capture_output=True)
+                    v, sr = sf.read(wav)
+        if not len(v):
+            raise ValueError("empty audio")
+    except Exception as e:
+        raise TTSError(f"could not decode {fmt} audio ({type(e).__name__})") from None
     return (v.mean(axis=1) if v.ndim > 1 else v), sr
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
 
 
 def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost, redact: Redactor,
@@ -133,8 +147,11 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
     h = cache_key(voice, body, fmt)
     audio_f, align_f = cache / f"{h}.{fmt.split('_')[0]}", cache / f"{h}.align.json"
     if use_cache and audio_f.exists():
-        align = json.loads(align_f.read_text()) if align_f.exists() else None
-        return *decode(audio_f.read_bytes(), fmt), align, True
+        try:
+            align = json.loads(align_f.read_text()) if align_f.exists() else None
+            return *decode(audio_f.read_bytes(), fmt), align, True
+        except (TTSError, ValueError, OSError):
+            pass  # a damaged cache entry: request the line again
 
     url = f"{base.rstrip('/')}/v1/text-to-speech/{voice}/with-timestamps?output_format={fmt}"
     headers = {"xi-api-key": key, "Content-Type": "application/json", "Accept": "application/json"}
@@ -159,11 +176,14 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
     if al and al.get("characters"):
         align = {"text": text, "characters": al["characters"],
                  "start": al["character_start_times_seconds"], "end": al["character_end_times_seconds"]}
+    v, sr = decode(audio, fmt)  # validate before anything reaches the cache
     cache.mkdir(parents=True, exist_ok=True)
-    audio_f.write_bytes(audio)
     if align:
-        align_f.write_text(json.dumps(align, ensure_ascii=False))
-    return *decode(audio, fmt), align, False
+        write_atomic(align_f, json.dumps(align, ensure_ascii=False).encode())
+    elif align_f.exists():
+        align_f.unlink()
+    write_atomic(audio_f, audio)  # last: its presence marks a complete entry
+    return v, sr, align, False
 
 
 def describe(status: int, raw: bytes) -> str:

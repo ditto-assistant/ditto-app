@@ -34,6 +34,17 @@ class Aligned(unittest.TestCase):
         self.assertAlmostEqual(edges[1], al["start"][i] - 0.1)  # switch just before "Discord"
         self.assertAlmostEqual(edges[2], al["end"][-1] + 0.25)
 
+    def test_repeated_words_do_not_pull_a_cue_back(self):
+        # "Ditto" starts the second cue and also sits inside the first one
+        text = ("Save the token and Ditto keeps it in your encrypted Secrets. "
+                "Ditto then registers the slash command in your server for everyone.")
+        chunks = captions.split_cues(text)
+        self.assertEqual(len(chunks), 2)
+        al = fake_align(text)
+        edges = captions.aligned_edges(chunks, text, al)
+        second = text.index("Ditto then")
+        self.assertAlmostEqual(edges[1], al["start"][second], delta=0.11)
+
     def test_caption_override_maps_by_share_to_a_word_start(self):
         spoken = "Now anyone can type slash ditto, and get answers from your Ditto, with its memory, under your bot's own name."
         shown = "Now anyone can type /ditto and get answers from your Ditto, with its memory, under your bot's own name."

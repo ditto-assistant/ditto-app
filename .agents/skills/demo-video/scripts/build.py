@@ -68,11 +68,17 @@ OUTRO = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format
 
 
 if AUDIO_ONLY:
-    if not (TMP / "video.mp4").exists():
-        sys.exit(f"--audio-only needs a full build first: {TMP / 'video.mp4'} is missing")
+    missing = [f for f in ("video.mp4", "timeline.json") if not (TMP / f).exists()]
+    if missing:
+        sys.exit(f"--audio-only needs a complete full build first: missing {', '.join(missing)} in {TMP}")
     MAIN_END = json.loads((TMP / "timeline.json").read_text())[-1]
     MAIN_END = MAIN_END["start"] + MAIN_END["dur"]
     TOTAL = MAIN_END + (OUTRO - XF if outro else 0)
+    pic = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(TMP / "video.mp4")],
+                               capture_output=True, text=True, check=True).stdout)
+    if abs(pic - TOTAL) > 0.25:
+        sys.exit(f"--audio-only: the soundtrack would run {TOTAL:.2f}s but the built picture is {pic:.2f}s "
+                 "(intro/outro or scenes changed since the last full build); run a full build")
     timeline = audio.cut_from_build(W, TOTAL, MAIN_END, INTRO, XF).timeline
 else:
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(CH / "mask_full.png"), "-vf", "crop=1600:900:0:0,format=gray", str(CH / "mask.png")])

@@ -102,14 +102,12 @@ def aligned_edges(chunks: list[str], spoken: str, align: dict) -> list[float] | 
     caption = " ".join(chunks)
     cuts: list[int] = []  # index in `spoken` where each later chunk begins
     if caption == " ".join(spoken.split()):
-        pos = 0
-        for c in chunks:
-            i = spoken.find(c.split()[0], pos)
-            if i < 0:
-                return None
-            cuts.append(i)
-            pos = i + len(c.split()[0])
-        cuts = cuts[1:]
+        # same words: each later chunk begins at a known word index
+        word_starts = [m.start() for m in re.finditer(r"\S+", spoken)]
+        w = 0
+        for c in chunks[:-1]:
+            w += len(c.split())
+            cuts.append(word_starts[w])
     else:
         total, acc = sum(len(c) for c in chunks), 0
         for c in chunks[:-1]:
