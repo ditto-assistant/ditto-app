@@ -143,7 +143,20 @@ export default function (pi) {
     }),
   );
 
-  if (process.platform === "darwin") {
+  const configuredServices =
+    typeof process.env.DITTO_CHANNEL_SERVICES === "string" &&
+    process.env.DITTO_CHANNEL_SERVICES.trim()
+      ? new Set(
+          process.env.DITTO_CHANNEL_SERVICES.split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
+      : null
+  const slackEnabled = configuredServices
+    ? configuredServices.has("slack")
+    : process.platform === "darwin"
+
+  if (slackEnabled) {
     register(
       pi,
       "local_slack_list_workspaces",

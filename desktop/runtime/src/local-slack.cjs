@@ -340,7 +340,10 @@ function readLevelDbWal(buf, emitEntry) {
       const length = buf.readUInt16LE(pos + 4)
       const fragType = buf[pos + 6]
       pos += 7
-      if (fragType === 0 || pos + length > blockEnd) break
+      if (fragType === 0 || fragType > 4 || pos + length > blockEnd) {
+        pending = []
+        break
+      }
       const slice = buf.subarray(pos, pos + length)
       pos += length
       if (fragType === 1) {
@@ -501,11 +504,14 @@ function readSlackIndexedDbManifest(leveldbDir) {
     })
   }
 
-  // Scan newest LevelDB files first within an aggregate byte/file budget.
+  // Scan newest LevelDB file numbers first (numeric order so 1000000.ldb > 999999.ldb).
+  const parseFileNum = (name) => {
+    const m = /^(\d+)\.(?:ldb|sst|log)$/.exec(name)
+    return m ? Number.parseInt(m[1], 10) : -1
+  }
   const files = names
     .filter((name) => name.endsWith(".ldb") || name.endsWith(".sst") || name.endsWith(".log"))
-    .sort()
-    .reverse()
+    .sort((a, b) => parseFileNum(b) - parseFileNum(a) || b.localeCompare(a))
 
   let filesRead = 0
   let bytesRead = 0
@@ -785,6 +791,8 @@ function parseRootStateWorkspaces(parsed) {
 
 function readRootState(slackDir) {
   const filePath = path.join(slackDir, "storage", "root-state.json")
+  const stFile = fs.statSync(filePath)
+  if (!stFile.isFile() || stFile.size === 0 || stFile.size > MAX_ROOT_STATE_BYTES) return null
   const raw = fs.readFileSync(filePath, "utf8")
   const parsed = JSON.parse(raw)
   const workspaces = parseRootStateWorkspaces(parsed)
@@ -1651,6 +1659,7 @@ class LocalSlackReader {
 
     const workspaces = new Map()
     const seenKeys = new Set()
+    let blobPermDenied = false
 
     // 1. Resolve active snapshots from LevelDB (external blobs + inline values)
     const manifest = readSlackIndexedDbManifest(ldbDir)
@@ -1671,21 +1680,8 @@ class LocalSlackReader {
         }
       } catch (err) {
         if (isPermissionError(err)) {
-          return {
-            probe: {
-              state: "permission_denied",
-              dir: probe.dir,
-              installKind: probe.installKind,
-              permissionRequired:
-                probe.installKind === "appstore"
-                  ? "app_data_or_full_disk_access"
-                  : "full_disk_access",
-              detail:
-                "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
-            },
-            workspaces: new Map(),
-            permissionDenied: true,
-          }
+          // Keep decoding remaining blobs so one unreadable file does not discard other workspaces.
+          blobPermDenied = true
         }
       }
     }
@@ -1729,6 +1725,21 @@ class LocalSlackReader {
           // Ignore non-Redux blobs.
         }
       }
+    }
+
+    if (workspaces.size === 0 && blobPermDenied) {
+      const deniedProbe = {
+        state: "permission_denied",
+        dir: probe.dir,
+        installKind: probe.installKind,
+        permissionRequired:
+          probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
+        detail:
+          probe.installKind === "appstore"
+            ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+            : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+      }
+      return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
     }
 
     const snapshot = {
@@ -1834,10 +1845,13 @@ class LocalSlackReader {
         latestByCompositeKey.set(composite, { seq, type, parsed, value: Buffer.from(value) })
       }
 
+      const parseFileNum = (name) => {
+        const m = /^(\d+)\.(?:ldb|sst|log)$/.exec(name)
+        return m ? Number.parseInt(m[1], 10) : -1
+      }
       const tableFiles = ldbNames
         .filter((name) => name.endsWith(".ldb") || name.endsWith(".sst") || name.endsWith(".log"))
-        .sort()
-        .reverse()
+        .sort((a, b) => parseFileNum(b) - parseFileNum(a) || b.localeCompare(a))
       let filesRead = 0
       let bytesRead = 0
       for (const name of tableFiles) {
@@ -1893,6 +1907,7 @@ class LocalSlackReader {
 
       const workspaces = new Map()
       const seenKeys = new Set()
+      let blobPermDenied = false
 
       for (const ref of blobs) {
         const dedupeKey = ref.teamId ? `${ref.teamId}:${ref.userId}` : ref.key
@@ -1911,21 +1926,8 @@ class LocalSlackReader {
           }
         } catch (err) {
           if (isPermissionError(err)) {
-            return {
-              probe: {
-                state: "permission_denied",
-                dir: probe.dir,
-                installKind: probe.installKind,
-                permissionRequired:
-                  probe.installKind === "appstore"
-                    ? "app_data_or_full_disk_access"
-                    : "full_disk_access",
-                detail:
-                  "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
-              },
-              workspaces: new Map(),
-              permissionDenied: true,
-            }
+            // Keep decoding remaining blobs so one unreadable file does not discard other workspaces.
+            blobPermDenied = true
           }
         }
       }
@@ -1970,6 +1972,21 @@ class LocalSlackReader {
             // Ignore non-Redux blobs.
           }
         }
+      }
+
+      if (workspaces.size === 0 && blobPermDenied) {
+        const deniedProbe = {
+          state: "permission_denied",
+          dir: probe.dir,
+          installKind: probe.installKind,
+          permissionRequired:
+            probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
+          detail:
+            probe.installKind === "appstore"
+              ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+              : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        }
+        return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
       }
 
       const snapshot = {

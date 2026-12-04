@@ -506,7 +506,11 @@ export default function DesktopLocalShell() {
         (a) => a && a.connected && a.accountId
       )
       let rows: LocalConversation[] = []
+      let failedAccounts = 0
+      let totalAttempts = 0
+      let firstError = ""
       if (connectedAccts.length > 1) {
+        totalAttempts = connectedAccts.length
         const lists = await Promise.all(
           connectedAccts.map((acct) =>
             channels
@@ -516,22 +520,54 @@ export default function DesktopLocalShell() {
                   row.accountId ? row : { ...row, accountId: acct.accountId }
                 )
               )
-              .catch(() => [] as LocalConversation[])
+              .catch((err) => {
+                failedAccounts += 1
+                if (!firstError) {
+                  firstError =
+                    err instanceof Error ? err.message : String(err ?? "")
+                }
+                return [] as LocalConversation[]
+              })
           )
         )
         rows = lists.flat()
       } else {
+        totalAttempts = 1
         const singleAcctId = connectedAccts[0]?.accountId
-        const items = await channels
-          .channelConversations("slack")
-          .catch(() => [] as LocalConversation[])
-        rows = (Array.isArray(items) ? items : []).map((row) =>
-          row.accountId || !singleAcctId
-            ? row
-            : { ...row, accountId: singleAcctId }
-        )
+        try {
+          const items = await channels.channelConversations("slack")
+          rows = (Array.isArray(items) ? items : []).map((row) =>
+            row.accountId || !singleAcctId
+              ? row
+              : { ...row, accountId: singleAcctId }
+          )
+        } catch (err) {
+          failedAccounts = 1
+          firstError = err instanceof Error ? err.message : String(err ?? "")
+        }
       }
       if (req !== slackReqSeq) return
+      // Invalidate stale search results whenever the channel snapshot refreshes.
+      slackSearchReqSeq += 1
+      if (slackSearchTimer !== undefined) {
+        clearTimeout(slackSearchTimer)
+        slackSearchTimer = undefined
+      }
+      setSlackSearchHits([])
+      if (failedAccounts > 0 && failedAccounts === totalAttempts) {
+        setSlackChannels([])
+        clearLocalSlackViewer()
+        setSlackLoadError(
+          firstError || t(msg("Could not load cached Slack channels."))
+        )
+        return
+      }
+      if (failedAccounts > 0) {
+        toast.error(
+          firstError ||
+            t(msg("Some local Slack workspaces could not be loaded."))
+        )
+      }
       setSlackChannels(rows)
     } catch (err) {
       if (req !== slackReqSeq) return
@@ -1221,7 +1257,9 @@ export default function DesktopLocalShell() {
                     </div>
                   </div>
                   <Show
-                    when={slackStatus()?.connected}
+                    when={
+                      Boolean(slackStatus()?.connected) && !slackLoadError()
+                    }
                     fallback={
                       <div
                         class="desktop-local-slack-permission"

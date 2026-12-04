@@ -379,10 +379,12 @@ class LocalChannels {
         : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
     this.localSlack =
-      options?.localSlack ||
-      new LocalSlackReader(
-        options?.slackDataDirs ? { dataDirs: options.slackDataDirs } : undefined,
-      );
+      options?.localSlack === false
+        ? null
+        : options?.localSlack ||
+          new LocalSlackReader(
+            options?.slackDataDirs ? { dataDirs: options.slackDataDirs } : undefined,
+          );
     this.cache = new Map();
     this.cacheVersions = new Map();
     this.serviceCacheVersions = new Map();
@@ -553,6 +555,15 @@ class LocalChannels {
       }
     }
     if (service === "slack") {
+      if (!this.localSlack) {
+        return {
+          connected: false,
+          configured: false,
+          readOnly: true,
+          detail: "Local Slack reader is disabled in this runtime.",
+          accounts: [],
+        };
+      }
       return this.localSlack.statusAsync();
     }
     const client = this.sidecar(service);

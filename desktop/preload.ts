@@ -24,7 +24,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   identity: identityBridge,
   channels: {
     messagesSettings: () => channelCall("messages-settings", "imessage"),
-    slackSettings: () => channelCall("messages-settings", "slack"),
+    ...(process.platform === "darwin"
+      ? { slackSettings: () => channelCall("messages-settings", "slack") }
+      : {}),
     channelStatus: (service: string) => channelCall("status", service),
     channelAccounts: (service: string) => channelCall("accounts", service),
     channelSetMultiAccount: (enabled: boolean) =>

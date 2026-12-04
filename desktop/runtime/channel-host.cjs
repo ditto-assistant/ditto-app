@@ -508,6 +508,16 @@ class ChannelRuntime {
         )
       }
       case "login": {
+        if (
+          serviceCapability(service)?.readOnly ||
+          serviceCapability(service)?.loginMethod === "system"
+        ) {
+          throw new Error(
+            service === "slack"
+              ? "Local Slack reads Slack Desktop data directly via macOS permissions and does not require sign-in."
+              : `${service} uses system permissions and does not support manual sign-in.`
+          )
+        }
         const options = args[0] && typeof args[0] === "object" ? args[0] : {}
         const addAccount = Boolean(options.addAccount)
         if (
