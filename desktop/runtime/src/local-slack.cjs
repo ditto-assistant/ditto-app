@@ -1511,10 +1511,17 @@ class LocalSlackReader {
       : typeof options.dataDir === "string" && options.dataDir.trim()
         ? [{ kind: "custom", dir: options.dataDir.trim() }]
         : null
+    const normalizedDownloadDirs = Array.isArray(options.downloadDirs)
+      ? [
+          ...new Set(
+            options.downloadDirs
+              .map((dir) => (typeof dir === "string" ? dir.trim() : ""))
+              .filter((dir) => dir && path.isAbsolute(dir))
+          ),
+        ]
+      : []
     this.customDownloadDirs =
-      Array.isArray(options.downloadDirs) && options.downloadDirs.length > 0
-        ? options.downloadDirs
-        : null
+      normalizedDownloadDirs.length > 0 ? normalizedDownloadDirs : null
     this.cacheTtlMs =
       typeof options.cacheTtlMs === "number" && options.cacheTtlMs >= 0
         ? options.cacheTtlMs
@@ -1523,11 +1530,15 @@ class LocalSlackReader {
   }
 
   approvedDownloadRoots() {
-    if (this.customDownloadDirs) return [...this.customDownloadDirs]
     const roots = [path.join(this.homeDir, "Downloads")]
-    if (this.customDirs) {
-      for (const entry of this.customDirs) {
-        roots.push(path.join(path.dirname(entry.dir), "Downloads"))
+    for (const entry of defaultMacSlackCandidates(this.homeDir)) {
+      if (entry.kind === "appstore") {
+        roots.push(path.resolve(entry.dir, "..", "..", "..", "Downloads"))
+      }
+    }
+    if (this.customDownloadDirs) {
+      for (const dir of this.customDownloadDirs) {
+        roots.push(dir)
       }
     }
     return [...new Set(roots)]

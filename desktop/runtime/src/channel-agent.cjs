@@ -6,13 +6,24 @@ const {
   serviceCapability,
 } = require("./account-mux.cjs")
 
+function normalizeSizeBytes(record) {
+  const raw = record.size !== undefined ? record.size : record.sizeBytes
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && raw.trim()
+        ? Number(raw)
+        : Number.NaN
+  return Number.isFinite(num) && num >= 0 ? num : 0
+}
+
 function projectSlackAttachment(att) {
   if (!att || typeof att !== "object") return null
   return {
     id: typeof att.id === "string" ? att.id : "",
     filename: typeof att.filename === "string" ? att.filename : "",
     contentType: typeof att.contentType === "string" ? att.contentType : "",
-    sizeBytes: Number.isFinite(att.sizeBytes) ? att.sizeBytes : 0,
+    sizeBytes: normalizeSizeBytes(att),
     downloadedOnDisk: Boolean(att.downloadedOnDisk),
   }
 }
@@ -27,7 +38,7 @@ function projectSlackFile(file) {
     title: typeof file.title === "string" ? file.title : "",
     contentType: typeof file.contentType === "string" ? file.contentType : "",
     filetype: typeof file.filetype === "string" ? file.filetype : "",
-    sizeBytes: Number.isFinite(file.sizeBytes) ? file.sizeBytes : 0,
+    sizeBytes: normalizeSizeBytes(file),
     createdAt: typeof file.createdAt === "string" ? file.createdAt : "",
     downloadedOnDisk: Boolean(file.downloadedOnDisk),
   }

@@ -134,12 +134,11 @@ function buildLevelDbWal(entries) {
   return Buffer.concat([recHdr, batch])
 }
 
-function createSyntheticSlackFixture(rootDir) {
+function createSyntheticSlackFixture(rootDir, { downloadDir = path.join(rootDir, "Downloads") } = {}) {
   const slackDir = path.join(rootDir, "Slack")
   const storageDir = path.join(slackDir, "storage")
   const ldbDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.leveldb")
   const blobDir = path.join(slackDir, "IndexedDB", "https_app.slack.com_0.indexeddb.blob", "2", "10")
-  const downloadDir = path.join(rootDir, "Downloads")
   fs.mkdirSync(downloadDir, { recursive: true })
   const downloadFile = path.join(downloadDir, "quarterly-plan.pdf")
   fs.mkdirSync(storageDir, { recursive: true })
@@ -564,16 +563,19 @@ test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest s
   assert.doesNotMatch(keylessA.accountId, /[:\s/\\]/)
 })
 
-test("Slack channel-agent strips localPath while preserving attachment metadata, and packets confine Slack downloads to approved roots", async (t) => {
+test("Slack channel-agent strips localPath while preserving attachment metadata and sizes, and packets confine Slack downloads to explicit/default approved roots", async (t) => {
   const { createKnowledgePacket } = require("../src/packets.cjs")
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-pkt-"))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const { slackDir } = createSyntheticSlackFixture(root)
+  const customDownloadDir = path.join(root, "custom-slack-saves")
+  const { slackDir } = createSyntheticSlackFixture(root, { downloadDir: customDownloadDir })
 
+  // Custom data dir + distinct configured download dir (not a guessed sibling Downloads/).
   const runtime = new ChannelRuntime({
     home: path.join(root, "state"),
     binaryDir: path.join(root, "bin"),
     slackDataDirs: [slackDir],
+    slackDownloadDirs: [customDownloadDir],
   })
   t.after(async () => runtime.close())
 
@@ -596,19 +598,22 @@ test("Slack channel-agent strips localPath while preserving attachment metadata,
   assert.equal(readRes.status, 200)
   assert.equal(readRes.json.messages[0].attachments.length, 1)
   assert.equal(readRes.json.messages[0].attachments[0].filename, "quarterly-plan.pdf")
+  assert.equal(readRes.json.messages[0].attachments[0].sizeBytes, 24)
   assert.equal(readRes.json.messages[0].attachments[0].downloadedOnDisk, true)
   assert.equal("localPath" in readRes.json.messages[0].attachments[0], false)
 
   const searchRes = await callBridge({ service: "slack", action: "search_messages", query: "quarterly-plan" })
   assert.equal(searchRes.status, 200)
+  assert.equal(searchRes.json.results[0].attachments[0].sizeBytes, 24)
   assert.equal("localPath" in searchRes.json.results[0].attachments[0], false)
 
   const filesRes = await callBridge({ service: "slack", action: "list_files", downloadedOnly: true })
   assert.equal(filesRes.status, 200)
   assert.equal(filesRes.json.files.length, 1)
+  assert.equal(filesRes.json.files[0].sizeBytes, 24)
   assert.equal("localPath" in filesRes.json.files[0], false)
 
-  // File inside approved Downloads/ root is localized into the packet.
+  // File inside explicitly configured custom download dir is localized into the packet.
   const packet = await runtime.call("packet", "slack", "C0ENG00001", "T0DEMO0001")
   const manifest = JSON.parse(fs.readFileSync(path.join(packet.folder, "manifest.json"), "utf8"))
   assert.equal(manifest.attachments.length, 1)
@@ -618,38 +623,86 @@ test("Slack channel-agent strips localPath while preserving attachment metadata,
     "%PDF-1.4 synthetic fixture"
   )
 
-  // File outside approved download roots is refused (never copied into packet).
-  const secretFile = path.join(root, "outside-secret.txt")
-  fs.writeFileSync(secretFile, "DO_NOT_COPY_OUTSIDE_ROOT")
-  const fakeChannels = {
-    localSlack: { approvedDownloadRoots: () => [path.join(root, "Downloads")] },
-    conversations: async () => [{ id: "C0OUT00001", title: "outside-test" }],
+  // Sibling Downloads/ next to a custom Slack data dir is NOT implicitly approved.
+  const siblingRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-sibling-"))
+  t.after(() => fs.rmSync(siblingRoot, { recursive: true, force: true }))
+  const { slackDir: siblingSlackDir } = createSyntheticSlackFixture(siblingRoot)
+  const unconfiguredRuntime = new ChannelRuntime({
+    home: path.join(siblingRoot, "state"),
+    binaryDir: path.join(siblingRoot, "bin"),
+    slackDataDirs: [siblingSlackDir],
+  })
+  t.after(async () => unconfiguredRuntime.close())
+  const siblingPacket = await unconfiguredRuntime.call("packet", "slack", "C0ENG00001", "T0DEMO0001")
+  const siblingManifest = JSON.parse(
+    fs.readFileSync(path.join(siblingPacket.folder, "manifest.json"), "utf8")
+  )
+  assert.equal(siblingManifest.attachments[0].status, "unavailable")
+  assert.match(siblingManifest.attachments[0].error, /approved download directories/i)
+
+  // Default App Store Slack candidate approves its container Data/Downloads directory
+  // while still rejecting arbitrary outside files.
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-appstore-"))
+  t.after(() => fs.rmSync(fakeHome, { recursive: true, force: true }))
+  const appStoreDownloads = path.join(
+    fakeHome,
+    "Library",
+    "Containers",
+    "com.tinyspeck.slackmacgap",
+    "Data",
+    "Downloads"
+  )
+  fs.mkdirSync(appStoreDownloads, { recursive: true })
+  const appStoreFile = path.join(appStoreDownloads, "container-note.txt")
+  fs.writeFileSync(appStoreFile, "APP_STORE_CONTAINER_DOWNLOAD")
+  const outsideFile = path.join(fakeHome, "outside-secret.txt")
+  fs.writeFileSync(outsideFile, "DO_NOT_COPY_OUTSIDE_ROOT")
+
+  const appStoreReader = new LocalSlackReader({ platform: "darwin", homeDir: fakeHome })
+  assert.ok(
+    appStoreReader.approvedDownloadRoots().includes(appStoreDownloads),
+    "default App Store Slack container Data/Downloads must be approved"
+  )
+  const appStoreChannels = {
+    localSlack: appStoreReader,
+    conversations: async () => [{ id: "C0APP00001", title: "appstore-test" }],
     messages: async () => [
       {
         id: "1760000100.000100",
-        content: "poisoned path",
+        content: "app store attachments",
         timestamp: "2026-10-09T12:00:00.000Z",
         author: { displayName: "Tester" },
         attachments: [
           {
+            id: "F0APP00001",
+            filename: "container-note.txt",
+            downloadedOnDisk: true,
+            localPath: appStoreFile,
+          },
+          {
             id: "F0OUT00001",
             filename: "outside-secret.txt",
             downloadedOnDisk: true,
-            localPath: secretFile,
+            localPath: outsideFile,
           },
         ],
       },
     ],
   }
-  const blockedPacket = await createKnowledgePacket(
-    path.join(root, "blocked-packets"),
-    fakeChannels,
+  const appStorePacket = await createKnowledgePacket(
+    path.join(fakeHome, "packets"),
+    appStoreChannels,
     "slack",
-    "C0OUT00001"
+    "C0APP00001"
   )
-  const blockedManifest = JSON.parse(
-    fs.readFileSync(path.join(blockedPacket.folder, "manifest.json"), "utf8")
+  const appStoreManifest = JSON.parse(
+    fs.readFileSync(path.join(appStorePacket.folder, "manifest.json"), "utf8")
   )
-  assert.equal(blockedManifest.attachments[0].status, "unavailable")
-  assert.match(blockedManifest.attachments[0].error, /approved download directories/i)
+  assert.equal(appStoreManifest.attachments[0].status, "localized")
+  assert.equal(
+    fs.readFileSync(path.join(appStorePacket.folder, appStoreManifest.attachments[0].path), "utf8"),
+    "APP_STORE_CONTAINER_DOWNLOAD"
+  )
+  assert.equal(appStoreManifest.attachments[1].status, "unavailable")
+  assert.match(appStoreManifest.attachments[1].error, /approved download directories/i)
 })

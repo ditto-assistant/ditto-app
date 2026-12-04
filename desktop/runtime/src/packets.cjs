@@ -138,7 +138,17 @@ async function createKnowledgePacket(
               const approvedRoots =
                 typeof channels?.localSlack?.approvedDownloadRoots === "function"
                   ? channels.localSlack.approvedDownloadRoots()
-                  : [path.join(os.homedir(), "Downloads")];
+                  : [
+                      path.join(os.homedir(), "Downloads"),
+                      path.join(
+                        os.homedir(),
+                        "Library",
+                        "Containers",
+                        "com.tinyspeck.slackmacgap",
+                        "Data",
+                        "Downloads",
+                      ),
+                    ];
               const lstat = await fs.lstat(slackLocalPath);
               if (!lstat.isFile() || lstat.isSymbolicLink()) {
                 throw new Error("Local Slack attachment is not a regular file.");

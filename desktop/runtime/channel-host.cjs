@@ -278,6 +278,7 @@ class ChannelRuntime {
     googleMessagesDeps = undefined,
     localSlack = undefined,
     slackDataDirs = undefined,
+    slackDownloadDirs = undefined,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -318,6 +319,7 @@ class ChannelRuntime {
       googleMessagesDeps,
       localSlack,
       slackDataDirs,
+      slackDownloadDirs,
     })
     this.supportedServices = new Set([
       ...services,

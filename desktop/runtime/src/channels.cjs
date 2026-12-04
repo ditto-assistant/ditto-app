@@ -378,12 +378,28 @@ class LocalChannels {
           })
         : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
+    const envSlackDownloadDirs =
+      typeof process.env.DITTO_LOCAL_SLACK_DOWNLOAD_DIRS === "string"
+        ? process.env.DITTO_LOCAL_SLACK_DOWNLOAD_DIRS.split(path.delimiter)
+            .map((dir) => dir.trim())
+            .filter((dir) => dir && path.isAbsolute(dir))
+        : [];
+    const configuredSlackDownloadDirs = [
+      ...(Array.isArray(options?.slackDownloadDirs) ? options.slackDownloadDirs : []),
+      ...envSlackDownloadDirs,
+    ];
+    const localSlackOptions = {
+      ...(options?.slackDataDirs ? { dataDirs: options.slackDataDirs } : {}),
+      ...(configuredSlackDownloadDirs.length > 0
+        ? { downloadDirs: configuredSlackDownloadDirs }
+        : {}),
+    };
     this.localSlack =
       options?.localSlack === false
         ? null
         : options?.localSlack ||
           new LocalSlackReader(
-            options?.slackDataDirs ? { dataDirs: options.slackDataDirs } : undefined,
+            Object.keys(localSlackOptions).length > 0 ? localSlackOptions : undefined,
           );
     this.cache = new Map();
     this.cacheVersions = new Map();
