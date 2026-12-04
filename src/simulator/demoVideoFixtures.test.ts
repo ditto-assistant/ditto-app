@@ -5,8 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   DEMO_AUSTIN_PAIR,
+  DEMO_AUSTIN_SUBJECT,
   demoMemoryPersonaActive,
   demoPersonaAboutMeReply,
+  demoPersonaGraph,
+  demoPersonaSubjects,
   isDemoPersonaPair,
 } from "./demoMemoryPersona"
 import {
@@ -162,5 +165,36 @@ describe("share-memory friendships", () => {
     const maya = await friendsOf("?demo&scenario=share-memory")
     expect(maya).toContain("sampatel")
     expect(maya).not.toContain("mayarivera")
+  })
+})
+
+describe("demo memory persona after a delete", () => {
+  const austinGone = (id: string) => id === DEMO_AUSTIN_PAIR
+
+  it("reads the whole new city in any case", () => {
+    const ask = (text: string) =>
+      demoPersonaAboutMeReply(text, austinGone)?.text ?? ""
+    expect(
+      ask("I moved to New York in May. What do you know about me?")
+    ).toContain("living in New York with")
+    expect(ask("i moved to denver, what do you know about me now?")).toContain(
+      "living in Denver with"
+    )
+  })
+
+  it("drops a subject whose only memory is deleted, from lists and the graph", () => {
+    const titles = (rows: { subjectText: string }[]) =>
+      rows.map((row) => row.subjectText)
+    expect(titles(demoPersonaSubjects(() => false))).toContain("Austin")
+    expect(titles(demoPersonaSubjects(austinGone))).not.toContain("Austin")
+
+    const graph = demoPersonaGraph(new URLSearchParams(), austinGone)
+    expect(graph.nodes.map((node) => node.id)).not.toContain(
+      DEMO_AUSTIN_SUBJECT
+    )
+    for (const edge of graph.edges as { src: string; dst: string }[]) {
+      expect(edge.src).not.toBe(DEMO_AUSTIN_SUBJECT)
+      expect(edge.dst).not.toBe(DEMO_AUSTIN_SUBJECT)
+    }
   })
 })

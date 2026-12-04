@@ -268,7 +268,8 @@ function subjectCatalog(): Map<string, SimulatorSubjectRecord> {
     catalog.set(subject.id, { ...subject })
   }
   if (demoMemoryPersonaActive())
-    for (const subject of demoPersonaSubjects()) add(subject)
+    for (const subject of demoPersonaSubjects(isSimulatorPairDeleted))
+      add(subject)
   for (const node of simulatorGraphSubjects) {
     add({
       id: node.id,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { findSimulatorRecipe } from "./mockRecipes"
 import { handleSimulatorRoutes } from "./routes"
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
@@ -38,5 +39,38 @@ describe("applySimulatorWorkflow schedules", () => {
     expect(reapplied.action).toBe("update")
     expect(reapplied.changes).toEqual(["schedule"])
     expect(scheduleRow(created.workflowId)?.cronExpr).toBe("0 9 * * 1")
+  })
+})
+
+describe("applySimulatorWorkflow validation and renames", () => {
+  it("refuses what the save routes refuse, and changes nothing", () => {
+    const gated: SimulatorWorkflowDefinition = {
+      slug: "apply-test-gated",
+      name: "Apply test gated",
+      steps: [
+        {
+          key: "tidy",
+          name: "Tidy",
+          kind: "script",
+          script: 'tools.delete_memory({ "pairId": "x" })',
+        },
+      ],
+    }
+    expect(() => applySimulatorWorkflow(gated)).toThrow(/delete_memory/)
+    expect(findSimulatorRecipe("sim-workflow-apply-test-gated")).toBeUndefined()
+  })
+
+  it("renames the schedule row with the workflow", () => {
+    const first = applySimulatorWorkflow({
+      ...definition,
+      slug: "apply-test-rename",
+    })
+    const renamed = applySimulatorWorkflow({
+      ...definition,
+      slug: "apply-test-rename",
+      name: "Renamed watch",
+    })
+    expect(renamed.changes).toEqual(["name"])
+    expect(scheduleRow(first.workflowId)?.name).toBe("Renamed watch")
   })
 })

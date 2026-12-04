@@ -395,9 +395,32 @@ const subjectRecord = (subject: DemoSubject) => ({
   isKeySubject: subject.id === "demo-subject-chicago-marathon",
 })
 
+/** Whether a pair was deleted (memoryFixtures' isSimulatorPairDeleted). */
+type IsDeleted = (pairID: string) => boolean
+
+/**
+ * The subjects as they stand: each loses one memory per deleted pair about
+ * it, and one with none left is gone, as the backend's counts follow deletes.
+ */
+function liveSubjects(isDeleted: IsDeleted): DemoSubject[] {
+  const lost = new Map<string, number>()
+  for (const pair of PAIRS)
+    if (isDeleted(pair.id))
+      for (const slug of pair.subjects) {
+        const id = `demo-subject-${slug}`
+        lost.set(id, (lost.get(id) ?? 0) + 1)
+      }
+  return SUBJECTS.map((subject) => ({
+    ...subject,
+    pairCount: subject.pairCount - (lost.get(subject.id) ?? 0),
+  })).filter((subject) => subject.pairCount > 0)
+}
+
 /** Subjects for `/kg/subjects/top` and the subject catalog, largest first. */
-export const demoPersonaSubjects = () =>
-  [...SUBJECTS].sort((a, b) => b.pairCount - a.pairCount).map(subjectRecord)
+export const demoPersonaSubjects = (isDeleted: IsDeleted) =>
+  liveSubjects(isDeleted)
+    .sort((a, b) => b.pairCount - a.pairCount)
+    .map(subjectRecord)
 
 export const isDemoPersonaPair = (pairID: string): boolean =>
   demoMemoryPersonaActive() && PAIRS.some((pair) => pair.id === pairID)
@@ -441,8 +464,16 @@ export const demoPersonaSeedMemories = (pairIDs: string[]) =>
   })
 
 /** `GET /kg/graph` in its overview, cluster and full modes. */
-export function demoPersonaGraph(params: URLSearchParams) {
-  const nodes = SUBJECTS.map((subject) => ({
+export function demoPersonaGraph(
+  params: URLSearchParams,
+  isDeleted: IsDeleted
+) {
+  const live = liveSubjects(isDeleted)
+  const liveIDs = new Set(live.map((subject) => subject.id))
+  const edges = EDGES.filter(
+    (edge) => liveIDs.has(edge.src) && liveIDs.has(edge.dst)
+  )
+  const nodes = live.map((subject) => ({
     id: subject.id,
     title: subject.title,
     description: subject.description,
@@ -453,7 +484,7 @@ export function demoPersonaGraph(params: URLSearchParams) {
   }))
   const clusters = CLUSTERS.map((cluster) => ({
     ...cluster,
-    size: SUBJECTS.filter((subject) => subject.cluster === cluster.id).length,
+    size: live.filter((subject) => subject.cluster === cluster.id).length,
   }))
   const mode = params.get("mode")
   if (mode === "overview") {
@@ -474,13 +505,13 @@ export function demoPersonaGraph(params: URLSearchParams) {
     const ids = new Set(inCluster.map((node) => node.id))
     return {
       nodes: inCluster,
-      edges: EDGES.filter((edge) => ids.has(edge.src) && ids.has(edge.dst)),
+      edges: edges.filter((edge) => ids.has(edge.src) && ids.has(edge.dst)),
       clusters: clusters.filter((cluster) => cluster.id === clusterId),
       clusterEdges: [],
       hasMoreSubjects: false,
     }
   }
-  return { nodes, edges: EDGES, clusters, clusterEdges: CLUSTER_EDGES }
+  return { nodes, edges, clusters, clusterEdges: CLUSTER_EDGES }
 }
 
 /**
@@ -499,7 +530,13 @@ export function demoPersonaAboutMeReply(
     )
   )
     return null
-  const movedTo = inputText.match(/\bmoved to ([A-Z][a-z]+)/)?.[1]
+  // "moved to New York in May": the whole place name, in any case, up to a
+  // date or the next clause.
+  const movedTo = inputText
+    .match(
+      /\bmoved to ([a-z][a-z'-]*(?: [a-z][a-z'-]*)*?)(?=\s+(?:in|on|last|this|back|and|but|because|when|where|what|so)\b|[.!?,;]|$)/i
+    )?.[1]
+    ?.replace(/\b[a-z]/g, (c) => c.toUpperCase())
   const austin = !isDeleted(DEMO_AUSTIN_PAIR)
   const home = movedTo
     ? `living in ${movedTo} with Sam and your corgi, Biscuit`

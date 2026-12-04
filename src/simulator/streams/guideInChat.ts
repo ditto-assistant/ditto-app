@@ -25,6 +25,12 @@ const QUOTED_QUESTION = /["“]([^"”\n]+\?)["”]/g
  */
 const following = new Map<string, string[]>()
 
+/** Keeps the questions left, and drops the chat once none are. */
+function remember(sessionId: string | undefined, left: string[]) {
+  if (left.length) following.set(sessionId ?? "", left)
+  else following.delete(sessionId ?? "")
+}
+
 const guideQuestions = (instructions: string) =>
   [...instructions.matchAll(QUOTED_QUESTION)].map((m) => m[1]!.trim())
 
@@ -42,7 +48,7 @@ export function guideTurn(
   if (guide) {
     const instructions = guide.steps.map((step) => step.goal ?? "").join("\n\n")
     const [first, ...rest] = guideQuestions(instructions)
-    following.set(sessionId ?? "", rest)
+    remember(sessionId, rest)
     return {
       toolResult: {
         recipeId: guide.id,
@@ -60,7 +66,7 @@ export function guideTurn(
   const left = following.get(sessionId ?? "")
   if (!left?.length) return null
   const [next, ...rest] = left
-  following.set(sessionId ?? "", rest)
+  remember(sessionId, rest)
   return { text: `Got it. ${next}` }
 }
 

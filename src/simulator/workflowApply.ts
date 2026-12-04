@@ -10,6 +10,8 @@
  * - matched by slug: the first apply creates the workflow, a later one
  *   updates the same workflow, keeping its id, its step ids (by step key)
  *   and so its run history;
+ * - a definition the save routes would refuse (workflowInvalidMessage)
+ *   throws with that message and changes nothing;
  * - an unchanged definition writes nothing and reports "unchanged";
  * - the result lists what changed, in the backend's words ("name",
  *   "steps[gather].script", "schedule").
@@ -21,6 +23,7 @@ import type { RecipeStepSpec } from "@/api/recipes"
 import {
   findSimulatorRecipe,
   setSimulatorAppliedStepOutputs,
+  workflowInvalidMessage,
   writeSimulatorRecipe,
 } from "./mockRecipes"
 import {
@@ -116,6 +119,19 @@ export function applySimulatorWorkflow(
   const id = idsBySlug.get(def.slug) ?? `sim-workflow-${def.slug}`
   const existing = findSimulatorRecipe(id)
   const specs = def.steps.map(stepSpec)
+  const recipe = {
+    name: def.name,
+    description: def.description ?? "",
+    status: "active" as const,
+    steps: specs.map((spec) => ({
+      ...spec,
+      // An existing step keeps its id, so the runs that used it stay linked.
+      id: existing?.steps.find((s) => s.outputKey === spec.key)?.id,
+    })),
+  }
+  // Refused as the recipe save routes refuse it, before anything changes.
+  const invalid = workflowInvalidMessage(recipe)
+  if (invalid) throw new Error(invalid)
   const scheduleKey = scheduleKeyOf(def.schedule)
   const scheduleChanged = currentScheduleKey(id) !== scheduleKey
   const changes: string[] = []
@@ -153,17 +169,9 @@ export function applySimulatorWorkflow(
   if (existing && changes.length === 0)
     return { action: "unchanged", workflowId: id, changes }
 
-  writeSimulatorRecipe(SIMULATOR_USER_ID, id, {
-    name: def.name,
-    description: def.description ?? "",
-    status: "active",
-    steps: specs.map((spec) => ({
-      ...spec,
-      // An existing step keeps its id, so the runs that used it stay linked.
-      id: existing?.steps.find((s) => s.outputKey === spec.key)?.id,
-    })),
-  })
-  if (scheduleChanged)
+  writeSimulatorRecipe(SIMULATOR_USER_ID, id, recipe)
+  // The schedule row carries the workflow's name, so a rename updates it too.
+  if (scheduleChanged || (def.schedule && changes.includes("name")))
     setSimulatorRecipeSchedule(
       id,
       def.name,

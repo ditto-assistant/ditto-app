@@ -43,7 +43,10 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
-import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
 import {
   demoMemoryPersonaActive,
   demoPersonaSubjects,
@@ -597,7 +600,7 @@ async function answerSimulatorRequest(
       })
     }
     if (demoMemoryPersonaActive()) {
-      const subjects = demoPersonaSubjects()
+      const subjects = demoPersonaSubjects(isSimulatorPairDeleted)
       return simulatorRawResponse({
         results: subjects.slice(offset, offset + limit),
         metadata: { limit, offset, totalCount: subjects.length },
@@ -616,7 +619,7 @@ async function answerSimulatorRequest(
     const term = query.trim().toLowerCase()
     return simulatorRawResponse({
       results: demoMemoryPersonaActive()
-        ? demoPersonaSubjects().filter(
+        ? demoPersonaSubjects(isSimulatorPairDeleted).filter(
             (subject) =>
               term && subject.subjectText.toLowerCase().includes(term)
           )

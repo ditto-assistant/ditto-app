@@ -450,6 +450,68 @@ function completeStep(
   pushEvent(run, "step_completed", {}, stepRun.id)
 }
 
+type StepCondition = NonNullable<Recipe["steps"][number]["condition"]>
+
+/**
+ * The value a condition's key names: "answers.keep" is the `keep` field of
+ * the output of the step whose outputKey is `answers` (parsed when that
+ * output is JSON text).
+ */
+function conditionInput(
+  run: RecipeRun,
+  steps: Recipe["steps"],
+  key: string
+): unknown {
+  const [outputKey, ...path] = key.split(".")
+  const step = steps.find((candidate) => candidate.outputKey === outputKey)
+  let value: unknown = run.stepRuns.find((s) => s.stepId === step?.id)?.output
+  if (typeof value === "string" && path.length) {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return undefined
+    }
+  }
+  for (const part of path)
+    value =
+      value && typeof value === "object"
+        ? (value as Record<string, unknown>)[part]
+        : undefined
+  return value
+}
+
+/** Whether a step's condition holds, with the backend's operators. */
+function conditionHolds(condition: StepCondition, value: unknown): boolean {
+  const text =
+    value === undefined || value === null
+      ? ""
+      : typeof value === "string"
+        ? value
+        : JSON.stringify(value)
+  switch (condition.op) {
+    case "equals":
+      return text === condition.value
+    case "not_equals":
+      return text !== condition.value
+    case "contains":
+      return text.includes(condition.value)
+    case "not_contains":
+      return !text.includes(condition.value)
+    case "exists":
+      return value !== undefined && value !== null
+    case "not_exists":
+      return value === undefined || value === null
+    case "gt":
+      return Number(text) > Number(condition.value)
+    case "lt":
+      return Number(text) < Number(condition.value)
+    case "truthy":
+      return !!value && text !== "false" && text !== "0"
+    case "falsy":
+      return !value || text === "false" || text === "0"
+  }
+}
+
 /**
  * Moves a run forward to wall-clock time: each step runs for STEP_MS, parks
  * when it reaches a gated tool it isn't pre-authorized for, fails when its
@@ -496,6 +558,24 @@ function advance(run: RecipeRun) {
       }
       run.stepRuns = [...run.stepRuns, stepRun]
       run.currentStep = cursor.index
+    }
+    // A step whose condition does not hold is skipped at once, or with
+    // `otherwise: "stop"` ends the run there. (Weekly AI news has its own
+    // skip below, after its search step has "worked".)
+    const condition = step.condition
+    if (
+      condition &&
+      recipe.id !== SIM_AI_NEWS_RECIPE_ID &&
+      !conditionHolds(condition, conditionInput(run, steps, condition.key))
+    ) {
+      Object.assign(stepRun, {
+        status: "skipped",
+        errorMessage: "Skipped: its condition was not met.",
+        finishedAt: new Date(cursor.stepStartedMs).toISOString(),
+      })
+      cursor.index =
+        condition.otherwise === "stop" ? steps.length : cursor.index + 1
+      continue
     }
     // A question step runs nothing: it shows its form and the run waits
     // until it is answered (POST recipe-runs/:runId/answer).

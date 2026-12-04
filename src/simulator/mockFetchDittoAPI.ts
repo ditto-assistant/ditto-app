@@ -7288,7 +7288,11 @@ const handleSimulatorRequest = (
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     if (demoMemoryPersonaActive() && !largeGraph)
-      return { handled: true, status: 200, body: demoPersonaGraph(params) }
+      return {
+        handled: true,
+        status: 200,
+        body: demoPersonaGraph(params, isSimulatorPairDeleted),
+      }
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
