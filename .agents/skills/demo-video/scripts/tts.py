@@ -8,7 +8,8 @@ Reads `vo` (key -> text) and the voice settings from the manifest, and writes
 
   "tts": {"provider": "elevenlabs", "voiceId": "...", "model": "eleven_multilingual_v2",
           "stability": 0.5, "similarity": 0.75, "style": 0, "speed": 1.0,
-          "fallback": "kokoro"}
+          "fallback": "kokoro", "kokoroSpeed": 1.0,
+          "lines": {"s7_discord": {"speed": 1.1, "kokoroSpeed": 1.1}}}
 
 - No `tts` block: Kokoro with the manifest's `voice`/`voiceSpeed` (the original
   behavior). `"provider": "auto"` uses ElevenLabs when a key is available, else
@@ -217,6 +218,13 @@ def kokoro_engine():
 # ------------------------------------------------------------------ main
 
 
+def line_cfg(cfg: dict, key: str) -> dict:
+    """The tts block with `lines.<key>` overrides merged in, e.g. a faster
+    speed for one line so its scene doesn't grow."""
+    over = (cfg.get("lines") or {}).get(key) or {}
+    return {**{k: v for k, v in cfg.items() if k != "lines"}, **over}
+
+
 def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, http_post: HttpPost = urllib_post,
          kokoro: Callable | None = None, backoff: float = 2.0) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -276,7 +284,7 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         else:
             try:
                 for k, text in M["vo"].items():
-                    v, sr, align, hit = el_synth(text, cfg, key, work / "audio/tts-cache", http_post=http_post,
+                    v, sr, align, hit = el_synth(text, line_cfg(cfg, k), key, work / "audio/tts-cache", http_post=http_post,
                                                  redact=redact, base=os.environ.get("ELEVENLABS_BASE_URL", API),
                                                  use_cache=use_cache, backoff=backoff)
                     lines[k] = (v, sr, align, "cached" if hit else "elevenlabs")
@@ -287,7 +295,8 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
     if provider == "kokoro":
         speak = (kokoro or kokoro_engine)()
         for k, text in M["vo"].items():
-            v, sr = speak(text, kvoice, kspeed)
+            lc = line_cfg(cfg or {}, k)
+            v, sr = speak(text, lc.get("kokoroVoice") or kvoice, lc.get("kokoroSpeed") or kspeed)
             lines[k] = (np.asarray(v), sr, None, "kokoro")
 
     durs = {}

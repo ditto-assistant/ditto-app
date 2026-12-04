@@ -1,10 +1,17 @@
 """Assemble a demo video from recorded scenes (see ../SKILL.md).
 
-usage: python -I build.py <video.json> <work-dir> [--audio-only]
+usage: python -I build.py <video.json> <work-dir> [--audio-only] [--stems]
 
 --audio-only remixes the soundtrack (voice, music, sound effects, captions) onto
 the picture from the last full build, without re-encoding any video. Use it to
 try another score, cue sheet or sfx kit in seconds.
+--stems also writes build/stems/{voice,music,sfx}.wav at their mix levels and
+prints (and saves to build/stems/report.json) how far the voice sits over the
+music while it speaks.
+
+The soundtrack is mastered in numpy to -16 LUFS (linear gain, no compression)
+with a true-peak limiter, and muxed as 48 kHz AAC whose decoded true peak is
+checked to be at most -1 dBTP.
 
 Per scene: screencast frames -> 30 fps CFR, placed 1:1 in the browser window
 (bg + rounded mask + chrome variant chosen from the scene's url events), held
@@ -20,6 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import soundfile as sf
 
 
@@ -33,6 +41,8 @@ def load_module(name):
 audio = load_module("audio")
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 AUDIO_ONLY = "--audio-only" in sys.argv[1:]
+STEMS = "--stems" in sys.argv[1:]
+TARGET_LUFS, MAX_DBTP = -16.0, -1.0
 manifest_path = Path(args[0]).resolve()
 M = json.loads(manifest_path.read_text())
 W = Path(args[1]).resolve()
@@ -143,8 +153,15 @@ else:
 # ---------------------------------------------------------------- audio
 # Voiceover, music (synth bed or a rendered track, with cues) and UI sounds.
 cut = audio.Cut(timeline, TOTAL, MAIN_END, INTRO, XF)
-mix = audio.mix(M, W, cut, bool(intro), manifest_path.parent)
-sf.write(TMP / "mix.wav", mix, SR)
+stems = audio.render(M, W, cut, bool(intro), manifest_path.parent)
+sf.write(TMP / "mix.wav", stems.mix, SR)
+if STEMS:
+    (TMP / "stems").mkdir(exist_ok=True)
+    for name in ("voice", "music", "sfx"):
+        sf.write(TMP / "stems" / f"{name}.wav", getattr(stems, name), SR, subtype="FLOAT")
+    report = audio.margin_report(stems)
+    (TMP / "stems/report.json").write_text(json.dumps(report, indent=1))
+    print("voice over music while speaking (dB): " + ", ".join(f"{k} {v}" for k, v in report.items()))
 
 out = W / "out" / M["output"]
 out.parent.mkdir(exist_ok=True)
@@ -159,7 +176,22 @@ srt.write_text(captions.build_srt(M, W), encoding="utf-8")
 # The picture sets the length. -shortest would stop at the last caption.
 vid_len = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(TMP / "video.mp4")],
                          capture_output=True, text=True, check=True).stdout.strip()
-run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "video.mp4"), "-i", str(TMP / "mix.wav"), "-i", str(srt),
-     "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
-     "-metadata:s:s:0", "language=eng", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-t", vid_len, "-movflags", "+faststart", str(out)])
-print(f"total {TOTAL:.2f}s -> {out}\ncaptions -> {srt}")
+# Master, mux at 48 kHz, then measure the decoded AAC: the encoder can add
+# inter-sample overs, so tighten the ceiling and redo until it's in bounds.
+ceiling = MAX_DBTP - 1.0
+for attempt in range(4):
+    mastered, info = audio.master(stems.mix, TARGET_LUFS, ceiling)
+    sf.write(TMP / "master.wav", mastered, SR, subtype="PCM_24")
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "video.mp4"), "-i", str(TMP / "master.wav"), "-i", str(srt),
+         "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-c:s", "mov_text",
+         "-metadata:s:s:0", "language=eng", "-t", vid_len, "-movflags", "+faststart", str(out)])
+    dec = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-map", "0:a", "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+                         capture_output=True, check=True).stdout
+    tp = audio.true_peak_db(np.frombuffer(dec, dtype="<f4").reshape(-1, 2))
+    if tp <= MAX_DBTP:
+        break
+    ceiling -= tp - MAX_DBTP + 0.2
+else:
+    out.unlink(missing_ok=True)  # never leave an out-of-spec master at the deliverable path
+    sys.exit(f"could not bring the AAC true peak under {MAX_DBTP} dBTP (last {tp:.2f})")
+print(f"total {TOTAL:.2f}s -> {out}  ({info['lufs']} LUFS, AAC true peak {tp:.2f} dBTP, 48 kHz)\ncaptions -> {srt}")
