@@ -2215,12 +2215,24 @@ export const setSimulatorSessionMemorySaving = (
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
 }
 
+// State kept elsewhere per chat (a guide's questions left, in
+// streams/guideInChat.ts) registers here to be cleared with the chat, so this
+// module needs no import of it.
+const sessionDeletedListeners = new Set<(sessionId: string) => void>()
+
+export function onSimulatorSessionDeleted(
+  listener: (sessionId: string) => void
+) {
+  sessionDeletedListeners.add(listener)
+}
+
 export const deleteSimulatorSession = (sessionId: string) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return false
   simulatorSessions.splice(idx, 1)
   simulatorConversationsBySession.delete(sessionId)
   newUserConversations.delete(sessionId)
+  for (const listener of sessionDeletedListeners) listener(sessionId)
   return true
 }
 

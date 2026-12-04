@@ -11,8 +11,11 @@
  * the chat falls back to the default reply.
  */
 import { workflowMentionToken } from "@/lib/contextMentions"
+import { onSimulatorSessionDeleted } from "@/simulator/mockChatState"
 import { simulatorGuides } from "@/simulator/mockRecipes"
+import type { ContentV2 } from "@/types/memory"
 import type { PromptOptions } from "./simulatePrompt"
+import { streamChunks } from "./streamChunks"
 
 const START_GUIDE = /^Start my guide "(.+)"\.$/
 
@@ -24,6 +27,7 @@ const QUOTED_QUESTION = /["“]([^"”\n]+\?)["”]/g
  * Ditto feed has no session id; it is keyed "".
  */
 const following = new Map<string, string[]>()
+onSimulatorSessionDeleted((sessionId) => following.delete(sessionId))
 
 /** Keeps the questions left, and drops the chat once none are. */
 function remember(sessionId: string | undefined, left: string[]) {
@@ -77,20 +81,43 @@ export async function runGuideTurn(
     sessionId: PromptOptions["sessionId"],
     input: PromptOptions["input"],
     text: string
-  ) => { id: string }
+  ) => { id: string; output?: ContentV2[] }
 ): Promise<string> {
   await new Promise((resolve) => setTimeout(resolve, 500))
+  const callId = turn.toolResult
+    ? `sim-guide-${turn.toolResult.recipeId}-${Date.now()}`
+    : ""
   if (turn.toolResult)
     opts.onToolResult?.({
-      id: `sim-guide-${turn.toolResult.recipeId}-${Date.now()}`,
+      id: callId,
       originToolName: "run_workflow",
       output: turn.toolResult.output,
     })
-  for (const chunk of turn.text.match(/.{1,24}(?:\s|$)/g) ?? [turn.text]) {
+  for (const chunk of streamChunks(turn.text)) {
     await new Promise((resolve) => setTimeout(resolve, 45))
     opts.textCallback?.(chunk)
   }
   const memory = record(opts.sessionId, opts.input, turn.text)
+  // Kept with the turn, as the picked-workflow path does, so the "Guide
+  // started" card is drawn again after a reload.
+  if (turn.toolResult)
+    memory.output = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: callId,
+          name: "run_workflow",
+          args: JSON.stringify({ recipe_id: turn.toolResult.recipeId }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: callId, output: turn.toolResult.output },
+      },
+      { type: "text", content: turn.text },
+    ]
   opts.onPairID?.(memory.id)
   return turn.text
 }

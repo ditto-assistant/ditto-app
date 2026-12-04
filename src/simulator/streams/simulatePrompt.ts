@@ -31,6 +31,7 @@ import {
 } from "./promptFixtures"
 import { guideTurn, runGuideTurn } from "./guideInChat"
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
+import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
 
@@ -217,7 +218,7 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     await new Promise((resolve) => setTimeout(resolve, 700))
     opts.onSeedMemories?.({ memories: seedMemories })
     await new Promise((resolve) => setTimeout(resolve, 500))
-    const chunks = aboutMe.text.match(/.{1,24}(?:\s|$)/g) ?? [aboutMe.text]
+    const chunks = streamChunks(aboutMe.text)
     for (const chunk of chunks) {
       await new Promise((resolve) => setTimeout(resolve, 70))
       opts.textCallback?.(chunk)

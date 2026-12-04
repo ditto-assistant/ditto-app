@@ -23,6 +23,7 @@
 import type { ContentV2 } from "@/types/memory"
 import type { PromptOptions } from "../streams/simulatePrompt"
 import { simulatorScenario } from "../simulatorScenario"
+import { streamChunks } from "../streams/streamChunks"
 
 export const isShareMemoryScenario = () => {
   const scenario = simulatorScenario()
@@ -109,7 +110,7 @@ const progress = (
   })
 
 async function streamText(opts: PromptOptions, text: string) {
-  for (const chunk of text.match(/[\s\S]{1,24}(?:\s|$)/g) ?? [text]) {
+  for (const chunk of streamChunks(text)) {
     await pause(40)
     opts.textCallback?.(chunk)
   }
