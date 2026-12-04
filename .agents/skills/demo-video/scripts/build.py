@@ -71,14 +71,18 @@ if AUDIO_ONLY:
     missing = [f for f in ("video.mp4", "timeline.json") if not (TMP / f).exists()]
     if missing:
         sys.exit(f"--audio-only needs a complete full build first: missing {', '.join(missing)} in {TMP}")
-    MAIN_END = json.loads((TMP / "timeline.json").read_text())[-1]
-    MAIN_END = MAIN_END["start"] + MAIN_END["dur"]
+    built = json.loads((TMP / "timeline.json").read_text())
+    try:
+        implied = audio.implied_timeline(M, REC, vo_d, bool(intro), INTRO, XF)
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(f"--audio-only: {e}")
+    MAIN_END = implied[-1]["start"] + implied[-1]["dur"]
     TOTAL = MAIN_END + (OUTRO - XF if outro else 0)
     pic = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(TMP / "video.mp4")],
                                capture_output=True, text=True, check=True).stdout)
-    if abs(pic - TOTAL) > 0.25:
-        sys.exit(f"--audio-only: the soundtrack would run {TOTAL:.2f}s but the built picture is {pic:.2f}s "
-                 "(intro/outro or scenes changed since the last full build); run a full build")
+    problems = audio.audio_only_problems(built, implied, TOTAL, pic, FPS)
+    if problems:
+        sys.exit("--audio-only: the built picture no longer matches the manifest; run a full build.\n  - " + "\n  - ".join(problems))
     timeline = audio.cut_from_build(W, TOTAL, MAIN_END, INTRO, XF).timeline
 else:
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(CH / "mask_full.png"), "-vf", "crop=1600:900:0:0,format=gray", str(CH / "mask.png")])
@@ -95,9 +99,7 @@ else:
             lines += [f"file '{REC / name / f['file']}'", f"duration {max(0.001, nxt - max(f['ts'], t0)):.4f}"]
         lines.append(f"file '{REC / name / frames[-1]['file']}'")
         (TMP / f"{name}.ffconcat").write_text("\n".join(lines) + "\n")
-        dur = end - t0
-        pad = max(0.0, (off + vo_d[vo] + 0.6 - dur) if vo else 0.0)
-        total = dur + pad
+        total, pad = audio.scene_length(end - t0, vo, off, vo_d)
         urls = [(e["t"], e["data"]) for e in events if e["type"] == "url"]
         urls[0] = (0.0, urls[0][1])
         segs = [(ut, urls[i + 1][0] if i + 1 < len(urls) else total + 1, chrome_for(sc, u)) for i, (ut, u) in enumerate(urls)]

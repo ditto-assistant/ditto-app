@@ -675,3 +675,43 @@ def cut_from_build(work: Path, total: float, main_end: float, intro: float, xf: 
     for r in rows:
         r["events"] = json.loads((work / "rec" / r["scene"] / "events.json").read_text())
     return Cut(rows, total, main_end, intro, xf)
+
+
+def scene_length(dur: float, vo: str | None, off: float, vo_d: dict) -> tuple[float, float]:
+    """(total, pad): a recorded scene held on its last frame until its voice line
+    ends, plus 0.6 s. build.py's full build uses this same arithmetic."""
+    pad = max(0.0, (off + vo_d[vo] + 0.6 - dur) if vo else 0.0)
+    return dur + pad, pad
+
+
+def implied_timeline(M: dict, rec: Path, vo_d: dict, has_intro: bool, intro_len: float, xf: float) -> list[dict]:
+    """The timeline a full build would produce now, from the manifest, the
+    recordings and the current voice durations, without rendering anything."""
+    rows, t = [], intro_len - xf if has_intro else 0.0
+    for sc in M["scenes"]:
+        name, vo, off = sc["name"], sc.get("vo"), sc.get("voOffset", 0.5)
+        meta = json.loads((rec / name / "frames.json").read_text())
+        if vo and vo not in vo_d:
+            raise ValueError(f"scene {name!r}: voice line {vo!r} is not in audio/vo/durations.json; run tts.py")
+        total, _ = scene_length(meta["end"] - meta["t0"], vo, off, vo_d)
+        rows.append({"scene": name, "start": t, "dur": total, "vo": vo, "vo_off": off})
+        t += total
+    return rows
+
+
+def audio_only_problems(built: list[dict], implied: list[dict], total: float, picture: float, fps: int) -> list[str]:
+    """Why the last full build's picture can't take a soundtrack for the
+    manifest as it is now. Empty means --audio-only is safe."""
+    names_b, names_i = [r["scene"] for r in built], [r["scene"] for r in implied]
+    if names_b != names_i:
+        return [f"scene list changed: built {names_b}, manifest now {names_i}"]
+    out = []
+    for b, i in zip(built, implied):
+        if (b.get("vo"), b.get("vo_off")) != (i["vo"], i["vo_off"]):
+            out.append(f"scene {i['scene']!r}: voice line or voOffset changed ({b.get('vo')}@{b.get('vo_off')} -> {i['vo']}@{i['vo_off']})")
+        elif abs(b["dur"] - i["dur"]) > 1e-3 or abs(b["start"] - i["start"]) > 1e-3:
+            out.append(f"scene {i['scene']!r}: now {i['dur']:.2f}s from {i['start']:.2f}s, built {b['dur']:.2f}s from {b['start']:.2f}s "
+                       "(a longer voice line, or a changed intro)")
+    if abs(picture - total) > 2 / fps:
+        out.append(f"the manifest implies {total:.2f}s but the built picture is {picture:.2f}s (intro/outro changed?)")
+    return out

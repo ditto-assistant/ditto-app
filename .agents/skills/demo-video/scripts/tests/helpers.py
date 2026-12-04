@@ -36,6 +36,7 @@ MANIFEST = {
     "vo": {"s1": "Hello there. This is a test line.", "s2": "Second scene speaks.", "s3_outro": "Just ask."},
     "outroVo": "s3_outro",
     "outroVoOffset": 1.6,
+    "scenes": [{"name": "s1", "vo": "s1", "voOffset": 0.3}, {"name": "s2", "vo": "s2"}],
 }
 
 EVENTS = {
@@ -51,13 +52,19 @@ def make_work(root: Path, sr: int = 24000) -> tuple[dict, Path, list[dict]]:
     """A work dir with voice WAVs, rec events and build/timeline.json."""
     work = root / "work"
     (work / "audio/vo").mkdir(parents=True)
+    durs = {}
     for key, words in {"s1": [0.4, 0.3, 0.5], "s2": [0.5, 0.4], "s3_outro": [0.3, 0.3]}.items():
-        sf.write(work / f"audio/vo/{key}.wav", speech(sr, words), sr)
+        v = speech(sr, words)
+        sf.write(work / f"audio/vo/{key}.wav", v, sr)
+        durs[key] = round(len(v) / sr, 2)
+    (work / "audio/vo/durations.json").write_text(json.dumps(durs))
     timeline = [{"scene": "s1", "start": 3.4, "dur": 4.0, "vo": "s1", "vo_off": 0.3},
                 {"scene": "s2", "start": 7.4, "dur": 3.5, "vo": "s2", "vo_off": 0.5}]
     for name, evs in EVENTS.items():
         (work / "rec" / name).mkdir(parents=True)
         (work / "rec" / name / "events.json").write_text(json.dumps(evs))
+    for r in timeline:  # recordings exactly as long as their built scenes (no voice padding)
+        (work / "rec" / r["scene"] / "frames.json").write_text(json.dumps({"t0": 100.0, "end": 100.0 + r["dur"], "frames": []}))
     (work / "build").mkdir()
     (work / "build/timeline.json").write_text(json.dumps(timeline))
     rows = [{**r, "events": EVENTS[r["scene"]]} for r in timeline]
