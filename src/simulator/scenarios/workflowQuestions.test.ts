@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { handleSimulatorRoutes } from "../routes"
+import { conditionHolds } from "../routes/agentsRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
 import { WQ_PLAN_RUN_ID } from "./workflowQuestions"
@@ -38,5 +39,27 @@ describe("workflow-questions plan run", () => {
     )
     expect(deliver?.status).toBe("skipped")
     expect(answered.body.status).toBe("completed")
+  })
+})
+
+describe("step condition operators", () => {
+  const cond = (op: "gt" | "lt", value: string) => ({
+    key: "x.n",
+    op,
+    value,
+    otherwise: "skip" as const,
+  })
+
+  it("never compares a missing or non-numeric operand", () => {
+    expect(conditionHolds(cond("lt", "5"), undefined)).toBe(false)
+    expect(conditionHolds(cond("gt", "-1"), undefined)).toBe(false)
+    expect(conditionHolds(cond("gt", "0"), "many")).toBe(false)
+    expect(conditionHolds(cond("lt", ""), 3)).toBe(false)
+  })
+
+  it("compares numbers and numeric text", () => {
+    expect(conditionHolds(cond("gt", "0"), 2)).toBe(true)
+    expect(conditionHolds(cond("lt", "5"), "3")).toBe(true)
+    expect(conditionHolds(cond("gt", "0"), 0)).toBe(false)
   })
 })

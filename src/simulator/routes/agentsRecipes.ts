@@ -480,8 +480,15 @@ function conditionInput(
   return value
 }
 
+/** A number, or NaN when the operand is missing, blank or not numeric. */
+const operand = (text: string) =>
+  text.trim() === "" ? Number.NaN : Number(text)
+
 /** Whether a step's condition holds, with the backend's operators. */
-function conditionHolds(condition: StepCondition, value: unknown): boolean {
+export function conditionHolds(
+  condition: StepCondition,
+  value: unknown
+): boolean {
   const text =
     value === undefined || value === null
       ? ""
@@ -501,10 +508,11 @@ function conditionHolds(condition: StepCondition, value: unknown): boolean {
       return value !== undefined && value !== null
     case "not_exists":
       return value === undefined || value === null
+    // A missing or non-numeric side never compares (NaN is never < or >).
     case "gt":
-      return Number(text) > Number(condition.value)
+      return operand(text) > operand(condition.value)
     case "lt":
-      return Number(text) < Number(condition.value)
+      return operand(text) < operand(condition.value)
     case "truthy":
       return !!value && text !== "false" && text !== "0"
     case "falsy":

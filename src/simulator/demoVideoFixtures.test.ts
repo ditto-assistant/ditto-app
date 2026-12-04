@@ -180,6 +180,9 @@ describe("demo memory persona after a delete", () => {
     expect(ask("i moved to denver, what do you know about me now?")).toContain(
       "living in Denver with"
     )
+    expect(ask("What do you know about me? I moved to denver ")).toContain(
+      "living in Denver with"
+    )
   })
 
   it("drops a subject whose only memory is deleted, from lists and the graph", () => {

@@ -534,7 +534,7 @@ export function demoPersonaAboutMeReply(
   // date or the next clause.
   const movedTo = inputText
     .match(
-      /\bmoved to ([a-z][a-z'-]*(?: [a-z][a-z'-]*)*?)(?=\s+(?:in|on|last|this|back|and|but|because|when|where|what|so)\b|[.!?,;]|$)/i
+      /\bmoved to ([a-z][a-z'-]*(?: [a-z][a-z'-]*)*?)(?=\s*(?:in|on|last|this|back|and|but|because|when|where|what|so)\b|\s*[.!?,;]|\s*$)/i
     )?.[1]
     ?.replace(/\b[a-z]/g, (c) => c.toUpperCase())
   const austin = !isDeleted(DEMO_AUSTIN_PAIR)
