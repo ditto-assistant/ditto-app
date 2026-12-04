@@ -341,10 +341,10 @@ def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: 
     if tr.ndim == 1:
         tr = np.stack([tr, tr], axis=1)
     offset = align_offset(cfg, cut) if cfg.get("alignBar") else float(cfg.get("offset", 0))
-    if offset < 0:  # the track starts after the video does
-        tr = np.concatenate([np.zeros((int(round(-offset * SR)), 2)), tr])
-    else:
-        tr = tr[int(round(offset * SR)) :]
+    # A negative offset delays the track's start; the delay is applied once,
+    # after normalizing and looping, so it neither skews the level nor repeats.
+    delay = int(round(-offset * SR)) if offset < 0 else 0
+    tr = tr[int(round(max(offset, 0.0) * SR)) :]
     if not len(tr):
         raise ValueError(f"music: offset {offset:.2f}s is past the end of {path.name}")
     if cfg.get("normalize", True):
@@ -354,16 +354,19 @@ def file_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n: 
         tr = tr * db(MUSIC_REF_DB - level)
     tr = tr * db(float(cfg.get("gainDb", -12)))
     fade_in, fade_out = float(cfg.get("fadeIn", 1.5)), float(cfg.get("fadeOut", 3.0))
-    m = min(n, int(total * SR))  # the picture ends at `total`; the buffer runs 0.5 s past it
     bed = np.zeros((n, 2))
+    m = min(n, int(total * SR)) - delay  # the picture ends at `total`; the buffer runs 0.5 s past it
+    if m <= 0:
+        return bed
     if len(tr) >= m:  # longer than the video: fade out at the video's end
-        bed[:m] = tr[:m] * fade_curve(m, fade_in, fade_out)[:, None]
+        seg = tr[:m] * fade_curve(m, fade_in, fade_out)[:, None]
     elif cfg.get("loop"):
         lb = cfg.get("loopBars") or {}
-        bed[:m] = loop_track(tr, m, bpm=lb.get("bpm"), beats_per_bar=int(lb.get("beatsPerBar", 4)), xfade=cfg.get("loopCrossfade"))
-        bed[:m] *= fade_curve(m, fade_in, fade_out)[:, None]
+        seg = loop_track(tr, m, bpm=lb.get("bpm"), beats_per_bar=int(lb.get("beatsPerBar", 4)), xfade=cfg.get("loopCrossfade"))
+        seg *= fade_curve(m, fade_in, fade_out)[:, None]
     else:  # shorter and not looping: play once, fade out where the track ends
-        bed[: len(tr)] = tr * fade_curve(len(tr), fade_in, fade_out)[:, None]
+        seg = tr * fade_curve(len(tr), fade_in, fade_out)[:, None]
+    bed[delay : delay + len(seg)] = seg
     return bed
 
 
@@ -691,6 +694,11 @@ class Sfx:
         self.jit = cfg.get("jitter")
         self.gain = db(float(cfg.get("gainDb", 0)))
         self.types = cfg.get("types") or {}
+        if not isinstance(self.types, dict):
+            raise ValueError("sfx.types must be an object of {event: {gainDb, enabled, jitter}}")
+        bad = sorted(k for k, v in self.types.items() if not isinstance(v, dict))
+        if bad:
+            raise ValueError(f"sfx.types: {', '.join(bad)} must be objects like {{\"gainDb\": -6}} or {{\"enabled\": false}}")
         unknown = sorted(set(self.types) - set(EVENT_GAIN))
         if unknown:
             raise ValueError(f"sfx.types: unknown {', '.join(unknown)} (known: {', '.join(EVENT_GAIN)})")
@@ -859,9 +867,14 @@ def true_peak_db(x: np.ndarray, oversample: int = 4) -> float:
 def master(x: np.ndarray, target_lufs: float = -16.0, ceiling_dbtp: float = -2.0) -> tuple[np.ndarray, dict]:
     """Linear gain to the loudness target, then a true-peak limiter. No
     dynamic compression, so the mix's balance is kept."""
+    if not np.isfinite(x).all():
+        raise ValueError("master: the mix contains non-finite samples")
     y = x
     for _ in range(3):  # limiting can shave a little loudness; re-aim
-        y = limit(y * db(target_lufs - lufs(y)), db(ceiling_dbtp), oversample=4, attack=0.002, hold=0.01)
+        loud = lufs(y)
+        if not np.isfinite(loud):
+            break  # silence (or nothing above the gate): leave it alone
+        y = limit(y * db(target_lufs - loud), db(ceiling_dbtp), oversample=4, attack=0.002, hold=0.01)
         if abs(lufs(y) - target_lufs) < 0.1:
             break
     return y, {"lufs": round(lufs(y), 2), "truePeakDb": round(true_peak_db(y), 2), "ceilingDb": ceiling_dbtp}

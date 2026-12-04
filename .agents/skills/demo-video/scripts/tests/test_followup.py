@@ -52,6 +52,15 @@ class Limiter(unittest.TestCase):
         self.assertAlmostEqual(audio.lufs(x), -23.01, delta=0.05)
         self.assertAlmostEqual(audio.lufs(np.stack([x, x], 1)), audio.lufs(x) + 3.01, delta=0.05)
 
+    def test_master_leaves_silence_alone_and_rejects_nan(self):
+        y, info = audio.master(np.zeros((SR * 2, 2)))
+        self.assertTrue(np.isfinite(y).all())
+        self.assertEqual(np.abs(y).max(), 0.0)
+        bad = np.zeros((SR, 2))
+        bad[10, 0] = np.nan
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            audio.master(bad)
+
     def test_master_hits_loudness_and_true_peak(self):
         rng = np.random.default_rng(1)
         x = rng.standard_normal(SR * 8) * 0.05
@@ -201,6 +210,12 @@ class SfxTypes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown bogus"):
             self.fx(types={"bogus": {}})
 
+    def test_malformed_types_are_value_errors(self):
+        with self.assertRaisesRegex(ValueError, "tab must be objects"):
+            self.fx(types={"tab": False})
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            self.fx(types=["tab"])
+
     def test_per_file_normalization_evens_out_variants(self):
         kit = self.root / "kit"
         kit.mkdir()
@@ -234,6 +249,23 @@ class AlignBar(unittest.TestCase):
         self.assertAlmostEqual(audio.align_offset({"alignBar": {"bpm": 60, "bar": 1, "at": 3}}, self.cut), -3.0)
         with self.assertRaisesRegex(ValueError, "not both"):
             audio.align_offset({"alignBar": {"bpm": 60}, "offset": 1}, self.cut)
+
+    def test_negative_offset_delays_once_without_skewing_level_or_loops(self):
+        rng = np.random.default_rng(5)
+        p = self.root / "noise.wav"
+        sf.write(p, rng.standard_normal((SR * 3, 2)) * 0.1, SR, subtype="FLOAT")
+        n = int(12 * SR)
+        base = {"file": str(p), "fadeIn": 0, "fadeOut": 0, "gainDb": 0, "loop": True, "loopCrossfade": 0.1}
+        late = audio.file_bed({**base, "alignBar": {"bpm": 60, "bar": 1, "at": 2.0}}, self.work, None, 11.5, n, self.cut)
+        now = audio.file_bed(base, self.work, None, 11.5, n, self.cut)
+        self.assertEqual(np.abs(late[: 2 * SR]).max(), 0.0)
+        # same normalized level as the undelayed track
+        self.assertAlmostEqual(audio.weighted_rms_db(late[2 * SR : 8 * SR]), audio.weighted_rms_db(now[: 6 * SR]), delta=0.3)
+        # no silence repeated at loop seams: every 100 ms window after the delay has signal
+        w = int(0.1 * SR)
+        body = np.abs(late[2 * SR : int(11.5 * SR), 0])
+        self.assertGreater(min(body[i : i + w].max() for i in range(0, len(body) - w, w)), 0.01)
+        self.assertTrue(np.allclose(late[2 * SR : int(11.5 * SR)], now[: int(9.5 * SR)]))
 
     def test_near_silent_track_is_refused_for_normalization(self):
         p = self.root / "dc.wav"

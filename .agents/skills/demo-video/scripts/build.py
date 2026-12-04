@@ -192,5 +192,6 @@ for attempt in range(4):
         break
     ceiling -= tp - MAX_DBTP + 0.2
 else:
+    out.unlink(missing_ok=True)  # never leave an out-of-spec master at the deliverable path
     sys.exit(f"could not bring the AAC true peak under {MAX_DBTP} dBTP (last {tp:.2f})")
 print(f"total {TOTAL:.2f}s -> {out}  ({info['lufs']} LUFS, AAC true peak {tp:.2f} dBTP, 48 kHz)\ncaptions -> {srt}")
