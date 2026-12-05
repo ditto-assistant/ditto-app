@@ -110,6 +110,13 @@ async function service(t, options = {}) {
 
 const structured = (result) => result.structuredContent;
 
+// A video project whose narration uses the billed ditto TTS provider.
+function dittoVoice(svc, slug = "launch") {
+  const dir = path.join(svc.settings.resolveRepo("example-org/demo-app"), ".ditto", "videos", slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "video.json"), JSON.stringify({ tts: { provider: "ditto", voiceId: "v" } }));
+}
+
 async function settle(svc, result) {
   const s = structured(result);
   if (s.state !== "running") return s;
@@ -148,6 +155,7 @@ test("voice and delivery fetch a fresh token before each cloud call", async (t) 
     return { token: NEW_TOKEN, apiBase: API };
   });
 
+  dittoVoice(svc);
   assert.equal((await settle(svc, await svc.call("video_voice_render", { slug: "launch" }))).state, "succeeded");
   const voice = engine.calls.find((c) => c.op === "voice");
   assert.equal(voice.ctx.extraEnv.DITTO_TOKEN, NEW_TOKEN);
@@ -166,6 +174,7 @@ test("a failed token refresh keeps the last token; another API's token is ignore
   svc.setCredentialRefresher(async () => {
     throw new Error("renderer gone");
   });
+  dittoVoice(svc);
   await settle(svc, await svc.call("video_voice_render", { slug: "launch" }));
   assert.equal(engine.calls.at(-1).ctx.extraEnv.DITTO_TOKEN, OLD_TOKEN);
   svc.setCredentialRefresher(async () => ({ token: NEW_TOKEN, apiBase: "https://elsewhere.example" }));

@@ -100,6 +100,13 @@ async function service(t, options = {}) {
 
 const structured = (result) => result.structuredContent;
 
+// A video project whose narration uses the billed ditto TTS provider.
+function dittoVoice(svc, slug = "launch") {
+  const dir = path.join(svc.settings.resolveRepo("example-org/demo-app"), ".ditto", "videos", slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "video.json"), JSON.stringify({ tts: { provider: "ditto", voiceId: "v" } }));
+}
+
 function seedCut(svc, slug = "launch") {
   const dir = path.join(svc.workRoot, "example-org", "demo-app", slug, "out");
   fs.mkdirSync(dir, { recursive: true });
@@ -375,6 +382,7 @@ test("the user's token reaches the TTS child by env only, never argv, logs or er
   });
   const { svc, policy } = await service(t, { engine });
   svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  dittoVoice(svc);
   const result = await svc.call("video_voice_render", { slug: "launch" });
   const status = result.structuredContent.jobId
     ? structured(await svc.call("video_job_status", { jobId: result.structuredContent.jobId, waitSec: 5 }))
@@ -654,6 +662,7 @@ test("voice omits creditsUsed unless the engine reports it; deliver finds the cu
   };
   const { svc } = await service(t, { engine, fetchImpl });
   svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  dittoVoice(svc);
   const voiced = structured(await svc.call("video_voice_render", { slug: "launch" }));
   const done = await jobOutcome(svc, voiced);
   assert.deepEqual(done.lines, [{ key: "s1", durSec: 1.5, aligned: true }]);
@@ -694,4 +703,28 @@ test("scene names follow the engine: underscores pass, path segments do not", as
   }
   const catalog = svc.tools.find((tool) => tool.name === "video_scene_write");
   assert.ok(new RegExp(catalog.inputSchema.properties.scene.pattern).test("s1_list"));
+});
+
+test("a Kokoro narration runs signed out and never sees the token", async (t) => {
+  const engine = fakeEngine({ voice: async () => ({ lines: [{ key: "s1", durSec: 2, aligned: false }] }) });
+  const { svc, repo } = await service(t, { engine });
+  const project = path.join(repo, ".ditto", "videos", "launch");
+  fs.mkdirSync(project, { recursive: true });
+  for (const manifest of [{ tts: { provider: "kokoro" } }, { vo: { s1: "Hi." } }]) {
+    fs.writeFileSync(path.join(project, "video.json"), JSON.stringify(manifest));
+    const done = await jobOutcome(svc, structured(await svc.call("video_voice_render", { slug: "launch" })));
+    assert.deepEqual(done.lines, [{ key: "s1", durSec: 2, aligned: false }], JSON.stringify(done));
+  }
+  // Signed in, a local provider still gets no token.
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  fs.writeFileSync(path.join(project, "video.json"), JSON.stringify({ tts: { provider: "kokoro" }, x: 1 }));
+  await jobOutcome(svc, structured(await svc.call("video_voice_render", { slug: "launch" })));
+  for (const call of engine.calls.filter((c) => c.op === "voice")) {
+    assert.equal(call.ctx.extraEnv, undefined);
+    assert.equal(call.ctx.secrets, undefined);
+  }
+  // The billed provider still needs a signed-in user.
+  svc.setCredentials(null);
+  fs.writeFileSync(path.join(project, "video.json"), JSON.stringify({ tts: { provider: "ditto" } }));
+  assert.equal(structured(await svc.call("video_voice_render", { slug: "launch" })).code, "video_auth_required");
 });

@@ -1348,7 +1348,12 @@ class VideoService {
   async voiceRender(args) {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "uv"]);
-    if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop so narration can bill your account.");
+    // Only the ditto provider bills the user and needs their token. Kokoro
+    // (also the engine's default without a tts block) runs on this Mac, so a
+    // local narration works signed out and never sees the token.
+    const billed = (await ttsProvider(project.projectDir)) === "ditto";
+    if (billed && !this.credentials)
+      fail("video_auth_required", "Sign in to Ditto Desktop so narration can bill your account.");
     const inputs = await fingerprintDir(project.projectDir);
     const job = await this.startJob(
       "video_voice_render",
@@ -1356,7 +1361,7 @@ class VideoService {
       { inputs },
       async ({ signal, progress }) => {
         // Long sessions outlive the relay's token; fetch a current one.
-        const credentials = await this.freshCredentials();
+        const credentials = billed ? await this.freshCredentials() : null;
         return this.engine
           .engine(
             "voice",
@@ -1365,8 +1370,7 @@ class VideoService {
               signal,
               onProgress: progress,
               // The token reaches the child through its env only.
-              extraEnv: voiceEnv(credentials),
-              secrets: [credentials.token],
+              ...(credentials ? { extraEnv: voiceEnv(credentials), secrets: [credentials.token] } : {}),
             },
           )
           .then((result) => ({
@@ -1581,6 +1585,20 @@ class VideoService {
       },
     );
     return this.jobResult(job);
+  }
+}
+
+// The narration provider video.json asks for: tts.provider, or "kokoro"
+// without a tts block (python/tts.py). null when the manifest is unreadable;
+// the engine then reports the problem.
+async function ttsProvider(projectDir) {
+  try {
+    const manifest = JSON.parse(await fsp.readFile(path.join(projectDir, "video.json"), "utf8"));
+    const tts = manifest?.tts;
+    if (!tts || typeof tts !== "object") return "kokoro";
+    return typeof tts.provider === "string" ? tts.provider : "elevenlabs";
+  } catch {
+    return null;
   }
 }
 
