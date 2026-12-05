@@ -142,6 +142,12 @@ import {
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
+  isAudioUploadFile,
+  MAX_AUDIO_ARTIFACT_UPLOAD_BYTES,
+  parseSpaceAppIdFromKg,
+} from "@/api/spaceMediaIngest"
+import { SpaceAudioIngestBar } from "@/components/artifacts/SpaceAudioIngestBar"
+import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -170,6 +176,7 @@ import {
   useAgentArtifactsInfinite,
   useAgentProjects,
   useCreateAgentArtifact,
+  useUploadSpaceAudioArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
   useRenameAgentArtifact,
@@ -4985,6 +4992,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const [fileDropActive, setFileDropActive] = createSignal(false)
   const [fileDropUploading, setFileDropUploading] = createSignal(false)
   const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
@@ -5288,11 +5296,30 @@ export const ArtifactsWorkspace: Component<{
           skipped += 1
           continue
         }
-        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+        const isAudioDoc = !isWordDoc && isAudioUploadFile(item.file)
+        const maxSize = isAudioDoc
+          ? MAX_AUDIO_ARTIFACT_UPLOAD_BYTES
+          : 25 * 1024 * 1024
+        if (item.file.size > maxSize || pathExists(item.path)) {
           skipped += 1
           continue
         }
         try {
+          if (isAudioDoc) {
+            const currentKg = activeKgID()
+            await uploadAudioArtifact.mutate({
+              agentId: newDocumentWriteAgentId(),
+              kg: currentKg,
+              file: item.file,
+              title: titleFromPath(item.path),
+              path: item.path,
+              ingestToGraph: Boolean(parseSpaceAppIdFromKg(currentKg)),
+              signal: fileDropController.signal,
+              suppressErrorToast: true,
+            })
+            uploaded += 1
+            continue
+          }
           const contentBase64 = isWordDoc
             ? await encodeValidatedDocxFileInWorker(
                 item.file,
@@ -12663,20 +12690,28 @@ export const ArtifactBody: Component<{
           displayKind() === "audio" && !props.readLoading && !props.readError
         }
       >
-        <ArtifactAudioPlayer
-          agentId={props.artifact.agentId}
-          artifactId={props.artifact.id}
-          kg={activeKgID()}
-          kgReady={activeKgID() !== undefined}
-          filename={audioFilename()}
-          contentType={
-            props.attachment?.contentType || props.artifact.contentType
-          }
-          canDownload={canDownloadAudio()}
-          onCanDownloadChange={props.onAudioCanDownloadChange}
-          downloading={downloading()}
-          onDownload={() => void downloadFile()}
-        />
+        <div class="flex w-full flex-col items-center">
+          <ArtifactAudioPlayer
+            agentId={props.artifact.agentId}
+            artifactId={props.artifact.id}
+            kg={activeKgID()}
+            kgReady={activeKgID() !== undefined}
+            filename={audioFilename()}
+            contentType={
+              props.attachment?.contentType || props.artifact.contentType
+            }
+            canDownload={canDownloadAudio()}
+            onCanDownloadChange={props.onAudioCanDownloadChange}
+            downloading={downloading()}
+            onDownload={() => void downloadFile()}
+          />
+          <SpaceAudioIngestBar
+            artifactId={props.artifact.id}
+            kg={activeKgID()}
+            title={props.artifact.title || audioFilename()}
+            canManage={Boolean(canDownloadAudio())}
+          />
+        </div>
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">

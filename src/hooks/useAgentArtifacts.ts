@@ -26,6 +26,10 @@ import {
   type UpdateAgentArtifactContentInput,
 } from "@/api/agentArtifacts"
 import {
+  parseSpaceAppIdFromKg,
+  uploadSpaceAudioArtifact,
+} from "@/api/spaceMediaIngest"
+import {
   type AgentArtifactShareInput,
   type AgentArtifactShareState,
   getAgentArtifactShareState,
@@ -1098,6 +1102,96 @@ export function useCreateAgentArtifact() {
       if (context && authUser()?.uid !== context.user.uid) return
       if (!input.suppressErrorToast)
         toast.error(t(msg("Failed to create artifact")))
+    },
+  }))
+}
+
+export function useUploadSpaceAudioArtifact() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const principals = new WeakMap<
+    object,
+    {
+      user: NonNullable<ReturnType<typeof authUser>>
+      kg: string
+    }
+  >()
+
+  return useMutation(() => ({
+    mutationFn: (input: {
+      agentId?: string
+      kg?: string
+      file: File
+      title?: string
+      path?: string
+      ingestToGraph?: boolean
+      signal?: AbortSignal
+      suppressErrorToast?: boolean
+    }) => {
+      const principal = principals.get(input)
+      if (!principal || authUser()?.uid !== principal.user.uid)
+        throw new Error(
+          "The account changed before the audio file could be uploaded"
+        )
+      return uploadSpaceAudioArtifact(
+        {
+          agentId: input.agentId,
+          kg: principal.kg,
+          file: input.file,
+          title: input.title,
+          path: input.path,
+          ingestToGraph: input.ingestToGraph,
+        },
+        { user: principal.user, signal: input.signal }
+      )
+    },
+    onMutate: (input) => {
+      const user = authUser()
+      if (!user) throw new Error("Sign in to upload an audio file")
+      const context = {
+        user,
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      }
+      principals.set(input, context)
+      return context
+    },
+    onSuccess: (result, input) => {
+      const context = principals.get(input)
+      if (!context || authUser()?.uid !== context.user.uid) return
+      const kg = context.kg
+      const artifact = result.artifact
+      queryClient.setQueryData(
+        agentArtifactDetailQueryKey(
+          artifact.agentId,
+          artifact.id,
+          context.user.uid,
+          kg
+        ),
+        readResultFromArtifact(artifact)
+      )
+      queryClient.invalidateQueries({
+        queryKey: ["agent-artifacts"],
+        predicate: (query) =>
+          artifactListMatchesScope(query.queryKey, {
+            uid: context.user.uid,
+            kg,
+          }),
+      })
+      const appId = parseSpaceAppIdFromKg(kg)
+      if (appId) {
+        queryClient.invalidateQueries({
+          queryKey: ["space-media-ingest-jobs", appId],
+        })
+      }
+    },
+    onError: (error, input: { suppressErrorToast?: boolean }) => {
+      const context = principals.get(input)
+      console.error("Failed to upload audio artifact:", error)
+      if (context && authUser()?.uid !== context.user.uid) return
+      if (!input.suppressErrorToast)
+        toast.error(t(msg("Failed to upload audio file")))
     },
   }))
 }

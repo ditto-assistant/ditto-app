@@ -48,6 +48,7 @@ import {
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
+import { SpaceAudioIngestBar } from "@/components/artifacts/SpaceAudioIngestBar"
 import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -3118,26 +3119,38 @@ function ArtifactPreview(props: {
         </div>
       </Match>
       <Match when={props.displayKind === "audio"}>
-        <ArtifactAudioPlayer
-          agentId={props.artifact.agentId}
-          artifactId={props.artifact.id}
-          kg={props.kg}
-          kgReady={props.kgReady}
-          filename={
-            props.attachment?.filename ||
-            props.artifact.originalFilename ||
-            props.artifact.title ||
-            props.artifact.path ||
-            "Audio"
-          }
-          contentType={
-            props.attachment?.contentType || props.artifact.contentType
-          }
-          canDownload={props.canDownloadAudio}
-          onCanDownloadChange={props.onAudioCanDownloadChange}
-          downloading={props.downloadingAudio}
-          onDownload={props.onDownloadAudio}
-        />
+        <div class="flex w-full flex-col items-center">
+          <ArtifactAudioPlayer
+            agentId={props.artifact.agentId}
+            artifactId={props.artifact.id}
+            kg={props.kg}
+            kgReady={props.kgReady}
+            filename={
+              props.attachment?.filename ||
+              props.artifact.originalFilename ||
+              props.artifact.title ||
+              props.artifact.path ||
+              "Audio"
+            }
+            contentType={
+              props.attachment?.contentType || props.artifact.contentType
+            }
+            canDownload={props.canDownloadAudio}
+            onCanDownloadChange={props.onAudioCanDownloadChange}
+            downloading={props.downloadingAudio}
+            onDownload={props.onDownloadAudio}
+          />
+          <SpaceAudioIngestBar
+            artifactId={props.artifact.id}
+            kg={props.kg}
+            title={
+              props.artifact.title ||
+              props.artifact.originalFilename ||
+              props.artifact.path
+            }
+            canManage={Boolean(props.canDownloadAudio)}
+          />
+        </div>
       </Match>
       <Match when={props.displayKind === "document" && props.docxEnabled}>
         <Loading

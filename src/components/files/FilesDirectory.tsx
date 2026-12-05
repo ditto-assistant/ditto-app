@@ -19,6 +19,11 @@ import {
   readFilePreferences,
   writeFilePreferences,
 } from "@/lib/filePreferences"
+import {
+  isAudioUploadFile,
+  MAX_AUDIO_ARTIFACT_UPLOAD_BYTES,
+  parseSpaceAppIdFromKg,
+} from "@/api/spaceMediaIngest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type { LibraryItem, LibrarySource } from "@/api/library"
@@ -73,6 +78,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useCreateAgentArtifact,
+  useUploadSpaceAudioArtifact,
   useRecentArtifactsInfinite,
   useRecentProjects,
 } from "@/hooks/useAgentArtifacts"
@@ -414,6 +420,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
+  const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const recentFiles = createMemo(() => {
     recentRevision()
     const userId = user()?.uid
@@ -1309,6 +1316,43 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                   ? cause.message
                   : "Could not upload this workbook."
               )
+            if (!sameScope()) return
+            continue
+          }
+        } else if (isAudioUploadFile(file)) {
+          if (file.size > MAX_AUDIO_ARTIFACT_UPLOAD_BYTES) {
+            if (sameScope()) {
+              toast.error(
+                t(msg("This audio file is larger than the 200 MB limit."))
+              )
+            }
+            continue
+          }
+          try {
+            const uploadedAudio = await uploadAudioArtifact.mutate({
+              kg: kgID,
+              agentId: "main",
+              file,
+              title: file.name,
+              path: uploadPath,
+              ingestToGraph: Boolean(parseSpaceAppIdFromKg(kgID)),
+              suppressErrorToast: true,
+            })
+            if (!sameScope()) return
+            createdArtifact = uploadedAudio.artifact
+            if (uploadedAudio.ingestJob) {
+              toast.success(
+                `Uploaded ${file.name} and queued indexing for Course Coach`
+              )
+            } else if (uploadedAudio.ingestError) {
+              toast.error(
+                `Uploaded ${file.name}, but indexing could not start: ${uploadedAudio.ingestError}`
+              )
+            }
+          } catch (cause) {
+            if (sameScope()) {
+              toast.error(getErrorMessage(cause))
+            }
             if (!sameScope()) return
             continue
           }
