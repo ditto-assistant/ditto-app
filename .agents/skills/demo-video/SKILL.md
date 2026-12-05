@@ -9,9 +9,14 @@ One pipeline, many videos. Six worked examples under `examples/` each made one
 video end to end (see [Worked examples](#worked-examples)). Copy the closest one
 for each new video.
 
+The pipeline's code is the `@heyditto/video-engine` package in
+`packages/video-engine/` (see its `README.md`). Commands below run from the
+repo root. Paths like `examples/<slug>` are short for
+`.agents/skills/demo-video/examples/<slug>`.
+
 ```
 record.ts (Playwright)  ──► <work>/rec/<scene>/frames + events.json
-video.json (manifest)   ──► tts.py (ElevenLabs or Kokoro) ──► <work>/audio/vo/*.wav (+ *.align.json)
+video.json (manifest)   ──► tts.py (ElevenLabs, Ditto or Kokoro) ──► <work>/audio/vo/*.wav (+ *.align.json)
                         ──► render-chrome.ts ──► <work>/chrome/*.png
                         ──► build.py (+ audio.py) ──► <work>/out/<output>.mp4 + <output>.srt
 ```
@@ -22,10 +27,21 @@ hold at most two lines of 42 characters. Cue starts follow the voice's
 per-character timing when ElevenLabs supplied it. Otherwise they snap to
 pauses in the voiceover.
 
-`scripts/make.sh <example-dir>` runs all four steps. The work dir defaults to
-`.tmp/demo-video/<slug>/`, which is gitignored. To change only the voice, music
-or sound effects of a finished cut, rerun `tts.py` if the voice changed, then
-`build.py <video.json> <work> --audio-only`. That remixes onto the existing
+`packages/video-engine/make.sh <example-dir>` runs all four steps. The work
+dir defaults to `.tmp/demo-video/<slug>/`, which is gitignored. Each step is
+also one command of the engine CLI, `packages/video-engine/bin/video-engine
+<tts|chrome|record|build|qa> <example-dir> --work <work>`. To change only the
+voice, music or sound effects of a finished cut, rerun `tts` if the voice
+changed, then `build --audio-only`:
+
+```sh
+ve=packages/video-engine/bin/video-engine
+$ve tts examples/<slug> --work .tmp/demo-video/<slug>
+$ve build examples/<slug> --work .tmp/demo-video/<slug> --audio-only
+$ve qa examples/<slug> --work .tmp/demo-video/<slug>   # loudness, captions, voice overlaps
+```
+
+That remixes onto the existing
 picture in seconds. It refuses when the picture no longer fits the manifest.
 A new voice can do that: a line that runs past its scene's action lengthens
 the scene. Then either speed that one line up (`tts.lines`, see
@@ -76,10 +92,9 @@ into the process:
 ```sh
 # The value goes from gcloud into the env var and is never echoed.
 ELEVENLABS_API_KEY="$(gcloud secrets versions access latest --secret=<secret> --project=<project>)" \
-  scripts/make.sh examples/<slug>
-# or for tts.py alone, as a file descriptor that never touches disk:
-uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro-onnx python -I \
-  scripts/tts.py examples/<slug>/video.json <work> \
+  packages/video-engine/make.sh examples/<slug>
+# or for the voice step alone, as a file descriptor that never touches disk:
+packages/video-engine/bin/video-engine tts examples/<slug> --work <work> \
   --key-file <(gcloud secrets versions access latest --secret=<secret> --project=<project>)
 ```
 
@@ -121,7 +136,7 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
   recorder, before the app loads:
   `sessionStorage.setItem("ditto-simulator-flags", JSON.stringify({ memory_facts: false }))`
   in `ctx.addInitScript` (see `examples/memory-graph`).
-- **Frame variants** (`scripts/frame.html`, set per `chrome` entry in
+- **Frame variants** (`packages/video-engine/src/frame.html`, set per `chrome` entry in
   `video.json`): a Chrome window with tabs and an address bar; plus an optional
   `"profile": {"name": "Maya", "color": "#e8710a"}` chip, for videos that cut
   between two people's browsers; or `{"app": "<window title>"}`, a native app
@@ -181,7 +196,7 @@ Before re-recording one, pick its voice and score (see [Voice](#voice) and
    the middle of a scene. Hard cuts between scenes read as tab switches. Any
    other name, such as `s.ev("drop")` or `s.ev("pause")`, is silent. Use these
    as markers for music cues.
-5. **Run** `scripts/make.sh examples/<slug>`. Check the timing with
+5. **Run** `packages/video-engine/make.sh examples/<slug>`. Check the timing with
    `build/timeline.json` and a contact sheet:
    `ffmpeg -ss <t> -i out.mp4 -frames:v 1 t.jpg` at several points, combined
    with `xstack`. If a voice line runs longer than its action, build.py holds
@@ -216,8 +231,12 @@ Add a `tts` block. Without one, `tts.py` uses Kokoro with the manifest's `voice`
 }
 ```
 
-- `provider` is `elevenlabs` (the default inside a `tts` block), `kokoro`, or
-  `auto`. `auto` uses ElevenLabs when a key is present and Kokoro otherwise.
+- `provider` is `elevenlabs` (the default inside a `tts` block), `ditto`,
+  `kokoro`, or `auto`. `auto` uses ElevenLabs when a key is present and Kokoro
+  otherwise. `ditto` goes through the Ditto API with the signed-in user's
+  token in `DITTO_TOKEN` (and `DITTO_API_BASE`), so no ElevenLabs key is
+  needed locally; it takes the same settings and caches the same way (see the
+  package README).
 - With no key, or if ElevenLabs fails (bad key, out of credits, unknown voice),
   `tts.py` prints the reason. It then switches every line to Kokoro only when
   `"fallback": "kokoro"` is set *and* no line has a cached ElevenLabs take;
@@ -446,8 +465,8 @@ work dir. If the track uses a sample bank, note its license from
 Run the tests after changing any script:
 
 ```sh
-uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro-onnx \
-  python -I -m unittest discover -s .agents/skills/demo-video/scripts/tests
+bun run --cwd packages/video-engine test       # Python stages
+bun run --cwd packages/video-engine test:cli   # the CLI
 ```
 
 They cover TTS cache keys and key hygiene, cue math, loops and fades, bar
@@ -464,7 +483,8 @@ absent.
   Ditto Drive connector belong to the requester's account, so no extra share
   is needed. Hand back both links.
 - An `.srt` matches only the cut it was built with. To caption an older cut,
-  run `scripts/captions.py <video.json> <work-dir> <out.srt>`. It needs that
+  run `uv run -q --python 3.12 --with numpy --with soundfile python -I
+  packages/video-engine/python/captions.py <video.json> <work-dir> <out.srt>`. It needs that
   cut's `build/timeline.json` and `audio/vo/`.
 - Include the video title and any supplied platform copy or requested copy
   options in the handoff. Base draft copy on the reviewed cut and verified
@@ -474,5 +494,5 @@ absent.
   to publish. Pass the matching MP4 and SRT links, the requested destinations,
   and any selected post copy to that skill.
 - Commit reusable pieces: simulator fixtures, the example directory and
-  improvements to these scripts. Never commit the MP4, the logo clips, music
+  improvements to the engine in `packages/video-engine/`. Never commit the MP4, the logo clips, music
   renders or anything holding a key.

@@ -1,4 +1,4 @@
-"""Assemble a demo video from recorded scenes (see ../SKILL.md).
+"""Assemble a demo video from recorded scenes (see ../README.md).
 
 usage: python -I build.py <video.json> <work-dir> [--audio-only] [--stems [--phone]]
 
@@ -203,3 +203,6 @@ else:
     out.unlink(missing_ok=True)  # never leave an out-of-spec master at the deliverable path
     sys.exit(f"could not bring the AAC true peak under {MAX_DBTP} dBTP (last {tp:.2f})")
 print(f"total {TOTAL:.2f}s -> {out}  ({info['lufs']} LUFS, AAC true peak {tp:.2f} dBTP, 48 kHz)\ncaptions -> {srt}")
+# The same facts for callers (the video-engine CLI): build/result.json.
+(TMP / "result.json").write_text(json.dumps({"mp4": str(out), "srt": str(srt), "durationSec": round(float(vid_len), 3),
+                                             "lufs": info["lufs"], "truePeakDb": round(float(tp), 2), "audioOnly": AUDIO_ONLY}, indent=1))
