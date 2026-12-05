@@ -1,4 +1,4 @@
-"""Voiceover lines -> WAV files, with ElevenLabs or Kokoro (see ../SKILL.md).
+"""Voiceover lines -> WAV files, with ElevenLabs, Ditto or Kokoro (see ../README.md).
 
 usage: python -I tts.py <video.json> <work-dir> [--key-file PATH] [--no-cache | --cache-only]
 
@@ -17,6 +17,12 @@ Reads `vo` (key -> text) and the voice settings from the manifest, and writes
 - The ElevenLabs key comes from $ELEVENLABS_API_KEY or `--key-file` (read once).
   It is sent only in the `xi-api-key` header. It never appears in output,
   errors, URLs, cache keys or files.
+- `"provider": "ditto"` synthesizes through the Ditto API
+  (POST $DITTO_API_BASE/api/v5/media/tts), which holds the ElevenLabs key
+  server side and bills the signed-in user. The user token comes from
+  $DITTO_TOKEN or `--key-file` and is sent only as `Authorization: Bearer`,
+  with the same hygiene as the ElevenLabs key. Its takes are cached like
+  ElevenLabs takes, under keys that include the provider.
 - ElevenLabs audio is cached in <work-dir>/audio/tts-cache by a hash of
   (text, voice, model, settings, format), so reruns don't bill again.
 - --cache-only never calls a provider and never writes the cache: every
@@ -48,6 +54,11 @@ import numpy as np
 import soundfile as sf
 
 API = "https://api.elevenlabs.io"
+DITTO_API = "https://api.heyditto.ai"
+DITTO_TTS_PATH = "/api/v5/media/tts"
+CLOUD = {"elevenlabs": "ElevenLabs", "ditto": "Ditto"}  # providers whose takes are cached
+DITTO_SETTINGS = {"stability": "stability", "similarity": "similarityBoost", "style": "style",
+                  "speed": "speed", "speakerBoost": "useSpeakerBoost"}
 DEFAULT_VOICE = "WQP7cQUF5aAS6Axh5yaa"  # Elara - Crisp Pro Narrator (ElevenLabs Infinity voice)
 DEFAULT_MODEL = "eleven_multilingual_v2"
 DEFAULT_FORMAT = "mp3_44100_128"  # every tier; 44.1 kHz PCM/WAV needs Pro
@@ -83,7 +94,7 @@ class Redactor:
         return msg.replace(self.secret, "[redacted]") if self.secret else msg
 
 
-def load_key(key_file: str | None) -> tuple[str | None, str]:
+def load_key(key_file: str | None, provider: str = "elevenlabs") -> tuple[str | None, str]:
     """(key, where it came from). The key itself is never printed."""
     if key_file:
         try:
@@ -91,8 +102,30 @@ def load_key(key_file: str | None) -> tuple[str | None, str]:
         except OSError as e:
             raise TTSError(f"cannot read --key-file ({e.strerror})") from None
         return (key or None), "--key-file"
-    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    return (key or None), "$ELEVENLABS_API_KEY"
+    var = "DITTO_TOKEN" if provider == "ditto" else "ELEVENLABS_API_KEY"
+    key = os.environ.get(var, "").strip()
+    return (key or None), f"${var}"
+
+
+def cloud_of(cfg: dict | None) -> str:
+    """The provider whose cached takes a tts block refers to."""
+    return "ditto" if (cfg or {}).get("provider") == "ditto" else "elevenlabs"
+
+
+def post_with_retry(url: str, headers: dict, payload: bytes, *, http_post: HttpPost, redact: "Redactor",
+                    fail: Callable[[int, bytes], str], backoff: float) -> bytes:
+    """POST, retrying rate limits, 5xx and network errors up to 3 tries."""
+    for attempt in range(3):
+        try:
+            status, raw = http_post(url, headers, payload, 120.0)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            status, raw = 0, str(getattr(e, "reason", e)).encode()
+        if status == 200:
+            return raw
+        if (status not in RETRY and status != 0) or attempt == 2:
+            raise TTSError(redact(fail(status, raw)))
+        time.sleep(backoff * (attempt + 1))
+    raise AssertionError("unreachable")
 
 
 # ------------------------------------------------------------------ ElevenLabs
@@ -111,9 +144,9 @@ def el_request(text: str, cfg: dict) -> tuple[str, dict, str]:
     return voice, body, cfg.get("outputFormat") or DEFAULT_FORMAT
 
 
-def cache_key(voice: str, body: dict, fmt: str) -> str:
+def cache_key(voice: str, body: dict, fmt: str, provider: str = "elevenlabs") -> str:
     """Content hash of everything that shapes the audio. Never the API key."""
-    blob = json.dumps({"v": CACHE_VERSION, "provider": "elevenlabs", "voice": voice, "body": body, "format": fmt},
+    blob = json.dumps({"v": CACHE_VERSION, "provider": provider, "voice": voice, "body": body, "format": fmt},
                       sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(blob.encode()).hexdigest()[:32]
 
@@ -160,17 +193,8 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
 
     url = f"{base.rstrip('/')}/v1/text-to-speech/{voice}/with-timestamps?output_format={fmt}"
     headers = {"xi-api-key": key, "Content-Type": "application/json", "Accept": "application/json"}
-    payload = json.dumps(body).encode()
-    for attempt in range(3):
-        try:
-            status, raw = http_post(url, headers, payload, 120.0)
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            status, raw = 0, str(getattr(e, "reason", e)).encode()
-        if status == 200:
-            break
-        if (status not in RETRY and status != 0) or attempt == 2:
-            raise TTSError(redact(f"ElevenLabs {describe(status, raw)}"))
-        time.sleep(backoff * (attempt + 1))
+    raw = post_with_retry(url, headers, json.dumps(body).encode(), http_post=http_post, redact=redact,
+                          fail=lambda status, raw: f"ElevenLabs {describe(status, raw)}", backoff=backoff)
     try:
         res = json.loads(raw)
         audio = base64.b64decode(res["audio_base64"])
@@ -192,7 +216,9 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
 
 
 def cached_take(text: str, cfg: dict, cache: Path) -> tuple[np.ndarray, int, dict | None] | None:
-    """The cached ElevenLabs take for this line and settings, or None. Reads only."""
+    """The cached ElevenLabs (or Ditto) take for this line and settings, or None. Reads only."""
+    if cloud_of(cfg) == "ditto":
+        return ditto_cached_take(text, cfg, cache)
     voice, body, fmt = el_request(text, cfg)
     h = cache_key(voice, body, fmt)
     audio_f, align_f = cache / f"{h}.{fmt.split('_')[0]}", cache / f"{h}.align.json"
@@ -220,6 +246,101 @@ def describe(status: int, raw: bytes) -> str:
         detail = raw[:200].decode("utf-8", "replace")
     code = f"{status}: {detail}" if status and detail else (str(status) if status else detail)
     return f"{what} ({code})" + (f"; {todo}" if todo else "")
+
+
+# ------------------------------------------------------------------ Ditto
+
+
+def ditto_request(text: str, cfg: dict) -> dict:
+    """The JSON body for POST /api/v5/media/tts. No secrets here."""
+    body: dict = {"text": text, "voiceId": cfg.get("voiceId") or DEFAULT_VOICE}
+    if cfg.get("model"):
+        body["modelId"] = cfg["model"]
+    settings = {api: cfg[k] for k, api in DITTO_SETTINGS.items() if k in cfg}
+    if settings:
+        body["settings"] = settings
+    return body
+
+
+def ditto_files(text: str, cfg: dict, cache: Path) -> tuple[Path, Path, Path]:
+    """(audio, metadata, alignment) cache files for one Ditto take."""
+    body = ditto_request(text, cfg)
+    h = cache_key(body["voiceId"], body, "ditto", provider="ditto")
+    return cache / f"{h}.ditto", cache / f"{h}.ditto.json", cache / f"{h}.align.json"
+
+
+def ditto_format(meta: dict) -> str:
+    """The response's format and rate as decode() spells them, e.g. mp3_44100."""
+    fmt, rate = str(meta.get("format") or ""), meta.get("sampleRate")
+    if not fmt:
+        raise TTSError("Ditto returned no audio format")
+    return fmt if "_" in fmt or not rate else f"{fmt}_{int(rate)}"
+
+
+def ditto_cached_take(text: str, cfg: dict, cache: Path) -> tuple[np.ndarray, int, dict | None] | None:
+    audio_f, meta_f, align_f = ditto_files(text, cfg, cache)
+    if not audio_f.exists():
+        return None
+    try:
+        fmt = ditto_format(json.loads(meta_f.read_text()))
+        align = json.loads(align_f.read_text()) if align_f.exists() else None
+        return *decode(audio_f.read_bytes(), fmt), align
+    except (TTSError, ValueError, OSError):
+        return None
+
+
+def describe_ditto(status: int, raw: bytes) -> str:
+    """One line for a failed Ditto call. Only the machine fields of the error
+    body (code, ref) are shown, never its message."""
+    what, todo = {401: ("rejected the token", "sign in to Ditto again"),
+                  402: ("refused: out of credits", "add credits to the Ditto account"),
+                  403: ("refused: Video Studio is not enabled for this account", ""),
+                  404: ("does not know this voice or model", "check voiceId and model in the manifest"),
+                  422: ("rejected the request", "check the tts settings in the manifest"),
+                  429: ("is rate limiting after 3 tries", "wait and rerun; finished lines are cached")}.get(
+        status, ("request failed" if status == 0 else f"returned HTTP {status}", ""))
+    try:
+        d = json.loads(raw)
+        fields = [f"{k} {d[k]}" for k in ("code", "ref") if isinstance(d, dict) and isinstance(d.get(k), (str, int))]
+    except ValueError:
+        fields = []
+    code = ", ".join(([str(status)] if status else []) + fields)
+    return f"Ditto TTS {what}" + (f" ({code})" if code else "") + (f"; {todo}" if todo else "")
+
+
+def ditto_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost, redact: Redactor,
+                base: str = DITTO_API, use_cache: bool = True, backoff: float = 2.0) -> tuple[np.ndarray, int, dict | None, bool]:
+    """(samples, rate, alignment, from_cache) for one line, through the Ditto API."""
+    audio_f, meta_f, align_f = ditto_files(text, cfg, cache)
+    if use_cache:
+        hit = ditto_cached_take(text, cfg, cache)
+        if hit:
+            return *hit, True
+    url = f"{base.rstrip('/')}{DITTO_TTS_PATH}"
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "application/json"}
+    raw = post_with_retry(url, headers, json.dumps(ditto_request(text, cfg)).encode(), http_post=http_post,
+                          redact=redact, fail=describe_ditto, backoff=backoff)
+    try:
+        res = json.loads(raw)
+        audio = base64.b64decode(res["audioBase64"])
+        meta = {"format": res["format"], "sampleRate": res.get("sampleRate")}
+        fmt = ditto_format(meta)
+    except (ValueError, KeyError, TypeError):
+        raise TTSError("Ditto returned an unexpected response (no audioBase64 or format)") from None
+    al = res.get("alignment")
+    align = None
+    if isinstance(al, dict) and al.get("characters"):
+        align = {"text": text, "characters": al["characters"],
+                 "start": al["characterStartTimesSeconds"], "end": al["characterEndTimesSeconds"]}
+    v, sr = decode(audio, fmt)  # validate before anything reaches the cache
+    cache.mkdir(parents=True, exist_ok=True)
+    if align:
+        write_atomic(align_f, json.dumps(align, ensure_ascii=False).encode())
+    elif align_f.exists():
+        align_f.unlink()
+    write_atomic(meta_f, json.dumps(meta).encode())
+    write_atomic(audio_f, audio)  # last: its presence marks a complete entry
+    return v, sr, align, False
 
 
 # ------------------------------------------------------------------ Kokoro
@@ -276,30 +397,38 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
     kvoice = (cfg or {}).get("kokoroVoice") or M.get("voice", "af_heart")
     kspeed = (cfg or {}).get("kokoroSpeed") or M.get("voiceSpeed", 1.0)
 
-    if cache_only and provider == "auto":
-        provider = "elevenlabs"  # the cache holds ElevenLabs takes only
-    if cache_only and provider == "kokoro":
-        log("tts: --cache-only covers ElevenLabs takes; Kokoro lines are synthesized locally and never cached")
+    if provider not in ("elevenlabs", "ditto", "kokoro", "auto"):
+        log(f"tts: unknown provider {provider!r} (elevenlabs, ditto, kokoro or auto)")
         return 2
+    # A cut never mixes voices, so the provider is chosen once for every line.
+    # A line-level provider would synthesize with the wrong credential and
+    # split the cache across providers.
+    per_line = sorted(k for k, o in ((cfg or {}).get("lines") or {}).items() if isinstance(o, dict) and "provider" in o)
+    if per_line:
+        log(f"tts: lines.{per_line[0]} sets \"provider\"; set the provider once in the tts block (a cut never mixes voices)")
+        return 2
+    if cache_only and provider == "auto":
+        provider = "elevenlabs"  # auto caches ElevenLabs takes only
+    if cache_only and provider == "kokoro":
+        log("tts: --cache-only covers ElevenLabs and Ditto takes; Kokoro lines are synthesized locally and never cached")
+        return 2
+    name = CLOUD.get("ditto" if provider == "ditto" else "elevenlabs")
     key, redact = None, Redactor(None)
-    if provider in ("elevenlabs", "auto") and not cache_only:
+    if provider in ("elevenlabs", "ditto", "auto") and not cache_only:
         try:
-            key, src = load_key(key_file)
+            key, src = load_key(key_file, provider)
         except TTSError as e:
             log(f"tts: {e}")
             return 2
         redact = Redactor(key)
         if key:
-            log(f"tts: ElevenLabs key from {src}")
+            log(f"tts: {'Ditto token' if provider == 'ditto' else 'ElevenLabs key'} from {src}")
         if provider == "auto" and key:
             provider = "elevenlabs"
-    if provider not in ("elevenlabs", "kokoro", "auto"):
-        log(f"tts: unknown provider {provider!r} (elevenlabs, kokoro or auto)")
-        return 2
     cache = work / "audio/tts-cache"
     # Read the cache up front only where it decides something: --cache-only and
     # keyless runs. A keyed run reads each line's cache entry as it goes.
-    scan = use_cache and (cache_only or not key) and provider in ("elevenlabs", "auto")
+    scan = use_cache and (cache_only or not key) and provider in ("elevenlabs", "ditto", "auto")
     cached = {k: cached_take(text, line_cfg(cfg, k), cache) for k, text in M["vo"].items()} if scan else {}
     have = [k for k, v in cached.items() if v]
     falls_back = (cfg or {}).get("fallback") == "kokoro" or provider == "auto"
@@ -322,31 +451,33 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         if have and falls_back:
             missing = [k for k in M["vo"] if k not in have]
             log(f"tts: {reason}. Not falling back to Kokoro: {len(have)} of {len(M['vo'])} lines have cached "
-                f"ElevenLabs takes, and a cut never mixes voices. Uncached: {', '.join(missing)}. "
+                f"{name} takes, and a cut never mixes voices. Uncached: {', '.join(missing)}. "
                 "Set the key to fill them in, or delete audio/tts-cache to start over with Kokoro.")
             return True
         return False
 
-    if provider == "elevenlabs" and (cache_only or not key) and len(have) == len(M["vo"]):
+    if provider in CLOUD and (cache_only or not key) and len(have) == len(M["vo"]):
         lines = {k: (*cached[k][:2], cached[k][2], "cached") for k in M["vo"]}
-        log("tts: every line has a cached ElevenLabs take" + ("" if cache_only else "; no key needed"))
-    elif provider == "elevenlabs" and cache_only:
+        log(f"tts: every line has a cached {name} take" + ("" if cache_only else "; no key needed"))
+    elif provider in CLOUD and cache_only:
         missing = [k for k in M["vo"] if k not in have]
-        log(f"tts: --cache-only: no cached ElevenLabs take for {', '.join(missing)} (with these settings). Nothing written.")
+        log(f"tts: --cache-only: no cached {name} take for {', '.join(missing)} (with these settings). Nothing written.")
         return 2
-    elif provider == "elevenlabs":
+    elif provider in CLOUD:
         if not key:
-            reason = "ElevenLabs needs an API key: set ELEVENLABS_API_KEY or pass --key-file (see SKILL.md)"
+            reason = ("Ditto TTS needs a token: set DITTO_TOKEN (and DITTO_API_BASE) or pass --key-file" if provider == "ditto"
+                      else "ElevenLabs needs an API key: set ELEVENLABS_API_KEY or pass --key-file (see the demo-video skill)")
             if keep_cached_takes(reason) or not fail_or_fallback(reason):
                 return 2
             provider = "kokoro"
         else:
+            synth, base = ((ditto_synth, os.environ.get("DITTO_API_BASE") or DITTO_API) if provider == "ditto"
+                           else (el_synth, os.environ.get("ELEVENLABS_BASE_URL", API)))
             try:
                 for k, text in M["vo"].items():
-                    v, sr, align, hit = el_synth(text, line_cfg(cfg, k), key, work / "audio/tts-cache", http_post=http_post,
-                                                 redact=redact, base=os.environ.get("ELEVENLABS_BASE_URL", API),
-                                                 use_cache=use_cache, backoff=backoff)
-                    lines[k] = (v, sr, align, "cached" if hit else "elevenlabs")
+                    v, sr, align, hit = synth(text, line_cfg(cfg, k), key, work / "audio/tts-cache", http_post=http_post,
+                                              redact=redact, base=base, use_cache=use_cache, backoff=backoff)
+                    lines[k] = (v, sr, align, "cached" if hit else provider)
             except TTSError as e:
                 if keep_cached_takes(redact(str(e))) or not fail_or_fallback(redact(str(e))):
                     return 2
@@ -358,7 +489,7 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
             v, sr = speak(text, lc.get("kokoroVoice") or kvoice, lc.get("kokoroSpeed") or kspeed)
             lines[k] = (np.asarray(v), sr, None, "kokoro")
 
-    durs = {}
+    durs, sources = {}, {}
     for k, (v, sr, align, how) in lines.items():
         sf.write(out / f"{k}.wav", v, sr)
         af = out / f"{k}.align.json"
@@ -367,8 +498,10 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         elif af.exists():
             af.unlink()  # stale alignment from another voice would mistime captions
         durs[k] = round(len(v) / sr, 2)
+        sources[k] = how
         log(redact(f"{k:<14} {durs[k]:>5.2f}s  {how:<10} {M['vo'][k]}"))
     (out / "durations.json").write_text(json.dumps(durs, indent=2))
+    (out / "sources.json").write_text(json.dumps(sources, indent=2))  # per line: cached, elevenlabs, ditto or kokoro
     return 0
 
 

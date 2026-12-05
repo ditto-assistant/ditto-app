@@ -15,8 +15,8 @@ const out = resolve(workDir, "chrome")
 await mkdir(out, { recursive: true })
 const here = dirname(fileURLToPath(import.meta.url))
 const frame = pathToFileURL(resolve(here, "frame.html")).href
-// Repo root is four levels up from .agents/skills/demo-video/scripts.
-const dittoFav = pathToFileURL(resolve(here, "../../../../public/icons/round/favicon-64x64.png")).href
+// The Ditto tab icon ships with the package (a copy of the app's 64 px favicon).
+const dittoFav = pathToFileURL(resolve(here, "../assets/ditto-favicon-64.png")).href
 
 const b = await chromium.launch()
 const page = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage()

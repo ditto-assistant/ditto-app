@@ -7,7 +7,7 @@
  * usage: bun record.ts <work-dir>
  */
 import { resolve } from "node:path"
-import { launch, newPage, openDittoChat, Scene, scrollTo, setCursor, SIM_URL, sleep } from "../../scripts/record-lib"
+import { launch, newPage, openDittoChat, Scene, scrollTo, setCursor, SIM_URL, sleep } from "../../../../../packages/video-engine/src/record-lib"
 import { planQuestionNotificationFrame } from "../../../../../src/simulator/scenarios/workflowQuestions"
 import { SIMULATOR_USER_ID } from "../../../../../src/simulator/simulatorConfig"
 

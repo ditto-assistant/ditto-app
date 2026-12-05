@@ -1,4 +1,4 @@
-"""tts.py: ElevenLabs request shape, caching, fallback and key hygiene."""
+"""tts.py: ElevenLabs and Ditto request shapes, caching, fallback and key hygiene."""
 import base64
 import io
 import json
@@ -367,6 +367,152 @@ class CacheOnly(Base):
     def test_no_key_with_fallback_and_an_empty_cache_still_uses_kokoro(self):
         self.assertEqual(self.run_tts(self.manifest(self.CFG), http=self.no_http), 0)
         self.assertIn("Falling back to Kokoro", "\n".join(self.logs))
+
+
+def ditto_response(text, secs=0.5, align=True):
+    step = secs / max(1, len(text))
+    res = {"audioBase64": base64.b64encode(wav_bytes(secs)).decode(), "format": "wav", "sampleRate": 24000}
+    if align:
+        res["alignment"] = {"characters": list(text),
+                            "characterStartTimesSeconds": [i * step for i in range(len(text))],
+                            "characterEndTimesSeconds": [(i + 1) * step for i in range(len(text))]}
+    return json.dumps(res).encode()
+
+
+class FakeDitto:
+    """Stands in for http_post against POST /api/v5/media/tts."""
+
+    def __init__(self, statuses=None, echo_key=False):
+        self.calls, self.statuses, self.echo_key = [], list(statuses or []), echo_key
+
+    def __call__(self, url, headers, body, timeout):
+        self.calls.append((url, dict(headers), json.loads(body)))
+        status = self.statuses.pop(0) if self.statuses else 200
+        if status != 200:
+            msg = f"bad token {headers['Authorization']}" if self.echo_key else "unauthorized"
+            return status, json.dumps({"code": "unauthorized", "ref": "err_123", "message": msg}).encode()
+        return 200, ditto_response(json.loads(body)["text"])
+
+
+class LineProvider(Base):
+    def test_line_level_provider_is_rejected_before_any_call(self):
+        for top, line in (("elevenlabs", "ditto"), ("ditto", "elevenlabs")):
+            with self.subTest(top=top, line=line):
+                os.environ["ELEVENLABS_API_KEY"] = KEY
+                os.environ["DITTO_TOKEN"] = KEY
+                http = FakeEL()
+                m = self.manifest({"provider": top, "voiceId": "v", "lines": {"b": {"provider": line}}})
+                self.assertEqual(self.run_tts(m, http=http), 2)
+                self.assertEqual(http.calls, [])
+                self.assertTrue(any('lines.b sets "provider"' in l for l in self.logs))
+                self.assertFalse((self.work / "audio/vo/sources.json").exists())
+
+    def test_line_level_provider_is_rejected_with_cache_only(self):
+        m = self.manifest({"provider": "elevenlabs", "voiceId": "v", "lines": {"a": {"provider": "ditto"}}})
+        self.assertEqual(self.run_tts(m, "--cache-only"), 2)
+
+
+class Ditto(Base):
+    CFG = {"provider": "ditto", "voiceId": "voiceXYZ", "model": "eleven_multilingual_v2", "stability": 0.45,
+           "similarity": 0.8, "speakerBoost": True}
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("DITTO_TOKEN", None)
+        os.environ.pop("DITTO_API_BASE", None)
+
+    def test_request_shape_auth_outputs_and_cache(self):
+        os.environ["DITTO_TOKEN"] = KEY
+        os.environ["DITTO_API_BASE"] = "https://api.example.test/"
+        http = FakeDitto()
+        m = self.manifest(self.CFG)
+        self.assertEqual(self.run_tts(m, http=http), 0)
+        self.assertEqual(len(http.calls), 2)
+        url, headers, body = http.calls[0]
+        self.assertEqual(url, "https://api.example.test/api/v5/media/tts")
+        self.assertEqual(headers["Authorization"], f"Bearer {KEY}")
+        self.assertNotIn("xi-api-key", headers)
+        self.assertEqual(body, {"text": "Hello there.", "voiceId": "voiceXYZ", "modelId": "eleven_multilingual_v2",
+                                "settings": {"stability": 0.45, "similarityBoost": 0.8, "useSpeakerBoost": True}})
+        self.assertIn("tts: Ditto token from $DITTO_TOKEN", self.logs)
+        vo = self.work / "audio/vo"
+        self.assertEqual(json.loads((vo / "durations.json").read_text()), {"a": 0.5, "b": 0.5})
+        self.assertEqual(json.loads((vo / "sources.json").read_text()), {"a": "ditto", "b": "ditto"})
+        align = json.loads((vo / "a.align.json").read_text())
+        self.assertEqual("".join(align["characters"]), "Hello there.")
+        self.assertEqual(len(list((self.work / "audio/tts-cache").glob("*.ditto"))), 2)
+
+        # rerun: cached, no new bill; --cache-only works without a token
+        self.assertEqual(self.run_tts(m, http=http), 0)
+        self.assertEqual(len(http.calls), 2)
+        del os.environ["DITTO_TOKEN"]
+        self.logs.clear()
+        self.assertEqual(self.run_tts(m, "--cache-only", http=http), 0)
+        self.assertIn("tts: every line has a cached Ditto take", self.logs)
+        self.assertEqual(len(http.calls), 2)
+        self.assert_no_key_anywhere()
+
+    def test_provider_is_part_of_the_cache_key(self):
+        el_voice, el_body, el_fmt = tts.el_request("Hi.", {"voiceId": "v"})
+        body = tts.ditto_request("Hi.", {"voiceId": "v"})
+        self.assertNotEqual(tts.cache_key(el_voice, el_body, el_fmt), tts.cache_key("v", body, "ditto", provider="ditto"))
+        # the same body under another provider name hashes differently too
+        self.assertNotEqual(tts.cache_key("v", body, "ditto", provider="ditto"), tts.cache_key("v", body, "ditto"))
+        # an ElevenLabs cache never satisfies a Ditto manifest
+        os.environ["ELEVENLABS_API_KEY"] = KEY
+        self.assertEqual(self.run_tts(self.manifest({"voiceId": "v", "outputFormat": "wav_24000"}), http=FakeEL()), 0)
+        del os.environ["ELEVENLABS_API_KEY"]
+        self.assertEqual(self.run_tts(self.manifest({"provider": "ditto", "voiceId": "v"}), "--cache-only"), 2)
+        self.assertIn("no cached Ditto take for a, b", self.logs[-1])
+
+    def test_key_file_carries_the_token(self):
+        kf = self.root / "secret" / "ditto.token"
+        kf.parent.mkdir()
+        kf.write_text(KEY + "\n")
+        http = FakeDitto()
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), "--key-file", str(kf), http=http), 0)
+        self.assertEqual(http.calls[0][1]["Authorization"], f"Bearer {KEY}")
+        self.assertEqual(http.calls[0][0], "https://api.heyditto.ai/api/v5/media/tts")
+        kf.unlink()
+        self.assert_no_key_anywhere()
+
+    def test_auth_failure_redacts_and_shows_only_machine_fields(self):
+        os.environ["DITTO_TOKEN"] = KEY
+        http = FakeDitto([401], echo_key=True)
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=http), 2)
+        text = "\n".join(self.logs)
+        self.assertIn("Ditto TTS rejected the token (401, code unauthorized, ref err_123); sign in to Ditto again", text)
+        self.assertNotIn("bad token", text)
+        self.assertFalse((self.work / "audio/vo/durations.json").exists())
+        self.assert_no_key_anywhere()
+
+    def test_retries_then_falls_back_only_when_allowed(self):
+        os.environ["DITTO_TOKEN"] = KEY
+        http = FakeDitto([503, 503, 503])
+        self.assertEqual(self.run_tts(self.manifest({**self.CFG, "fallback": "kokoro"}), http=http), 0)
+        self.assertEqual(len(http.calls), 3)
+        self.assertIn("Falling back to Kokoro", "\n".join(self.logs))
+        self.assert_no_key_anywhere()
+
+    def test_no_token_fails_with_instructions(self):
+        self.assertEqual(self.run_tts(self.manifest(self.CFG)), 2)
+        self.assertIn("DITTO_TOKEN", self.logs[-1])
+
+    def test_unaligned_and_bad_responses(self):
+        os.environ["DITTO_TOKEN"] = KEY
+
+        def no_align(url, headers, body, timeout):
+            return 200, ditto_response(json.loads(body)["text"], align=False)
+
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=no_align), 0)
+        self.assertEqual(list((self.work / "audio/vo").glob("*.align.json")), [])
+
+        def garbage(url, headers, body, timeout):
+            return 200, json.dumps({"audioBase64": base64.b64encode(b"nope").decode(), "format": "mp3", "sampleRate": 44100}).encode()
+
+        self.assertEqual(self.run_tts(self.manifest({**self.CFG, "voiceId": "other"}), http=garbage), 2)
+        self.assertIn("could not decode mp3_44100 audio", "\n".join(self.logs))
+        self.assert_no_key_anywhere()
 
 
 class RealHttp(Base):
