@@ -131,6 +131,8 @@ class ChannelRelay {
   constructor({
     channelRuntime,
     services = ["discord", "googlemessages"],
+    localHarness = null,
+    localHarnessPolicy = null,
     onChange = () => {},
     emit = () => {},
     WebSocketImpl = WebSocket,
@@ -145,6 +147,9 @@ class ChannelRelay {
     }
     this.channelRuntime = channelRuntime
     this.services = services.filter((s) => SUPPORTED_SERVICES.has(s))
+    this.localHarness = localHarness
+    this.localHarnessPolicy =
+      typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
     this.onChange = onChange
     this.emit = typeof emit === "function" ? emit : () => {}
     this.WebSocket = WebSocketImpl
@@ -214,6 +219,40 @@ class ChannelRelay {
     return accounts
   }
 
+  resolveLocalHarness() {
+    if (typeof this.localHarness === "function") {
+      return this.localHarness() || null
+    }
+    return this.localHarness || null
+  }
+
+  readLocalHarnessPolicy() {
+    if (!this.resolveLocalHarness()) {
+      return { enabled: false, memorySearch: false, modelRun: false }
+    }
+    if (!this.localHarnessPolicy) {
+      return { enabled: false, memorySearch: false, modelRun: false }
+    }
+    const raw = this.localHarnessPolicy() || {}
+    const enabled = raw.enabled === true
+    return {
+      enabled,
+      memorySearch: enabled && raw.memorySearch !== false,
+      modelRun: enabled && raw.modelRun === true,
+    }
+  }
+
+  advertisedCapabilities() {
+    const capabilities = [...RELAY_CAPABILITIES]
+    const policy = this.readLocalHarnessPolicy()
+    if (policy.enabled) {
+      capabilities.push("local_harness_status")
+      if (policy.memorySearch) capabilities.push("local_memory_search")
+      if (policy.modelRun) capabilities.push("local_model_run")
+    }
+    return capabilities
+  }
+
   async pushPresence(socket = this.socket, lease = this.leaseID) {
     if (
       !socket ||
@@ -236,7 +275,7 @@ class ChannelRelay {
       JSON.stringify({
         type: "presence",
         accounts,
-        capabilities: RELAY_CAPABILITIES,
+        capabilities: this.advertisedCapabilities(),
       }),
     )
   }
@@ -371,20 +410,33 @@ class ChannelRelay {
 
     try {
       const service = typeof frame.service === "string" ? frame.service : ""
-      if (!SUPPORTED_SERVICES.has(service) || !this.services.includes(service)) {
-        throw new Error(`Unsupported local chat service: ${service}`)
-      }
       const params =
         frame.params && typeof frame.params === "object" && !Array.isArray(frame.params)
           ? frame.params
           : {}
-      result = await this.dispatch(
-        service,
-        frame.action,
-        params,
-        frame.id,
-        frame.deadline,
-      )
+      if (service === "local_harness") {
+        const harness = this.resolveLocalHarness()
+        const policy = this.readLocalHarnessPolicy()
+        if (!harness || !policy.enabled) {
+          throw new Error("Local harness remote access is not enabled on Ditto Desktop.")
+        }
+        result = await harness.dispatchRelayAction(frame.action, params, {
+          deadlineMs: Number.isFinite(frame.deadline) ? frame.deadline * 1000 : null,
+          allowMemorySearch: policy.memorySearch,
+          allowModelRun: policy.modelRun,
+        })
+      } else {
+        if (!SUPPORTED_SERVICES.has(service) || !this.services.includes(service)) {
+          throw new Error(`Unsupported local chat service: ${service}`)
+        }
+        result = await this.dispatch(
+          service,
+          frame.action,
+          params,
+          frame.id,
+          frame.deadline,
+        )
+      }
     } catch (error) {
       errorMessage = String(
         error instanceof Error ? error.message : error || "Local chat call failed.",

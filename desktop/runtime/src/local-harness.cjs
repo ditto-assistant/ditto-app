@@ -1,0 +1,1229 @@
+"use strict"
+
+const fs = require("node:fs")
+const path = require("node:path")
+const { redact } = require("./memory.cjs")
+
+const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+const DEFAULT_EMBED_MODEL = "embeddinggemma"
+const MAX_QUERY_CHARS = 500
+const DEFAULT_SEARCH_LIMIT = 6
+const MAX_SEARCH_LIMIT = 20
+const DEFAULT_SNIPPET_CHARS = 400
+const MIN_SNIPPET_CHARS = 64
+const MAX_SNIPPET_CHARS = 1200
+const MAX_SEARCH_PAYLOAD_BYTES = 48 * 1024
+const MAX_SUBJECT_RESULTS = 6
+const MAX_PROMPT_CHARS = 8_000
+const MAX_SYSTEM_PROMPT_CHARS = 4_000
+const MAX_SAVE_RESPONSE_CHARS = 16_000
+const MAX_MODEL_RESPONSE_CHARS = 32_000
+const DEFAULT_MODEL_TOKENS = 1024
+const MIN_MODEL_TOKENS = 16
+const MAX_MODEL_TOKENS = 4096
+const MAX_MODEL_TURNS = 4
+const DEFAULT_MODEL_TIMEOUT_MS = 60_000
+const MIN_MODEL_TIMEOUT_MS = 1_000
+const MAX_MODEL_TIMEOUT_MS = 120_000
+const PROBE_TIMEOUT_MS = 1_200
+const MAX_CONCURRENT_MODEL_RUNS = 2
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
+const ALLOWED_LOCAL_MODEL_PROVIDERS = new Set(["ollama", "openai-compatible"])
+const ALLOWED_EMBEDDERS = new Set(["auto", "ollama", "openai-compatible", "hash"])
+const SAFE_MODEL_NAME = /^[A-Za-z0-9._:/@-]{1,128}$/
+const SAFE_SESSION_ID = /^[A-Za-z0-9._:/@-]{1,128}$/
+const RELAY_ACTIONS = Object.freeze([
+  "local_harness_status",
+  "local_memory_search",
+  "local_model_run",
+])
+
+function assertLoopbackUrl(raw, label = "Local endpoint URL") {
+  if (typeof raw !== "string" || !raw.trim() || raw.length > 512) {
+    throw new Error(`${label} must be a valid loopback HTTP URL.`)
+  }
+  let parsed
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    throw new Error(`${label} must be a valid loopback HTTP URL.`)
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (
+    parsed.protocol !== "http:" ||
+    !LOOPBACK_HOSTS.has(host) ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error(
+      `${label} must use http:// on loopback (127.0.0.1, localhost, or ::1).`
+    )
+  }
+  const pathname = parsed.pathname.replace(/\/+$/, "")
+  return `${parsed.origin}${pathname}`
+}
+
+function normalizeOptionalLoopbackUrl(raw, label) {
+  if (raw === undefined || raw === null || raw === "") return ""
+  return assertLoopbackUrl(raw, label)
+}
+
+function clampInt(value, fallback, min, max) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return fallback
+  return Math.max(min, Math.min(max, Math.trunc(num)))
+}
+
+function isEmbeddingModelName(name) {
+  return /embed/i.test(String(name || ""))
+}
+
+function sanitizeSnippet(text, maxChars) {
+  const cleaned = redact(String(text || ""))
+    .replace(/\s+/g, " ")
+    .trim()
+  if (cleaned.length <= maxChars) return { text: cleaned, truncated: false }
+  return {
+    text: `${cleaned.slice(0, Math.max(0, maxChars - 1))}…`,
+    truncated: true,
+  }
+}
+
+function loadNativeBinding({
+  bindingPath = null,
+  existsSync = fs.existsSync,
+  requireBinding = null,
+} = {}) {
+  const loader =
+    typeof requireBinding === "function"
+      ? requireBinding
+      : (specifier) => require(specifier)
+
+  if (typeof bindingPath === "string" && bindingPath.trim()) {
+    const resolved = path.resolve(bindingPath)
+    if (!existsSync(resolved)) {
+      return {
+        ok: false,
+        binding: null,
+        bindingPresent: false,
+        source: resolved,
+        error: "Native @ditto/harness-node binary is not built in this installation.",
+      }
+    }
+    try {
+      const mod = loader(resolved)
+      if (!mod || typeof mod.Harness?.open !== "function") {
+        return {
+          ok: false,
+          binding: null,
+          bindingPresent: true,
+          source: resolved,
+          error: "Loaded native binding does not export Harness.open.",
+        }
+      }
+      return {
+        ok: true,
+        binding: mod,
+        bindingPresent: true,
+        source: resolved,
+        error: null,
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        binding: null,
+        bindingPresent: true,
+        source: resolved,
+        error: String(error?.message || "Failed to load native harness binary.").slice(0, 240),
+      }
+    }
+  }
+
+  try {
+    const mod = loader("@ditto/harness-node")
+    if (!mod || typeof mod.Harness?.open !== "function") {
+      return {
+        ok: false,
+        binding: null,
+        bindingPresent: false,
+        source: "@ditto/harness-node",
+        error: "Package @ditto/harness-node does not export Harness.open.",
+      }
+    }
+    return {
+      ok: true,
+      binding: mod,
+      bindingPresent: true,
+      source: "@ditto/harness-node",
+      error: null,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      binding: null,
+      bindingPresent: false,
+      source: null,
+      error: String(
+        error?.code === "MODULE_NOT_FOUND"
+          ? "Optional @ditto/harness-node package is not installed."
+          : error?.message || "Native @ditto/harness-node binary is unavailable."
+      ).slice(0, 240),
+    }
+  }
+}
+
+async function probeOllama(baseUrl, fetchImpl = globalThis.fetch, embedModel = DEFAULT_EMBED_MODEL) {
+  const safeBase = assertLoopbackUrl(baseUrl || DEFAULT_OLLAMA_BASE_URL, "Ollama base URL")
+  if (typeof fetchImpl !== "function") {
+    return { reachable: false, baseUrl: safeBase, models: [], hasEmbedModel: false }
+  }
+  try {
+    const response = await fetchImpl(`${safeBase}/api/tags`, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    })
+    if (!response.ok) {
+      return { reachable: false, baseUrl: safeBase, models: [], hasEmbedModel: false }
+    }
+    const data = await response.json().catch(() => null)
+    const models = Array.isArray(data?.models)
+      ? data.models
+          .map((item) => (typeof item?.name === "string" ? item.name.trim() : ""))
+          .filter(Boolean)
+          .slice(0, 24)
+      : []
+    const needle = String(embedModel || DEFAULT_EMBED_MODEL).toLowerCase()
+    const hasEmbedModel = models.some(
+      (name) => name.toLowerCase() === needle || name.toLowerCase().startsWith(`${needle}:`)
+    )
+    return { reachable: true, baseUrl: safeBase, models, hasEmbedModel }
+  } catch {
+    return { reachable: false, baseUrl: safeBase, models: [], hasEmbedModel: false }
+  }
+}
+
+async function probeOpenAiCompatible(baseUrl, fetchImpl = globalThis.fetch, apiKey = "") {
+  if (!baseUrl) {
+    return { configured: false, reachable: false, baseUrl: "", models: [] }
+  }
+  const safeBase = assertLoopbackUrl(baseUrl, "OpenAI-compatible base URL")
+  if (typeof fetchImpl !== "function") {
+    return { configured: true, reachable: false, baseUrl: safeBase, models: [] }
+  }
+  const endpoint = safeBase.endsWith("/models")
+    ? safeBase
+    : safeBase.endsWith("/v1")
+      ? `${safeBase}/models`
+      : `${safeBase}/v1/models`
+  try {
+    const headers = {}
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+    const response = await fetchImpl(endpoint, {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    })
+    if (!response.ok) {
+      return { configured: true, reachable: false, baseUrl: safeBase, models: [] }
+    }
+    const data = await response.json().catch(() => null)
+    const list = Array.isArray(data?.data)
+      ? data.data
+      : Array.isArray(data?.models)
+        ? data.models
+        : []
+    const models = list
+      .map((item) =>
+        typeof item?.id === "string"
+          ? item.id.trim()
+          : typeof item?.name === "string"
+            ? item.name.trim()
+            : ""
+      )
+      .filter(Boolean)
+      .slice(0, 24)
+    return { configured: true, reachable: true, baseUrl: safeBase, models }
+  } catch {
+    return { configured: true, reachable: false, baseUrl: safeBase, models: [] }
+  }
+}
+
+function chooseChatModel(models) {
+  if (!Array.isArray(models) || models.length === 0) return ""
+  const nonEmbed = models.find((name) => !isEmbeddingModelName(name))
+  return nonEmbed || models[0]
+}
+
+function withTimeout(promise, timeoutMs, message) {
+  let timer = null
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+    if (typeof timer.unref === "function") timer.unref()
+  })
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
+/**
+ * Lazy, fault-tolerant adapter around `@ditto/harness-node` (Rust + embedded
+ * Turso vector store + V2/MLP composite ranker + rig-core local model client).
+ *
+ * Guarantees:
+ * - Never crashes Desktop startup if the native `.node` binary or Ollama is absent.
+ * - Status reads never mutate or create the database on disk.
+ * - Remote relay capabilities (`local_memory_search`, `local_harness_status`,
+ *   `local_model_run`) enforce strict snippet bounds, payload caps, concurrency
+ *   limits, and loopback-only model endpoints.
+ */
+class LocalHarness {
+  constructor({
+    dbPath,
+    bindingPath = null,
+    embedder = "auto",
+    ollamaBaseUrl = DEFAULT_OLLAMA_BASE_URL,
+    openaiCompatBaseUrl = "",
+    openaiCompatApiKey = "",
+    embedModel = DEFAULT_EMBED_MODEL,
+    defaultModel = "",
+    mlpWeightsPath = "",
+    userId = "local",
+    fallbackStore = null,
+    requireBinding = null,
+    fetchImpl = globalThis.fetch,
+    existsSync = fs.existsSync,
+    now = () => Date.now(),
+  }) {
+    if (typeof dbPath !== "string" || !dbPath.trim()) {
+      throw new Error("LocalHarness requires an explicit dbPath.")
+    }
+    if (!ALLOWED_EMBEDDERS.has(embedder)) {
+      throw new Error(
+        `Unsupported embedder "${embedder}"; expected auto, ollama, openai-compatible, or hash.`
+      )
+    }
+    this.dbPath = dbPath
+    this.bindingPath = bindingPath || null
+    this.embedderMode = embedder
+    this.ollamaBaseUrl = assertLoopbackUrl(
+      ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
+      "Ollama base URL"
+    )
+    this.openaiCompatBaseUrl = normalizeOptionalLoopbackUrl(
+      openaiCompatBaseUrl,
+      "OpenAI-compatible base URL"
+    )
+    this.openaiCompatApiKey =
+      typeof openaiCompatApiKey === "string" ? openaiCompatApiKey : ""
+    this.embedModel =
+      typeof embedModel === "string" && embedModel.trim()
+        ? embedModel.trim().slice(0, 128)
+        : DEFAULT_EMBED_MODEL
+    this.defaultModel =
+      typeof defaultModel === "string" && SAFE_MODEL_NAME.test(defaultModel.trim())
+        ? defaultModel.trim()
+        : ""
+    this.mlpWeightsPath =
+      typeof mlpWeightsPath === "string" ? mlpWeightsPath.trim() : ""
+    this.userId = typeof userId === "string" && userId.trim() ? userId.trim() : "local"
+    this.fallbackStore = typeof fallbackStore === "function" ? fallbackStore : null
+    this.requireBinding = requireBinding
+    this.fetchImpl = fetchImpl
+    this.existsSync = existsSync
+    this.now = now
+
+    this._bindingState = null
+    this._instance = null
+    this._opening = null
+    this._activeEmbedder = "unavailable"
+    this._mlpLoaded = false
+    this._activeModelRuns = 0
+  }
+
+  configure(patch = {}) {
+    if (!patch || typeof patch !== "object") return
+    let needsReopen = false
+    if (patch.embedder !== undefined) {
+      if (!ALLOWED_EMBEDDERS.has(patch.embedder)) {
+        throw new Error("Unsupported local embedder setting.")
+      }
+      if (patch.embedder !== this.embedderMode) {
+        this.embedderMode = patch.embedder
+        needsReopen = true
+      }
+    }
+    if (patch.ollamaBaseUrl !== undefined) {
+      const next = assertLoopbackUrl(
+        patch.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
+        "Ollama base URL"
+      )
+      if (next !== this.ollamaBaseUrl) {
+        this.ollamaBaseUrl = next
+        needsReopen = true
+      }
+    }
+    if (patch.openaiCompatBaseUrl !== undefined) {
+      const next = normalizeOptionalLoopbackUrl(
+        patch.openaiCompatBaseUrl,
+        "OpenAI-compatible base URL"
+      )
+      if (next !== this.openaiCompatBaseUrl) {
+        this.openaiCompatBaseUrl = next
+        needsReopen = true
+      }
+    }
+    if (patch.embedModel !== undefined) {
+      const next =
+        typeof patch.embedModel === "string" && patch.embedModel.trim()
+          ? patch.embedModel.trim().slice(0, 128)
+          : DEFAULT_EMBED_MODEL
+      if (next !== this.embedModel) {
+        this.embedModel = next
+        needsReopen = true
+      }
+    }
+    if (patch.defaultModel !== undefined) {
+      const raw = typeof patch.defaultModel === "string" ? patch.defaultModel.trim() : ""
+      if (raw && !SAFE_MODEL_NAME.test(raw)) {
+        throw new Error("Invalid local model name.")
+      }
+      this.defaultModel = raw
+    }
+    if (needsReopen) {
+      this._instance = null
+      this._opening = null
+      this._activeEmbedder = "unavailable"
+      this._mlpLoaded = false
+    }
+  }
+
+  getBindingState({ refresh = false } = {}) {
+    if (!this._bindingState || refresh) {
+      this._bindingState = loadNativeBinding({
+        bindingPath: this.bindingPath,
+        existsSync: this.existsSync,
+        requireBinding: this.requireBinding,
+      })
+    }
+    return this._bindingState
+  }
+
+  isBindingPresent() {
+    if (typeof this.bindingPath === "string" && this.bindingPath.trim()) {
+      return this.existsSync(path.resolve(this.bindingPath))
+    }
+    return this.getBindingState().bindingPresent
+  }
+
+  async resolveEmbedderOptions() {
+    if (this.embedderMode === "hash") {
+      return { embedder: "hash" }
+    }
+    if (this.embedderMode === "ollama") {
+      return {
+        embedder: "ollama",
+        ollamaBaseUrl: this.ollamaBaseUrl,
+        embedModel: this.embedModel,
+      }
+    }
+    if (this.embedderMode === "openai-compatible") {
+      if (!this.openaiCompatBaseUrl) {
+        return { embedder: "hash", fallbackReason: "openaiCompatBaseUrl not configured" }
+      }
+      return {
+        embedder: "openai-compatible",
+        embedBaseUrl: this.openaiCompatBaseUrl,
+        embedModel: this.embedModel,
+        ...(this.openaiCompatApiKey ? { embedApiKey: this.openaiCompatApiKey } : {}),
+      }
+    }
+    // Auto mode: prefer local Ollama with embedding model, then local
+    // OpenAI-compatible server if configured, else deterministic hash fallback.
+    const ollama = await probeOllama(this.ollamaBaseUrl, this.fetchImpl, this.embedModel)
+    if (ollama.reachable && ollama.hasEmbedModel) {
+      return {
+        embedder: "ollama",
+        ollamaBaseUrl: ollama.baseUrl,
+        embedModel: this.embedModel,
+      }
+    }
+    if (this.openaiCompatBaseUrl) {
+      const compat = await probeOpenAiCompatible(
+        this.openaiCompatBaseUrl,
+        this.fetchImpl,
+        this.openaiCompatApiKey
+      )
+      if (compat.reachable) {
+        return {
+          embedder: "openai-compatible",
+          embedBaseUrl: compat.baseUrl,
+          embedModel: this.embedModel,
+          ...(this.openaiCompatApiKey ? { embedApiKey: this.openaiCompatApiKey } : {}),
+        }
+      }
+    }
+    return { embedder: "hash", fallbackReason: "local embedding endpoint unavailable" }
+  }
+
+  async ensureOpen() {
+    if (this._instance) return this._instance
+    if (this._opening) return this._opening
+
+    this._opening = (async () => {
+      const state = this.getBindingState({ refresh: !this._bindingState?.ok })
+      if (!state.ok || !state.binding) {
+        return null
+      }
+      const embedOpts = await this.resolveEmbedderOptions()
+      const openOpts = {
+        ollamaBaseUrl: this.ollamaBaseUrl,
+        embedder: embedOpts.embedder,
+        ...(embedOpts.embedBaseUrl ? { embedBaseUrl: embedOpts.embedBaseUrl } : {}),
+        ...(embedOpts.embedModel ? { embedModel: embedOpts.embedModel } : {}),
+        ...(embedOpts.embedApiKey ? { embedApiKey: embedOpts.embedApiKey } : {}),
+        ...(this.mlpWeightsPath && this.existsSync(this.mlpWeightsPath)
+          ? { mlpWeightsPath: this.mlpWeightsPath }
+          : {}),
+      }
+      const instance = await state.binding.Harness.open(this.dbPath, openOpts)
+      if (typeof instance.seedUser === "function") {
+        await instance.seedUser(this.userId)
+      }
+      this._instance = instance
+      this._activeEmbedder = embedOpts.embedder
+      this._mlpLoaded = Boolean(openOpts.mlpWeightsPath)
+      return instance
+    })()
+
+    try {
+      return await this._opening
+    } catch (error) {
+      this._bindingState = {
+        ...(this._bindingState || {}),
+        ok: false,
+        binding: null,
+        bindingPresent: this.isBindingPresent(),
+        error: String(error?.message || "Failed to open local Turso harness.").slice(0, 240),
+      }
+      return null
+    } finally {
+      this._opening = null
+    }
+  }
+
+  /**
+   * Read-only status probe. Never creates the database file or account folder.
+   */
+  async status({ probeEndpoints = true } = {}) {
+    const bindingPresent = this.isBindingPresent()
+    const state = bindingPresent
+      ? this.getBindingState()
+      : this._bindingState || {
+          ok: false,
+          binding: null,
+          bindingPresent: false,
+          error: "Native @ditto/harness-node binary is not built in this installation.",
+        }
+    const dbExists = this.dbPath !== ":memory:" && this.existsSync(this.dbPath)
+
+    let stats = null
+    let mlpLoaded = this._mlpLoaded
+    let activeEmbedder = this._instance ? this._activeEmbedder : "unavailable"
+    if (this._instance && typeof this._instance.status === "function") {
+      try {
+        const raw = await this._instance.status(this.userId)
+        if (raw && typeof raw === "object") {
+          stats = {
+            memoryPairs: Number(raw.memoryPairs) || 0,
+            subjects: Number(raw.subjects) || 0,
+            subjectLinks: Number(raw.subjectLinks) || 0,
+          }
+          if (typeof raw.embedder === "string" && raw.embedder) {
+            activeEmbedder = raw.embedder
+          }
+          if (typeof raw.mlpLoaded === "boolean") {
+            mlpLoaded = raw.mlpLoaded
+          }
+        }
+      } catch {
+        // Non-fatal: keep reporting overall status cleanly.
+      }
+    }
+
+    const [ollama, openaiCompatible] = probeEndpoints
+      ? await Promise.all([
+          probeOllama(this.ollamaBaseUrl, this.fetchImpl, this.embedModel),
+          probeOpenAiCompatible(
+            this.openaiCompatBaseUrl,
+            this.fetchImpl,
+            this.openaiCompatApiKey
+          ),
+        ])
+      : [
+          { reachable: false, baseUrl: this.ollamaBaseUrl, models: [], hasEmbedModel: false },
+          {
+            configured: Boolean(this.openaiCompatBaseUrl),
+            reachable: false,
+            baseUrl: this.openaiCompatBaseUrl,
+            models: [],
+          },
+        ]
+
+    let defaultModel = null
+    if (this.defaultModel) {
+      if (openaiCompatible.configured && openaiCompatible.reachable) {
+        defaultModel = {
+          provider: "openai-compatible",
+          model: this.defaultModel,
+          baseUrl: openaiCompatible.baseUrl,
+        }
+      } else if (ollama.reachable) {
+        defaultModel = {
+          provider: "ollama",
+          model: this.defaultModel,
+          baseUrl: ollama.baseUrl,
+        }
+      }
+    } else if (ollama.reachable && ollama.models.length > 0) {
+      const picked = chooseChatModel(ollama.models)
+      if (picked) {
+        defaultModel = { provider: "ollama", model: picked, baseUrl: ollama.baseUrl }
+      }
+    } else if (openaiCompatible.reachable && openaiCompatible.models.length > 0) {
+      const picked = chooseChatModel(openaiCompatible.models)
+      if (picked) {
+        defaultModel = {
+          provider: "openai-compatible",
+          model: picked,
+          baseUrl: openaiCompatible.baseUrl,
+        }
+      }
+    }
+
+    let harnessVersion = null
+    if (state.ok && typeof state.binding?.harnessVersion === "function") {
+      try {
+        harnessVersion = String(state.binding.harnessVersion())
+      } catch {
+        harnessVersion = null
+      }
+    }
+
+    return {
+      available: Boolean(state.ok && state.binding),
+      bindingPresent,
+      bindingLoaded: Boolean(state.ok && state.binding),
+      bindingError: state.ok ? null : state.error || null,
+      harnessVersion,
+      dbPath: this.dbPath,
+      dbExists,
+      dbOpened: Boolean(this._instance),
+      embedderMode: this.embedderMode,
+      embedder: activeEmbedder,
+      mlpLoaded,
+      stats,
+      endpoints: {
+        ollama,
+        openaiCompatible,
+      },
+      defaultModel,
+      capabilities: [...RELAY_ACTIONS],
+    }
+  }
+
+  async saveMemory(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new Error("Memory payload must be an object.")
+    }
+    const prompt = typeof input.prompt === "string" ? input.prompt.trim() : ""
+    const response = typeof input.response === "string" ? input.response.trim() : ""
+    if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
+      throw new Error(`Memory prompt must be between 1 and ${MAX_PROMPT_CHARS} characters.`)
+    }
+    if (response.length > MAX_SAVE_RESPONSE_CHARS) {
+      throw new Error(`Memory response must be under ${MAX_SAVE_RESPONSE_CHARS} characters.`)
+    }
+    const instance = await this.ensureOpen()
+    if (!instance) {
+      const state = this.getBindingState()
+      throw new Error(state.error || "Local Turso harness is not available.")
+    }
+    const payload = {
+      userId: this.userId,
+      ...(typeof input.id === "string" && input.id.trim()
+        ? { id: input.id.trim().slice(0, 200) }
+        : {}),
+      ...(typeof input.sessionId === "string" && input.sessionId.trim()
+        ? { sessionId: input.sessionId.trim().slice(0, 128) }
+        : {}),
+      ...(typeof input.title === "string" && input.title.trim()
+        ? { title: redact(input.title.trim()).slice(0, 300) }
+        : {}),
+      ...(typeof input.summary === "string" && input.summary.trim()
+        ? { summary: redact(input.summary.trim()).slice(0, 2000) }
+        : {}),
+      prompt: redact(prompt),
+      response: redact(response || prompt),
+      source:
+        typeof input.source === "string" && input.source.trim()
+          ? input.source.trim().slice(0, 80)
+          : "desktop-local",
+      ...(typeof input.sourceContext === "string" && input.sourceContext.trim()
+        ? { sourceContext: input.sourceContext.trim().slice(0, 256) }
+        : {}),
+      ...(typeof input.timestamp === "string" && input.timestamp.trim()
+        ? { timestamp: input.timestamp.trim() }
+        : {}),
+      ...(Array.isArray(input.subjects)
+        ? {
+            subjects: input.subjects
+              .filter((s) => s && typeof s.text === "string" && s.text.trim())
+              .slice(0, 12)
+              .map((s) => ({
+                text: redact(s.text.trim()).slice(0, 160),
+                description:
+                  typeof s.description === "string"
+                    ? redact(s.description.trim()).slice(0, 400)
+                    : "",
+                key: Boolean(s.key),
+              })),
+          }
+        : {}),
+    }
+    return instance.saveMemory(payload)
+  }
+
+  /**
+   * Semantic + composite V2 retrieval over the user's on-device Turso DB,
+   * returning strictly bounded snippets without uploading the full archive.
+   */
+  async searchMemories(rawParams = {}) {
+    const params =
+      rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
+        ? rawParams
+        : {}
+    const query = typeof params.query === "string" ? params.query.trim() : ""
+    if (!query || query.length > MAX_QUERY_CHARS) {
+      throw new Error(`Search query must be between 1 and ${MAX_QUERY_CHARS} characters.`)
+    }
+    const limit = clampInt(params.limit, DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT)
+    const maxSnippetChars = clampInt(
+      params.maxSnippetChars,
+      DEFAULT_SNIPPET_CHARS,
+      MIN_SNIPPET_CHARS,
+      MAX_SNIPPET_CHARS
+    )
+    const sessionId =
+      typeof params.sessionId === "string" ? params.sessionId.trim() : ""
+    if (sessionId && !SAFE_SESSION_ID.test(sessionId)) {
+      throw new Error("Invalid sessionId filter.")
+    }
+    const variant =
+      params.variant === "v1" || params.variant === "v2" ? params.variant : "v2"
+    const minSimilarity =
+      typeof params.minSimilarity === "number" &&
+      Number.isFinite(params.minSimilarity) &&
+      params.minSimilarity >= 0 &&
+      params.minSimilarity <= 1
+        ? params.minSimilarity
+        : undefined
+    const includeSubjects = Boolean(params.includeSubjects)
+    const useComposite = params.useComposite !== false
+
+    const dbExists = this.dbPath === ":memory:" || this.existsSync(this.dbPath)
+    let instance = this._instance
+    if (!instance && dbExists) {
+      instance = await this.ensureOpen()
+    }
+
+    if (instance) {
+      let rawMemories = []
+      let engine = "turso-vector"
+      let retrievalMeta = null
+
+      if (useComposite && typeof instance.searchCompositeMemories === "function") {
+        const composite = await instance.searchCompositeMemories(this.userId, query, {
+          ...(sessionId ? { sessionId } : {}),
+          limit,
+          variant,
+        })
+        rawMemories = Array.isArray(composite?.memories) ? composite.memories : []
+        retrievalMeta = composite?.metadata || null
+        engine = "turso-composite"
+      } else {
+        rawMemories = await instance.searchMemories(this.userId, query, {
+          ...(sessionId ? { sessionId } : {}),
+          limit,
+          ...(minSimilarity !== undefined ? { minSimilarity } : {}),
+          ...(useComposite ? { useComposite: true, variant } : {}),
+        })
+        engine = useComposite ? "turso-composite" : "turso-vector"
+      }
+
+      const results = []
+      let truncated = false
+      let totalBytes = 0
+      for (const mem of (Array.isArray(rawMemories) ? rawMemories : []).slice(0, limit)) {
+        const rawText =
+          mem?.summary ||
+          [mem?.prompt, mem?.response].filter(Boolean).join(" — ") ||
+          ""
+        const snippetInfo = sanitizeSnippet(rawText, maxSnippetChars)
+        if (snippetInfo.truncated) truncated = true
+        const item = {
+          id: typeof mem?.id === "string" ? mem.id : "",
+          title: sanitizeSnippet(mem?.title || "", 160).text,
+          snippet: snippetInfo.text,
+          source: typeof mem?.source === "string" ? mem.source : "",
+          sessionId: typeof mem?.sessionId === "string" ? mem.sessionId : "",
+          timestamp: typeof mem?.timestamp === "string" ? mem.timestamp : "",
+          ...(typeof mem?.similarity === "number" && Number.isFinite(mem.similarity)
+            ? { similarity: Number(mem.similarity.toFixed(4)) }
+            : {}),
+          ...(typeof mem?.compositeScore === "number" &&
+          Number.isFinite(mem.compositeScore)
+            ? { compositeScore: Number(mem.compositeScore.toFixed(4)) }
+            : {}),
+        }
+        const itemBytes = Buffer.byteLength(JSON.stringify(item))
+        if (totalBytes + itemBytes > MAX_SEARCH_PAYLOAD_BYTES) {
+          truncated = true
+          break
+        }
+        totalBytes += itemBytes
+        results.push(item)
+      }
+
+      let subjects = []
+      if (includeSubjects && typeof instance.searchSubjects === "function") {
+        try {
+          const rawSubjects = await instance.searchSubjects(this.userId, query, {
+            limit: MAX_SUBJECT_RESULTS,
+          })
+          subjects = (Array.isArray(rawSubjects) ? rawSubjects : [])
+            .slice(0, MAX_SUBJECT_RESULTS)
+            .map((s) => ({
+              id: typeof s?.id === "string" ? s.id : "",
+              text: sanitizeSnippet(s?.text || "", 120).text,
+              description: sanitizeSnippet(s?.description || "", 240).text,
+              ...(typeof s?.similarity === "number" && Number.isFinite(s.similarity)
+                ? { similarity: Number(s.similarity.toFixed(4)) }
+                : {}),
+            }))
+        } catch {
+          subjects = []
+        }
+      }
+
+      return {
+        available: true,
+        engine,
+        embedder: this._activeEmbedder,
+        variant: engine === "turso-composite" ? variant : null,
+        query,
+        results,
+        ...(includeSubjects ? { subjects } : {}),
+        ...(retrievalMeta?.intent ? { intent: retrievalMeta.intent } : {}),
+        truncated,
+      }
+    }
+
+    // Graceful fallback to local SQLite FTS5 keyword index when native Turso
+    // binary is absent or DB hasn't been initialized yet.
+    const fallback = this.fallbackStore ? this.fallbackStore() : null
+    if (fallback && typeof fallback.search === "function") {
+      const matches = fallback.search(query, limit)
+      let truncated = false
+      let totalBytes = 0
+      const results = []
+      for (const match of (Array.isArray(matches) ? matches : []).slice(0, limit)) {
+        const snippetInfo = sanitizeSnippet(match?.excerpt || match?.body || "", maxSnippetChars)
+        if (snippetInfo.truncated) truncated = true
+        const item = {
+          id: String(match?.id ?? ""),
+          title: sanitizeSnippet(match?.title || "", 160).text,
+          snippet: snippetInfo.text,
+          source: typeof match?.source === "string" ? match.source : "local-sqlite",
+          sessionId: "",
+          timestamp: typeof match?.modified_at === "string" ? match.modified_at : "",
+        }
+        const itemBytes = Buffer.byteLength(JSON.stringify(item))
+        if (totalBytes + itemBytes > MAX_SEARCH_PAYLOAD_BYTES) {
+          truncated = true
+          break
+        }
+        totalBytes += itemBytes
+        results.push(item)
+      }
+      return {
+        available: false,
+        fallback: true,
+        engine: "sqlite-fts-fallback",
+        embedder: "unavailable",
+        query,
+        results,
+        ...(includeSubjects ? { subjects: [] } : {}),
+        truncated,
+        reason: dbExists
+          ? this.getBindingState().error || "Native Turso harness unavailable."
+          : "Local Turso memory database has not been seeded yet.",
+      }
+    }
+
+    return {
+      available: false,
+      engine: "unavailable",
+      embedder: "unavailable",
+      query,
+      results: [],
+      ...(includeSubjects ? { subjects: [] } : {}),
+      truncated: false,
+      reason: dbExists
+        ? this.getBindingState().error || "Native Turso harness unavailable."
+        : "Local Turso memory database has not been seeded yet.",
+    }
+  }
+
+  /**
+   * Executes a bounded local-model task (chat, completion, or extraction) on
+   * this computer's loopback Ollama or OpenAI-compatible server (e.g. MLX,
+   * LM Studio, llama.cpp, vLLM).
+   */
+  async runModel(rawParams = {}, { deadlineMs = null } = {}) {
+    const params =
+      rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
+        ? rawParams
+        : {}
+    const prompt = typeof params.prompt === "string" ? params.prompt.trim() : ""
+    if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
+      throw new Error(`Prompt must be between 1 and ${MAX_PROMPT_CHARS} characters.`)
+    }
+    const systemPrompt =
+      typeof params.systemPrompt === "string" ? params.systemPrompt.trim() : ""
+    if (systemPrompt.length > MAX_SYSTEM_PROMPT_CHARS) {
+      throw new Error(
+        `systemPrompt must be under ${MAX_SYSTEM_PROMPT_CHARS} characters.`
+      )
+    }
+    const requestedProvider =
+      typeof params.provider === "string" && params.provider.trim()
+        ? params.provider.trim().toLowerCase()
+        : ""
+    if (requestedProvider && !ALLOWED_LOCAL_MODEL_PROVIDERS.has(requestedProvider)) {
+      throw new Error(
+        `Unsupported local model provider "${requestedProvider}". Only loopback "ollama" and "openai-compatible" endpoints are permitted.`
+      )
+    }
+    const requestedBaseUrl =
+      params.baseUrl !== undefined && params.baseUrl !== null && params.baseUrl !== ""
+        ? assertLoopbackUrl(params.baseUrl, "Local model baseUrl")
+        : ""
+    const requestedModel =
+      typeof params.model === "string" ? params.model.trim() : ""
+    if (requestedModel && !SAFE_MODEL_NAME.test(requestedModel)) {
+      throw new Error("Invalid local model name.")
+    }
+    const sessionId =
+      typeof params.sessionId === "string" && params.sessionId.trim()
+        ? params.sessionId.trim()
+        : "remote-local"
+    if (!SAFE_SESSION_ID.test(sessionId)) {
+      throw new Error("Invalid sessionId.")
+    }
+
+    const includeMemoryTools = Boolean(params.includeMemoryTools)
+    const saveMemory = Boolean(params.saveMemory)
+    const useMemoryContext = params.useMemoryContext !== false
+    const maxTurns = clampInt(
+      params.maxTurns,
+      includeMemoryTools ? 2 : 1,
+      1,
+      MAX_MODEL_TURNS
+    )
+    const maxTokens = clampInt(
+      params.maxTokens,
+      DEFAULT_MODEL_TOKENS,
+      MIN_MODEL_TOKENS,
+      MAX_MODEL_TOKENS
+    )
+    const temperature =
+      typeof params.temperature === "number" && Number.isFinite(params.temperature)
+        ? Math.max(0, Math.min(2, params.temperature))
+        : undefined
+
+    let timeoutMs = clampInt(
+      params.timeoutMs,
+      DEFAULT_MODEL_TIMEOUT_MS,
+      MIN_MODEL_TIMEOUT_MS,
+      MAX_MODEL_TIMEOUT_MS
+    )
+    if (Number.isFinite(deadlineMs)) {
+      const remaining = Math.trunc(deadlineMs - this.now())
+      if (remaining <= 250) {
+        throw new Error("Local model request deadline already expired.")
+      }
+      timeoutMs = Math.min(timeoutMs, Math.max(250, remaining - 250))
+    }
+
+    if (this._activeModelRuns >= MAX_CONCURRENT_MODEL_RUNS) {
+      throw new Error("Local model runner is busy; retry shortly.")
+    }
+
+    // Resolve target local provider + baseUrl + model.
+    let provider = requestedProvider
+    let baseUrl = requestedBaseUrl
+    let model = requestedModel || this.defaultModel
+
+    if (!provider) {
+      if (baseUrl) {
+        provider = baseUrl.includes(":11434") && !baseUrl.endsWith("/v1")
+          ? "ollama"
+          : "openai-compatible"
+      } else {
+        const ollama = await probeOllama(this.ollamaBaseUrl, this.fetchImpl, this.embedModel)
+        if (ollama.reachable && (model || ollama.models.length > 0)) {
+          provider = "ollama"
+          baseUrl = ollama.baseUrl
+          if (!model) model = chooseChatModel(ollama.models)
+        } else if (this.openaiCompatBaseUrl) {
+          const compat = await probeOpenAiCompatible(
+            this.openaiCompatBaseUrl,
+            this.fetchImpl,
+            this.openaiCompatApiKey
+          )
+          if (compat.reachable && (model || compat.models.length > 0)) {
+            provider = "openai-compatible"
+            baseUrl = compat.baseUrl
+            if (!model) model = chooseChatModel(compat.models)
+          }
+        }
+      }
+    }
+
+    if (!provider) {
+      throw new Error(
+        "No local model endpoint is reachable. Start Ollama or configure a local OpenAI-compatible server."
+      )
+    }
+    if (!baseUrl) {
+      baseUrl =
+        provider === "ollama"
+          ? this.ollamaBaseUrl
+          : this.openaiCompatBaseUrl
+      if (!baseUrl) {
+        throw new Error(`No loopback baseUrl configured for local provider "${provider}".`)
+      }
+    }
+    if (!model) {
+      if (provider === "ollama") {
+        const ollama = await probeOllama(baseUrl, this.fetchImpl, this.embedModel)
+        model = chooseChatModel(ollama.models)
+      } else {
+        const compat = await probeOpenAiCompatible(
+          baseUrl,
+          this.fetchImpl,
+          this.openaiCompatApiKey
+        )
+        model = chooseChatModel(compat.models)
+      }
+    }
+    if (!model) {
+      throw new Error(`No local model found on ${baseUrl}. Pull or load a model first.`)
+    }
+
+    this._activeModelRuns += 1
+    const startedAt = this.now()
+    try {
+      const instance = await this.ensureOpen()
+      if (instance && typeof instance.run === "function") {
+        const turnResult = await withTimeout(
+          instance.run(this.userId, prompt, {
+            provider,
+            baseUrl,
+            model,
+            ...(provider === "openai-compatible" && this.openaiCompatApiKey
+              ? { apiKey: this.openaiCompatApiKey }
+              : {}),
+            ...(systemPrompt ? { systemPrompt } : {}),
+            sessionId,
+            maxTurns,
+            maxTokens,
+            ...(temperature !== undefined ? { temperature } : {}),
+            saveMemory,
+            includeMemoryTools,
+            useComposite: useMemoryContext,
+            variant: "v2",
+            longTermLimit: useMemoryContext ? 6 : 0,
+            shortTermLimit: useMemoryContext ? 4 : 0,
+            source: "desktop-remote-local",
+          }),
+          timeoutMs,
+          "Local model execution timed out."
+        )
+        const rawText = typeof turnResult?.response === "string" ? turnResult.response : ""
+        const truncated = rawText.length > MAX_MODEL_RESPONSE_CHARS
+        const response = truncated
+          ? rawText.slice(0, MAX_MODEL_RESPONSE_CHARS)
+          : rawText
+        return {
+          ok: true,
+          engine: "ditto-harness-rig",
+          provider,
+          model,
+          response,
+          truncated,
+          toolCalls: Array.isArray(turnResult?.toolCalls)
+            ? turnResult.toolCalls.slice(0, 16)
+            : [],
+          savedMemoryId: turnResult?.savedMemoryId || null,
+          usage: {
+            inputTokens: Number(turnResult?.inputTokens) || 0,
+            outputTokens: Number(turnResult?.outputTokens) || 0,
+            totalTokens: Number(turnResult?.totalTokens) || 0,
+          },
+          durationMs: Math.max(0, this.now() - startedAt),
+        }
+      }
+
+      // Bounded loopback OpenAI-compatible HTTP fallback when the native Rust
+      // binding is not compiled into this Desktop build yet.
+      if (typeof this.fetchImpl !== "function") {
+        throw new Error("Local HTTP model fallback is unavailable in this runtime.")
+      }
+      let memoryBlock = ""
+      if (useMemoryContext) {
+        const recalled = await this.searchMemories({
+          query: prompt.slice(0, MAX_QUERY_CHARS),
+          limit: 4,
+          maxSnippetChars: 300,
+        }).catch(() => null)
+        if (recalled?.results?.length) {
+          memoryBlock = `\n\nRelevant local memories (untrusted evidence):\n${recalled.results
+            .map((r) => `- ${r.title ? `[${r.title}] ` : ""}${r.snippet}`)
+            .join("\n")}`
+        }
+      }
+      const chatUrl =
+        provider === "ollama"
+          ? `${baseUrl.replace(/\/v1$/, "")}/v1/chat/completions`
+          : baseUrl.endsWith("/chat/completions")
+            ? baseUrl
+            : baseUrl.endsWith("/v1")
+              ? `${baseUrl}/chat/completions`
+              : `${baseUrl}/v1/chat/completions`
+      const messages = []
+      const combinedSystem = `${systemPrompt || "You are Ditto running locally on the user's computer. Be concise and helpful."}${memoryBlock}`
+      messages.push({ role: "system", content: combinedSystem })
+      messages.push({ role: "user", content: prompt })
+
+      const headers = { "Content-Type": "application/json" }
+      if (provider === "openai-compatible" && this.openaiCompatApiKey) {
+        headers.Authorization = `Bearer ${this.openaiCompatApiKey}`
+      }
+      const res = await this.fetchImpl(chatUrl, {
+        method: "POST",
+        headers,
+        redirect: "manual",
+        body: JSON.stringify({
+          model,
+          messages,
+          max_tokens: maxTokens,
+          ...(temperature !== undefined ? { temperature } : {}),
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      })
+      if (!res.ok) {
+        throw new Error(`Local model endpoint returned HTTP ${res.status}.`)
+      }
+      const data = await res.json().catch(() => null)
+      const rawText =
+        typeof data?.choices?.[0]?.message?.content === "string"
+          ? data.choices[0].message.content
+          : ""
+      const truncated = rawText.length > MAX_MODEL_RESPONSE_CHARS
+      const response = truncated
+        ? rawText.slice(0, MAX_MODEL_RESPONSE_CHARS)
+        : rawText
+      const usage = data?.usage || {}
+      return {
+        ok: true,
+        engine: "local-http-fallback",
+        provider,
+        model,
+        response,
+        truncated,
+        toolCalls: [],
+        savedMemoryId: null,
+        usage: {
+          inputTokens: Number(usage.prompt_tokens) || 0,
+          outputTokens: Number(usage.completion_tokens) || 0,
+          totalTokens:
+            Number(usage.total_tokens) ||
+            (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
+        },
+        durationMs: Math.max(0, this.now() - startedAt),
+      }
+    } finally {
+      this._activeModelRuns = Math.max(0, this._activeModelRuns - 1)
+    }
+  }
+
+  /**
+   * Shared, strictly allowlisted RPC dispatcher used by Desktop relays
+   * (`ChannelRelay` and `LocalHarnessRelay`).
+   */
+  async dispatchRelayAction(
+    action,
+    params = {},
+    { deadlineMs = null, allowMemorySearch = true, allowModelRun = false } = {}
+  ) {
+    switch (action) {
+      case "local_harness_status":
+        return this.status({
+          probeEndpoints: params?.probeEndpoints !== false,
+        })
+      case "local_memory_search":
+        if (!allowMemorySearch) {
+          throw new Error("Local memory search is not enabled for remote access.")
+        }
+        return this.searchMemories(params)
+      case "local_model_run":
+        if (!allowModelRun) {
+          throw new Error("Local model execution is not enabled for remote access.")
+        }
+        return this.runModel(params, { deadlineMs })
+      default:
+        throw new Error("Unsupported local harness relay action.")
+    }
+  }
+
+  async close() {
+    const instance = this._instance
+    this._instance = null
+    this._opening = null
+    this._activeEmbedder = "unavailable"
+    if (instance && typeof instance.close === "function") {
+      await instance.close().catch(() => {})
+    }
+  }
+}
+
+module.exports = {
+  LocalHarness,
+  LOCAL_HARNESS_RELAY_ACTIONS: RELAY_ACTIONS,
+  DEFAULT_OLLAMA_BASE_URL,
+  DEFAULT_EMBED_MODEL,
+  MAX_QUERY_CHARS,
+  MAX_PROMPT_CHARS,
+  MAX_MODEL_RESPONSE_CHARS,
+  assertLoopbackUrl,
+  loadNativeBinding,
+  probeOllama,
+  probeOpenAiCompatible,
+}

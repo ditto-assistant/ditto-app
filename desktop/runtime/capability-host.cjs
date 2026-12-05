@@ -19,6 +19,8 @@ const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
 const { LocalObsidian } = require("./src/obsidian-cli.cjs")
 const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
+const { LocalHarness } = require("./src/local-harness.cjs")
+const { LocalHarnessRelay } = require("./src/local-harness-relay.cjs")
 const { detectLocalEnvironment } = require("./src/local-env.cjs")
 const {
   LocalChatController,
@@ -163,6 +165,7 @@ class CapabilityRuntime {
     approveChannelAction,
     externalBusy = () => false,
     gammaTransport = null,
+    localHarnessOptions = null,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
   }) {
@@ -182,6 +185,7 @@ class CapabilityRuntime {
       getChannelRuntime,
       approveChannelAction,
       externalBusy,
+      localHarnessOptions,
       resolveBinary,
       writeCommand,
     })
@@ -260,6 +264,7 @@ class CapabilityRuntime {
   deactivate(context) {
     context.omnisynthRelay?.stop()
     context.obsidianRelay?.stop()
+    context.localHarnessRelay?.stop()
     if (this.task?.context === context) {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
@@ -270,14 +275,45 @@ class CapabilityRuntime {
         this.terminal.close(key)
     context.browser?.hide()
   }
+  localHarness(context) {
+    if (!context.localHarnessAdapter) {
+      const cfg = this.setting(context, "localHarnessConfig", {})
+      const safeCfg =
+        cfg && typeof cfg === "object" && !Array.isArray(cfg) ? cfg : {}
+      context.localHarnessAdapter = new LocalHarness({
+        dbPath: path.join(context.dir, "ditto-harness.sqlite"),
+        bindingPath: this.harnessBinding,
+        embedder: safeCfg.embedder || "auto",
+        ollamaBaseUrl: safeCfg.ollamaBaseUrl || undefined,
+        openaiCompatBaseUrl: safeCfg.openaiCompatBaseUrl || "",
+        embedModel: safeCfg.embedModel || undefined,
+        defaultModel: safeCfg.defaultModel || "",
+        fallbackStore: () => (context.exists ? context.store : null),
+        ...(this.localHarnessOptions &&
+        typeof this.localHarnessOptions === "object"
+          ? this.localHarnessOptions
+          : {}),
+      })
+    }
+    return context.localHarnessAdapter
+  }
   harness(context) {
-    context.harness ||= this.openHarness(
-      this.harnessBinding,
-      context.dir
-    ).catch(() => {
-      context.harness = null
-      return null
-    })
+    if (this.openHarness !== openRustHarness) {
+      context.harness ||= this.openHarness(
+        this.harnessBinding,
+        context.dir
+      ).catch(() => {
+        context.harness = null
+        return null
+      })
+      return context.harness
+    }
+    context.harness ||= this.localHarness(context)
+      .ensureOpen()
+      .catch(() => {
+        context.harness = null
+        return null
+      })
     return context.harness
   }
   browser(context) {
@@ -314,6 +350,11 @@ class CapabilityRuntime {
       if (method === "obsidian.unlink") {
         if (this.active?.key === accountKey(uid))
           this.active.obsidianRelay?.stop()
+        return true
+      }
+      if (method === "localHarness.unlink") {
+        if (this.active?.key === accountKey(uid))
+          this.active.localHarnessRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -642,6 +683,106 @@ class CapabilityRuntime {
         })
         return context.obsidianRelay.link(context.uid, args[0], args[1])
       }
+      case "localHarness.status": {
+        const adapter = this.localHarness(context)
+        const probeEndpoints = args[0]?.probeEndpoints !== false
+        const status = await adapter.status({ probeEndpoints })
+        return {
+          ...status,
+          remoteAccess:
+            this.setting(context, "localHarnessRemoteAccess", false) === true,
+          modelAccess:
+            this.setting(context, "localHarnessModelAccess", false) === true,
+          cloudConnected: Boolean(
+            context.localHarnessRelay?.status().connected
+          ),
+        }
+      }
+      case "localHarness.set-enabled": {
+        const patch = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const adapter = this.localHarness(context)
+        const configPatch = {}
+        for (const key of [
+          "embedder",
+          "ollamaBaseUrl",
+          "openaiCompatBaseUrl",
+          "embedModel",
+          "defaultModel",
+        ]) {
+          if (patch[key] !== undefined) configPatch[key] = patch[key]
+        }
+        if (Object.keys(configPatch).length > 0) {
+          adapter.configure(configPatch)
+          const existing = this.setting(context, "localHarnessConfig", {})
+          const merged = {
+            ...(existing && typeof existing === "object" ? existing : {}),
+            ...configPatch,
+          }
+          store.get().setSetting("localHarnessConfig", merged)
+          context.harness = null
+        }
+        if (patch.remoteAccess !== undefined) {
+          if (typeof patch.remoteAccess !== "boolean") {
+            throw new Error(
+              "Choose whether remote agents may query the local harness."
+            )
+          }
+          store.get().setSetting("localHarnessRemoteAccess", patch.remoteAccess)
+          if (!patch.remoteAccess) {
+            context.localHarnessRelay?.stop()
+          }
+        }
+        if (patch.modelAccess !== undefined) {
+          if (typeof patch.modelAccess !== "boolean") {
+            throw new Error(
+              "Choose whether remote agents may run local models."
+            )
+          }
+          store.get().setSetting("localHarnessModelAccess", patch.modelAccess)
+        }
+        const remoteAccess =
+          this.setting(context, "localHarnessRemoteAccess", false) === true
+        const modelAccess =
+          this.setting(context, "localHarnessModelAccess", false) === true
+        this.emit({
+          scope: "localHarness",
+          type: "access",
+          remoteAccess,
+          modelAccess,
+        })
+        return { remoteAccess, modelAccess }
+      }
+      case "localHarness.search": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.localHarness(context).searchMemories(req)
+      }
+      case "localHarness.run": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.localHarness(context).runModel(req)
+      }
+      case "localHarness.link": {
+        const adapter = this.localHarness(context)
+        context.localHarnessRelay ||= new LocalHarnessRelay({
+          localHarness: adapter,
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "localHarnessRemoteAccess", false) === true,
+          getPolicy: () => ({
+            memorySearch:
+              this.setting(context, "localHarnessRemoteAccess", false) === true,
+            modelRun:
+              this.setting(context, "localHarnessRemoteAccess", false) ===
+                true &&
+              this.setting(context, "localHarnessModelAccess", false) === true,
+          }),
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "localHarness", type: "relay", ...status })
+          },
+        })
+        return context.localHarnessRelay.link(context.uid, args[0], args[1])
+      }
       case "localChat.env":
         return detectLocalEnvironment({
           harnessAvailable: Boolean(
@@ -844,6 +985,7 @@ class CapabilityRuntime {
     for (const context of this.accounts.values()) {
       context.omnisynthRelay?.stop()
       context.obsidianRelay?.stop()
+      context.localHarnessRelay?.stop()
     }
     if (this.task?.child) cancelLocalTask(this.task.child)
     this.terminal.closeAll()
@@ -853,6 +995,7 @@ class CapabilityRuntime {
     ]).then(async () => {
       for (const context of this.accounts.values()) {
         context.browser?.close?.()
+        await context.localHarnessAdapter?.close?.()
         const harness = await context.harness
         await harness?.close?.()
         context.opened?.close()
