@@ -575,11 +575,9 @@ const FullAppRouter = createRouter({
           path: "/companies/join/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <Layout class="device-auth-layout">
-                  <CompanyInviteAccept />
-                </Layout>
-              </AuthenticatedRoute>
+              <Layout class="device-auth-layout">
+                <CompanyInviteAccept />
+              </Layout>
             </Loading>
           ),
         },

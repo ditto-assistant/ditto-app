@@ -75,6 +75,7 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
+import { CompanyShowcaseHandoffCard } from "@/components/modals/Settings/CompanyShowcaseHandoffCard"
 import { SpaceMCPServersPanel } from "@/components/modals/Settings/SpaceMCPServersPanel"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
 import SpaceMergeDialog from "@/components/merge/SpaceMergeDialog"
@@ -1802,6 +1803,9 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
+            </Show>
+            <Show when={managedCompany()}>
+              {(company) => <CompanyShowcaseHandoffCard company={company()} />}
             </Show>
             <SubscribersList kg={selectedAppId} />
             <Show when={archivableGraph()}>
