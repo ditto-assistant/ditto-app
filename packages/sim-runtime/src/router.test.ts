@@ -304,9 +304,9 @@ describe("review fixes", () => {
       method: "GET",
       path: "/api/items/%ED%A0%80",
     })
-    expect(
-      await (await router.handle("/api/items/a%20b")).json()
-    ).toEqual({ id: "a b" })
+    expect(await (await router.handle("/api/items/a%20b")).json()).toEqual({
+      id: "a b",
+    })
   })
 
   it("calls a custom target's original fetch with the target as receiver", async () => {
