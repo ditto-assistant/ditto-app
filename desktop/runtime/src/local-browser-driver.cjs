@@ -229,6 +229,7 @@ class LocalBrowserDriver {
 
     this.activeTargetId = "";
     this.humanControlActive = false;
+    this._activeDriveCount = 0;
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
     this.screencast = {
@@ -670,7 +671,7 @@ class LocalBrowserDriver {
       });
     }
 
-    if (this.humanControlActive && action !== "human_input") {
+    if (this.humanControlActive && action !== "human_input" && action !== "takeover") {
       const reason =
         "You currently have control of Ditto Browser. Click Hand back to resume agent actions.";
       this.localPolicy?.appendLog({
@@ -783,18 +784,105 @@ class LocalBrowserDriver {
       }
     }
 
-    if (action !== "human_input" && action !== "takeover") {
+    const tracksDriving = action !== "human_input" && action !== "takeover";
+    let reportedDriving = false;
+
+    // Recheck human takeover AFTER all awaits (_ensureRuntime, inspectTarget)
+    // and immediately before reporting driving or dispatching any browser action.
+    if (this.humanControlActive && tracksDriving) {
+      const reason =
+        "You currently have control of Ditto Browser. Click Hand back to resume agent actions.";
+      this.localPolicy?.appendLog({
+        toolName,
+        decision: "refused_locally",
+        outcome: "blocked",
+        code: "human_control_active",
+        reason,
+        targetOrigin: realOrigin || destUrl || realUrl,
+        isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+        args,
+      });
+      return makeLocalRefusal("human_control_active", reason);
+    }
+
+    if (tracksDriving) {
       try {
+        const targetId = inspectedTargetId || this.activeTargetId;
         const pages = await this._listPageTargets();
-        const activeIdx = pages.findIndex(
-          (p) => p.targetId === (inspectedTargetId || this.activeTargetId),
-        );
+        // Exclude extension/devtools page targets (e.g. side panel views) so
+        // they do not skew tab-strip indices, and scope to the target's window
+        // when CDP Browser.getWindowForTarget is available.
+        let browserPages = pages.filter((p) => {
+          const u = typeof p?.url === "string" ? p.url : "";
+          return !u.startsWith("chrome-extension://") && !u.startsWith("devtools://");
+        });
+        if (targetId && browserPages.length > 1) {
+          try {
+            const winInfo = await this.runtime.sendCdp("Browser.getWindowForTarget", {
+              targetId,
+            });
+            if (typeof winInfo?.windowId === "number") {
+              const sameWindow = [];
+              for (const p of browserPages) {
+                try {
+                  const info = await this.runtime.sendCdp("Browser.getWindowForTarget", {
+                    targetId: p.targetId,
+                  });
+                  if (info?.windowId === winInfo.windowId) {
+                    sameWindow.push(p);
+                  }
+                } catch {
+                  // Ignore targets that closed mid-query.
+                }
+              }
+              if (sameWindow.length > 0) {
+                browserPages = sameWindow;
+              }
+            }
+          } catch {
+            // Mocked or older CDP targets may not implement Browser.getWindowForTarget.
+          }
+        }
+        // Recheck takeover once more after tab-index awaits before dispatching.
+        if (this.humanControlActive) {
+          const reason =
+            "You currently have control of Ditto Browser. Click Hand back to resume agent actions.";
+          this.localPolicy?.appendLog({
+            toolName,
+            decision: "refused_locally",
+            outcome: "blocked",
+            code: "human_control_active",
+            reason,
+            targetOrigin: realOrigin || destUrl || realUrl,
+            isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+            args,
+          });
+          return makeLocalRefusal("human_control_active", reason);
+        }
+        const activeIdx = browserPages.findIndex((p) => p.targetId === targetId);
+        this._activeDriveCount += 1;
+        reportedDriving = true;
         this._emitActivity({
           driving: true,
           activeTabIndices: activeIdx >= 0 ? [activeIdx] : [],
           taskLabel: "Browser",
         });
       } catch {
+        if (this.humanControlActive) {
+          const reason =
+            "You currently have control of Ditto Browser. Click Hand back to resume agent actions.";
+          this.localPolicy?.appendLog({
+            toolName,
+            decision: "refused_locally",
+            outcome: "blocked",
+            code: "human_control_active",
+            reason,
+            targetOrigin: realOrigin || destUrl || realUrl,
+            isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+            args,
+          });
+          return makeLocalRefusal("human_control_active", reason);
+        }
         // Activity reporting is best-effort.
       }
     }
@@ -885,6 +973,13 @@ class LocalBrowserDriver {
         args,
       });
       return makeMcpResult({ ok: false, error: msg }, msg, { isError: true });
+    } finally {
+      if (reportedDriving) {
+        this._activeDriveCount = Math.max(0, this._activeDriveCount - 1);
+        if (this._activeDriveCount === 0) {
+          this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
+        }
+      }
     }
   }
 

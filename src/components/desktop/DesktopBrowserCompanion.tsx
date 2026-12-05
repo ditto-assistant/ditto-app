@@ -203,6 +203,8 @@ export default function DesktopBrowserCompanion() {
             variant="ghost"
             size="sm"
             disabled={busy()}
+            aria-label="Refresh companion status"
+            title="Refresh companion status"
             data-testid="companion-refresh"
             onClick={() => void refresh()}
           >

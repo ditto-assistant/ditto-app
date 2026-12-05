@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join, relative, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import { deflateRawSync } from "node:zlib"
 
 const EXTENSION_DIR = resolve("extensions/ditto-companion")
@@ -237,6 +238,36 @@ export function collectExtensionFiles(extensionDir = EXTENSION_DIR) {
   return entries
 }
 
+const FORBIDDEN_NETWORK_PATTERNS = [
+  /\bfetch\s*\(/,
+  /\bXMLHttpRequest\b/,
+  /\bWebSocket\b/,
+  /\bEventSource\b/,
+  /\bsendBeacon\s*\(/,
+]
+
+export function validateExtensionSourceInvariants(entries) {
+  for (const entry of entries) {
+    if (!entry.name.endsWith(".js") && !entry.name.endsWith(".mjs")) continue
+    const text = entry.data.toString("utf8")
+    for (const pattern of FORBIDDEN_NETWORK_PATTERNS) {
+      if (pattern.test(text)) {
+        throw new Error(
+          `Extension source "${entry.name}" violates the zero-network invariant (matched ${pattern}).`
+        )
+      }
+    }
+    if (
+      entry.name === "sidepanel.js" &&
+      /addEventListener\s*\(\s*["']message["']/.test(text)
+    ) {
+      throw new Error(
+        `Extension source "${entry.name}" must not attach a window "message" listener (Hacktron Atlas invariant).`
+      )
+    }
+  }
+}
+
 export function packageCompanionExtension({
   extensionDir = EXTENSION_DIR,
   outDir = resolve("dist"),
@@ -247,6 +278,7 @@ export function packageCompanionExtension({
   validateCompanionManifest(manifest, extensionDir)
 
   const entries = collectExtensionFiles(extensionDir)
+  validateExtensionSourceInvariants(entries)
   const zip1 = buildDeterministicZip(entries)
   const sha1 = createHash("sha256").update(zip1).digest("hex")
 
@@ -276,7 +308,11 @@ export function packageCompanionExtension({
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+
+if (isEntrypoint) {
   const args = process.argv.slice(2)
   const verify = args.includes("--verify")
   const outIdx = args.indexOf("--out-dir")

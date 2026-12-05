@@ -144,6 +144,8 @@ export function registerLocalBrowser(
   let driver: LocalBrowserDriverLike | undefined
   let importer: BrowserProfileImporterLike | undefined
   let companion: BrowserCompanionBridgeLike | undefined
+  let lastControlState: "agent" | "human" | "paused" | null = null
+  let lastRelayStatus: { connected: boolean; computerId: string } | null = null
   let activeImportOp: Promise<unknown> | null = null
   let revoking = false
   let closed = false
@@ -254,6 +256,12 @@ export function registerLocalBrowser(
         onChange: (next: unknown) => emitCompanionStatus(next),
         logError: options.logError,
       })
+      if (lastControlState) {
+        companion.updateControlState(lastControlState)
+      }
+      if (lastRelayStatus) {
+        companion.updateRelayStatus(lastRelayStatus)
+      }
     }
     return { runtime, driver, importer, companion }
   }
@@ -657,8 +665,22 @@ export function registerLocalBrowser(
                   "Cannot open extension install pages while this device is being revoked.",
               }
             }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Another browser import or extension install operation is already running.",
+              }
+            }
             const extId = typeof args[0] === "string" ? args[0].trim() : ""
-            return { ok: true, value: await comp.openInstallPage(extId) }
+            const op = comp.openInstallPage(extId)
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
           }
           case "companion-take-over": {
             const reason = typeof args[0] === "string" ? args[0].trim() : ""
@@ -773,9 +795,11 @@ export function registerLocalBrowser(
       companion?.updateLocalPolicyState()
     },
     syncCompanionControlState: (state) => {
+      lastControlState = state
       companion?.updateControlState(state)
     },
     syncCompanionRelayStatus: (status) => {
+      lastRelayStatus = status
       companion?.updateRelayStatus(status)
     },
     syncCompanionPolicyState: () => {

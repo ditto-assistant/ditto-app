@@ -78,84 +78,97 @@ async function updateActionBadge() {
   }
 }
 
+function resolveGroupPresentation() {
+  if (state.localStopped) {
+    return { title: "Ditto · Stopped", color: "red" }
+  }
+  if (state.controlState === "human") {
+    return { title: "Ditto · You", color: "yellow" }
+  }
+  if (state.controlState === "paused") {
+    return { title: "Ditto · Paused", color: "grey" }
+  }
+  if (state.agentDriving) {
+    const suffix = state.taskLabel ? ` · ${state.taskLabel}` : ""
+    return { title: `Ditto${suffix}`, color: "cyan" }
+  }
+  return { title: "Ditto", color: "grey" }
+}
+
 async function syncAgentTabGroup() {
   if (!chrome.tabs || !chrome.tabGroups) return
   try {
+    // Verify tracked group still exists before querying tabs.
+    let trackedWindowId = null
+    if (dittoGroupId !== null) {
+      try {
+        const existingGroup = await chrome.tabGroups.get(dittoGroupId)
+        if (typeof existingGroup?.windowId === "number") {
+          trackedWindowId = existingGroup.windowId
+        }
+      } catch {
+        dittoGroupId = null
+      }
+    }
+
     // Query only tab metadata permitted without the "tabs" permission
-    // (id, index, windowId, groupId — never url or title).
-    const tabs = await chrome.tabs.query({ lastFocusedWindow: true })
-    const allTabs =
-      Array.isArray(tabs) && tabs.length > 0
-        ? tabs
-        : await chrome.tabs.query({})
-    if (!Array.isArray(allTabs) || allTabs.length === 0) return
+    // (id, index, windowId, groupId — never url or title), strictly scoped
+    // to a single normal browser window so indices from different windows
+    // are never mixed into one tab group.
+    let windowTabs = await chrome.tabs.query({
+      lastFocusedWindow: true,
+      windowType: "normal",
+    })
+    if (!Array.isArray(windowTabs) || windowTabs.length === 0) {
+      const normalTabs = await chrome.tabs.query({ windowType: "normal" })
+      if (Array.isArray(normalTabs) && normalTabs.length > 0) {
+        const fallbackWindowId =
+          trackedWindowId !== null &&
+          normalTabs.some((t) => t.windowId === trackedWindowId)
+            ? trackedWindowId
+            : normalTabs[0].windowId
+        windowTabs = normalTabs.filter((t) => t.windowId === fallbackWindowId)
+      }
+    }
+    if (!Array.isArray(windowTabs) || windowTabs.length === 0) return
+
+    const scopeWindowId = windowTabs[0].windowId
+    const scopedTabs = windowTabs.filter((t) => t.windowId === scopeWindowId)
 
     const targetTabIds = []
     if (
+      state.agentDriving &&
       Array.isArray(state.activeTabIndices) &&
       state.activeTabIndices.length > 0
     ) {
       const indexSet = new Set(state.activeTabIndices)
-      for (const tab of allTabs) {
+      for (const tab of scopedTabs) {
         if (typeof tab.id === "number" && indexSet.has(tab.index)) {
           targetTabIds.push(tab.id)
         }
       }
     }
 
-    // Verify tracked group still exists.
-    if (dittoGroupId !== null) {
-      try {
-        await chrome.tabGroups.get(dittoGroupId)
-      } catch {
-        dittoGroupId = null
-      }
-    }
+    const presentation = resolveGroupPresentation()
 
-    if (!state.agentDriving && targetTabIds.length === 0) {
-      if (dittoGroupId !== null && state.localStopped) {
-        await chrome.tabGroups
-          .update(dittoGroupId, { title: "Ditto · Stopped", color: "red" })
-          .catch(() => {})
-      } else if (dittoGroupId !== null && state.controlState === "human") {
-        await chrome.tabGroups
-          .update(dittoGroupId, { title: "Ditto · You", color: "yellow" })
-          .catch(() => {})
-      } else if (dittoGroupId !== null && state.controlState === "paused") {
-        await chrome.tabGroups
-          .update(dittoGroupId, { title: "Ditto · Paused", color: "grey" })
-          .catch(() => {})
-      }
+    if (targetTabIds.length > 0) {
+      const canReuseTrackedGroup =
+        dittoGroupId !== null &&
+        (trackedWindowId === null || trackedWindowId === scopeWindowId)
+      const groupOptions = canReuseTrackedGroup
+        ? { groupId: dittoGroupId, tabIds: targetTabIds }
+        : { tabIds: targetTabIds }
+      dittoGroupId = await chrome.tabs.group(groupOptions)
+      await chrome.tabGroups.update(dittoGroupId, {
+        ...presentation,
+        collapsed: false,
+      })
       return
     }
 
-    if (targetTabIds.length === 0) return
-
-    const groupOptions =
-      dittoGroupId !== null
-        ? { groupId: dittoGroupId, tabIds: targetTabIds }
-        : { tabIds: targetTabIds }
-    const resolvedGroupId = await chrome.tabs.group(groupOptions)
-    dittoGroupId = resolvedGroupId
-
-    const suffix = state.taskLabel ? ` · ${state.taskLabel}` : ""
-    let title = `Ditto${suffix}`
-    let color = "cyan"
-    if (state.localStopped) {
-      title = "Ditto · Stopped"
-      color = "red"
-    } else if (state.controlState === "human") {
-      title = "Ditto · You"
-      color = "yellow"
-    } else if (state.controlState === "paused") {
-      title = "Ditto · Paused"
-      color = "grey"
+    if (dittoGroupId !== null) {
+      await chrome.tabGroups.update(dittoGroupId, presentation).catch(() => {})
     }
-    await chrome.tabGroups.update(resolvedGroupId, {
-      title,
-      color,
-      collapsed: false,
-    })
   } catch {
     // Tab group updates are best-effort (e.g. window closed mid-update).
   }
@@ -209,15 +222,19 @@ function handleNativeMessage(raw) {
       entry.resolve(msg)
     }
     if (msg.controlState || typeof msg.localStopped === "boolean") {
+      const nextControlState = msg.controlState || state.controlState
+      const nextLocalStopped =
+        typeof msg.localStopped === "boolean"
+          ? msg.localStopped
+          : state.localStopped
       applyState({
         ...state,
-        ...(msg.controlState ? { controlState: msg.controlState } : {}),
-        ...(typeof msg.localStopped === "boolean"
-          ? { localStopped: msg.localStopped }
-          : {}),
-        ...(msg.localStopped || msg.controlState === "human"
-          ? { agentDriving: false }
-          : {}),
+        controlState: nextControlState,
+        localStopped: nextLocalStopped,
+        agentDriving:
+          !nextLocalStopped &&
+          nextControlState === "agent" &&
+          state.agentDriving,
       })
     }
     return

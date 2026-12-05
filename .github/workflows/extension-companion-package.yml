@@ -14,6 +14,8 @@ on:
     paths:
       - "extensions/ditto-companion/**"
       - "scripts/build-ditto-companion-extension.mjs"
+      - "desktop/runtime/src/browser-companion-*.cjs"
+      - "desktop/runtime/tests/browser-companion.node-test.cjs"
       - ".github/workflows/extension-companion-package.yml"
   workflow_dispatch:
 
@@ -39,6 +41,12 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install runtime dependencies
+        run: bun install --frozen-lockfile
 
       - name: Build and verify reproducible Chrome Web Store zip
         run: node scripts/build-ditto-companion-extension.mjs --verify --out-dir dist/extension

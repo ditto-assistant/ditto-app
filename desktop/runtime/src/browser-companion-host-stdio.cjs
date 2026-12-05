@@ -148,7 +148,7 @@ function validateOutboundToChrome(raw) {
         relayConnected: st.relayConnected === true,
         browserRunning: st.browserRunning === true,
         browserControlEnabled: st.browserControlEnabled === true,
-        controlState: CONTROL_STATES.has(st.controlState) ? st.controlState : "agent",
+        controlState: CONTROL_STATES.has(st.controlState) ? st.controlState : "paused",
         agentDriving: st.agentDriving === true,
         localStopped: st.localStopped === true,
         localStoppedReason: sanitizeShortString(st.localStoppedReason, 96),

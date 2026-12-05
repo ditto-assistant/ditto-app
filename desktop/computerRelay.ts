@@ -278,11 +278,20 @@ export function registerComputerRelay(
     },
     async callControlAction(action, params) {
       if (closing || !host) {
+        const svc = options.getComputerService() as {
+          localPolicy?: { status?: () => { localStopped?: boolean } }
+        } | null
+        const locallyStopped =
+          svc?.localPolicy?.status?.()?.localStopped === true
         return {
           ok: true,
           localOnly: true,
           code: "relay_disconnected",
-          state: action === "take-over" ? "human" : "agent",
+          state: locallyStopped
+            ? "paused"
+            : action === "take-over"
+              ? "human"
+              : "agent",
         }
       }
       return host.callControlEndpoint(action, params)

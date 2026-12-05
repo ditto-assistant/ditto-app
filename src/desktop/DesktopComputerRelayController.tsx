@@ -268,9 +268,21 @@ export default function DesktopComputerRelayController() {
         if (!api?.updateToken) return
         void user!
           .getIdToken(true)
-          .then((freshToken) => {
+          .then(async (freshToken) => {
             if (disposed || auth.user()?.uid !== user!.uid || !flag()) return
-            return api.updateToken?.(user!.uid, freshToken, getAPIBaseURL())
+            const res = await api.updateToken?.(
+              user!.uid,
+              freshToken,
+              getAPIBaseURL()
+            )
+            if (
+              res &&
+              res.ok === false &&
+              res.code === "credentials_mismatch" &&
+              !disposed
+            ) {
+              void connect()
+            }
           })
           .catch(() => {})
       }, 45 * 60_000)

@@ -22,6 +22,8 @@ const chatFrame = document.getElementById("ditto-chat-frame")
 
 let currentState = createDefaultCompanionState()
 let busy = false
+let stopBusy = false
+let wasDesktopOnline = false
 let transientNotice = ""
 let transientTone = "warn"
 
@@ -29,7 +31,8 @@ function setBusy(next) {
   busy = next
   btnTakeOver.disabled = next
   btnHandBack.disabled = next
-  btnStop.disabled = next
+  // Never disable STOP during another in-flight action; the Mac-local kill
+  // switch must stay immediately reachable even if Take over / Hand back stalls.
 }
 
 function showNotice(text, tone = "warn", showRetry = false) {
@@ -112,8 +115,15 @@ function render(state) {
 }
 
 async function runAction(type, extra = {}) {
-  if (busy) return
-  setBusy(true)
+  const isStop = type === "stop"
+  if (isStop) {
+    if (stopBusy) return
+    stopBusy = true
+    btnStop.disabled = true
+  } else {
+    if (busy) return
+    setBusy(true)
+  }
   transientNotice = ""
   try {
     const response = await chrome.runtime.sendMessage({ type, ...extra })
@@ -138,7 +148,12 @@ async function runAction(type, extra = {}) {
     transientNotice = "Could not reach Ditto Companion background service."
     render(currentState)
   } finally {
-    setBusy(false)
+    if (isStop) {
+      stopBusy = false
+      btnStop.disabled = false
+    } else {
+      setBusy(false)
+    }
   }
 }
 
@@ -167,20 +182,51 @@ btnOpenTab.addEventListener("click", () => {
   window.open(FULL_APP_URL, "_blank", "noopener,noreferrer")
 })
 
-const port = chrome.runtime.connect({ name: "ditto-sidepanel" })
-port.onMessage.addListener((msg) => {
-  if (msg?.type === "companion.state" && msg.state) {
-    if (msg.state.desktopOnline) {
-      transientNotice = ""
-    }
-    render(msg.state)
+let panelPort = null
+let panelReconnectTimer = null
+
+function connectPanelPort() {
+  if (panelReconnectTimer !== null) {
+    clearTimeout(panelReconnectTimer)
+    panelReconnectTimer = null
   }
-})
+  try {
+    const port = chrome.runtime.connect({ name: "ditto-sidepanel" })
+    panelPort = port
+    port.onMessage.addListener((msg) => {
+      if (panelPort !== port) return
+      if (msg?.type === "companion.state" && msg.state) {
+        const isNowOnline = Boolean(
+          msg.state.nativeConnected && msg.state.desktopOnline
+        )
+        if (!wasDesktopOnline && isNowOnline) {
+          transientNotice = ""
+        }
+        wasDesktopOnline = isNowOnline
+        render(msg.state)
+      }
+    })
+    port.onDisconnect.addListener(() => {
+      if (panelPort !== port) return
+      panelPort = null
+      panelReconnectTimer = setTimeout(connectPanelPort, 1_000)
+    })
+  } catch {
+    panelReconnectTimer = setTimeout(connectPanelPort, 2_000)
+  }
+}
+
+connectPanelPort()
 
 void chrome.runtime
   .sendMessage({ type: "get_state" })
   .then((res) => {
-    if (res?.ok && res.state) render(res.state)
+    if (res?.ok && res.state) {
+      wasDesktopOnline = Boolean(
+        res.state.nativeConnected && res.state.desktopOnline
+      )
+      render(res.state)
+    }
   })
   .catch(() => {
     render(currentState)

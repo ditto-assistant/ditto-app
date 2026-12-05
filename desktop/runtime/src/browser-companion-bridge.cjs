@@ -84,13 +84,18 @@ function ensureSafeDirSync(dirPath) {
   return realDir;
 }
 
+function isWindowsNamedPipe(sockPath) {
+  return typeof sockPath === "string" && sockPath.startsWith("\\\\.\\pipe\\");
+}
+
 function resolveSocketPath(companionDir, customSocketPath = "") {
   if (customSocketPath) return customSocketPath;
+  if (process.platform === "win32") {
+    const hash = crypto.createHash("sha256").update(companionDir).digest("hex").slice(0, 16);
+    return `\\\\.\\pipe\\ditto-companion-${hash}`;
+  }
   const preferred = path.join(companionDir, "c.sock");
-  if (
-    process.platform === "win32" ||
-    Buffer.byteLength(preferred, "utf8") <= MACOS_UNIX_SOCKET_MAX_BYTES
-  ) {
+  if (Buffer.byteLength(preferred, "utf8") <= MACOS_UNIX_SOCKET_MAX_BYTES) {
     return preferred;
   }
   const hash = crypto.createHash("sha256").update(companionDir).digest("hex").slice(0, 12);
@@ -170,6 +175,7 @@ class BrowserCompanionBridge {
     this.computerId = "";
     this.customExtensionId = this._loadPersistedExtensionId();
     this.registeredOrigin = "";
+    this._wasLocalStopped = Boolean(this.localPolicy?.status?.().localStopped);
   }
 
   _loadPersistedExtensionId() {
@@ -302,6 +308,10 @@ class BrowserCompanionBridge {
         ? Boolean(this.importer.isExtensionInstalled(resolved.id))
         : false;
     const stateSnapshot = this.buildStateSnapshot();
+    let authenticatedClients = 0;
+    for (const c of this.clients) {
+      if (c.authenticated && !c.socket.destroyed) authenticatedClients += 1;
+    }
     return {
       hostName: NATIVE_HOST_NAME,
       extensionId: resolved.id,
@@ -312,8 +322,8 @@ class BrowserCompanionBridge {
       nativeHostManifestPath: this.getNativeManifestPath(),
       allowedOrigins: manifestInfo.allowedOrigins,
       bridgeListening: Boolean(this.server?.listening),
-      bridgeConnected: this.clients.size > 0,
-      connectedClients: this.clients.size,
+      bridgeConnected: authenticatedClients > 0,
+      connectedClients: authenticatedClients,
       storeUrl: resolved.id ? `${CWS_DETAIL_BASE}${resolved.id}` : "",
       controlState: stateSnapshot.controlState,
       agentDriving: stateSnapshot.agentDriving,
@@ -372,7 +382,7 @@ class BrowserCompanionBridge {
     const sockPath = resolveSocketPath(dir, this.customSocketPath);
     this.socketPath = sockPath;
 
-    if (process.platform !== "win32") {
+    if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
       const existing = safeLstat(sockPath);
       if (existing) {
         if (existing.isSymbolicLink()) {
@@ -391,7 +401,7 @@ class BrowserCompanionBridge {
       });
     });
 
-    if (process.platform !== "win32") {
+    if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
       try {
         fs.chmodSync(sockPath, 0o600);
       } catch {
@@ -430,7 +440,12 @@ class BrowserCompanionBridge {
         const line = client.buffer.slice(0, nl).trim();
         client.buffer = client.buffer.slice(nl + 1);
         if (line) {
-          void this._handleClientLine(client, line);
+          void this._handleClientLine(client, line).catch((err) => {
+            this.logError("Companion bridge line handler failed", err);
+            if (!client.socket.destroyed) {
+              client.socket.destroy();
+            }
+          });
         }
         nl = client.buffer.indexOf("\n");
       }
@@ -468,11 +483,14 @@ class BrowserCompanionBridge {
     }
 
     if (!client.authenticated) {
+      const providedBuf =
+        parsed && typeof parsed.token === "string" ? Buffer.from(parsed.token, "utf8") : null;
+      const expectedBuf = Buffer.from(this.bridgeToken, "utf8");
       if (
         !parsed ||
         parsed.type !== "bridge.auth" ||
-        typeof parsed.token !== "string" ||
-        parsed.token.length !== this.bridgeToken.length
+        !providedBuf ||
+        providedBuf.length !== expectedBuf.length
       ) {
         client.socket.write(
           `${JSON.stringify({ type: "bridge.error", code: "unauthorized", error: "Invalid bridge auth." })}\n`,
@@ -480,10 +498,7 @@ class BrowserCompanionBridge {
         client.socket.destroy();
         return;
       }
-      const tokenMatches = crypto.timingSafeEqual(
-        Buffer.from(parsed.token, "utf8"),
-        Buffer.from(this.bridgeToken, "utf8"),
-      );
+      const tokenMatches = crypto.timingSafeEqual(providedBuf, expectedBuf);
       const origin = typeof parsed.origin === "string" ? parsed.origin.trim() : "";
       const originMatches =
         !this.registeredOrigin || (isValidAllowedOrigin(origin) && origin === this.registeredOrigin);
@@ -632,6 +647,7 @@ class BrowserCompanionBridge {
     }
 
     let localOnly = false;
+    let resolvedState = "agent";
     if (this.onControlAction) {
       try {
         const res = await this.onControlAction("hand-back", { note });
@@ -645,6 +661,9 @@ class BrowserCompanionBridge {
           };
         }
         if (res?.localOnly) localOnly = true;
+        if (res && CONTROL_STATES.has(res.state)) {
+          resolvedState = res.state;
+        }
       } catch (err) {
         this.logError("Companion hand-back control endpoint call failed", err);
         return {
@@ -659,8 +678,13 @@ class BrowserCompanionBridge {
       localOnly = true;
     }
 
-    this.driver?.setHumanControl?.(false);
-    this.controlState = "agent";
+    // Only lift the local human-control gate when the resolved state is actually "agent";
+    // if the backend kept the computer "paused" (e.g. after local input), stay paused.
+    this.driver?.setHumanControl?.(resolvedState !== "agent");
+    this.controlState = resolvedState;
+    if (resolvedState !== "agent") {
+      this.agentDriving = false;
+    }
     this._recordAudit("local_browser_companion_hand_back", "succeeded", {
       localOnly,
       controlState: this.controlState,
@@ -670,7 +694,7 @@ class BrowserCompanionBridge {
 
     return {
       ok: true,
-      controlState: "agent",
+      controlState: resolvedState,
       localStopped: false,
       ...(localOnly ? { localOnly: true } : {}),
     };
@@ -681,6 +705,7 @@ class BrowserCompanionBridge {
     this.activeTabIndices = [];
     this.taskLabel = "";
     this.controlState = "paused";
+    this._wasLocalStopped = true;
     this.driver?.setHumanControl?.(true);
 
     if (this.onLocalStop) {
@@ -689,10 +714,18 @@ class BrowserCompanionBridge {
       } catch (err) {
         this.logError("Companion STOP kill switch failed", err);
         // Fail closed locally via localPolicy even if external callback threw.
-        this.localPolicy?.stop?.(reason);
+        try {
+          this.localPolicy?.stop?.(reason);
+        } catch (fallbackErr) {
+          this.logError("Companion STOP fallback policy.stop failed", fallbackErr);
+        }
       }
     } else {
-      this.localPolicy?.stop?.(reason);
+      try {
+        this.localPolicy?.stop?.(reason);
+      } catch (fallbackErr) {
+        this.logError("Companion STOP localPolicy.stop failed", fallbackErr);
+      }
       await this.driver?.stopAutomation?.(reason).catch(() => {});
     }
 
@@ -769,7 +802,7 @@ class BrowserCompanionBridge {
       const lines = [
         "@echo off",
         ...(this.isElectron ? ["set ELECTRON_RUN_AS_NODE=1"] : []),
-        `set DITTO_COMPANION_CONFIG=${hostConfigPath}`,
+        `set "DITTO_COMPANION_CONFIG=${hostConfigPath}"`,
         `"${this.execPath}" "${hostScriptDest}" %*`,
       ];
       writeFileAtomic(launcherPath, `${lines.join("\r\n")}\r\n`, 0o700);
@@ -916,10 +949,20 @@ class BrowserCompanionBridge {
   }
 
   updateLocalPolicyState() {
-    if (this.localPolicy?.status?.().localStopped) {
+    const nowStopped = this.localPolicy?.status?.().localStopped === true;
+    if (nowStopped) {
       this.agentDriving = false;
       this.activeTabIndices = [];
       this.controlState = "paused";
+      this._wasLocalStopped = true;
+    } else if (this._wasLocalStopped) {
+      this._wasLocalStopped = false;
+      if (this.controlState === "paused") {
+        this.controlState = "agent";
+      }
+      if (this.controlState === "agent") {
+        this.driver?.setHumanControl?.(false);
+      }
     }
     this._broadcastState();
     this._emitChange();
@@ -954,10 +997,20 @@ class BrowserCompanionBridge {
         }
       });
     }
-    if (this.socketPath && process.platform !== "win32") {
+    if (this.socketPath && process.platform !== "win32" && !isWindowsNamedPipe(this.socketPath)) {
       const st = safeLstat(this.socketPath);
       if (st && !st.isSymbolicLink()) {
         await fsp.rm(this.socketPath, { force: true }).catch(() => {});
+      }
+      const parentDir = path.dirname(this.socketPath);
+      if (
+        parentDir !== this.companionDir &&
+        path.basename(parentDir).startsWith("ditto-cb-")
+      ) {
+        const parentSt = safeLstat(parentDir);
+        if (parentSt && !parentSt.isSymbolicLink() && parentSt.isDirectory()) {
+          await fsp.rm(parentDir, { recursive: true, force: true }).catch(() => {});
+        }
       }
     }
     this.socketPath = "";

@@ -5,8 +5,10 @@ const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { once } = require("node:events");
 const {
   NATIVE_HOST_NAME,
@@ -475,7 +477,9 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
   t.after(() => fs.rmSync(tmpOut, { recursive: true, force: true }));
 
   const repoRoot = path.resolve(__dirname, "../../..");
-  const mod = await import(path.join(repoRoot, "scripts/build-ditto-companion-extension.mjs"));
+  const mod = await import(
+    pathToFileURL(path.join(repoRoot, "scripts/build-ditto-companion-extension.mjs")).href,
+  );
 
   const r1 = mod.packageCompanionExtension({
     extensionDir: path.join(repoRoot, "extensions/ditto-companion"),
@@ -522,4 +526,208 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
       ),
     /externally_connectable/,
   );
+
+  // Source invariant validator blocks fetch() and window message listeners.
+  assert.throws(
+    () =>
+      mod.validateExtensionSourceInvariants([
+        { name: "background.js", data: Buffer.from("fetch('https://example.com')", "utf8") },
+      ]),
+    /zero-network invariant/,
+  );
+  assert.throws(
+    () =>
+      mod.validateExtensionSourceInvariants([
+        {
+          name: "sidepanel.js",
+          data: Buffer.from('window.addEventListener("message", () => {})', "utf8"),
+        },
+      ]),
+    /Hacktron Atlas invariant/,
+  );
+});
+
+test("companion bridge hardens UTF-8 token auth, unauthenticated client counts, paused hand-back, and local STOP resume", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-companion-harden-"));
+  const profileDir = path.join(tmpDir, "profile");
+  const userDataDir = path.join(tmpDir, "userdata");
+  fs.mkdirSync(profileDir, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const runtime = makeFakeRuntime(profileDir);
+  const policy = new ComputerLocalPolicy({ userDataDir });
+  policy.setBrowserControlEnabled(true);
+  const driver = new LocalBrowserDriver({ runtime, localPolicy: policy, autoLaunch: false });
+
+  let nextHandBackState = "paused";
+  const bridge = new BrowserCompanionBridge({
+    runtime,
+    driver,
+    localPolicy: policy,
+    userDataDir,
+    isElectron: false,
+    execPath: process.execPath,
+    onControlAction: async (action) => {
+      if (action === "hand-back") {
+        return { ok: true, localOnly: false, state: nextHandBackState };
+      }
+      return { ok: true, localOnly: false, state: "human" };
+    },
+  });
+  t.after(async () => {
+    await bridge.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  await bridge.registerNativeHost(EXT_ID_ALLOWED);
+
+  // Unauthenticated socket must NOT flip bridgeConnected to true, and a 64-char
+  // multi-byte UTF-8 token must be rejected cleanly without crashing.
+  const sock = net.createConnection({ path: bridge.socketPath });
+  await once(sock, "connect");
+  assert.equal(bridge.status().bridgeConnected, false);
+  assert.equal(bridge.status().connectedClients, 0);
+
+  const errorPromise = new Promise((resolve) => {
+    let buf = "";
+    sock.on("data", (d) => {
+      buf += d.toString("utf8");
+      if (buf.includes("\n")) resolve(JSON.parse(buf.trim()));
+    });
+  });
+  sock.write(
+    `${JSON.stringify({
+      type: "bridge.auth",
+      token: "é".repeat(64),
+      origin: extensionOriginForId(EXT_ID_ALLOWED),
+    })}\n`,
+  );
+  const errFrame = await errorPromise;
+  assert.equal(errFrame.type, "bridge.error");
+  assert.equal(errFrame.code, "unauthorized");
+  sock.destroy();
+
+  // Hand-back returning backend state="paused" must preserve paused + keep humanControlActive.
+  await bridge.handleTakeOver({ reason: "test" });
+  assert.equal(driver.isHumanControlActive(), true);
+  const hbPaused = await bridge.handleHandBack({ note: "paused check" });
+  assert.equal(hbPaused.ok, true);
+  assert.equal(hbPaused.controlState, "paused");
+  assert.equal(driver.isHumanControlActive(), true);
+
+  // Hand-back returning backend state="agent" lifts humanControlActive.
+  nextHandBackState = "agent";
+  const hbAgent = await bridge.handleHandBack({ note: "resume check" });
+  assert.equal(hbAgent.ok, true);
+  assert.equal(hbAgent.controlState, "agent");
+  assert.equal(driver.isHumanControlActive(), false);
+
+  // Local STOP followed by Mac-local Resume lifts humanControlActive so agent can run again.
+  await bridge.handleStop({ reason: "test_stop" });
+  assert.equal(policy.status().localStopped, true);
+  assert.equal(driver.isHumanControlActive(), true);
+  policy.resume();
+  bridge.updateLocalPolicyState();
+  assert.equal(policy.status().localStopped, false);
+  assert.equal(driver.isHumanControlActive(), false);
+  assert.equal(bridge.status().controlState, "agent");
+});
+
+test("relay host rejects HTTP 403 take-over cleanly and reports update-token credentials mismatch", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-relay-403-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      if (req.url?.includes("/control/take-over")) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: "Forbidden" }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  srv.listen(0, "127.0.0.1");
+  await once(srv, "listening");
+  t.after(() => new Promise((r) => srv.close(r)));
+  const apiBase = `http://127.0.0.1:${srv.address().port}`;
+
+  const sentFrames = [];
+  class FakeWS {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = FakeWS.OPEN;
+      this.handlers = new Map();
+      queueMicrotask(() => {
+        this.emit("open");
+        this.emit(
+          "message",
+          JSON.stringify({
+            type: "ready",
+            leaseID: "22222222-2222-2222-2222-222222222222",
+            hostId: "11111111-1111-1111-1111-111111111111",
+            computerId: "host:11111111-1111-1111-1111-111111111111",
+          }),
+        );
+      });
+    }
+    on(ev, fn) {
+      this.handlers.set(ev, fn);
+    }
+    emit(ev, ...args) {
+      this.handlers.get(ev)?.(...args);
+    }
+    send(payload) {
+      try {
+        sentFrames.push(JSON.parse(String(payload)));
+      } catch {
+        // ignore non-json
+      }
+    }
+    ping() {}
+    terminate() {
+      this.readyState = 3;
+    }
+  }
+
+  const host = createComputerRelayHost({
+    userDataDir: tmpDir,
+    allowLocal: true,
+    getComputerService: () => ({ enabled: true }),
+    getDeviceIdentity: async () => ({
+      hasKey: true,
+      deviceId: "dev-1",
+      hostId: "11111111-1111-1111-1111-111111111111",
+    }),
+    WebSocketImpl: FakeWS,
+  });
+  t.after(() => host.close());
+
+  const linked = await host.handle(
+    "link",
+    "uid-1",
+    "tok-initial-12345678901234567890",
+    apiBase,
+  );
+  assert.equal(linked.ok, true);
+  sentFrames.length = 0;
+
+  const denied = await host.callControlEndpoint("take-over", { reason: "test" });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, "http_403");
+  assert.equal(
+    sentFrames.some((f) => f?.type === "control.local_input"),
+    false,
+  );
+
+  const mismatch = await host.handle(
+    "update-token",
+    "uid-other",
+    "tok-new-12345678901234567890",
+    apiBase,
+  );
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.code, "credentials_mismatch");
 });

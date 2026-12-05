@@ -162,7 +162,7 @@ function sanitizeStatePayload(raw) {
     relayConnected: raw.relayConnected === true,
     browserRunning: raw.browserRunning === true,
     browserControlEnabled: raw.browserControlEnabled === true,
-    controlState: CONTROL_STATES.has(raw.controlState) ? raw.controlState : "agent",
+    controlState: CONTROL_STATES.has(raw.controlState) ? raw.controlState : "paused",
     agentDriving: raw.agentDriving === true,
     localStopped: raw.localStopped === true,
     localStoppedReason: sanitizeShortString(raw.localStoppedReason, 96),

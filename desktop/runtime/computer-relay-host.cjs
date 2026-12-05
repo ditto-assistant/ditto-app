@@ -295,9 +295,18 @@ function createComputerRelayHost({
       ) {
         return INVALID
       }
-      if (lastCreds && lastCreds.uid === uid && lastCreds.apiBase === apiBase) {
-        lastCreds = { uid, token, apiBase }
+      if (
+        !lastCreds ||
+        lastCreds.uid !== uid ||
+        lastCreds.apiBase !== apiBase
+      ) {
+        return {
+          ok: false,
+          code: "credentials_mismatch",
+          error: "Relay credentials do not match the active link.",
+        }
       }
+      lastCreds = { uid, token, apiBase }
       return { ok: true, value: status() }
     }
 
@@ -387,15 +396,6 @@ function createComputerRelayHost({
         } catch {
           // Keep status message.
         }
-        if (action === "take-over" && currentLiveStream) {
-          currentLiveStream.setControlState("human")
-          relay?.sendFrame?.({
-            type: "control.local_input",
-            hostId: current.hostId,
-            idleSeconds: 0,
-            detectedAt: Date.now(),
-          })
-        }
         return {
           ok: false,
           code: `http_${response.status}`,
@@ -424,14 +424,10 @@ function createComputerRelayHost({
         state: resolvedState,
       }
     } catch (error) {
+      // Transport failure only: fail closed locally for take-over without
+      // fabricating a physical local_input telemetry frame to the server.
       if (action === "take-over" && currentLiveStream) {
         currentLiveStream.setControlState("human")
-        relay?.sendFrame?.({
-          type: "control.local_input",
-          hostId: current.hostId,
-          idleSeconds: 0,
-          detectedAt: Date.now(),
-        })
       }
       return {
         ok: false,

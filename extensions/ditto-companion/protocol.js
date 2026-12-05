@@ -92,7 +92,7 @@ export function sanitizeStateSnapshot(raw) {
   }
   const controlState = CONTROL_STATES.has(raw.controlState)
     ? raw.controlState
-    : "agent"
+    : "paused"
   const rawTabs = Array.isArray(raw.activeTabIndices)
     ? raw.activeTabIndices
     : []
