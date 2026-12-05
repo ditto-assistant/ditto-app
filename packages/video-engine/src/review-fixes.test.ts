@@ -402,3 +402,32 @@ describe("manifest media paths stay in the project", () => {
     )
   })
 })
+
+describe("make.sh", () => {
+  const MAKE = resolve(import.meta.dir, "../make.sh")
+  const workDirFor = (project: string) => {
+    const stub = join(tmp(), "ve")
+    writeFileSync(stub, '#!/bin/sh\n[ "$1" = tts ] && echo "$4"\nexit 0\n', { mode: 0o755 })
+    const r = Bun.spawnSync(["bash", MAKE, project], {
+      env: { ...process.env, VIDEO_ENGINE_BIN: stub },
+    })
+    expect(r.exitCode).toBe(0)
+    return r.stdout.toString().trim()
+  }
+
+  test("projects with the same basename get distinct default work dirs", () => {
+    const a = join(tmp(), "checkout-demo")
+    const b = join(tmp(), "checkout-demo")
+    Bun.spawnSync(["mkdir", "-p", a, b])
+    const wa = workDirFor(a)
+    const wb = workDirFor(b)
+    try {
+      expect(wa).not.toBe(wb)
+      expect(wa).toContain("/.tmp/demo-video/checkout-demo-")
+      // The same project keeps its work dir across runs.
+      expect(workDirFor(a)).toBe(wa)
+    } finally {
+      Bun.spawnSync(["rm", "-rf", wa, wb])
+    }
+  })
+})
