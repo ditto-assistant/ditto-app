@@ -13,6 +13,12 @@ import {
   serializePersistedCache,
 } from "@/lib/persistedCacheSerializer"
 import { isTerminalPollError } from "@/types/errors"
+import {
+  bindSubjectUnlockQueryClient,
+  clearSubjectUnlock,
+  isSubjectPrivacyQuery,
+  subjectsUnlockedNow,
+} from "@/lib/subjectUnlock"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -206,6 +212,7 @@ export const queryClient = new QueryClient({
     },
   },
 })
+bindSubjectUnlockQueryClient(queryClient)
 
 /**
  * Async storage persister using native IndexedDB.
@@ -235,6 +242,8 @@ export const persister = createAsyncStoragePersister({
  */
 const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "recipe-run",
+  // Names of hidden/locked subjects (Settings -> Security).
+  "subject-privacy",
   "recipe-runs",
   "automation-tools",
   // Large settings/catalog/memories/files caches not needed for first-paint
@@ -253,6 +262,9 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
+  // Never write subject answers to disk while locked subjects are open: the
+  // persisted cache outlives the unlock session.
+  if (subjectsUnlockedNow() && isSubjectPrivacyQuery(query)) return false
   const root = query.queryKey[0]
   if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
     if (root === "agentDraft") {
@@ -298,6 +310,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
  * entries (persister.removeClient) so the next login fetches fresh data.
  */
 export function clearQueryCaches() {
+  clearSubjectUnlock()
   queryClient.clear()
   persister.removeClient()
   clearAllMainFeedSnapshots()
