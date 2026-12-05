@@ -36,6 +36,8 @@ import {
   type RecipeWriteSpec,
   type WorkflowAuthoringDecision,
   type WorkflowAuthoringDecisionRequest,
+  type WorkflowOutputRouting,
+  type WorkflowOwner,
   type WorkflowPlan,
   WorkflowPlanSchema,
 } from "@/api/recipes"
@@ -49,6 +51,7 @@ import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import { WorkflowOwnershipFields } from "@/components/workflows/WorkflowOwnershipFields"
 import {
   ActionRow,
   cardBox,
@@ -1195,6 +1198,12 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  const [ownerOverride, setOwnerOverride] = createSignal<
+    WorkflowOwner | undefined
+  >(undefined)
+  const [routingOverride, setRoutingOverride] = createSignal<
+    WorkflowOutputRouting | undefined
+  >(undefined)
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -1275,7 +1284,14 @@ export const RecipeApprovalCard: Component<{
     // backend keeps it only while it still assembles into these steps.
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
-    const base = plan ? { ...drafted, plan } : drafted
+    const chosenOwner = ownerOverride()
+    const chosenRouting = routingOverride()
+    const withRouting: RecipeWriteSpec = {
+      ...drafted,
+      ...(chosenOwner ? { owner: chosenOwner } : {}),
+      ...(chosenRouting ? { outputRouting: chosenRouting } : {}),
+    }
+    const base = plan ? { ...withRouting, plan } : withRouting
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -2114,6 +2130,30 @@ export const RecipeApprovalCard: Component<{
                   <For each={implications()}>{(line) => <li>{line}</li>}</For>
                 </ul>
               </div>
+            </Show>
+
+            <Show
+              when={
+                state() !== "applied" &&
+                state() !== "cancelled" &&
+                state() !== "superseded" &&
+                !spec().runsInChat
+              }
+            >
+              <WorkflowOwnershipFields
+                compact
+                owner={ownerOverride() ?? spec().owner ?? undefined}
+                outputRouting={
+                  routingOverride() ?? spec().outputRouting ?? undefined
+                }
+                onChangeOwner={setOwnerOverride}
+                onChangeRouting={setRoutingOverride}
+                disabled={
+                  authoringRequestPending() ||
+                  decisionPending() ||
+                  statusBlocked()
+                }
+              />
             </Show>
 
             <Show

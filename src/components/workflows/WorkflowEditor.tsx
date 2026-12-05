@@ -136,8 +136,11 @@ import {
   synthesizeRecipeFromThread,
   type UnmetNeed,
   type WorkflowBrief,
+  type WorkflowOutputRouting,
+  type WorkflowOwner,
   type WorkflowPlan,
 } from "@/api/recipes"
+import { WorkflowOwnershipFields } from "./WorkflowOwnershipFields"
 import {
   abilityList,
   scriptDescription,
@@ -290,6 +293,8 @@ export const WorkflowEditor: Component<{
   // The plan a saved workflow's steps were assembled from, when it has one.
   seedPlan?: WorkflowPlan
   seedSchedule?: WorkflowEditorSchedule
+  seedOwner?: WorkflowOwner | null
+  seedOutputRouting?: WorkflowOutputRouting | null
   // Ready-made workflows to start from, shown under "describe it" for as long
   // as a new workflow is still blank. A function, so they are only built (and
   // their catalog only fetched) when shown.
@@ -355,6 +360,16 @@ export const WorkflowEditor: Component<{
   // The workflow's description, which this editor never shows. A draft that
   // wrote one replaces it; a draft that wrote none leaves it as it was.
   const [description, setDescription] = createSignal(props.seedDescription)
+  const [owner, setOwner] = createSignal<WorkflowOwner | undefined>(
+    props.seedOwner ?? props.seedAdvancedSpec?.owner ?? undefined
+  )
+  const [outputRouting, setOutputRouting] = createSignal<
+    WorkflowOutputRouting | undefined
+  >(
+    props.seedOutputRouting ??
+      props.seedAdvancedSpec?.outputRouting ??
+      undefined
+  )
   const draftDescription = (drafted: string | undefined) =>
     drafted?.trim() ? drafted : description()
   // A draft on its way into the graph editor, with the same rule: the graph
@@ -1233,6 +1248,10 @@ export const WorkflowEditor: Component<{
         plan: unsaved ? { ...p, cron: draftCron(p) } : p,
       }
     }
+    const chosenOwner = owner()
+    const chosenRouting = outputRouting()
+    if (chosenOwner) spec = { ...spec, owner: chosenOwner }
+    if (chosenRouting) spec = { ...spec, outputRouting: chosenRouting }
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
 
@@ -3603,6 +3622,20 @@ export const WorkflowEditor: Component<{
 
         <div class={{ hidden: bare(), contents: !bare() }}>
           {scheduleFieldset()}
+          <Show when={!inChat()}>
+            <WorkflowOwnershipFields
+              owner={owner()}
+              outputRouting={outputRouting()}
+              onChangeOwner={(next) => {
+                setOwner(next)
+                if (isEdit()) setUnsaved(true)
+              }}
+              onChangeRouting={(next) => {
+                setOutputRouting(next)
+                if (isEdit()) setUnsaved(true)
+              }}
+            />
+          </Show>
         </div>
 
         {/* The consent for what runs without asking: pressing Create (or

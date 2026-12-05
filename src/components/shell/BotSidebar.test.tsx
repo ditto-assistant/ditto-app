@@ -112,6 +112,10 @@ vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
   activeGraphAlias: () => mocks.graphAlias,
 }))
 
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({ isSuccess: false, data: undefined }),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.graphState?.kgID ?? "",
   useActiveGraphState: () => () =>

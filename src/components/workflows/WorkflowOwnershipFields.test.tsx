@@ -1,0 +1,130 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { WorkflowOutputRouting, WorkflowOwner } from "@/api/recipes"
+import {
+  normalizeWorkflowRouting,
+  WorkflowOwnershipFields,
+} from "./WorkflowOwnershipFields"
+
+vi.mock("@/i18n", () => ({
+  msg: (s: string) => s,
+  useT: () => (text: string) => text,
+  T: (props: { children: unknown }) => props.children,
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    isSuccess: true,
+    isPending: false,
+    data: {
+      agents: [
+        { id: "main", kind: "main", name: "Ditto", status: "active" },
+        {
+          id: "agent-triage",
+          kind: "chat",
+          name: "Inbox Triage",
+          status: "active",
+        },
+        {
+          id: "agent-old",
+          kind: "chat",
+          name: "Archived Bot",
+          status: "archived",
+        },
+      ],
+    },
+  }),
+}))
+
+afterEach(cleanup)
+
+describe("WorkflowOwnershipFields", () => {
+  it("lists active Ditto agents, hides archived agents, and propagates owner & routing edits", () => {
+    const onOwner = vi.fn()
+    const onRouting = vi.fn()
+    const [owner, setOwner] = createSignal<WorkflowOwner>({
+      agentId: "main",
+      agentUserId: "",
+    })
+    const [routing, setRouting] = createSignal<WorkflowOutputRouting>(
+      normalizeWorkflowRouting(undefined)
+    )
+
+    render(() => (
+      <WorkflowOwnershipFields
+        owner={owner()}
+        outputRouting={routing()}
+        onChangeOwner={(next) => {
+          setOwner(next)
+          onOwner(next)
+        }}
+        onChangeRouting={(next) => {
+          setRouting(next)
+          onRouting(next)
+        }}
+      />
+    ))
+
+    const ownerSelect = screen.getByTestId(
+      "workflow-owner-select"
+    ) as HTMLSelectElement
+    const labels = [...ownerSelect.options].map((o) => o.textContent)
+    expect(labels).toEqual(["Ditto", "Inbox Triage"])
+
+    fireEvent.change(ownerSelect, { target: { value: "agent-triage" } })
+    expect(onOwner).toHaveBeenCalledWith({
+      agentId: "agent-triage",
+      agentUserId: "",
+    })
+
+    const destSelect = screen.getByTestId(
+      "workflow-destination-select"
+    ) as HTMLSelectElement
+    fireEvent.change(destSelect, { target: { value: "thread" } })
+    flush()
+    expect(
+      screen.getByTestId("workflow-destination-session-input")
+    ).toBeTruthy()
+
+    const sessionInput = screen.getByTestId(
+      "workflow-destination-session-input"
+    ) as HTMLInputElement
+    fireEvent.input(sessionInput, { target: { value: "thread-xyz" } })
+    flush()
+    expect(onRouting).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        destination: { kind: "thread", sessionId: "thread-xyz" },
+      })
+    )
+
+    const wakeSelect = screen.getByTestId(
+      "workflow-wake-mode-select"
+    ) as HTMLSelectElement
+    fireEvent.change(wakeSelect, { target: { value: "on_non_empty" } })
+    flush()
+    expect(onRouting).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        wake: expect.objectContaining({ mode: "on_non_empty" }),
+      })
+    )
+
+    const overrideCheckbox = screen.getByTestId(
+      "workflow-wake-override-checkbox"
+    ) as HTMLInputElement
+    expect(overrideCheckbox.checked).toBe(true)
+    fireEvent.change(overrideCheckbox, { target: { checked: false } })
+    flush()
+    expect(onRouting).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        wake: expect.objectContaining({ allowStepOverride: false }),
+      })
+    )
+
+    // Switching to inbox hides wake controls.
+    fireEvent.change(destSelect, { target: { value: "inbox" } })
+    flush()
+    expect(screen.queryByTestId("workflow-wake-mode-select")).toBeNull()
+  })
+})

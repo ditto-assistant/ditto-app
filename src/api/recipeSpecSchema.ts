@@ -5,6 +5,8 @@ import {
   NODE_KINDS,
   NodeControlSchema,
   StepConditionSchema,
+  WorkflowOutputRoutingSchema,
+  WorkflowOwnerSchema,
 } from "@/api/recipes"
 
 /**
@@ -84,4 +86,6 @@ export const RecipeWriteSpecSchema = z.object({
     .array(InputParamSchema)
     .nullish()
     .transform((v) => v ?? []),
+  owner: WorkflowOwnerSchema.nullish().catch(undefined),
+  outputRouting: WorkflowOutputRoutingSchema.nullish().catch(undefined),
 })

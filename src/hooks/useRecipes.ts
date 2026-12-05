@@ -26,6 +26,8 @@ import {
   setChatCardStatus,
   updateRecipe,
   type WorkflowAuthoringDecisionRequest,
+  WorkflowRunsResponseSchema,
+  WorkflowStatusSchema,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import {
@@ -651,8 +653,62 @@ export function useResolveRecipeAction() {
         queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
       }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       // Drop it from the approvals inbox badge as well as the run view.
       queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
     },
   }))
+}
+
+/** Single aggregated status view for one workflow (GET /api/v5/workflows/{id}/status). */
+export function useWorkflowStatus(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["workflow-status", recipeId() ?? ""],
+    url: () =>
+      `/api/v5/workflows/${encodeURIComponent(recipeId() ?? "")}/status`,
+    schema: WorkflowStatusSchema,
+    enabled: () => !!recipeId(),
+    retry: retryUnlessGone,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Cross-workflow run feed (GET /api/v5/workflow-runs). */
+export function useWorkflowRuns(
+  params: () => {
+    ownerAgent?: string
+    status?: string
+    kgId?: string
+    limit?: number
+    enabled?: boolean
+  }
+) {
+  return useDittoQuery({
+    queryKey: () => {
+      const p = params()
+      return [
+        "workflow-runs",
+        p.ownerAgent ?? "",
+        p.status ?? "",
+        p.kgId ?? "",
+        p.limit ?? 25,
+      ]
+    },
+    url: () => {
+      const p = params()
+      const qs = new URLSearchParams()
+      if (p.ownerAgent) qs.set("owner_agent", p.ownerAgent)
+      if (p.status) qs.set("status", p.status)
+      if (p.kgId) qs.set("kg", p.kgId)
+      if (p.limit && p.limit > 0) qs.set("limit", String(p.limit))
+      const suffix = qs.toString()
+      return `/api/v5/workflow-runs${suffix ? `?${suffix}` : ""}`
+    },
+    schema: WorkflowRunsResponseSchema,
+    enabled: () => params().enabled ?? true,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
 }

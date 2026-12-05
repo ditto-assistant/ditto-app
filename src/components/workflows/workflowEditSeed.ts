@@ -1,6 +1,12 @@
 import { snapshot } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
-import type { InputParam, Recipe, RecipeWriteSpec } from "@/api/recipes"
+import type {
+  InputParam,
+  Recipe,
+  RecipeWriteSpec,
+  WorkflowOutputRouting,
+  WorkflowOwner,
+} from "@/api/recipes"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { WorkflowBacking } from "./workflowSavePlan"
 
@@ -36,6 +42,8 @@ export interface WorkflowEditSeed {
   advancedSpec?: RecipeWriteSpec
   // The workflow is a guide: it runs as a conversation in a chat.
   runsInChat?: boolean
+  owner?: WorkflowOwner | null
+  outputRouting?: WorkflowOutputRouting | null
   schedule: EditorSchedule
   existing: WorkflowBacking & {
     kgId?: string
@@ -81,6 +89,8 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
     maxIterations: e.maxIterations,
   })),
   inputSchema: r.inputSchema,
+  ...(r.owner ? { owner: r.owner } : {}),
+  ...(r.outputRouting ? { outputRouting: r.outputRouting } : {}),
 })
 
 // The existing schedule row's full spec, so a simple-editor save preserves its
@@ -187,6 +197,8 @@ export function workflowEditSeed(
   const base = {
     name: automation?.name || recipe.name,
     runsInChat: recipe.runsInChat === true,
+    owner: recipe.owner ?? undefined,
+    outputRouting: recipe.outputRouting ?? undefined,
     schedule: automation
       ? automationSchedule(automation)
       : ({ runMode: "manual" } as EditorSchedule),
