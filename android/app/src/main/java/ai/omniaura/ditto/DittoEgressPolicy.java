@@ -20,6 +20,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -77,7 +78,7 @@ public final class DittoEgressPolicy {
             t.setDaemon(true);
             return t;
         },
-        new ThreadPoolExecutor.DiscardPolicy()
+        new ThreadPoolExecutor.AbortPolicy()
     );
 
     private DittoEgressPolicy() {}
@@ -374,7 +375,12 @@ public final class DittoEgressPolicy {
         int dnsTimeoutMs
     ) throws PolicyException {
         Callable<InetAddress[]> task = () -> resolver.resolveAll(host);
-        Future<InetAddress[]> future = DNS_EXECUTOR.submit(task);
+        final Future<InetAddress[]> future;
+        try {
+            future = DNS_EXECUTOR.submit(task);
+        } catch (RejectedExecutionException ree) {
+            throw new PolicyException("connect_failed", "DNS resolver capacity saturated.");
+        }
         try {
             return future.get(dnsTimeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException te) {

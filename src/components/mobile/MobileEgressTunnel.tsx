@@ -178,6 +178,13 @@ export default function MobileEgressTunnel() {
           })
         : t(msg("Connected · ready for cloud browser sessions"))
     }
+    if (st?.replaced) {
+      return t(
+        msg(
+          "Replaced — this relay was superseded and will not reconnect automatically."
+        )
+      )
+    }
     if (
       s.mode === "live_view" &&
       !browserOpen() &&

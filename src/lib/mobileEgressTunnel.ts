@@ -226,6 +226,14 @@ function readStoredSettings(): MobileEgressSettings {
     }
     return next
   } catch {
+    try {
+      window.localStorage.setItem(
+        SETTINGS_STORAGE_KEY,
+        JSON.stringify(fallback)
+      )
+    } catch {
+      // Keep settings in memory if storage is unavailable.
+    }
     return fallback
   }
 }

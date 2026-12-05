@@ -259,10 +259,31 @@ describe("MobileEgressTunnel", () => {
         "daily data cap reached"
       )
     )
+
+    setMobileEgressStatus(
+      makeStatus("ios", {
+        state: "disconnected",
+        connected: false,
+        replaced: true,
+        pauseReason: "",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("mobile-egress-status").textContent).toContain(
+        "Replaced"
+      )
+    )
   })
 
-  it("persists regenerated deviceId, enforces 4096 MB cap, and restricts env override to DEV", async () => {
+  it("persists regenerated deviceId, repairs malformed JSON, enforces 4096 MB cap, and restricts env override to DEV", async () => {
     setupMockPlugin("android")
+    window.localStorage.setItem("ditto:mobile-egress:settings:v1", "{bad-json")
+    const repairedFirst = reloadMobileEgressSettingsForTest()
+    expect(repairedFirst.deviceId.length).toBeGreaterThanOrEqual(4)
+    expect(reloadMobileEgressSettingsForTest().deviceId).toBe(
+      repairedFirst.deviceId
+    )
+
     window.localStorage.setItem(
       "ditto:mobile-egress:settings:v1",
       JSON.stringify({

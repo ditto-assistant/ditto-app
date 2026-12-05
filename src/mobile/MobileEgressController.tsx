@@ -35,6 +35,14 @@ const TERMINAL_PAUSE_REASONS = new Set([
 
 const RETRYABLE_ON_ONLINE_REASONS = new Set(["wifi_required"])
 
+const RECOVERABLE_PAUSE_REASONS = new Set([
+  "cap_reached",
+  "wifi_required",
+  "charging_required",
+  "backgrounded",
+  "os_timeout",
+])
+
 /**
  * Coordinates the native mobile egress tunnel (Android dataSync foreground
  * service / iOS foreground-only relay) with Firebase auth, Live browser view
@@ -140,6 +148,9 @@ export default function MobileEgressController() {
         }
         setMobileEgressStatus(st)
 
+        const wasRecoverablePause =
+          terminalStopReason !== null &&
+          RECOVERABLE_PAUSE_REASONS.has(terminalStopReason)
         const stopReason = st.revoked
           ? "revoked"
           : st.replaced
@@ -155,6 +166,18 @@ export default function MobileEgressController() {
           clearRetry()
           clearStable()
           return
+        }
+        if (
+          wasRecoverablePause &&
+          !RECOVERABLE_PAUSE_REASONS.has(st.pauseReason)
+        ) {
+          terminalStopReason = null
+          if (!st.connected) {
+            connected = false
+            clearStable()
+            scheduleReconnect(false)
+            return
+          }
         }
 
         if (st.connected) {

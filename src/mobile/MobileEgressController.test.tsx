@@ -234,4 +234,46 @@ describe("MobileEgressController", () => {
     await flushMicrotasks()
     expect(plugin.start).toHaveBeenCalledTimes(2)
   })
+
+  it("schedules reconnect when a recoverable cap_reached pause is cleared by usage reset", async () => {
+    vi.useFakeTimers()
+    try {
+      const { plugin, fireStatus } = makeBridge("android")
+      resetMobileEgressStoreForTest()
+      updateMobileEgressSettings({
+        consentAccepted: true,
+        enabled: true,
+        mode: "background",
+      })
+      setMockUser({ uid: "u-cap", getIdToken: async () => "cap-tok" })
+      setMockFlag(true)
+
+      render(() => <MobileEgressController />)
+      await flushMicrotasks()
+      expect(plugin.start).toHaveBeenCalledTimes(1)
+
+      fireStatus(
+        makeStatus("android", {
+          seq: 2,
+          state: "paused",
+          connected: false,
+          pauseReason: "cap_reached",
+        })
+      )
+      fireStatus(
+        makeStatus("android", {
+          seq: 3,
+          state: "off",
+          connected: false,
+          pauseReason: "",
+        })
+      )
+
+      await vi.advanceTimersByTimeAsync(1_500)
+      await flushMicrotasks()
+      expect(plugin.start).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

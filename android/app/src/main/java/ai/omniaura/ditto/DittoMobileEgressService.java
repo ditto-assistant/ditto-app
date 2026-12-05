@@ -124,6 +124,7 @@ public class DittoMobileEgressService extends Service {
     private final ConcurrentHashMap<Long, StreamEntry> streams = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
     private final Object wsWriteLock = new Object();
+    private final Object stateLock = new Object();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicLong connectionGen = new AtomicLong(0);
@@ -271,16 +272,20 @@ public class DittoMobileEgressService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_RESET_USAGE.equals(action)) {
-            resetDailyUsage();
-            if ("cap_reached".equals(pauseReason)) {
-                pauseReason = "";
-                if ("paused".equals(currentState)) {
-                    currentState = "off";
+            boolean shouldStopSelf;
+            synchronized (stateLock) {
+                resetDailyUsage();
+                if ("cap_reached".equals(pauseReason)) {
+                    pauseReason = "";
+                    if ("paused".equals(currentState)) {
+                        currentState = "off";
+                    }
                 }
+                shouldStopSelf = !running.get();
             }
             updateNotification();
             publishStatus();
-            if (!running.get()) {
+            if (shouldStopSelf) {
                 stopSelf();
             }
             return START_NOT_STICKY;
@@ -834,7 +839,18 @@ public class DittoMobileEgressService extends Service {
             return;
         }
 
-        if (!rateLimiter.allow(host, System.currentTimeMillis())) {
+        final DittoEgressPolicy.ValidatedTarget validated;
+        try {
+            validated = DittoEgressPolicy.validateTarget(host, port);
+        } catch (DittoEgressPolicy.PolicyException pe) {
+            sendBinaryQuietly(
+                gen,
+                DittoEgressProtocol.encodeOpenErr(streamId, pe.code, pe.getMessage())
+            );
+            return;
+        }
+
+        if (!rateLimiter.allow(validated.host, System.currentTimeMillis())) {
             sendBinaryQuietly(
                 gen,
                 DittoEgressProtocol.encodeOpenErr(
@@ -1064,15 +1080,23 @@ public class DittoMobileEgressService extends Service {
     }
 
     private void stopCleanly(String nextState, String reason) {
-        connectionGen.incrementAndGet();
-        running.set(false);
-        unregisterGuards();
-        tearDownConnection();
-        persistDailyUsage();
-        currentState = nextState;
-        pauseReason = reason == null ? "" : reason;
-        leaseId = "";
-        leaseExpiresAt = "";
+        synchronized (stateLock) {
+            if (
+                "cap_reached".equals(reason) &&
+                bytesSentToday.get() + bytesReceivedToday.get() < dailyCapBytes
+            ) {
+                return;
+            }
+            connectionGen.incrementAndGet();
+            running.set(false);
+            unregisterGuards();
+            tearDownConnection();
+            persistDailyUsage();
+            currentState = nextState;
+            pauseReason = reason == null ? "" : reason;
+            leaseId = "";
+            leaseExpiresAt = "";
+        }
         publishStatus();
 
         if (foregroundStarted) {

@@ -75,6 +75,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
     private var staleHeartbeatTimeoutSeconds: TimeInterval = TimeInterval(DittoMobileEgressPlugin.defaultLeaseTtlSec)
     private var pendingBatteryStartCall: CAPPluginCall?
     private var pendingBatteryStartTimer: DispatchSourceTimer?
+    private var lifecycleGen: UInt64 = 0
 
     private var isOnWifi = false
     private var isCharging = false
@@ -117,6 +118,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             NotificationCenter.default.removeObserver(obs)
         }
         stateQueue.sync {
+            lifecycleGen &+= 1
             activeRelayURL = nil
             activeToken = nil
             tearDownLocked(nextState: "off", reason: "")
@@ -162,6 +164,11 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         let requestedDeviceId = sanitizeId(call.getString("deviceId") ?? "")
         let requestedDeviceName = (call.getString("deviceName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let startGen: UInt64 = stateQueue.sync {
+            lifecycleGen &+= 1
+            return lifecycleGen
+        }
+
         DispatchQueue.main.async {
             UIDevice.current.isBatteryMonitoringEnabled = true
             let batteryState = UIDevice.current.batteryState
@@ -169,6 +176,11 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             let fallbackName = UIDevice.current.name
 
             self.stateQueue.async {
+                guard self.lifecycleGen == startGen else {
+                    let snap = self.buildStatusLocked()
+                    DispatchQueue.main.async { call.resolve(snap) }
+                    return
+                }
                 self.cancelPendingBatteryStartLocked()
                 self.activeRelayURL = relayURL
                 self.activeToken = token
@@ -198,6 +210,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
                         DispatchQueue.main.async {
                             let latest = UIDevice.current.batteryState
                             self.stateQueue.async {
+                                guard self.lifecycleGen == startGen else { return }
                                 self.completePendingBatteryStartLocked(batteryState: latest)
                             }
                         }
@@ -223,6 +236,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
 
     @objc func stop(_ call: CAPPluginCall) {
         let snapshot = stateQueue.sync {
+            lifecycleGen &+= 1
             activeRelayURL = nil
             activeToken = nil
             tearDownLocked(nextState: "off", reason: "")
@@ -648,8 +662,6 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
                     guard self.webSocketTask === task else { return }
                     if error != nil {
                         self.tearDownLocked(nextState: "disconnected", reason: "")
-                    } else {
-                        self.lastLivenessAt = Date()
                     }
                 }
             }
@@ -788,8 +800,33 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             return
         }
 
+        let validated: DittoEgressPolicy.ValidatedTarget
+        do {
+            validated = try DittoEgressPolicy.validateTarget(host: host, port: port)
+        } catch let err as DittoEgressPolicy.PolicyError {
+            sendBinaryLocked(
+                task: task,
+                data: DittoEgressProtocol.encodeOpenErr(
+                    streamId: streamId,
+                    code: err.code,
+                    message: err.message
+                )
+            )
+            return
+        } catch {
+            sendBinaryLocked(
+                task: task,
+                data: DittoEgressProtocol.encodeOpenErr(
+                    streamId: streamId,
+                    code: "invalid",
+                    message: "Destination host is invalid."
+                )
+            )
+            return
+        }
+
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        guard rateLimiter.allow(host: host, nowMs: nowMs) else {
+        guard rateLimiter.allow(host: validated.host, nowMs: nowMs) else {
             sendBinaryLocked(
                 task: task,
                 data: DittoEgressProtocol.encodeOpenErr(
