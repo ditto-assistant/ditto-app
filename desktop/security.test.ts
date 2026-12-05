@@ -10,10 +10,10 @@ import {
   isAuthPopupNavigationURL,
   isAuthPopupURL,
   isConnectionPopupNavigationURL,
+  isDesktopClipboardReadConsentRequest,
   isDiscordCaptchaNavigationURL,
   isTrustedAppURL,
   resolveDesktopAppURL,
-  isDesktopClipboardReadConsentRequest,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   shouldInjectDesktopContentSecurityPolicy,
@@ -346,6 +346,28 @@ describe("desktop security policy", () => {
     expect(
       isAllowedExternalURL("discord://-/channels/@me/12345678901234567")
     ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "discord://discord.com/channels/12345678901234567/12345678901234568"
+      )
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("slack://channel?team=T01234567&id=C01234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("slack://channel?team=T01234567&id=D01234567")
+    ).toBe(false)
+    expect(isAllowedExternalURL("slack://open?team=T01234567")).toBe(false)
+    expect(
+      isAllowedExternalURL("tg://privatepost?channel=1234567890&post=42")
+    ).toBe(true)
+    expect(isAllowedExternalURL("tg://user?id=987654321")).toBe(true)
+    expect(isAllowedExternalURL("tg://resolve?domain=example_chat")).toBe(true)
+    expect(isAllowedExternalURL("tg://evil?x=1")).toBe(false)
+    expect(isAllowedExternalURL("whatsapp://send?phone=15550100001")).toBe(true)
+    expect(
+      isAllowedExternalURL("whatsapp://send?phone=15550100001&text=injected")
+    ).toBe(false)
     expect(
       isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")
     ).toBe(true)

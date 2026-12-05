@@ -79,6 +79,8 @@ import {
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
+import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 
 /** The held chat sends a card draws as a message, by tool name. */
 const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
@@ -1195,6 +1197,19 @@ export const ToolApprovalCard: Component<{
     />
   )
 
+  const chatOpenTarget = createMemo(() => {
+    const pres = chatPresentation()
+    const tool = row()?.toolName ?? envelopeTool()
+    return resolveChatAppLink({
+      provider: pres?.provider ?? CHAT_SEND_TOOLS[tool],
+      toolName: tool,
+      openTarget: pres?.openTarget,
+      destinationKind: pres?.destinationKind,
+      arguments: args(),
+      result: row()?.result,
+    })
+  })
+
   return (
     <Show
       when={isChatSend()}
@@ -1250,6 +1265,7 @@ export const ToolApprovalCard: Component<{
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}
         setStatusRef={(el) => (statusRef = el)}
+        openTarget={chatOpenTarget}
         footer={standingBar()}
       />
     </Show>
@@ -1276,6 +1292,7 @@ export const ToolApprovalCard: Component<{
         title={title()}
         subtitle={appName()}
         statusRef={(el: HTMLElement) => (statusRef = el)}
+        headerAction={<OpenInChatAppButton target={chatOpenTarget} compact />}
         footer={standingBar()}
         outcome={
           <Show
@@ -1643,6 +1660,7 @@ export const ToolApprovalCard: Component<{
                     </Button>
                   </Show>
                 </Show>
+                <OpenInChatAppButton target={chatOpenTarget} />
 
                 <Show when={state() === "load-error"}>
                   <span class="text-sm text-muted-foreground">

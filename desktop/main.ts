@@ -1070,20 +1070,30 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
     return true
   }
 
-  if (/^discord:\/\//i.test(url)) {
+  if (/^(?:discord|slack|tg|whatsapp):\/\//i.test(url)) {
     const parsed = new URL(url)
-    const web = `https://discord.com${parsed.pathname}`
+    const isDiscord = parsed.protocol === "discord:"
+    const discordWeb = isDiscord
+      ? `https://discord.com${parsed.pathname}`
+      : undefined
     if (
       !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
     ) {
-      await shell.openExternal(web)
-      return true
+      if (discordWeb) {
+        await shell.openExternal(discordWeb)
+        return true
+      }
+      return false
     }
     try {
       await shell.openExternal(parsed.href)
     } catch (error) {
-      logDesktopError("Failed to open Discord app link", error)
-      await shell.openExternal(web)
+      logDesktopError("Failed to open chat app deep link", error)
+      if (discordWeb) {
+        await shell.openExternal(discordWeb)
+        return true
+      }
+      return false
     }
     return true
   }

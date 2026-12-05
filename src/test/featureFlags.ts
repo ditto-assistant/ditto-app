@@ -41,6 +41,7 @@ export const featuresMock = {
   // The double never fails to load: whatever is set is the answer.
   featuresLoaded: () => true,
   useFeature: (key: string) => () => flags()[key] === true,
+  useCachedFeature: (key: string) => () => flags()[key] === true,
   useFeaturesCurrent: () => () => answer() === "current",
   useFeaturesAnswer: () => answer,
   useFeatures: () => ({

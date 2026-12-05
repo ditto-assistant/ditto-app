@@ -419,14 +419,32 @@ export function isAuthPopupNavigationURL(
   return AUTH_POPUP_NAVIGATION_HOSTS.has(url.hostname)
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 export function isAllowedExternalURL(value: string): boolean {
-  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  if (hasControlChar(value)) return false
   const url = parseURL(value)
   if (!url) return false
   if (url.protocol === "discord:")
-    return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(
+    return /^discord:\/\/(?:discord\.com|-)\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?(?:\/\d{5,25})?$/.test(
       url.href
     )
+  if (url.protocol === "slack:")
+    return /^slack:\/\/channel\?team=[TE][A-Z0-9]{4,32}&id=[CG][A-Z0-9]{4,32}$/.test(
+      url.href
+    )
+  if (url.protocol === "tg:")
+    return /^tg:\/\/(?:privatepost\?channel=\d{1,20}&post=\d{1,20}|user\?id=\d{1,20}|resolve\?domain=[A-Za-z][A-Za-z0-9_]{3,31}(?:&post=\d{1,20})?)$/.test(
+      url.href
+    )
+  if (url.protocol === "whatsapp:")
+    return /^whatsapp:\/\/send\?phone=\d{7,15}$/.test(url.href)
   if (url.protocol === "mailto:") return MAILTO_PATTERN.test(value)
   if (!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)) return false
   // user:pass@host links are a phishing shape ("https://bank.com@evil.example").
@@ -520,7 +538,7 @@ export function isConnectionPopupNavigationURL(
   desktopAppOrigin: string
 ): boolean {
   if (isTrustedAppURL(value, desktopAppOrigin)) return true
-  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  if (hasControlChar(value)) return false
   const url = parseURL(value)
   if (!url || url.username || url.password) return false
   if (url.protocol === "https:") return true
