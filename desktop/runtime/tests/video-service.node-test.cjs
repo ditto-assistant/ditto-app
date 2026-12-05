@@ -674,3 +674,35 @@ test("voice omits creditsUsed unless the engine reports it; deliver finds the cu
   const delivered = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
   assert.equal(delivered.state, "succeeded");
 });
+
+test("resolveXMediaPair returns confined MP4 + SRT (generating SRT on demand when absent) and omits raw host paths from cloud descriptor", async (t) => {
+  const { buildVideoStudioXMediaItem } = require("../src/x-media-upload.cjs");
+  let captionsGenerated = 0;
+  const engine = fakeEngine({
+    captions: async ({ work }) => {
+      captionsGenerated++;
+      const outPath = path.join(work, "out", "launch.srt");
+      fs.writeFileSync(outPath, "1\n00:00:00,000 --> 00:00:02,000\nGenerated SRT.\n");
+      return { srt: outPath, sizeBytes: 48, cueCount: 1 };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const outDir = path.join(svc.workRoot, "example-org", "demo-app", "launch", "out");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "launch.mp4"), Buffer.alloc(2048, 0x33));
+
+  const { localUploadItem, cloudDescriptor } = await buildVideoStudioXMediaItem(svc, {
+    slug: "launch",
+    languageCode: "en-US",
+  });
+  assert.equal(captionsGenerated, 1);
+  assert.ok(localUploadItem.source.endsWith("launch.mp4"));
+  assert.ok(localUploadItem.captionTrack.source.endsWith("launch.srt"));
+  assert.equal(cloudDescriptor.fileName, "launch.mp4");
+  assert.equal(cloudDescriptor.mimeType, "video/mp4");
+  assert.equal(cloudDescriptor.sizeBytes, 2048);
+  assert.equal(cloudDescriptor.captionTrack.fileName, "launch.srt");
+  assert.equal(cloudDescriptor.captionTrack.languageCode, "EN");
+  // Security proof: cloud-safe descriptor must never leak raw host filesystem paths.
+  assert.equal(JSON.stringify(cloudDescriptor).includes(svc.workRoot), false);
+});
