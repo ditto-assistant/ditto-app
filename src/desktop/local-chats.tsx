@@ -73,7 +73,10 @@ import {
   DiscordAccountCloudSyncControl,
   DiscordBotCloudSyncControl,
   DiscordChatSyncHeaderButton,
+  LocalChannelDataFlowContract,
+  LocalChannelPrivacyModes,
   LocalChatCloudSync,
+  resolveProviderPrivacyMode,
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
@@ -4079,6 +4082,26 @@ function LocalChatSurfaceInner(props: {
                   </p>
                   <Show
                     when={
+                      (service() === "discord" ||
+                        service() === "googlemessages") &&
+                      !state()?.status?.connected
+                    }
+                  >
+                    {(() => {
+                      const mode = () =>
+                        resolveProviderPrivacyMode(
+                          service() === "discord" ? "discord" : "googlemessages"
+                        )
+                      return (
+                        <div class="ditto-local-privacy-section">
+                          <LocalChannelPrivacyModes activeMode={mode()} />
+                          <LocalChannelDataFlowContract mode={mode()} />
+                        </div>
+                      )
+                    })()}
+                  </Show>
+                  <Show
+                    when={
                       service() === "discord" && cloudDiscordBot().connected
                     }
                   >
@@ -4148,7 +4171,7 @@ function LocalChatSurfaceInner(props: {
                     >
                       <div class="ditto-local-accounts-section">
                         <div class="ditto-local-accounts-section-head">
-                          <span>Cloud sync</span>
+                          <span>Privacy &amp; cloud memory</span>
                         </div>
                         <div class="ditto-local-accounts-list">
                           <div class="ditto-local-account-card ditto-local-account-card--with-sync">
