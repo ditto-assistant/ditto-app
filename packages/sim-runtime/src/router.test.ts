@@ -262,4 +262,30 @@ describe("review fixes", () => {
     await reader.cancel()
     expect(returned).toHaveBeenCalledOnce()
   })
+
+  it("cancels promptly while an async generator has a pending next()", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let cleaned = false
+    async function* source(): AsyncGenerator<SimStreamChunk> {
+      try {
+        yield { data: "first" }
+        await gate
+        yield { data: "second" }
+      } finally {
+        cleaned = true
+      }
+    }
+    const reader = sse(source()).body!.getReader()
+    await reader.read()
+    // The stream is now parked in next() awaiting `gate`; cancel must not
+    // wait for the generator's queued return().
+    const outcome = await Promise.race([
+      reader.cancel().then(() => "cancelled"),
+      new Promise((resolve) => setTimeout(() => resolve("hung"), 200)),
+    ])
+    expect(outcome).toBe("cancelled")
+    release()
+    await vi.waitFor(() => expect(cleaned).toBe(true))
+  })
 })

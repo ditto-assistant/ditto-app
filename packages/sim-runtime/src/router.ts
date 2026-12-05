@@ -195,10 +195,17 @@ export function sse(
   let iteratorClosed = false
   // Close the source when the stream stops early (cancel, abort, error), so a
   // generator's `finally` runs and whatever it holds is released.
-  const closeIterator = async () => {
+  // `return()` is fired, not awaited: on an async generator with a pending
+  // `next()` it queues behind that step, so awaiting it would leave the
+  // reader's `cancel()` hanging until the source produces again.
+  const closeIterator = () => {
     if (iteratorClosed) return
     iteratorClosed = true
-    await iterator.return?.()
+    try {
+      void Promise.resolve(iterator.return?.()).catch(() => {})
+    } catch {
+      // A sync iterator's return() threw; nothing left to release.
+    }
   }
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -220,12 +227,12 @@ export function sse(
       } catch (error) {
         if (!cancelled) controller.error(error)
       } finally {
-        await closeIterator().catch(() => {})
+        closeIterator()
       }
     },
     cancel() {
       cancelled = true
-      return closeIterator()
+      closeIterator()
     },
   })
   return new Response(stream, {
