@@ -267,7 +267,13 @@ describe("inspect frame extraction", () => {
     try {
       let error: unknown
       try {
-        inspect({ work, manifest: {}, at: "1,2", out: join(work, "s.jpg"), maxBytes: 1 << 20 })
+        inspect({
+          work,
+          manifest: {},
+          at: "1,2",
+          out: join(work, "s.jpg"),
+          maxBytes: 1 << 20,
+        })
       } catch (e) {
         error = e
       }
@@ -407,7 +413,9 @@ describe("make.sh", () => {
   const MAKE = resolve(import.meta.dir, "../make.sh")
   const workDirFor = (project: string) => {
     const stub = join(tmp(), "ve")
-    writeFileSync(stub, '#!/bin/sh\n[ "$1" = tts ] && echo "$4"\nexit 0\n', { mode: 0o755 })
+    writeFileSync(stub, '#!/bin/sh\n[ "$1" = tts ] && echo "$4"\nexit 0\n', {
+      mode: 0o755,
+    })
     const r = Bun.spawnSync(["bash", MAKE, project], {
       env: { ...process.env, VIDEO_ENGINE_BIN: stub },
     })

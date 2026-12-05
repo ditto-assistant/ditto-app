@@ -259,7 +259,7 @@ test("with no renderer to answer, a token request settles at once", async (t) =>
     settled = true;
     return value;
   });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(settled, false);
   await host.handle("unlink");
   assert.equal(await waiting, null);
