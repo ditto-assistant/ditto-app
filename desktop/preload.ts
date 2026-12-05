@@ -13,6 +13,7 @@ import { localBrowserPreload } from "./preloadLocalBrowser"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
+import { plaidLocalPreload } from "./preloadPlaidLocal"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -269,6 +270,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),
   },
   securityKeyBridge: securityKeyBridgePreload,
+  plaidLocal: plaidLocalPreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {

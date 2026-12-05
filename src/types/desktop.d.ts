@@ -1,5 +1,12 @@
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
+import type {
+  PlaidLocalDisconnectOutcome,
+  PlaidLocalQueryResult,
+  PlaidLocalResult,
+  PlaidLocalStatus,
+  PlaidLocalSyncResult,
+} from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
 export type DittoDesktopOpenExternalResult =
@@ -219,6 +226,31 @@ export interface DittoDesktopUpdatesAPI {
   onState(callback: (state: unknown) => void): () => void
 }
 
+export interface DittoDesktopPlaidLocalAPI {
+  status(options: {
+    flagEnabled: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  connect(options: {
+    flagEnabled: boolean
+    environment?: "sandbox" | "production"
+  }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  sync(options: {
+    flagEnabled: boolean
+    connectionId?: string
+  }): Promise<PlaidLocalSyncResult>
+  query(options: {
+    flagEnabled: boolean
+    accountId?: string
+    limit?: number
+    days?: number
+    search?: string
+    includePending?: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalQueryResult>>
+  disconnect(options: {
+    flagEnabled: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
   updates?: DittoDesktopUpdatesAPI
@@ -237,6 +269,7 @@ export interface DittoDesktopAPI {
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
+  plaidLocal?: DittoDesktopPlaidLocalAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>

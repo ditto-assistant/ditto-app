@@ -1,0 +1,1182 @@
+/**
+ * Device-local Plaid financial data service (Desktop main process).
+ *
+ * Security invariants:
+ * - Strictly gated by `plaid_local_first` (OFF by default). When disabled,
+ *   every operation returns `flag_disabled` without reading the vault, opening
+ *   SQLite, or making any network request.
+ * - Read-only financial scope ONLY (`products: ["transactions"]`). Never
+ *   requests `auth` (no account/routing numbers), `transfer`, or
+ *   `payment_initiation`.
+ * - Strict HTTPS host allowlist: direct calls may ONLY target
+ *   `https://sandbox.plaid.com` or `https://production.plaid.com`. No Plaid
+ *   `access_token`, `item_id`, or account number is ever sent to Ditto cloud
+ *   (until/unless the separate approval-gated stateless relay is explicitly
+ *   enabled) or logged.
+ * - Tokens & DEK stay in OS Keychain (`PlaidLocalVault`); accounts &
+ *   transactions stay in AES-256-GCM encrypted local SQLite
+ *   (`PlaidLocalStore`). Raw tokens NEVER cross Electron IPC.
+ * - Sync failure safety: if `/transactions/sync` or `/accounts/get` fails on
+ *   any page, the prior encrypted local cache and cursor stay 100% intact and
+ *   the result explicitly reports `cachePreserved: true` and a non-sensitive
+ *   error code.
+ * - One-tap disconnect: immediately aborts in-flight work, calls Plaid
+ *   `POST /item/remove` to revoke the Item, and unconditionally deletes all
+ *   local vault secrets and encrypted SQLite files.
+ */
+import { randomBytes, timingSafeEqual } from "node:crypto"
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http"
+import { join } from "node:path"
+import { app, ipcMain, safeStorage } from "electron"
+import type { IpcMainInvokeEvent } from "electron"
+import type { SecretCipher } from "./localWallet"
+import {
+  type PlaidCachedAccount,
+  type PlaidCachedTransaction,
+  type PlaidLocalQueryOptions,
+  type PlaidLocalQueryResult,
+  PlaidLocalStore,
+} from "./plaidLocalStore"
+import {
+  PLAID_LOCAL_DIR,
+  type PlaidByoCredentials,
+  type PlaidEnvironment,
+  PlaidLocalVault,
+  type PlaidPublicConnectionSummary,
+  type PlaidStorageBackend,
+} from "./plaidLocalVault"
+
+export const PLAID_API_VERSION = "2020-09-14"
+export const PLAID_READ_ONLY_PRODUCTS = ["transactions"] as const
+export const PLAID_LOCAL_TOOL_NAME = "plaid_local_accounts_and_transactions"
+
+export const PLAID_ENVIRONMENT_HOSTS: Record<PlaidEnvironment, string> = {
+  sandbox: "sandbox.plaid.com",
+  production: "production.plaid.com",
+}
+
+const ALLOWED_PLAID_HOSTS = new Set<string>(
+  Object.values(PLAID_ENVIRONMENT_HOSTS)
+)
+
+const MAX_SYNC_PAGES = 25
+const DEFAULT_LINK_TIMEOUT_MS = 5 * 60 * 1000
+
+export type PlaidLocalErrorCode =
+  | "flag_disabled"
+  | "unavailable"
+  | "not_connected"
+  | "server_relay_not_enabled"
+  | "disallowed_host"
+  | "cancelled"
+  | "timeout"
+  | "invalid_callback"
+  | "link_failed"
+  | "exchange_failed"
+  | "sync_failed"
+  | "item_login_required"
+  | "disconnect_failed"
+
+export interface PlaidLocalStatus {
+  readonly connected: boolean
+  readonly keychainAvailable: boolean
+  readonly storageBackend: PlaidStorageBackend
+  readonly hasByoCredentials: boolean
+  readonly serverRelayApproved: boolean
+  readonly connections: readonly PlaidPublicConnectionSummary[]
+  readonly cachedAccountCount: number
+  readonly cachedTransactionCount: number
+  readonly lastSyncedAt: string | null
+  readonly lastSyncAttemptAt: string | null
+  readonly lastSyncErrorCode: string | null
+  readonly readOnly: true
+  readonly dataLocality: "device_only"
+}
+
+export interface PlaidSyncSuccess {
+  readonly synced: true
+  readonly addedCount: number
+  readonly modifiedCount: number
+  readonly removedCount: number
+  readonly accountCount: number
+  readonly transactionCount: number
+  readonly lastSyncedAt: string
+}
+
+export interface PlaidSyncFailure {
+  readonly ok: false
+  readonly code: PlaidLocalErrorCode
+  readonly cachePreserved: boolean
+  readonly cachedAccountCount: number
+  readonly cachedTransactionCount: number
+  readonly lastSyncedAt: string | null
+}
+
+export interface PlaidDisconnectOutcome {
+  readonly disconnected: true
+  readonly revokedRemotely: boolean
+  readonly localSecretsDeleted: true
+  readonly localCacheDeleted: true
+}
+
+export type PlaidLocalResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly code: PlaidLocalErrorCode }
+
+export type PlaidSyncResult =
+  | { readonly ok: true; readonly value: PlaidSyncSuccess }
+  | PlaidSyncFailure
+
+/**
+ * Pure HTTPS allowlist guard. Refuses non-HTTPS, embedded credentials, or any
+ * host outside Plaid's official API domains.
+ */
+export function assertAllowedPlaidApiUrl(rawUrl: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new PlaidServiceError("disallowed_host")
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    !ALLOWED_PLAID_HOSTS.has(parsed.hostname.toLowerCase())
+  ) {
+    throw new PlaidServiceError("disallowed_host")
+  }
+  return parsed
+}
+
+/**
+ * Strips any potential Plaid token, item_id, or digit runs from error strings
+ * so logs never contain financial identifiers or secrets.
+ */
+export function redactPlaidLogText(input: unknown): string {
+  const raw =
+    input instanceof Error ? `${input.name}: ${input.message}` : String(input)
+  return raw
+    .replace(
+      /(access|public|link)-(sandbox|development|production)-[A-Za-z0-9-]+/gi,
+      "[REDACTED_PLAID_TOKEN]"
+    )
+    .replace(/\b\d{6,}\b/g, "[REDACTED_NUMBER]")
+}
+
+class PlaidServiceError extends Error {
+  constructor(readonly code: PlaidLocalErrorCode) {
+    super(code)
+    this.name = "PlaidServiceError"
+  }
+}
+
+export interface PlaidLinkLaunchResult {
+  readonly publicToken: string
+  readonly institutionLabel?: string
+}
+
+export type PlaidFetchLike = (
+  input: string | URL | Request,
+  init?: RequestInit
+) => Promise<Response>
+
+export interface PlaidLocalServiceOptions {
+  readonly dir: string
+  readonly cipher: SecretCipher
+  readonly platform?: NodeJS.Platform
+  readonly fetchImpl?: PlaidFetchLike
+  readonly openExternal?: (url: string) => Promise<void>
+  readonly linkLauncher?: (params: {
+    readonly linkToken: string
+    readonly hostedLinkUrl?: string
+    readonly signal: AbortSignal
+  }) => Promise<PlaidLinkLaunchResult>
+  readonly linkTimeoutMs?: number
+  readonly logError?: (message: string, detail?: string) => void
+  readonly now?: () => number
+}
+
+interface PlaidApiAccountRaw {
+  account_id?: string
+  name?: string
+  official_name?: string | null
+  mask?: string | null
+  type?: string
+  subtype?: string | null
+  balances?: {
+    available?: number | null
+    current?: number | null
+    limit?: number | null
+    iso_currency_code?: string | null
+  }
+}
+
+interface PlaidApiTransactionRaw {
+  transaction_id?: string
+  account_id?: string
+  date?: string
+  amount?: number
+  iso_currency_code?: string | null
+  name?: string
+  merchant_name?: string | null
+  personal_finance_category?: {
+    primary?: string
+    detailed?: string
+  } | null
+  category?: string[] | null
+  pending?: boolean
+}
+
+function mapPlaidAccount(
+  raw: PlaidApiAccountRaw,
+  connectionId: string,
+  updatedAt: string
+): PlaidCachedAccount | null {
+  if (!raw.account_id || !raw.name || !raw.type) return null
+  return {
+    accountId: raw.account_id,
+    connectionId,
+    name: raw.name,
+    officialName: raw.official_name ?? null,
+    mask: raw.mask ?? null,
+    type: raw.type,
+    subtype: raw.subtype ?? null,
+    balances: {
+      available:
+        typeof raw.balances?.available === "number"
+          ? raw.balances.available
+          : null,
+      current:
+        typeof raw.balances?.current === "number" ? raw.balances.current : null,
+      limit:
+        typeof raw.balances?.limit === "number" ? raw.balances.limit : null,
+      isoCurrencyCode: raw.balances?.iso_currency_code ?? null,
+    },
+    updatedAt,
+  }
+}
+
+function mapPlaidTransaction(
+  raw: PlaidApiTransactionRaw,
+  connectionId: string,
+  updatedAt: string
+): PlaidCachedTransaction | null {
+  if (
+    !raw.transaction_id ||
+    !raw.account_id ||
+    !raw.date ||
+    typeof raw.amount !== "number" ||
+    !raw.name
+  ) {
+    return null
+  }
+  const categories: string[] = []
+  if (raw.personal_finance_category?.primary) {
+    categories.push(raw.personal_finance_category.primary)
+  }
+  if (
+    raw.personal_finance_category?.detailed &&
+    raw.personal_finance_category.detailed !==
+      raw.personal_finance_category.primary
+  ) {
+    categories.push(raw.personal_finance_category.detailed)
+  }
+  if (categories.length === 0 && Array.isArray(raw.category)) {
+    for (const entry of raw.category) {
+      if (typeof entry === "string" && entry.length > 0) categories.push(entry)
+    }
+  }
+  return {
+    transactionId: raw.transaction_id,
+    connectionId,
+    accountId: raw.account_id,
+    date: raw.date,
+    amount: raw.amount,
+    isoCurrencyCode: raw.iso_currency_code ?? null,
+    name: raw.name,
+    merchantName: raw.merchant_name ?? null,
+    category: categories,
+    pending: Boolean(raw.pending),
+    updatedAt,
+  }
+}
+
+function safeCompare(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8")
+  const bufB = Buffer.from(b, "utf8")
+  if (bufA.length !== bufB.length) return false
+  return timingSafeEqual(bufA, bufB)
+}
+
+export class PlaidLocalService {
+  readonly vault: PlaidLocalVault
+  readonly store: PlaidLocalStore
+  private readonly fetchImpl: PlaidFetchLike
+  private readonly openExternal?: (url: string) => Promise<void>
+  private readonly linkLauncher?: PlaidLocalServiceOptions["linkLauncher"]
+  private readonly linkTimeoutMs: number
+  private readonly logError?: (message: string, detail?: string) => void
+  private readonly now: () => number
+  private readonly inFlight = new Set<AbortController>()
+  private revocationGeneration = 0
+
+  constructor(options: PlaidLocalServiceOptions) {
+    this.vault = new PlaidLocalVault(
+      options.dir,
+      options.cipher,
+      options.platform
+    )
+    this.store = new PlaidLocalStore(options.dir, () =>
+      this.vault.getOrCreateDataEncryptionKey()
+    )
+    this.fetchImpl = options.fetchImpl ?? fetch
+    this.openExternal = options.openExternal
+    this.linkLauncher = options.linkLauncher
+    this.linkTimeoutMs = options.linkTimeoutMs ?? DEFAULT_LINK_TIMEOUT_MS
+    this.logError = options.logError
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  private safeLog(message: string, error?: unknown): void {
+    if (!this.logError) return
+    this.logError(message, error ? redactPlaidLogText(error) : undefined)
+  }
+
+  private startController(): AbortController {
+    const controller = new AbortController()
+    this.inFlight.add(controller)
+    return controller
+  }
+
+  private finishController(controller: AbortController): void {
+    this.inFlight.delete(controller)
+  }
+
+  abortAllInFlight(): void {
+    for (const controller of this.inFlight) {
+      controller.abort()
+    }
+    this.inFlight.clear()
+  }
+
+  getStatus(flagEnabled: boolean): PlaidLocalResult<PlaidLocalStatus> {
+    if (!flagEnabled) {
+      return { ok: false, code: "flag_disabled" }
+    }
+    const keychainAvailable = this.vault.available()
+    const storageBackend = this.vault.storageBackend()
+    if (!keychainAvailable) {
+      return {
+        ok: true,
+        value: {
+          connected: false,
+          keychainAvailable: false,
+          storageBackend,
+          hasByoCredentials: false,
+          serverRelayApproved: false,
+          connections: [],
+          cachedAccountCount: 0,
+          cachedTransactionCount: 0,
+          lastSyncedAt: null,
+          lastSyncAttemptAt: null,
+          lastSyncErrorCode: null,
+          readOnly: true,
+          dataLocality: "device_only",
+        },
+      }
+    }
+
+    const connections = this.vault.listPublicSummaries()
+    const hasByoCredentials = this.vault.exists()
+      ? this.vault.getByoCredentials() !== null
+      : false
+    const summary = this.store.getCacheSummary()
+
+    return {
+      ok: true,
+      value: {
+        connected: connections.length > 0,
+        keychainAvailable: true,
+        storageBackend,
+        hasByoCredentials,
+        serverRelayApproved: false,
+        connections,
+        cachedAccountCount: summary.accountCount,
+        cachedTransactionCount: summary.transactionCount,
+        lastSyncedAt: summary.lastSyncedAt,
+        lastSyncAttemptAt: summary.lastSyncAttemptAt,
+        lastSyncErrorCode: summary.lastSyncErrorCode,
+        readOnly: true,
+        dataLocality: "device_only",
+      },
+    }
+  }
+
+  configureByoCredentials(
+    flagEnabled: boolean,
+    credentials: PlaidByoCredentials
+  ): PlaidLocalResult<{ configured: true }> {
+    if (!flagEnabled) return { ok: false, code: "flag_disabled" }
+    if (!this.vault.available()) return { ok: false, code: "unavailable" }
+    if (!credentials.clientId.trim() || !credentials.secret.trim()) {
+      return { ok: false, code: "link_failed" }
+    }
+    this.vault.saveByoCredentials(credentials)
+    return { ok: true, value: { configured: true } }
+  }
+
+  private async plaidPost<T>(
+    environment: PlaidEnvironment,
+    path: string,
+    body: Record<string, unknown>,
+    credentials: PlaidByoCredentials,
+    signal: AbortSignal
+  ): Promise<T> {
+    const host = PLAID_ENVIRONMENT_HOSTS[environment]
+    const url = assertAllowedPlaidApiUrl(`https://${host}${path}`)
+    const response = await this.fetchImpl(url.toString(), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Plaid-Version": PLAID_API_VERSION,
+        "PLAID-CLIENT-ID": credentials.clientId,
+        "PLAID-SECRET": credentials.secret,
+        "Cache-Control": "no-store",
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+
+    const json = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >
+    if (!response.ok) {
+      const errorCode =
+        typeof json.error_code === "string" ? json.error_code : ""
+      if (errorCode === "ITEM_LOGIN_REQUIRED") {
+        throw new PlaidServiceError("item_login_required")
+      }
+      throw new PlaidServiceError("sync_failed")
+    }
+    return json as T
+  }
+
+  /**
+   * Starts the device-side Plaid Link flow (read-only `transactions` product).
+   *
+   * Until the minimal stateless backend pass-through endpoints are approved
+   * and deployed, requires device-local BYO Plaid credentials (Mode B) so
+   * zero requests touch Ditto cloud.
+   */
+  async connect(
+    flagEnabled: boolean,
+    options: {
+      readonly environment?: PlaidEnvironment
+      readonly byoCredentials?: PlaidByoCredentials
+    } = {}
+  ): Promise<PlaidLocalResult<PlaidLocalStatus>> {
+    if (!flagEnabled) return { ok: false, code: "flag_disabled" }
+    if (!this.vault.available()) return { ok: false, code: "unavailable" }
+
+    const environment: PlaidEnvironment = options.environment ?? "sandbox"
+    const credentials = options.byoCredentials ?? this.vault.getByoCredentials()
+    if (!credentials) {
+      return { ok: false, code: "server_relay_not_enabled" }
+    }
+    if (options.byoCredentials) {
+      this.vault.saveByoCredentials(options.byoCredentials)
+    }
+
+    const generation = this.revocationGeneration
+    const controller = this.startController()
+    try {
+      const opaqueClientUserId = `ditto-device-${randomBytes(16).toString("hex")}`
+      let completionUrl: string | undefined
+      let waitForLoopback: (() => Promise<PlaidLinkLaunchResult>) | undefined
+      let closeLoopback: (() => void) | undefined
+
+      if (!this.linkLauncher) {
+        const loopback = await this.startLoopbackCallbackListener(
+          controller.signal
+        )
+        completionUrl = loopback.redirectUri
+        waitForLoopback = loopback.wait
+        closeLoopback = loopback.close
+      }
+
+      try {
+        const linkRes = await this.plaidPost<{
+          link_token?: string
+          hosted_link_url?: string
+        }>(
+          environment,
+          "/link/token/create",
+          {
+            client_name: "Ditto (Local)",
+            language: "en",
+            country_codes: ["US"],
+            products: [...PLAID_READ_ONLY_PRODUCTS],
+            user: { client_user_id: opaqueClientUserId },
+            hosted_link: completionUrl
+              ? { completion_redirect_uri: completionUrl }
+              : {},
+          },
+          credentials,
+          controller.signal
+        )
+
+        if (!linkRes.link_token) {
+          return { ok: false, code: "link_failed" }
+        }
+
+        let launchResult: PlaidLinkLaunchResult
+        if (this.linkLauncher) {
+          launchResult = await this.linkLauncher({
+            linkToken: linkRes.link_token,
+            hostedLinkUrl: linkRes.hosted_link_url,
+            signal: controller.signal,
+          })
+        } else {
+          if (!linkRes.hosted_link_url || !this.openExternal) {
+            return { ok: false, code: "link_failed" }
+          }
+          assertAllowedHostedLinkUrl(linkRes.hosted_link_url)
+          await this.openExternal(linkRes.hosted_link_url)
+          launchResult = await waitForLoopback!()
+        }
+
+        if (
+          generation !== this.revocationGeneration ||
+          controller.signal.aborted
+        ) {
+          return { ok: false, code: "cancelled" }
+        }
+
+        const exchangeRes = await this.plaidPost<{
+          access_token?: string
+          item_id?: string
+        }>(
+          environment,
+          "/item/public_token/exchange",
+          { public_token: launchResult.publicToken },
+          credentials,
+          controller.signal
+        )
+
+        if (!exchangeRes.access_token || !exchangeRes.item_id) {
+          return { ok: false, code: "exchange_failed" }
+        }
+
+        if (
+          generation !== this.revocationGeneration ||
+          controller.signal.aborted
+        ) {
+          return { ok: false, code: "cancelled" }
+        }
+
+        const saved = this.vault.saveConnection({
+          itemId: exchangeRes.item_id,
+          accessToken: exchangeRes.access_token,
+          environment,
+          institutionLabel: launchResult.institutionLabel ?? "",
+          connectedAt: new Date(this.now()).toISOString(),
+        })
+
+        // Run initial read-only sync into the encrypted local SQLite store.
+        await this.sync(flagEnabled, { connectionId: saved.connectionId })
+        return this.getStatus(flagEnabled)
+      } finally {
+        closeLoopback?.()
+      }
+    } catch (error) {
+      if (error instanceof PlaidServiceError) {
+        return { ok: false, code: error.code }
+      }
+      if (controller.signal.aborted) {
+        return { ok: false, code: "cancelled" }
+      }
+      this.safeLog("Plaid local connect failed", error)
+      return { ok: false, code: "link_failed" }
+    } finally {
+      this.finishController(controller)
+    }
+  }
+
+  /**
+   * Incrementally syncs transactions (`/transactions/sync`) and accounts
+   * (`/accounts/get`) into the encrypted local SQLite store.
+   *
+   * On any failure, leaves the prior cached accounts, transactions, and cursor
+   * intact and returns `cachePreserved: true`.
+   */
+  async sync(
+    flagEnabled: boolean,
+    options: { readonly connectionId?: string } = {}
+  ): Promise<PlaidSyncResult> {
+    if (!flagEnabled) {
+      return {
+        ok: false,
+        code: "flag_disabled",
+        cachePreserved: true,
+        cachedAccountCount: 0,
+        cachedTransactionCount: 0,
+        lastSyncedAt: null,
+      }
+    }
+    if (!this.vault.available()) {
+      return {
+        ok: false,
+        code: "unavailable",
+        cachePreserved: true,
+        cachedAccountCount: 0,
+        cachedTransactionCount: 0,
+        lastSyncedAt: null,
+      }
+    }
+
+    const connection = this.vault.getConnection(options.connectionId)
+    if (!connection) {
+      return {
+        ok: false,
+        code: "not_connected",
+        cachePreserved: true,
+        cachedAccountCount: 0,
+        cachedTransactionCount: 0,
+        lastSyncedAt: null,
+      }
+    }
+
+    const credentials = this.vault.getByoCredentials()
+    if (!credentials) {
+      const pre = this.store.getCacheSummary(connection.connectionId)
+      return {
+        ok: false,
+        code: "server_relay_not_enabled",
+        cachePreserved: true,
+        cachedAccountCount: pre.accountCount,
+        cachedTransactionCount: pre.transactionCount,
+        lastSyncedAt: pre.lastSyncedAt,
+      }
+    }
+
+    const generation = this.revocationGeneration
+    const controller = this.startController()
+    const attemptIso = new Date(this.now()).toISOString()
+
+    try {
+      const priorState = this.store.getSyncState(connection.connectionId)
+      let cursor = priorState?.cursor ?? undefined
+
+      const added: PlaidCachedTransaction[] = []
+      const modified: PlaidCachedTransaction[] = []
+      const removedIds: string[] = []
+      const accountById = new Map<string, PlaidCachedAccount>()
+
+      let hasMore = true
+      let page = 0
+      let nextCursor = cursor ?? ""
+
+      while (hasMore && page < MAX_SYNC_PAGES) {
+        page++
+        const syncRes = await this.plaidPost<{
+          accounts?: PlaidApiAccountRaw[]
+          added?: PlaidApiTransactionRaw[]
+          modified?: PlaidApiTransactionRaw[]
+          removed?: Array<{ transaction_id?: string }>
+          next_cursor?: string
+          has_more?: boolean
+        }>(
+          connection.environment,
+          "/transactions/sync",
+          {
+            access_token: connection.accessToken,
+            ...(cursor ? { cursor } : {}),
+            count: 100,
+          },
+          credentials,
+          controller.signal
+        )
+
+        for (const rawAccount of syncRes.accounts ?? []) {
+          const mapped = mapPlaidAccount(
+            rawAccount,
+            connection.connectionId,
+            attemptIso
+          )
+          if (mapped) accountById.set(mapped.accountId, mapped)
+        }
+        for (const rawTx of syncRes.added ?? []) {
+          const mapped = mapPlaidTransaction(
+            rawTx,
+            connection.connectionId,
+            attemptIso
+          )
+          if (mapped) added.push(mapped)
+        }
+        for (const rawTx of syncRes.modified ?? []) {
+          const mapped = mapPlaidTransaction(
+            rawTx,
+            connection.connectionId,
+            attemptIso
+          )
+          if (mapped) modified.push(mapped)
+        }
+        for (const rem of syncRes.removed ?? []) {
+          if (typeof rem.transaction_id === "string" && rem.transaction_id) {
+            removedIds.push(rem.transaction_id)
+          }
+        }
+
+        nextCursor =
+          typeof syncRes.next_cursor === "string"
+            ? syncRes.next_cursor
+            : nextCursor
+        cursor = nextCursor || cursor
+        hasMore = Boolean(syncRes.has_more)
+      }
+
+      // Fetch full account list & balances via free `/accounts/get`.
+      const accountsRes = await this.plaidPost<{
+        accounts?: PlaidApiAccountRaw[]
+      }>(
+        connection.environment,
+        "/accounts/get",
+        { access_token: connection.accessToken },
+        credentials,
+        controller.signal
+      )
+      for (const rawAccount of accountsRes.accounts ?? []) {
+        const mapped = mapPlaidAccount(
+          rawAccount,
+          connection.connectionId,
+          attemptIso
+        )
+        if (mapped) accountById.set(mapped.accountId, mapped)
+      }
+
+      if (
+        generation !== this.revocationGeneration ||
+        controller.signal.aborted
+      ) {
+        const post = this.store.getCacheSummary(connection.connectionId)
+        return {
+          ok: false,
+          code: "cancelled",
+          cachePreserved: true,
+          cachedAccountCount: post.accountCount,
+          cachedTransactionCount: post.transactionCount,
+          lastSyncedAt: post.lastSyncedAt,
+        }
+      }
+
+      this.store.applySyncBatch({
+        connectionId: connection.connectionId,
+        accounts: [...accountById.values()],
+        added,
+        modified,
+        removedTransactionIds: removedIds,
+        nextCursor,
+        syncedAt: attemptIso,
+      })
+
+      const summary = this.store.getCacheSummary(connection.connectionId)
+      return {
+        ok: true,
+        value: {
+          synced: true,
+          addedCount: added.length,
+          modifiedCount: modified.length,
+          removedCount: removedIds.length,
+          accountCount: summary.accountCount,
+          transactionCount: summary.transactionCount,
+          lastSyncedAt: attemptIso,
+        },
+      }
+    } catch (error) {
+      const code: PlaidLocalErrorCode =
+        error instanceof PlaidServiceError
+          ? error.code
+          : controller.signal.aborted
+            ? "cancelled"
+            : "sync_failed"
+      this.safeLog("Plaid local sync failed; preserving cached data", error)
+      try {
+        this.store.recordSyncFailure(connection.connectionId, code, attemptIso)
+      } catch {
+        // Never mask the sync failure if state recording fails.
+      }
+      const preserved = this.store.getCacheSummary(connection.connectionId)
+      return {
+        ok: false,
+        code,
+        cachePreserved: true,
+        cachedAccountCount: preserved.accountCount,
+        cachedTransactionCount: preserved.transactionCount,
+        lastSyncedAt: preserved.lastSyncedAt,
+      }
+    } finally {
+      this.finishController(controller)
+    }
+  }
+
+  /**
+   * Read-only on-device agent tool: returns cached accounts & recent
+   * transactions strictly from the local encrypted SQLite store.
+   *
+   * Never makes write calls, never touches Ditto cloud, and never returns
+   * Plaid access_tokens, item_ids, or full account/routing numbers.
+   */
+  queryAccountsAndRecentTransactions(
+    flagEnabled: boolean,
+    options: PlaidLocalQueryOptions = {}
+  ): PlaidLocalResult<PlaidLocalQueryResult> {
+    if (!flagEnabled) return { ok: false, code: "flag_disabled" }
+    if (!this.vault.available()) return { ok: false, code: "unavailable" }
+    if (this.vault.listConnections().length === 0) {
+      return { ok: false, code: "not_connected" }
+    }
+    const result = this.store.queryAccountsAndRecentTransactions({
+      ...options,
+      nowMs: options.nowMs ?? this.now(),
+    })
+    return { ok: true, value: result }
+  }
+
+  /**
+   * One-tap disconnect: aborts in-flight syncs/links, calls Plaid
+   * `/item/remove` for every connected Item, and unconditionally deletes all
+   * local tokens, DEK, and encrypted SQLite files.
+   */
+  async disconnect(
+    flagEnabled: boolean
+  ): Promise<PlaidLocalResult<PlaidDisconnectOutcome>> {
+    if (!flagEnabled) return { ok: false, code: "flag_disabled" }
+
+    this.revocationGeneration++
+    this.abortAllInFlight()
+
+    let revokedRemotely = false
+    try {
+      if (this.vault.available() && this.vault.exists()) {
+        const connections = this.vault.listConnections()
+        const credentials = this.vault.getByoCredentials()
+        if (connections.length > 0 && credentials) {
+          let allRemoved = true
+          for (const conn of connections) {
+            const controller = new AbortController()
+            try {
+              await this.plaidPost<{ request_id?: string }>(
+                conn.environment,
+                "/item/remove",
+                { access_token: conn.accessToken },
+                credentials,
+                controller.signal
+              )
+            } catch (error) {
+              allRemoved = false
+              this.safeLog(
+                "Plaid remote /item/remove failed during disconnect; local wipe will still proceed",
+                error
+              )
+            }
+          }
+          revokedRemotely = allRemoved
+        }
+      }
+    } finally {
+      this.store.destroyAll()
+      this.vault.clear()
+    }
+
+    return {
+      ok: true,
+      value: {
+        disconnected: true,
+        revokedRemotely,
+        localSecretsDeleted: true,
+        localCacheDeleted: true,
+      },
+    }
+  }
+
+  /** Wipes local financial vault & cache on Ditto account sign-out / switch. */
+  clearForSignOut(): void {
+    this.revocationGeneration++
+    this.abortAllInFlight()
+    this.store.destroyAll()
+    this.vault.clear()
+  }
+
+  shutdown(): void {
+    this.abortAllInFlight()
+    this.store.close()
+  }
+
+  private startLoopbackCallbackListener(signal: AbortSignal): Promise<{
+    redirectUri: string
+    wait: () => Promise<PlaidLinkLaunchResult>
+    close: () => void
+  }> {
+    const state = randomBytes(24).toString("hex")
+    return new Promise((resolveStart, rejectStart) => {
+      let settled = false
+      let resolveWait!: (value: PlaidLinkLaunchResult) => void
+      let rejectWait!: (err: unknown) => void
+      const waitPromise = new Promise<PlaidLinkLaunchResult>((res, rej) => {
+        resolveWait = res
+        rejectWait = rej
+      })
+
+      const server = createServer(
+        (req: IncomingMessage, res: ServerResponse) => {
+          res.setHeader("Cache-Control", "no-store")
+          res.setHeader("Referrer-Policy", "no-referrer")
+          try {
+            const parsed = new URL(req.url ?? "/", "http://127.0.0.1")
+            if (parsed.pathname !== "/plaid/callback") {
+              res.statusCode = 404
+              res.end("Not found")
+              return
+            }
+            const receivedState = parsed.searchParams.get("state") ?? ""
+            const publicToken = parsed.searchParams.get("public_token") ?? ""
+            if (!safeCompare(receivedState, state) || !publicToken) {
+              res.statusCode = 400
+              res.end("Invalid callback")
+              if (!settled) {
+                settled = true
+                rejectWait(new PlaidServiceError("invalid_callback"))
+              }
+              return
+            }
+            res.statusCode = 200
+            res.setHeader("Content-Type", "text/html; charset=utf-8")
+            res.end(
+              "<!doctype html><html><body><p>Connected. You can return to Ditto.</p></body></html>"
+            )
+            if (!settled) {
+              settled = true
+              resolveWait({ publicToken })
+            }
+          } catch {
+            res.statusCode = 400
+            res.end("Bad request")
+          }
+        }
+      )
+
+      const cleanup = () => {
+        clearTimeout(timer)
+        signal.removeEventListener("abort", onAbort)
+        try {
+          server.close()
+        } catch {
+          // Ignore close errors.
+        }
+      }
+
+      const onAbort = () => {
+        if (!settled) {
+          settled = true
+          rejectWait(new PlaidServiceError("cancelled"))
+        }
+        cleanup()
+      }
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true
+          rejectWait(new PlaidServiceError("timeout"))
+        }
+        cleanup()
+      }, this.linkTimeoutMs)
+
+      signal.addEventListener("abort", onAbort, { once: true })
+
+      server.on("error", (err) => {
+        if (!settled) {
+          settled = true
+          rejectStart(err)
+          rejectWait(err)
+        }
+        cleanup()
+      })
+
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address()
+        if (!address || typeof address === "string") {
+          cleanup()
+          rejectStart(new PlaidServiceError("link_failed"))
+          return
+        }
+        resolveStart({
+          redirectUri: `http://127.0.0.1:${address.port}/plaid/callback?state=${state}`,
+          wait: () => waitPromise,
+          close: cleanup,
+        })
+      })
+    })
+  }
+}
+
+function assertAllowedHostedLinkUrl(rawUrl: string): void {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new PlaidServiceError("disallowed_host")
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (
+    parsed.protocol !== "https:" ||
+    (host !== "hosted.plaid.com" && !host.endsWith(".plaid.com"))
+  ) {
+    throw new PlaidServiceError("disallowed_host")
+  }
+}
+
+export interface PlaidLocalDesktopHandle {
+  readonly service: PlaidLocalService
+  clearForSignOut(): void
+  shutdown(): void
+}
+
+export function registerPlaidLocal(options: {
+  readonly trustedSender: (event: IpcMainInvokeEvent) => boolean
+  readonly isQuitting: () => boolean
+  readonly openExternal: (url: string) => Promise<void>
+  readonly logError: (message: string, error?: unknown) => void
+  readonly cipher?: SecretCipher
+  readonly dir?: string
+}): PlaidLocalDesktopHandle {
+  const service = new PlaidLocalService({
+    dir: options.dir ?? join(app.getPath("userData"), PLAID_LOCAL_DIR),
+    cipher: options.cipher ?? safeStorage,
+    openExternal: options.openExternal,
+    logError: (msg, detail) => options.logError(msg, detail),
+  })
+
+  ipcMain.handle(
+    "desktop:plaid-local:status",
+    (event, payload: unknown): PlaidLocalResult<PlaidLocalStatus> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false, code: "unavailable" }
+      }
+      const flagEnabled =
+        typeof payload === "object" &&
+        payload !== null &&
+        (payload as { flagEnabled?: unknown }).flagEnabled === true
+      return service.getStatus(flagEnabled)
+    }
+  )
+
+  ipcMain.handle(
+    "desktop:plaid-local:connect",
+    async (
+      event,
+      payload: unknown
+    ): Promise<PlaidLocalResult<PlaidLocalStatus>> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false, code: "unavailable" }
+      }
+      const req =
+        typeof payload === "object" && payload !== null
+          ? (payload as {
+              flagEnabled?: unknown
+              environment?: unknown
+            })
+          : {}
+      const flagEnabled = req.flagEnabled === true
+      const environment: PlaidEnvironment =
+        req.environment === "production" ? "production" : "sandbox"
+      return service.connect(flagEnabled, { environment })
+    }
+  )
+
+  ipcMain.handle(
+    "desktop:plaid-local:sync",
+    async (event, payload: unknown): Promise<PlaidSyncResult> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return {
+          ok: false,
+          code: "unavailable",
+          cachePreserved: true,
+          cachedAccountCount: 0,
+          cachedTransactionCount: 0,
+          lastSyncedAt: null,
+        }
+      }
+      const req =
+        typeof payload === "object" && payload !== null
+          ? (payload as { flagEnabled?: unknown; connectionId?: unknown })
+          : {}
+      return service.sync(req.flagEnabled === true, {
+        connectionId:
+          typeof req.connectionId === "string" ? req.connectionId : undefined,
+      })
+    }
+  )
+
+  ipcMain.handle(
+    "desktop:plaid-local:query",
+    (event, payload: unknown): PlaidLocalResult<PlaidLocalQueryResult> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false, code: "unavailable" }
+      }
+      const req =
+        typeof payload === "object" && payload !== null
+          ? (payload as {
+              flagEnabled?: unknown
+              accountId?: unknown
+              limit?: unknown
+              days?: unknown
+              search?: unknown
+              includePending?: unknown
+            })
+          : {}
+      return service.queryAccountsAndRecentTransactions(
+        req.flagEnabled === true,
+        {
+          accountId:
+            typeof req.accountId === "string" ? req.accountId : undefined,
+          limit: typeof req.limit === "number" ? req.limit : undefined,
+          days: typeof req.days === "number" ? req.days : undefined,
+          search: typeof req.search === "string" ? req.search : undefined,
+          includePending:
+            typeof req.includePending === "boolean"
+              ? req.includePending
+              : undefined,
+        }
+      )
+    }
+  )
+
+  ipcMain.handle(
+    "desktop:plaid-local:disconnect",
+    async (
+      event,
+      payload: unknown
+    ): Promise<PlaidLocalResult<PlaidDisconnectOutcome>> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false, code: "unavailable" }
+      }
+      const flagEnabled =
+        typeof payload === "object" &&
+        payload !== null &&
+        (payload as { flagEnabled?: unknown }).flagEnabled === true
+      return service.disconnect(flagEnabled)
+    }
+  )
+
+  return {
+    service,
+    clearForSignOut: () => service.clearForSignOut(),
+    shutdown: () => service.shutdown(),
+  }
+}

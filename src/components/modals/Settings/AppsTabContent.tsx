@@ -66,7 +66,9 @@ import {
   listObsidianConnections,
   type ObsidianConnection,
 } from "@/api/obsidian"
-import { FLAG_OBSIDIAN } from "@/api/features"
+import { FLAG_OBSIDIAN, FLAG_PLAID_LOCAL_FIRST } from "@/api/features"
+import { PlaidLocalPanel } from "./PlaidLocalPanel"
+import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -190,6 +192,20 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
+  const [plaidLocalStatus, setPlaidLocalStatus] =
+    createSignal<PlaidLocalStatus | null>(null)
+  createEffect(plaidLocalEnabled, (enabled) => {
+    if (!enabled) {
+      setPlaidLocalStatus(null)
+      return
+    }
+    void plaidLocalClient.status({ flagEnabled: true }).then((res) => {
+      if (plaidLocalEnabled()) {
+        setPlaidLocalStatus(res.ok ? res.value : null)
+      }
+    })
+  })
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
   >([])
@@ -469,6 +485,37 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManage: () => setOpenAppId("obsidian"),
       })
     }
+    if (plaidLocalEnabled()) {
+      const plaid = plaidLocalStatus()
+      apps.push({
+        slug: PLAID_LOCAL_APP_ID,
+        name: "Plaid (Local)",
+        description: plaid?.connected
+          ? t(
+              msg(
+                "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
+              ),
+              {
+                accounts: String(plaid.cachedAccountCount),
+                tx: String(plaid.cachedTransactionCount),
+              }
+            )
+          : t(
+              msg(
+                "Read-only bank accounts and transactions. Data stays on this device."
+              )
+            ),
+        categories: ["Finance"],
+        icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
+        connected: Boolean(plaid?.connected),
+        status: plaid?.lastSyncErrorCode
+          ? "attention"
+          : plaid?.connected
+            ? "connected"
+            : "available",
+        onManage: () => setOpenAppId(PLAID_LOCAL_APP_ID),
+      })
+    }
     apps.push(...officialMcp.apps())
     return apps
   })
@@ -666,6 +713,32 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         />
       </Show>
 
+      <Show when={plaidLocalEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === PLAID_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<Lock class="h-4 w-4" />} />}
+          name="Plaid (Local)"
+          description={
+            <T>
+              Read-only bank accounts and transactions stored strictly on this
+              device.
+            </T>
+          }
+          status={
+            plaidLocalStatus()?.lastSyncErrorCode
+              ? "attention"
+              : plaidLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <PlaidLocalPanel onStatusChange={setPlaidLocalStatus} />
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -698,6 +771,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
+const PLAID_LOCAL_APP_ID = "__plaid_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
