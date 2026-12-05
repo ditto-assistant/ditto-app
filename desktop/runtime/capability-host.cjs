@@ -255,9 +255,11 @@ class CapabilityRuntime {
       }
       this.accounts.set(key, context)
     }
-    if (this.active && this.active !== context) this.deactivate(this.active)
-    this.active = context
-    this.syncChannelRelayLocalHarness()
+    if (this.active !== context) {
+      if (this.active) this.deactivate(this.active)
+      this.active = context
+      this.syncChannelRelayLocalHarness()
+    }
     return context
   }
   // Switching accounts stops the previous account's live surfaces; its stored
@@ -292,9 +294,10 @@ class CapabilityRuntime {
       return
     }
     channelRuntime.setLocalHarnessBridge({
-      localHarness: () => (this.active ? this.localHarness(this.active) : null),
-      localHarnessPolicy: () => {
-        if (!this.active) {
+      localHarness: (uid) =>
+        uid && this.active?.uid === uid ? this.localHarness(this.active) : null,
+      localHarnessPolicy: (uid) => {
+        if (!uid || this.active?.uid !== uid) {
           return { enabled: false, memorySearch: false, modelRun: false }
         }
         const remoteAccess =

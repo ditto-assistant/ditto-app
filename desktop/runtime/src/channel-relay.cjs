@@ -221,7 +221,8 @@ class ChannelRelay {
 
   resolveLocalHarness() {
     if (typeof this.localHarness === "function") {
-      return this.localHarness() || null
+      if (!this.uid) return null
+      return this.localHarness(this.uid) || null
     }
     return this.localHarness || null
   }
@@ -233,7 +234,7 @@ class ChannelRelay {
     if (!this.localHarnessPolicy) {
       return { enabled: false, memorySearch: false, modelRun: false }
     }
-    const raw = this.localHarnessPolicy() || {}
+    const raw = this.localHarnessPolicy(this.uid) || {}
     const enabled = raw.enabled === true
     return {
       enabled,

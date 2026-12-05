@@ -768,11 +768,17 @@ test("CapabilityRuntime wires localHarness bridge into ChannelRuntime relay and 
   await host.call("localHarness.status", "account-a")
   assert.equal(typeof fakeChannelRuntime.relay.localHarness, "function")
   assert.equal(typeof fakeChannelRuntime.relay.localHarnessPolicy, "function")
-  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy(), {
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy("account-a"), {
     enabled: false,
     memorySearch: false,
     modelRun: false,
   })
+
+  // Repeated capability calls on the same active account must not push presence again.
+  const pushesAfterFirstActivate = presencePushes
+  await host.call("localHarness.status", "account-a")
+  await host.call("localHarness.status", "account-a")
+  assert.equal(presencePushes, pushesAfterFirstActivate)
 
   const pushesBefore = presencePushes
   await host.call("localHarness.set-enabled", "account-a", {
@@ -780,19 +786,36 @@ test("CapabilityRuntime wires localHarness bridge into ChannelRuntime relay and 
     modelAccess: true,
   })
   assert.ok(presencePushes > pushesBefore)
-  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy(), {
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy("account-a"), {
     enabled: true,
     memorySearch: true,
     modelRun: true,
   })
-  assert.ok(fakeChannelRuntime.relay.localHarness())
-
-  // Switching accounts immediately reflects the new account's opt-out policy.
-  await host.call("localHarness.status", "account-b")
-  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy(), {
+  assert.ok(fakeChannelRuntime.relay.localHarness("account-a"))
+  // Another UID cannot access account-a's harness or policy.
+  assert.equal(fakeChannelRuntime.relay.localHarness("account-b"), null)
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy("account-b"), {
     enabled: false,
     memorySearch: false,
     modelRun: false,
+  })
+
+  // Switching to account-b with remote access enabled must NOT expose account-b to account-a's relay lease.
+  await host.call("localHarness.set-enabled", "account-b", {
+    remoteAccess: true,
+    modelAccess: true,
+  })
+  assert.equal(fakeChannelRuntime.relay.localHarness("account-a"), null)
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy("account-a"), {
+    enabled: false,
+    memorySearch: false,
+    modelRun: false,
+  })
+  assert.ok(fakeChannelRuntime.relay.localHarness("account-b"))
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy("account-b"), {
+    enabled: true,
+    memorySearch: true,
+    modelRun: true,
   })
 })
 
