@@ -3,6 +3,9 @@
   "version": "3.219.0",
   "private": true,
   "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
   "type": "module",
   "main": "dist-electron/main/main.js",
   "module": "src/index.jsx",
