@@ -11,6 +11,7 @@ import {
   type SimStreamChunk,
   SimUnhandledRequestError,
   sse,
+  type FetchFn,
 } from "./router"
 
 type World = { items: Array<{ id: string; name: string }> }
@@ -174,7 +175,7 @@ describe("createRouter", () => {
 describe("installFetchRouter", () => {
   it("routes fetch, passes through only what it is told to, and restores", async () => {
     const original = vi.fn(async () => new Response("real"))
-    const target = { fetch: original as unknown as typeof fetch }
+    const target = { fetch: original as unknown as FetchFn }
     vi.spyOn(console, "error").mockImplementation(() => {})
     const router = createRouter({ state: {} }).get("/api/a", () => ({
       a: 1,

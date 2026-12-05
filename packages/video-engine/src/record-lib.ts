@@ -1,5 +1,5 @@
 /**
- * Shared recorder for Ditto demo videos (see ../SKILL.md).
+ * Shared recorder for Ditto demo videos (see ../README.md).
  *
  * - A fake macOS cursor drawn into the page (headless has none), moved on a
  *   slight arc with easing, with a press ripple on every click.
@@ -10,7 +10,7 @@
  * Headless screencast captures at CSS pixels, so record at 1600x900: build.py
  * places it 1:1 inside a browser window on a 1920x1080 canvas.
  */
-import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright"
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
