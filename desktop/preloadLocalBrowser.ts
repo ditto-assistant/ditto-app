@@ -5,6 +5,7 @@ import type { IpcRendererEvent } from "electron"
 // import main-process code.
 const CHANNEL = "desktop:local-browser"
 const EVENT_CHANNEL = "desktop:local-browser-event"
+const IMPORT_PROGRESS_CHANNEL = "desktop:local-browser-import-progress"
 
 const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
@@ -27,11 +28,25 @@ export const localBrowserPreload = Object.freeze({
     state: "normal" | "minimized" | "fullscreen",
     targetId?: string
   ) => invoke("set-window-state", state, targetId),
+  discoverImportProfiles: () => invoke("import-discover"),
+  importStatus: () => invoke("import-status"),
+  runImport: (request: Record<string, unknown>) =>
+    invoke("import-run", request),
+  clearImportedData: () => invoke("import-clear"),
+  openExtensionInstallPage: (extensionId: string) =>
+    invoke("import-open-extension", extensionId),
   onStatus(callback: (status: unknown) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       callback(value)
     }
     ipcRenderer.on(EVENT_CHANNEL, listener)
     return () => ipcRenderer.removeListener(EVENT_CHANNEL, listener)
+  },
+  onImportProgress(callback: (progress: unknown) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      callback(value)
+    }
+    ipcRenderer.on(IMPORT_PROGRESS_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(IMPORT_PROGRESS_CHANNEL, listener)
   },
 })

@@ -85,6 +85,9 @@ const POLL_INTERVAL_MS = 1200
 const DesktopLegacyImport = lazy(
   () => import("@/components/desktop/DesktopLegacyImport")
 )
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
+)
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
 // Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
@@ -593,6 +596,9 @@ export default function ImportTabContent() {
       <Loading fallback={null}>
         <Show when={window.dittoDesktop?.legacyImport}>
           <DesktopLegacyImport />
+        </Show>
+        <Show when={window.dittoDesktop?.localBrowser?.discoverImportProfiles}>
+          <DesktopBrowserImport />
         </Show>
       </Loading>
       <SettingsIntro
