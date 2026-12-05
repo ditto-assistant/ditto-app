@@ -32,6 +32,12 @@ const MIN_RATE_LIMIT_BACKOFF_MS = 2 * 60 * 1000;
 const MAX_RATE_LIMIT_BACKOFF_MS = 30 * 60 * 1000;
 const INITIAL_ERROR_BACKOFF_MS = 30 * 1000;
 const MAX_ERROR_BACKOFF_MS = 5 * 60 * 1000;
+const DEFAULT_LEASE_TTL_SECONDS = 300;
+const MAX_LEASE_CANDIDATES = 100;
+const LEASE_UNSUPPORTED_RETRY_MS = 10 * 60 * 1000;
+const VALID_DEVICE_CLASSES = new Set(["desktop", "mobile"]);
+const VALID_POWER_STATES = new Set(["unknown", "ac", "charging", "battery", "battery_saver"]);
+const VALID_NETWORK_TYPES = new Set(["unknown", "ethernet", "wifi", "cellular", "metered"]);
 const SUPPORTED_THREAD_KINDS = new Set(["dm", "group", "group-dm", "channel", "supergroup"]);
 
 function classifyProviderFailure(errorOrDetail) {
@@ -336,6 +342,10 @@ function hydrateSourceShape(source) {
     if (typeof source.catalogDigest !== "string") source.catalogDigest = "";
     if (typeof source.catalogCount !== "number") source.catalogCount = 0;
     if (typeof source.handle !== "string") source.handle = "";
+    if (!source.leaseState || typeof source.leaseState !== "object") source.leaseState = null;
+    if (typeof source.leaseUnsupportedUntil !== "number" || !Number.isFinite(source.leaseUnsupportedUntil)) {
+      source.leaseUnsupportedUntil = 0;
+    }
   } else {
     source.syncMode = "chat";
   }
@@ -366,8 +376,33 @@ class DesktopChatSync {
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES('device',?)").run(this.device);
     this.channels = channels;
     this.now = typeof options.now === "function" ? options.now : () => Date.now();
+    this.deviceClass = VALID_DEVICE_CLASSES.has(options.deviceClass)
+      ? options.deviceClass
+      : "desktop";
+    this.getDeviceProfile =
+      typeof options.getDeviceProfile === "function" ? options.getDeviceProfile : null;
+    this.leasesEnabled = Boolean(options.leasesEnabled);
     this.preparing = null;
     this.providerStatusBackoffUntil = new Map();
+  }
+
+  deviceProfile() {
+    const raw = this.getDeviceProfile ? this.getDeviceProfile() || {} : {};
+    const deviceClass = VALID_DEVICE_CLASSES.has(raw.deviceClass)
+      ? raw.deviceClass
+      : this.deviceClass;
+    let powerState = "unknown";
+    if (VALID_POWER_STATES.has(raw.powerState)) {
+      powerState = raw.powerState;
+    } else if (raw.batterySaver === true) {
+      powerState = "battery_saver";
+    } else if (raw.charging === true) {
+      powerState = deviceClass === "desktop" ? "ac" : "charging";
+    } else if (raw.charging === false) {
+      powerState = "battery";
+    }
+    const networkType = VALID_NETWORK_TYPES.has(raw.networkType) ? raw.networkType : "unknown";
+    return { deviceClass, powerState, networkType };
   }
 
   get discordStatusBackoffUntil() {
@@ -407,26 +442,44 @@ class DesktopChatSync {
   }
 
   status(uid) {
-    return this.all(uid).map((source) => ({
-      key: source.key,
-      provider: source.provider,
-      accountId: source.accountId,
-      displayName: source.displayName || "",
-      handle: source.handle || "",
-      syncMode: source.syncMode || (isAccountSyncProvider(source.provider) ? "account" : "chat"),
-      ...(isAccountSyncProvider(source.provider)
-        ? {
-            accountEnabled: source.accountEnabled === true,
-            hasConsented: source.consentVersion === ACCOUNT_CONSENT_VERSION,
-            excludedChatIds: [...(source.excludedChatIds || [])],
-            catalogCount: Number(source.catalogCount) || 0,
-          }
-        : {}),
-      chats: (source.chats || []).map(({ id, enabled, complete }) => ({ id, enabled, complete })),
-      error: source.error || "",
-      lastSynced: source.lastSynced || "",
-      queued: !!source.pending && !source.pending.cancelled,
-    }));
+    const nowMs = this.now();
+    return this.all(uid).map((source) => {
+      const activeLease =
+        source.leaseState && source.leaseState.expiresAtMs > nowMs ? source.leaseState : null;
+      return {
+        key: source.key,
+        provider: source.provider,
+        accountId: source.accountId,
+        displayName: source.displayName || "",
+        handle: source.handle || "",
+        syncMode: source.syncMode || (isAccountSyncProvider(source.provider) ? "account" : "chat"),
+        ...(isAccountSyncProvider(source.provider)
+          ? {
+              accountEnabled: source.accountEnabled === true,
+              hasConsented: source.consentVersion === ACCOUNT_CONSENT_VERSION,
+              excludedChatIds: [...(source.excludedChatIds || [])],
+              catalogCount: Number(source.catalogCount) || 0,
+              ...(activeLease
+                ? {
+                    topology: activeLease.topology || "desktop_only",
+                    catalogOwner: activeLease.catalogOwner !== false,
+                    assignedThreadCount: Array.isArray(activeLease.assignedThreadIds)
+                      ? activeLease.assignedThreadIds.length
+                      : 0,
+                    deferredThreadCount: Array.isArray(activeLease.deferredThreadIds)
+                      ? activeLease.deferredThreadIds.length
+                      : 0,
+                    activePeerCount: Number(activeLease.activePeerCount) || 1,
+                  }
+                : {}),
+            }
+          : {}),
+        chats: (source.chats || []).map(({ id, enabled, complete }) => ({ id, enabled, complete })),
+        error: source.error || "",
+        lastSynced: source.lastSynced || "",
+        queued: !!source.pending && !source.pending.cancelled,
+      };
+    });
   }
 
   isChatExcluded(uid, provider, accountId, conversationId) {
@@ -733,9 +786,9 @@ class DesktopChatSync {
     return this.status(uid);
   }
 
-  async prepare(uid) {
+  async prepare(uid, options = {}) {
     if (this.preparing) return null;
-    this.preparing = this.prepareOne(uid);
+    this.preparing = this.prepareOne(uid, options);
     try {
       return await this.preparing;
     } finally {
@@ -743,7 +796,8 @@ class DesktopChatSync {
     }
   }
 
-  async prepareOne(uid) {
+  async prepareOne(uid, options = {}) {
+    const leasesActive = Boolean(this.leasesEnabled || options?.leasesSupported);
     const discordProbe = await this.ensureAccountSyncSources(uid, "discord");
     const gmProbe = await this.ensureAccountSyncSources(uid, "googlemessages");
     const probeStatuses = {
@@ -782,6 +836,7 @@ class DesktopChatSync {
         source = this.get(uid, source.key);
         if (!source || !sourceIsActive(source)) continue;
         if (!source.sourceId || source.needsRegistration) {
+          const profile = this.deviceProfile();
           return {
             kind: "register",
             key: source.key,
@@ -792,6 +847,9 @@ class DesktopChatSync {
               displayName: source.displayName || "",
               consentVersion:
                 source.syncMode === "account" ? ACCOUNT_CONSENT_VERSION : CONSENT_VERSION,
+              deviceClass: profile.deviceClass,
+              ...(profile.powerState !== "unknown" ? { powerState: profile.powerState } : {}),
+              ...(profile.networkType !== "unknown" ? { networkType: profile.networkType } : {}),
             },
           };
         }
@@ -810,7 +868,7 @@ class DesktopChatSync {
         }
 
         if (source.syncMode === "account") {
-          const work = await this.prepareAccountSyncWork(uid, source);
+          const work = await this.prepareAccountSyncWork(uid, source, { leasesActive });
           if (work) return work;
           continue;
         }
@@ -876,8 +934,9 @@ class DesktopChatSync {
     return null;
   }
 
-  async prepareAccountSyncWork(uid, source) {
+  async prepareAccountSyncWork(uid, source, opts = {}) {
     const nowMs = this.now();
+    const leasesActive = Boolean(opts?.leasesActive);
     // 1. Drain any remaining chunk of an in-progress catalog sync first.
     if (Array.isArray(source.catalogQueue) && source.catalogQueue.length > 0) {
       const nextChunk = source.catalogQueue[0];
@@ -913,11 +972,98 @@ class DesktopChatSync {
       (conv) => !currentExcluded.has(conv.id),
     );
 
+    const byId = new Map(allowedConversations.map((conv) => [conv.id, conv]));
+    const cutoff = nowMs - ACTIVE_CHAT_WINDOW_MS;
+    const activeRecent = allowedConversations
+      .filter((conv) => {
+        if (conv.archived === true) return false;
+        if (conv.hasUnread) return true;
+        const ts = conv.latestMessageAt ? Date.parse(conv.latestMessageAt) : Number.NaN;
+        return Number.isFinite(ts) && ts >= cutoff;
+      })
+      .sort((a, b) => {
+        if (Boolean(a.hasUnread) !== Boolean(b.hasUnread)) return a.hasUnread ? -1 : 1;
+        const aTs = a.latestMessageAt ? Date.parse(a.latestMessageAt) : 0;
+        const bTs = b.latestMessageAt ? Date.parse(b.latestMessageAt) : 0;
+        return bTs - aTs;
+      })
+      .slice(0, MAX_AUTO_SYNC_CHATS);
+
+    // 1.5 Multi-device work-lease coordination: heartbeat this device and claim
+    //     a non-overlapping weighted partition of candidate threads before
+    //     uploading catalog refreshes or message pages. Older backends that do
+    //     not implement /leases return 404/405 and trigger a clean fallback.
+    if (leasesActive && !(current.leaseUnsupportedUntil > nowMs)) {
+      const leaseCandidates = [];
+      const seenCandidate = new Set();
+      for (const chatId of current.priorityChatIds || []) {
+        if (currentExcluded.has(chatId) || !byId.has(chatId) || seenCandidate.has(chatId)) continue;
+        seenCandidate.add(chatId);
+        leaseCandidates.push({ threadId: chatId, workKind: "sync", priority: true });
+        if (leaseCandidates.length >= MAX_LEASE_CANDIDATES) break;
+      }
+      for (const conv of activeRecent) {
+        if (seenCandidate.has(conv.id)) continue;
+        seenCandidate.add(conv.id);
+        leaseCandidates.push({ threadId: conv.id, workKind: "sync" });
+        if (leaseCandidates.length >= MAX_LEASE_CANDIDATES) break;
+      }
+      const existingLease =
+        current.leaseState && current.leaseState.expiresAtMs > nowMs ? current.leaseState : null;
+      const assignedSet = existingLease
+        ? new Set(existingLease.assignedThreadIds || [])
+        : null;
+      const deferredSet = existingLease
+        ? new Set(existingLease.deferredThreadIds || [])
+        : null;
+      const hasUnclaimedPriority =
+        Boolean(existingLease) &&
+        (current.priorityChatIds || []).some(
+          (chatId) =>
+            !currentExcluded.has(chatId) &&
+            byId.has(chatId) &&
+            !assignedSet.has(chatId) &&
+            !deferredSet.has(chatId),
+        );
+      const needsLeaseRefresh =
+        !existingLease || nowMs >= (existingLease.renewAtMs || 0) || hasUnclaimedPriority;
+      if (needsLeaseRefresh) {
+        const profile = this.deviceProfile();
+        return {
+          kind: "lease",
+          key: current.key,
+          provider: current.provider,
+          sourceId: current.sourceId,
+          request: {
+            deviceClass: profile.deviceClass,
+            ...(profile.powerState !== "unknown" ? { powerState: profile.powerState } : {}),
+            ...(profile.networkType !== "unknown" ? { networkType: profile.networkType } : {}),
+            leaseTtlSeconds: DEFAULT_LEASE_TTL_SECONDS,
+            candidates: leaseCandidates,
+          },
+        };
+      }
+    }
+
+    const activeLease =
+      leasesActive &&
+      !(current.leaseUnsupportedUntil > nowMs) &&
+      current.leaseState &&
+      current.leaseState.expiresAtMs > nowMs
+        ? current.leaseState
+        : null;
+    const isCatalogOwner = !activeLease || activeLease.catalogOwner !== false;
+    const assignedThreadSet = activeLease
+      ? new Set(activeLease.assignedThreadIds || [])
+      : null;
+
     // 2. Catalog-first: keep contacts, DMs, and channels synced before fetching messages.
+    //    When multiple devices are online, only the elected catalogOwner uploads catalog slices.
     const shouldCheckCatalog =
-      current.catalogDirty ||
-      !current.catalogDigest ||
-      nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS;
+      isCatalogOwner &&
+      (current.catalogDirty ||
+        !current.catalogDigest ||
+        nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS);
     if (shouldCheckCatalog && (current.catalogDirty || nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS || !current.lastCatalogAt)) {
       const catalogItems = allowedConversations.map(normalizedCatalogItem).filter(Boolean);
       const nextDigest = digest(catalogItems);
@@ -955,14 +1101,17 @@ class DesktopChatSync {
     // 3. Pick ONE chat to fetch messages for:
     //    - Priority chats first (user clicked on Desktop or live message arrived)
     //    - Otherwise ONLY recent/unread active chats (within 14d, top 25) off cooldown.
-    //    Old, rarely-visited chats stay catalog-only until clicked!
-    const byId = new Map(allowedConversations.map((conv) => [conv.id, conv]));
+    //    - When multi-device leases are active, sync ONLY threads assigned to this device.
     let targetConv = null;
     let isPriority = false;
 
     const remainingPriority = [];
     for (const chatId of current.priorityChatIds || []) {
       if (currentExcluded.has(chatId)) continue;
+      if (assignedThreadSet && !assignedThreadSet.has(chatId)) {
+        // Another active peer owns this thread's lease; do not duplicate its upload.
+        continue;
+      }
       if (!targetConv && byId.has(chatId)) {
         const state = current.chats.find((c) => c.id === chatId);
         if (state && state.lastFetchedAt && nowMs - state.lastFetchedAt < PRIORITY_CHAT_COOLDOWN_MS) {
@@ -979,23 +1128,11 @@ class DesktopChatSync {
     }
 
     if (!targetConv) {
-      const cutoff = nowMs - ACTIVE_CHAT_WINDOW_MS;
-      const activeRecent = allowedConversations
-        .filter((conv) => {
-          if (conv.archived === true) return false;
-          if (conv.hasUnread) return true;
-          const ts = conv.latestMessageAt ? Date.parse(conv.latestMessageAt) : Number.NaN;
-          return Number.isFinite(ts) && ts >= cutoff;
-        })
-        .sort((a, b) => {
-          if (Boolean(a.hasUnread) !== Boolean(b.hasUnread)) return a.hasUnread ? -1 : 1;
-          const aTs = a.latestMessageAt ? Date.parse(a.latestMessageAt) : 0;
-          const bTs = b.latestMessageAt ? Date.parse(b.latestMessageAt) : 0;
-          return bTs - aTs;
-        })
-        .slice(0, MAX_AUTO_SYNC_CHATS);
+      const leasedRecent = assignedThreadSet
+        ? activeRecent.filter((conv) => assignedThreadSet.has(conv.id))
+        : activeRecent;
 
-      const due = activeRecent.filter((conv) => {
+      const due = leasedRecent.filter((conv) => {
         const state = current.chats.find((c) => c.id === conv.id);
         if (!state || !state.lastFetchedAt) return true;
         if (conv.hasUnread && nowMs - state.lastFetchedAt >= 30_000) return true;
@@ -1371,11 +1508,66 @@ class DesktopChatSync {
     }
   }
 
+  leasesUpdated(uid, key, leaseResponse) {
+    const source = this.get(uid, key);
+    if (!source || !leaseResponse || typeof leaseResponse !== "object") return;
+    const nowMs = this.now();
+    const ttlSecs =
+      Number.isFinite(Number(leaseResponse.leaseTtlSeconds)) &&
+      Number(leaseResponse.leaseTtlSeconds) > 0
+        ? Number(leaseResponse.leaseTtlSeconds)
+        : DEFAULT_LEASE_TTL_SECONDS;
+    const renewAfterSecs =
+      Number.isFinite(Number(leaseResponse.renewAfterSeconds)) &&
+      Number(leaseResponse.renewAfterSeconds) > 0
+        ? Number(leaseResponse.renewAfterSeconds)
+        : Math.max(30, Math.floor(ttlSecs / 2));
+    const assignedThreadIds = Array.isArray(leaseResponse.assignedThreads)
+      ? leaseResponse.assignedThreads
+          .map((g) => (typeof g === "string" ? g : g?.threadId))
+          .filter((id) => typeof id === "string" && id.trim())
+      : [];
+    const deferredThreadIds = Array.isArray(leaseResponse.deferredThreads)
+      ? leaseResponse.deferredThreads.filter((id) => typeof id === "string" && id.trim())
+      : [];
+    source.leaseState = {
+      topology:
+        typeof leaseResponse.topology === "string" && leaseResponse.topology
+          ? leaseResponse.topology
+          : "desktop_only",
+      assignedThreadIds,
+      deferredThreadIds,
+      catalogOwner: leaseResponse.catalogOwner !== false,
+      allowBackfill: leaseResponse.allowBackfill !== false,
+      weight: Number(leaseResponse.weight) || 0,
+      totalWeight: Number(leaseResponse.totalWeight) || 0,
+      activePeerCount: Array.isArray(leaseResponse.activePeers)
+        ? leaseResponse.activePeers.length
+        : 1,
+      expiresAtMs: nowMs + ttlSecs * 1000,
+      renewAtMs: nowMs + renewAfterSecs * 1000,
+    };
+    source.leaseUnsupportedUntil = 0;
+    source.error = "";
+    source.backoffUntil = 0;
+    source.consecutiveFailures = 0;
+    source.lastAttempt = nowMs;
+    this.save(source);
+  }
+
+  leasesReleased(uid, key) {
+    const source = this.get(uid, key);
+    if (!source) return;
+    source.leaseState = null;
+    this.save(source);
+  }
+
   paused(uid, key) {
     const source = this.get(uid, key);
     if (source) {
       source.needsRegistration = sourceIsActive(source);
       source.catalogQueue = [];
+      source.leaseState = null;
       this.save(source);
     }
   }
@@ -1391,7 +1583,18 @@ class DesktopChatSync {
           : {};
     const status = Number.isSafeInteger(info.status) ? info.status : 0;
     const code = typeof info.code === "string" ? info.code : "";
+    const workKind = typeof info.workKind === "string" ? info.workKind : "";
     const reason = sanitizeFailureReason(info.reason);
+    if (workKind === "lease" && (status === 404 || status === 405 || status === 501)) {
+      // Older Ditto backend without multi-device lease endpoints: fall back
+      // silently to local single-device scheduling for 10 minutes.
+      source.leaseUnsupportedUntil = this.now() + LEASE_UNSUPPORTED_RETRY_MS;
+      source.leaseState = null;
+      source.error = "";
+      source.lastAttempt = this.now();
+      this.save(source);
+      return;
+    }
     if (code === "desktop_chat_checkpoint_conflict" || status === 409) {
       source.needsRegistration = true;
     } else if ((status === 400 || status === 413) && source.pending) {

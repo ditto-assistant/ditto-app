@@ -794,3 +794,35 @@ test("ChannelRelay enforces Google Messages attachment limits and provider-speci
   assert.equal(runtime.calls.filter((c) => c.method === "send").length, 0)
   relay.stop()
 })
+
+test("ChannelRelay presence advertises deviceClass, deviceId, and power health hints without credentials", async () => {
+  FakeWebSocket.instances = []
+  const runtime = makeRuntime([
+    { service: "googlemessages", accountId: "gm-1", displayName: "Phone" },
+  ])
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    deviceClass: "desktop",
+    deviceId: "macbook-pro-1",
+    getHealth: () => ({ charging: true, batterySaver: false, networkType: "wifi" }),
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+  })
+  const token = fakeJwt("uid-presence")
+  const linkPromise = relay.link("uid-presence", token, "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const presence = await socket.waitFor((m) => m.type === "presence")
+  assert.equal(presence.deviceClass, "desktop")
+  assert.equal(presence.deviceId, "macbook-pro-1")
+  assert.deepEqual(presence.health, {
+    charging: true,
+    batterySaver: false,
+    networkType: "wifi",
+  })
+  assert.equal("token" in presence, false)
+  assert.equal("credentials" in presence, false)
+  relay.stop()
+})

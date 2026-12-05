@@ -131,6 +131,9 @@ class ChannelRelay {
   constructor({
     channelRuntime,
     services = ["discord", "googlemessages"],
+    deviceClass = "desktop",
+    deviceId = "",
+    getHealth = null,
     localHarness = null,
     localHarnessPolicy = null,
     onChange = () => {},
@@ -147,6 +150,12 @@ class ChannelRelay {
     }
     this.channelRuntime = channelRuntime
     this.services = services.filter((s) => SUPPORTED_SERVICES.has(s))
+    this.deviceClass = deviceClass === "mobile" ? "mobile" : "desktop"
+    this.deviceIdProvider =
+      typeof deviceId === "function"
+        ? deviceId
+        : () => (typeof deviceId === "string" ? deviceId.trim() : "")
+    this.getHealth = typeof getHealth === "function" ? getHealth : null
     this.localHarness = localHarness
     this.localHarnessPolicy =
       typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
@@ -254,6 +263,38 @@ class ChannelRelay {
     return capabilities
   }
 
+  readDeviceHealth() {
+    if (!this.getHealth) return null
+    try {
+      const raw = this.getHealth()
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+      const out = {}
+      if (typeof raw.charging === "boolean") out.charging = raw.charging
+      if (typeof raw.batterySaver === "boolean")
+        out.batterySaver = raw.batterySaver
+      if (
+        typeof raw.networkType === "string" &&
+        ["ethernet", "wifi", "cellular", "metered"].includes(
+          raw.networkType.toLowerCase(),
+        )
+      ) {
+        out.networkType = raw.networkType.toLowerCase()
+      }
+      return Object.keys(out).length > 0 ? out : null
+    } catch {
+      return null
+    }
+  }
+
+  readDeviceId() {
+    try {
+      const raw = this.deviceIdProvider()
+      return typeof raw === "string" ? raw.trim().slice(0, 128) : ""
+    } catch {
+      return ""
+    }
+  }
+
   async pushPresence(socket = this.socket, lease = this.leaseID) {
     if (
       !socket ||
@@ -272,9 +313,14 @@ class ChannelRelay {
     ) {
       return
     }
+    const deviceId = this.readDeviceId()
+    const health = this.readDeviceHealth()
     socket.send(
       JSON.stringify({
         type: "presence",
+        deviceClass: this.deviceClass,
+        ...(deviceId ? { deviceId } : {}),
+        ...(health ? { health } : {}),
         accounts,
         capabilities: this.advertisedCapabilities(),
       }),

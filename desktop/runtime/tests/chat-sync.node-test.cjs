@@ -679,3 +679,89 @@ test("Google Messages disconnected error copy uses cross-platform phrasing", asy
     /Connect this chat account on this computer first\./,
   );
 });
+
+test("Multi-device leases partition threads, gate catalog uploads, and fall back cleanly on legacy 404 backends", async (t) => {
+  const nowIso = "2026-11-30T11:59:00Z";
+  const fetched = [];
+  const f = fixture(t, {
+    gmConnected: true,
+    conversations: [
+      { id: "chat-a", title: "Alice", kind: "direct", latestMessageAt: nowIso },
+      { id: "chat-b", title: "Bob", kind: "direct", latestMessageAt: nowIso },
+    ],
+  });
+  f.channels.messages = async (_p, chatId) => {
+    fetched.push(chatId);
+    return [
+      {
+        id: `msg-${chatId}`,
+        timestamp: nowIso,
+        content: `hello from ${chatId}`,
+        author: { id: "u1", displayName: "Peer", isSelf: false },
+      },
+    ];
+  };
+
+  await f.queue.setAccountSync("owner", "googlemessages", "gm-account", true);
+  const reg = await f.queue.prepare("owner", { leasesSupported: true });
+  assert.equal(reg.kind, "register");
+  assert.equal(reg.registration.deviceClass, "desktop");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+
+  // 1. Before catalog/ingest, claims leases for active candidates.
+  const leaseWork = await f.queue.prepare("owner", { leasesSupported: true });
+  assert.equal(leaseWork.kind, "lease");
+  assert.equal(leaseWork.sourceId, sourceId);
+  assert.equal(leaseWork.request.deviceClass, "desktop");
+  assert.deepEqual(
+    leaseWork.request.candidates.map((c) => c.threadId).sort(),
+    ["chat-a", "chat-b"],
+  );
+
+  // Backend assigns only chat-a to this device and elects another peer as catalogOwner.
+  f.queue.leasesUpdated("owner", leaseWork.key, {
+    sourceId,
+    deviceClass: "desktop",
+    topology: "multi_device",
+    assignedThreads: [
+      { threadId: "chat-a", workKind: "sync", expiresAt: "2026-11-30T12:05:00Z" },
+    ],
+    deferredThreads: ["chat-b"],
+    catalogOwner: false,
+    allowBackfill: true,
+    weight: 100,
+    totalWeight: 135,
+    activePeers: [{ sourceId }, { sourceId: secondSourceId }],
+    leaseTtlSeconds: 300,
+    renewAfterSeconds: 150,
+  });
+
+  const st = f.queue.status("owner").find((s) => s.provider === "googlemessages");
+  assert.equal(st.topology, "multi_device");
+  assert.equal(st.catalogOwner, false);
+  assert.equal(st.assignedThreadCount, 1);
+  assert.equal(st.deferredThreadCount, 1);
+  assert.equal(st.activePeerCount, 2);
+
+  // 2. Non-catalogOwner skips catalog upload and ONLY syncs its leased thread (chat-a), never chat-b.
+  const ingestA = await f.queue.prepare("owner", { leasesSupported: true });
+  assert.equal(ingestA.kind, "ingest");
+  assert.equal(ingestA.batch.messages[0].threadId, "chat-a");
+  f.queue.acknowledge("owner", ingestA.key, { sourceId, cursor: ingestA.batch.cursor });
+
+  // chat-b is deferred to the peer, so prepare returns null without touching chat-b.
+  assert.equal(await f.queue.prepare("owner", { leasesSupported: true }), null);
+  assert.deepEqual(fetched, ["chat-a"]);
+
+  // 3. When lease expires and backend returns 404 (legacy server), falls back smoothly to catalog + ingest.
+  f.advance(310_000);
+  const renewWork = await f.queue.prepare("owner", { leasesSupported: true });
+  assert.equal(renewWork.kind, "lease");
+  f.queue.failed("owner", renewWork.key, {
+    status: 404,
+    workKind: "lease",
+    reason: "Not Found",
+  });
+  const fallbackCatalog = await f.queue.prepare("owner", { leasesSupported: true });
+  assert.equal(fallbackCatalog.kind, "catalog");
+});
