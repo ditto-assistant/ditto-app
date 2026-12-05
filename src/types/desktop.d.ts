@@ -232,6 +232,7 @@ export interface DittoDesktopAPI {
   computerLocalPolicy?: DittoDesktopComputerLocalPolicyAPI
   computerPermissions?: DittoDesktopComputerPermissionsAPI
   computerRelay?: DittoDesktopComputerRelayAPI
+  localBrowser?: DittoDesktopLocalBrowserAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
@@ -823,6 +824,108 @@ export interface DittoDesktopComputerRelayAPI {
   ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
   unlink(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
   onStatus(callback: (status: DesktopComputerRelayStatus) => void): () => void
+}
+
+export type DesktopLocalBrowserResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; error?: string }
+
+export type DesktopLocalBrowserWindowState =
+  | "normal"
+  | "minimized"
+  | "fullscreen"
+
+export interface DesktopLocalBrowserWindowBounds {
+  left?: number
+  top?: number
+  width?: number
+  height?: number
+  windowState?: DesktopLocalBrowserWindowState
+}
+
+export interface DesktopLocalBrowserLaunchOptions {
+  binaryPath?: string
+  appMode?: boolean | string
+  initialUrl?: string
+  windowBounds?: DesktopLocalBrowserWindowBounds
+}
+
+export interface DesktopLocalBrowserWindowBoundsResult {
+  windowId: number
+  targetId: string
+  bounds: DesktopLocalBrowserWindowBounds
+}
+
+export interface DesktopLocalBrowserCandidate {
+  id: string
+  name: string
+  binaryPath: string
+  isPrimary?: boolean
+  isFallback?: boolean
+}
+
+export interface DesktopLocalBrowserInstallPrompt {
+  required: boolean
+  title: string
+  message: string
+  downloadUrl: string
+}
+
+export interface DesktopLocalBrowserDiscovery {
+  chromeInstalled: boolean
+  recommended: DesktopLocalBrowserCandidate | null
+  fallbacks: DesktopLocalBrowserCandidate[]
+  all: DesktopLocalBrowserCandidate[]
+  installPrompt: DesktopLocalBrowserInstallPrompt
+}
+
+export interface DesktopLocalBrowserStatus {
+  runtimeKind: "system-chrome-cdp-pipe"
+  state: "stopped" | "starting" | "running" | "crashed" | "missing_browser"
+  running: boolean
+  pid: number | null
+  binaryPath: string
+  browserName: string
+  chromeInstalled: boolean
+  fallbackBrowsers: { id: string; name: string; binaryPath: string }[]
+  installPrompt: DesktopLocalBrowserInstallPrompt
+  profileDir: string
+  appMode: boolean
+  automationPaused: boolean
+  syncDisclosure: string
+  lastExitCode: number | null
+  lastExitSignal: string | null
+  error: string
+}
+
+export interface DittoDesktopLocalBrowserAPI {
+  status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  discover(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDiscovery>>
+  launch(
+    options?: DesktopLocalBrowserLaunchOptions
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  relaunch(
+    options?: DesktopLocalBrowserLaunchOptions
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  stopAutomation(
+    reason?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  close(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  wipeProfile(): Promise<
+    DesktopLocalBrowserResult<{ wiped: boolean; profileDir: string }>
+  >
+  getWindowBounds(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  setWindowBounds(
+    bounds: DesktopLocalBrowserWindowBounds,
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  setWindowState(
+    state: DesktopLocalBrowserWindowState,
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void
 }
 
 export type DesktopSecurityKeyResult<T> =

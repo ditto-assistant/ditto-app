@@ -31,6 +31,10 @@ import {
   type ComputerRelayHandle,
   registerComputerRelay,
 } from "./computerRelay"
+import {
+  type LocalBrowserHandle,
+  registerLocalBrowser,
+} from "./localBrowser"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -587,6 +591,15 @@ registerComputerPermissions({
 
 let computerRelayHandle: ComputerRelayHandle | undefined
 
+const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
+  desktopMainDir,
+  nativeRequire,
+  getLocalPolicy: getSharedComputerLocalPolicy,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
 const computerKillSwitch = registerComputerKillSwitch({
   getLocalPolicy: getSharedComputerLocalPolicy,
   stopComputerRuntime: async (reason) => {
@@ -595,6 +608,7 @@ const computerKillSwitch = registerComputerKillSwitch({
         ? `Local computer control stopped (${reason}).`
         : "Local computer control is stopped on this Mac."
     )
+    await localBrowserHandle.stopAutomation(reason || "local_stop")
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
@@ -665,6 +679,7 @@ computerRelayHandle = registerComputerRelay({
   desktopMainDir,
   nativeRequire,
   getComputerService: getSharedComputerService,
+  getBrowserDriver: () => localBrowserHandle.getDriver(),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -672,7 +687,10 @@ computerRelayHandle = registerComputerRelay({
     desktopIdentityHandle?.getDeviceRelayIdentity(uid) ?? null,
   signChallenge: (uid, challenge) =>
     desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
-  onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+  onRevoked: (uid) => {
+    localBrowserHandle.handleDeviceRevoked()
+    desktopIdentityHandle?.handleEgressRevoked(uid)
+  },
   onPermissionLapse: (lapse) => {
     const confirmedScreenRecording =
       process.platform === "darwin"
@@ -697,7 +715,10 @@ registerEgressTunnel({
   logError: logDesktopError,
   signChallenge: (uid, challenge) =>
     desktopIdentityHandle?.signEgressChallenge(uid, challenge) ?? null,
-  onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+  onRevoked: (uid) => {
+    localBrowserHandle.handleDeviceRevoked()
+    desktopIdentityHandle?.handleEgressRevoked(uid)
+  },
 })
 
 registerSecurityKeyBridge({

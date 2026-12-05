@@ -1,0 +1,35 @@
+import { ipcRenderer } from "electron"
+import type { IpcRendererEvent } from "electron"
+
+// Channel names are repeated from localBrowser.ts: the preload bundle must not
+// import main-process code.
+const CHANNEL = "desktop:local-browser"
+const EVENT_CHANNEL = "desktop:local-browser-event"
+
+const invoke = (operation: string, ...args: unknown[]) =>
+  ipcRenderer.invoke(CHANNEL, operation, ...args)
+
+export const localBrowserPreload = Object.freeze({
+  status: () => invoke("status"),
+  discover: () => invoke("discover"),
+  launch: (options?: Record<string, unknown>) => invoke("launch", options ?? {}),
+  relaunch: (options?: Record<string, unknown>) =>
+    invoke("relaunch", options ?? {}),
+  stopAutomation: (reason?: string) => invoke("stop-automation", reason),
+  close: () => invoke("close"),
+  wipeProfile: () => invoke("wipe-profile"),
+  getWindowBounds: (targetId?: string) => invoke("get-window-bounds", targetId),
+  setWindowBounds: (bounds: Record<string, unknown>, targetId?: string) =>
+    invoke("set-window-bounds", bounds, targetId),
+  setWindowState: (
+    state: "normal" | "minimized" | "fullscreen",
+    targetId?: string
+  ) => invoke("set-window-state", state, targetId),
+  onStatus(callback: (status: unknown) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      callback(value)
+    }
+    ipcRenderer.on(EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(EVENT_CHANNEL, listener)
+  },
+})

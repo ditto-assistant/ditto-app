@@ -4,11 +4,29 @@ const path = require("node:path");
 const POLICY_FILENAME = "computer-local-policy.json";
 const LOG_FILENAME = "computer-actions.jsonl";
 const MAX_USER_DENIED_APPS = 100;
+const MAX_USER_DENIED_ORIGINS = 100;
 const MAX_APP_ENTRY_LEN = 160;
 const MAX_LOG_STRING_LEN = 512;
 const MAX_LOG_BYTES = 512 * 1024;
 const TRIM_LOG_LINES = 500;
 const READ_TAIL_BYTES = 256 * 1024;
+
+// Non-web browser schemes enforced locally on the Mac. The server cannot
+// override these rules; browser actions targeting internal Chrome surfaces,
+// extensions, or local files are refused before touching CDP.
+const BUILTIN_DENIED_URL_SCHEMES = Object.freeze([
+  "chrome:",
+  "chrome-extension:",
+  "chrome-untrusted:",
+  "devtools:",
+  "edge:",
+  "brave:",
+  "vivaldi:",
+  "file:",
+  "javascript:",
+  "data:",
+  "view-source:",
+]);
 
 // Hard-denied apps enforced locally on the Mac. The server cannot remove or
 // override these entries; actions targeting them are refused before dispatch.
@@ -63,6 +81,41 @@ function normalizeAppEntry(raw) {
   if (!trimmed || trimmed.length > MAX_APP_ENTRY_LEN) return "";
   if (/[\r\n\0]/.test(trimmed)) return "";
   return trimmed;
+}
+
+function normalizeOriginEntry(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed.length > MAX_APP_ENTRY_LEN) return "";
+  if (/[\r\n\0\s]/.test(trimmed)) return "";
+  try {
+    const withScheme = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
+    const u = new URL(withScheme);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return "";
+    return u.hostname.replace(/\.$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function extractUrlScheme(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim().toLowerCase();
+  const match = /^([a-z][a-z0-9+.-]*:)/.exec(trimmed);
+  return match ? match[1] : "";
+}
+
+function extractHostname(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    const trimmed = raw.trim();
+    const withScheme = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
+    const u = new URL(withScheme);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return "";
+  }
 }
 
 function sanitizeArgs(args, isSecureField = false, depth = 0) {
@@ -176,6 +229,7 @@ class ComputerLocalPolicy {
       localStoppedAt: null,
       localStoppedReason: null,
       deniedApps: [],
+      deniedOrigins: [],
     };
     const failClosed = {
       ...defaults,
@@ -201,6 +255,12 @@ class ComputerLocalPolicy {
             MAX_USER_DENIED_APPS,
           )
         : [];
+      const deniedOrigins = Array.isArray(parsed.deniedOrigins)
+        ? [...new Set(parsed.deniedOrigins.map(normalizeOriginEntry).filter(Boolean))].slice(
+            0,
+            MAX_USER_DENIED_ORIGINS,
+          )
+        : [];
       return {
         localStopped: parsed.localStopped === true,
         localStoppedAt:
@@ -210,6 +270,7 @@ class ComputerLocalPolicy {
             ? parsed.localStoppedReason
             : null,
         deniedApps,
+        deniedOrigins,
       };
     } catch {
       return failClosed;
@@ -230,7 +291,9 @@ class ComputerLocalPolicy {
       localStoppedAt: this.state.localStoppedAt,
       localStoppedReason: this.state.localStoppedReason,
       deniedApps: [...this.state.deniedApps],
+      deniedOrigins: [...(this.state.deniedOrigins || [])],
       builtinDeniedApps: BUILTIN_DENIED_APPS.map((entry) => ({ ...entry })),
+      builtinDeniedSchemes: [...BUILTIN_DENIED_URL_SCHEMES],
       logPath: this.logFile,
     };
   }
@@ -301,6 +364,100 @@ class ComputerLocalPolicy {
     return this.setDeniedApps(
       this.state.deniedApps.filter((item) => item.toLowerCase() !== target),
     );
+  }
+
+  setDeniedOrigins(origins) {
+    const clean = Array.isArray(origins)
+      ? [...new Set(origins.map(normalizeOriginEntry).filter(Boolean))].slice(
+          0,
+          MAX_USER_DENIED_ORIGINS,
+        )
+      : [];
+    this.state = { ...this.state, deniedOrigins: clean };
+    this.persist();
+    return this.status();
+  }
+
+  addDeniedOrigin(entry) {
+    const clean = normalizeOriginEntry(entry);
+    if (!clean) return this.status();
+    const current = this.state.deniedOrigins || [];
+    if (current.includes(clean)) return this.status();
+    return this.setDeniedOrigins([...current, clean]);
+  }
+
+  removeDeniedOrigin(entry) {
+    const target = normalizeOriginEntry(entry);
+    if (!target) return this.status();
+    return this.setDeniedOrigins(
+      (this.state.deniedOrigins || []).filter((item) => item !== target),
+    );
+  }
+
+  /**
+   * Evaluates Mac-local browser rules that the server cannot override:
+   * - Layer 5 local STOP
+   * - Built-in denied browser schemes (`chrome://`, `chrome-extension://`, `file://`, `javascript:`, etc.)
+   * - User-configured denied origins (exact host or subdomain match)
+   * - Verified real CDP origin on non-navigation act calls
+   */
+  evaluateBrowser(toolName, args = {}, target = {}, options = {}) {
+    if (this.state.localStopped) {
+      return {
+        allowed: false,
+        code: "local_stopped",
+        reason:
+          "Local computer control is stopped on this Mac. Resume it locally on this Mac before retrying.",
+      };
+    }
+    const isNavigation = Boolean(options && options.isNavigation === true);
+    const isTabMeta = Boolean(options && options.isTabMeta === true);
+    const rawCandidates = isNavigation
+      ? [target?.destinationUrl]
+      : isTabMeta
+        ? [target?.destinationUrl]
+        : [target?.url, target?.origin, target?.destinationUrl];
+    const urlsToCheck = rawCandidates.filter(
+      (v) => typeof v === "string" && v.trim().length > 0,
+    );
+    for (const raw of urlsToCheck) {
+      const scheme = extractUrlScheme(raw);
+      if (scheme && BUILTIN_DENIED_URL_SCHEMES.includes(scheme)) {
+        return {
+          allowed: false,
+          code: "denied_locally",
+          reason: `Refused locally: "${scheme}" browser surfaces are protected on this Mac.`,
+        };
+      }
+    }
+    const deniedHosts = this.state.deniedOrigins || [];
+    if (deniedHosts.length > 0) {
+      for (const raw of urlsToCheck) {
+        const host = extractHostname(raw);
+        if (!host) continue;
+        for (const denied of deniedHosts) {
+          if (host === denied || host.endsWith(`.${denied}`)) {
+            return {
+              allowed: false,
+              code: "denied_locally",
+              reason: `Refused locally: "${host}" is on this Mac's denied sites list.`,
+            };
+          }
+        }
+      }
+    }
+    if (options && options.requireVerifiedOrigin === true) {
+      const realOrigin = typeof target?.origin === "string" ? target.origin.trim() : "";
+      if (!realOrigin) {
+        return {
+          allowed: false,
+          code: "denied_locally",
+          reason:
+            "Refused locally: real browser target origin could not be verified.",
+        };
+      }
+    }
+    return { allowed: true };
   }
 
   /**
@@ -382,6 +539,7 @@ class ComputerLocalPolicy {
         code: entry.code ? String(entry.code) : undefined,
         reason: entry.reason ? String(entry.reason) : undefined,
         targetApp: entry.targetApp ? String(entry.targetApp) : undefined,
+        targetOrigin: entry.targetOrigin ? String(entry.targetOrigin) : undefined,
         args: entry.args ? sanitizeArgs(entry.args, redactTyped) : undefined,
       };
       fs.appendFileSync(this.logFile, `${JSON.stringify(record)}\n`, {
@@ -450,6 +608,7 @@ class ComputerLocalPolicy {
 
 module.exports = {
   BUILTIN_DENIED_APPS,
+  BUILTIN_DENIED_URL_SCHEMES,
   ComputerLocalPolicy,
   sanitizeArgs,
 };

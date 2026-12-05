@@ -1,0 +1,272 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  SystemChromeCdpRuntime,
+  buildSystemChromeArgs,
+  SYNC_DISCLOSURE,
+} = require("../src/browser-runtime.cjs");
+
+function createFakeCdpProcess(handler) {
+  const child = new EventEmitter();
+  child.pid = 424242;
+  child.exitCode = null;
+  child.signalCode = null;
+  const toChrome = new PassThrough();
+  const fromChrome = new PassThrough();
+  const stderr = new PassThrough();
+  child.stderr = stderr;
+  child.stdio = [null, null, stderr, toChrome, fromChrome];
+  child.killedSignals = [];
+  child.kill = (signal = "SIGTERM") => {
+    child.killedSignals.push(signal);
+    if (child.exitCode === null && child.signalCode === null) {
+      child.signalCode = signal;
+      child.emit("exit", null, signal);
+    }
+    return true;
+  };
+  child.crash = (code = 139) => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.exitCode = code;
+      fromChrome.end();
+      child.emit("exit", code, null);
+    }
+  };
+  child.quitCleanly = () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.exitCode = 0;
+      fromChrome.end();
+      child.emit("exit", 0, null);
+    }
+  };
+
+  let buf = "";
+  const seenCommands = [];
+  toChrome.on("data", (chunk) => {
+    buf += chunk.toString("utf8");
+    let idx;
+    while ((idx = buf.indexOf("\0")) !== -1) {
+      const raw = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      if (!raw) continue;
+      const msg = JSON.parse(raw);
+      seenCommands.push(msg);
+      void Promise.resolve(handler(msg, child))
+        .then((result) => {
+          fromChrome.write(`${JSON.stringify({ id: msg.id, result: result ?? {} })}\0`);
+        })
+        .catch((err) => {
+          fromChrome.write(
+            `${JSON.stringify({
+              id: msg.id,
+              error: { message: err instanceof Error ? err.message : String(err) },
+            })}\0`,
+          );
+        });
+    }
+  });
+  child.seenCommands = seenCommands;
+  return child;
+}
+
+test("buildSystemChromeArgs enforces CDP pipe, dedicated profile, no TCP port, no --disable-sync, and supports appMode", () => {
+  const args = buildSystemChromeArgs("/tmp/ditto-profile");
+  assert.ok(args.includes("--user-data-dir=/tmp/ditto-profile"));
+  assert.ok(args.includes("--remote-debugging-pipe"));
+  assert.ok(!args.some((a) => a.startsWith("--remote-debugging-port")));
+  assert.ok(!args.includes("--disable-sync"), "Google Sync must remain user opt-in");
+  assert.ok(!args.includes("--enable-automation"), "Must not set navigator.webdriver");
+
+  const appArgs = buildSystemChromeArgs("/tmp/ditto-profile", {
+    appMode: "https://example.com/workspace",
+    windowBounds: { left: 100, top: 80, width: 1200, height: 800 },
+  });
+  assert.ok(appArgs.includes("--app=https://example.com/workspace"));
+  assert.ok(appArgs.includes("--window-position=100,80"));
+  assert.ok(appArgs.includes("--window-size=1200,800"));
+
+  const boolAppArgs = buildSystemChromeArgs("/tmp/ditto-profile", {
+    appMode: true,
+    initialUrl: "https://example.org",
+  });
+  assert.ok(boolAppArgs.includes("--app=https://example.org/"));
+
+  assert.throws(
+    () => buildSystemChromeArgs("/tmp/ditto-profile", { appMode: "chrome://settings" }),
+    /Invalid appMode URL/,
+  );
+  assert.throws(
+    () => buildSystemChromeArgs("/tmp/ditto-profile", { appMode: "javascript:alert(1)" }),
+    /Invalid appMode URL/,
+  );
+});
+
+test("SystemChromeCdpRuntime exposes getWindowBounds, setWindowBounds, and setWindowState via CDP", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-br-bounds-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const windowState = {
+    windowId: 7,
+    bounds: { left: 50, top: 60, width: 1024, height: 768, windowState: "normal" },
+  };
+  let spawnedArgs = [];
+  let fakeChild;
+
+  const runtime = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile"),
+    discover: () => ({
+      chromeInstalled: true,
+      recommended: { id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true },
+      fallbacks: [],
+      all: [{ id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true }],
+      installPrompt: { required: false, title: "", message: "", downloadUrl: "" },
+    }),
+    spawnProcess: (_bin, args) => {
+      spawnedArgs = [...args];
+      fakeChild = createFakeCdpProcess((msg) => {
+        switch (msg.method) {
+          case "Browser.getVersion":
+            return { product: "Chrome/138.0" };
+          case "Target.getTargets":
+            return { targetInfos: [{ targetId: "page-1", type: "page", url: "https://example.com" }] };
+          case "Browser.getWindowForTarget":
+            assert.equal(msg.params.targetId, "page-1");
+            return { windowId: windowState.windowId, bounds: { ...windowState.bounds } };
+          case "Browser.setWindowBounds":
+            assert.equal(msg.params.windowId, windowState.windowId);
+            Object.assign(windowState.bounds, msg.params.bounds);
+            return {};
+          case "Browser.close":
+            fakeChild.quitCleanly();
+            return {};
+          default:
+            return {};
+        }
+      });
+      return fakeChild;
+    },
+  });
+
+  const st = await runtime.launch({ appMode: "https://example.com" });
+  assert.equal(st.running, true);
+  assert.equal(st.appMode, true);
+  assert.equal(st.syncDisclosure, SYNC_DISCLOSURE);
+  assert.ok(spawnedArgs.includes("--app=https://example.com/"));
+  assert.ok(spawnedArgs.includes("--remote-debugging-pipe"));
+
+  // Check 0700 mode on created profile dir.
+  const mode = fs.statSync(path.join(tmpDir, "browser-profile")).mode & 0o777;
+  assert.equal(mode, 0o700);
+
+  // getWindowBounds
+  const initial = await runtime.getWindowBounds();
+  assert.equal(initial.windowId, 7);
+  assert.deepEqual(initial.bounds, {
+    left: 50,
+    top: 60,
+    width: 1024,
+    height: 768,
+    windowState: "normal",
+  });
+
+  // setWindowState -> minimized, fullscreen, normal
+  const minimized = await runtime.setWindowState("minimized");
+  assert.equal(minimized.bounds.windowState, "minimized");
+
+  // setWindowBounds while minimized must normalize windowState before applying geometry.
+  const resized = await runtime.setWindowBounds({ left: 120, top: 90, width: 900, height: 640 });
+  assert.equal(resized.bounds.windowState, "normal");
+  assert.equal(resized.bounds.left, 120);
+  assert.equal(resized.bounds.top, 90);
+  assert.equal(resized.bounds.width, 900);
+  assert.equal(resized.bounds.height, 640);
+
+  const fsState = await runtime.setWindowState("fullscreen");
+  assert.equal(fsState.bounds.windowState, "fullscreen");
+
+  const normalState = await runtime.setWindowState("normal");
+  assert.equal(normalState.bounds.windowState, "normal");
+
+  await assert.rejects(() => runtime.setWindowState("bogus"), /Invalid windowState/);
+  await assert.rejects(() => runtime.setWindowBounds({ width: 20 }), /width/);
+
+  await runtime.close();
+  assert.equal(runtime.status().running, false);
+});
+
+test("SystemChromeCdpRuntime coalesces concurrent launches, recovers from crash/quit, and wipes only Ditto profile", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-br-life-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  let spawnCount = 0;
+  let activeChild = null;
+  const runtime = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile"),
+    discover: () => ({
+      chromeInstalled: true,
+      recommended: { id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true },
+      fallbacks: [],
+      all: [{ id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true }],
+      installPrompt: { required: false, title: "", message: "", downloadUrl: "" },
+    }),
+    spawnProcess: () => {
+      spawnCount += 1;
+      activeChild = createFakeCdpProcess((msg, child) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.close") {
+          child.quitCleanly();
+          return {};
+        }
+        return {};
+      });
+      return activeChild;
+    },
+  });
+
+  // Single Ditto-controlled browser per Mac: concurrent launch calls coalesce.
+  const [s1, s2] = await Promise.all([runtime.launch(), runtime.launch()]);
+  assert.equal(spawnCount, 1);
+  assert.equal(s1.running, true);
+  assert.equal(s2.running, true);
+
+  // Crash detection -> relaunch recovers cleanly.
+  activeChild.crash(139);
+  assert.equal(runtime.status().state, "crashed");
+  assert.equal(runtime.status().running, false);
+
+  await runtime.relaunch();
+  assert.equal(spawnCount, 2);
+  assert.equal(runtime.status().running, true);
+
+  // Clean manual quit -> stopped, ensureRunning relaunches.
+  activeChild.quitCleanly();
+  assert.equal(runtime.status().state, "stopped");
+  await runtime.ensureRunning();
+  assert.equal(spawnCount, 3);
+
+  // stopAutomation severs CDP without killing other processes.
+  await runtime.stopAutomation("local_stop");
+  assert.equal(runtime.status().running, false);
+  assert.equal(runtime.status().automationPaused, true);
+
+  // wipeProfile removes the Ditto profile directory safely.
+  const markerFile = path.join(tmpDir, "browser-profile", "Cookies");
+  fs.writeFileSync(markerFile, "test");
+  await runtime.wipeProfile();
+  assert.equal(fs.existsSync(path.join(tmpDir, "browser-profile")), false);
+
+  // Symlink profile path is refused.
+  const decoyTarget = path.join(tmpDir, "decoy-user-chrome");
+  fs.mkdirSync(decoyTarget);
+  fs.symlinkSync(decoyTarget, path.join(tmpDir, "browser-profile"));
+  await assert.rejects(() => runtime.launch(), /unsafe|symlink/i);
+  await assert.rejects(() => runtime.wipeProfile(), /symlink/i);
+  assert.equal(fs.existsSync(decoyTarget), true, "decoy user Chrome profile must never be deleted");
+});
