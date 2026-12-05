@@ -485,7 +485,7 @@ export function installFetchRouter<S>(
             init
           )
     if (options.passthrough?.(new URL(request.url), request))
-      return original.call(globalThis, request)
+      return original.call(target, request)
     return router.handle(request)
   }
   target.fetch = routed

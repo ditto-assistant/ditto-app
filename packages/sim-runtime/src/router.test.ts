@@ -308,4 +308,21 @@ describe("review fixes", () => {
       await (await router.handle("/api/items/a%20b")).json()
     ).toEqual({ id: "a b" })
   })
+
+  it("calls a custom target's original fetch with the target as receiver", async () => {
+    const target = {
+      body: "from target",
+      fetch(this: { body: string }, _input: RequestInfo | URL) {
+        return Promise.resolve(new Response(this.body))
+      },
+    } as unknown as { fetch: typeof fetch; body: string }
+    const restore = installFetchRouter(createRouter({ state: {} }), {
+      target,
+      passthrough: () => true,
+    })
+    expect(await (await target.fetch("https://cdn.example.com/a")).text()).toBe(
+      "from target"
+    )
+    restore()
+  })
 })
