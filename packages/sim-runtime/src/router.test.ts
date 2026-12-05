@@ -263,4 +263,67 @@ describe("review fixes", () => {
     await reader.cancel()
     expect(returned).toHaveBeenCalledOnce()
   })
+
+  it("cancels promptly while an async generator has a pending next()", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let cleaned = false
+    async function* source(): AsyncGenerator<SimStreamChunk> {
+      try {
+        yield { data: "first" }
+        await gate
+        yield { data: "second" }
+      } finally {
+        cleaned = true
+      }
+    }
+    const reader = sse(source()).body!.getReader()
+    await reader.read()
+    // The stream is now parked in next() awaiting `gate`; cancel must not
+    // wait for the generator's queued return().
+    const outcome = await Promise.race([
+      reader.cancel().then(() => "cancelled"),
+      new Promise((resolve) => setTimeout(() => resolve("hung"), 200)),
+    ])
+    expect(outcome).toBe("cancelled")
+    release()
+    await vi.waitFor(() => expect(cleaned).toBe(true))
+  })
+
+  it("treats a malformed percent-encoded param as no match, not a URIError", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const onUnhandled = vi.fn()
+    const router = createRouter({ state: {}, onUnhandled }).get(
+      "/api/items/:id",
+      (req) => ({ id: req.params.id })
+    )
+    expect(router.matches("GET", "/api/items/%ED%A0%80")).toBe(false)
+    await expect(router.handle("/api/items/%ED%A0%80")).rejects.toThrow(
+      SimUnhandledRequestError
+    )
+    expect(onUnhandled).toHaveBeenCalledWith({
+      method: "GET",
+      path: "/api/items/%ED%A0%80",
+    })
+    expect(await (await router.handle("/api/items/a%20b")).json()).toEqual({
+      id: "a b",
+    })
+  })
+
+  it("calls a custom target's original fetch with the target as receiver", async () => {
+    const target = {
+      body: "from target",
+      fetch(this: { body: string }, _input: RequestInfo | URL) {
+        return Promise.resolve(new Response(this.body))
+      },
+    } as unknown as { fetch: typeof fetch; body: string }
+    const restore = installFetchRouter(createRouter({ state: {} }), {
+      target,
+      passthrough: () => true,
+    })
+    expect(await (await target.fetch("https://cdn.example.com/a")).text()).toBe(
+      "from target"
+    )
+    restore()
+  })
 })

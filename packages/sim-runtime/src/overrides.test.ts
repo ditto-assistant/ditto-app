@@ -47,6 +47,16 @@ describe("createOverrideRegistry", () => {
     expect(registry.match("/items", "GET")).toBeNull()
   })
 
+  it("never fires a times: 0 override and falls through to older ones", () => {
+    const registry = createOverrideRegistry()
+    registry.set("/items", { status: 500 })
+    registry.set(/items$/, { status: 429, times: 0 })
+    expect(registry.match("/items", "GET")?.status).toBe(500)
+    expect(registry.list().map((entry) => entry.matcher)).toEqual([
+      "str:/items",
+    ])
+  })
+
   it("defaults status to 500 and clears", () => {
     const registry = createOverrideRegistry()
     registry.set("/x", {})
@@ -68,6 +78,26 @@ describe("createOverrideRegistry", () => {
     )
     const registry = createOverrideRegistry({ persistKey: "persisted" })
     expect(registry.match("/a/b", "GET")?.status).toBe(418)
+  })
+
+  it("skips persisted entries with invalid fields", () => {
+    window.localStorage.setItem(
+      "persisted",
+      JSON.stringify([
+        { matcher: "/a", override: { status: 418, method: 7 } },
+        { matcher: "/a", override: { status: 999 } },
+        { matcher: "/a", override: { status: 503.5 } },
+        { matcher: "/a", override: { status: "500" } },
+        { matcher: "/a", override: { status: 503, times: "1" } },
+        { matcher: 42, override: { status: 503 } },
+        { matcher: "/a", override: { status: 409, method: "GET" } },
+      ])
+    )
+    const warn = vi.fn()
+    const registry = createOverrideRegistry({ persistKey: "persisted", warn })
+    expect(registry.match("/a", "GET")?.status).toBe(409)
+    expect(registry.list()).toHaveLength(1)
+    expect(warn).toHaveBeenCalledTimes(5)
   })
 
   it("warns and ignores an unreadable persisted list", () => {

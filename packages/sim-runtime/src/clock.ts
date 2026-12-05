@@ -149,34 +149,53 @@ export function createClock(options: SimClockOptions = {}): SimClock {
           configurable: true,
         },
       })
-      target.Date = SimDate
-
-      if (perf)
-        Object.defineProperty(perf, "now", {
-          configurable: true,
-          writable: true,
-          value: () => clock.perfNow(),
-        })
-
-      restore = () => {
-        restore = undefined
+      const dropLayer = () => {
         const stack = clockLayers.get(target) ?? []
         const index = stack.indexOf(layer)
-        if (index < 0) return
-        stack.splice(index, 1)
+        if (index >= 0) stack.splice(index, 1)
         if (stack.length === 0) clockLayers.delete(target)
-        if (index < stack.length) {
+      }
+      target.Date = SimDate
+      try {
+        if (perf)
+          Object.defineProperty(perf, "now", {
+            configurable: true,
+            writable: true,
+            value: () => clock.perfNow(),
+          })
+      } catch (error) {
+        // `performance.now` cannot be patched (e.g. non-configurable): undo
+        // the Date patch so a failed install leaves the target untouched.
+        target.Date = layer.OriginalDate
+        dropLayer()
+        throw error
+      }
+
+      // Bookkeeping (the layer stack and `restore`) is only dropped once the
+      // patch is fully unwound, so a restore that throws part-way (say, the
+      // target was frozen after install) still reports `installed()` and can
+      // be retried.
+      restore = () => {
+        const stack = clockLayers.get(target) ?? []
+        const index = stack.indexOf(layer)
+        if (index < 0) {
+          restore = undefined
+          return
+        }
+        if (index < stack.length - 1) {
           // Removed out of order: a later clock is still installed on top.
           // Leave its patch in place, but have it restore what this layer
           // found, not this layer's patch.
-          const above = stack[index]
+          const above = stack[index + 1]
           above.OriginalDate = layer.OriginalDate
           above.originalPerfNow = layer.originalPerfNow
+          dropLayer()
+          restore = undefined
           return
         }
         target.Date = layer.OriginalDate
         const originalPerfNow = layer.originalPerfNow
-        if (perf && originalPerfNow) {
+        if (perf && originalPerfNow && perf.now !== originalPerfNow) {
           // Drop the own property so the prototype's now() shows through.
           delete (perf as { now?: unknown }).now
           if (perf.now !== originalPerfNow)
@@ -186,6 +205,8 @@ export function createClock(options: SimClockOptions = {}): SimClock {
               value: originalPerfNow,
             })
         }
+        dropLayer()
+        restore = undefined
       }
       return restore
     },

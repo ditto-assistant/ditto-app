@@ -115,14 +115,21 @@ export function withSimRuntime<C extends NextConfigLike>(
             onlyModule: true,
           }))
         )
-      else
+      else {
+        // `$` makes webpack match the specifier exactly, not as a prefix.
+        // Seams come first so they beat a user prefix alias (webpack tries
+        // aliases in key order), and a colliding user key never replaces one.
+        const seamAliases: Record<string, string> = Object.fromEntries(
+          exact.map((seam) => [`${seam.find}$`, seam.replacement])
+        )
+        const userAliases = (alias ?? {}) as Record<string, string>
         next.resolve.alias = {
+          ...seamAliases,
           ...Object.fromEntries(
-            // `$` makes webpack match the specifier exactly, not as a prefix.
-            exact.map((seam) => [`${seam.find}$`, seam.replacement])
+            Object.entries(userAliases).filter(([key]) => !(key in seamAliases))
           ),
-          ...(alias as Record<string, string> | undefined),
         }
+      }
       if (patterns.length > 0) {
         const Replace = context.webpack?.NormalModuleReplacementPlugin
         if (!Replace)

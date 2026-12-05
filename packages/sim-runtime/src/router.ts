@@ -204,10 +204,17 @@ export function sse(
   let iteratorClosed = false
   // Close the source when the stream stops early (cancel, abort, error), so a
   // generator's `finally` runs and whatever it holds is released.
-  const closeIterator = async () => {
+  // `return()` is fired, not awaited: on an async generator with a pending
+  // `next()` it queues behind that step, so awaiting it would leave the
+  // reader's `cancel()` hanging until the source produces again.
+  const closeIterator = () => {
     if (iteratorClosed) return
     iteratorClosed = true
-    await iterator.return?.()
+    try {
+      void Promise.resolve(iterator.return?.()).catch(() => {})
+    } catch {
+      // A sync iterator's return() threw; nothing left to release.
+    }
   }
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -229,12 +236,12 @@ export function sse(
       } catch (error) {
         if (!cancelled) controller.error(error)
       } finally {
-        await closeIterator().catch(() => {})
+        closeIterator()
       }
     },
     cancel() {
       cancelled = true
-      return closeIterator()
+      closeIterator()
     },
   })
   return new Response(stream, {
@@ -266,6 +273,22 @@ function toResponse(result: unknown, signal: AbortSignal): Response {
   return json(result)
 }
 
+function decodeParams(
+  match: RegExpExecArray,
+  keys: string[]
+): Record<string, string> | null {
+  const params: Record<string, string> = { ...(match.groups ?? {}) }
+  try {
+    keys.forEach((key, i) => {
+      params[key] = decodeURIComponent(match[i + 1] ?? "")
+    })
+  } catch (error) {
+    if (error instanceof URIError) return null
+    throw error
+  }
+  return params
+}
+
 const delay = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason)
@@ -290,10 +313,10 @@ export function createRouter<S>(options: SimRouterOptions<S>): SimRouter<S> {
       if (route.method !== "*" && route.method !== method) continue
       const match = route.regex.exec(path)
       if (!match) continue
-      const params: Record<string, string> = { ...(match.groups ?? {}) }
-      route.keys.forEach((key, i) => {
-        params[key] = decodeURIComponent(match[i + 1] ?? "")
-      })
+      const params = decodeParams(match, route.keys)
+      // A malformed percent-encoding (e.g. `%ED%A0%80`) is no match, so the
+      // request is reported as unhandled instead of escaping as a URIError.
+      if (!params) continue
       return { route, params }
     }
     return null
@@ -471,7 +494,7 @@ export function installFetchRouter<S>(
             init
           )
     if (options.passthrough?.(new URL(request.url), request))
-      return original.call(globalThis, request)
+      return original.call(target, request)
     return router.handle(request)
   }
   target.fetch = routed

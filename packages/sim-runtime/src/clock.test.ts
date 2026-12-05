@@ -151,6 +151,51 @@ describe("overlapping installs", () => {
   })
 })
 
+describe("install/restore failures", () => {
+  it("rolls back the Date patch when performance.now cannot be patched", () => {
+    const realNow = () => 42
+    const perf = {} as { now(): number }
+    Object.defineProperty(perf, "now", {
+      value: realNow,
+      configurable: false,
+      writable: false,
+    })
+    const target = { Date, performance: perf } as ClockTarget
+    const clock = createClock({ start: 1_000, rate: 0 })
+    expect(() => clock.install(target)).toThrow(TypeError)
+    expect(target.Date).toBe(Date)
+    expect(perf.now).toBe(realNow)
+    expect(clock.installed()).toBe(false)
+    // A later clock still installs and restores cleanly on the same target.
+    const other = { Date, performance: { now: realNow } } as ClockTarget
+    const restore = createClock({ start: 5, rate: 0 }).install(other)
+    restore()
+    expect(other.Date).toBe(Date)
+  })
+
+  it("keeps restore bookkeeping when unwinding throws, so it can retry", () => {
+    const realNow = () => 42
+    let refuseDelete = true
+    const perf = new Proxy({ now: realNow } as { now(): number }, {
+      deleteProperty(obj, key) {
+        if (refuseDelete) return false
+        return Reflect.deleteProperty(obj, key)
+      },
+    })
+    const target = { Date, performance: perf } as ClockTarget
+    const clock = createClock({ start: 1_000, rate: 0 })
+    const restore = clock.install(target)
+    expect(() => restore()).toThrow(TypeError)
+    expect(clock.installed()).toBe(true)
+    refuseDelete = false
+    restore()
+    expect(clock.installed()).toBe(false)
+    expect(target.Date).toBe(Date)
+    expect(perf.now).toBe(realNow)
+    expect(clock.install(target)).toBeTypeOf("function")
+  })
+})
+
 describe("determinismFromURL", () => {
   it("treats a blank simClockRate as the default rate, not frozen", () => {
     expect(determinismFromURL("?simClock=0&simClockRate=")).toEqual({
