@@ -56,7 +56,7 @@ import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
 import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_LOCAL_COMPUTERS } from "@/lib/features"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
