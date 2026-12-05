@@ -35,7 +35,7 @@ export interface SecureEnclaveHelper {
 const SECRET_NAME = "device-key-v1"
 const ED25519_SPKI_PREFIX_LEN = 12 // ASN.1 SPKI header before raw 32-byte Ed25519 key
 const HOST_AUTH_CHALLENGE_RE =
-  /^ditto-host-auth-v1\nhost:[0-9a-f-]{36}\nnonce:[A-Za-z0-9_-]{16,128}\npurpose:(?:hostbridge|desktop_egress)\nts:\d{10,12}$/i
+  /^ditto-host-auth-v1\nhost:[0-9a-f-]{36}\nnonce:[A-Za-z0-9_-]{16,128}\npurpose:(?:hostbridge|desktop_egress|desktop_computer)\nts:\d{10,12}$/i
 
 interface StoredDeviceKeyRecord {
   v: 1

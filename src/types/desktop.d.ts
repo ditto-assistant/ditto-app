@@ -231,6 +231,7 @@ export interface DittoDesktopAPI {
   computerLive?: DittoDesktopComputerLiveAPI
   computerLocalPolicy?: DittoDesktopComputerLocalPolicyAPI
   computerPermissions?: DittoDesktopComputerPermissionsAPI
+  computerRelay?: DittoDesktopComputerRelayAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
@@ -789,6 +790,38 @@ export interface DittoDesktopEgressTunnelAPI {
   unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   refreshEnv?(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
+}
+
+export type DesktopComputerRelayResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DesktopComputerRelayStatus {
+  seq?: number
+  state: "off" | "disconnected" | "connecting" | "connected"
+  connected: boolean
+  enabled: boolean
+  localStopped: boolean
+  leaseID: string
+  hostId: string
+  computerId: string
+  deviceId: string
+  detail: string
+  revoked?: boolean
+  replaced?: boolean
+  disabled?: boolean
+  authFailed?: boolean
+}
+
+export interface DittoDesktopComputerRelayAPI {
+  status(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  unlink(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  onStatus(callback: (status: DesktopComputerRelayStatus) => void): () => void
 }
 
 export type DesktopSecurityKeyResult<T> =

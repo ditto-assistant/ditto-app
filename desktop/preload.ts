@@ -6,6 +6,7 @@ import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
 import { computerKillSwitchPreload } from "./preloadComputerKillSwitch"
 import { computerPermissionsPreload } from "./preloadComputerPermissions"
+import { computerRelayPreload } from "./preloadComputerRelay"
 import { edgeNodePreload } from "./preloadEdgeNode"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
@@ -257,6 +258,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   computerLocalPolicy: computerKillSwitchPreload,
   computerPermissions: computerPermissionsPreload,
+  computerRelay: computerRelayPreload,
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {

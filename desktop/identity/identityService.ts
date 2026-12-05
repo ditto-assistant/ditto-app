@@ -599,6 +599,50 @@ export class DesktopIdentity {
     }
   }
 
+  /** Signs a desktop_computer relay challenge for uid if this machine has an enrolled device key. */
+  async signComputerRelayChallenge(
+    uid: string,
+    challenge: string
+  ): Promise<string | null> {
+    if (!isAccountId(uid)) return null
+    if (!challenge.includes("\npurpose:desktop_computer\n")) return null
+    if (!this.deviceKeys.getKeyInfo(uid)) return null
+    try {
+      return await this.deviceKeys.signChallengeAsync(uid, challenge)
+    } catch {
+      return null
+    }
+  }
+
+  /** Returns the enrolled device identity metadata for uid (no private key material). */
+  getDeviceRelayIdentity(uid: string): {
+    hasKey: boolean
+    deviceId: string
+    hostId: string | null
+    keyAlg: "ed25519" | "p256" | null
+    publicKey: string | null
+  } {
+    const deviceId = this.deps.getDeviceId?.() ?? ""
+    if (!isAccountId(uid)) {
+      return {
+        hasKey: false,
+        deviceId,
+        hostId: null,
+        keyAlg: null,
+        publicKey: null,
+      }
+    }
+    const keyInfo = this.deviceKeys.getKeyInfo(uid)
+    const settings = this.deps.vault.readSettings(uid)
+    return {
+      hasKey: Boolean(keyInfo),
+      deviceId,
+      hostId: settings.hostId ?? null,
+      keyAlg: keyInfo?.keyAlg ?? null,
+      publicKey: keyInfo?.publicKey ?? null,
+    }
+  }
+
   /** Wipes the local device keypair and disables auto-reconnect after server revocation. */
   handleDeviceRevoked(uid: string): void {
     if (!isAccountId(uid)) return

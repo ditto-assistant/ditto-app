@@ -1,0 +1,171 @@
+import { render } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type {
+  DesktopComputerRelayStatus,
+  DittoDesktopComputerRelayAPI,
+} from "@/types/desktop"
+
+const [mockUser, setMockUser] = createSignal<{
+  uid: string
+  getIdToken: () => Promise<string>
+} | null>(null)
+const [mockFlag, setMockFlag] = createSignal(false)
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: mockUser }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) =>
+    key === "local_computers" ? mockFlag : () => false,
+}))
+
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://api.heyditto.ai",
+}))
+
+import DesktopComputerRelayController from "./DesktopComputerRelayController"
+
+function makeMockRelayApi() {
+  let listener: ((status: DesktopComputerRelayStatus) => void) | null = null
+  const api: DittoDesktopComputerRelayAPI = {
+    status: vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        seq: 1,
+        state: "disconnected",
+        connected: false,
+        enabled: true,
+        localStopped: false,
+        leaseID: "",
+        hostId: "",
+        computerId: "",
+        deviceId: "dev-1",
+        detail: "disconnected",
+      },
+    }),
+    link: vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        seq: 2,
+        state: "connected",
+        connected: true,
+        enabled: true,
+        localStopped: false,
+        leaseID: "lease-1",
+        hostId: "11111111-1111-1111-1111-111111111111",
+        computerId: "host:11111111-1111-1111-1111-111111111111",
+        deviceId: "dev-1",
+        detail: "connected",
+      },
+    }),
+    unlink: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
+    onStatus: vi.fn((cb) => {
+      listener = cb
+      return () => {
+        listener = null
+      }
+    }),
+  }
+  return {
+    api,
+    emit(st: DesktopComputerRelayStatus) {
+      listener?.(st)
+    },
+  }
+}
+
+describe("DesktopComputerRelayController", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setMockUser(null)
+    setMockFlag(false)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    delete window.dittoDesktop
+  })
+
+  it("does not link while local_computers flag is off", async () => {
+    const { api } = makeMockRelayApi()
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+    } as never
+    setMockUser({
+      uid: "u-1",
+      getIdToken: vi.fn().mockResolvedValue("token-12345678901234567890"),
+    })
+    setMockFlag(false)
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+
+    expect(api.link).not.toHaveBeenCalled()
+    expect(api.unlink).toHaveBeenCalled()
+  })
+
+  it("links when local_computers is on and unlinks on sign-out", async () => {
+    const { api } = makeMockRelayApi()
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+    } as never
+    setMockFlag(true)
+    setMockUser({
+      uid: "u-1",
+      getIdToken: vi.fn().mockResolvedValue("token-12345678901234567890"),
+    })
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(api.link).toHaveBeenCalledWith(
+      "u-1",
+      "token-12345678901234567890",
+      "https://api.heyditto.ai"
+    )
+
+    setMockUser(null)
+    await Promise.resolve()
+    expect(api.unlink).toHaveBeenCalled()
+  })
+
+  it("stops reconnecting when revoked or local-stopped", async () => {
+    const { api, emit } = makeMockRelayApi()
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+    } as never
+    setMockFlag(true)
+    setMockUser({
+      uid: "u-1",
+      getIdToken: vi.fn().mockResolvedValue("token-12345678901234567890"),
+    })
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(api.link).toHaveBeenCalledTimes(1)
+
+    emit({
+      seq: 3,
+      state: "off",
+      connected: false,
+      enabled: false,
+      localStopped: false,
+      leaseID: "",
+      hostId: "",
+      computerId: "",
+      deviceId: "dev-1",
+      detail: "revoked",
+      revoked: true,
+    })
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(api.link).toHaveBeenCalledTimes(1)
+  })
+})
