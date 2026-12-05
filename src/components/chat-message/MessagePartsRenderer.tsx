@@ -2,7 +2,10 @@ import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
-import { FLAG_CHAT_CARD_OPEN_IN_APP } from "@/api/features"
+import {
+  FLAG_CHAT_CARD_OPEN_IN_APP,
+  FLAG_CHAT_LINK_PREVIEWS,
+} from "@/api/features"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
@@ -1009,6 +1012,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   const chatDiscoveryEnabled = useFeature("chat_app_discovery")
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
+  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -2108,7 +2112,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "text":
         return (
-          <MarkdownRenderer math streaming={props.isMessageStreaming}>
+          <MarkdownRenderer
+            math
+            streaming={props.isMessageStreaming}
+            linkPreviews={chatLinkPreviewsEnabled()}
+          >
             {textPartSource(part)}
           </MarkdownRenderer>
         )
@@ -4770,6 +4778,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
+                        linkPreviews={chatLinkPreviewsEnabled()}
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"
