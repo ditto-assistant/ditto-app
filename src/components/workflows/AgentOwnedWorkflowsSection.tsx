@@ -3,6 +3,7 @@ import { Component, createMemo, For, Show } from "solid-js"
 import type { Recipe } from "@/api/recipes"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { openWorkflowTarget } from "./workflowNavigation"
 
 function effectiveOwnerAgentId(recipe: Recipe): string {
@@ -25,8 +26,7 @@ export const AgentOwnedWorkflowsSection: Component<{
   const recipesQ = useRecipesList()
 
   const owned = createMemo(() => {
-    if (!recipesQ.isSuccess) return []
-    const list = recipesQ.data?.recipes ?? []
+    const list = queryData(recipesQ)?.recipes ?? []
     return list.filter((recipe) => {
       if (recipe.status === "draft") return false
       const ownerId = effectiveOwnerAgentId(recipe)

@@ -23,7 +23,12 @@ function sessionIdFromChatHref(href: string | undefined): string | null {
   if (!href) return null
   const trimmed = href.trim()
   const match = /^\/chat\/([^/?#]+)/.exec(trimmed)
-  return match ? decodeURIComponent(match[1]) : null
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
 }
 
 /**

@@ -159,6 +159,7 @@ export const WorkflowRunReportCard: Component<{
           return
         }
       } else if (item.source === "tool_approval" && item.approvalId) {
+        let toolFailedError: string | null = null
         if (approve) {
           const approvalId = item.approvalId
           const res = await resolveApprovalWithPasskeyRetry(
@@ -179,13 +180,9 @@ export const WorkflowRunReportCard: Component<{
           )
           if (res.err) throw res.err
           if (res.ok?.status === "failed") {
-            setItemDecision(
-              key,
-              "failed",
+            toolFailedError =
               res.ok.error ||
-                t(msg("Approved, but the tool reported an error."))
-            )
-            return
+              t(msg("Approved, but the tool reported an error."))
           }
         } else {
           await rejectToolApproval(item.approvalId)
@@ -193,6 +190,10 @@ export const WorkflowRunReportCard: Component<{
         void queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
         void queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        if (toolFailedError) {
+          setItemDecision(key, "failed", toolFailedError)
+          return
+        }
       } else {
         throw new Error(
           t(
