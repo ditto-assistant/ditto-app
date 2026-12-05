@@ -7,7 +7,7 @@
  */
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { dirname, resolve } from "node:path"
-import { launch, newPage, openDittoChat, Scene, scrollTo, setCursor, sleep } from "../../scripts/record-lib"
+import { launch, newPage, openDittoChat, Scene, scrollTo, setCursor, sleep } from "../../../../../packages/video-engine/src/record-lib"
 
 const W = resolve(process.argv[2] ?? ".tmp/demo-video/discord-byob")
 const SITE = pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "site")).href + "/"

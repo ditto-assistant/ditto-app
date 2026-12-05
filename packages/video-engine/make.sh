@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # One command from a recording script + manifest to a finished MP4.
-#   .agents/skills/demo-video/scripts/make.sh <example-dir> [work-dir]
-# Expects the simulator build served on 127.0.0.1:3011 (see SKILL.md) and the
-# logo intro/outro in <work-dir>/assets if the manifest names them.
+#   packages/video-engine/make.sh <project-dir> [work-dir]
+# Expects the simulator build served on 127.0.0.1:3011 (see the demo-video
+# skill) and the logo intro/outro in <work-dir>/assets if the manifest names
+# them. Each step is one video-engine CLI command (see README.md).
 set -euo pipefail
-repo="$(git rev-parse --show-toplevel)"
-here="$repo/.agents/skills/demo-video/scripts"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(git -C "$here" rev-parse --show-toplevel)"
 ex="$(cd "$1" && pwd)"
 slug="$(basename "$ex")"
 work="$(mkdir -p "${2:-$repo/.tmp/demo-video/$slug}" && cd "${2:-$repo/.tmp/demo-video/$slug}" && pwd)"
-py=(uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro-onnx python -I)
+ve="$here/bin/video-engine"
 
 cd "$repo"
-"${py[@]}" "$here/tts.py" "$ex/video.json" "$work"
-bun "$here/render-chrome.ts" "$ex/video.json" "$work"
-bun "$ex/record.ts" "$work"
-"${py[@]}" "$here/build.py" "$ex/video.json" "$work"
+"$ve" tts "$ex" --work "$work"
+"$ve" chrome "$ex" --work "$work"
+"$ve" record "$ex" --work "$work"
+"$ve" build "$ex" --work "$work"

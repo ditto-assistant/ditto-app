@@ -10,7 +10,7 @@
  * usage: bun record.ts <work-dir>
  */
 import { resolve } from "node:path"
-import { launch, newContext, newPage, openDittoChat, Scene, scrollTo, setCursor, SIM_URL, sleep } from "../../scripts/record-lib"
+import { launch, newContext, newPage, openDittoChat, Scene, scrollTo, setCursor, SIM_URL, sleep } from "../../../../../packages/video-engine/src/record-lib"
 
 const W = resolve(process.argv[2] ?? ".tmp/demo-video/share-memory")
 const SIM = `${SIM_URL}/`

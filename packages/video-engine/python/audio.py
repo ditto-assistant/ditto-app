@@ -1,4 +1,4 @@
-"""Soundtrack for build.py: voiceover, music and UI sounds (see ../SKILL.md).
+"""Soundtrack for build.py: voiceover, music and UI sounds (see ../README.md).
 
 Three manifest blocks drive it, and all are optional:
 
