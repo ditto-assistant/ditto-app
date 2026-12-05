@@ -740,9 +740,31 @@ export function handBackSimulatorComputer(computerId: string, note?: string) {
 export function resumeSimulatorComputerControl(computerId: string) {
   const host = findSimHostByComputerId(computerId)
   if (!host) return null
+  const nowIso = new Date().toISOString()
+  if (host.controlState === "human") {
+    return {
+      computerId: `host:${host.id}`,
+      state: "human" as const,
+      pausedReason: "",
+      updatedAt: nowIso,
+    }
+  }
+  const wasPaused = host.controlState === "paused"
   host.controlState = "agent"
   host.controlPausedReason = ""
-  const nowIso = new Date().toISOString()
+  if (wasPaused) {
+    simActions.unshift({
+      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId: `host:${host.id}`,
+      toolName: "control_resumed",
+      actionClass: "lifecycle",
+      summary: "Resumed Ditto control",
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: nowIso,
+      createdAt: nowIso,
+    })
+  }
   return {
     computerId: `host:${host.id}`,
     state: "agent" as const,

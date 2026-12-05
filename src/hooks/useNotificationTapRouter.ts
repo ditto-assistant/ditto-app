@@ -4,6 +4,7 @@ import {
   openWorkflowTarget,
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
@@ -16,6 +17,7 @@ import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGrap
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   type RequestedThread,
   requestFileSuggestionReview,
@@ -91,6 +93,7 @@ export function parseNotification(
 export function useNotificationTapRouter() {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const [pendingJobTarget, setPendingJobTarget] = createSignal<{
     jobId: string
@@ -260,9 +263,21 @@ export function useNotificationTapRouter() {
       resourceType === "tool_approval"
     ) {
       const computerId = dataString(data, "computerId", "computer_id")
-      if (computerId.startsWith("host:")) {
-        const rawX = Number(data.targetX ?? data.target_x)
-        const rawY = Number(data.targetY ?? data.target_y)
+      if (localComputersEnabled() && computerId.startsWith("host:")) {
+        const parseCoord = (value: unknown): number | undefined => {
+          if (value === null || value === undefined) return undefined
+          if (typeof value === "string" && value.trim() === "") return undefined
+          const n = Number(value)
+          return Number.isFinite(n) ? n : undefined
+        }
+        const parsedX = parseCoord(data.targetX ?? data.target_x)
+        const parsedY = parseCoord(data.targetY ?? data.target_y)
+        const parsedW = parseCoord(
+          data.targetFrameWidth ?? data.target_frame_width
+        )
+        const parsedH = parseCoord(
+          data.targetFrameHeight ?? data.target_frame_height
+        )
         const targetLabel = dataString(
           data,
           "targetLabel",
@@ -277,7 +292,7 @@ export function useNotificationTapRouter() {
           "resourceId",
           "resource_id"
         )
-        const hasCoords = Number.isFinite(rawX) && Number.isFinite(rawY)
+        const hasCoords = parsedX !== undefined && parsedY !== undefined
         requestLocalComputerLiveView({
           computerId,
           computerName:
@@ -285,8 +300,10 @@ export function useNotificationTapRouter() {
           focusTarget:
             hasCoords || targetLabel || approvalId
               ? {
-                  x: hasCoords ? rawX : undefined,
-                  y: hasCoords ? rawY : undefined,
+                  x: hasCoords ? parsedX : undefined,
+                  y: hasCoords ? parsedY : undefined,
+                  frameWidth: parsedW,
+                  frameHeight: parsedH,
                   label: targetLabel || undefined,
                   approvalId: approvalId || undefined,
                 }

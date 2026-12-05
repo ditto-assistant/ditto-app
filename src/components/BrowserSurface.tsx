@@ -33,7 +33,10 @@ import {
 } from "@/api/browserSessions"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { ComputerHeaderPicker } from "@/components/computers/ComputerHeaderPicker"
-import { LocalComputerLiveView } from "@/components/computers/LocalComputerLiveView"
+import {
+  LocalComputerLiveView,
+  type LocalStreamState,
+} from "@/components/computers/LocalComputerLiveView"
 import { Button } from "@/components/ui/button"
 import { useFeature } from "@/hooks/useFeatures"
 import { isDesktopApp } from "@/lib/platform"
@@ -113,8 +116,11 @@ export default function BrowserSurface() {
   const [maximized, setMaximized] = createSignal(false)
   const [handingBack, setHandingBack] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
+  const [localStreamState, setLocalStreamState] =
+    createSignal<LocalStreamState>("connecting")
+  const pendingLocalComputerRequest = () => requestedLocalComputer?.()
   const localComputer = () =>
-    localComputersEnabled() ? requestedLocalComputer?.() : undefined
+    localComputersEnabled() ? pendingLocalComputerRequest() : undefined
   const activeComputerSessionID = () => {
     const req = requestedBrowserSession?.()
     if (req) return isDesktopBrowserSession(req) ? req.id : undefined
@@ -134,7 +140,9 @@ export default function BrowserSurface() {
   const session = createMemo(() => {
     const gen = generation()
     const seq = ++sessionRequestSeq
-    if (browserOpen?.() === false || localComputer()) {
+    // Never fall through to provisioning a cloud browser session when a local
+    // Mac view was requested, even if the feature flag is off or turned off.
+    if (browserOpen?.() === false || pendingLocalComputerRequest()) {
       return Promise.resolve({
         seq,
         value: undefined,
@@ -676,6 +684,16 @@ export default function BrowserSurface() {
   }
 
   const desktopStatusDotClass = () => {
+    if (localComputer()) {
+      const s = localStreamState()
+      if (s === "permissions_needed" || s === "offline" || s === "error") {
+        return "size-2 shrink-0 rounded-full bg-destructive"
+      }
+      if (s === "connecting" || s === "stopped") {
+        return "size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
+      }
+      return "size-2 shrink-0 rounded-full bg-emerald-500"
+    }
     if (disconnected() || connectionError()) {
       return "size-2 shrink-0 rounded-full bg-destructive"
     }
@@ -981,6 +999,10 @@ export default function BrowserSurface() {
               computerId={req.computerId}
               computerName={req.computerName}
               focusTarget={req.focusTarget}
+              minimized={minimized()}
+              onStateChange={({ streamState: next }) =>
+                setLocalStreamState(next)
+              }
             />
           </div>
         )}

@@ -32,9 +32,11 @@ import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
 import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { requestLocalComputerLiveView } from "@/hooks/useHomeScreen"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
@@ -360,6 +362,7 @@ export const ToolApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const liveMode = useOptionalLiveMode()
   const queryClient = useQueryClient()
   const approvalId = () => props.proposal.spec.approvalId
@@ -663,6 +666,7 @@ export const ToolApprovalCard: Component<{
   })
 
   const localComputerId = () => {
+    if (!localComputersEnabled()) return undefined
     const id = row()?.computerId
     return id && id.startsWith("host:") ? id : undefined
   }
@@ -670,9 +674,25 @@ export const ToolApprovalCard: Component<{
     const computerId = localComputerId()
     if (!computerId) return
     const currentArgs = args()
-    const rawX = Number(currentArgs.x ?? currentArgs.targetX)
-    const rawY = Number(currentArgs.y ?? currentArgs.targetY)
-    const hasCoords = Number.isFinite(rawX) && Number.isFinite(rawY)
+    const parseCoord = (value: unknown): number | undefined => {
+      if (value === null || value === undefined) return undefined
+      if (typeof value === "string" && value.trim() === "") return undefined
+      const n = Number(value)
+      return Number.isFinite(n) ? n : undefined
+    }
+    const parsedX = parseCoord(currentArgs.x ?? currentArgs.targetX)
+    const parsedY = parseCoord(currentArgs.y ?? currentArgs.targetY)
+    const parsedW = parseCoord(
+      currentArgs.frameWidth ??
+        currentArgs.screenWidth ??
+        currentArgs.screenshotWidth
+    )
+    const parsedH = parseCoord(
+      currentArgs.frameHeight ??
+        currentArgs.screenHeight ??
+        currentArgs.screenshotHeight
+    )
+    const hasCoords = parsedX !== undefined && parsedY !== undefined
     const label =
       (typeof currentArgs.app === "string" && currentArgs.app.trim()) ||
       (typeof currentArgs.targetApp === "string" &&
@@ -681,8 +701,10 @@ export const ToolApprovalCard: Component<{
     requestLocalComputerLiveView({
       computerId,
       focusTarget: {
-        x: hasCoords ? rawX : undefined,
-        y: hasCoords ? rawY : undefined,
+        x: hasCoords ? parsedX : undefined,
+        y: hasCoords ? parsedY : undefined,
+        frameWidth: parsedW,
+        frameHeight: parsedH,
         label,
         approvalId: approvalId(),
       },

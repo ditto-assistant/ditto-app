@@ -78,6 +78,8 @@ const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
 export interface LocalComputerFocusTarget {
   x?: number
   y?: number
+  frameWidth?: number
+  frameHeight?: number
   label?: string
   approvalId?: string
 }

@@ -673,9 +673,13 @@ computerRelayHandle = registerComputerRelay({
     desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
   onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
   onPermissionLapse: (lapse) => {
+    const confirmedScreenRecording =
+      process.platform === "darwin"
+        ? systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : lapse.screenRecording
     onComputerUsePermissionsChange({
       accessibility: lapse.accessibility,
-      screenRecording: lapse.screenRecording,
+      screenRecording: confirmedScreenRecording,
       checkedAt: lapse.checkedAt,
     })
   },

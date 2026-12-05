@@ -425,11 +425,11 @@ class ComputerRelay {
       } else if (frame.method === "call") {
         const session = this.sessions.get(frame.turnID);
         if (!session) throw new Error();
-        this.liveStream?.markSyntheticInput();
+        this.liveStream?.beginSyntheticInput?.();
         try {
           result = await session.call(frame.params?.name, frame.params?.arguments);
         } finally {
-          this.liveStream?.markSyntheticInput();
+          this.liveStream?.endSyntheticInput?.();
         }
       } else if (frame.method === "close") {
         this.opening.delete(frame.turnID);

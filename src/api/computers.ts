@@ -353,15 +353,18 @@ export async function mintComputerLiveViewToken(
 }
 
 export function buildComputerLiveViewWSUrl(wsPath: string): string {
-  const base = getAPIBaseURL()
-  const resolved = new URL(
-    wsPath,
-    base ||
-      (typeof window !== "undefined"
-        ? window.location.origin
-        : "https://api.heyditto.ai")
-  )
-  resolved.protocol = resolved.protocol === "https:" ? "wss:" : "ws:"
+  const base =
+    getAPIBaseURL() ||
+    (typeof window !== "undefined" ? window.location.origin : "")
+  if (!base && !/^wss?:\/\//i.test(wsPath)) {
+    throw new Error("API base URL is not configured for live view")
+  }
+  const resolved = base ? new URL(wsPath, base) : new URL(wsPath)
+  if (resolved.protocol === "https:") {
+    resolved.protocol = "wss:"
+  } else if (resolved.protocol === "http:") {
+    resolved.protocol = "ws:"
+  }
   return resolved.toString()
 }
 

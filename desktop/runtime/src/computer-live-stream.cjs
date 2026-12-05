@@ -144,6 +144,16 @@ class ComputerLiveStreamManager {
     this.lastSyntheticInputAt = this.now()
   }
 
+  beginSyntheticInput() {
+    this.activeSyntheticCalls = (this.activeSyntheticCalls || 0) + 1
+    this.lastSyntheticInputAt = this.now()
+  }
+
+  endSyntheticInput() {
+    this.activeSyntheticCalls = Math.max(0, (this.activeSyntheticCalls || 0) - 1)
+    this.lastSyntheticInputAt = this.now()
+  }
+
   setControlState(state) {
     if (state !== "agent" && state !== "human" && state !== "paused") return
     this.controlState = state
@@ -184,9 +194,6 @@ class ComputerLiveStreamManager {
   pollLocalInput() {
     if (this.controlState !== "agent" || !this.getSystemIdleTime) return
     const nowMs = this.now()
-    if (nowMs - this.lastSyntheticInputAt < SYNTHETIC_SUPPRESS_MS) {
-      return
-    }
     let idle
     try {
       idle = Number(this.getSystemIdleTime())
@@ -194,6 +201,15 @@ class ComputerLiveStreamManager {
       return
     }
     if (!Number.isFinite(idle)) return
+    if (
+      (this.activeSyntheticCalls || 0) > 0 ||
+      nowMs - this.lastSyntheticInputAt < SYNTHETIC_SUPPRESS_MS
+    ) {
+      // Keep baseline idle updated during synthetic calls so ending the call
+      // does not compare post-call idle (0s) against stale pre-call idle.
+      this.lastIdleSeconds = idle
+      return
+    }
     const prev = this.lastIdleSeconds
     this.lastIdleSeconds = idle
     // A drop in idle time (e.g. from >=1s to 0s) outside a synthetic input window
@@ -221,10 +237,12 @@ class ComputerLiveStreamManager {
     targetFps = DEFAULT_FPS,
   }) {
     if (typeof streamId !== "string" || !streamId) return
-    this.stopStream(streamId, "replaced", false)
-
     const resolvedSourceKind = this.sources.has(source) ? source : "screen"
     const sourceImpl = this.sources.get(resolvedSourceKind)
+    const existing = this.streams.get(streamId)
+    this.stopStream(streamId, "replaced", false, {
+      keepSource: Boolean(existing && existing.sourceImpl === sourceImpl),
+    })
     if (!sourceImpl) {
       this.send({
         type: "live.status",
@@ -318,7 +336,7 @@ class ComputerLiveStreamManager {
     }
   }
 
-  stopStream(streamId, reason = "stopped", notify = false) {
+  stopStream(streamId, reason = "stopped", notify = false, { keepSource = false } = {}) {
     const state = this.streams.get(streamId)
     if (!state) return
     state.stopped = true
@@ -327,7 +345,14 @@ class ComputerLiveStreamManager {
       state.timer = null
     }
     this.streams.delete(streamId)
-    if (typeof state.sourceImpl?.stop === "function") {
+    let sourceStillInUse = false
+    for (const other of this.streams.values()) {
+      if (other.sourceImpl === state.sourceImpl) {
+        sourceStillInUse = true
+        break
+      }
+    }
+    if (!keepSource && !sourceStillInUse && typeof state.sourceImpl?.stop === "function") {
       try {
         void Promise.resolve(state.sourceImpl.stop()).catch(() => {})
       } catch {
@@ -409,11 +434,12 @@ class ComputerLiveStreamManager {
       if (!frame || !frame.data || !frame.width || !frame.height) {
         state.consecutiveEmpty += 1
         if (state.consecutiveEmpty >= 3) {
-          // Verify whether Screen Recording permission lapsed rather than failing silently.
+          // Verify whether Screen Recording permission lapsed rather than
+          // misreporting a transient empty capture (asleep/locked display) as revoked.
           if (typeof state.sourceImpl.checkPermission === "function") {
             const perm = await state.sourceImpl.checkPermission().catch(() => null)
             if (state.stopped) return
-            if (perm && perm.granted !== true) {
+            if (perm && perm.granted === false) {
               await this.handlePermissionLapse(
                 state,
                 perm.code || "screen_recording_lapsed",
@@ -422,11 +448,9 @@ class ComputerLiveStreamManager {
               return
             }
           }
-          await this.handlePermissionLapse(
-            state,
-            "screen_recording_lapsed",
-            "Unable to capture the Mac display. Confirm Screen Recording permission is granted to Ditto.",
-          )
+          // Permission is still granted (or unknown): treat as transient capture failure and retry.
+          state.consecutiveEmpty = 0
+          this.logError("Live view capture returned empty frames while Screen Recording permission is granted")
           return
         }
         return

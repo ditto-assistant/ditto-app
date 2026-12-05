@@ -104,12 +104,14 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   let containerEl: HTMLDivElement | undefined
   let imgEl: HTMLImageElement | undefined
   let longPressTimer: ReturnType<typeof setTimeout> | undefined
+  let pendingClickTimer: ReturnType<typeof setTimeout> | undefined
   let hintTimer: ReturnType<typeof setTimeout> | undefined
   let lastTapAt = 0
   let lastTapPoint: { x: number; y: number } | null = null
   let pointerDownPoint: { x: number; y: number; at: number } | null = null
   let longPressFired = false
   let twoFingerStartY: number | null = null
+  let twoFingerGestureActive = false
 
   const viewerSessionId =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -375,6 +377,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
         cancelled = true
         resizeObserver?.disconnect()
         clearTimeout(longPressTimer)
+        clearTimeout(pendingClickTimer)
         clearTimeout(hintTimer)
         closeSocket(true)
       })
@@ -533,7 +536,11 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     PointerEvent
   > = (event) => {
     clearTimeout(longPressTimer)
-    if (controlState() !== "human" || !pointerDownPoint) {
+    if (
+      controlState() !== "human" ||
+      !pointerDownPoint ||
+      twoFingerGestureActive
+    ) {
       pointerDownPoint = null
       return
     }
@@ -542,11 +549,15 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     if (longPressFired) return
     const end = mapPointerToMacCoords(event.clientX, event.clientY) ?? start
     if (event.button === 2) {
+      clearTimeout(pendingClickTimer)
       dispatchInput("right_click", { x: end.x, y: end.y })
       return
     }
     const dist = Math.hypot(end.x - start.x, end.y - start.y)
     if (dist > 18) {
+      clearTimeout(pendingClickTimer)
+      lastTapAt = 0
+      lastTapPoint = null
       dispatchInput("drag", {
         from_x: start.x,
         from_y: start.y,
@@ -561,13 +572,18 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       now - lastTapAt < 320 &&
       Math.hypot(end.x - lastTapPoint.x, end.y - lastTapPoint.y) < 20
     if (isDouble) {
+      clearTimeout(pendingClickTimer)
       lastTapAt = 0
       lastTapPoint = null
       dispatchInput("double_click", { x: end.x, y: end.y })
     } else {
       lastTapAt = now
       lastTapPoint = end
-      dispatchInput("click", { x: end.x, y: end.y })
+      clearTimeout(pendingClickTimer)
+      pendingClickTimer = setTimeout(() => {
+        pendingClickTimer = undefined
+        dispatchInput("click", { x: end.x, y: end.y })
+      }, 320)
     }
   }
 
@@ -588,6 +604,17 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     })
   }
 
+  const onStageTouchStart: JSX.EventHandlerUnion<HTMLDivElement, TouchEvent> = (
+    event
+  ) => {
+    if (event.touches.length >= 2) {
+      twoFingerGestureActive = true
+      pointerDownPoint = null
+      clearTimeout(longPressTimer)
+      clearTimeout(pendingClickTimer)
+    }
+  }
+
   const onStageTouchMove: JSX.EventHandlerUnion<HTMLDivElement, TouchEvent> = (
     event
   ) => {
@@ -595,6 +622,10 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       twoFingerStartY = null
       return
     }
+    twoFingerGestureActive = true
+    pointerDownPoint = null
+    clearTimeout(longPressTimer)
+    clearTimeout(pendingClickTimer)
     const midY = (event.touches[0].clientY + event.touches[1].clientY) / 2
     if (twoFingerStartY === null) {
       twoFingerStartY = midY
@@ -649,9 +680,17 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       return undefined
     }
     const m = frameMetrics()
-    if (m.width <= 0 || m.height <= 0) return undefined
-    const leftPct = Math.max(2, Math.min(98, (target.x / m.width) * 100))
-    const topPct = Math.max(2, Math.min(98, (target.y / m.height) * 100))
+    const baseW =
+      typeof target.frameWidth === "number" && target.frameWidth > 0
+        ? target.frameWidth
+        : m.width
+    const baseH =
+      typeof target.frameHeight === "number" && target.frameHeight > 0
+        ? target.frameHeight
+        : m.height
+    if (baseW <= 0 || baseH <= 0) return undefined
+    const leftPct = Math.max(2, Math.min(98, (target.x / baseW) * 100))
+    const topPct = Math.max(2, Math.min(98, (target.y / baseH) * 100))
     return {
       left: `${leftPct}%`,
       top: `${topPct}%`,
@@ -819,9 +858,19 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
         onPointerMove={onStagePointerMove}
         onPointerUp={onStagePointerUp}
         onWheel={onStageWheel}
+        onTouchStart={onStageTouchStart}
         onTouchMove={onStageTouchMove}
-        onTouchEnd={() => {
+        onTouchEnd={(event) => {
           twoFingerStartY = null
+          if (event.touches.length === 0) {
+            twoFingerGestureActive = false
+          }
+        }}
+        onTouchCancel={() => {
+          twoFingerStartY = null
+          twoFingerGestureActive = false
+          pointerDownPoint = null
+          clearTimeout(longPressTimer)
         }}
         onContextMenu={(e) => e.preventDefault()}
         data-testid="live-view-stage"

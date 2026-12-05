@@ -93,10 +93,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
   const viewedComputer = () => {
     const localReq = requestedLocalComputer?.()
     if (localReq) {
-      return (
-        computers().find((item) => item.id === localReq.computerId) ??
-        selectedComputer()
-      )
+      return computers().find((item) => item.id === localReq.computerId)
     }
     return selectedComputer()
   }

@@ -109,18 +109,28 @@ export function registerComputerRelay(
           types: ["screen"],
           thumbnailSize: { width: maxWidth, height: maxHeight },
         })
-        const first = sources[0]
-        if (!first || first.thumbnail.isEmpty()) return null
-        const size = first.thumbnail.getSize()
+        const primaryId = primary ? String(primary.id) : ""
+        const matchedSource =
+          (primaryId
+            ? sources.find((s) => String(s.display_id ?? "") === primaryId)
+            : undefined) ?? sources[0]
+        if (!matchedSource || matchedSource.thumbnail.isEmpty()) return null
+        const size = matchedSource.thumbnail.getSize()
         if (!size.width || !size.height) return null
-        const jpeg = first.thumbnail.toJPEG(quality)
+        const jpeg = matchedSource.thumbnail.toJPEG(quality)
         if (!jpeg || jpeg.length === 0) return null
+        const matchedDisplay =
+          screen
+            .getAllDisplays()
+            .find(
+              (d) => String(d.id) === String(matchedSource.display_id ?? "")
+            ) ?? primary
         return {
           mimeType: "image/jpeg",
           data: jpeg.toString("base64"),
           width: size.width,
           height: size.height,
-          scaleFactor: primary?.scaleFactor ?? 1,
+          scaleFactor: matchedDisplay?.scaleFactor ?? 1,
         }
       }
       const getScreenPermissionStatus = () => {
