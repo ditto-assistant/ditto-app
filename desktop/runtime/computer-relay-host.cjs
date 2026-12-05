@@ -80,10 +80,12 @@ function createComputerRelayHost({
   function status() {
     const base = relay ? relay.status() : lastState
     const service = getComputerService?.()
-    const browserDriver = typeof getBrowserDriver === "function" ? getBrowserDriver() : null
+    const browserDriver =
+      typeof getBrowserDriver === "function" ? getBrowserDriver() : null
     const serviceEnabled = Boolean(service?.enabled || browserDriver?.enabled)
     const localStopped = Boolean(
-      (service?.localPolicy || browserDriver?.localPolicy)?.status().localStopped
+      (service?.localPolicy || browserDriver?.localPolicy)?.status()
+        .localStopped
     )
     const state = base.connected
       ? "connected"
@@ -156,7 +158,8 @@ function createComputerRelayHost({
       return status()
     }
     const service = getComputerService?.()
-    const browserDriver = typeof getBrowserDriver === "function" ? getBrowserDriver() : null
+    const browserDriver =
+      typeof getBrowserDriver === "function" ? getBrowserDriver() : null
     const policy = service?.localPolicy || browserDriver?.localPolicy
     if (!service?.enabled && !browserDriver?.enabled) {
       stopRelay("Computer Use is not enabled on this Mac.")
@@ -216,7 +219,10 @@ function createComputerRelayHost({
       },
       logError,
     })
-    if (browserDriver && typeof browserDriver.createLiveViewSource === "function") {
+    if (
+      browserDriver &&
+      typeof browserDriver.createLiveViewSource === "function"
+    ) {
       liveStream.registerSource("browser", browserDriver.createLiveViewSource())
     }
     relay = new ComputerRelay({

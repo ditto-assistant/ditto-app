@@ -281,12 +281,25 @@ class LocalBrowserDriver {
       preferredIndex >= 0 &&
       preferredIndex < pages.length
     ) {
+      this.activeTargetId = pages[preferredIndex].targetId;
       return pages[preferredIndex];
     }
     const existing = pages.find((p) => p.targetId === this.activeTargetId);
     if (existing) return existing;
     this.activeTargetId = pages[0].targetId;
     return pages[0];
+  }
+
+  async _resolveTargetById(targetId, preferredIndex = null) {
+    if (typeof targetId === "string" && targetId) {
+      const pages = await this._listPageTargets();
+      const matched = pages.find((p) => p.targetId === targetId);
+      if (matched) {
+        this.activeTargetId = matched.targetId;
+        return matched;
+      }
+    }
+    return this._ensureActiveTarget(preferredIndex);
   }
 
   async _ensureSession(targetId) {
@@ -492,17 +505,14 @@ class LocalBrowserDriver {
 
     await this._ensureRuntime();
 
-    // Human live-view takeover input skips agent-level origin prompt rules but
-    // STILL enforces localStopped and built-in denied schemes via localPolicy.
-    if (action === "human_input") {
-      return this._handleHumanInput(args);
-    }
-
     const navAction = isNavigationAction(action, args);
     const observeAction = isObserveAction(action, args);
 
-    // Inspect REAL CDP target state immediately before dispatch.
+    // Inspect REAL CDP target state immediately before dispatch (including
+    // human_input so local denied origins, built-in schemes, and expectedOrigin
+    // TOCTOU checks are enforced consistently).
     const currentTarget = await this.inspectTarget(toolName, args);
+    const inspectedTargetId = currentTarget.targetId || "";
     const realUrl = currentTarget.url || "";
     const realOrigin = currentTarget.origin || "";
 
@@ -583,34 +593,37 @@ class LocalBrowserDriver {
           result = await this._handleNavigate(args);
           break;
         case "snapshot":
-          result = await this._handleSnapshot(args);
+          result = await this._handleSnapshot(args, inspectedTargetId);
           break;
         case "screenshot":
-          result = await this._handleScreenshot(args);
+          result = await this._handleScreenshot(args, inspectedTargetId);
           break;
         case "click":
-          result = await this._handleClick(args);
+          result = await this._handleClick(args, inspectedTargetId);
           break;
         case "type":
-          result = await this._handleType(args, currentTarget);
+          result = await this._handleType(args, inspectedTargetId);
           break;
         case "press":
-          result = await this._handlePress(args);
+          result = await this._handlePress(args, inspectedTargetId);
           break;
         case "scroll":
-          result = await this._handleScroll(args);
+          result = await this._handleScroll(args, inspectedTargetId);
           break;
         case "back":
-          result = await this._handleHistoryStep(-1);
+          result = await this._handleHistoryStep(-1, inspectedTargetId);
           break;
         case "forward":
-          result = await this._handleHistoryStep(1);
+          result = await this._handleHistoryStep(1, inspectedTargetId);
           break;
         case "reload":
-          result = await this._handleReload();
+          result = await this._handleReload(inspectedTargetId);
           break;
         case "wait":
           result = await this._handleWait(args);
+          break;
+        case "human_input":
+          result = await this._handleHumanInput(args, inspectedTargetId);
           break;
         case "takeover":
           result = makeMcpResult(
@@ -767,8 +780,9 @@ class LocalBrowserDriver {
     return this._handleSnapshot({ ...args, includeScreenshot: Boolean(args.screenshot) });
   }
 
-  async _handleSnapshot(args = {}) {
-    const target = await this._ensureActiveTarget(
+  async _handleSnapshot(args = {}, targetId = "") {
+    const target = await this._resolveTargetById(
+      targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
     const sessionId = await this._ensureSession(target.targetId);
@@ -895,15 +909,20 @@ class LocalBrowserDriver {
         },
         { sessionId },
       );
-      if (jpegRes?.data) {
-        return { mimeType: "image/jpeg", data: jpegRes.data };
+      const jpegData = typeof jpegRes?.data === "string" ? jpegRes.data : "";
+      if (!jpegData || Buffer.byteLength(jpegData, "base64") > MAX_SCREENSHOT_BYTES) {
+        throw new Error(
+          `Browser screenshot exceeds maximum allowed size (${MAX_SCREENSHOT_BYTES} bytes).`,
+        );
       }
+      return { mimeType: "image/jpeg", data: jpegData };
     }
     return { mimeType: "image/png", data };
   }
 
-  async _handleScreenshot(args = {}) {
-    const target = await this._ensureActiveTarget(
+  async _handleScreenshot(args = {}, targetId = "") {
+    const target = await this._resolveTargetById(
+      targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
     const sessionId = await this._ensureSession(target.targetId);
@@ -985,8 +1004,11 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handleClick(args) {
-    const target = await this._ensureActiveTarget();
+  async _handleClick(args, targetId = "") {
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
     const sessionId = await this._ensureSession(target.targetId);
     const point = await this._locateElementPoint(sessionId, args);
     await this._dispatchMouseClick(sessionId, point.x, point.y);
@@ -1004,9 +1026,12 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handleType(args) {
+  async _handleType(args, targetId = "") {
     const text = typeof args.text === "string" ? args.text : "";
-    const target = await this._ensureActiveTarget();
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
     const sessionId = await this._ensureSession(target.targetId);
 
     if (args.ref || args.selector || args.target || (typeof args.x === "number" && typeof args.y === "number")) {
@@ -1087,8 +1112,11 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handlePress(args) {
-    const target = await this._ensureActiveTarget();
+  async _handlePress(args, targetId = "") {
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
     const sessionId = await this._ensureSession(target.targetId);
     await this._dispatchKey(sessionId, args.key);
     return makeMcpResult(
@@ -1097,8 +1125,11 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handleScroll(args) {
-    const target = await this._ensureActiveTarget();
+  async _handleScroll(args, targetId = "") {
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
     const sessionId = await this._ensureSession(target.targetId);
     const direction = typeof args.direction === "string" ? args.direction.trim().toLowerCase() : "down";
     const amount = Math.max(50, Math.min(5000, Number(args.amount) || DEFAULT_SCROLL_PX));
@@ -1131,8 +1162,8 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handleHistoryStep(delta) {
-    const target = await this._ensureActiveTarget();
+  async _handleHistoryStep(delta, targetId = "") {
+    const target = await this._resolveTargetById(targetId);
     const sessionId = await this._ensureSession(target.targetId);
     const hist = await this.runtime.sendCdp("Page.getNavigationHistory", {}, { sessionId });
     const entries = Array.isArray(hist?.entries) ? hist.entries : [];
@@ -1146,15 +1177,15 @@ class LocalBrowserDriver {
       { sessionId },
     );
     await this._waitForDocumentReady(sessionId, 10_000);
-    return this._handleSnapshot({});
+    return this._handleSnapshot({}, target.targetId);
   }
 
-  async _handleReload() {
-    const target = await this._ensureActiveTarget();
+  async _handleReload(targetId = "") {
+    const target = await this._resolveTargetById(targetId);
     const sessionId = await this._ensureSession(target.targetId);
     await this.runtime.sendCdp("Page.reload", {}, { sessionId });
     await this._waitForDocumentReady(sessionId, 10_000);
-    return this._handleSnapshot({});
+    return this._handleSnapshot({}, target.targetId);
   }
 
   async _handleWait(args) {
@@ -1163,10 +1194,33 @@ class LocalBrowserDriver {
     return makeMcpResult({ ok: true, waited_ms: waitMs }, `Waited ${waitMs}ms.`);
   }
 
-  async _handleHumanInput(raw) {
-    const action = typeof raw.action === "string" ? raw.action.trim().toLowerCase() : "";
-    const args = raw.args && typeof raw.args === "object" ? raw.args : {};
-    const target = await this._ensureActiveTarget();
+  async _handleHumanInput(raw, targetId = "") {
+    // Support both call shapes:
+    // 1. Granular `computer_browser_human_input`: `{ action: "click", x, y }` or `{ action: "click", args: { x, y } }`
+    // 2. Composite `computer_browser`: `{ action: "human_input", args: { action: "click", x, y } }`
+    const container =
+      raw &&
+      typeof raw === "object" &&
+      String(raw.action || "").trim().toLowerCase() === "human_input" &&
+      raw.args &&
+      typeof raw.args === "object"
+        ? raw.args
+        : raw && typeof raw === "object"
+          ? raw
+          : {};
+    const action =
+      typeof container.action === "string"
+        ? container.action.trim().toLowerCase()
+        : typeof container.human_action === "string"
+          ? container.human_action.trim().toLowerCase()
+          : "";
+    const nestedArgs =
+      container.args && typeof container.args === "object" ? container.args : {};
+    const args = { ...container, ...nestedArgs };
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
     const sessionId = await this._ensureSession(target.targetId);
     switch (action) {
       case "click":
@@ -1188,7 +1242,7 @@ class LocalBrowserDriver {
         });
         break;
       case "scroll":
-        await this._handleScroll(args);
+        await this._handleScroll(args, target.targetId);
         break;
       case "type_text":
         if (typeof args.text === "string" && args.text) {

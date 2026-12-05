@@ -360,6 +360,22 @@ class SystemChromeCdpRuntime {
   }
 
   async _launchInternal(gen, options) {
+    // If a previous stopAutomation({ closeBrowser: false }) retained a live
+    // Chrome child on this profile, terminate it before spawning a replacement
+    // so we neither lose child ownership nor collide on the Chrome profile lock.
+    if (this.child) {
+      const retainedChild = this.child;
+      const retainedDetached = this.childDetached;
+      const retainedCdp = this.cdp;
+      this.child = null;
+      this.childDetached = false;
+      this.cdp = null;
+      await this._terminateChild(retainedChild, retainedDetached, retainedCdp);
+      if (gen !== this.generation) {
+        throw new Error("Browser launch cancelled.");
+      }
+    }
+
     this.automationPaused = false;
     this.lastError = "";
     this.lastExitCode = null;
@@ -370,7 +386,14 @@ class SystemChromeCdpRuntime {
     let browserName = "";
     if (binaryPath) {
       const matched = discovery.all.find((b) => b.binaryPath === binaryPath);
-      browserName = matched ? matched.name : path.basename(binaryPath);
+      if (!matched) {
+        const err = new Error("Requested browser binary does not match any verified installed browser.");
+        err.code = "unverified_browser_binary";
+        this.lastError = err.message;
+        this._emitChange();
+        throw err;
+      }
+      browserName = matched.name;
     } else if (discovery.recommended) {
       binaryPath = discovery.recommended.binaryPath;
       browserName = discovery.recommended.name;

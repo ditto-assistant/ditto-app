@@ -332,3 +332,182 @@ test("ComputerRelay routes browser_target + computer_browser and does not suppre
   assert.equal(localInputs.length, 1, "physical Mac input must pause agent immediately during/after browser calls");
   assert.equal(liveStream.controlState, "paused");
 });
+
+test("ComputerRelay does not forward raw local exception messages to the cloud", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-err-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+
+  const server = http.createServer();
+  const wss = new WebSocketServer({ server });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+
+  const leakRelay = new ComputerRelay({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    service: { enabled: false, localPolicy: policy },
+    browserDriver: {
+      enabled: true,
+      localPolicy: policy,
+      inspectTarget: async () => {
+        throw new Error("EACCES: permission denied, open '/Users/secret/private.key'");
+      },
+      call: async () => ({ isError: false, content: [] }),
+    },
+  });
+  t.after(async () => {
+    leakRelay.stop();
+    wss.close();
+    await new Promise((r) => server.close(r));
+  });
+
+  const leakLinkP = leakRelay.link("fixture-bearer-credential-654321");
+  const [leakPeer] = await once(wss, "connection");
+  leakPeer.send(JSON.stringify({ type: "ready", leaseID: randomUUID() }));
+  await leakLinkP;
+
+  const leakTurnID = randomUUID();
+  const sendLeakRpc = async (method, params) => {
+    const id = randomUUID();
+    const replyP = once(leakPeer, "message");
+    leakPeer.send(
+      JSON.stringify({
+        id,
+        turnID: leakTurnID,
+        method,
+        params,
+        deadline: Math.floor(Date.now() / 1000) + 60,
+      }),
+    );
+    return JSON.parse((await replyP)[0].toString());
+  };
+  await sendLeakRpc("open", {});
+  const leakErr = await sendLeakRpc("browser_target", {
+    name: "computer_browser",
+    arguments: { action: "snapshot" },
+  });
+  assert.equal(leakErr.error, "Computer Use stopped or disconnected.");
+  assert.doesNotMatch(String(leakErr.error), /Users\/secret|private\.key/);
+});
+
+test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces human_input policy & shapes, and rejects oversized screenshots", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-reg-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.addDeniedOrigin("denied.example.com");
+
+  const tabs = [
+    { targetId: "tab-denied", type: "page", url: "https://denied.example.com/secret", title: "Denied" },
+    { targetId: "tab-allowed", type: "page", url: "https://allowed.example.com/work", title: "Allowed" },
+  ];
+  const dispatched = [];
+  let oversizedMode = false;
+
+  const mockRuntime = {
+    isRunning: () => true,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome" } }),
+    ensureRunning: async () => ({ running: true }),
+    stopAutomation: async () => ({ running: false }),
+    onCdpEvent: () => () => {},
+    sendCdp: async (method, params = {}, opts = {}) => {
+      const sid = opts.sessionId || "";
+      switch (method) {
+        case "Target.getTargets":
+          return { targetInfos: tabs };
+        case "Target.getTargetInfo": {
+          const tab = tabs.find((x) => x.targetId === params.targetId) || tabs[0];
+          return { targetInfo: tab };
+        }
+        case "Target.attachToTarget":
+          return { sessionId: `sess-${params.targetId}` };
+        case "Page.enable":
+        case "Runtime.enable":
+          return {};
+        case "Runtime.evaluate": {
+          const tab = tabs.find((x) => `sess-${x.targetId}` === sid) || tabs[0];
+          if (String(params.expression).includes("sensitivePageKind")) {
+            return { result: { value: { href: tab.url, title: tab.title, elementLabel: "Btn", elementRole: "button", isSecureField: false, sensitivePageKind: "" } } };
+          }
+          if (String(params.expression).includes("location.href")) {
+            return { result: { value: tab.url } };
+          }
+          if (String(params.expression).includes("document.title")) {
+            return { result: { value: tab.title } };
+          }
+          return { result: { value: "" } };
+        }
+        case "Input.dispatchMouseEvent":
+        case "Input.dispatchKeyEvent":
+        case "Input.insertText":
+          dispatched.push({ method, params, sessionId: sid });
+          return {};
+        case "Page.captureScreenshot":
+          if (oversizedMode) {
+            return { data: Buffer.alloc(6 * 1024 * 1024, 65).toString("base64") };
+          }
+          return { data: Buffer.from("tiny-png").toString("base64") };
+        default:
+          return {};
+      }
+    },
+  };
+
+  const driver = new LocalBrowserDriver({ runtime: mockRuntime, localPolicy: policy });
+  // Start with tab 0 (denied) active.
+  driver.activeTargetId = "tab-denied";
+
+  // 1. Click with tab_index=1 (allowed) must dispatch ONLY to sess-tab-allowed, never sess-tab-denied.
+  const clickRes = await driver.call("computer_browser", {
+    action: "click",
+    tab_index: 1,
+    x: 42,
+    y: 84,
+  });
+  assert.equal(clickRes.isError, false, clickRes.content?.[0]?.text);
+  assert.ok(dispatched.length > 0);
+  assert.ok(dispatched.every((d) => d.sessionId === "sess-tab-allowed"));
+
+  // 2. Human input: granular top-level shape AND composite nested shape both work on allowed tab.
+  dispatched.length = 0;
+  const hiGranular = await driver.call("computer_browser_human_input", {
+    action: "click",
+    x: 111,
+    y: 222,
+  });
+  assert.equal(hiGranular.isError, false, hiGranular.content?.[0]?.text);
+  assert.ok(dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.x === 111 && d.params.y === 222));
+
+  dispatched.length = 0;
+  const hiComposite = await driver.call("computer_browser", {
+    action: "human_input",
+    args: { action: "press_key", key: "Enter" },
+  });
+  assert.equal(hiComposite.isError, false, hiComposite.content?.[0]?.text);
+  assert.ok(dispatched.some((d) => d.method === "Input.dispatchKeyEvent" && d.params.key === "Enter"));
+
+  // 3. Human input MUST be refused on denied origin AND when expectedOrigin mismatches.
+  driver.activeTargetId = "tab-denied";
+  const hiDenied = await driver.call("computer_browser_human_input", {
+    action: "click",
+    x: 10,
+    y: 10,
+  });
+  assert.equal(hiDenied.isError, true);
+  assert.equal(hiDenied.structuredContent.code, "denied_locally");
+
+  driver.activeTargetId = "tab-allowed";
+  const hiToctou = await driver.call(
+    "computer_browser_human_input",
+    { action: "click", x: 10, y: 10 },
+    { expectedOrigin: "https://other.example.com" },
+  );
+  assert.equal(hiToctou.isError, true);
+  assert.equal(hiToctou.structuredContent.code, "origin_changed");
+
+  // 4. Oversized PNG + oversized JPEG fallback must be rejected cleanly.
+  oversizedMode = true;
+  const bigShot = await driver.call("computer_browser", { action: "screenshot" });
+  assert.equal(bigShot.isError, true);
+  assert.match(bigShot.content[0].text, /exceeds maximum allowed size/i);
+});

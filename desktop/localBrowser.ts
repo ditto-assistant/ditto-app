@@ -97,7 +97,8 @@ export function registerLocalBrowser(
   let driver: LocalBrowserDriverLike | undefined
   let closed = false
 
-  const pendingWipePath = () => join(app.getPath("userData"), PENDING_WIPE_MARKER)
+  const pendingWipePath = () =>
+    join(app.getPath("userData"), PENDING_WIPE_MARKER)
 
   const emitStatus = (status: unknown) => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -117,7 +118,9 @@ export function registerLocalBrowser(
       const { SystemChromeCdpRuntime } = options.nativeRequire(
         runtimeModulePath("browser-runtime.cjs")
       ) as {
-        SystemChromeCdpRuntime: new (opts: Record<string, unknown>) => BrowserRuntime
+        SystemChromeCdpRuntime: new (
+          opts: Record<string, unknown>
+        ) => BrowserRuntime
       }
       runtime = new SystemChromeCdpRuntime({
         userDataDir: app.getPath("userData"),
@@ -129,7 +132,9 @@ export function registerLocalBrowser(
       const { LocalBrowserDriver } = options.nativeRequire(
         runtimeModulePath("local-browser-driver.cjs")
       ) as {
-        LocalBrowserDriver: new (opts: Record<string, unknown>) => LocalBrowserDriverLike
+        LocalBrowserDriver: new (
+          opts: Record<string, unknown>
+        ) => LocalBrowserDriverLike
       }
       driver = new LocalBrowserDriver({
         runtime,
@@ -187,6 +192,53 @@ export function registerLocalBrowser(
       })
   }
 
+  const sanitizeRendererLaunchOptions = (
+    rt: BrowserRuntime,
+    raw: unknown
+  ):
+    | { ok: true; value: BrowserLaunchOptions }
+    | { ok: false; code: string; error: string } => {
+    const input =
+      raw && typeof raw === "object" && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>)
+        : {}
+    const opts: BrowserLaunchOptions = {}
+    if (typeof input.binaryPath === "string" && input.binaryPath.trim()) {
+      const requested = input.binaryPath.trim()
+      const discovered = rt.discoverBrowsers() as {
+        all?: { binaryPath?: string }[]
+      }
+      const candidates = Array.isArray(discovered?.all) ? discovered.all : []
+      const verified = candidates.some((c) => c?.binaryPath === requested)
+      if (!verified) {
+        return {
+          ok: false,
+          code: "unverified_browser_binary",
+          error:
+            "Requested browser binary does not match any verified installed browser.",
+        }
+      }
+      opts.binaryPath = requested
+    }
+    if (
+      typeof input.appMode === "boolean" ||
+      typeof input.appMode === "string"
+    ) {
+      opts.appMode = input.appMode
+    }
+    if (typeof input.initialUrl === "string") {
+      opts.initialUrl = input.initialUrl
+    }
+    if (
+      input.windowBounds &&
+      typeof input.windowBounds === "object" &&
+      !Array.isArray(input.windowBounds)
+    ) {
+      opts.windowBounds = input.windowBounds as BrowserWindowBounds
+    }
+    return { ok: true, value: opts }
+  }
+
   ipcMain.handle(
     LOCAL_BROWSER_CHANNEL,
     async (event, operation: unknown, ...args: unknown[]) => {
@@ -201,18 +253,14 @@ export function registerLocalBrowser(
           case "discover":
             return { ok: true, value: rt.discoverBrowsers() }
           case "launch": {
-            const opts =
-              args[0] && typeof args[0] === "object"
-                ? (args[0] as BrowserLaunchOptions)
-                : {}
-            return { ok: true, value: await rt.launch(opts) }
+            const sanitized = sanitizeRendererLaunchOptions(rt, args[0])
+            if (!sanitized.ok) return sanitized
+            return { ok: true, value: await rt.launch(sanitized.value) }
           }
           case "relaunch": {
-            const opts =
-              args[0] && typeof args[0] === "object"
-                ? (args[0] as BrowserLaunchOptions)
-                : {}
-            return { ok: true, value: await rt.relaunch(opts) }
+            const sanitized = sanitizeRendererLaunchOptions(rt, args[0])
+            if (!sanitized.ok) return sanitized
+            return { ok: true, value: await rt.relaunch(sanitized.value) }
           }
           case "stop-automation": {
             const reason =
@@ -263,19 +311,33 @@ export function registerLocalBrowser(
     }
   )
 
-  const close = async () => {
-    if (closed) return
+  let closePromise: Promise<void> | null = null
+  let allowQuit = false
+  let quitDrainScheduled = false
+
+  const close = (): Promise<void> => {
+    if (closePromise) return closePromise
     closed = true
-    if (driver) {
-      await driver.stopAutomation("app_quit").catch(() => {})
-    }
-    if (runtime) {
-      await runtime.close("app_quit").catch(() => {})
-    }
+    closePromise = (async () => {
+      if (driver) {
+        await driver.stopAutomation("app_quit").catch(() => {})
+      }
+      if (runtime) {
+        await runtime.close("app_quit").catch(() => {})
+      }
+    })()
+    return closePromise
   }
 
-  app.on("before-quit", () => {
-    void close()
+  app.on("before-quit", (event) => {
+    if (allowQuit || (!driver && !runtime)) return
+    event.preventDefault()
+    if (quitDrainScheduled) return
+    quitDrainScheduled = true
+    void close().finally(() => {
+      allowQuit = true
+      app.quit()
+    })
   })
 
   return {

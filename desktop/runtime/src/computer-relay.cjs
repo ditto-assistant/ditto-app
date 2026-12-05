@@ -510,10 +510,13 @@ class ComputerRelay {
         result = {};
       } else throw new Error();
     } catch (err) {
-      error =
-        err instanceof Error && err.message
-          ? err.message
-          : "Computer Use stopped or disconnected.";
+      if (err && typeof err === "object" && err.code === "local_stopped") {
+        error = "Local computer control is stopped on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_not_installed") {
+        error = "Local browser is not installed on this Mac.";
+      } else {
+        error = "Computer Use stopped or disconnected.";
+      }
     } finally {
       this.pending.delete(frame.id);
       this.completed.add(frame.id);

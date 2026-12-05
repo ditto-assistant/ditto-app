@@ -270,3 +270,59 @@ test("SystemChromeCdpRuntime coalesces concurrent launches, recovers from crash/
   await assert.rejects(() => runtime.wipeProfile(), /symlink/i);
   assert.equal(fs.existsSync(decoyTarget), true, "decoy user Chrome profile must never be deleted");
 });
+
+test("SystemChromeCdpRuntime rejects unverified binaryPath and terminates retained child on relaunch after stopAutomation", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-br-sec-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const spawned = [];
+  const runtime = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile"),
+    discover: () => ({
+      chromeInstalled: true,
+      recommended: { id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true },
+      fallbacks: [],
+      all: [{ id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true }],
+      installPrompt: { required: false, title: "", message: "", downloadUrl: "" },
+    }),
+    spawnProcess: (_bin, _args) => {
+      const child = createFakeCdpProcess((msg, c) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.close") {
+          c.quitCleanly();
+          return {};
+        }
+        return {};
+      });
+      spawned.push(child);
+      return child;
+    },
+  });
+
+  // 1. Unverified binaryPath must be rejected without spawning anything.
+  await assert.rejects(
+    () => runtime.launch({ binaryPath: "/bin/sh" }),
+    (err) => err && err.code === "unverified_browser_binary",
+  );
+  assert.equal(spawned.length, 0);
+
+  // 2. Discovered binary launches cleanly.
+  await runtime.launch({ binaryPath: "/fake/chrome" });
+  assert.equal(spawned.length, 1);
+  const firstChild = spawned[0];
+
+  // 3. stopAutomation (default closeBrowser=false) keeps firstChild alive while detaching CDP.
+  await runtime.stopAutomation("local_stop");
+  assert.equal(firstChild.exitCode, null);
+  assert.equal(firstChild.signalCode, null);
+
+  // 4. Subsequent launch()/ensureRunning() MUST terminate retained firstChild before spawning replacement.
+  await runtime.ensureRunning();
+  assert.equal(spawned.length, 2);
+  assert.ok(
+    firstChild.killedSignals.length > 0 || firstChild.exitCode !== null,
+    "retained Chrome child must be terminated before replacement spawns",
+  );
+  assert.equal(runtime.status().running, true);
+  await runtime.close("test_done");
+});

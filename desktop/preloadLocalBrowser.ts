@@ -12,7 +12,8 @@ const invoke = (operation: string, ...args: unknown[]) =>
 export const localBrowserPreload = Object.freeze({
   status: () => invoke("status"),
   discover: () => invoke("discover"),
-  launch: (options?: Record<string, unknown>) => invoke("launch", options ?? {}),
+  launch: (options?: Record<string, unknown>) =>
+    invoke("launch", options ?? {}),
   relaunch: (options?: Record<string, unknown>) =>
     invoke("relaunch", options ?? {}),
   stopAutomation: (reason?: string) => invoke("stop-automation", reason),

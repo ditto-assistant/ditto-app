@@ -31,10 +31,7 @@ import {
   type ComputerRelayHandle,
   registerComputerRelay,
 } from "./computerRelay"
-import {
-  type LocalBrowserHandle,
-  registerLocalBrowser,
-} from "./localBrowser"
+import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
