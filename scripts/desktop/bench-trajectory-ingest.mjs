@@ -6,6 +6,8 @@
 //
 //   node scripts/desktop/bench-trajectory-ingest.mjs fixture <dir> [--scale N]
 //   node scripts/desktop/bench-trajectory-ingest.mjs run <memory.cjs> <dir> <data-dir>
+//   node scripts/desktop/bench-trajectory-ingest.mjs fixture-sqlite <dir> [--scale N]
+//   node scripts/desktop/bench-trajectory-ingest.mjs run-sqlite <memory.cjs> <dir> <data-dir>
 //
 // `run` reports JSON: cold scan(s) until nothing is deferred, a rescan with no
 // changes, and a rescan after one turn is appended to the largest rollout.
@@ -17,6 +19,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { createRequire } from "node:module"
 import { monitorEventLoopDelay } from "node:perf_hooks"
+import { DatabaseSync } from "node:sqlite"
 
 const [mode, ...rest] = process.argv.slice(2)
 
@@ -113,6 +116,146 @@ function fixture(dir, scale) {
       onDiskBytes: onDisk,
     })
   )
+}
+
+function sqliteFixture(dir, scale) {
+  fs.mkdirSync(dir, { recursive: true })
+  const state = new DatabaseSync(path.join(dir, "state_5.sqlite"))
+  const history = new DatabaseSync(path.join(dir, "thread_history_1.sqlite"))
+  try {
+    state.exec(
+      "CREATE TABLE threads(id TEXT PRIMARY KEY,title TEXT,name TEXT,updated_at INTEGER,history_mode TEXT)"
+    )
+    history.exec(
+      "CREATE TABLE thread_items(thread_id TEXT,rollout_ordinal INTEGER,item_type TEXT,item_json TEXT,created_at_ms INTEGER); CREATE UNIQUE INDEX idx_thread_items_page ON thread_items(thread_id,rollout_ordinal)"
+    )
+    const thread = state.prepare("INSERT INTO threads VALUES(?,?,?,?,?)")
+    const item = history.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?)")
+    const turns = Math.max(1, Math.ceil(1000 * scale))
+    const tool = JSON.stringify({
+      type: "commandExecution",
+      output: "Synthetic tool output. ".repeat(1200),
+    })
+    state.exec("BEGIN")
+    history.exec("BEGIN")
+    for (let i = 0; i < 202; i++) {
+      const id = uuid(i + 1)
+      thread.run(
+        id,
+        `Initial prompt ${i}`,
+        `Renamed conversation ${i}`,
+        1792922400,
+        "paginated"
+      )
+      for (let turn = 0; turn < turns; turn++) {
+        const ordinal = turn * 3
+        item.run(
+          id,
+          ordinal,
+          "userMessage",
+          JSON.stringify({
+            type: "userMessage",
+            content: [{ type: "text", text: `Question ${i}/${turn}` }],
+          }),
+          1792922400000 + ordinal * 1000
+        )
+        item.run(
+          id,
+          ordinal + 1,
+          "commandExecution",
+          tool,
+          1792922400000 + (ordinal + 1) * 1000
+        )
+        item.run(
+          id,
+          ordinal + 2,
+          "agentMessage",
+          JSON.stringify({
+            type: "agentMessage",
+            text: `Answer ${i}/${turn}`,
+            phase: "final",
+          }),
+          1792922400000 + (ordinal + 2) * 1000
+        )
+      }
+    }
+    state.exec("COMMIT")
+    history.exec("COMMIT")
+    console.log(
+      JSON.stringify({
+        threads: 202,
+        items: 202 * turns * 3,
+        messages: 202 * turns * 2,
+      })
+    )
+  } finally {
+    state.close()
+    history.close()
+  }
+}
+
+async function runSQLite(modulePath, dir, dataDir) {
+  const { MemoryStore } = createRequire(import.meta.url)(
+    path.resolve(modulePath)
+  )
+  fs.mkdirSync(dataDir, { recursive: true })
+  if (fs.existsSync(path.join(dataDir, "local-memory.sqlite")))
+    throw new Error("Use a fresh data directory for the SQLite benchmark.")
+  const store = new MemoryStore(dataDir)
+  const options = { roots: [], trajectoryRoots: [], codexSQLiteRoots: [dir] }
+  const scanAll = async () => {
+    let scans = 0
+    let indexed = 0
+    let result
+    do {
+      result = await store.scan(options)
+      indexed += result.codex
+      if (result.skipped)
+        throw new Error("SQLite fixture could not be scanned.")
+    } while (++scans < 10000 && result.deferred)
+    return { scans, indexed, deferred: Boolean(result.deferred) }
+  }
+  const phases = []
+  try {
+    phases.push(await phase("cold-sqlite", scanAll))
+    phases.push(await phase("rescan-unchanged-sqlite", scanAll))
+    const history = new DatabaseSync(path.join(dir, "thread_history_1.sqlite"))
+    const last = history
+      .prepare(
+        "SELECT thread_id,MAX(rollout_ordinal) ordinal FROM thread_items WHERE thread_id=?"
+      )
+      .get(uuid(1))
+    try {
+      history.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?)").run(
+        last.thread_id,
+        last.ordinal + 1,
+        "agentMessage",
+        JSON.stringify({
+          type: "agentMessage",
+          text: "Appended SQLite answer",
+          phase: "final",
+        }),
+        1792922500000
+      )
+      phases.push(await phase("rescan-after-append-sqlite", scanAll))
+    } finally {
+      history
+        .prepare(
+          "DELETE FROM thread_items WHERE thread_id=? AND rollout_ordinal=?"
+        )
+        .run(last.thread_id, last.ordinal + 1)
+      history.close()
+    }
+    console.log(
+      JSON.stringify({
+        docs: store.stats().codex,
+        peakRssMB: Math.round(process.resourceUsage().maxRSS / 1024),
+        phases,
+      })
+    )
+  } finally {
+    store.close()
+  }
 }
 
 function readBytes() {
@@ -240,9 +383,18 @@ if (
   fixture(rest[0], scale)
 } else if (mode === "run" && rest.length >= 3) {
   await run(rest[0], rest[1], rest[2])
+} else if (
+  mode === "fixture-sqlite" &&
+  rest[0] &&
+  Number.isFinite(scale) &&
+  scale > 0
+) {
+  sqliteFixture(rest[0], scale)
+} else if (mode === "run-sqlite" && rest.length >= 3) {
+  await runSQLite(rest[0], rest[1], rest[2])
 } else {
   console.error(
-    "usage: fixture <dir> [--scale N] | run <memory.cjs> <dir> <data-dir>"
+    "usage: fixture[-sqlite] <dir> [--scale N] | run[-sqlite] <memory.cjs> <dir> <data-dir>"
   )
   process.exit(2)
 }
