@@ -102,6 +102,7 @@ const homePlacement = vi.hoisted(() => ({
 }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
+const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
@@ -109,7 +110,9 @@ vi.mock("@/hooks/useFeatures", () => ({
       : (key === "gen_ui" && localCards.enabled) ||
         (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
-        (key === "agent_mentions" && agentMentionsFeature.enabled),
+        (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+        (key === "composer_scroll_follow" &&
+          composerScrollFollowFeature.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -1158,6 +1161,10 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
   ),
 }))
 
+const mockLiveDictationPayload = vi.hoisted(() => ({
+  text: null as string | null,
+}))
+
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
@@ -1186,7 +1193,10 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
         aria-label="Mock stream live dictation"
         onClick={() =>
           props.onLiveText?.(
-            props.initialText ? `${props.initialText} live words` : "live words"
+            mockLiveDictationPayload.text ??
+              (props.initialText
+                ? `${props.initialText} live words`
+                : "live words")
           )
         }
       />
@@ -6483,6 +6493,129 @@ describe("SendMessage", () => {
 
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+    })
+
+    it("scroll-follow stays off by default when composer_scroll_follow flag is disabled", () => {
+      composerScrollFollowFeature.enabled = false
+      mockLiveDictationPayload.text = "Long dictated sentence ".repeat(30)
+      try {
+        renderSendMessage()
+        const editor = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        let scrollTop = 0
+        Object.defineProperty(editor, "clientHeight", {
+          configurable: true,
+          get: () => 200,
+        })
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: () => 520,
+        })
+        Object.defineProperty(editor, "scrollTop", {
+          configurable: true,
+          get: () => scrollTop,
+          set: (next: number) => {
+            scrollTop = next
+          },
+        })
+
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(0)
+      } finally {
+        mockLiveDictationPayload.text = null
+      }
+    })
+
+    it("follows long dictated text to the bottom, stops on user scroll-up, resumes on bottom or restart, and keeps short prompts untouched", () => {
+      composerScrollFollowFeature.enabled = true
+      try {
+        renderSendMessage()
+        const editor = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const formBody = editor.closest(".composer-form-body")
+
+        let clientHeight = 44
+        let scrollHeight = 44
+        let scrollTop = 0
+        let scrollTopWrites = 0
+
+        Object.defineProperty(editor, "clientHeight", {
+          configurable: true,
+          get: () => clientHeight,
+        })
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: () => scrollHeight,
+        })
+        Object.defineProperty(editor, "scrollTop", {
+          configurable: true,
+          get: () => scrollTop,
+          set: (next: number) => {
+            scrollTopWrites += 1
+            const maxScroll = Math.max(0, scrollHeight - clientHeight)
+            scrollTop = Math.max(0, Math.min(maxScroll, next))
+          },
+        })
+
+        // 1. Short prompt does not change layout or write scrollTop
+        editor.value = "Quick note"
+        editor.setSelectionRange(editor.value.length, editor.value.length)
+        fireEvent.input(editor)
+        expect(scrollTop).toBe(0)
+        expect(scrollTopWrites).toBe(0)
+        expect(formBody).toHaveAttribute("data-composer-expanded", "false")
+
+        // 2. Typed text at the end of an overflowing box keeps the caret visible
+        clientHeight = 200
+        scrollHeight = 420
+        editor.value = "Typed line ".repeat(35)
+        editor.setSelectionRange(editor.value.length, editor.value.length)
+        fireEvent.input(editor)
+        expect(scrollTop).toBe(220)
+
+        // Typing in the middle of the text does not jump to the bottom
+        scrollTop = 30
+        editor.setSelectionRange(5, 5)
+        scrollHeight = 450
+        fireEvent.input(editor)
+        expect(scrollTop).toBe(30)
+
+        // 3. Long live dictation scrolls so the latest words stay visible
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        scrollHeight = 520
+        mockLiveDictationPayload.text = `${editor.value} dictated words one`
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(320)
+
+        // 4. User scrolls up on purpose to read earlier text: stop following
+        scrollTop = 40
+        fireEvent.scroll(editor)
+        scrollHeight = 600
+        mockLiveDictationPayload.text = `${mockLiveDictationPayload.text} dictated words two`
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(40)
+
+        // 5. Returning to the bottom resumes following
+        scrollTop = 400
+        fireEvent.scroll(editor)
+        scrollHeight = 680
+        mockLiveDictationPayload.text = `${mockLiveDictationPayload.text} dictated words three`
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(480)
+
+        // 6. Scroll up again, cancel dictation, then start speaking again -> resumes following
+        scrollTop = 20
+        fireEvent.scroll(editor)
+        fireEvent.click(screen.getByLabelText("Mock cancel live dictation"))
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        expect(scrollTop).toBe(480)
+      } finally {
+        composerScrollFollowFeature.enabled = false
+        mockLiveDictationPayload.text = null
+      }
     })
 
     it("renders the send button when draft text is present", () => {
