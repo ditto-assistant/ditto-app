@@ -161,12 +161,12 @@ function createComputerRelayHost({
     const browserDriver =
       typeof getBrowserDriver === "function" ? getBrowserDriver() : null
     const policy = service?.localPolicy || browserDriver?.localPolicy
-    if (!service?.enabled && !browserDriver?.enabled) {
-      stopRelay("Computer Use is not enabled on this Mac.")
-      return status()
-    }
     if (policy?.status().localStopped) {
       stopRelay("Local computer control is stopped on this Mac.")
+      return status()
+    }
+    if (!service?.enabled && !browserDriver?.enabled) {
+      stopRelay("Computer Use is not enabled on this Mac.")
       return status()
     }
 

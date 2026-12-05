@@ -324,5 +324,39 @@ test("SystemChromeCdpRuntime rejects unverified binaryPath and terminates retain
     "retained Chrome child must be terminated before replacement spawns",
   );
   assert.equal(runtime.status().running, true);
+
+  // 5. setWindowBounds supports applying windowState alongside or without geometry.
+  const bState = { windowId: 9, bounds: { left: 0, top: 0, width: 900, height: 700, windowState: "normal" } };
+  const rt2 = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile-2"),
+    discover: () => ({
+      chromeInstalled: true,
+      recommended: { id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true },
+      fallbacks: [],
+      all: [{ id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true }],
+      installPrompt: { required: false, title: "", message: "", downloadUrl: "" },
+    }),
+    spawnProcess: () =>
+      createFakeCdpProcess((msg, c) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Target.getTargets") return { targetInfos: [{ targetId: "p-1", type: "page", url: "about:blank" }] };
+        if (msg.method === "Browser.getWindowForTarget") return { windowId: bState.windowId, bounds: { ...bState.bounds } };
+        if (msg.method === "Browser.setWindowBounds") {
+          Object.assign(bState.bounds, msg.params.bounds);
+          return {};
+        }
+        if (msg.method === "Browser.close") {
+          c.quitCleanly();
+          return {};
+        }
+        return {};
+      }),
+  });
+  await rt2.launch({ windowBounds: { left: 10, top: 20, width: 1000, height: 700, windowState: "fullscreen" } });
+  assert.equal((await rt2.getWindowBounds()).bounds.windowState, "fullscreen");
+  const norm = await rt2.setWindowBounds({ width: 1100, height: 800, windowState: "minimized" });
+  assert.equal(norm.bounds.width, 1100);
+  assert.equal(norm.bounds.windowState, "minimized");
+  await rt2.close("test_done");
   await runtime.close("test_done");
 });

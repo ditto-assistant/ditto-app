@@ -19,7 +19,7 @@ const HAS_REAL_CHROME = Boolean(discovery.recommended?.binaryPath);
 
 test(
   "real Chrome over --remote-debugging-pipe proves launch, zero TCP port, bounds API, snapshot, click, type, tabs, screencast, and kill switch",
-  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found", timeout: 60_000 },
+  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found" },
   async (t) => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-chrome-"));
     t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

@@ -510,4 +510,43 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   const bigShot = await driver.call("computer_browser", { action: "screenshot" });
   assert.equal(bigShot.isError, true);
   assert.match(bigShot.content[0].text, /exceeds maximum allowed size/i);
+  oversizedMode = false;
+
+  // 5. Composite coordinate-based type MUST redact typed text in local audit log.
+  const typeCoordRes = await driver.call("computer_browser", {
+    action: "type",
+    x: 50,
+    y: 60,
+    text: "SuperSecretPassword123!",
+  });
+  assert.equal(typeCoordRes.isError, false, typeCoordRes.content?.[0]?.text);
+  const logEntries = policy.readLog(20);
+  const typeEntry = logEntries.find((e) => e.toolName === "computer_browser" && e.args?.action === "type");
+  assert.ok(typeEntry);
+  assert.equal(typeEntry.args.text, "[REDACTED]");
+
+  // 6. Closing a tab with a string tab_index closes the indexed tab, NOT the active tab.
+  let closedTarget = "";
+  const origSend = mockRuntime.sendCdp;
+  mockRuntime.sendCdp = async (method, params = {}, opts = {}) => {
+    if (method === "Target.closeTarget") {
+      closedTarget = params.targetId;
+      return {};
+    }
+    return origSend(method, params, opts);
+  };
+  driver.activeTargetId = "tab-allowed";
+  const closeStrRes = await driver.call("computer_browser", {
+    action: "tabs",
+    tab_action: "close",
+    tab_index: "0",
+  });
+  assert.equal(closeStrRes.isError, false);
+  assert.equal(closedTarget, "tab-denied");
+
+  // 7. If an inspected tab disappears before dispatch, _resolveTargetById must throw instead of retargeting.
+  await assert.rejects(
+    () => driver._resolveTargetById("tab-vanished"),
+    /no longer available/i,
+  );
 });

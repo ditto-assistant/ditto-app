@@ -470,7 +470,9 @@ class ComputerRelay {
         }
       } else if (frame.method === "browser_target") {
         if (!this.browserDriver) {
-          throw new Error("Local browser runtime is not configured on this Mac.");
+          const err = new Error("Local browser runtime is not configured on this Mac.");
+          err.code = "browser_not_configured";
+          throw err;
         }
         result = await this.browserDriver.inspectTarget(
           frame.params?.name,
@@ -480,7 +482,9 @@ class ComputerRelay {
         const toolName = frame.params?.name;
         if (isBrowserToolName(toolName)) {
           if (!this.browserDriver) {
-            throw new Error("Local browser runtime is not configured on this Mac.");
+            const err = new Error("Local browser runtime is not configured on this Mac.");
+            err.code = "browser_not_configured";
+            throw err;
           }
           // Renderer-scoped CDP calls do not trigger macOS synthetic OS idle reset.
           result = await this.browserDriver.call(
@@ -514,6 +518,8 @@ class ComputerRelay {
         error = "Local computer control is stopped on this Mac.";
       } else if (err && typeof err === "object" && err.code === "browser_not_installed") {
         error = "Local browser is not installed on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_not_configured") {
+        error = "Local browser runtime is not configured on this Mac.";
       } else {
         error = "Computer Use stopped or disconnected.";
       }

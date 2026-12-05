@@ -320,7 +320,13 @@ export function registerLocalBrowser(
     closed = true
     closePromise = (async () => {
       if (driver) {
-        await driver.stopAutomation("app_quit").catch(() => {})
+        await Promise.race([
+          driver.stopAutomation("app_quit").catch(() => {}),
+          new Promise<void>((resolveTimer) => {
+            const t = setTimeout(resolveTimer, 2_000)
+            t.unref?.()
+          }),
+        ])
       }
       if (runtime) {
         await runtime.close("app_quit").catch(() => {})
@@ -334,7 +340,13 @@ export function registerLocalBrowser(
     event.preventDefault()
     if (quitDrainScheduled) return
     quitDrainScheduled = true
-    void close().finally(() => {
+    void Promise.race([
+      close(),
+      new Promise<void>((resolveTimer) => {
+        const t = setTimeout(resolveTimer, 5_000)
+        t.unref?.()
+      }),
+    ]).finally(() => {
       allowQuit = true
       app.quit()
     })

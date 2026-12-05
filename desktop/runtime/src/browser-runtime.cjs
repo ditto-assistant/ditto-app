@@ -46,33 +46,45 @@ function validateAppModeUrl(raw) {
 
 function normalizeWindowBoundsInput(bounds) {
   if (!bounds || typeof bounds !== "object" || Array.isArray(bounds)) {
-    throw new Error("windowBounds must be an object with finite numeric geometry.");
+    throw new Error("windowBounds must be an object with finite numeric geometry or windowState.");
   }
-  const out = {};
+  const geometry = {};
   if (bounds.left !== undefined) {
     if (!Number.isFinite(bounds.left)) throw new Error("windowBounds.left must be finite.");
-    out.left = Math.round(bounds.left);
+    geometry.left = Math.round(bounds.left);
   }
   if (bounds.top !== undefined) {
     if (!Number.isFinite(bounds.top)) throw new Error("windowBounds.top must be finite.");
-    out.top = Math.round(bounds.top);
+    geometry.top = Math.round(bounds.top);
   }
   if (bounds.width !== undefined) {
     if (!Number.isFinite(bounds.width) || bounds.width < 100) {
       throw new Error("windowBounds.width must be a finite number >= 100.");
     }
-    out.width = Math.round(bounds.width);
+    geometry.width = Math.round(bounds.width);
   }
   if (bounds.height !== undefined) {
     if (!Number.isFinite(bounds.height) || bounds.height < 100) {
       throw new Error("windowBounds.height must be a finite number >= 100.");
     }
-    out.height = Math.round(bounds.height);
+    geometry.height = Math.round(bounds.height);
   }
-  if (Object.keys(out).length === 0) {
-    throw new Error("windowBounds must specify at least one of left, top, width, or height.");
+  let windowState = "";
+  if (bounds.windowState !== undefined) {
+    const clean = typeof bounds.windowState === "string" ? bounds.windowState.trim().toLowerCase() : "";
+    if (!ALLOWED_WINDOW_STATES.includes(clean)) {
+      throw new Error(
+        `Invalid windowState "${bounds.windowState}". Must be one of: ${ALLOWED_WINDOW_STATES.join(", ")}.`,
+      );
+    }
+    windowState = clean;
   }
-  return out;
+  if (Object.keys(geometry).length === 0 && !windowState) {
+    throw new Error(
+      "windowBounds must specify at least one of left, top, width, height, or windowState.",
+    );
+  }
+  return { geometry, windowState };
 }
 
 /**
@@ -127,7 +139,7 @@ function buildSystemChromeArgs(profileDir, options = {}) {
   ];
 
   if (options.windowBounds) {
-    const b = normalizeWindowBoundsInput(options.windowBounds);
+    const { geometry: b } = normalizeWindowBoundsInput(options.windowBounds);
     if (b.left !== undefined && b.top !== undefined) {
       args.push(`--window-position=${b.left},${b.top}`);
     }
@@ -598,19 +610,28 @@ class SystemChromeCdpRuntime {
    * `Browser.getWindowForTarget` + `Browser.setWindowBounds`.
    */
   async setWindowBounds(bounds, targetId) {
-    const normalized = normalizeWindowBoundsInput(bounds);
+    const { geometry, windowState } = normalizeWindowBoundsInput(bounds);
     const current = await this.getWindowBounds(targetId);
-    // Chromium rejects geometry updates while minimized or fullscreen; normalize first.
-    if (current.bounds.windowState && current.bounds.windowState !== "normal") {
+    const hasGeometry = Object.keys(geometry).length > 0;
+    if (hasGeometry) {
+      // Chromium rejects geometry updates while minimized or fullscreen; normalize first.
+      if (current.bounds.windowState && current.bounds.windowState !== "normal") {
+        await this.sendCdp("Browser.setWindowBounds", {
+          windowId: current.windowId,
+          bounds: { windowState: "normal" },
+        });
+      }
       await this.sendCdp("Browser.setWindowBounds", {
         windowId: current.windowId,
-        bounds: { windowState: "normal" },
+        bounds: geometry,
       });
     }
-    await this.sendCdp("Browser.setWindowBounds", {
-      windowId: current.windowId,
-      bounds: normalized,
-    });
+    if (windowState) {
+      await this.sendCdp("Browser.setWindowBounds", {
+        windowId: current.windowId,
+        bounds: { windowState },
+      });
+    }
     return this.getWindowBounds(current.targetId);
   }
 
@@ -642,6 +663,7 @@ class SystemChromeCdpRuntime {
   async stopAutomation(reason = "stopped", { closeBrowser = false } = {}) {
     this.automationPaused = true;
     this.generation += 1;
+    this.launchPromise = null;
     if (closeBrowser) {
       await this.close(reason);
       return this.status();
@@ -665,6 +687,7 @@ class SystemChromeCdpRuntime {
    */
   async close(reason = "closed") {
     this.generation += 1;
+    this.launchPromise = null;
     const child = this.child;
     const detached = this.childDetached;
     const cdp = this.cdp;

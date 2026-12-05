@@ -294,10 +294,11 @@ class LocalBrowserDriver {
     if (typeof targetId === "string" && targetId) {
       const pages = await this._listPageTargets();
       const matched = pages.find((p) => p.targetId === targetId);
-      if (matched) {
-        this.activeTargetId = matched.targetId;
-        return matched;
+      if (!matched) {
+        throw new Error("Inspected browser tab is no longer available.");
       }
+      this.activeTargetId = matched.targetId;
+      return matched;
     }
     return this._ensureActiveTarget(preferredIndex);
   }
@@ -645,12 +646,13 @@ class LocalBrowserDriver {
           );
       }
 
+      const redactTyped = Boolean(currentTarget.isSecureField || action === "type");
       this.localPolicy?.appendLog({
         toolName,
         decision: "granted",
         outcome: result.isError ? "failed" : "succeeded",
         targetOrigin: realOrigin || normalizeWebOrigin(destUrl) || realUrl,
-        isSecureField: currentTarget.isSecureField,
+        isSecureField: redactTyped,
         args,
       });
       return result;
@@ -662,7 +664,7 @@ class LocalBrowserDriver {
         outcome: "failed",
         reason: msg,
         targetOrigin: realOrigin || normalizeWebOrigin(destUrl) || realUrl,
-        isSecureField: currentTarget.isSecureField,
+        isSecureField: Boolean(currentTarget.isSecureField || action === "type"),
         args,
       });
       return makeMcpResult({ ok: false, error: msg }, msg, { isError: true });
@@ -729,8 +731,12 @@ class LocalBrowserDriver {
     }
     if (tabAction === "close") {
       const pages = await this._listPageTargets();
-      const idx = Number.isInteger(args.tab_index)
-        ? args.tab_index
+      const parsedIdx =
+        args.tab_index !== undefined && args.tab_index !== null && String(args.tab_index).trim() !== ""
+          ? Number(args.tab_index)
+          : NaN;
+      const idx = Number.isInteger(parsedIdx)
+        ? parsedIdx
         : pages.findIndex((p) => p.targetId === this.activeTargetId);
       if (idx < 0 || idx >= pages.length) {
         throw new Error("No matching tab to close.");
@@ -1348,17 +1354,22 @@ class LocalBrowserDriver {
                 .catch(() => {});
             }
           });
-          await this.runtime.sendCdp(
-            "Page.startScreencast",
-            {
-              format: "jpeg",
-              quality,
-              maxWidth,
-              maxHeight,
-              everyNthFrame: 1,
-            },
-            { sessionId },
-          );
+          try {
+            await this.runtime.sendCdp(
+              "Page.startScreencast",
+              {
+                format: "jpeg",
+                quality,
+                maxWidth,
+                maxHeight,
+                everyNthFrame: 1,
+              },
+              { sessionId },
+            );
+          } catch (err) {
+            await this.stopScreencast().catch(() => {});
+            throw err;
+          }
         }
 
         if (sc.latestFrame) {
