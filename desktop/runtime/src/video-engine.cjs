@@ -353,6 +353,7 @@ const ENGINE_ARGS = {
     String(maxBytes),
   ],
   qa: ({ project, work }) => ["qa", project, "--work", work],
+  captions: ({ project, work, out }) => ["captions", project, "--work", work, ...(out ? ["--out", out] : [])],
 };
 
 // The env the tts stage reads for the ditto provider.

@@ -69,6 +69,7 @@ const COMMANDS = {
   chrome: { flags: [], values: [] },
   record: { flags: [], values: ["--sim-url", "--scenes", "--sim-journal"] },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
+  captions: { flags: [], values: ["--out"] },
   qa: { flags: [], values: [] },
   "scene-compile": {
     flags: [],
@@ -105,6 +106,7 @@ commands:
   chrome          browser frames -> <work>/chrome
   record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
+  captions        generate SRT -> <work>/out/<output>.srt [--out <file.srt>]
   qa              check the cut -> <work>/build/qa.json
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
@@ -454,6 +456,33 @@ async function execute(a: Args): Promise<unknown> {
       need("uv", "ffmpeg", "ffprobe")
       await step(a, py("build.py", ...a.flags))
       return readJSON(resolve(a.work, "build/result.json"))
+    }
+    case "captions": {
+      need("uv")
+      const outPath = a.values["--out"]
+        ? resolve(a.values["--out"])
+        : resolve(
+            a.work,
+            "out",
+            `${basename(m.output).replace(/\.[^.]+$/, "")}.srt`
+          )
+      await step(a, py("captions.py", outPath))
+      if (!existsSync(outPath)) {
+        throw new EngineError(
+          "result_missing",
+          `expected captions at ${outPath}`
+        )
+      }
+      const srtText = readFileSync(outPath, "utf8")
+      const cueCount = srtText
+        .split(/\r?\n\r?\n/)
+        .map((block) => block.trim())
+        .filter(Boolean).length
+      return {
+        srt: outPath,
+        sizeBytes: Buffer.byteLength(srtText, "utf8"),
+        cueCount,
+      }
     }
     case "qa": {
       need("uv", "ffmpeg", "ffprobe")

@@ -1329,6 +1329,59 @@ class VideoService {
     );
     return this.jobResult(job);
   }
+
+  // Resolves a built Video Studio cut (MP4 + SRT) for device-local X media
+  // upload. If the SRT sidecar is missing, generates it locally via
+  // `video-engine captions`. Returns local file paths ONLY for the on-device
+  // uploader and a separate cloud-safe descriptor (no raw host paths) for the
+  // approval card.
+  async resolveXMediaPair({ slug, repo, languageCode = "EN", displayName = "English" } = {}) {
+    const project = await this.project({ slug, repo }, { create: false });
+    let { mp4, srt } = builtCut(project);
+    if (!mp4) fail("video_input_missing", "Build the cut with video_cut_build before attaching it to an X post.");
+    if (!srt) {
+      this.requireDeps(["video-engine", "uv"]);
+      const generated = await this.engine.engine("captions", { project: project.projectDir, work: project.workDir });
+      srt = insideRoots(generated?.srt, [project.workDir]);
+      if (!srt) fail("video_tool_failed", "The engine did not write the SRT file inside the work dir.");
+    }
+    const [mp4Stat, srtStat] = await Promise.all([fsp.stat(mp4), fsp.stat(srt)]);
+    let durationSec = null;
+    try {
+      const built = JSON.parse(fs.readFileSync(path.join(project.workDir, "build", "result.json"), "utf8"));
+      if (typeof built?.durationSec === "number" && Number.isFinite(built.durationSec)) durationSec = built.durationSec;
+    } catch {
+      /* optional duration metadata */
+    }
+    const normLang = String(languageCode || "EN")
+      .trim()
+      .split(/[-_]/)[0]
+      .toUpperCase();
+    return {
+      mp4Path: mp4,
+      srtPath: srt,
+      descriptor: {
+        fileId: `video_studio:${project.repo}:${project.slug}:mp4`,
+        fileName: `${project.slug}.mp4`,
+        mimeType: "video/mp4",
+        sizeBytes: mp4Stat.size,
+        source: "video_studio",
+        videoSlug: project.slug,
+        mediaCategory: "tweet_video",
+        ...(durationSec !== null ? { durationSec } : {}),
+        captionTrack: {
+          fileId: `video_studio:${project.repo}:${project.slug}:srt`,
+          fileName: `${project.slug}.srt`,
+          mimeType: "text/srt",
+          sizeBytes: srtStat.size,
+          languageCode: normLang,
+          displayName: String(displayName || "English").trim() || "English",
+          source: "video_studio",
+          videoSlug: project.slug,
+        },
+      },
+    };
+  }
 }
 
 // The finished cut: the engine's build/result.json names it (the manifest's
