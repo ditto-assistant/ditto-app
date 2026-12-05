@@ -1244,15 +1244,24 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       flush()
       expect(thread.isFetchingOlder()).toBe(true)
 
-      // Overlapping refreshes coalesce while fetchOlder is in flight and do not run early.
-      await Promise.all([thread.refresh(), thread.refresh()])
+      // Overlapping refreshes coalesce while fetchOlder is in flight and do not
+      // resolve until the trailing refresh completes after fetchOlder settles.
+      let queuedSettled = false
+      const queuedA = thread.refresh()
+      const queuedB = thread.refresh()
+      const bothQueued = Promise.all([queuedA, queuedB]).then(() => {
+        queuedSettled = true
+      })
+      await flushMicrotasks(6)
+      expect(queuedSettled).toBe(false)
       expect(mocks.channelMessages).toHaveBeenCalledTimes(2)
 
       resolveOlder(olderPage)
       await olderPromise
-      await flushMicrotasks(10)
+      await bothQueued
       flush()
 
+      expect(queuedSettled).toBe(true)
       expect(mocks.channelMessages).toHaveBeenCalledTimes(3)
       expect(thread.messages().map((m) => m.text)).toEqual([
         "First",
@@ -1260,6 +1269,52 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
         "Third",
         "Fourth",
         "Fifth",
+      ])
+
+      // A refresh coalesced behind another in-flight refresh also waits for the
+      // trailing refresh before resolving.
+      let resolveFirstRefresh!: (rows: typeof latestWithFifth) => void
+      const latestWithSixth = [
+        ...latestWithFifth,
+        {
+          id: "gm-6",
+          channelId: "conv-short-page",
+          content: "Sixth",
+          timestamp: "2026-12-05T01:06:00.000Z",
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+      ]
+      mocks.channelMessages
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirstRefresh = resolve
+            })
+        )
+        .mockResolvedValueOnce(latestWithSixth)
+
+      const firstRefresh = thread.refresh()
+      let trailingSettled = false
+      const trailingRefresh = thread.refresh().then(() => {
+        trailingSettled = true
+      })
+      await flushMicrotasks(4)
+      expect(trailingSettled).toBe(false)
+
+      resolveFirstRefresh(latestWithFifth)
+      await firstRefresh
+      await trailingRefresh
+      flush()
+
+      expect(trailingSettled).toBe(true)
+      expect(thread.messages().map((m) => m.text)).toEqual([
+        "First",
+        "Second",
+        "Third",
+        "Fourth",
+        "Fifth",
+        "Sixth",
       ])
     } finally {
       dispose()

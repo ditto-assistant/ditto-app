@@ -303,7 +303,6 @@ class GoogleMessagesChannel {
     maxMediaCacheFiles = DEFAULT_MAX_MEDIA_CACHE_FILES,
     now = () => Date.now(),
   }) {
-    fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 })
     this.stateDir = stateDir
     this.mediaCacheDir = path.join(stateDir, "gm-media-cache")
     this.maxMediaCacheBytes =
@@ -314,14 +313,44 @@ class GoogleMessagesChannel {
       Number.isFinite(maxMediaCacheFiles) && maxMediaCacheFiles > 0
         ? Math.trunc(maxMediaCacheFiles)
         : DEFAULT_MAX_MEDIA_CACHE_FILES
-    const dbPath = path.join(stateDir, "googlemessages-cache.sqlite")
-    this.db = new DatabaseSync(dbPath)
+    this.dbPath = path.join(stateDir, "googlemessages-cache.sqlite")
+    this._db = null
+
+    this.sidecar = sidecar
+    this.vault = vault
+    this.signIn = signIn
+    this.cancelSignIn = cancelSignIn
+    this.onEvent = onEvent
+    this.pollIntervalMs = pollIntervalMs
+    this.syncMinIntervalMs = syncMinIntervalMs
+    this.threadFetchMinIntervalMs = threadFetchMinIntervalMs
+    this.backgroundSyncIntervalMs = backgroundSyncIntervalMs
+    this.now = now
+
+    this.pendingLogin = null
+    this.pollTimer = null
+    this.bgSyncTimer = null
+    this.loginGeneration = 0
+    this.sessionGeneration = 0
+    this.syncFlight = null
+    this.threadFlights = new Map()
+    this.lastSyncAt = 0
+    this.rateLimitedUntil = 0
+    this.syncBackoffMs = 0
+    this.lastSyncError = ""
+    this.closed = false
+  }
+
+  get db() {
+    if (this._db) return this._db
+    fs.mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
+    const db = new DatabaseSync(this.dbPath)
     try {
-      fs.chmodSync(dbPath, 0o600)
+      fs.chmodSync(this.dbPath, 0o600)
     } catch {
       // POSIX mode bits are not enforced on Windows.
     }
-    this.db.exec(`
+    db.exec(`
       PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS meta(
         key TEXT PRIMARY KEY,
@@ -364,58 +393,36 @@ class GoogleMessagesChannel {
         ON messages(conversation_id, client_action_id);
     `)
     const convCols = new Set(
-      this.db
+      db
         .prepare("PRAGMA table_info(conversations)")
         .all()
         .map((r) => r.name),
     )
     if (!convCols.has("archived")) {
-      this.db.exec(
+      db.exec(
         "ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
       )
     }
     const msgCols = new Set(
-      this.db
+      db
         .prepare("PRAGMA table_info(messages)")
         .all()
         .map((r) => r.name),
     )
     if (!msgCols.has("reply_to_id")) {
-      this.db.exec(
+      db.exec(
         "ALTER TABLE messages ADD COLUMN reply_to_id TEXT NOT NULL DEFAULT ''",
       )
     }
     for (const suffix of ["-wal", "-shm"]) {
       try {
-        fs.chmodSync(`${dbPath}${suffix}`, 0o600)
+        fs.chmodSync(`${this.dbPath}${suffix}`, 0o600)
       } catch {
         // Sidecar files may not exist yet or POSIX mode bits are not enforced on Windows.
       }
     }
-
-    this.sidecar = sidecar
-    this.vault = vault
-    this.signIn = signIn
-    this.cancelSignIn = cancelSignIn
-    this.onEvent = onEvent
-    this.pollIntervalMs = pollIntervalMs
-    this.syncMinIntervalMs = syncMinIntervalMs
-    this.threadFetchMinIntervalMs = threadFetchMinIntervalMs
-    this.backgroundSyncIntervalMs = backgroundSyncIntervalMs
-    this.now = now
-
-    this.pendingLogin = null
-    this.pollTimer = null
-    this.bgSyncTimer = null
-    this.loginGeneration = 0
-    this.sessionGeneration = 0
-    this.syncFlight = null
-    this.threadFlights = new Map()
-    this.lastSyncAt = 0
-    this.rateLimitedUntil = 0
-    this.syncBackoffMs = 0
-    this.lastSyncError = ""
-    this.closed = false
+    this._db = db
+    return db
   }
 
   getMeta(key) {
@@ -432,9 +439,11 @@ class GoogleMessagesChannel {
   }
 
   clearCache() {
-    this.db.exec(
-      "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta; DELETE FROM media_cache;",
-    )
+    if (this._db || fs.existsSync(this.dbPath)) {
+      this.db.exec(
+        "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta; DELETE FROM media_cache;",
+      )
+    }
     try {
       fs.rmSync(this.mediaCacheDir, { recursive: true, force: true })
     } catch {
@@ -2362,9 +2371,11 @@ class GoogleMessagesChannel {
       await this.sidecar?.close?.()
     } finally {
       try {
-        this.db.close()
+        this._db?.close()
       } catch {
         // Ignore double-close.
+      } finally {
+        this._db = null
       }
     }
   }

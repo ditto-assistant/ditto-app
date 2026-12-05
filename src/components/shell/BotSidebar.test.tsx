@@ -2593,6 +2593,71 @@ describe("BotSidebar", () => {
     }
   })
 
+  it("re-verifies Google Messages status instead of warming from a previous bridge's stale connected status", async () => {
+    setChannels({})
+    const oldBridge = {
+      channelStatus: vi.fn().mockResolvedValue({
+        connected: true,
+        configured: true,
+        user: { id: "gm-old", displayName: "old@example.com" },
+      }),
+      channelConversations: vi.fn().mockResolvedValue([
+        {
+          id: "conv-old",
+          accountId: "gm-old",
+          title: "Old Chat",
+          kind: "direct",
+        },
+      ]),
+      onChannelEvent: vi.fn(() => () => {}),
+    }
+    const newBridge = {
+      channelStatus: vi.fn().mockResolvedValue({ connected: false }),
+      channelConversations: vi.fn().mockResolvedValue([]),
+      onChannelEvent: vi.fn(() => () => {}),
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = []
+    try {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: oldBridge,
+      }
+      await refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.status?.connected).toBe(true)
+
+      // Replace the bridge with a disconnected one before BotSidebar mounts.
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: newBridge,
+      }
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+
+      await waitFor(() => {
+        expect(newBridge.channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(channels().googlemessages?.status?.connected).toBe(false)
+        expect(channels().googlemessages?.loading).toBe(false)
+      })
+      expect(newBridge.channelConversations).not.toHaveBeenCalled()
+      expect(newBridge.onChannelEvent).not.toHaveBeenCalled()
+    } finally {
+      setSidebarDrill(null)
+      setChannels({})
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
   it("does not register or open a shared agent with an empty mainThreadId", () => {
     mocks.sharedAgents = () => [
       {

@@ -1778,3 +1778,48 @@ test("GoogleMessagesChannel serves locally cached conversations and messages imm
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel status() when disconnected does not initialize SQLite on disk", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-lazy-db-"));
+  const stateDir = path.join(home, "state");
+  const dbPath = path.join(stateDir, "googlemessages-cache.sqlite");
+  const channel = new GoogleMessagesChannel({
+    stateDir,
+    vault: {
+      available: () => true,
+      read: () => null,
+      write: () => {},
+      clear: () => {},
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {
+        throw new Error("sidecar must not start when disconnected");
+      },
+      request: async () => {
+        throw new Error("sidecar must not be queried when disconnected");
+      },
+      stop: async () => {},
+      close: async () => {},
+    },
+  });
+  try {
+    assert.equal(fs.existsSync(dbPath), false);
+    const st = await channel.status();
+    assert.equal(st.connected, false);
+    assert.equal(st.configured, true);
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "checking disconnected status must not create or open SQLite",
+    );
+    await channel.close();
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "closing an untouched channel must not create SQLite",
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -186,18 +186,19 @@ export default function BotSidebar(props: {
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
   onSettled(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.dittoDesktop?.channels?.channelStatus !== "function"
-    ) {
+    const activeBridge =
+      typeof window !== "undefined" ? window.dittoDesktop?.channels : undefined
+    if (typeof activeBridge?.channelStatus !== "function") {
       return
     }
     let disposed = false
     const warmConnectedGoogleMessages = () => {
+      const gmState = channels().googlemessages
       if (
         disposed ||
-        !window.dittoDesktop?.channels ||
-        !channels().googlemessages?.status?.connected
+        window.dittoDesktop?.channels !== activeBridge ||
+        gmState?.bridge !== activeBridge ||
+        !gmState?.status?.connected
       ) {
         return
       }
@@ -205,7 +206,7 @@ export default function BotSidebar(props: {
       void preloadLocalChats()
     }
     const gmState = channels().googlemessages
-    if (!gmState?.status) {
+    if (!gmState?.status || gmState.bridge !== activeBridge) {
       void refreshChannel("googlemessages", { queueIfInFlight: false }).then(
         warmConnectedGoogleMessages
       )

@@ -231,11 +231,44 @@ export function useLocalConnectorMessages(
 
   let hasLoadedOlder = false
   let olderInFlight = false
+  let pendingRefreshPromise: Promise<void> | null = null
+  let resolvePendingRefresh: (() => void) | null = null
+
+  const enqueueTrailingRefresh = (): Promise<void> => {
+    pendingRefresh = true
+    if (!pendingRefreshPromise) {
+      pendingRefreshPromise = new Promise<void>((resolve) => {
+        resolvePendingRefresh = resolve
+      })
+    }
+    return pendingRefreshPromise
+  }
+
+  const settlePendingRefresh = (): void => {
+    const resolve = resolvePendingRefresh
+    pendingRefresh = false
+    pendingRefreshPromise = null
+    resolvePendingRefresh = null
+    resolve?.()
+  }
+
+  const drainPendingRefresh = (): void => {
+    if (!pendingRefresh) return
+    if (disposed) {
+      settlePendingRefresh()
+      return
+    }
+    if (inFlight || olderInFlight) return
+    const resolve = resolvePendingRefresh
+    pendingRefresh = false
+    pendingRefreshPromise = null
+    resolvePendingRefresh = null
+    void refresh(true).finally(() => resolve?.())
+  }
 
   const refresh = async (preserveOlder = true) => {
     if (inFlight || olderInFlight) {
-      pendingRefresh = true
-      return inFlight ?? Promise.resolve()
+      return enqueueTrailingRefresh()
     }
     const request = (async () => {
       try {
@@ -311,10 +344,7 @@ export function useLocalConnectorMessages(
       await request
     } finally {
       inFlight = null
-      if (pendingRefresh && !disposed && !olderInFlight) {
-        pendingRefresh = false
-        void refresh(true)
-      }
+      drainPendingRefresh()
     }
   }
 
@@ -356,11 +386,8 @@ export function useLocalConnectorMessages(
       olderInFlight = false
       if (!disposed) {
         setFetchingOlder(false)
-        if (pendingRefresh && !inFlight) {
-          pendingRefresh = false
-          void refresh(true)
-        }
       }
+      drainPendingRefresh()
     }
   }
 
@@ -607,6 +634,7 @@ export function useLocalConnectorMessages(
     scheduleRecovery()
     return () => {
       disposed = true
+      settlePendingRefresh()
       unsubscribe()
       window.removeEventListener("online", onOnline)
       clearTimeout(recoveryTimer)

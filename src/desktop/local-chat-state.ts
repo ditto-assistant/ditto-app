@@ -23,6 +23,8 @@ export const bridge = () =>
   window.dittoDesktop?.channels as DesktopChannelBridge
 interface ChannelState {
   status?: LocalStatus
+  /** The desktop channel bridge instance that produced `status`. */
+  bridge?: DesktopChannelBridge
   rows: LocalConversation[]
   loading?: boolean
   error?: string
@@ -146,6 +148,7 @@ export async function refreshChannel(
       const connected = connectedLocalAccounts(status)
       update(service, {
         status,
+        bridge: activeBridge,
         rows: status.connected ? (channels()[service]?.rows ?? []) : [],
       })
       if (
