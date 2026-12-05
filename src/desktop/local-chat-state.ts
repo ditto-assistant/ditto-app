@@ -134,6 +134,8 @@ export async function refreshChannel(
     }
     return existingFlight.promise
   }
+  pendingRefreshes.delete(service)
+  let flightEntry!: { bridge: DesktopChannelBridge; promise: Promise<void> }
   const request = (async () => {
     update(service, { loading: true, error: "", statusError: "" })
     let statusResolved = false
@@ -327,19 +329,24 @@ export async function refreshChannel(
         ...(statusResolved ? {} : { statusError: message }),
       })
     } finally {
-      if (bridge() === activeBridge) {
-        update(service, { loading: false })
+      if (flights.get(service) === flightEntry) {
+        setChannels((current) =>
+          current[service]
+            ? { ...current, [service]: { ...current[service], loading: false } }
+            : current
+        )
       }
     }
   })()
-  const flightEntry = { bridge: activeBridge, promise: request }
+  flightEntry = { bridge: activeBridge, promise: request }
   flights.set(service, flightEntry)
   try {
     await request
   } finally {
     if (flights.get(service) === flightEntry) {
       flights.delete(service)
-      if (pendingRefreshes.delete(service) && bridge() === activeBridge) {
+      if (pendingRefreshes.has(service) && bridge()) {
+        pendingRefreshes.delete(service)
         void refreshChannel(service)
       }
     }

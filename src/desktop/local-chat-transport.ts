@@ -229,10 +229,13 @@ export function useLocalConnectorMessages(
     return rows.length >= pageSize
   }
 
+  let hasLoadedOlder = false
+  let olderInFlight = false
+
   const refresh = async (preserveOlder = true) => {
-    if (inFlight) {
+    if (inFlight || olderInFlight) {
       pendingRefresh = true
-      return inFlight
+      return inFlight ?? Promise.resolve()
     }
     const request = (async () => {
       try {
@@ -253,7 +256,10 @@ export function useLocalConnectorMessages(
         if (!disposed) {
           const latestPage = rows.map(toConnector)
           const pendingOptimistic = messages().filter(isOptimisticRow)
-          if (preserveOlder && messages().length > pageSize) {
+          if (
+            preserveOlder &&
+            (hasLoadedOlder || messages().length > pageSize)
+          ) {
             const latestIds = new Set(
               latestPage.map((m) => m.messageId || m.id)
             )
@@ -273,7 +279,13 @@ export function useLocalConnectorMessages(
                 ...pendingOptimistic,
               ])
             )
+            if (keptOlder.length === 0) {
+              hasLoadedOlder = false
+              if (rows.length > 0) oldestRawId = rows[0].id
+            }
+            setHasMore(computeHasMore(rows))
           } else {
+            hasLoadedOlder = false
             setMessages(
               dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
             )
@@ -299,7 +311,7 @@ export function useLocalConnectorMessages(
       await request
     } finally {
       inFlight = null
-      if (pendingRefresh && !disposed) {
+      if (pendingRefresh && !disposed && !olderInFlight) {
         pendingRefresh = false
         void refresh(true)
       }
@@ -307,8 +319,9 @@ export function useLocalConnectorMessages(
   }
 
   const fetchOlder = async () => {
-    if (!supportsPagination || fetchingOlder() || !hasMore() || !oldestRawId)
+    if (!supportsPagination || olderInFlight || !hasMore() || !oldestRawId)
       return
+    olderInFlight = true
     setFetchingOlder(true)
     try {
       const acct = convAccountId || undefined
@@ -328,6 +341,7 @@ export function useLocalConnectorMessages(
           )
       if (!disposed) {
         if (rows.length > 0) {
+          hasLoadedOlder = true
           oldestRawId = rows[0].id
           const older = rows.map(toConnector)
           setMessages((current) =>
@@ -339,7 +353,14 @@ export function useLocalConnectorMessages(
     } catch (error) {
       if (!disposed) toast.error(localError(error))
     } finally {
-      if (!disposed) setFetchingOlder(false)
+      olderInFlight = false
+      if (!disposed) {
+        setFetchingOlder(false)
+        if (pendingRefresh && !inFlight) {
+          pendingRefresh = false
+          void refresh(true)
+        }
+      }
     }
   }
 
