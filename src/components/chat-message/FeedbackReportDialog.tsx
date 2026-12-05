@@ -1,4 +1,5 @@
 import {
+  Download,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -25,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -34,6 +36,9 @@ import {
   useSetFeedbackAttachmentIncluded,
 } from "@/hooks/useFeedbackReports"
 import { msg, T, useT, Var } from "@/i18n"
+import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import { notifyError } from "@/lib/errors"
+import { isDesktopApp } from "@/lib/platform"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -105,12 +110,37 @@ export const FeedbackAttachmentList: Component<{
   compact?: boolean
 }> = (props) => {
   const t = useT()
+  const desktop = isDesktopApp()
   const toggle = useSetFeedbackAttachmentIncluded()
+  const attachmentLinkClass =
+    "min-w-0 flex-1 truncate underline-offset-2 underline hover:decoration-2"
   return (
     <ul class="space-y-1.5">
       <For each={props.report.attachments}>
         {(att: FeedbackAttachment) => {
           const Icon = attachmentIcon(att.kind)
+          const label = () => att.filename || t(msg("Attachment"))
+          const [downloading, setDownloading] = createSignal(false)
+          const download = async () => {
+            if (!att.url || downloading()) return
+            const scope = getNotificationScopeRevision()
+            setDownloading(true)
+            try {
+              const filename =
+                att.filename ||
+                att.storagePath?.split("/").pop() ||
+                "attachment"
+              await saveRemoteFile(att.url, filename)
+            } catch (error) {
+              if (scope !== getNotificationScopeRevision()) return
+              notifyError(error, t, {
+                operation: t(msg("Couldn't download attachment")),
+                where: "Feedback report attachment",
+              })
+            } finally {
+              setDownloading(false)
+            }
+          }
           return (
             <li
               class={cn(
@@ -122,19 +152,36 @@ export const FeedbackAttachmentList: Component<{
               <Show
                 when={att.url}
                 fallback={
-                  <span class="min-w-0 flex-1 truncate">
-                    {att.filename || t(msg("Attachment"))}
-                  </span>
+                  <span class="min-w-0 flex-1 truncate">{label()}</span>
                 }
               >
-                <a
-                  href={att.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  class="min-w-0 flex-1 truncate underline-offset-2 underline hover:decoration-2"
+                <Show
+                  when={desktop && att.storagePath}
+                  fallback={
+                    <a
+                      href={att.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      class={attachmentLinkClass}
+                    >
+                      {label()}
+                    </a>
+                  }
                 >
-                  {att.filename || t(msg("Attachment"))}
-                </a>
+                  <button
+                    type="button"
+                    aria-label={t(msg("Download {{name}}"), { name: label() })}
+                    disabled={downloading()}
+                    onClick={download}
+                    class={cn(
+                      attachmentLinkClass,
+                      "flex items-center gap-1.5 text-left disabled:opacity-60"
+                    )}
+                  >
+                    <span class="truncate">{label()}</span>
+                    <Download size={12} class="shrink-0" aria-hidden="true" />
+                  </button>
+                </Show>
               </Show>
               <Show when={att.addedBy === "user"}>
                 <span class="text-xs text-muted-foreground">
