@@ -262,6 +262,26 @@ describe("scene-compile", () => {
     ])
   })
 
+  test("select picks a native option by label; type can clear the field first", () => {
+    expect(
+      compileSteps([
+        { select: { label: "Client" }, option: "Tidewater Ceramics" },
+        {
+          select: { role: "combobox", name: "Terms" },
+          option: "Net 14",
+          ms: 500,
+        },
+        { type: "12", into: { label: "Quantity 2" }, clear: true },
+      ])
+    ).toEqual([
+      'await s.select(page.getByLabel("Client").first(), "Tidewater Ceramics")',
+      'await s.select(page.getByRole("combobox", {"name":"Terms"}).first(), "Net 14", 500)',
+      'await s.click(page.getByLabel("Quantity 2").first())',
+      'await page.getByLabel("Quantity 2").first().fill("")',
+      'await s.type("12", 40, 95)',
+    ])
+  })
+
   test("strings are literals, never code", () => {
     const [line] = compileSteps([{ type: '"); process.exit(1); ("' }])
     expect(line).toBe('await s.type("\\"); process.exit(1); (\\"", 40, 95)')
@@ -281,6 +301,13 @@ describe("scene-compile", () => {
       [[{ ev: "Bad Cue" }], "cue name"],
       [[{ scroll: { text: "a" }, block: "middle" }], "start, center or end"],
       [[{ type: "a", min: 90, max: 10 }], "at least min"],
+      [[{ type: "a", clear: true }], "clear needs into"],
+      [[{ type: "a", into: { label: "x" }, clear: "yes" }], "true or false"],
+      [[{ select: { label: "x" } }], "option must be text"],
+      [
+        [{ select: { label: "x" }, option: "a", pause: 1 }],
+        "pause is not allowed",
+      ],
     ]
     for (const [steps, msg] of bad)
       expect(() => compileSteps(steps)).toThrow(msg)

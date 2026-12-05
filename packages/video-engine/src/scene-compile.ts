@@ -7,8 +7,11 @@
  * Step DSL: each step is an object with exactly one action key.
  *
  *   {"click": T, "ms"?: 650, "pause"?: 140}      move the cursor to T, press, click
- *   {"type": "text", "into"?: T, "min"?: 40, "max"?: 95}
- *                                               click T first when given, then keystrokes
+ *   {"type": "text", "into"?: T, "clear"?: true, "min"?: 40, "max"?: 95}
+ *                                               click T first when given (and empty it
+ *                                               with `clear`), then keystrokes
+ *   {"select": T, "option": "Label", "ms"?: 650} move to a native <select> T, press,
+ *                                               and choose the option with that label
  *   {"hold": 800}                               wait, in ms
  *   {"scroll": T, "block"?: "center"}           smooth-scroll T into view
  *   {"ev": "success", "data"?: any}             a sound cue for build.py
@@ -33,7 +36,15 @@ export const SCENE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 const MAX_STEPS = 500
 const MAX_TEXT = 4000
 const ROLE = /^[a-z]{2,32}$/
-const ACTIONS = ["click", "type", "hold", "scroll", "ev", "url"] as const
+const ACTIONS = [
+  "click",
+  "type",
+  "select",
+  "hold",
+  "scroll",
+  "ev",
+  "url",
+] as const
 type Action = (typeof ACTIONS)[number]
 const TARGET_KEYS = [
   "role",
@@ -45,7 +56,8 @@ const TARGET_KEYS = [
 ] as const
 const OPTIONAL: Record<Action, string[]> = {
   click: ["ms", "pause"],
-  type: ["into", "min", "max"],
+  type: ["into", "clear", "min", "max"],
+  select: ["option", "ms"],
   hold: [],
   scroll: ["block"],
   ev: ["data"],
@@ -176,12 +188,23 @@ export function compileSteps(steps: unknown): string[] {
         const min = s.min === undefined ? 40 : ms(s.min, `${at}.min`, 2000)
         const max = s.max === undefined ? 95 : ms(s.max, `${at}.max`, 2000)
         if (max < min) throw new StepError(`${at}.max must be at least min`)
+        if (s.clear !== undefined && typeof s.clear !== "boolean")
+          throw new StepError(`${at}.clear must be true or false`)
+        if (s.clear && s.into === undefined)
+          throw new StepError(`${at}.clear needs into`)
+        const into =
+          s.into !== undefined ? target(s.into, `${at}.into`) : undefined
         return [
-          ...(s.into !== undefined
-            ? [`await s.click(${target(s.into, `${at}.into`)})`]
-            : []),
+          ...(into ? [`await s.click(${into})`] : []),
+          ...(s.clear ? [`await ${into}.fill("")`] : []),
           `await s.type(${lit(text)}, ${min}, ${max})`,
         ]
+      }
+      case "select": {
+        const option = str(s.option, `${at}.option`, 500)
+        const args = [target(s.select, `${at}.select`), lit(option)]
+        if (s.ms !== undefined) args.push(String(ms(s.ms, `${at}.ms`, 10_000)))
+        return [`await s.select(${args.join(", ")})`]
       }
       case "hold":
         return [`await s.hold(${ms(s.hold, `${at}.hold`)})`]

@@ -358,6 +358,18 @@ export class Scene {
     await target.click()
   }
 
+  /**
+   * Chooses an option of a native <select> by its label. Headless Chromium
+   * draws no popup, so the cursor moves and presses, then the value changes.
+   */
+  async select(target: Locator, option: string, ms = 650, pause = 140) {
+    await this.moveTo(target, ms)
+    await sleep(pause)
+    await this.page.evaluate(() => (window as any).__cur.press())
+    this.ev("click")
+    await target.selectOption({ label: option })
+  }
+
   /** Real keystrokes with human jitter; each one is a key sound. */
   async type(text: string, min = 40, max = 95) {
     for (const ch of text) {
