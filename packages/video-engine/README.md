@@ -112,7 +112,8 @@ to a copy of the manifest and validates the result: `output` is a bare
 `*.mp4` name, `intro`/`outro` are relative paths inside the project, `vo`
 lines are non-empty text, scene names are unique, and a scene's `vo` and
 `chrome` name an existing line and variant. Only a patch that applies and
-validates is written (atomically). Otherwise the command still succeeds with
+validates is written (atomically). Without a manifest the patch starts from
+`{}`, so a new project's first patch can create it. Otherwise the command still succeeds with
 `{ok: false, errors}` and the file is unchanged.
 
 ### Simulator commands and the control journal

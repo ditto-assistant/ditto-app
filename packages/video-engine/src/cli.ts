@@ -339,6 +339,9 @@ async function execute(a: Args): Promise<unknown> {
       throw e
     }
   }
+  if (a.command === "manifest-patch") {
+    return patchManifestFile(a.manifest, resolve(a.values["--patch"]))
+  }
   if (!existsSync(a.manifest)) {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
   }
@@ -434,8 +437,6 @@ async function execute(a: Args): Promise<unknown> {
       await step(a, py("qa.py"))
       return readJSON(resolve(a.work, "build/qa.json"))
     }
-    case "manifest-patch":
-      return patchManifestFile(a.manifest, resolve(a.values["--patch"]))
     case "inspect": {
       need("ffmpeg", "ffprobe")
       try {

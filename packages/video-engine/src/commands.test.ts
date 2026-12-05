@@ -188,6 +188,26 @@ describe("manifest-patch", () => {
       code: "usage",
       exitCode: 2,
     })
+
+    // A new project: the patch builds the manifest from {}.
+    const fresh = tmp()
+    const created = cli(
+      "manifest-patch",
+      fresh,
+      "--patch",
+      json(fresh, "p.json", [{ op: "add", path: "", value: MANIFEST }])
+    )
+    expect(created.out.result).toEqual({ ok: true, errors: [] })
+    expect(JSON.parse(readFileSync(join(fresh, "video.json"), "utf8"))).toEqual(
+      MANIFEST
+    )
+    const partial = cli(
+      "manifest-patch",
+      fresh,
+      "--patch",
+      json(fresh, "q.json", [{ op: "remove", path: "/output" }])
+    )
+    expect(partial.out.result.ok).toBe(false)
   })
 })
 

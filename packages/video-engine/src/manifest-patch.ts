@@ -3,7 +3,7 @@
  * validated before anything is written. A patch that fails to apply, or leaves
  * a manifest the build would reject, changes nothing and reports why.
  */
-import { readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 
 export type PatchOp =
   | { op: "add" | "replace" | "test"; path: string; value: unknown }
@@ -307,7 +307,7 @@ export interface PatchResult {
   errors: string[]
 }
 
-/** Reads, patches, validates and atomically rewrites the manifest. */
+/** Reads (or starts from {}), patches, validates and atomically writes the manifest. */
 export function patchManifestFile(
   manifest: string,
   patchFile: string
@@ -318,7 +318,10 @@ export function patchManifestFile(
   } catch {
     return { ok: false, errors: ["the patch file is not valid JSON"] }
   }
-  const before: unknown = JSON.parse(readFileSync(manifest, "utf8"))
+  // A new project has no manifest yet: the patch builds it from {}.
+  const before: unknown = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8"))
+    : {}
   let after: unknown
   try {
     after = applyPatch(before, ops)
