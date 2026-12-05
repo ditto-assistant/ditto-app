@@ -97,6 +97,29 @@ function hits(matcher: SimOverrideMatcher, path: string): boolean {
   return new RegExp(matcher.source, matcher.flags).test(path)
 }
 
+const optionalNumber = (value: unknown): boolean =>
+  value === undefined || (typeof value === "number" && Number.isFinite(value))
+
+/**
+ * Whether a persisted override is safe to register: a `Response`-compatible
+ * integer status (or none, defaulting to 500) and correctly typed optional
+ * fields, so a stale or hand-edited entry cannot throw at match time.
+ */
+function isValidPersistedOverride(value: unknown): value is SimOverrideInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false
+  const { status, method, times, delayMs } = value as Record<string, unknown>
+  if (
+    status !== undefined &&
+    (typeof status !== "number" ||
+      !Number.isInteger(status) ||
+      status < 200 ||
+      status > 599)
+  )
+    return false
+  if (method !== undefined && typeof method !== "string") return false
+  return optionalNumber(times) && optionalNumber(delayMs)
+}
+
 export function createOverrideRegistry(
   options: SimOverrideRegistryOptions = {}
 ): SimOverrideRegistry {
@@ -155,14 +178,20 @@ export function createOverrideRegistry(
     try {
       const raw = window.localStorage.getItem(options.persistKey)
       if (!raw) return
-      const persisted = JSON.parse(raw) as Array<{
-        matcher?: string
-        override?: SimOverrideInput
-      }>
+      const persisted: unknown = JSON.parse(raw)
       if (!Array.isArray(persisted)) return
-      for (const entry of persisted.reverse()) {
-        if (!entry?.matcher || !entry.override) continue
-        registry.set(entry.matcher, entry.override)
+      for (const entry of [...persisted].reverse()) {
+        const matcher = (entry as { matcher?: unknown } | null)?.matcher
+        const override = (entry as { override?: unknown } | null)?.override
+        if (typeof matcher !== "string" || !matcher) continue
+        if (!isValidPersistedOverride(override)) {
+          ;(options.warn ?? console.warn)(
+            "[simulator] Ignoring invalid persisted endpoint override",
+            entry
+          )
+          continue
+        }
+        registry.set(matcher, override)
       }
     } catch (error) {
       ;(options.warn ?? console.warn)(
