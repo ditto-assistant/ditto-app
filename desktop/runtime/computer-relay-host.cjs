@@ -275,7 +275,8 @@ function createComputerRelayHost({
       return status()
     }
     if (relay) {
-      relay.stop()
+      // A re-link replaces the relay, not Video Studio: keep its jobs.
+      relay.stop(undefined, { keepJobs: true })
     }
     const liveStream = new ComputerLiveStreamManager({
       hostId: resolvedHostId,
@@ -581,6 +582,32 @@ function createComputerRelayHost({
     stopForSuspend() {
       suspended = true
       stopRelay("Mac is asleep or locked; computer relay paused.")
+    },
+    // Links again with the last credentials when the relay is down, e.g.
+    // after Video Studio is turned on while it was the only reason to be up.
+    // A terminal state (revoked, replaced, disabled) or sleep keeps it down.
+    async relink() {
+      if (closed || suspended || !lastCreds) return status()
+      const current = status()
+      if (current.revoked || current.replaced || current.disabled) {
+        return current
+      }
+      if (current.connected || current.connecting) return current
+      // The link token may be an hour old by now: ask the renderer for a
+      // current one (the "token" answer updates lastCreds) before linking.
+      await requestFreshCredentials()
+      if (closed || suspended || !lastCreds) return status()
+      const latest = status()
+      if (
+        latest.revoked ||
+        latest.replaced ||
+        latest.disabled ||
+        latest.connected ||
+        latest.connecting
+      ) {
+        return latest
+      }
+      return linkWithCreds(lastCreds)
     },
     async resumeAfterSuspend() {
       suspended = false

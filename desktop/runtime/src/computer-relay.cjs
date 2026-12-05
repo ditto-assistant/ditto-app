@@ -6,6 +6,8 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const CLOSE_CODE_REVOKED = 4403;
 const CLOSE_CODE_DISABLED = 4408;
 const CLOSE_CODE_REPLACED = 4409;
+// Concurrent frames one relay handles before answering extras as busy.
+const MAX_PENDING_FRAMES = 8;
 
 // Only native OS input tools reset macOS CGEventSourceSecondsSinceLastEventType.
 // Read-only observe calls and renderer-scoped CDP browser calls must NOT suppress
@@ -133,8 +135,12 @@ class ComputerRelay {
     this.socket = null;
     socket?.terminate();
     this.liveStream?.stopAll("relay_stopped");
-    // A reconnect keeps Video Studio jobs running; any other stop cancels them.
-    if (!flags?.connecting) this.videoService?.cancelAll("relay_stopped");
+    // A reconnect, a host re-link (keepJobs) or a replacement by a newer
+    // connection (close code 4409) keeps Video Studio jobs running: the shared
+    // VideoService outlives this relay. Any other stop cancels them.
+    if (!flags?.connecting && !flags?.keepJobs && flags?.replaced !== true) {
+      this.videoService?.cancelAll("relay_stopped");
+    }
     if (this.browserDriver && typeof this.browserDriver.stopAutomation === "function") {
       const shouldStop =
         (flags?.replaced !== true && flags?.connecting !== true) ||
@@ -377,7 +383,7 @@ class ComputerRelay {
         computer = await this.service.createSession();
       } catch (error) {
         if (!video) throw error;
-        computerError = error instanceof Error ? error.message : String(error);
+        computerError = error instanceof Error && error.message ? error.message : String(error);
       }
     }
     computer ??= nativeHelperDisabledSession();
@@ -387,7 +393,11 @@ class ComputerRelay {
       tools: [...(computer.tools || []), ...video.tools],
       call: (name, args) => {
         if (isVideoToolName(name)) return video.call(name, args);
-        if (computerError) throw new Error(computerError);
+        if (computerError) {
+          const err = new Error(computerError);
+          err.code = "computer_startup_failed";
+          throw err;
+        }
         return computer.call(name, args);
       },
       close: () => {
@@ -495,8 +505,20 @@ class ComputerRelay {
       }
       return;
     }
-    if (this.pending.size >= 8) {
-      socket.terminate();
+    if (this.pending.size >= MAX_PENDING_FRAMES) {
+      // Long polls (video_job_status) can hold every slot; answer the extra
+      // frame with a retryable error rather than dropping the whole relay,
+      // which would close sessions and cancel running video jobs.
+      if (socket.readyState === this.WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({
+            id: frame.id,
+            error: "This Mac is busy with other computer calls. Try again shortly.",
+            errCode: "relay_busy",
+            retryable: true,
+          }),
+        );
+      }
       return;
     }
     this.pending.add(frame.id);
@@ -609,6 +631,16 @@ class ComputerRelay {
         error = "Local browser is not running on this Mac.";
       } else if (err && typeof err === "object" && err.code === "native_helper_disabled") {
         error = "Native Computer Use helper is not enabled.";
+      } else if (
+        err &&
+        typeof err === "object" &&
+        err.code === "computer_startup_failed" &&
+        typeof err.message === "string" &&
+        err.message
+      ) {
+        // The helper's own startup failure, saved when Video Studio kept the
+        // session open; report it rather than a generic disconnect.
+        error = err.message;
       } else {
         error = "Computer Use stopped or disconnected.";
       }

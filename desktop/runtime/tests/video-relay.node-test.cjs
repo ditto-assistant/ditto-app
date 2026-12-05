@@ -33,6 +33,9 @@ function fakeVideo({ enabled = true } = {}) {
     setCredentials(creds) {
       video.credentials = creds;
     },
+    setCredentialRefresher(refresher) {
+      video.refresher = refresher;
+    },
   };
   return video;
 }
@@ -241,4 +244,164 @@ test("errorResult carries a machine code", () => {
     code: "video_studio_disabled",
     message: "off",
   });
+});
+
+test("a Computer Use startup failure reaches the cloud caller through the relay frame path", async (t) => {
+  const service = fakeComputer();
+  service.createSession = async () => {
+    throw new Error("The Computer Use helper could not start.");
+  };
+  const videoService = fakeVideo();
+  const { rpc } = await connect(t, { service, videoService });
+  await rpc("open");
+  const computer = await rpc("call", { name: "computer_click", arguments: {} });
+  assert.equal(computer.error, "The Computer Use helper could not start.");
+  const video = await rpc("call", { name: "video_cut_qa", arguments: { slug: "launch" } });
+  assert.equal(video.result.structuredContent.name, "video_cut_qa");
+});
+
+test("a saturated relay answers extra frames as busy and stays connected", async (t) => {
+  const videoService = fakeVideo();
+  const release = [];
+  const inner = videoService.createSession;
+  videoService.createSession = () => {
+    const session = inner();
+    return {
+      ...session,
+      call: (name, args) =>
+        name === "video_job_status"
+          ? new Promise((resolve) => release.push(() => resolve(session.call(name, args))))
+          : session.call(name, args),
+    };
+  };
+  const { relay, rpc } = await connect(t, { service: fakeComputer({ enabled: false }), videoService });
+  await rpc("open");
+  const polls = Array.from({ length: 8 }, () => rpc("call", { name: "video_job_status", arguments: { jobId: "j" } }));
+  while (relay.pending.size < 8) await new Promise((resolve) => setImmediate(resolve));
+  const extra = await rpc("call", { name: "video_cut_qa", arguments: { slug: "launch" } });
+  assert.equal(extra.errCode, "relay_busy");
+  assert.equal(extra.retryable, true);
+  assert.equal(relay.status().connected, true);
+  for (const go of release) go();
+  for (const poll of await Promise.all(polls)) assert.equal(poll.result.structuredContent.name, "video_job_status");
+  assert.deepEqual(videoService.cancelled, []);
+});
+
+test("a relay replaced by a newer connection (4409) keeps Video Studio jobs", async (t) => {
+  const videoService = fakeVideo();
+  const { relay, peer } = await connect(t, { service: fakeComputer({ enabled: false }), videoService });
+  const closed = once(peer, "close");
+  peer.close(4409, "replaced");
+  await closed;
+  while (relay.status().connected) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(relay.status().replaced, true);
+  assert.deepEqual(videoService.cancelled, []);
+});
+
+function hostFixture(t, { videoService, emit } = {}) {
+  const host = createComputerRelayHost({
+    userDataDir: require("node:os").tmpdir(),
+    allowLocal: true,
+    getComputerService: () => fakeComputer({ enabled: false }),
+    getVideoService: () => videoService,
+    getDeviceIdentity: () => ({ deviceId: "device-1", hostId: "", hasKey: true }),
+    ...(emit ? { emit } : {}),
+  });
+  t.after(() => host.close());
+  return host;
+}
+
+async function readyServer(t) {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  t.after(async () => {
+    for (const peer of server.clients) peer.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  server.on("connection", (peer) => peer.send(JSON.stringify({ type: "ready", leaseID: randomUUID() })));
+  return { server, apiBase: `http://127.0.0.1:${server.address().port}` };
+}
+
+test("a host re-link keeps Video Studio jobs running", async (t) => {
+  const { apiBase } = await readyServer(t);
+  const videoService = fakeVideo();
+  const host = hostFixture(t, { videoService });
+  const token = "synthetic-cloud-fixture-token";
+  assert.equal((await host.handle("link", "uid-1", token, apiBase)).value.connected, true);
+  // A different account re-links over the live relay.
+  assert.equal((await host.handle("link", "uid-2", token, apiBase)).value.connected, true);
+  assert.deepEqual(videoService.cancelled, []);
+});
+
+test("enabling Video Studio alone links a relay that was refused while everything was off", async (t) => {
+  const { apiBase } = await readyServer(t);
+  const videoService = fakeVideo({ enabled: false });
+  let requests = 0;
+  const host = hostFixture(t, {
+    videoService,
+    emit: (event) => {
+      if (event && event.type === "token-request") requests += 1;
+      return 0; // no renderer: keep the last token
+    },
+  });
+  const token = "synthetic-cloud-fixture-token";
+  const refused = await host.handle("link", "uid-1", token, apiBase);
+  assert.equal(refused.value.connected, false);
+  assert.equal(refused.value.state, "off");
+  videoService.enabled = true;
+  const linked = await host.relink();
+  assert.equal(linked.connected, true);
+  assert.equal(requests, 1);
+  // Turning it off stops the relay; turning it back on links it again.
+  videoService.enabled = false;
+  host.stop("Video Studio is off on this Mac.");
+  assert.equal(host.status().connected, false);
+  videoService.enabled = true;
+  assert.equal((await host.relink()).connected, true);
+});
+
+test("relink does nothing without credentials or after unlink", async (t) => {
+  const videoService = fakeVideo();
+  const host = hostFixture(t, { videoService });
+  assert.equal((await host.relink()).connected, false);
+});
+
+test("the token answer is validated like update-token", async (t) => {
+  const { apiBase } = await readyServer(t);
+  const videoService = fakeVideo();
+  let requestId = "";
+  const host = hostFixture(t, {
+    videoService,
+    emit: (event) => {
+      if (event && event.type === "token-request") requestId = event.requestId;
+      return 1;
+    },
+  });
+  const token = "synthetic-cloud-fixture-token";
+  await host.handle("link", "uid-1", token, apiBase);
+  for (const bad of ["short", "x".repeat(10_001), `${"x".repeat(30)}\r\nInjected: 1`]) {
+    assert.equal((await host.handle("token", "any", "uid-1", bad, apiBase)).code, "invalid-operation");
+  }
+  assert.equal(
+    (await host.handle("token", "any", "uid-1", token, "https://evil.example.com")).code,
+    "invalid-operation",
+  );
+  // A valid answer to a live request updates Video Studio's credentials.
+  const pending = videoService.refresher();
+  assert.ok(requestId);
+  const refreshed = "fresh-synthetic-cloud-fixture-token";
+  assert.equal((await host.handle("token", requestId, "uid-1", refreshed, apiBase)).ok, true);
+  assert.deepEqual(await pending, { token: refreshed, apiBase });
+  assert.deepEqual(videoService.credentials, { token: refreshed, apiBase });
+});
+
+test("update-token forwards the pushed token to Video Studio", async (t) => {
+  const { apiBase } = await readyServer(t);
+  const videoService = fakeVideo();
+  const host = hostFixture(t, { videoService });
+  await host.handle("link", "uid-1", "synthetic-cloud-fixture-token", apiBase);
+  const fresh = "fresh-synthetic-cloud-fixture-token";
+  const res = await host.handle("update-token", "uid-1", fresh, apiBase);
+  assert.equal(res.ok, true);
+  assert.deepEqual(videoService.credentials, { token: fresh, apiBase });
 });
