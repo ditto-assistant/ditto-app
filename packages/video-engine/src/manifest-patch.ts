@@ -1,0 +1,335 @@
+/**
+ * `video-engine manifest-patch`: an RFC 6902 JSON Patch on video.json,
+ * validated before anything is written. A patch that fails to apply, or leaves
+ * a manifest the build would reject, changes nothing and reports why.
+ */
+import { readFileSync, renameSync, writeFileSync } from "node:fs"
+
+export type PatchOp =
+  | { op: "add" | "replace" | "test"; path: string; value: unknown }
+  | { op: "remove"; path: string }
+  | { op: "move" | "copy"; from: string; path: string }
+
+const OPS = new Set(["add", "remove", "replace", "move", "copy", "test"])
+const MAX_OPS = 500
+
+export class PatchError extends Error {}
+
+/** RFC 6901: "" is the whole document; "/a/0/~1b" is a -> 0 -> "/b". */
+export function parsePointer(pointer: string): string[] {
+  if (pointer === "") return []
+  if (!pointer.startsWith("/")) {
+    throw new PatchError(`${JSON.stringify(pointer)} is not a JSON Pointer`)
+  }
+  return pointer
+    .slice(1)
+    .split("/")
+    .map((t) => t.replace(/~1/g, "/").replace(/~0/g, "~"))
+}
+
+type Container = Record<string, unknown> | unknown[]
+
+function isContainer(v: unknown): v is Container {
+  return typeof v === "object" && v !== null
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return isContainer(v) && !Array.isArray(v)
+}
+
+function arrayIndex(arr: unknown[], token: string, forAdd: boolean): number {
+  if (forAdd && token === "-") return arr.length
+  if (!/^(0|[1-9][0-9]*)$/.test(token)) {
+    throw new PatchError(`${JSON.stringify(token)} is not an array index`)
+  }
+  const i = Number(token)
+  if (i > arr.length || (!forAdd && i === arr.length)) {
+    throw new PatchError(`index ${i} is out of range`)
+  }
+  return i
+}
+
+function parentOf(doc: unknown, tokens: string[], path: string): Container {
+  let cur: unknown = doc
+  for (const t of tokens.slice(0, -1)) {
+    if (Array.isArray(cur)) cur = cur[arrayIndex(cur, t, false)]
+    else if (isObject(cur) && Object.hasOwn(cur, t)) cur = cur[t]
+    else throw new PatchError(`${path}: no such location`)
+  }
+  if (!isContainer(cur))
+    throw new PatchError(`${path}: parent is not a container`)
+  return cur
+}
+
+function get(doc: unknown, path: string): unknown {
+  let cur: unknown = doc
+  for (const t of parsePointer(path)) {
+    if (Array.isArray(cur)) cur = cur[arrayIndex(cur, t, false)]
+    else if (isObject(cur) && Object.hasOwn(cur, t)) cur = cur[t]
+    else throw new PatchError(`${path}: no such location`)
+  }
+  return cur
+}
+
+function add(doc: unknown, path: string, value: unknown): unknown {
+  const tokens = parsePointer(path)
+  if (!tokens.length) return value
+  const parent = parentOf(doc, tokens, path)
+  const last = tokens[tokens.length - 1]
+  if (Array.isArray(parent))
+    parent.splice(arrayIndex(parent, last, true), 0, value)
+  else parent[last] = value
+  return doc
+}
+
+function remove(doc: unknown, path: string): unknown {
+  const tokens = parsePointer(path)
+  if (!tokens.length) throw new PatchError("cannot remove the whole manifest")
+  const parent = parentOf(doc, tokens, path)
+  const last = tokens[tokens.length - 1]
+  if (Array.isArray(parent)) parent.splice(arrayIndex(parent, last, false), 1)
+  else if (Object.hasOwn(parent, last)) delete parent[last]
+  else throw new PatchError(`${path}: no such location`)
+  return doc
+}
+
+function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((x, i) => equal(x, b[i]))
+    )
+  }
+  if (!isObject(a) || !isObject(b)) return false
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => Object.hasOwn(b, k) && equal(a[k], b[k]))
+  )
+}
+
+const clone = <T>(v: T): T => structuredClone(v)
+
+/** Applies `ops` to a copy of `doc`; throws PatchError naming the failing op. */
+export function applyPatch(doc: unknown, ops: unknown): unknown {
+  if (!Array.isArray(ops) || ops.length === 0) {
+    throw new PatchError("the patch must be a non-empty JSON array")
+  }
+  if (ops.length > MAX_OPS)
+    throw new PatchError(`the patch has more than ${MAX_OPS} operations`)
+  let out = clone(doc)
+  ops.forEach((raw, i) => {
+    const where = `operation ${i}`
+    if (!isContainer(raw) || Array.isArray(raw) || !OPS.has(String(raw.op))) {
+      throw new PatchError(`${where}: op must be one of ${[...OPS].join(", ")}`)
+    }
+    const op = raw as Record<string, unknown>
+    if (typeof op.path !== "string")
+      throw new PatchError(`${where}: path must be a string`)
+    const needsValue =
+      op.op === "add" || op.op === "replace" || op.op === "test"
+    if (needsValue && !Object.hasOwn(op, "value")) {
+      throw new PatchError(`${where}: ${op.op} needs a value`)
+    }
+    if ((op.op === "move" || op.op === "copy") && typeof op.from !== "string") {
+      throw new PatchError(`${where}: ${op.op} needs from`)
+    }
+    try {
+      switch (op.op) {
+        case "add":
+          out = add(out, op.path, clone(op.value))
+          break
+        case "remove":
+          out = remove(out, op.path)
+          break
+        case "replace":
+          get(out, op.path)
+          out =
+            op.path === ""
+              ? clone(op.value)
+              : add(remove(out, op.path), op.path, clone(op.value))
+          break
+        case "move": {
+          const from = op.from as string
+          if (op.path !== from && op.path.startsWith(`${from}/`)) {
+            throw new PatchError("cannot move a value into itself")
+          }
+          const v = get(out, from)
+          out = add(remove(out, from), op.path, v)
+          break
+        }
+        case "copy":
+          out = add(out, op.path, clone(get(out, op.from as string)))
+          break
+        case "test":
+          if (!equal(get(out, op.path), op.value)) {
+            throw new PatchError(`${op.path}: test failed`)
+          }
+          break
+      }
+    } catch (e) {
+      if (e instanceof PatchError)
+        throw new PatchError(`${where}: ${e.message}`)
+      throw e
+    }
+  })
+  return out
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+const PATH_KEYS = ["intro", "outro"] as const
+
+function relativeFile(v: unknown): boolean {
+  return (
+    typeof v === "string" &&
+    v.length > 0 &&
+    !v.startsWith("/") &&
+    !v.includes("\\") &&
+    !v.split("/").includes("..")
+  )
+}
+
+/**
+ * The checks a manifest has to pass for the build to read it. Deliberately
+ * structural: the stages own the meaning of every optional block.
+ */
+export function validateManifest(m: unknown): string[] {
+  const errors: string[] = []
+  if (!isContainer(m) || Array.isArray(m))
+    return ["the manifest must be a JSON object"]
+  const o = m as Record<string, unknown>
+  if (typeof o.output !== "string" || !/^[^/\\]+\.mp4$/.test(o.output)) {
+    errors.push("/output must be a file name ending in .mp4")
+  }
+  for (const k of PATH_KEYS) {
+    if (o[k] !== undefined && !relativeFile(o[k])) {
+      errors.push(`/${k} must be a relative path inside the project`)
+    }
+  }
+  const vo = o.vo
+  if (vo !== undefined) {
+    if (!isContainer(vo) || Array.isArray(vo))
+      errors.push("/vo must be an object of lines")
+    else
+      for (const [k, v] of Object.entries(vo)) {
+        if (!NAME.test(k))
+          errors.push(`/vo/${k}: line keys are letters, digits, - and _`)
+        if (typeof v !== "string" || !v.trim())
+          errors.push(`/vo/${k} must be non-empty text`)
+      }
+  }
+  if (
+    o.captions !== undefined &&
+    (!isContainer(o.captions) || Array.isArray(o.captions))
+  ) {
+    errors.push("/captions must be an object")
+  }
+  const voKeys =
+    isContainer(vo) && !Array.isArray(vo)
+      ? new Set(Object.keys(vo))
+      : new Set<string>()
+  const chrome = o.chrome
+  if (chrome !== undefined && (!isContainer(chrome) || Array.isArray(chrome))) {
+    errors.push("/chrome must be an object of variants")
+  }
+  const variants =
+    isContainer(chrome) && !Array.isArray(chrome)
+      ? new Set(Object.keys(chrome))
+      : null
+  if (
+    o.outroVo !== undefined &&
+    (typeof o.outroVo !== "string" || !voKeys.has(o.outroVo))
+  ) {
+    errors.push("/outroVo must name a /vo line")
+  }
+  if (!Array.isArray(o.scenes)) {
+    errors.push("/scenes must be an array")
+    return errors
+  }
+  const seen = new Set<string>()
+  o.scenes.forEach((s, i) => {
+    const at = `/scenes/${i}`
+    if (!isContainer(s) || Array.isArray(s)) {
+      errors.push(`${at} must be an object`)
+      return
+    }
+    const sc = s as Record<string, unknown>
+    if (typeof sc.name !== "string" || !NAME.test(sc.name)) {
+      errors.push(`${at}/name must be letters, digits, - and _`)
+    } else if (seen.has(sc.name))
+      errors.push(`${at}/name ${sc.name} is a duplicate`)
+    else seen.add(sc.name)
+    if (
+      sc.vo !== undefined &&
+      sc.vo !== null &&
+      (typeof sc.vo !== "string" || !voKeys.has(sc.vo))
+    ) {
+      errors.push(`${at}/vo must name a /vo line`)
+    }
+    for (const k of ["voOffset"]) {
+      if (
+        sc[k] !== undefined &&
+        (typeof sc[k] !== "number" || !Number.isFinite(sc[k]))
+      ) {
+        errors.push(`${at}/${k} must be a number`)
+      }
+    }
+    const c = sc.chrome
+    if (c === undefined) return
+    const names =
+      typeof c === "string"
+        ? [c]
+        : Array.isArray(c) &&
+            c.length > 0 &&
+            c.every(
+              (r) =>
+                isObject(r) &&
+                typeof r.match === "string" &&
+                typeof r.variant === "string"
+            )
+          ? c.map((r) => (r as { variant: string }).variant)
+          : null
+    if (!names)
+      errors.push(`${at}/chrome must be a variant name or [{match, variant}]`)
+    else if (variants)
+      for (const n of names)
+        if (!variants.has(n)) errors.push(`${at}/chrome ${n} is not in /chrome`)
+  })
+  return errors
+}
+
+export interface PatchResult {
+  ok: boolean
+  errors: string[]
+}
+
+/** Reads, patches, validates and atomically rewrites the manifest. */
+export function patchManifestFile(
+  manifest: string,
+  patchFile: string
+): PatchResult {
+  let ops: unknown
+  try {
+    ops = JSON.parse(readFileSync(patchFile, "utf8"))
+  } catch {
+    return { ok: false, errors: ["the patch file is not valid JSON"] }
+  }
+  const before: unknown = JSON.parse(readFileSync(manifest, "utf8"))
+  let after: unknown
+  try {
+    after = applyPatch(before, ops)
+  } catch (e) {
+    if (e instanceof PatchError) return { ok: false, errors: [e.message] }
+    throw e
+  }
+  const errors = validateManifest(after)
+  if (errors.length) return { ok: false, errors }
+  const tmp = `${manifest}.${process.pid}.tmp`
+  writeFileSync(tmp, `${JSON.stringify(after, null, 2)}\n`)
+  renameSync(tmp, manifest)
+  return { ok: true, errors: [] }
+}

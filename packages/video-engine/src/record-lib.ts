@@ -11,6 +11,7 @@
  * places it 1:1 inside a browser window on a 1920x1080 canvas.
  */
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright"
+import { existsSync, readFileSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
@@ -119,8 +120,121 @@ export async function newPage(ctx: BrowserContext, errors: string[], label: stri
 /** The simulator build to record: SIM_URL, else the skill's usual port. */
 export const SIM_URL = (process.env.SIM_URL ?? "http://127.0.0.1:3011").replace(/\/+$/, "")
 
+/** What the address bar shows for a simulator route: its host and path. */
+export function addressFor(route: string, base = SIM_URL): string {
+  const u = new URL(route, `${base}/`)
+  return `${u.host}${u.pathname === "/" ? "" : u.pathname}`
+}
+
+/**
+ * The simulator control ops (docs/architecture/video-studio-bridge.md). A
+ * generated simulator exposes them on `window.__dittoSim`; Ditto's own
+ * simulator has `window.__dittoSimulator`, whose methods are called by name
+ * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame), with
+ * `args.params` spread positionally when it is an array.
+ */
+export const SIM_OPS = ["scenario", "setFlags", "override", "clock", "latency", "emit"] as const
+export type SimOp = (typeof SIM_OPS)[number]
+/** Ops that change simulator state and are replayed on a fresh page. `emit` is a one-off event. */
+export const STATEFUL_SIM_OPS: readonly SimOp[] = ["scenario", "setFlags", "override", "clock", "latency"]
+
+/** Waits for the control API to appear, then for `__dittoSim.ready()` when it exists. */
+export async function simReady(page: Page, timeout = 30_000) {
+  await page
+    .waitForFunction(() => !!((window as any).__dittoSim || (window as any).__dittoSimulator), undefined, {
+      timeout: Math.min(timeout, 10_000),
+    })
+    .catch(() => {})
+  await page.evaluate(
+    (ms) =>
+      Promise.race([
+        Promise.resolve((window as any).__dittoSim?.ready?.()),
+        new Promise((_, no) => setTimeout(() => no(new Error("simulator ready() timed out")), ms)),
+      ]).then(() => undefined),
+    timeout,
+  )
+}
+
+export interface SimOpResult {
+  ok: boolean
+  api: "__dittoSim" | "__dittoSimulator" | null
+  state?: unknown
+}
+
+/** Runs one control op in the page. `ok: false` means no API offers it. */
+export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<SimOpResult> {
+  return page.evaluate(
+    async ([op, args]) => {
+      const plain = (v: unknown) => {
+        if (v === undefined) return undefined
+        try {
+          return JSON.parse(JSON.stringify(v))
+        } catch {
+          return undefined
+        }
+      }
+      const w = window as any
+      const sim = w.__dittoSim
+      if (sim && typeof sim[op] === "function") {
+        const r = await sim[op](args)
+        const state = r !== undefined ? r : typeof sim.state === "function" ? await sim.state() : undefined
+        return { ok: true, api: "__dittoSim" as const, state: plain(state) }
+      }
+      const legacy = w.__dittoSimulator
+      const alias: Record<string, string> = { override: "setEndpointOverride", emit: "emitChatFrame" }
+      const name = legacy && typeof legacy[op] === "function" ? op : alias[op]
+      if (legacy && name && typeof legacy[name] === "function") {
+        const params = args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
+        return { ok: true, api: "__dittoSimulator" as const, state: plain(await legacy[name](...params)) }
+      }
+      return { ok: false, api: null }
+    },
+    [op, args] as const,
+  )
+}
+
+/**
+ * The control journal: one `{op, args}` JSON line per stateful op that
+ * succeeded. Each engine process opens a fresh page, so simulator state that
+ * lives in the page would be lost between calls; replaying the journal on
+ * every new page (snapshot, record) carries it over. The owner of the
+ * simulator (Ditto Desktop) keeps one journal per running simulator and
+ * deletes it when the simulator stops.
+ */
+export function readSimJournal(file: string | undefined): { op: SimOp; args: unknown }[] {
+  if (!file || !existsSync(file)) return []
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+}
+
+export async function applySimJournal(page: Page, file = process.env.SIM_CONTROL_JOURNAL) {
+  for (const { op, args } of readSimJournal(file)) {
+    const r = await runSimOp(page, op, args)
+    if (!r.ok) throw new Error(`simulator journal: ${op} is not supported`)
+  }
+}
+
+/** Opens the simulator, waits until it is ready and replays the journal. */
+export async function openSim(page: Page, route = "/") {
+  await page.goto(new URL(route, `${SIM_URL}/`).toString())
+  await simReady(page)
+  await applySimJournal(page)
+}
+
+/** Navigates within the simulator during a scene. */
+export async function simGoto(page: Page, route: string) {
+  await page.goto(new URL(route, `${SIM_URL}/`).toString())
+  await simReady(page)
+}
+
 export async function openDittoChat(page: Page, simURL = `${SIM_URL}/?demo`) {
   await page.goto(simURL)
+  if (process.env.SIM_CONTROL_JOURNAL) {
+    await simReady(page)
+    await applySimJournal(page)
+  }
   await page.getByRole("button", { name: "Ditto actions for Ditto" }).waitFor({ timeout: 30_000 })
   await sleep(1500)
   await page.getByRole("button", { name: "Ditto actions for Ditto" }).click()

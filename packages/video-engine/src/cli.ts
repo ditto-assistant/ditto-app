@@ -4,6 +4,7 @@
  *
  *   video-engine <command> <project-dir> [--manifest <path>] [--work <dir>]
  *                [--json] [command options]
+ *   video-engine sim-snapshot|sim-control --sim-url <url> [--json] [options]
  *
  * With --json, every child's output goes to stderr and stdout carries exactly
  * one JSON line: {ok: true, command, engineVersion, project, manifest, work,
@@ -15,6 +16,10 @@ import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { basename, dirname, isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+
+import { inspect, InspectError } from "./inspect"
+import { patchManifestFile } from "./manifest-patch"
+import { compileSceneFile, StepError } from "./scene-compile"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const PY_DIR = resolve(ROOT, "python")
@@ -45,23 +50,67 @@ const INSTALL: Record<string, string> = {
   ffprobe: "brew install ffmpeg",
 }
 
+export const MAX_BYTES_DEFAULT = 1024 * 1024
+
+interface Spec {
+  flags: readonly string[]
+  values: readonly string[]
+  /** Values the command cannot run without. */
+  required?: readonly string[]
+  /** false: no <project-dir> (the sim commands). */
+  project?: boolean
+  /** Whether the manifest must exist. */
+  manifest?: boolean
+}
+
 const COMMANDS = {
   tts: { flags: ["--no-cache", "--cache-only"], values: ["--key-file"] },
   chrome: { flags: [], values: [] },
-  record: { flags: [], values: ["--sim-url"] },
+  record: { flags: [], values: ["--sim-url", "--scenes", "--sim-journal"] },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
   qa: { flags: [], values: [] },
-} as const
+  "scene-compile": {
+    flags: [],
+    values: ["--scene", "--steps"],
+    required: ["--scene", "--steps"],
+    manifest: false,
+  },
+  "manifest-patch": { flags: [], values: ["--patch"], required: ["--patch"] },
+  "sim-snapshot": {
+    flags: [],
+    values: ["--sim-url", "--route", "--out", "--max-bytes", "--journal"],
+    required: ["--sim-url", "--out"],
+    project: false,
+  },
+  "sim-control": {
+    flags: [],
+    values: ["--sim-url", "--op", "--args", "--journal"],
+    required: ["--sim-url", "--op"],
+    project: false,
+  },
+  inspect: {
+    flags: [],
+    values: ["--at", "--out", "--max-bytes"],
+    required: ["--at", "--out"],
+  },
+} as const satisfies Record<string, Spec>
 type Command = keyof typeof COMMANDS
+const spec = (c: Command): Spec => COMMANDS[c]
 
 const USAGE = `usage: video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json] [options]
 
 commands:
-  tts     voice lines -> <work>/audio/vo     [--key-file <path>] [--no-cache | --cache-only]
-  chrome  browser frames -> <work>/chrome
-  record  run <project-dir>/record.ts        [--sim-url <url>]
-  build   cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
-  qa      check the cut -> <work>/build/qa.json
+  tts             voice lines -> <work>/audio/vo     [--key-file <path>] [--no-cache | --cache-only]
+  chrome          browser frames -> <work>/chrome
+  record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>]
+  build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
+  qa              check the cut -> <work>/build/qa.json
+  scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
+  manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
+  inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
+
+  video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>]
+  video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>]
 
 --manifest defaults to <project-dir>/video.json; --work defaults to <project-dir>.
 video-engine --version prints the engine version.`
@@ -95,7 +144,7 @@ export function parseArgs(argv: string[]): Args {
       2
     )
   }
-  const spec = COMMANDS[command as Command]
+  const sp = spec(command as Command)
   const positional: string[] = []
   const flags: string[] = []
   const values: Record<string, string> = {}
@@ -103,11 +152,10 @@ export function parseArgs(argv: string[]): Args {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]
     if (a === "--json") json = true
-    else if ((spec.flags as readonly string[]).includes(a)) flags.push(a)
+    else if (sp.flags.includes(a)) flags.push(a)
     else if (
-      a === "--manifest" ||
-      a === "--work" ||
-      (spec.values as readonly string[]).includes(a)
+      (sp.project !== false && (a === "--manifest" || a === "--work")) ||
+      sp.values.includes(a)
     ) {
       const v = rest[++i]
       if (!v) throw new EngineError("usage", `${a} needs a value`, 2)
@@ -116,13 +164,30 @@ export function parseArgs(argv: string[]): Args {
       throw new EngineError("usage", `${command} does not take ${a}`, 2)
     else positional.push(a)
   }
-  if (positional.length !== 1) {
+  if (sp.project === false) {
+    if (positional.length) {
+      throw new EngineError("usage", `${command} takes no <project-dir>`, 2)
+    }
+  } else if (positional.length !== 1) {
     throw new EngineError("usage", `${command} takes one <project-dir>`, 2)
+  }
+  for (const r of sp.required ?? []) {
+    if (!values[r]) throw new EngineError("usage", `${command} needs ${r}`, 2)
+  }
+  if (
+    values["--max-bytes"] !== undefined &&
+    !/^[1-9][0-9]{3,8}$/.test(values["--max-bytes"])
+  ) {
+    throw new EngineError(
+      "usage",
+      "--max-bytes must be a whole number from 1000",
+      2
+    )
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
     throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
   }
-  const project = resolve(positional[0])
+  const project = resolve(positional[0] ?? ".")
   const manifestArg = values["--manifest"] ?? "video.json"
   const manifest = isAbsolute(manifestArg)
     ? manifestArg
@@ -200,7 +265,80 @@ async function step(
   }
 }
 
+const maxBytes = (a: Args) =>
+  Number(a.values["--max-bytes"] ?? MAX_BYTES_DEFAULT)
+
+/** A JSON input file named by a flag; any parse failure is a usage error. */
+function inputJSON(a: Args, flag: string): unknown {
+  const file = a.values[flag]
+  try {
+    return JSON.parse(readFileSync(file, "utf8"))
+  } catch {
+    throw new EngineError("usage", `${flag} must name a readable JSON file`, 2)
+  }
+}
+
+/** Playwright without its browser: the one dependency the sim commands add. */
+function playwrightError(e: unknown): never {
+  const msg = e instanceof Error ? e.message : String(e)
+  if (/Executable doesn't exist|playwright install/i.test(msg)) {
+    throw new EngineError(
+      "video_dependency_missing",
+      "Playwright Chromium is not installed; install it with: bunx playwright install chromium",
+      127
+    )
+  }
+  throw e
+}
+
+async function executeSim(a: Args): Promise<unknown> {
+  // Loaded lazily: the other commands never need Playwright.
+  const sim = await import("./sim")
+  const journal = a.values["--journal"]
+    ? resolve(a.values["--journal"])
+    : undefined
+  try {
+    if (a.command === "sim-snapshot") {
+      return await sim.snapshot({
+        url: a.values["--sim-url"],
+        route: a.values["--route"],
+        out: resolve(a.values["--out"]),
+        maxBytes: maxBytes(a),
+        journal,
+      })
+    }
+    const args = a.values["--args"] ? inputJSON(a, "--args") : {}
+    if (typeof args !== "object" || args === null || Array.isArray(args)) {
+      throw new EngineError("usage", "--args must hold a JSON object", 2)
+    }
+    return await sim.control({
+      url: a.values["--sim-url"],
+      op: a.values["--op"],
+      args,
+      journal,
+    })
+  } catch (e) {
+    if (e instanceof sim.SimError)
+      throw new EngineError(e.code, e.message, e.exitCode)
+    playwrightError(e)
+  }
+}
+
 async function execute(a: Args): Promise<unknown> {
+  if (spec(a.command).project === false) return executeSim(a)
+  if (a.command === "scene-compile") {
+    try {
+      return compileSceneFile(
+        a.project,
+        a.values["--scene"],
+        resolve(a.values["--steps"])
+      )
+    } catch (e) {
+      if (e instanceof StepError)
+        throw new EngineError("invalid_steps", e.message, 2)
+      throw e
+    }
+  }
   if (!existsSync(a.manifest)) {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
   }
@@ -254,13 +392,20 @@ async function execute(a: Args): Promise<unknown> {
         throw new EngineError("usage", `no record.ts in ${a.project}`, 2)
       }
       const simUrl = a.values["--sim-url"]
-      await step(
-        a,
-        [process.execPath, script, a.work],
-        simUrl ? { SIM_URL: simUrl } : {}
-      )
+      const only = a.values["--scenes"]?.split(",").filter(Boolean)
+      const journal = a.values["--sim-journal"]
+      await step(a, [process.execPath, script, a.work], {
+        VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),
+        VIDEO_MANIFEST: a.manifest,
+        ...(simUrl ? { SIM_URL: simUrl } : {}),
+        ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
+        ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
+      })
       let events = 0
-      const scenes = (m.scenes ?? []).map(({ name }) => {
+      const recorded = (m.scenes ?? []).filter(
+        ({ name }) => !only?.length || only.includes(name)
+      )
+      const scenes = recorded.map(({ name }) => {
         const dir = resolve(a.work, "rec", name)
         const f = readJSON<{ t0: number; end: number }>(
           resolve(dir, "frames.json")
@@ -289,6 +434,24 @@ async function execute(a: Args): Promise<unknown> {
       await step(a, py("qa.py"))
       return readJSON(resolve(a.work, "build/qa.json"))
     }
+    case "manifest-patch":
+      return patchManifestFile(a.manifest, resolve(a.values["--patch"]))
+    case "inspect": {
+      need("ffmpeg", "ffprobe")
+      try {
+        return inspect({
+          work: a.work,
+          manifest: m,
+          at: a.values["--at"],
+          out: resolve(a.values["--out"]),
+          maxBytes: maxBytes(a),
+        })
+      } catch (e) {
+        if (e instanceof InspectError)
+          throw new EngineError(e.code, e.message, e.exitCode)
+        throw e
+      }
+    }
   }
 }
 
@@ -307,14 +470,16 @@ export async function main(argv: string[]): Promise<number> {
     const a = parseArgs(argv)
     const result = await execute(a)
     if (json) {
+      const where =
+        spec(a.command).project === false
+          ? {}
+          : { project: a.project, manifest: a.manifest, work: a.work }
       console.log(
         JSON.stringify({
           ok: true,
           command,
           engineVersion: VERSION,
-          project: a.project,
-          manifest: a.manifest,
-          work: a.work,
+          ...where,
           result,
         })
       )
