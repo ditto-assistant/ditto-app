@@ -23,6 +23,8 @@ export const bridge = () =>
   window.dittoDesktop?.channels as DesktopChannelBridge
 interface ChannelState {
   status?: LocalStatus
+  /** The desktop channel bridge instance that produced `status`. */
+  bridge?: DesktopChannelBridge
   rows: LocalConversation[]
   loading?: boolean
   error?: string
@@ -116,27 +118,37 @@ function isNewerSnowflake(candidate?: string, current?: string): boolean {
   return candidate > current
 }
 
-const flights = new Map<LocalService, Promise<void>>()
+const flights = new Map<
+  LocalService,
+  { bridge: DesktopChannelBridge; promise: Promise<void> }
+>()
 const pendingRefreshes = new Set<LocalService>()
 export async function refreshChannel(
   service: LocalService,
   options?: { queueIfInFlight?: boolean }
 ): Promise<void> {
-  if (flights.has(service)) {
+  const activeBridge = bridge()
+  if (!activeBridge) return
+  const existingFlight = flights.get(service)
+  if (existingFlight && existingFlight.bridge === activeBridge) {
     if (options?.queueIfInFlight !== false) {
       pendingRefreshes.add(service)
     }
-    return flights.get(service)
+    return existingFlight.promise
   }
+  pendingRefreshes.delete(service)
+  let flightEntry!: { bridge: DesktopChannelBridge; promise: Promise<void> }
   const request = (async () => {
     update(service, { loading: true, error: "", statusError: "" })
     let statusResolved = false
     try {
-      const status = await bridge().channelStatus(service)
+      const status = await activeBridge.channelStatus(service)
+      if (bridge() !== activeBridge) return
       statusResolved = true
       const connected = connectedLocalAccounts(status)
       update(service, {
         status,
+        bridge: activeBridge,
         rows: status.connected ? (channels()[service]?.rows ?? []) : [],
       })
       if (
@@ -159,7 +171,7 @@ export async function refreshChannel(
           const perAccount = await Promise.all(
             connected.map(async (acct) => {
               try {
-                const list = await bridge().channelConversations(
+                const list = await activeBridge.channelConversations(
                   service,
                   acct.accountId
                 )
@@ -177,6 +189,7 @@ export async function refreshChannel(
               }
             })
           )
+          if (bridge() !== activeBridge) return
           if (failedCount === connected.length && firstError !== null) {
             throw firstError
           }
@@ -190,7 +203,8 @@ export async function refreshChannel(
               : latestRows.filter((row) => row.accountId === entry.accountId)
           )
         } else {
-          rows = await bridge().channelConversations(service)
+          rows = await activeBridge.channelConversations(service)
+          if (bridge() !== activeBridge) return
         }
       }
       // Preserve optimistic read state and any newer realtime message activity
@@ -311,22 +325,33 @@ export async function refreshChannel(
         }
       }
     } catch (error) {
+      if (bridge() !== activeBridge) return
       const message = localError(error)
       update(service, {
         error: message,
         ...(statusResolved ? {} : { statusError: message }),
       })
     } finally {
-      update(service, { loading: false })
+      if (flights.get(service) === flightEntry) {
+        setChannels((current) =>
+          current[service]
+            ? { ...current, [service]: { ...current[service], loading: false } }
+            : current
+        )
+      }
     }
   })()
-  flights.set(service, request)
+  flightEntry = { bridge: activeBridge, promise: request }
+  flights.set(service, flightEntry)
   try {
     await request
   } finally {
-    flights.delete(service)
-    if (pendingRefreshes.delete(service)) {
-      void refreshChannel(service)
+    if (flights.get(service) === flightEntry) {
+      flights.delete(service)
+      if (pendingRefreshes.has(service) && bridge()) {
+        pendingRefreshes.delete(service)
+        void refreshChannel(service)
+      }
     }
   }
 }
@@ -519,15 +544,24 @@ export function openLocalConversation(
   }
 }
 
-let initialized = false
+let initializedBridge: DesktopChannelBridge | null = null
+let unsubscribeChannelEvents: (() => void) | undefined
 const directoryTimers = new Map<LocalService, ReturnType<typeof setTimeout>>()
 
 export function initializeLocalChannels() {
-  if (initialized || !bridge()) return
-  initialized = true
+  const currentBridge = bridge()
+  if (
+    !currentBridge ||
+    typeof currentBridge.onChannelEvent !== "function" ||
+    initializedBridge === currentBridge
+  ) {
+    return
+  }
+  unsubscribeChannelEvents?.()
+  initializedBridge = currentBridge
   // Opening the shared app must not restore provider credentials implicitly.
   // Managing a local service is the first explicit native account access.
-  bridge().onChannelEvent((event) => {
+  unsubscribeChannelEvents = currentBridge.onChannelEvent((event) => {
     const eventAccountId = event.accountId || event.data?.accountId || ""
     if (
       ["connection.ready", "login.completed", "connection.status"].includes(

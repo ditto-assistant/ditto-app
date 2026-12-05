@@ -186,6 +186,7 @@ export function useLocalConnectorMessages(
   let oldestRawId = ""
   let disposed = false
   let inFlight: Promise<void> | null = null
+  let pendingRefresh = false
   let recoveryBackoffMs = INITIAL_RECOVERY_MS
 
   const accountId = () =>
@@ -228,8 +229,47 @@ export function useLocalConnectorMessages(
     return rows.length >= pageSize
   }
 
+  let hasLoadedOlder = false
+  let olderInFlight = false
+  let pendingRefreshPromise: Promise<void> | null = null
+  let resolvePendingRefresh: (() => void) | null = null
+
+  const enqueueTrailingRefresh = (): Promise<void> => {
+    pendingRefresh = true
+    if (!pendingRefreshPromise) {
+      pendingRefreshPromise = new Promise<void>((resolve) => {
+        resolvePendingRefresh = resolve
+      })
+    }
+    return pendingRefreshPromise
+  }
+
+  const settlePendingRefresh = (): void => {
+    const resolve = resolvePendingRefresh
+    pendingRefresh = false
+    pendingRefreshPromise = null
+    resolvePendingRefresh = null
+    resolve?.()
+  }
+
+  const drainPendingRefresh = (): void => {
+    if (!pendingRefresh) return
+    if (disposed) {
+      settlePendingRefresh()
+      return
+    }
+    if (inFlight || olderInFlight) return
+    const resolve = resolvePendingRefresh
+    pendingRefresh = false
+    pendingRefreshPromise = null
+    resolvePendingRefresh = null
+    void refresh(true).finally(() => resolve?.())
+  }
+
   const refresh = async (preserveOlder = true) => {
-    if (inFlight) return inFlight
+    if (inFlight || olderInFlight) {
+      return enqueueTrailingRefresh()
+    }
     const request = (async () => {
       try {
         const acct = convAccountId || undefined
@@ -249,7 +289,10 @@ export function useLocalConnectorMessages(
         if (!disposed) {
           const latestPage = rows.map(toConnector)
           const pendingOptimistic = messages().filter(isOptimisticRow)
-          if (preserveOlder && messages().length > pageSize) {
+          if (
+            preserveOlder &&
+            (hasLoadedOlder || messages().length > pageSize)
+          ) {
             const latestIds = new Set(
               latestPage.map((m) => m.messageId || m.id)
             )
@@ -269,7 +312,13 @@ export function useLocalConnectorMessages(
                 ...pendingOptimistic,
               ])
             )
+            if (keptOlder.length === 0) {
+              hasLoadedOlder = false
+              if (rows.length > 0) oldestRawId = rows[0].id
+            }
+            setHasMore(computeHasMore(rows))
           } else {
+            hasLoadedOlder = false
             setMessages(
               dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
             )
@@ -295,12 +344,14 @@ export function useLocalConnectorMessages(
       await request
     } finally {
       inFlight = null
+      drainPendingRefresh()
     }
   }
 
   const fetchOlder = async () => {
-    if (!supportsPagination || fetchingOlder() || !hasMore() || !oldestRawId)
+    if (!supportsPagination || olderInFlight || !hasMore() || !oldestRawId)
       return
+    olderInFlight = true
     setFetchingOlder(true)
     try {
       const acct = convAccountId || undefined
@@ -320,6 +371,7 @@ export function useLocalConnectorMessages(
           )
       if (!disposed) {
         if (rows.length > 0) {
+          hasLoadedOlder = true
           oldestRawId = rows[0].id
           const older = rows.map(toConnector)
           setMessages((current) =>
@@ -331,7 +383,11 @@ export function useLocalConnectorMessages(
     } catch (error) {
       if (!disposed) toast.error(localError(error))
     } finally {
-      if (!disposed) setFetchingOlder(false)
+      olderInFlight = false
+      if (!disposed) {
+        setFetchingOlder(false)
+      }
+      drainPendingRefresh()
     }
   }
 
@@ -364,6 +420,11 @@ export function useLocalConnectorMessages(
         eventAccountId &&
         eventAccountId !== convAccountId
       ) {
+        return
+      }
+      if (event.event === "channel.synced") {
+        clearTimeout(eventTimer)
+        eventTimer = setTimeout(() => void refresh(true), 50)
         return
       }
       if (event.event === "message.created") {
@@ -573,6 +634,7 @@ export function useLocalConnectorMessages(
     scheduleRecovery()
     return () => {
       disposed = true
+      settlePendingRefresh()
       unsubscribe()
       window.removeEventListener("online", onOnline)
       clearTimeout(recoveryTimer)

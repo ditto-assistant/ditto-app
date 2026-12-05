@@ -15,10 +15,11 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { LocalChatRows } from "@/desktop/lazy-local-chats"
+import { LocalChatRows, preloadLocalChats } from "@/desktop/lazy-local-chats"
 import {
   channels,
   clearLocalSelection,
+  initializeLocalChannels,
   localServiceName,
   refreshChannel,
 } from "@/desktop/local-chat-state"
@@ -184,6 +185,38 @@ export default function BotSidebar(props: {
   const threads = useThreads()
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
+  onSettled(() => {
+    const activeBridge =
+      typeof window !== "undefined" ? window.dittoDesktop?.channels : undefined
+    if (typeof activeBridge?.channelStatus !== "function") {
+      return
+    }
+    let disposed = false
+    const warmConnectedGoogleMessages = () => {
+      const gmState = channels().googlemessages
+      if (
+        disposed ||
+        window.dittoDesktop?.channels !== activeBridge ||
+        gmState?.bridge !== activeBridge ||
+        !gmState?.status?.connected
+      ) {
+        return
+      }
+      initializeLocalChannels()
+      void preloadLocalChats()
+    }
+    const gmState = channels().googlemessages
+    if (!gmState?.status || gmState.bridge !== activeBridge) {
+      void refreshChannel("googlemessages", { queueIfInFlight: false }).then(
+        warmConnectedGoogleMessages
+      )
+    } else {
+      warmConnectedGoogleMessages()
+    }
+    return () => {
+      disposed = true
+    }
+  })
   const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
   onCleanup(longPress.dispose)
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
