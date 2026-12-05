@@ -39,7 +39,6 @@ export type CloudDiscordServerGroup = {
   categories: CloudDiscordCategoryGroup[]
   channelCount: number
   unreadCount: number
-  mentionCount: number
 }
 
 export type CloudDiscordAccountSummary = {
@@ -265,10 +264,7 @@ export function organizeCloudDiscordSessions(
       if (!bucket.guildAvatarUrl && entry.display.guildAvatarUrl) {
         bucket.guildAvatarUrl = entry.display.guildAvatarUrl
       }
-      if (
-        (!bucket.guildPosition && entry.guildPosition > 0) ||
-        (entry.guildPosition > 0 && entry.guildPosition < bucket.guildPosition)
-      ) {
+      if (entry.guildPosition < bucket.guildPosition) {
         bucket.guildPosition = entry.guildPosition
       }
     }
@@ -335,7 +331,6 @@ export function organizeCloudDiscordSessions(
     const categoryMap = new Map<string, CloudDiscordCategoryGroup>()
     const pinnedNodes: CloudDiscordChannelNode[] = []
     let unreadCount = 0
-    let mentionCount = 0
     let channelCount = 0
 
     const countUnread = (entry: CloudDiscordEntry) => {
@@ -460,7 +455,6 @@ export function organizeCloudDiscordSessions(
       categories,
       channelCount,
       unreadCount,
-      mentionCount,
     })
   }
 

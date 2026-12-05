@@ -557,9 +557,9 @@ export function CloudDiscordPane(props: {
     index: number,
     event: MouseEvent
   ) => {
-    const list = visibleServers()
-    if (isSearching() || list.length < 2) return
-    const visibleKeys = list.map(canonicalServerOrderKey)
+    const allServers = directory().servers
+    if (isSearching() || allServers.length < 2) return
+    const allKeys = allServers.map(canonicalServerOrderKey)
     const key = canonicalServerOrderKey(server)
     const entries: ContextMenuEntry[] = [
       {
@@ -573,7 +573,7 @@ export function CloudDiscordPane(props: {
         icon: () => <ArrowUp size={14} />,
         disabled: index <= 0,
         onSelect: () => {
-          serverOrder.moveServer(visibleKeys, key, -1, {
+          serverOrder.moveServer(allKeys, key, -1, {
             allowUnscopedFallback: allowUnscopedPinFallback(),
           })
         },
@@ -583,9 +583,9 @@ export function CloudDiscordPane(props: {
         id: "move-discord-server-down",
         label: "Move down",
         icon: () => <ArrowDown size={14} />,
-        disabled: index < 0 || index >= list.length - 1,
+        disabled: index < 0 || index >= allServers.length - 1,
         onSelect: () => {
-          serverOrder.moveServer(visibleKeys, key, 1, {
+          serverOrder.moveServer(allKeys, key, 1, {
             allowUnscopedFallback: allowUnscopedPinFallback(),
           })
         },
@@ -763,7 +763,7 @@ export function CloudDiscordPane(props: {
         title: offlineLabel,
       }
     }
-    if (hasBotAccount()) {
+    if (cloudBot().connected) {
       return {
         tone: "online" as const,
         label: "Ditto Bot · Connected",
@@ -886,13 +886,27 @@ export function CloudDiscordPane(props: {
                 title="Unpin channel"
                 onClick={(event) => {
                   event.stopPropagation()
-                  pinnedChannels.unpinChannel(
-                    entry.display.guildId || server!.guildId,
-                    pinIdForEntry(entry),
-                    pinAccountFor(entry.display.accountId || server!.accountId),
-                    allowUnscopedPinFallback()
+                  const guildId = entry.display.guildId || server!.guildId
+                  const channelId = pinIdForEntry(entry)
+                  const accountId = pinAccountFor(
+                    entry.display.accountId || server!.accountId
                   )
-                  toast.success(`Unpinned #${labelText || "channel"}`)
+                  const fallback = allowUnscopedPinFallback()
+                  const wasPinned = pinnedChannels.isPinned(
+                    guildId,
+                    channelId,
+                    accountId,
+                    fallback
+                  )
+                  pinnedChannels.unpinChannel(
+                    guildId,
+                    channelId,
+                    accountId,
+                    fallback
+                  )
+                  if (wasPinned) {
+                    toast.success(`Unpinned #${labelText || "channel"}`)
+                  }
                 }}
               >
                 <PinOff size={12} aria-hidden="true" />
@@ -1359,11 +1373,10 @@ export function CloudDiscordPane(props: {
                             ) {
                               return
                             }
-                            const list = visibleServers()
-                            const visibleKeys = list.map(
+                            const allKeys = directory().servers.map(
                               canonicalServerOrderKey
                             )
-                            const fromIdx = visibleKeys.indexOf(draggedKey)
+                            const fromIdx = allKeys.indexOf(draggedKey)
                             const targetIdx = serverIndex()
                             if (fromIdx < 0 || targetIdx < 0) return
                             let toIdx =
@@ -1371,11 +1384,11 @@ export function CloudDiscordPane(props: {
                             if (fromIdx < toIdx) toIdx -= 1
                             toIdx = Math.max(
                               0,
-                              Math.min(visibleKeys.length - 1, toIdx)
+                              Math.min(allKeys.length - 1, toIdx)
                             )
                             if (toIdx !== fromIdx) {
                               serverOrder.reorderServer(
-                                visibleKeys,
+                                allKeys,
                                 draggedKey,
                                 toIdx,
                                 {
@@ -1658,10 +1671,13 @@ export function CloudDiscordPane(props: {
                                             }
                                           }}
                                           onDrop={(event) => {
-                                            event.preventDefault()
-                                            event.stopPropagation()
                                             const payload =
                                               readPinPayload(event)
+                                            if (!payload) {
+                                              return
+                                            }
+                                            event.preventDefault()
+                                            event.stopPropagation()
                                             const placement =
                                               pinnedDropTarget()?.serverKey ===
                                                 sKey &&
@@ -1672,7 +1688,6 @@ export function CloudDiscordPane(props: {
                                             setDraggingPinned(null)
                                             setPinnedDropTarget(null)
                                             if (
-                                              !payload ||
                                               payload.serverKey !== sKey ||
                                               payload.channelId === channelId()
                                             ) {

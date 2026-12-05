@@ -262,6 +262,7 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
         desktopChannelId: "ch-1",
         guildId: "guild-0",
         guildName: "First Server",
+        guildPosition: "5",
         position: "1",
       }),
     ]
@@ -274,6 +275,7 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
       "First Server",
       "Second Server",
     ])
+    expect(model.servers[0].guildPosition).toBe(0)
     expect(
       model.servers[0].categories[0].channels.map(
         (node) => node.channel.display.title
