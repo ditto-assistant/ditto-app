@@ -191,17 +191,20 @@ class GmSyncEngine(
             rateLimitWarning = ""
         }
         val isConn = connected && s.isUsable
+        val effectiveDetail = detailMessage.ifEmpty {
+            if (isConn) "Connected" else "Sign in with Google to connect Google Messages locally."
+        }
         val obj = JSONObject()
             .put("connected", isConn)
-            .put("configured", s.isUsable)
+            .put("configured", true)
             .put("loginPending", loginPending)
+            .put("detail", effectiveDetail)
         val method = activePairingMethod.ifEmpty { if (s.paired) s.pairingMethod else "" }
         if (method.isNotEmpty()) obj.put("pairingMethod", method)
         if (pairingEmoji.isNotEmpty()) obj.put("pairingEmoji", pairingEmoji)
         if (qrDataUrl.isNotEmpty()) obj.put("qrDataUrl", qrDataUrl)
         if (qrExpiresAt.isNotEmpty()) obj.put("qrExpiresAt", qrExpiresAt)
         if (rateLimitWarning.isNotEmpty()) obj.put("rateLimitWarning", rateLimitWarning)
-        if (detailMessage.isNotEmpty()) obj.put("detail", detailMessage)
 
         if (s.isUsable && acctId.isNotEmpty()) {
             val userObj = JSONObject()

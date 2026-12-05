@@ -861,4 +861,18 @@ class GmProtocolAndSyncTest {
             runCatching { server.shutdown() }
         }
     }
+
+    @Test
+    fun unpairedStatusReportsConfiguredTrueAndPromptDetail() {
+        val engine = GmSyncEngine(
+            protocol = GmProtocolClient(retryBaseDelayMs = 10L),
+            store = InMemoryGmStore(),
+            vault = InMemoryGmVault(),
+        )
+        val status = engine.statusJson()
+        assertFalse("Fresh unpaired engine must report connected=false", status.getBoolean("connected"))
+        assertTrue("Built-in Kotlin runtime must report configured=true before pairing", status.getBoolean("configured"))
+        assertFalse(status.getBoolean("loginPending"))
+        assertTrue(status.optString("detail").contains("Sign in with Google"))
+    }
 }
