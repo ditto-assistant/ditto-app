@@ -175,9 +175,30 @@ export function registerLocalBrowser(
     } catch (error) {
       options.logError("Failed to record pending browser profile wipe", error)
     }
-    const { runtime: rt, driver: drv } = ensureInstances()
-    void drv
-      .stopAutomation("device_revoked", { closeBrowser: true })
+    let rt: BrowserRuntime
+    let drv: LocalBrowserDriverLike
+    try {
+      const inst = ensureInstances()
+      rt = inst.runtime
+      drv = inst.driver
+    } catch (error) {
+      options.logError(
+        "Failed to initialize browser runtime during device revoke",
+        error
+      )
+      return
+    }
+    let stopPromise: Promise<void>
+    try {
+      stopPromise = drv.stopAutomation("device_revoked", { closeBrowser: true })
+    } catch (error) {
+      options.logError(
+        "Synchronous browser stopAutomation failed during device revoke",
+        error
+      )
+      stopPromise = Promise.resolve()
+    }
+    void stopPromise
       .catch(() => {})
       .then(() => rt.wipeProfile())
       .then(() => {
@@ -314,22 +335,29 @@ export function registerLocalBrowser(
   let closePromise: Promise<void> | null = null
   let allowQuit = false
   let quitDrainScheduled = false
+  let willQuit = false
+
+  app.on("will-quit", () => {
+    willQuit = true
+  })
 
   const close = (): Promise<void> => {
     if (closePromise) return closePromise
     closed = true
+    const currentDriver = driver
+    const currentRuntime = runtime
     closePromise = (async () => {
-      if (driver) {
+      if (currentDriver) {
         await Promise.race([
-          driver.stopAutomation("app_quit").catch(() => {}),
+          currentDriver.stopAutomation("app_quit").catch(() => {}),
           new Promise<void>((resolveTimer) => {
             const t = setTimeout(resolveTimer, 2_000)
             t.unref?.()
           }),
         ])
       }
-      if (runtime) {
-        await runtime.close("app_quit").catch(() => {})
+      if (currentRuntime) {
+        await currentRuntime.close("app_quit").catch(() => {})
       }
     })()
     return closePromise
@@ -349,6 +377,18 @@ export function registerLocalBrowser(
     ]).finally(() => {
       allowQuit = true
       app.quit()
+      // If another before-quit listener cancelled app.quit(), restore IPC and
+      // reset closed instances so subsequent operations and quits work cleanly.
+      const timer = setTimeout(() => {
+        if (willQuit) return
+        closed = false
+        closePromise = null
+        allowQuit = false
+        quitDrainScheduled = false
+        driver = undefined
+        runtime = undefined
+      }, 0)
+      timer.unref?.()
     })
   })
 

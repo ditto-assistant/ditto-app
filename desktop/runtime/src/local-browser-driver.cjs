@@ -60,6 +60,9 @@ function validateWebNavigationUrl(raw) {
     throw new Error("A valid http(s) URL is required.");
   }
   const trimmed = raw.trim();
+  if (trimmed.toLowerCase() === "about:blank") {
+    return "about:blank";
+  }
   const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
   let u;
   try {
@@ -714,7 +717,11 @@ class LocalBrowserDriver {
     }
     if (tabAction === "switch") {
       const pages = await this._listPageTargets();
-      const idx = Number(args.tab_index);
+      const hasRawIdx =
+        args.tab_index !== undefined &&
+        args.tab_index !== null &&
+        String(args.tab_index).trim() !== "";
+      const idx = hasRawIdx ? Number(args.tab_index) : NaN;
       if (!Number.isInteger(idx) || idx < 0 || idx >= pages.length) {
         throw new Error(`Invalid tab_index ${args.tab_index}.`);
       }
@@ -731,13 +738,19 @@ class LocalBrowserDriver {
     }
     if (tabAction === "close") {
       const pages = await this._listPageTargets();
-      const parsedIdx =
-        args.tab_index !== undefined && args.tab_index !== null && String(args.tab_index).trim() !== ""
-          ? Number(args.tab_index)
-          : NaN;
-      const idx = Number.isInteger(parsedIdx)
-        ? parsedIdx
-        : pages.findIndex((p) => p.targetId === this.activeTargetId);
+      const hasExplicitIdx =
+        args.tab_index !== undefined &&
+        args.tab_index !== null &&
+        String(args.tab_index).trim() !== "";
+      let idx;
+      if (hasExplicitIdx) {
+        idx = Number(args.tab_index);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= pages.length) {
+          throw new Error(`Invalid tab_index ${args.tab_index}.`);
+        }
+      } else {
+        idx = pages.findIndex((p) => p.targetId === this.activeTargetId);
+      }
       if (idx < 0 || idx >= pages.length) {
         throw new Error("No matching tab to close.");
       }
@@ -1118,15 +1131,51 @@ class LocalBrowserDriver {
     );
   }
 
+  _parseModifierMask(rawModifiers) {
+    if (typeof rawModifiers === "number" && Number.isInteger(rawModifiers) && rawModifiers >= 0) {
+      return rawModifiers & 15;
+    }
+    const list = Array.isArray(rawModifiers)
+      ? rawModifiers
+      : typeof rawModifiers === "string" && rawModifiers.trim()
+        ? rawModifiers.split("+")
+        : [];
+    let mask = 0;
+    for (const item of list) {
+      if (typeof item !== "string") continue;
+      switch (item.trim().toLowerCase()) {
+        case "alt":
+        case "option":
+          mask |= 1;
+          break;
+        case "ctrl":
+        case "control":
+          mask |= 2;
+          break;
+        case "meta":
+        case "cmd":
+        case "command":
+        case "super":
+          mask |= 4;
+          break;
+        case "shift":
+          mask |= 8;
+          break;
+      }
+    }
+    return mask;
+  }
+
   async _handlePress(args, targetId = "") {
     const target = await this._resolveTargetById(
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
     const sessionId = await this._ensureSession(target.targetId);
-    await this._dispatchKey(sessionId, args.key);
+    const modifiers = this._parseModifierMask(args.modifiers);
+    await this._dispatchKey(sessionId, args.key, modifiers);
     return makeMcpResult(
-      { ok: true, key: args.key, url: target.url || "" },
+      { ok: true, key: args.key, modifiers, url: target.url || "" },
       `Pressed ${args.key}.`,
     );
   }
@@ -1256,7 +1305,7 @@ class LocalBrowserDriver {
         }
         break;
       case "press_key":
-        await this._dispatchKey(sessionId, args.key);
+        await this._dispatchKey(sessionId, args.key, this._parseModifierMask(args.modifiers));
         break;
       default:
         throw new Error(`Unsupported browser human input action "${action}".`);

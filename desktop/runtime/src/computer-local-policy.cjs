@@ -109,7 +109,9 @@ function extractHostname(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   try {
     const trimmed = raw.trim();
-    const withScheme = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
     const u = new URL(withScheme);
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
     return u.hostname.toLowerCase().replace(/\.$/, "");

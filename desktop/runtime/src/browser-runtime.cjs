@@ -541,8 +541,19 @@ class SystemChromeCdpRuntime {
       return this.status();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.lastError = stderrTail.trim() ? `${msg} (${stderrTail.trim().slice(0, 300)})` : msg;
+      const formattedErr = stderrTail.trim()
+        ? `${msg} (${stderrTail.trim().slice(0, 300)})`
+        : msg;
+      // If stopAutomation() or a newer launch superseded this generation, do
+      // not kill the retained/replacement child or overwrite newer runtime state.
+      if (gen !== this.generation) {
+        throw new Error(formattedErr);
+      }
       await this._terminateChild(child, detached, cdp);
+      if (gen !== this.generation) {
+        throw new Error(formattedErr);
+      }
+      this.lastError = formattedErr;
       if (this.child === child) this.child = null;
       if (this.cdp === cdp) this.cdp = null;
       this.state = "stopped";
@@ -701,7 +712,9 @@ class SystemChromeCdpRuntime {
   }
 
   async _terminateChild(child, detached, cdp, reason = "shutdown") {
+    let sentCdpClose = false;
     if (cdp && !cdp.isClosed) {
+      sentCdpClose = true;
       try {
         await Promise.race([
           cdp.send("Browser.close", {}, { timeoutMs: SHUTDOWN_CDP_GRACE_MS }),
@@ -713,7 +726,8 @@ class SystemChromeCdpRuntime {
       cdp.close(reason);
     }
     if (!child) return;
-    if (await waitForExit(child, SHUTDOWN_SIGTERM_GRACE_MS)) return;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (sentCdpClose && (await waitForExit(child, SHUTDOWN_SIGTERM_GRACE_MS))) return;
     signalSpawnedTree(child, "SIGTERM", detached);
     if (await waitForExit(child, SHUTDOWN_SIGTERM_GRACE_MS)) return;
     signalSpawnedTree(child, "SIGKILL", detached);

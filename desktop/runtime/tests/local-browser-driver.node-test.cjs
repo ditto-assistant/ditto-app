@@ -549,4 +549,39 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
     () => driver._resolveTargetById("tab-vanished"),
     /no longer available/i,
   );
+
+  // 8. Blank tab_index on switch and invalid explicit tab_index on close are rejected.
+  const badSwitch = await driver.call("computer_browser", {
+    action: "tabs",
+    tab_action: "switch",
+    tab_index: "",
+  });
+  assert.equal(badSwitch.isError, true);
+
+  const badClose = await driver.call("computer_browser", {
+    action: "tabs",
+    tab_action: "close",
+    tab_index: "1abc",
+  });
+  assert.equal(badClose.isError, true);
+
+  // 9. Special-scheme navigation URL `http:denied.example.com/path` is refused by deniedOrigins.
+  const specialDenied = policy.evaluateBrowser(
+    "computer_browser",
+    { action: "open", url: "http:denied.example.com/path" },
+    { destinationUrl: "http:denied.example.com/path" },
+    { isNavigation: true },
+  );
+  assert.equal(specialDenied.allowed, false);
+  assert.equal(specialDenied.code, "denied_locally");
+
+  // 10. Privileged press shortcut Meta+Q is refused when modifiers are supplied.
+  driver.activeTargetId = "tab-allowed";
+  const blockedShortcut = await driver.call("computer_browser", {
+    action: "press",
+    key: "q",
+    modifiers: ["meta"],
+  });
+  assert.equal(blockedShortcut.isError, true);
+  assert.match(blockedShortcut.content[0].text, /privileged browser shortcut/i);
 });

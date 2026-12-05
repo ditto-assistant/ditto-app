@@ -478,6 +478,16 @@ class ComputerRelay {
           frame.params?.name,
           frame.params?.arguments,
         );
+        this.browserDriver.localPolicy?.appendLog?.({
+          toolName: "browser_target",
+          decision: "granted",
+          outcome: "succeeded",
+          targetOrigin:
+            (result && typeof result.origin === "string" && result.origin) ||
+            (result && typeof result.url === "string" && result.url) ||
+            "",
+          args: { tool: frame.params?.name || "" },
+        });
       } else if (frame.method === "call") {
         const toolName = frame.params?.name;
         if (isBrowserToolName(toolName)) {
