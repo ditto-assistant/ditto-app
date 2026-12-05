@@ -80,12 +80,21 @@ export function registerComputerRelay(
   let host: ComputerRelayHost | undefined
   let closing: Promise<void> | undefined
 
-  const emit = (status: unknown) => {
+  // Returns how many app renderers received the event, so the host can skip
+  // waiting for a token answer when no renderer is there to give one.
+  const emit = (status: unknown): number => {
+    let delivered = 0
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
+      if (
+        !window.isDestroyed() &&
+        !window.webContents.isDestroyed() &&
+        options.isAppContents(window.webContents)
+      ) {
         window.webContents.send(COMPUTER_RELAY_EVENT_CHANNEL, status)
+        delivered += 1
       }
     }
+    return delivered
   }
 
   const getHost = () => {

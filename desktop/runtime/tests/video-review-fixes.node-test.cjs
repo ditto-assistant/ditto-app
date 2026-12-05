@@ -227,6 +227,44 @@ test("the relay host asks the renderer for a token and accepts only the same acc
   assert.equal(await third, null);
 });
 
+test("with no renderer to answer, a token request settles at once", async (t) => {
+  const video = {
+    enabled: true,
+    refresher: null,
+    setCredentials() {},
+    setCredentialRefresher(fn) {
+      video.refresher = fn;
+    },
+    cancelAll() {},
+  };
+  let renderers = 0;
+  const host = createComputerRelayHost({
+    userDataDir: os.tmpdir(),
+    allowLocal: true,
+    getComputerService: () => ({ enabled: false }),
+    getVideoService: () => video,
+    emit: () => renderers,
+    getDeviceIdentity: () => ({ deviceId: "device-1", hostId: "", hasKey: true }),
+  });
+  t.after(() => host.close());
+  await host.handle("link", "uid-1", OLD_TOKEN, "http://127.0.0.1:9");
+  const started = Date.now();
+  assert.equal(await video.refresher(), null);
+  assert.ok(Date.now() - started < 1000, "settled without the 10 s wait");
+
+  // A request that reached a renderer still waits for its answer.
+  renderers = 1;
+  let settled = false;
+  const waiting = video.refresher().then((value) => {
+    settled = true;
+    return value;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(settled, false);
+  await host.handle("unlink");
+  assert.equal(await waiting, null);
+});
+
 // ---- engine adapter ---------------------------------------------------------
 
 function processChild(stdoutChunks, code = 0) {
