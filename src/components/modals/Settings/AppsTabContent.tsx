@@ -106,6 +106,10 @@ import { setLocalSelection } from "@/desktop/local-chat-state"
 import { requestNewChat } from "@/hooks/useHomeScreen"
 import { track } from "@/lib/analytics"
 import {
+  getLocalChannelBridge,
+  getLocalServices,
+} from "@/lib/localChannelBridge"
+import {
   clearSettingsAppRequest,
   pendingSettingsApp,
   type SettingsAppRequest,
@@ -386,8 +390,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             if (
               app.id === "googlemessages" &&
               (!app.connected || app.connection?.desktopOnly) &&
-              typeof window !== "undefined" &&
-              window.dittoDesktop?.channels
+              getLocalServices().includes("googlemessages") &&
+              getLocalChannelBridge()
             ) {
               showChat()
               requestNewChat()

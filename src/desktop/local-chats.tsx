@@ -80,6 +80,11 @@ import {
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
+import {
+  getLocalServices,
+  isAndroidGoogleMessagesPlatform,
+  openNativeGoogleMessagesApp,
+} from "@/lib/localChannelBridge"
 import { toast } from "@/lib/toast"
 import type { ConnectorMessage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -174,6 +179,15 @@ function serverInitials(name: string): string {
   if (words.length === 0) return "?"
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
   return `${words[0][0]}${words[1][0]}`.toUpperCase()
+}
+
+const REDUNDANT_GM_INTRO_RE =
+  /^(?:connect (?:your )?google messages|sign in with google to connect google messages)/i
+
+function googleMessagesIntroCopy(): string {
+  return isAndroidGoogleMessagesPlatform()
+    ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay encrypted on this device and never leave your phone."
+    : "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
 }
 
 function formatLocalStatusDetail(
@@ -2189,7 +2203,7 @@ export function LocalChatRows(props: {
       ?.channelSetMultiAccount?.(enabled)
       ?.catch?.(() => {})
   })
-  const service = () => localServices.find((row) => row === props.provider)
+  const service = () => getLocalServices().find((row) => row === props.provider)
   const state = () => (service() ? channels()[service()!] : undefined)
   const connectedAccounts = createMemo(() =>
     connectedLocalAccounts(state()?.status)
@@ -2326,7 +2340,9 @@ export function LocalChatRows(props: {
     if (!state()?.status?.connected) {
       if (service() === "discord") return "Connect your Discord account"
       if (service() === "googlemessages") return "Connect Google Messages"
-      return "Connect on this Mac"
+      return isAndroidGoogleMessagesPlatform()
+        ? "Connect on this device"
+        : "Connect on this Mac"
     }
     const totalCount = connectedAccounts().length + (hasCloudBot() ? 1 : 0)
     if (totalCount > 1) {
@@ -2346,7 +2362,9 @@ export function LocalChatRows(props: {
       ? `${single.displayName} · Connected`
       : service() === "googlemessages"
         ? "Connected locally"
-        : "Connected on this Mac"
+        : isAndroidGoogleMessagesPlatform()
+          ? "Connected on this device"
+          : "Connected on this Mac"
   }
   return (
     <Show when={service()}>
@@ -2359,7 +2377,7 @@ export function LocalChatRows(props: {
                 type="button"
                 class="studio-recent ditto-local-connection"
                 onClick={() => open()}
-                aria-label={`Manage ${localServiceName(service()!)} on this Mac`}
+                aria-label={`Manage ${localServiceName(service()!)} ${isAndroidGoogleMessagesPlatform() ? "on this device" : "on this Mac"}`}
               >
                 <span>{connectionLabel()}</span>
                 <span class="ditto-local-badge">Local</span>
@@ -4049,37 +4067,71 @@ function LocalChatSurfaceInner(props: {
             <h2>
               {service() === "discord" || service() === "googlemessages"
                 ? localServiceName(service())
-                : `${localServiceName(service())} on this Mac`}
+                : `${localServiceName(service())} ${isAndroidGoogleMessagesPlatform() ? "on this device" : "on this Mac"}`}
             </h2>
             <p role="status">
-              {formatLocalStatusDetail(
-                service(),
-                error() ||
+              {(() => {
+                const rawDetail =
+                  error() ||
                   state()?.error ||
                   state()?.status?.detail ||
                   "Checking local connection…"
-              )}
+                const isRedundantGmIntro =
+                  service() === "googlemessages" &&
+                  !state()?.status?.connected &&
+                  !error() &&
+                  !state()?.error &&
+                  !state()?.status?.loginPending &&
+                  state()?.status?.configured !== false &&
+                  REDUNDANT_GM_INTRO_RE.test(state()?.status?.detail || "")
+                if (isRedundantGmIntro) {
+                  return googleMessagesIntroCopy()
+                }
+                return formatLocalStatusDetail(service(), rawDetail)
+              })()}
             </p>
             <Show
               when={state()?.status?.connected}
               fallback={
                 <>
-                  <p>
-                    {service() === "imessage"
-                      ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                      : state()?.status?.configured === false &&
-                          !state()?.status?.permissionDenied
-                        ? "This build needs the local chat component configured before sign-in is available."
-                        : service() === "slack"
-                          ? state()?.status?.permissionDenied
-                            ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-                            : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
-                          : service() === "discord"
-                            ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
-                            : service() === "googlemessages"
-                              ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
-                              : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
-                  </p>
+                  <Show
+                    when={
+                      !(
+                        service() === "googlemessages" &&
+                        state()?.status?.configured !== false &&
+                        ((!error() &&
+                          !state()?.error &&
+                          !state()?.status?.loginPending &&
+                          REDUNDANT_GM_INTRO_RE.test(
+                            state()?.status?.detail || ""
+                          )) ||
+                          Boolean(
+                            state()?.status?.loginPending ||
+                            pairingEmoji() ||
+                            qr()
+                          ))
+                      )
+                    }
+                  >
+                    <p>
+                      {service() === "imessage"
+                        ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
+                        : state()?.status?.configured === false &&
+                            !state()?.status?.permissionDenied
+                          ? "This build needs the local chat component configured before sign-in is available."
+                          : service() === "slack"
+                            ? state()?.status?.permissionDenied
+                              ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+                              : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
+                            : service() === "discord"
+                              ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                              : service() === "googlemessages"
+                                ? googleMessagesIntroCopy()
+                                : isAndroidGoogleMessagesPlatform()
+                                  ? "Connect your account on this device to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                                  : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                    </p>
+                  </Show>
                   <Show
                     when={
                       (service() === "discord" ||
@@ -4429,7 +4481,11 @@ function LocalChatSurfaceInner(props: {
                 class="ditto-local-qr-card ditto-local-emoji-card"
                 data-testid="local-gm-pairing-emoji"
               >
-                <strong>Match this emoji on your Android phone</strong>
+                <strong>
+                  {isAndroidGoogleMessagesPlatform()
+                    ? "Match this emoji in Google Messages"
+                    : "Match this emoji on your Android phone"}
+                </strong>
                 <div
                   class="ditto-local-emoji-badge"
                   role="img"
@@ -4438,9 +4494,20 @@ function LocalChatSurfaceInner(props: {
                   {pairingEmoji()}
                 </div>
                 <p>
-                  Open Google Messages on your Android phone and tap the
-                  matching emoji to finish pairing with Ditto locally.
+                  {isAndroidGoogleMessagesPlatform()
+                    ? "Open Google Messages on this device and tap the matching emoji to finish pairing with Ditto locally."
+                    : "Open Google Messages on your Android phone and tap the matching emoji to finish pairing with Ditto locally."}
                 </p>
+                <Show when={isAndroidGoogleMessagesPlatform()}>
+                  <button
+                    type="button"
+                    class="ditto-local-primary-action"
+                    data-testid="local-gm-open-app-btn"
+                    onClick={() => void openNativeGoogleMessagesApp()}
+                  >
+                    Open Google Messages
+                  </button>
+                </Show>
               </div>
             </Show>
             <Show
@@ -4513,7 +4580,9 @@ function LocalChatSurfaceInner(props: {
                       ? "Connect Discord account (QR code)"
                       : service() === "googlemessages"
                         ? "Sign in with Google"
-                        : "Connect on this Mac"}
+                        : isAndroidGoogleMessagesPlatform()
+                          ? "Connect on this device"
+                          : "Connect on this Mac"}
                 </button>
               </Show>
               <Show
@@ -4600,7 +4669,9 @@ function LocalChatSurfaceInner(props: {
                   onClick={() => void disconnect()}
                 >
                   {service() === "googlemessages"
-                    ? "Disconnect this computer"
+                    ? isAndroidGoogleMessagesPlatform()
+                      ? "Disconnect this device"
+                      : "Disconnect this computer"
                     : "Disconnect this Mac"}
                 </button>
               </Show>
@@ -4656,7 +4727,7 @@ function LocalChatSurfaceInner(props: {
               aria-label={
                 service() === "googlemessages"
                   ? "Reply in Google Messages as yourself"
-                  : `Reply in ${localServiceName(service())} as yourself on this Mac`
+                  : `Reply in ${localServiceName(service())} as yourself ${isAndroidGoogleMessagesPlatform() ? "on this device" : "on this Mac"}`
               }
               onClick={(event) =>
                 event.currentTarget
@@ -4670,15 +4741,17 @@ function LocalChatSurfaceInner(props: {
                 Reply in {localServiceName(service())}
               </span>
             </button>
-            <button
-              type="button"
-              class="connector-mode-option"
-              disabled={packetBusy()}
-              onClick={() => void packet()}
-              aria-label="Use this local conversation in Ditto Code"
-            >
-              <span class="connector-mode-label">Use in Ditto Code →</span>
-            </button>
+            <Show when={!isAndroidGoogleMessagesPlatform()}>
+              <button
+                type="button"
+                class="connector-mode-option"
+                disabled={packetBusy()}
+                onClick={() => void packet()}
+                aria-label="Use this local conversation in Ditto Code"
+              >
+                <span class="connector-mode-label">Use in Ditto Code →</span>
+              </button>
+            </Show>
           </div>
         </div>
       </Show>

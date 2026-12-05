@@ -17,6 +17,10 @@ import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { LocalChatRows, preloadLocalChats } from "@/desktop/lazy-local-chats"
 import {
+  getLocalChannelBridge,
+  getLocalServices,
+} from "@/lib/localChannelBridge"
+import {
   channels,
   clearLocalSelection,
   initializeLocalChannels,
@@ -187,8 +191,7 @@ export default function BotSidebar(props: {
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
   onSettled(() => {
-    const activeBridge =
-      typeof window !== "undefined" ? window.dittoDesktop?.channels : undefined
+    const activeBridge = getLocalChannelBridge()
     if (typeof activeBridge?.channelStatus !== "function") {
       return
     }
@@ -197,7 +200,7 @@ export default function BotSidebar(props: {
       const gmState = channels().googlemessages
       if (
         disposed ||
-        window.dittoDesktop?.channels !== activeBridge ||
+        getLocalChannelBridge() !== activeBridge ||
         gmState?.bridge !== activeBridge ||
         !gmState?.status?.connected
       ) {
@@ -966,7 +969,7 @@ export default function BotSidebar(props: {
         <Match
           when={(() => {
             const current = sidebarDrill()
-            if (!window.dittoDesktop?.channels) return false
+            if (!getLocalServices().includes("discord")) return false
             return (
               (current?.kind === "app" && current.provider === "discord") ||
               (current?.kind === "local" && current.service === "discord")
@@ -983,7 +986,7 @@ export default function BotSidebar(props: {
         <Match
           when={(() => {
             const current = sidebarDrill()
-            if (!window.dittoDesktop?.channels) return false
+            if (!getLocalServices().includes("googlemessages")) return false
             return (
               (current?.kind === "app" &&
                 current.provider === "googlemessages") ||
@@ -1003,7 +1006,7 @@ export default function BotSidebar(props: {
           when={(() => {
             const current = sidebarDrill()
             return (
-              !window.dittoDesktop?.channels &&
+              !getLocalServices().includes("discord") &&
               current?.kind === "app" &&
               current.provider === "discord"
             )

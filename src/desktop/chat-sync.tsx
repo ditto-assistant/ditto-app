@@ -5,6 +5,10 @@ import type { User } from "firebase/auth"
 import { setConnectionSyncEnabled } from "@/api/connectors"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  getLocalChannelBridge,
+  isAndroidGoogleMessagesPlatform,
+} from "@/lib/localChannelBridge"
 import { toast } from "@/lib/toast"
 import {
   AuthRequiredError,
@@ -63,7 +67,7 @@ const DEFAULT_SYNC_WAIT_MESSAGE =
   "Cloud sync is waiting. Your local chats and queued page are safe. Retry when the service is available."
 
 const bridge = () =>
-  window.dittoDesktop?.channels as
+  getLocalChannelBridge() as
     | (Partial<DesktopSyncBridge> & Partial<DesktopChannelBridge>)
     | undefined
 
@@ -81,6 +85,20 @@ function hasChatSyncBridge(
   )
 }
 
+function isTransientNetworkFetchError(failure: unknown): boolean {
+  const message = localError(failure).trim()
+  if (!message) return false
+  return /^(failed to fetch|load failed|networkerror|network request failed)\b/i.test(
+    message
+  )
+}
+
+function isDocumentHidden(): boolean {
+  return (
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+  )
+}
+
 function describeSyncFailure(failure: unknown): SyncFailureDetail {
   if (failure instanceof AuthRequiredError) {
     return {
@@ -95,7 +113,9 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
     const message = failure.backendMessage?.trim()
     const reason =
       code === "desktop_chat_unavailable"
-        ? "Desktop cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
+        ? isAndroidGoogleMessagesPlatform()
+          ? "Local cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
+          : "Desktop cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
         : code === "desktop_chat_checkpoint_conflict" || status === 409
           ? "Cloud sync checkpoint changed. Reconciling on the next sync."
           : message || failure.message
@@ -131,6 +151,13 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
     return {
       code: "invalid_response",
       reason: failure.message.slice(0, 280),
+    }
+  }
+  if (isTransientNetworkFetchError(failure)) {
+    return {
+      code: "network_interrupted",
+      reason:
+        "Connection interrupted while syncing. Your local chats are safe and sync will resume automatically.",
     }
   }
   return { reason: localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE }
@@ -355,6 +382,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     let stopped = false
     let running = false
     let pendingKick = false
+    let pausedForBackground = isDocumentHidden()
     let consentGeneration = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let eventKickTimer: ReturnType<typeof setTimeout> | undefined
@@ -385,7 +413,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       }
     }
     const run = async () => {
-      if (!current()) return
+      if (!current() || pausedForBackground) return
       if (running) {
         pendingKick = true
         return
@@ -456,8 +484,12 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         }
         if (current()) setLoopError("")
       } catch (failure) {
+        const backgroundInterrupted =
+          (pausedForBackground || isDocumentHidden()) &&
+          isTransientNetworkFetchError(failure)
         if (
           generation !== consentGeneration ||
+          backgroundInterrupted ||
           (failure instanceof Error && failure.name === "AbortError")
         ) {
           cancelled = true
@@ -479,7 +511,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
               await api.chatSyncFailed(uid, work.key).catch(() => {})
             }
           } else if (current()) {
-            setLoopError(localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE)
+            setLoopError(detail.reason || DEFAULT_SYNC_WAIT_MESSAGE)
           }
         }
       } finally {
@@ -487,18 +519,22 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         running = false
         if (current()) {
           await refresh()
-          const offline =
-            typeof navigator !== "undefined" && navigator.onLine === false
-          const delay =
-            pendingKick || cancelled
-              ? 0
-              : failed || offline
-                ? 60000
-                : work
-                  ? 1500
-                  : 30000
-          pendingKick = false
-          timer = setTimeout(() => void run(), delay)
+          if (pausedForBackground) {
+            pendingKick = false
+          } else {
+            const offline =
+              typeof navigator !== "undefined" && navigator.onLine === false
+            const delay =
+              pendingKick || cancelled
+                ? 0
+                : failed || offline
+                  ? 60000
+                  : work
+                    ? 1500
+                    : 30000
+            pendingKick = false
+            timer = setTimeout(() => void run(), delay)
+          }
         }
       }
     }
@@ -579,9 +615,22 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
           })
         : undefined
     const onOnline = () => {
-      if (current()) trigger()
+      if (current() && !pausedForBackground) trigger()
+    }
+    const onVisibilityChange = () => {
+      if (!current()) return
+      if (isDocumentHidden()) {
+        pausedForBackground = true
+        clearTimeout(timer)
+        clearTimeout(eventKickTimer)
+        request?.abort()
+      } else if (pausedForBackground) {
+        pausedForBackground = false
+        trigger()
+      }
     }
     window.addEventListener("online", onOnline)
+    document.addEventListener("visibilitychange", onVisibilityChange)
     kick = trigger
     cancelCurrent = () => {
       ++consentGeneration
@@ -595,6 +644,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       clearTimeout(timer)
       clearTimeout(eventKickTimer)
       window.removeEventListener("online", onOnline)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
       pendingTouches.clear()
       unsubscribeEvents?.()
       request?.abort()
@@ -659,7 +709,11 @@ export function AccountCloudSyncControl(props: {
     if (!principal || statusUnknown()) return
     const api = bridge()
     if (!hasChatSyncBridge(api) || typeof api.chatSyncAccount !== "function") {
-      setError("Update Ditto Desktop to manage account-level cloud sync.")
+      setError(
+        isAndroidGoogleMessagesPlatform()
+          ? "Update Ditto to manage account-level cloud sync."
+          : "Update Ditto Desktop to manage account-level cloud sync."
+      )
       return
     }
     setBusy(true)
@@ -982,7 +1036,11 @@ export function ChatSyncHeaderButton(props: {
     }
     const api = bridge()
     if (!hasChatSyncBridge(api)) {
-      toast.error("Update Ditto Desktop to manage cloud sync.")
+      toast.error(
+        isAndroidGoogleMessagesPlatform()
+          ? "Update Ditto to manage cloud sync."
+          : "Update Ditto Desktop to manage cloud sync."
+      )
       return
     }
     const nextInclude = accountEnabled() ? excluded() : false
