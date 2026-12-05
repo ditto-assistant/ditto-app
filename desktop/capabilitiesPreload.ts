@@ -130,6 +130,12 @@ export const capabilitiesBridge = {
     uid: string,
     note: { sessionId?: string; prompt: string; response?: string }
   ) => call("localChat.save-memory", uid, note),
+  videoStudioStatus: (uid: string) => call("videoStudio.status", uid),
+  videoStudioSetEnabled: (uid: string, enabled: boolean) =>
+    call("videoStudio.set-enabled", uid, enabled),
+  videoStudioChooseRepo: (uid: string) => call("videoStudio.choose-repo", uid),
+  videoStudioRemoveRepo: (uid: string, key: string) =>
+    call("videoStudio.remove-repo", uid, key),
   t3Status: (uid: string) => call("t3.status", uid),
   t3ListThreads: (uid: string) => call("t3.threads", uid),
   t3StartThread: (

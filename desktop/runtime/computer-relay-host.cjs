@@ -37,6 +37,7 @@ function createComputerRelayHost({
   userDataDir,
   getComputerService,
   getBrowserDriver = null,
+  getVideoService = null,
   emit = () => {},
   logError = () => {},
   allowLocal = false,
@@ -77,15 +78,26 @@ function createComputerRelayHost({
     authFailed: false,
   }
 
+  function videoService() {
+    return typeof getVideoService === "function" ? getVideoService() : null
+  }
+
   function status() {
     const base = relay ? relay.status() : lastState
     const service = getComputerService?.()
     const browserDriver =
       typeof getBrowserDriver === "function" ? getBrowserDriver() : null
-    const serviceEnabled = Boolean(service?.enabled || browserDriver?.enabled)
+    const video = videoService()
+    // Video Studio alone also keeps the relay up (video_* tools only).
+    const serviceEnabled = Boolean(
+      service?.enabled || browserDriver?.enabled || video?.enabled
+    )
     const localStopped = Boolean(
-      (service?.localPolicy || browserDriver?.localPolicy)?.status()
-        .localStopped
+      (
+        service?.localPolicy ||
+        browserDriver?.localPolicy ||
+        video?.localPolicy
+      )?.status().localStopped
     )
     const state = base.connected
       ? "connected"
@@ -160,15 +172,19 @@ function createComputerRelayHost({
     const service = getComputerService?.()
     const browserDriver =
       typeof getBrowserDriver === "function" ? getBrowserDriver() : null
-    const policy = service?.localPolicy || browserDriver?.localPolicy
+    const video = videoService()
+    const policy =
+      service?.localPolicy || browserDriver?.localPolicy || video?.localPolicy
     if (policy?.status().localStopped) {
       stopRelay("Local computer control is stopped on this Mac.")
       return status()
     }
-    if (!service?.enabled && !browserDriver?.enabled) {
+    if (!service?.enabled && !browserDriver?.enabled && !video?.enabled) {
       stopRelay("Computer Use is not enabled on this Mac.")
       return status()
     }
+    // Narration and Library delivery call the API with the same token.
+    video?.setCredentials?.({ token: creds.token, apiBase: creds.apiBase })
 
     const identity =
       (typeof getDeviceIdentity === "function"
@@ -236,6 +252,7 @@ function createComputerRelayHost({
       publicKey: identity.publicKey || "",
       signChallenge,
       liveStream,
+      videoService: video,
       onRevoked: (uid) => {
         try {
           onRevoked(uid)
@@ -282,6 +299,7 @@ function createComputerRelayHost({
 
     if (operation === "unlink") {
       lastCreds = null
+      videoService()?.setCredentials?.(null)
       suspended = false
       stopRelay(
         "Cloud chats are disconnected.",
@@ -325,6 +343,7 @@ function createComputerRelayHost({
       if (closed) return
       closed = true
       lastCreds = null
+      videoService()?.setCredentials?.(null)
       if (relay) {
         relay.stop("Ditto Desktop is closing.")
         relay = null

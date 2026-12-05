@@ -199,6 +199,15 @@ export interface DesktopT3ThreadSummary {
   updatedAt?: string
 }
 
+/** Video Studio on this Mac (off by default). */
+export interface DesktopVideoStudioStatus {
+  enabled: boolean
+  active: boolean
+  repos: { key: string; path: string }[]
+  runningJobs: number
+  sims: { simId: string; repo: string; url: string }[]
+}
+
 type Call<T> = Promise<DesktopCapabilityResult<T>>
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -235,6 +244,18 @@ export interface DesktopCapabilitiesBridge {
     uid: string,
     note: { sessionId?: string; prompt: string; response?: string }
   ): Call<unknown>
+  videoStudioStatus?(uid: string): Call<DesktopVideoStudioStatus>
+  videoStudioSetEnabled?(
+    uid: string,
+    enabled: boolean
+  ): Call<DesktopVideoStudioStatus>
+  videoStudioChooseRepo?(
+    uid: string
+  ): Call<{ key: string; path: string } | null>
+  videoStudioRemoveRepo?(
+    uid: string,
+    key: string
+  ): Call<DesktopVideoStudioStatus>
   t3Status?(uid: string): Call<DesktopT3Status>
   t3ListThreads?(
     uid: string

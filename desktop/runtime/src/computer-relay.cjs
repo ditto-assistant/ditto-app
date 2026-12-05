@@ -1,5 +1,6 @@
 const WebSocket = require("ws");
 const { isBrowserToolName } = require("./local-browser-driver.cjs");
+const { errorResult, isVideoToolName } = require("./video-service.cjs");
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const CLOSE_CODE_REVOKED = 4403;
@@ -26,6 +27,20 @@ const NATIVE_SYNTHETIC_INPUT_TOOLS = new Set([
   "computer_page",
 ]);
 
+// Turn session used when the native helper is off but another local tool set
+// (browser control or Video Studio) keeps the relay up.
+function nativeHelperDisabledSession() {
+  return {
+    tools: [],
+    call: async () => {
+      const err = new Error("Native Computer Use helper is not enabled.");
+      err.code = "native_helper_disabled";
+      throw err;
+    },
+    close: () => {},
+  };
+}
+
 class ComputerRelay {
   constructor({
     service,
@@ -41,6 +56,7 @@ class ComputerRelay {
     signChallenge = null,
     onRevoked = () => {},
     liveStream = null,
+    videoService = null,
   }) {
     this.service = service;
     this.browserDriver = browserDriver || null;
@@ -55,6 +71,9 @@ class ComputerRelay {
     this.signChallenge = typeof signChallenge === "function" ? signChallenge : null;
     this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {};
     this.liveStream = liveStream || null;
+    // Video Studio tools ride this relay (video_* names); see
+    // docs/architecture/video-studio-bridge.md.
+    this.videoService = videoService || null;
     this.sessions = new Map();
     this.opening = new Map();
     // Cancelled startups consume capacity until their helper creation settles.
@@ -71,10 +90,19 @@ class ComputerRelay {
     this.detail = "Cloud chats are disconnected.";
   }
   _localPolicy() {
-    return this.service?.localPolicy || this.browserDriver?.localPolicy || null;
+    return (
+      this.service?.localPolicy ||
+      this.browserDriver?.localPolicy ||
+      this.videoService?.localPolicy ||
+      null
+    );
   }
+  // The relay serves a Mac where Computer Use, local browser control or Video
+  // Studio is on.
   _isEnabled() {
-    return Boolean(this.service?.enabled || this.browserDriver?.enabled);
+    return Boolean(
+      this.service?.enabled || this.browserDriver?.enabled || this.videoService?.enabled,
+    );
   }
   status() {
     return {
@@ -105,6 +133,8 @@ class ComputerRelay {
     this.socket = null;
     socket?.terminate();
     this.liveStream?.stopAll("relay_stopped");
+    // A reconnect keeps Video Studio jobs running; any other stop cancels them.
+    if (!flags?.connecting) this.videoService?.cancelAll("relay_stopped");
     if (this.browserDriver && typeof this.browserDriver.stopAutomation === "function") {
       const shouldStop =
         (flags?.replaced !== true && flags?.connecting !== true) ||
@@ -331,6 +361,36 @@ class ComputerRelay {
       });
     });
   }
+  // One turn session over every local tool set: the computer catalog when
+  // Computer Use is on, plus video_* tools when Video Studio is on. video_*
+  // calls go to the VideoService; everything else to the Computer Use helper.
+  // Browser tools never reach the session (handle() routes them to the
+  // LocalBrowserDriver first).
+  async createSession() {
+    const video = this.videoService?.enabled ? this.videoService.createSession() : null;
+    let computer = null;
+    if (this.service?.enabled) {
+      try {
+        computer = await this.service.createSession();
+      } catch (error) {
+        if (!video) throw error;
+      }
+    }
+    computer ??= nativeHelperDisabledSession();
+    if (!video) return computer;
+    return {
+      video,
+      tools: [...(computer.tools || []), ...video.tools],
+      call: (name, args) => {
+        if (isVideoToolName(name)) return video.call(name, args);
+        return computer.call(name, args);
+      },
+      close: () => {
+        computer.close();
+        video.close();
+      },
+    };
+  }
   handleLiveControlFrame(frame) {
     if (!this.liveStream) return true;
     if (this.hostId && frame.hostId && frame.hostId !== this.hostId) {
@@ -451,17 +511,7 @@ class ComputerRelay {
         this.opening.set(frame.turnID, reservation);
         this.creating.add(reservation);
         try {
-          const session = this.service?.enabled
-            ? await this.service.createSession()
-            : {
-                tools: [],
-                call: async () => {
-                  const err = new Error("Native Computer Use helper is not enabled.");
-                  err.code = "native_helper_disabled";
-                  throw err;
-                },
-                close: () => {},
-              };
+          const session = await this.createSession();
           if (
             this.socket !== socket ||
             this.leaseID !== owner ||
@@ -511,6 +561,15 @@ class ComputerRelay {
             frame.params?.arguments,
             frame.params?.context || null,
           );
+        } else if (isVideoToolName(toolName)) {
+          const session = this.sessions.get(frame.turnID);
+          if (!session) throw new Error();
+          result = session.video
+            ? await session.call(toolName, frame.params?.arguments)
+            : errorResult(
+                "video_studio_disabled",
+                "Video Studio is off on this Mac. Turn it on in Ditto Desktop settings.",
+              );
         } else {
           const session = this.sessions.get(frame.turnID);
           if (!session) throw new Error();

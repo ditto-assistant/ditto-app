@@ -48,6 +48,8 @@ interface ComputerRelayOptions {
   nativeRequire: (id: string) => unknown
   getComputerService: () => unknown
   getBrowserDriver?: () => unknown
+  /** Video Studio (video_* tools over the same relay). */
+  getVideoService?: () => unknown
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
@@ -163,6 +165,7 @@ export function registerComputerRelay(
         allowLocal: !app.isPackaged,
         getComputerService: options.getComputerService,
         getBrowserDriver: options.getBrowserDriver,
+        getVideoService: options.getVideoService,
         emit,
         logError: options.logError,
         getDeviceIdentity: options.getDeviceIdentity,
