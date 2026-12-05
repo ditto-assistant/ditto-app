@@ -50,6 +50,34 @@ export const computerRelayPreload = Object.freeze({
   updateToken: (uid: string, token: string, apiBase: string) =>
     invoke("update-token", String(uid), String(token), String(apiBase)),
   unlink: () => invoke("unlink"),
+  // Answers a token request (Video Studio asks before each cloud call).
+  provideToken: (
+    requestId: string,
+    uid: string,
+    token: string,
+    apiBase: string
+  ) =>
+    invoke(
+      "token",
+      String(requestId),
+      String(uid),
+      String(token),
+      String(apiBase)
+    ),
+  onTokenRequest(callback: (requestId: string) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      const request = value as { type?: unknown; requestId?: unknown } | null
+      if (
+        request &&
+        typeof request === "object" &&
+        request.type === "token-request" &&
+        typeof request.requestId === "string"
+      )
+        callback(request.requestId)
+    }
+    ipcRenderer.on(EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(EVENT_CHANNEL, listener)
+  },
   onStatus(callback: (status: ComputerRelayStatus) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       if (isStatus(value)) callback(value)

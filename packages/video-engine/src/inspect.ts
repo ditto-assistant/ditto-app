@@ -100,7 +100,14 @@ export function framesFor(
     start: number
     dur: number
   }[]
-  return rows.slice(0, MAX_FRAMES).map((r) => ({
+  if (rows.length > MAX_FRAMES) {
+    throw new InspectError(
+      "usage",
+      `--at scenes supports at most ${MAX_FRAMES} scenes (found ${rows.length}); pass --at with explicit times`,
+      2
+    )
+  }
+  return rows.map((r) => ({
     t:
       Math.round(Math.min(Math.max(0, r.start + r.dur / 2), last) * 1000) /
       1000,

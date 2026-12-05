@@ -29,6 +29,9 @@ import {
 export const MAX_A11Y_CHARS = 200_000
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"])
 
+/** Test seam: how `open` launches Chromium. */
+export const simLauncher = { launch: () => chromium.launch() }
+
 export class SimError extends Error {
   constructor(
     readonly code: string,
@@ -90,33 +93,40 @@ interface Session {
   inflight: Map<object, { method: string; url: string; started: number }>
 }
 
-async function open(origin: string): Promise<Session> {
-  const browser = await chromium.launch()
-  const ctx = await browser.newContext({
-    viewport: VIEWPORT,
-    colorScheme: "dark",
-    deviceScaleFactor: 1,
-  })
-  // The simulator's origin only, plus inline data.
-  await ctx.route("**/*", (r) => {
-    const url = r.request().url()
-    if (url.startsWith("data:") || url.startsWith("blob:")) return r.continue()
-    let ok = false
-    try {
-      ok = new URL(url).origin === origin
-    } catch {
-      ok = false
-    }
-    return ok ? r.continue() : r.abort()
-  })
-  const page = await ctx.newPage()
-  const inflight: Session["inflight"] = new Map()
-  page.on("request", (q) =>
-    inflight.set(q, { method: q.method(), url: q.url(), started: Date.now() })
-  )
-  page.on("requestfinished", (q) => inflight.delete(q))
-  page.on("requestfailed", (q) => inflight.delete(q))
-  return { browser, ctx, page, inflight }
+export async function open(origin: string): Promise<Session> {
+  const browser = await simLauncher.launch()
+  try {
+    const ctx = await browser.newContext({
+      viewport: VIEWPORT,
+      colorScheme: "dark",
+      deviceScaleFactor: 1,
+    })
+    // The simulator's origin only, plus inline data.
+    await ctx.route("**/*", (r) => {
+      const url = r.request().url()
+      if (url.startsWith("data:") || url.startsWith("blob:"))
+        return r.continue()
+      let ok = false
+      try {
+        ok = new URL(url).origin === origin
+      } catch {
+        ok = false
+      }
+      return ok ? r.continue() : r.abort()
+    })
+    const page = await ctx.newPage()
+    const inflight: Session["inflight"] = new Map()
+    page.on("request", (q) =>
+      inflight.set(q, { method: q.method(), url: q.url(), started: Date.now() })
+    )
+    page.on("requestfinished", (q) => inflight.delete(q))
+    page.on("requestfailed", (q) => inflight.delete(q))
+    return { browser, ctx, page, inflight }
+  } catch (e) {
+    // Setup failed before withSim's finally owns the browser.
+    await browser.close().catch(() => {})
+    throw e
+  }
 }
 
 /** Opens `route` (default: the URL itself), waits for ready, replays the journal. */
@@ -138,7 +148,14 @@ async function withSim<T>(
         `the simulator at ${origin} did not load`
       )
     }
-    await simReady(s.page)
+    try {
+      await simReady(s.page)
+    } catch (e) {
+      throw new SimError(
+        "sim_unreachable",
+        `the simulator at ${origin} did not become ready: ${e instanceof Error ? e.message : String(e)}`
+      )
+    }
     await applySimJournal(s.page, journal ?? "")
     return await fn(s)
   } finally {

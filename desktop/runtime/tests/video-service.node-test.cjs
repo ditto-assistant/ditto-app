@@ -182,7 +182,7 @@ test("a changed project input starts a new job; a failed job can be retried", as
   const { svc, repo } = await service(t, {
     engine,
     spawnImpl: () => fakeChild(),
-    fetchImpl: async () => ({ status: 200 }),
+    fetchImpl: async () => ({ ok: true, status: 200 }),
     config: '[simulator]\nserve = "bun run serve"\n',
   });
   const sim = structured(await svc.call("video_sim_start", { repo: "example-org/demo-app" }));
@@ -304,7 +304,7 @@ test("sim_start runs only the committed [simulator] commands", async (t) => {
   };
   const { svc, repo } = await service(t, {
     spawnImpl,
-    fetchImpl: async () => ({ status: 200 }),
+    fetchImpl: async () => ({ ok: true, status: 200 }),
     config: '[other]\nserve = "rm -rf /"\n[simulator]\nbuild = "bun run build"\nserve = "bun run serve" # local\nurl = "http://127.0.0.1:3999"\n',
   });
   // An uncommitted edit is ignored: the committed blob is what runs.
@@ -321,7 +321,7 @@ test("sim_start runs only the committed [simulator] commands", async (t) => {
   // The simulator env has no secrets from the Desktop process.
   for (const { env } of spawned) assert.equal(Object.values(env).includes(TOKEN), false);
 
-  const bare = await service(t, { spawnImpl, fetchImpl: async () => ({ status: 200 }) });
+  const bare = await service(t, { spawnImpl, fetchImpl: async () => ({ ok: true, status: 200 }) });
   const missing = await bare.svc.call("video_sim_start", { repo: "example-org/demo-app" });
   assert.equal(structured(missing).code, "video_sim_config_missing");
 
@@ -622,7 +622,7 @@ test("sim tools share one control journal per simulator, dropped when it stops",
   const { svc } = await service(t, {
     engine,
     spawnImpl,
-    fetchImpl: async () => ({ status: 200 }),
+    fetchImpl: async () => ({ ok: true, status: 200 }),
     config: '[simulator]\nbuild = "bun run build"\nserve = "bun run serve"\nurl = "http://127.0.0.1:3999"\n',
   });
   const { simId } = structured(await svc.call("video_sim_start", { repo: "example-org/demo-app" }));

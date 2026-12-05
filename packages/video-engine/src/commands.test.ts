@@ -18,6 +18,7 @@ import {
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
+import { chromiumInstalled } from "./chromium"
 import { parseAt } from "./inspect"
 import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
 import {
@@ -65,12 +66,10 @@ const MANIFEST = {
   ],
 }
 
+// Playwright resolves the browser itself, so PLAYWRIGHT_BROWSERS_PATH counts.
+const chromiumReady = await chromiumInstalled()
 function hasChromium() {
-  const cache = join(homedir(), "Library/Caches/ms-playwright")
-  const linux = join(homedir(), ".cache/ms-playwright")
-  return [cache, linux].some(
-    (d) => existsSync(d) && readdirSync(d).some((e) => e.startsWith("chromium"))
-  )
+  return chromiumReady
 }
 const hasFfmpeg = !!Bun.which("ffmpeg") && !!Bun.which("ffprobe")
 
@@ -431,8 +430,12 @@ describe.skipIf(!hasChromium())(
       )
       const reader = server.stdout.getReader()
       let text = ""
-      while (!text.includes("\n"))
-        text += new TextDecoder().decode((await reader.read()).value)
+      while (!text.includes("\n")) {
+        const { done, value } = await reader.read()
+        if (done)
+          throw new Error(`fake-sim exited before printing its URL:\n${text}`)
+        text += new TextDecoder().decode(value)
+      }
       reader.releaseLock()
       url = text.trim()
     })

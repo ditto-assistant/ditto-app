@@ -134,6 +134,48 @@ describe("DesktopComputerRelayController", () => {
     expect(api.unlink).toHaveBeenCalled()
   })
 
+  it("answers a token request with a fresh ID token for the same account", async () => {
+    const { api } = makeMockRelayApi()
+    let request: ((requestId: string) => void) | null = null
+    api.onTokenRequest = vi.fn((cb) => {
+      request = cb
+      return () => {
+        request = null
+      }
+    })
+    api.provideToken = vi.fn().mockResolvedValue({ ok: true })
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+    } as never
+    setMockFlag(true)
+    const getIdToken = vi
+      .fn()
+      .mockResolvedValueOnce("token-link-1234567890123456")
+      .mockResolvedValue("token-fresh-123456789012345")
+    setMockUser({ uid: "u-1", getIdToken })
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(request).not.toBeNull()
+
+    request!("req-1")
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(api.provideToken).toHaveBeenCalledWith(
+      "req-1",
+      "u-1",
+      "token-fresh-123456789012345",
+      "https://api.heyditto.ai"
+    )
+
+    // Signing out stops answering.
+    setMockUser(null)
+    await Promise.resolve()
+    expect(request).toBeNull()
+  })
+
   it("stops reconnecting when revoked or local-stopped", async () => {
     const { api, emit } = makeMockRelayApi()
     window.dittoDesktop = {

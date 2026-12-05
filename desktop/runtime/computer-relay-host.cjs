@@ -1,10 +1,19 @@
 "use strict"
 
+const { randomUUID } = require("node:crypto")
 const { ComputerRelay } = require("./src/computer-relay.cjs")
 const { ComputerLiveStreamManager } = require("./src/computer-live-stream.cjs")
 const { readOrCreateDesktopDeviceId } = require("./egress-tunnel-host.cjs")
 
-const OPERATIONS = Object.freeze(["status", "link", "unlink", "update-token"])
+const OPERATIONS = Object.freeze([
+  "status",
+  "link",
+  "unlink",
+  "token",
+  "update-token",
+])
+// How long a token request waits for the renderer before the last token is used.
+const TOKEN_REQUEST_MS = 10_000
 const CONTROL_ACTIONS = new Set(["take-over", "hand-back", "resume"])
 const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 
@@ -67,6 +76,7 @@ function createComputerRelayHost({
   let connectGen = 0
   let controlSeq = 0
   let lastCreds = null // { uid, token, apiBase } in memory only
+  const pendingTokens = new Map() // requestId -> { uid, apiBase, settle }
   let relay = null
   let currentLiveStream = null
   let lastState = {
@@ -129,6 +139,35 @@ function createComputerRelayHost({
     }
   }
 
+  // Asks the renderer, the relay's token source, for a current ID token. The
+  // link token lasts about an hour, so Video Studio asks before each cloud
+  // call. Resolves null when no answer arrives in time.
+  function requestFreshCredentials() {
+    if (closed || !lastCreds) return Promise.resolve(null)
+    const { uid, apiBase } = lastCreds
+    const requestId = randomUUID()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => settle(null), TOKEN_REQUEST_MS)
+      timer.unref?.()
+      function settle(value) {
+        clearTimeout(timer)
+        pendingTokens.delete(requestId)
+        resolve(value)
+      }
+      pendingTokens.set(requestId, { uid, apiBase, settle })
+      try {
+        emit({ type: "token-request", requestId })
+      } catch (error) {
+        logError("Computer relay token request could not be sent", error)
+        settle(null)
+      }
+    })
+  }
+
+  function dropTokenRequests() {
+    for (const pending of [...pendingTokens.values()]) pending.settle(null)
+  }
+
   function publish() {
     hostSeq += 1
     try {
@@ -188,8 +227,10 @@ function createComputerRelayHost({
       stopRelay("Computer Use is not enabled on this Mac.")
       return status()
     }
-    // Narration and Library delivery call the API with the same token.
+    // Narration and Library delivery call the API with the same token, and
+    // ask for a current one before each call.
     video?.setCredentials?.({ token: creds.token, apiBase: creds.apiBase })
+    video?.setCredentialRefresher?.(requestFreshCredentials)
 
     const identity =
       (typeof getDeviceIdentity === "function"
@@ -303,6 +344,38 @@ function createComputerRelayHost({
       return { ok: true, value: next }
     }
 
+    if (operation === "token") {
+      const [requestId, uid, token, apiBase] = args
+      if (
+        typeof requestId !== "string" ||
+        typeof uid !== "string" ||
+        typeof token !== "string" ||
+        token.length < 20 ||
+        token.length > 10_000 ||
+        /[\r\n]/.test(token) ||
+        typeof apiBase !== "string" ||
+        !isAllowedApiBase(apiBase, allowLocal)
+      ) {
+        return INVALID
+      }
+      const pending = pendingTokens.get(requestId)
+      if (!pending) return { ok: false, code: "unknown-request" }
+      // Only the same account on the same API may answer.
+      if (
+        !lastCreds ||
+        uid !== pending.uid ||
+        apiBase !== pending.apiBase ||
+        lastCreds.uid !== uid ||
+        lastCreds.apiBase !== apiBase
+      ) {
+        pending.settle(null)
+        return { ok: false, code: "token-mismatch" }
+      }
+      lastCreds = { ...lastCreds, token }
+      videoService()?.setCredentials?.({ token, apiBase })
+      pending.settle({ token, apiBase })
+      return { ok: true }
+    }
     if (operation === "update-token") {
       const [uid, token, apiBase] = args
       if (
@@ -328,11 +401,14 @@ function createComputerRelayHost({
         }
       }
       lastCreds = { uid, token, apiBase }
+      // Video Studio's cloud calls (narration, Library upload) use the same token.
+      videoService()?.setCredentials?.({ token, apiBase })
       return { ok: true, value: status() }
     }
 
     if (operation === "unlink") {
       lastCreds = null
+      dropTokenRequests()
       videoService()?.setCredentials?.(null)
       suspended = false
       stopRelay(
@@ -513,6 +589,7 @@ function createComputerRelayHost({
       if (closed) return
       closed = true
       lastCreds = null
+      dropTokenRequests()
       videoService()?.setCredentials?.(null)
       if (relay) {
         relay.stop("Ditto Desktop is closing.")

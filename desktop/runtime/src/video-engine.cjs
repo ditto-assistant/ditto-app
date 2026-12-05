@@ -144,9 +144,11 @@ function parseEnvelope(stdout) {
 // keeps its own code; its message names the install command.
 function engineError(error, secrets, home = os.homedir()) {
   const code = typeof error?.code === "string" ? error.code : "internal";
-  const message = redact(typeof error?.message === "string" ? error.message : "", secrets, home).trim().slice(0, 2000);
+  const fullMessage = redact(typeof error?.message === "string" ? error.message : "", secrets, home).trim();
+  // The install hint can sit past the cut, so read it from the whole message.
+  const install = /install it with: (.+)$/m.exec(fullMessage)?.[1]?.trim();
+  const message = fullMessage.slice(0, 2000);
   if (code === "video_dependency_missing") {
-    const install = /install it with: (.+)$/m.exec(message)?.[1]?.trim();
     return new ToolRunError("video_dependency_missing", message || "A video dependency is not installed.", {
       ...(install ? { install } : {}),
     });
@@ -231,6 +233,9 @@ function runProcess(
       killTimer.unref?.();
     };
     signal?.addEventListener("abort", onAbort, { once: true });
+    // Decode incrementally so a multibyte character split across chunks survives.
+    child.stdout?.setEncoding?.("utf8");
+    child.stderr?.setEncoding?.("utf8");
     child.stdout?.on("data", (data) => {
       if (stdout.length < MAX_STDOUT) stdout += data;
     });
@@ -264,8 +269,9 @@ function runProcess(
       }
       if (envelope) {
         const env = parseEnvelope(stdout);
-        if (env?.ok === true && env.result && typeof env.result === "object" && !Array.isArray(env.result)) {
-          resolve(env.result);
+        if (env?.ok === true) {
+          if (env.result && typeof env.result === "object" && !Array.isArray(env.result)) resolve(env.result);
+          else reject(new ToolRunError("video_tool_failed", `${path.basename(bin)} returned no result.`));
           return;
         }
         if (env?.ok === false) {
@@ -403,7 +409,8 @@ function createVideoEngine({
       });
     return runProcess(bin, [...ENGINE_ARGS[operation](options), "--json"], {
       cwd: options.project || home,
-      env: childEnv(extraEnv, env, home),
+      // VIDEO_ENGINE_CONFINE: the engine refuses manifest paths that leave the project.
+      env: childEnv({ ...extraEnv, VIDEO_ENGINE_CONFINE: "1" }, env, home),
       signal,
       onProgress,
       secrets,

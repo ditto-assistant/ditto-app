@@ -595,7 +595,7 @@ function getSharedVideoService(): VideoServiceLike {
           !computer?.enabled &&
           !browser?.enabled
         ) {
-          computerRelayHandle?.stop("Cloud chats are disconnected.")
+          computerRelayHandle?.stop("Video Studio is off on this Mac.")
         }
       },
     })

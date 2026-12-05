@@ -48,6 +48,8 @@ TARGET_LUFS, MAX_DBTP = -16.0, -1.0
 manifest_path = Path(args[0]).resolve()
 M = json.loads(manifest_path.read_text())
 W = Path(args[1]).resolve()
+if not audio.bare_mp4_name(M.get("output")):
+    sys.exit("build: video.json output must be a file name ending in .mp4 (no folders)")
 REC, CH, TMP = W / "rec", W / "chrome", W / "build"
 TMP.mkdir(parents=True, exist_ok=True)
 FPS, SR = 30, audio.SR

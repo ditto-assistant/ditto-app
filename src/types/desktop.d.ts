@@ -831,6 +831,15 @@ export interface DittoDesktopComputerRelayAPI {
   ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
   unlink(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
   onStatus(callback: (status: DesktopComputerRelayStatus) => void): () => void
+  /** Answers a main-process request for a current ID token. */
+  provideToken?(
+    requestId: string,
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<{ ok: boolean; code?: string }>
+  /** Main asks for a current ID token (Video Studio, before cloud calls). */
+  onTokenRequest?(callback: (requestId: string) => void): () => void
 }
 
 export type DesktopLocalBrowserResult<T> =
