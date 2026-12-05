@@ -356,6 +356,8 @@ class GoogleMessagesChannel {
         cache_key TEXT PRIMARY KEY,
         content_type TEXT NOT NULL DEFAULT ''
       );
+      CREATE INDEX IF NOT EXISTS idx_gm_conversations_latest
+        ON conversations(latest_message_at DESC, id ASC);
       CREATE INDEX IF NOT EXISTS idx_gm_messages_conv_ts
         ON messages(conversation_id, timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_gm_messages_action
@@ -961,6 +963,9 @@ class GoogleMessagesChannel {
             ...(mode ? { mode } : {}),
           })
         } catch (firstError) {
+          if (this.closed || sessionGen !== this.sessionGeneration) {
+            return { synced: false }
+          }
           // Fall back cleanly only when talking to an older bridge that rejects `mode`.
           const errMsg = String(firstError?.message || "").toLowerCase()
           if (
@@ -999,6 +1004,7 @@ class GoogleMessagesChannel {
         typeof response?.nextCursor === "string" ? response.nextCursor : cursor
 
       const insertedMessages = []
+      const syncedChannelsNeedingRefresh = new Set()
       let threadsChanged = false
 
       const getConv = this.db.prepare(
@@ -1018,7 +1024,8 @@ class GoogleMessagesChannel {
           archived = CASE WHEN ? IS NOT NULL THEN ? ELSE conversations.archived END
       `)
       const checkMsg = this.db.prepare(
-        "SELECT attachments_json FROM messages WHERE id = ?",
+        `SELECT content, timestamp, sender_id, sender_name, is_from_self, attachments_json, reply_to_id
+         FROM messages WHERE id = ?`,
       )
       const upsertMsg = this.db.prepare(`
         INSERT INTO messages(
@@ -1081,16 +1088,35 @@ class GoogleMessagesChannel {
             normalized.id,
           )
           normalized.attachments = mergedAttachments
+          const serializedAttachments = JSON.stringify(mergedAttachments)
+          const nextSenderId = normalized.author.id || ""
+          const nextSenderName = normalized.author.displayName || "Unknown"
+          const nextIsFromSelf = normalized.author.isSelf ? 1 : 0
+          const nextReplyToId = normalized.replyToId || ""
+          if (existed) {
+            const effectiveReplyToId = nextReplyToId || existingMsg.reply_to_id || ""
+            if (
+              existingMsg.content !== normalized.content ||
+              existingMsg.timestamp !== normalized.timestamp ||
+              existingMsg.sender_id !== nextSenderId ||
+              existingMsg.sender_name !== nextSenderName ||
+              existingMsg.is_from_self !== nextIsFromSelf ||
+              existingMsg.attachments_json !== serializedAttachments ||
+              (existingMsg.reply_to_id || "") !== effectiveReplyToId
+            ) {
+              syncedChannelsNeedingRefresh.add(normalized.channelId)
+            }
+          }
           upsertMsg.run(
             normalized.id,
             normalized.channelId,
             normalized.content,
             normalized.timestamp,
-            normalized.author.id || "",
-            normalized.author.displayName || "Unknown",
-            normalized.author.isSelf ? 1 : 0,
-            JSON.stringify(mergedAttachments),
-            normalized.replyToId || "",
+            nextSenderId,
+            nextSenderName,
+            nextIsFromSelf,
+            serializedAttachments,
+            nextReplyToId,
           )
           // Ensure a conversation row exists even if threads[] omitted it.
           // Pass empty title when raw.threadName is absent so the CASE guard
@@ -1111,6 +1137,8 @@ class GoogleMessagesChannel {
           )
           if (
             !existingConv ||
+            (fallbackTitle && !existingConv.title) ||
+            normalized.timestamp > existingConv.latest_message_at ||
             (fallbackArchived !== null && existingConv.archived !== fallbackArchived)
           ) {
             threadsChanged = true
@@ -1139,11 +1167,23 @@ class GoogleMessagesChannel {
           data: { accountId: saved.accountId },
         })
       }
+      if (insertedMessages.length > 20) {
+        for (const omitted of insertedMessages.slice(0, -20)) {
+          syncedChannelsNeedingRefresh.add(omitted.channelId)
+        }
+      }
       for (const msg of insertedMessages.slice(-20)) {
         this.onEvent({
           event: "message.created",
           accountId: saved.accountId,
           data: { ...msg, accountId: saved.accountId },
+        })
+      }
+      for (const channelId of syncedChannelsNeedingRefresh) {
+        this.onEvent({
+          event: "channel.synced",
+          accountId: saved.accountId,
+          data: { channelId, accountId: saved.accountId },
         })
       }
       return {
@@ -1250,6 +1290,9 @@ class GoogleMessagesChannel {
       const hasMore = response?.hasMore === true && Boolean(nextCursor)
 
       const insertedMessages = []
+      let updatedExistingMessages = false
+      let backfilledOlder = false
+      let threadSyncChanged = false
       let threadsChanged = false
 
       const getConv = this.db.prepare(
@@ -1269,7 +1312,8 @@ class GoogleMessagesChannel {
           archived = CASE WHEN ? IS NOT NULL THEN ? ELSE conversations.archived END
       `)
       const checkMsg = this.db.prepare(
-        "SELECT attachments_json FROM messages WHERE id = ?",
+        `SELECT content, timestamp, sender_id, sender_name, is_from_self, attachments_json, reply_to_id
+         FROM messages WHERE id = ?`,
       )
       const upsertMsg = this.db.prepare(`
         INSERT INTO messages(
@@ -1300,6 +1344,12 @@ class GoogleMessagesChannel {
 
       this.db.exec("BEGIN IMMEDIATE")
       try {
+        const prevMinTs =
+          this.db
+            .prepare(
+              "SELECT MIN(timestamp) AS min_ts FROM messages WHERE conversation_id = ?",
+            )
+            .get(conversationId)?.min_ts || ""
         if (thread) {
           const tid = String(thread.threadId || conversationId).trim()
           const title = String(thread.threadName || "").trim()
@@ -1342,16 +1392,37 @@ class GoogleMessagesChannel {
             normalized.id,
           )
           normalized.attachments = mergedAttachments
+          const serializedAttachments = JSON.stringify(mergedAttachments)
+          const nextSenderId = normalized.author.id || ""
+          const nextSenderName = normalized.author.displayName || "Unknown"
+          const nextIsFromSelf = normalized.author.isSelf ? 1 : 0
+          const nextReplyToId = normalized.replyToId || ""
+          if (existed) {
+            const effectiveReplyToId = nextReplyToId || existingMsg.reply_to_id || ""
+            if (
+              existingMsg.content !== normalized.content ||
+              existingMsg.timestamp !== normalized.timestamp ||
+              existingMsg.sender_id !== nextSenderId ||
+              existingMsg.sender_name !== nextSenderName ||
+              existingMsg.is_from_self !== nextIsFromSelf ||
+              existingMsg.attachments_json !== serializedAttachments ||
+              (existingMsg.reply_to_id || "") !== effectiveReplyToId
+            ) {
+              updatedExistingMessages = true
+            }
+          } else if (prevMinTs && normalized.timestamp <= prevMinTs) {
+            backfilledOlder = true
+          }
           upsertMsg.run(
             normalized.id,
             normalized.channelId,
             normalized.content,
             normalized.timestamp,
-            normalized.author.id || "",
-            normalized.author.displayName || "Unknown",
-            normalized.author.isSelf ? 1 : 0,
-            JSON.stringify(mergedAttachments),
-            normalized.replyToId || "",
+            nextSenderId,
+            nextSenderName,
+            nextIsFromSelf,
+            serializedAttachments,
+            nextReplyToId,
           )
           const fallbackTitle = String(raw?.threadName || "").trim()
           const fallbackKind = raw?.threadKind === "group" ? "group" : "direct"
@@ -1369,6 +1440,8 @@ class GoogleMessagesChannel {
           )
           if (
             !existingConv ||
+            (fallbackTitle && !existingConv.title) ||
+            normalized.timestamp > existingConv.latest_message_at ||
             (fallbackArchived !== null && existingConv.archived !== fallbackArchived)
           ) {
             threadsChanged = true
@@ -1382,31 +1455,29 @@ class GoogleMessagesChannel {
 
         const nowMs = this.now()
         const priorSync = getThreadSync.get(conversationId)
+        const prevHasMore = Boolean(
+          priorSync && !priorSync.exhausted && priorSync.older_cursor,
+        )
+        let nextOlderCursor
+        let nextExhausted
         if (cursor) {
           // Explicit older-page fetch advances the stored pagination cursor.
-          upsertThreadSync.run(
-            conversationId,
-            hasMore ? nextCursor : "",
-            hasMore ? 0 : 1,
-            nowMs,
-          )
+          nextOlderCursor = hasMore ? nextCursor : ""
+          nextExhausted = hasMore ? 0 : 1
         } else if (!priorSync || !priorSync.older_cursor) {
           // Initialize or recover pagination cursor when no scroll-up cursor is stored,
           // without clobbering an already-advanced scroll-up cursor on later refreshes.
-          upsertThreadSync.run(
-            conversationId,
-            hasMore ? nextCursor : "",
-            hasMore ? 0 : 1,
-            nowMs,
-          )
+          nextOlderCursor = hasMore ? nextCursor : ""
+          nextExhausted = hasMore ? 0 : 1
         } else {
-          upsertThreadSync.run(
-            conversationId,
-            priorSync.older_cursor,
-            priorSync.exhausted,
-            nowMs,
-          )
+          nextOlderCursor = priorSync.older_cursor
+          nextExhausted = priorSync.exhausted
         }
+        const nextHasMore = Boolean(!nextExhausted && nextOlderCursor)
+        if (prevHasMore !== nextHasMore) {
+          threadSyncChanged = true
+        }
+        upsertThreadSync.run(conversationId, nextOlderCursor, nextExhausted, nowMs)
 
         this.db.exec("COMMIT")
       } catch (error) {
@@ -1430,6 +1501,21 @@ class GoogleMessagesChannel {
             data: { ...msg, accountId: saved.accountId },
           })
         }
+        if (
+          insertedMessages.length > 20 ||
+          updatedExistingMessages ||
+          backfilledOlder ||
+          threadSyncChanged
+        ) {
+          this.onEvent({
+            event: "channel.synced",
+            accountId: saved.accountId,
+            data: {
+              channelId: conversationId,
+              accountId: saved.accountId,
+            },
+          })
+        }
       }
       return {
         fetched: true,
@@ -1450,6 +1536,7 @@ class GoogleMessagesChannel {
   }
 
   async conversations(expectedAccountId = "") {
+    if (this.closed) throw new Error("Local chats are closing.")
     const saved = this.vault?.read?.()
     if (!saved) {
       if (expectedAccountId) {
@@ -1468,13 +1555,15 @@ class GoogleMessagesChannel {
     const existingCount = this.db
       .prepare("SELECT COUNT(*) AS count FROM conversations")
       .get().count
-    try {
+    if (existingCount > 0) {
+      // Serve locally synced conversations immediately and refresh in the background
+      // so opening Ditto Desktop never blocks on sidecar startup or network sync.
+      void this.syncNow({ force: false, mode: "live" }).catch(() => {})
+    } else {
       await this.syncNow({
-        force: existingCount === 0,
-        mode: existingCount === 0 ? "catalog" : "live",
+        force: true,
+        mode: "catalog",
       })
-    } catch (error) {
-      if (existingCount === 0) throw error
     }
     const current = this.vault?.read?.()
     if (!current || current.accountId !== saved.accountId) {
@@ -1498,6 +1587,7 @@ class GoogleMessagesChannel {
   }
 
   async messages(conversationId, limit = 80, beforeId = "", expectedAccountId = "") {
+    if (this.closed) throw new Error("Local chats are closing.")
     const saved = this.vault?.read?.()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
@@ -1513,12 +1603,19 @@ class GoogleMessagesChannel {
       const existingCount = this.db
         .prepare("SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?")
         .get(conversationId).count
-      try {
+      if (existingCount > 0) {
+        // Serve locally synced messages immediately and refresh in the background
+        // so opening a cached conversation never blocks on sidecar or network RTT.
+        void this.fetchThreadMessages(conversationId, {
+          limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
+          force: false,
+        }).catch(() => {})
+      } else {
         const fetchResult = await this.fetchThreadMessages(conversationId, {
           limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
-          force: existingCount === 0,
+          force: true,
         })
-        if (fetchResult?.rateLimited && existingCount === 0) {
+        if (fetchResult?.rateLimited) {
           const err = new Error(
             `Google Messages is temporarily rate-limiting requests. Retry in ${fetchResult.retryAfterSeconds || 60}s.`,
           )
@@ -1526,8 +1623,6 @@ class GoogleMessagesChannel {
           err.retryAfterSeconds = fetchResult.retryAfterSeconds || 60
           throw err
         }
-      } catch (error) {
-        if (existingCount === 0) throw error
       }
     }
     const current = this.vault?.read?.()

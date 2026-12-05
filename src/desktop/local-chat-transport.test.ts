@@ -926,4 +926,108 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       dispose()
     }
   })
+
+  it("refreshes messages and hasMore when channel.synced arrives for local Google Messages", async () => {
+    vi.useFakeTimers()
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-omar",
+        accountId: "gm-pixel-1",
+        title: "Omar",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "googlemessages",
+      "conv-omar",
+      "gm-pixel-1"
+    )
+    mocks.channelMessages
+      .mockResolvedValueOnce([
+        {
+          id: "gm-1",
+          channelId: "conv-omar",
+          content: "Cached message",
+          timestamp: "2026-12-04T12:09:00.000Z",
+          hasMoreOlder: false,
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "gm-1",
+          channelId: "conv-omar",
+          content: "Cached message",
+          timestamp: "2026-12-04T12:09:00.000Z",
+          hasMoreOlder: true,
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+        {
+          id: "gm-2",
+          channelId: "conv-omar",
+          content: "Freshly synced message",
+          timestamp: "2026-12-05T01:32:00.000Z",
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+      ])
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.isPending()).toBe(false)
+      expect(thread.messages().map((m) => m.text)).toEqual(["Cached message"])
+      expect(thread.hasMore()).toBe(false)
+
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "googlemessages",
+          event: "channel.synced",
+          accountId: "gm-pixel-1",
+          data: {
+            channelId: "conv-omar",
+            accountId: "gm-pixel-1",
+          },
+        })
+      }
+      await vi.advanceTimersByTimeAsync(60)
+      await flushMicrotasks(6)
+      flush()
+
+      expect(thread.messages().map((m) => m.text)).toEqual([
+        "Cached message",
+        "Freshly synced message",
+      ])
+      expect(thread.hasMore()).toBe(true)
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
+  })
 })

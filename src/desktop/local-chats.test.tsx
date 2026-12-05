@@ -2903,4 +2903,30 @@ describe("Google Messages unified sidebar list", () => {
       }
     }
   })
+
+  it("renders pre-hydrated Google Messages chats immediately through lazy-local-chats after preloadLocalChats", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-acct-1", displayName: "user@example.com" },
+    })
+    channelConversations.mockResolvedValue([
+      {
+        id: "conv-omar",
+        accountId: "gm-acct-1",
+        title: "Omar",
+        kind: "direct",
+        latestMessageAt: "2026-12-05T01:30:00.000Z",
+      },
+    ])
+    const { LocalChatRows: LazyLocalChatRows, preloadLocalChats } =
+      await import("./lazy-local-chats")
+    await Promise.all([refreshChannel("googlemessages"), preloadLocalChats()])
+
+    const view = render(() => (
+      <LazyLocalChatRows provider="googlemessages" showSetup />
+    ))
+    expect(view.getByText("Omar")).toBeTruthy()
+    expect(view.queryByText("Checking local chats…")).toBeNull()
+  })
 })

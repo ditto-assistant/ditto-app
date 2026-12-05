@@ -186,6 +186,7 @@ export function useLocalConnectorMessages(
   let oldestRawId = ""
   let disposed = false
   let inFlight: Promise<void> | null = null
+  let pendingRefresh = false
   let recoveryBackoffMs = INITIAL_RECOVERY_MS
 
   const accountId = () =>
@@ -229,7 +230,10 @@ export function useLocalConnectorMessages(
   }
 
   const refresh = async (preserveOlder = true) => {
-    if (inFlight) return inFlight
+    if (inFlight) {
+      pendingRefresh = true
+      return inFlight
+    }
     const request = (async () => {
       try {
         const acct = convAccountId || undefined
@@ -295,6 +299,10 @@ export function useLocalConnectorMessages(
       await request
     } finally {
       inFlight = null
+      if (pendingRefresh && !disposed) {
+        pendingRefresh = false
+        void refresh(true)
+      }
     }
   }
 
@@ -364,6 +372,11 @@ export function useLocalConnectorMessages(
         eventAccountId &&
         eventAccountId !== convAccountId
       ) {
+        return
+      }
+      if (event.event === "channel.synced") {
+        clearTimeout(eventTimer)
+        eventTimer = setTimeout(() => void refresh(true), 50)
         return
       }
       if (event.event === "message.created") {

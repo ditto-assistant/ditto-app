@@ -1566,3 +1566,215 @@ test("GoogleMessagesChannel background sync uses catalog mode until conversation
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel serves locally cached conversations and messages immediately on cold reopen while syncing in the background", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-fast-launch-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-fast",
+    displayName: "user@example.com",
+    session: "opaque-session-fast",
+  });
+
+  // 1. Seed a previous desktop session's local SQLite cache, then close it.
+  const seedChannel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    threadFetchMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 0,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint) => {
+        if (endpoint === "/v1/sync") {
+          return {
+            threads: [
+              {
+                threadId: "conv-omar",
+                threadName: "Omar",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-04T12:09:00.000Z",
+              },
+              {
+                threadId: "conv-uncached",
+                threadName: "Uncached Contact",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-01T10:00:00.000Z",
+              },
+            ],
+            messages: [
+              {
+                threadId: "conv-omar",
+                threadName: "Omar",
+                threadKind: "dm",
+                messageId: "m-omar-1",
+                timestamp: "2026-12-04T12:09:00.000Z",
+                text: "One sec",
+                senderName: "Omar",
+                isFromSelf: false,
+              },
+            ],
+            nextCursor: "cur-seed-1",
+          };
+        }
+        throw new Error(`unexpected seed endpoint ${endpoint}`);
+      },
+    },
+  });
+  await seedChannel.conversations("gm-acct-fast");
+  await seedChannel.close();
+
+  // 2. Simulate reopening Ditto Desktop with a slow/blocked bridge sidecar.
+  let resolveSync;
+  let resolveOmarThread;
+  let syncCalls = 0;
+  let syncMode = "";
+  let threadCalls = 0;
+  const events = [];
+
+  const reopened = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 5000,
+    threadFetchMinIntervalMs: 5000,
+    backgroundSyncIntervalMs: 0,
+    onEvent: (evt) => events.push(evt),
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        if (endpoint === "/v1/sync") {
+          syncCalls += 1;
+          syncMode = body.mode || "";
+          return new Promise((resolve) => {
+            resolveSync = resolve;
+          });
+        }
+        if (endpoint === "/v1/thread-messages") {
+          threadCalls += 1;
+          if (body.threadId === "conv-omar") {
+            return new Promise((resolve) => {
+              resolveOmarThread = resolve;
+            });
+          }
+          if (body.threadId === "conv-uncached") {
+            return {
+              messages: [
+                {
+                  threadId: "conv-uncached",
+                  messageId: "m-uncached-1",
+                  timestamp: "2026-12-01T10:00:00.000Z",
+                  text: "Fetched on demand",
+                  senderName: "Uncached Contact",
+                  isFromSelf: false,
+                },
+              ],
+              nextCursor: "",
+              hasMore: false,
+            };
+          }
+        }
+        throw new Error(`unexpected endpoint ${endpoint}`);
+      },
+    },
+  });
+
+  try {
+    // conversations() must return locally synced threads immediately while /v1/sync is still pending.
+    const cachedConvs = await reopened.conversations("gm-acct-fast");
+    assert.equal(cachedConvs.length, 2);
+    assert.equal(cachedConvs[0].id, "conv-omar");
+    assert.equal(cachedConvs[0].title, "Omar");
+    assert.equal(syncCalls, 1);
+    assert.equal(syncMode, "live");
+    assert.equal(typeof resolveSync, "function", "background /v1/sync must be in flight");
+
+    // messages() for a conversation with cached rows must return immediately while /v1/thread-messages is pending.
+    const cachedMsgs = await reopened.messages("conv-omar", 50, "", "gm-acct-fast");
+    assert.equal(cachedMsgs.length, 1);
+    assert.equal(cachedMsgs[0].id, "m-omar-1");
+    assert.equal(cachedMsgs[0].content, "One sec");
+    assert.equal(cachedMsgs[0].hasMoreOlder, false);
+    assert.equal(threadCalls, 1);
+    assert.equal(
+      typeof resolveOmarThread,
+      "function",
+      "background /v1/thread-messages must be in flight",
+    );
+
+    // Uncached catalog-only conversation still awaits P0 tap-to-fetch.
+    const uncachedMsgs = await reopened.messages("conv-uncached", 50, "", "gm-acct-fast");
+    assert.equal(uncachedMsgs.length, 1);
+    assert.equal(uncachedMsgs[0].content, "Fetched on demand");
+
+    // Resolve background /v1/sync with a new thread -> emits directory.changed and updates cache.
+    const syncDone = reopened.syncFlight;
+    resolveSync({
+      threads: [
+        {
+          threadId: "conv-new",
+          threadName: "Brand New",
+          threadKind: "dm",
+          lastMessageAt: "2026-12-05T01:30:00.000Z",
+        },
+      ],
+      messages: [],
+      nextCursor: "cur-live-2",
+    });
+    await syncDone;
+    assert.ok(events.some((e) => e.event === "directory.changed"));
+    const updatedConvs = await reopened.conversations("gm-acct-fast");
+    assert.equal(updatedConvs[0].id, "conv-new");
+
+    // Resolve background /v1/thread-messages for conv-omar with a newer message AND newly discovered older pagination cursor.
+    const omarFlight = reopened.threadFlights.get("conv-omar\0");
+    resolveOmarThread({
+      messages: [
+        {
+          threadId: "conv-omar",
+          messageId: "m-omar-1",
+          timestamp: "2026-12-04T12:09:00.000Z",
+          text: "One sec",
+          senderName: "Omar",
+          isFromSelf: false,
+        },
+        {
+          threadId: "conv-omar",
+          messageId: "m-omar-2",
+          timestamp: "2026-12-05T01:32:00.000Z",
+          text: "Done",
+          senderName: "Omar",
+          isFromSelf: false,
+        },
+      ],
+      nextCursor: "older-cursor-1",
+      hasMore: true,
+    });
+    await omarFlight;
+    assert.ok(
+      events.some(
+        (e) => e.event === "message.created" && e.data?.id === "m-omar-2",
+      ),
+    );
+    assert.ok(
+      events.some(
+        (e) => e.event === "channel.synced" && e.data?.channelId === "conv-omar",
+      ),
+      "background thread refresh discovering pagination cursor must emit channel.synced",
+    );
+    const updatedMsgs = await reopened.messages("conv-omar", 50, "", "gm-acct-fast");
+    assert.deepEqual(
+      updatedMsgs.map((m) => m.id),
+      ["m-omar-1", "m-omar-2"],
+    );
+    assert.equal(updatedMsgs[0].hasMoreOlder, true);
+  } finally {
+    await reopened.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
