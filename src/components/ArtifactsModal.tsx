@@ -7653,6 +7653,7 @@ ${instruction}`
       })
       // Also invalidate detail queries so current view refreshes
       invalidateAllArtifactQueries()
+      void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
@@ -13186,6 +13187,11 @@ function ProjectCardList(props: {
                     </Show>
                     <Show when={props.onOpenAppDomains && project.serviceUrl}>
                       <DropdownMenuItem
+                        disabled={
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
+                        }
                         onSelect={() =>
                           props.onOpenAppDomains?.(
                             project.projectDir,
