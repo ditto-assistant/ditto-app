@@ -1,4 +1,4 @@
-"""Voiceover -> SRT captions, timed to the cut (see ../SKILL.md).
+"""Voiceover -> SRT captions, timed to the cut (see ../README.md).
 
 usage: python -I captions.py <video.json> <work-dir> [out.srt]
 

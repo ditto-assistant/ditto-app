@@ -10,6 +10,15 @@ import type { SimEventBus } from "./events"
 import { beginSimulatorRequest, finishSimulatorRequest } from "./latency"
 import { overrideResponse, type SimOverrideRegistry } from "./overrides"
 
+/**
+ * A plain fetch function. Not `typeof fetch`: runtimes add static members
+ * (Bun's `fetch.preconnect`) that a routed function does not have.
+ */
+export type FetchFn = (
+  input: RequestInfo | URL,
+  init?: RequestInit
+) => Promise<Response>
+
 export type SimMethod =
   | "GET"
   | "HEAD"
@@ -109,7 +118,7 @@ export interface SimRouter<S> {
   /** Answer one request. Rejects with `SimUnhandledRequestError` if unrouted. */
   handle(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
   /** `handle` with fetch's signature. */
-  fetch: typeof fetch
+  fetch: FetchFn
   /** Whether some route matches (ignores overrides). */
   matches(method: string, path: string): boolean
   /** Registered routes, in match order (for coverage probes). */
@@ -452,7 +461,7 @@ export function createRouter<S>(options: SimRouterOptions<S>): SimRouter<S> {
 
 export interface InstallFetchRouterOptions {
   /** Where to patch `fetch`. Defaults to `globalThis`. */
-  target?: { fetch: typeof fetch }
+  target?: { fetch: FetchFn }
   /**
    * Requests the router does not own (e.g. dev-server assets or an allowed
    * font host). They go to the real fetch. Everything else is routed, and an
@@ -469,9 +478,9 @@ export function installFetchRouter<S>(
   router: SimRouter<S>,
   options: InstallFetchRouterOptions = {}
 ): () => void {
-  const target = options.target ?? (globalThis as { fetch: typeof fetch })
+  const target = options.target ?? (globalThis as { fetch: FetchFn })
   const original = target.fetch
-  const routed: typeof fetch = (input, init) => {
+  const routed: FetchFn = (input, init) => {
     const request =
       input instanceof Request && init === undefined
         ? input

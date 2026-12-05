@@ -167,6 +167,13 @@
       "name": "@heyditto/sim-runtime",
       "version": "0.1.0",
     },
+    "packages/video-engine": {
+      "name": "@heyditto/video-engine",
+      "version": "0.1.0",
+      "bin": {
+        "video-engine": "bin/video-engine",
+      },
+    },
   },
   "patchedDependencies": {
     "@solidjs/signals@2.0.0-rc.19": "patches/@solidjs%2Fsignals@2.0.0-rc.19.patch",
@@ -753,6 +760,8 @@
     "@heyditto/cli": ["@heyditto/cli@2.22.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "commander": "^15.0.0", "smol-toml": "^1.8.0" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "ditto": "dist/cli.js", "heyditto": "dist/cli.js" } }, "sha512-QzWh0QK6h7TaZ7n7DpVYrZfbuSTdEwJdUEk/4urMdTAP/ZLrBsPWocd5eJCRtRomWzN8LSF+Kgwv/og/cqpi6w=="],
 
     "@heyditto/sim-runtime": ["@heyditto/sim-runtime@workspace:packages/sim-runtime"],
+
+    "@heyditto/video-engine": ["@heyditto/video-engine@workspace:packages/video-engine"],
 
     "@hono/node-server": ["@hono/node-server@2.1.5", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q=="],
 
