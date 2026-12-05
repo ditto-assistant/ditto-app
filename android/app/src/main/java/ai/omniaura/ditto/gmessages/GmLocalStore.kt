@@ -303,8 +303,8 @@ class BoundedMediaCache(
     }
 
     companion object {
-        const val DEFAULT_MAX_BYTES = 200L * 1024L * 1024L // 200 MiB
-        const val DEFAULT_MAX_FILES = 500
+        const val DEFAULT_MAX_BYTES = 32L * 1024L * 1024L // 32 MiB mobile cap
+        const val DEFAULT_MAX_FILES = 200
     }
 }
 
@@ -557,11 +557,21 @@ class InMemoryGmStore(private val mediaCacheDir: File? = null) : GmStore {
 class SqliteGmStore(
     context: Context,
     private val fieldProtector: GmFieldProtector = PassThroughFieldProtector,
+    private val maxMessagesPerConversation: Int = DEFAULT_MAX_MESSAGES_PER_CONVERSATION,
+    private val maxTotalMessages: Int = DEFAULT_MAX_TOTAL_MESSAGES,
+    private val maxSendClaims: Int = DEFAULT_MAX_SEND_CLAIMS,
+    private val maxDeliveredRecords: Int = DEFAULT_MAX_DELIVERED_RECORDS,
+    maxMediaCacheBytes: Long = BoundedMediaCache.DEFAULT_MAX_BYTES,
+    maxMediaCacheFiles: Int = BoundedMediaCache.DEFAULT_MAX_FILES,
 ) : GmStore {
     private val dbDir = File(context.noBackupFilesDir, "gmessages").apply { mkdirs() }
     private val dbPath = File(dbDir, "cache.db").absolutePath
     private val helper = DbHelper(context.applicationContext, dbPath)
-    private val mediaCache = BoundedMediaCache(File(context.cacheDir, "gmessages-media"))
+    private val mediaCache = BoundedMediaCache(
+        cacheDir = File(context.cacheDir, "gmessages-media"),
+        maxBytes = maxMediaCacheBytes,
+        maxFiles = maxMediaCacheFiles,
+    )
 
     fun close() {
         helper.close()
@@ -620,6 +630,9 @@ class SqliteGmStore(
             )
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS idx_messages_conv_ts ON messages(conversation_id, timestamp_ms DESC, raw_order DESC)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS idx_messages_global_ts ON messages(timestamp_ms DESC, raw_order DESC, id DESC)"
             )
             db.execSQL(
                 """
@@ -750,9 +763,11 @@ class SqliteGmStore(
     override fun upsertMessages(messages: List<GmMessageDto>) {
         if (messages.isEmpty()) return
         val db = helper.writableDatabase
+        val touchedConvs = LinkedHashSet<String>()
         db.beginTransaction()
         try {
             for (m in messages) {
+                touchedConvs.add(m.conversationId)
                 val atts = JSONArray()
                 for (a in m.attachments) atts.put(a.toStorageJson(fieldProtector))
                 val reacts = JSONArray()
@@ -773,9 +788,42 @@ class SqliteGmStore(
                 }
                 db.insertWithOnConflict("messages", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
+            pruneMessagesLocked(db, touchedConvs)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+    }
+
+    private fun pruneMessagesLocked(db: SQLiteDatabase, touchedConversationIds: Set<String>) {
+        if (maxMessagesPerConversation > 0) {
+            for (convId in touchedConversationIds) {
+                db.execSQL(
+                    """
+                    DELETE FROM messages
+                    WHERE rowid IN (
+                        SELECT rowid FROM messages
+                        WHERE conversation_id = ?
+                        ORDER BY timestamp_ms DESC, raw_order DESC, id DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(convId, maxMessagesPerConversation.toString()),
+                )
+            }
+        }
+        if (maxTotalMessages > 0) {
+            db.execSQL(
+                """
+                DELETE FROM messages
+                WHERE rowid IN (
+                    SELECT rowid FROM messages
+                    ORDER BY timestamp_ms DESC, raw_order DESC, id DESC
+                    LIMIT -1 OFFSET ?
+                )
+                """.trimIndent(),
+                arrayOf(maxTotalMessages.toString()),
+            )
         }
     }
 
@@ -953,6 +1001,7 @@ class SqliteGmStore(
     }
 
     override fun completeSendClaim(actionId: String, conversationId: String, messageJson: String) {
+        val db = helper.writableDatabase
         val cv = ContentValues().apply {
             put("action_id", actionId)
             put("status", "completed")
@@ -960,7 +1009,26 @@ class SqliteGmStore(
             put("message_json", messageJson)
             put("created_at", System.currentTimeMillis())
         }
-        helper.writableDatabase.insertWithOnConflict("send_claims", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("send_claims", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            if (maxSendClaims > 0) {
+                db.execSQL(
+                    """
+                    DELETE FROM send_claims
+                    WHERE rowid IN (
+                        SELECT rowid FROM send_claims
+                        ORDER BY created_at DESC, rowid DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(maxSendClaims.toString()),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     override fun releaseSendClaim(actionId: String) {
@@ -1086,10 +1154,42 @@ class SqliteGmStore(
                 }
                 db.insertWithOnConflict("cloud_sync_delivered", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
             }
+            pruneDeliveredRecordsLocked(db)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    private fun pruneDeliveredRecordsLocked(db: SQLiteDatabase) {
+        if (maxDeliveredRecords <= 0) return
+        val total = db.rawQuery("SELECT COUNT(*) FROM cloud_sync_delivered", null).use { cur ->
+            if (cur.moveToFirst()) cur.getInt(0) else 0
+        }
+        if (total <= maxDeliveredRecords) return
+        // First drop delivered tombstones for messages already pruned from local cache.
+        db.execSQL(
+            """
+            DELETE FROM cloud_sync_delivered
+            WHERE NOT EXISTS (
+                SELECT 1 FROM messages m
+                WHERE m.conversation_id = cloud_sync_delivered.thread_id
+                  AND m.id = cloud_sync_delivered.message_id
+            )
+            """.trimIndent()
+        )
+        // Enforce hard cap if still above limit.
+        db.execSQL(
+            """
+            DELETE FROM cloud_sync_delivered
+            WHERE rowid IN (
+                SELECT rowid FROM cloud_sync_delivered
+                ORDER BY rowid DESC
+                LIMIT -1 OFFSET ?
+            )
+            """.trimIndent(),
+            arrayOf(maxDeliveredRecords.toString()),
+        )
     }
 
     override fun enqueuePriorityThread(accountKey: String, threadId: String, requestedAtMs: Long) {
@@ -1224,6 +1324,10 @@ class SqliteGmStore(
     }
 
     companion object {
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
+        const val DEFAULT_MAX_MESSAGES_PER_CONVERSATION = 250
+        const val DEFAULT_MAX_TOTAL_MESSAGES = 5_000
+        const val DEFAULT_MAX_SEND_CLAIMS = 500
+        const val DEFAULT_MAX_DELIVERED_RECORDS = 10_000
     }
 }

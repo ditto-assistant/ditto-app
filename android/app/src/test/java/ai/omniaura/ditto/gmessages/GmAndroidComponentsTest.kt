@@ -6,7 +6,10 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageInfo
 import android.content.pm.ResolveInfo
 import android.database.sqlite.SQLiteDatabase
+import android.webkit.CookieManager
+import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
+import androidx.webkit.WebSettingsCompat
 import androidx.work.Configuration
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
@@ -213,6 +216,10 @@ class GmAndroidComponentsTest {
         assertEquals(1, scheduled.size)
         assertEquals(WorkInfo.State.ENQUEUED, scheduled[0].state)
         assertEquals(NetworkType.CONNECTED, scheduled[0].constraints.requiredNetworkType)
+        assertTrue(
+            "Periodic sync must require battery not low",
+            scheduled[0].constraints.requiresBatteryNotLow(),
+        )
 
         GmSyncWorker.cancelPeriodicSync(context)
         val afterCancel = wm.getWorkInfosForUniqueWork(GmSyncWorker.UNIQUE_WORK_NAME).get()
@@ -269,5 +276,117 @@ class GmAndroidComponentsTest {
         assertTrue(GmSignInCoordinator.deliverCookies(attempt2, mapOf("SID" to "fresh")))
         assertTrue(deferred2.isCompleted)
         assertEquals("fresh", deferred2.getCompleted()["SID"])
+    }
+
+    @Test
+    fun sqliteStoreEnforcesBoundedMediaCacheAndMessagePruningCaps() {
+        assertTrue(
+            "Mobile media cache default must stay <= 32 MiB",
+            BoundedMediaCache.DEFAULT_MAX_BYTES <= 32L * 1024L * 1024L,
+        )
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SqliteGmStore(
+            context = context,
+            maxMessagesPerConversation = 4,
+            maxTotalMessages = 6,
+            maxSendClaims = 3,
+            maxDeliveredRecords = 5,
+        )
+        store.clearAll()
+        try {
+            // Insert 7 messages in conv-a -> capped at 4 newest (m-4..m-7)
+            val convAMsgs = (1..7).map { i ->
+                GmMessageDto(
+                    id = "a-$i",
+                    conversationId = "conv-a",
+                    accountId = "gm-1",
+                    content = "A$i",
+                    timestampMs = i * 1_000L,
+                    timestampIso = "2026-12-05T10:00:0${i}Z",
+                )
+            }
+            store.upsertMessages(convAMsgs)
+            val retainedA = store.listMessages("conv-a", limit = 20)
+            assertEquals(listOf("a-4", "a-5", "a-6", "a-7"), retainedA.map { it.id })
+
+            // Insert 4 newer messages in conv-b -> global cap of 6 keeps 4 from conv-b + 2 newest from conv-a
+            val convBMsgs = (1..4).map { i ->
+                GmMessageDto(
+                    id = "b-$i",
+                    conversationId = "conv-b",
+                    accountId = "gm-1",
+                    content = "B$i",
+                    timestampMs = 10_000L + i * 1_000L,
+                    timestampIso = "2026-12-05T10:01:0${i}Z",
+                )
+            }
+            store.upsertMessages(convBMsgs)
+            val totalRetained = store.listMessages("conv-a", limit = 20).size +
+                store.listMessages("conv-b", limit = 20).size
+            assertEquals(6, totalRetained)
+            assertEquals(listOf("a-6", "a-7"), store.listMessages("conv-a", limit = 20).map { it.id })
+            assertEquals(listOf("b-1", "b-2", "b-3", "b-4"), store.listMessages("conv-b", limit = 20).map { it.id })
+
+            // Verify send_claims and cloud_sync_delivered also stay bounded
+            for (i in 1..5) {
+                store.completeSendClaim("claim-$i", "conv-b", "{\"id\":\"b-$i\"}")
+            }
+            store.markMessagesDelivered(
+                "acct-1",
+                listOf(
+                    "conv-a" to "a-1", // pruned from messages
+                    "conv-a" to "a-2", // pruned from messages
+                    "conv-a" to "a-6",
+                    "conv-a" to "a-7",
+                    "conv-b" to "b-1",
+                    "conv-b" to "b-2",
+                ),
+            )
+            // Delivered markers for still-present messages must remain intact while pruned ones are cleaned up
+            assertTrue(store.isMessageDelivered("acct-1", "conv-a", "a-6"))
+            assertTrue(store.isMessageDelivered("acct-1", "conv-b", "b-2"))
+            assertFalse(store.isMessageDelivered("acct-1", "conv-a", "a-1"))
+        } finally {
+            store.clearAll()
+            store.close()
+        }
+    }
+
+    @Test
+    fun signInFallbackExpiresOnlyGoogleCookiesAndConfiguresWebAuthenticationSupport() {
+        val cm = CookieManager.getInstance()
+        cm.removeAllCookies(null)
+        cm.setCookie("https://assistant.heyditto.ai", "ditto_session=keep-me")
+        cm.setCookie("https://messages.google.com", "SID=s1")
+        cm.setCookie("https://messages.google.com", "OSID=o1")
+        cm.setCookie("https://accounts.google.com", "LSID=l1")
+
+        GmSignInActivity.expireGoogleCookiesOnly(cm)
+
+        val dittoCookies = GmSignInActivity.parseCookieHeader(cm.getCookie("https://assistant.heyditto.ai"))
+        assertEquals("Ditto cookies must never be cleared by fallback cleanup", "keep-me", dittoCookies["ditto_session"])
+        assertTrue(GmSignInActivity.parseCookieHeader(cm.getCookie("https://messages.google.com")).isEmpty())
+        assertTrue(GmSignInActivity.parseCookieHeader(cm.getCookie("https://accounts.google.com")).isEmpty())
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = WebView(context).settings
+        var appliedMode: Int? = null
+        val enabled = GmSignInActivity.configureWebAuthenticationSupport(
+            settings = settings,
+            isSupported = { true },
+            applySupport = { _, mode -> appliedMode = mode },
+        )
+        assertTrue(enabled)
+        assertEquals(WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP_AND_BROWSER, appliedMode)
+
+        var unsupportedCalled = false
+        val disabled = GmSignInActivity.configureWebAuthenticationSupport(
+            settings = settings,
+            isSupported = { false },
+            applySupport = { _, _ -> unsupportedCalled = true },
+        )
+        assertFalse(disabled)
+        assertFalse(unsupportedCalled)
     }
 }

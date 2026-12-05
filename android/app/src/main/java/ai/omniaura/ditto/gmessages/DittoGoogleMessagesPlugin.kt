@@ -165,7 +165,8 @@ class DittoGoogleMessagesPlugin : Plugin() {
                 val statusJson = if (method == "qr") {
                     runtime.engine.startQrLogin()
                 } else {
-                    val cookiesDeferred = GmSignInCoordinator.startSignIn(context)
+                    val launchContext = activity ?: context
+                    val cookiesDeferred = GmSignInCoordinator.startSignIn(launchContext)
                     val cookies = cookiesDeferred.await()
                     runtime.engine.startGoogleLogin(cookies)
                 }

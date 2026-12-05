@@ -26,7 +26,9 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.min
+import kotlin.random.Random
 
 data class GmRelayStatus(
     val connected: Boolean,
@@ -47,7 +49,9 @@ data class GmRelayStatus(
  * - Connects ONLY to trusted Ditto API hosts (plus localhost/127.0.0.1 when debug flag enabled)
  * - Sends `Authorization: Bearer <token>` and NO `Origin` header
  * - Waits up to 10 s for `{ type: "ready", leaseID }` before broadcasting `presence`
- * - 20 s WebSocket ping interval + 60 s activity/pong watchdog
+ * - Relies on OkHttp's RFC 6455 control-frame `pingInterval(20s)` for liveness without killing
+ *   healthy idle connections or sending unrecognized JSON `"ping"` frames
+ * - Automatically reconnects with exponential backoff when a live socket drops while linked
  * - UUID dedupe (`maxPending = 8`, `maxSeen = 4096`, `maxFrameBytes = 256 KiB`)
  * - Staged attachment download from `/api/v5/desktop/channels/attachments/{transferId}`
  *   with `followRedirects = false`, max 5 files / 10 MiB each / 25 MiB total
@@ -58,8 +62,11 @@ class GmRelayClient(
     private val allowLocalhostDebug: Boolean = false,
     private val readyTimeoutMs: Long = 10_000L,
     private val pingIntervalSeconds: Long = 20L,
+    @Suppress("UNUSED_PARAMETER")
     private val pongWatchdogMs: Long = 60_000L,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val reconnectInitialDelayMs: Long = 2_000L,
+    private val reconnectMaxDelayMs: Long = 60_000L,
 ) {
     private val wsClient: OkHttpClient = baseHttpClient.newBuilder()
         .pingInterval(pingIntervalSeconds, TimeUnit.SECONDS)
@@ -74,6 +81,7 @@ class GmRelayClient(
         .build()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val socketLock = Any()
 
     @Volatile
     private var activeSocket: WebSocket? = null
@@ -91,8 +99,9 @@ class GmRelayClient(
     private var leaseId: String = ""
 
     private val connectedFlag = AtomicBoolean(false)
-    private val lastActivityMs = AtomicLong(0L)
-    private var watchdogJob: Job? = null
+    private val desiredLinked = AtomicBoolean(false)
+    private val reconnectAttempt = AtomicInteger(0)
+    private var reconnectJob: Job? = null
 
     private val pendingIds = ConcurrentHashMap.newKeySet<String>()
     private val seenIdsLock = Any()
@@ -114,84 +123,31 @@ class GmRelayClient(
         }
 
         // Reuse live socket if already linked for the same uid & host, refreshing token and presence.
-        if (connectedFlag.get() && activeUid == uid && activeApiBase == apiBase && activeSocket != null) {
-            activeToken = token
-            sendPresence(activeSocket)
+        val existingSocket = synchronized(socketLock) {
+            if (connectedFlag.get() && activeUid == uid && activeApiBase == apiBase && activeSocket != null) {
+                activeToken = token
+                desiredLinked.set(true)
+                activeSocket
+            } else {
+                null
+            }
+        }
+        if (existingSocket != null) {
+            sendPresence(existingSocket)
             return status()
         }
 
-        unlink()
-        activeUid = uid
-        activeToken = token
-        activeApiBase = apiBase
-
-        val wsUrl = buildRelayWsUrl(apiBase)
-        val readyDeferred = CompletableDeferred<String>()
-        val req = Request.Builder()
-            .url(wsUrl)
-            .header("Authorization", "Bearer $token")
-            .removeHeader("Origin")
-            .build()
-
-        val socket = wsClient.newWebSocket(
-            req,
-            object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    lastActivityMs.set(nowMs())
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    lastActivityMs.set(nowMs())
-                    if (text.toByteArray(StandardCharsets.UTF_8).size > MAX_FRAME_BYTES) {
-                        return
-                    }
-                    val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
-                    val type = obj.optString("type", "")
-                    if (type == "ready") {
-                        val lid = obj.optString("leaseID", "")
-                        if (lid.isNotEmpty()) {
-                            leaseId = lid
-                            connectedFlag.set(true)
-                            readyDeferred.complete(lid)
-                            sendPresence(webSocket)
-                        }
-                        return
-                    }
-                    if (type == "pong" || type == "ping") {
-                        if (type == "ping") {
-                            webSocket.send(JSONObject().put("type", "pong").toString())
-                        }
-                        return
-                    }
-                    // Incoming RPC request frame: { id, service, action, params, deadline }
-                    val rpcId = obj.optString("id", "")
-                    val action = obj.optString("action", "")
-                    if (rpcId.isNotEmpty() && action.isNotEmpty()) {
-                        handleIncomingRpcFrame(webSocket, obj)
-                    }
-                }
-
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    webSocket.close(1000, null)
-                    markDisconnected(webSocket, readyDeferred, "Relay closing ($code): $reason")
-                }
-
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    markDisconnected(webSocket, readyDeferred, "Relay closed ($code): $reason")
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    markDisconnected(webSocket, readyDeferred, t.message ?: "Relay WebSocket failure")
-                }
-            }
-        )
-        activeSocket = socket
+        closeActiveSocket(clearDesired = false)
+        synchronized(socketLock) {
+            activeUid = uid
+            activeToken = token
+            activeApiBase = apiBase
+            desiredLinked.set(true)
+            reconnectAttempt.set(0)
+        }
 
         return try {
-            withTimeout(readyTimeoutMs) {
-                readyDeferred.await()
-            }
-            startWatchdog(socket)
+            openAndAwaitReady(uid, token, apiBase)
             status()
         } catch (e: Exception) {
             unlink()
@@ -200,36 +156,131 @@ class GmRelayClient(
     }
 
     fun unlink(): GmRelayStatus {
-        watchdogJob?.cancel()
-        watchdogJob = null
-        val sock = activeSocket
-        activeSocket = null
-        connectedFlag.set(false)
-        leaseId = ""
+        closeActiveSocket(clearDesired = true)
         pendingIds.clear()
-        runCatching { sock?.close(1000, "unlink") }
         return status()
     }
 
     fun broadcastPresence() {
-        if (connectedFlag.get()) {
-            sendPresence(activeSocket)
+        val sock = synchronized(socketLock) { if (connectedFlag.get()) activeSocket else null }
+        if (sock != null) {
+            sendPresence(sock)
         }
     }
 
-    private fun startWatchdog(socket: WebSocket) {
-        watchdogJob?.cancel()
-        lastActivityMs.set(nowMs())
-        watchdogJob = scope.launch {
-            while (isActive && connectedFlag.get() && activeSocket === socket) {
-                delay(5_000L)
-                val idleMs = nowMs() - lastActivityMs.get()
-                if (idleMs > pongWatchdogMs) {
-                    socket.close(1001, "pong watchdog timeout")
-                    markDisconnected(socket, null, "pong watchdog timeout")
-                    break
+    private fun closeActiveSocket(clearDesired: Boolean) {
+        val sockToClose: WebSocket?
+        synchronized(socketLock) {
+            if (clearDesired) {
+                desiredLinked.set(false)
+            }
+            reconnectJob?.cancel()
+            reconnectJob = null
+            sockToClose = activeSocket
+            activeSocket = null
+            connectedFlag.set(false)
+            leaseId = ""
+        }
+        runCatching { sockToClose?.close(1000, if (clearDesired) "unlink" else "relink") }
+    }
+
+    private class AuthRejectedException(message: String) : IllegalStateException(message)
+
+    private suspend fun openAndAwaitReady(uid: String, token: String, apiBase: String): String {
+        val wsUrl = buildRelayWsUrl(apiBase)
+        val readyDeferred = CompletableDeferred<String>()
+        val req = Request.Builder()
+            .url(wsUrl)
+            .header("Authorization", "Bearer $token")
+            .removeHeader("Origin")
+            .build()
+
+        val listener = object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                // OkHttp handles RFC 6455 control-frame PING/PONG liveness internally.
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (text.toByteArray(StandardCharsets.UTF_8).size > MAX_FRAME_BYTES) {
+                    return
+                }
+                val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
+                val type = obj.optString("type", "")
+                if (type == "ready") {
+                    val lid = obj.optString("leaseID", "")
+                    if (lid.isNotEmpty()) {
+                        val accepted = synchronized(socketLock) {
+                            if (activeSocket === webSocket) {
+                                leaseId = lid
+                                connectedFlag.set(true)
+                                reconnectAttempt.set(0)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        if (accepted) {
+                            readyDeferred.complete(lid)
+                            sendPresence(webSocket)
+                        }
+                    }
+                    return
+                }
+                if (type == "pong" || type == "ping") {
+                    if (type == "ping") {
+                        webSocket.send(JSONObject().put("type", "pong").toString())
+                    }
+                    return
+                }
+                // Incoming RPC request frame: { id, service, action, params, deadline }
+                val rpcId = obj.optString("id", "")
+                val action = obj.optString("action", "")
+                if (rpcId.isNotEmpty() && action.isNotEmpty()) {
+                    handleIncomingRpcFrame(webSocket, obj)
                 }
             }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                markDisconnected(
+                    socket = webSocket,
+                    readyDeferred = readyDeferred,
+                    reason = "Relay closing ($code): $reason",
+                    authRejected = false,
+                )
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                markDisconnected(
+                    socket = webSocket,
+                    readyDeferred = readyDeferred,
+                    reason = "Relay closed ($code): $reason",
+                    authRejected = false,
+                )
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val code = response?.code
+                markDisconnected(
+                    socket = webSocket,
+                    readyDeferred = readyDeferred,
+                    reason = t.message ?: "Relay WebSocket failure",
+                    authRejected = (code == 401 || code == 403),
+                )
+            }
+        }
+
+        // Hold socketLock across newWebSocket + activeSocket assignment so fast loopback
+        // callbacks cannot fire onMessage("ready") before activeSocket is published.
+        synchronized(socketLock) {
+            if (!desiredLinked.get() || activeUid != uid || activeApiBase != apiBase) {
+                throw CancellationException("Relay link superseded or unlinked")
+            }
+            activeSocket = wsClient.newWebSocket(req, listener)
+        }
+
+        return withTimeout(readyTimeoutMs) {
+            readyDeferred.await()
         }
     }
 
@@ -237,15 +288,76 @@ class GmRelayClient(
         socket: WebSocket,
         readyDeferred: CompletableDeferred<String>?,
         reason: String,
+        authRejected: Boolean,
     ) {
-        if (activeSocket === socket) {
+        val failure = if (authRejected) AuthRejectedException(reason) else IllegalStateException(reason)
+        val wasEstablishedAndActive: Boolean
+        synchronized(socketLock) {
+            if (activeSocket !== socket) {
+                readyDeferred?.completeExceptionally(failure)
+                return
+            }
+            wasEstablishedAndActive = connectedFlag.get()
             activeSocket = null
             connectedFlag.set(false)
             leaseId = ""
-            watchdogJob?.cancel()
-            watchdogJob = null
         }
-        readyDeferred?.completeExceptionally(IllegalStateException(reason))
+        readyDeferred?.completeExceptionally(failure)
+        if (wasEstablishedAndActive && desiredLinked.get() && !authRejected) {
+            scheduleReconnect()
+        }
+    }
+
+    private fun scheduleReconnect() {
+        synchronized(socketLock) {
+            if (!desiredLinked.get()) return
+            if (reconnectJob?.isActive == true) return
+            reconnectJob = scope.launch {
+                while (isActive && desiredLinked.get()) {
+                    val attempt = reconnectAttempt.getAndIncrement()
+                    val delayMs = computeReconnectDelayMs(attempt)
+                    delay(delayMs)
+                    if (!isActive || !desiredLinked.get()) break
+                    val target = synchronized(socketLock) {
+                        if (connectedFlag.get() && activeSocket != null) {
+                            null
+                        } else {
+                            Triple(activeUid, activeToken, activeApiBase)
+                        }
+                    } ?: break
+                    val (uid, token, apiBase) = target
+                    if (uid.isBlank() || token.isBlank() || apiBase.isBlank()) break
+                    try {
+                        openAndAwaitReady(uid, token, apiBase)
+                        // Connected and ready!
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: AuthRejectedException) {
+                        // Stop auto-reconnecting with a rejected/expired bearer token;
+                        // the frontend relay controller will refresh the Firebase ID token and relink.
+                        break
+                    } catch (_: Exception) {
+                        // Loop continues with next exponential backoff attempt while desiredLinked stays true.
+                        val staleSocket = synchronized(socketLock) {
+                            val s = activeSocket
+                            activeSocket = null
+                            connectedFlag.set(false)
+                            leaseId = ""
+                            s
+                        }
+                        runCatching { staleSocket?.close(1000, "reconnect-retry") }
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun computeReconnectDelayMs(attempt: Int): Long {
+        val shift = min(attempt.coerceAtLeast(0), 10)
+        val base = min(reconnectInitialDelayMs * (1L shl shift), reconnectMaxDelayMs)
+        val jitterBound = min(1_000L, (base / 4L).coerceAtLeast(1L))
+        return base + Random.nextLong(0L, jitterBound)
     }
 
     private fun sendPresence(webSocket: WebSocket?) {

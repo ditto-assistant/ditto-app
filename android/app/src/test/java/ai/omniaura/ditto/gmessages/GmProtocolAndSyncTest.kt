@@ -28,6 +28,7 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class GmProtocolAndSyncTest {
 
@@ -874,5 +875,286 @@ class GmProtocolAndSyncTest {
         assertTrue("Built-in Kotlin runtime must report configured=true before pairing", status.getBoolean("configured"))
         assertFalse(status.getBoolean("loginPending"))
         assertTrue(status.optString("detail").contains("Sign in with Google"))
+    }
+
+    @Test
+    fun relayClientStaysConnectedWhileIdlePastPongWatchdogMsWithoutRpcFrames() = runBlocking<Unit> {
+        val closeEvents = AtomicInteger(0)
+        val rpcResponses = CopyOnWriteArrayList<JSONObject>()
+        val rpcLatch = CountDownLatch(1)
+        var serverWs: WebSocket? = null
+
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/api/v5/desktop/channels/ws") {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            serverWs = webSocket
+                            webSocket.send(JSONObject().put("type", "ready").put("leaseID", "lease-idle-1").toString())
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val msg = JSONObject(text)
+                            if (msg.has("id")) {
+                                rpcResponses.add(msg)
+                                rpcLatch.countDown()
+                            }
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            closeEvents.incrementAndGet()
+                            webSocket.close(1000, null)
+                        }
+
+                        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                            closeEvents.incrementAndGet()
+                        }
+                    })
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        try {
+            val baseUrl = server.url("").toString().trimEnd('/')
+            val store = InMemoryGmStore()
+            val protocol = GmProtocolClient()
+            protocol.restoreSession(
+                GmSessionState(
+                    pairingMethod = "google",
+                    authToken = byteArrayOf(1),
+                    authTokenExpiresAtMs = System.currentTimeMillis() + 86_400_000L,
+                    aesKey = ByteArray(32) { 1 },
+                    hmacKey = ByteArray(32) { 2 },
+                    mobile = Device(1L, "mob", "GDitto"),
+                    browser = Device(1L, "MOB", "GDitto"),
+                    phoneNumber = "+15559998888",
+                    paired = true,
+                )
+            )
+            val engine = GmSyncEngine(protocol, store, InMemoryGmVault())
+            val relay = GmRelayClient(
+                engine = engine,
+                allowLocalhostDebug = true,
+                pongWatchdogMs = 150L,
+                pingIntervalSeconds = 20L,
+            )
+
+            val initial = relay.link("u-idle", "jwt-idle", baseUrl)
+            assertTrue(initial.connected)
+            assertEquals("lease-idle-1", initial.leaseID)
+
+            // Wait well past pongWatchdogMs with zero RPC frames arriving.
+            delay(500L)
+
+            val afterIdle = relay.status()
+            assertTrue("Idle relay must remain connected past pongWatchdogMs", afterIdle.connected)
+            assertEquals("lease-idle-1", afterIdle.leaseID)
+            assertEquals("Idle relay must not close socket on inactivity", 0, closeEvents.get())
+
+            // Verify the still-open socket can serve a live RPC frame.
+            serverWs!!.send(
+                JSONObject()
+                    .put("id", "idle-rpc-1")
+                    .put("service", "googlemessages")
+                    .put("action", "list_accounts")
+                    .toString()
+            )
+            assertTrue("RPC after idle period must succeed", rpcLatch.await(5, TimeUnit.SECONDS))
+            assertEquals("idle-rpc-1", rpcResponses.first().getString("id"))
+
+            relay.unlink()
+            assertFalse(relay.status().connected)
+        } finally {
+            runCatching { serverWs?.close(1000, null) }
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
+    fun relayClientReconnectsWithExponentialBackoffAfterUnexpectedDrop() = runBlocking<Unit> {
+        val connections = AtomicInteger(0)
+        val secondConnectionLatch = CountDownLatch(1)
+        var firstWs: WebSocket? = null
+        var secondWs: WebSocket? = null
+
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/api/v5/desktop/channels/ws") {
+                    val connNum = connections.incrementAndGet()
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            if (connNum == 1) {
+                                firstWs = webSocket
+                            } else {
+                                secondWs = webSocket
+                            }
+                            webSocket.send(
+                                JSONObject()
+                                    .put("type", "ready")
+                                    .put("leaseID", "lease-conn-$connNum")
+                                    .toString()
+                            )
+                            if (connNum >= 2) {
+                                secondConnectionLatch.countDown()
+                            }
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    })
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        try {
+            val baseUrl = server.url("").toString().trimEnd('/')
+            val store = InMemoryGmStore()
+            val protocol = GmProtocolClient()
+            protocol.restoreSession(
+                GmSessionState(
+                    pairingMethod = "google",
+                    authToken = byteArrayOf(1),
+                    authTokenExpiresAtMs = System.currentTimeMillis() + 86_400_000L,
+                    aesKey = ByteArray(32) { 1 },
+                    hmacKey = ByteArray(32) { 2 },
+                    mobile = Device(1L, "mob", "GDitto"),
+                    browser = Device(1L, "MOB", "GDitto"),
+                    phoneNumber = "+15559998888",
+                    paired = true,
+                )
+            )
+            val engine = GmSyncEngine(protocol, store, InMemoryGmVault())
+            val relay = GmRelayClient(
+                engine = engine,
+                allowLocalhostDebug = true,
+                reconnectInitialDelayMs = 40L,
+                reconnectMaxDelayMs = 200L,
+            )
+
+            assertTrue(relay.computeReconnectDelayMs(0) in 40L..50L)
+            assertTrue(relay.computeReconnectDelayMs(1) in 80L..100L)
+            assertTrue(relay.computeReconnectDelayMs(10) in 200L..250L)
+
+            val firstStatus = relay.link("u-reconn", "jwt-reconn", baseUrl)
+            assertEquals("lease-conn-1", firstStatus.leaseID)
+
+            // Simulate server dropping socket #1 unexpectedly.
+            firstWs!!.close(1011, "server restart")
+
+            assertTrue(
+                "Relay must automatically reconnect after drop",
+                secondConnectionLatch.await(5, TimeUnit.SECONDS),
+            )
+            // Wait briefly for client to process ready on socket #2.
+            var reconnected = false
+            for (i in 0 until 20) {
+                val st = relay.status()
+                if (st.connected && st.leaseID == "lease-conn-2") {
+                    reconnected = true
+                    break
+                }
+                delay(25L)
+            }
+            assertTrue("Relay status must reflect reconnected lease-conn-2", reconnected)
+
+            relay.unlink()
+            assertFalse(relay.status().connected)
+            val countAfterUnlink = connections.get()
+            delay(150L)
+            assertEquals("Unlink must stop automatic reconnects", countAfterUnlink, connections.get())
+        } finally {
+            runCatching { firstWs?.close(1000, null) }
+            runCatching { secondWs?.close(1000, null) }
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
+    fun syncEngineCapsIngestBatchAt25SkipsCatalogWhilePagingAndIgnoresHasUnreadInDigest() {
+        val clock = 1_733_000_000_000L
+        val store = InMemoryGmStore()
+        val vault = InMemoryGmVault()
+        val protocol = GmProtocolClient()
+        protocol.restoreSession(
+            GmSessionState(
+                pairingMethod = "google",
+                authToken = byteArrayOf(1, 2, 3),
+                authTokenExpiresAtMs = clock + 86_400_000L,
+                aesKey = ByteArray(32) { 1 },
+                hmacKey = ByteArray(32) { 2 },
+                mobile = Device(1L, "phone-src", "GDitto"),
+                browser = Device(1L, "PHONE-SRC", "GDitto"),
+                phoneNumber = "+15551234567",
+                paired = true,
+            )
+        )
+        val engine = GmSyncEngine(protocol, store, vault, deviceId = "android-test", nowMs = { clock })
+        val accountId = engine.currentAccountId()
+        val convUnread = GmConversationDto(
+            id = "c-1",
+            accountId = accountId,
+            title = "Alice",
+            kind = "direct",
+            handle = "+15550001111",
+            latestMessageAt = "2026-12-03T12:00:00Z",
+            hasUnread = true,
+            rawUpdatedAt = clock - 1000L,
+        )
+        store.upsertConversations(listOf(convUnread))
+
+        val uid = "user-batch"
+        engine.chatSyncAccount(uid, accountId, enabled = true)
+        val regWork = engine.chatSyncPrepare(uid)!!
+        assertEquals("register", regWork.getString("kind"))
+        val key = regWork.getString("key")
+        engine.chatSyncRegistered(uid, key, "src-uuid-batch", "cur-0")
+
+        // While catalogRunning is true, chatSyncPrepare must NOT emit partial /catalog work.
+        engine.setCatalogRunningForTest(true)
+        assertNull("Catalog must be skipped while catalogRunning is true", engine.chatSyncPrepare(uid))
+        engine.setCatalogRunningForTest(false)
+
+        // Once catalogRunning finishes, chatSyncPrepare emits catalog once.
+        val catWork = engine.chatSyncPrepare(uid)!!
+        assertEquals("catalog", catWork.getString("kind"))
+        val digestUnread = catWork.getString("catalogDigest")
+        engine.chatSyncCatalogAck(uid, key, digestUnread)
+
+        // Flipping hasUnread must produce the exact same catalog digest and emit NO redundant /catalog.
+        store.upsertConversations(listOf(convUnread.copy(hasUnread = false)))
+        val digestRead = engine.computeCatalogDigest(store.listConversations(), emptySet())
+        assertEquals("hasUnread must not affect catalogDigest", digestUnread, digestRead)
+        assertNull("Flipping hasUnread must not trigger redundant catalog upload", engine.chatSyncPrepare(uid))
+
+        // Insert 60 undelivered messages and verify batches are strictly capped at 25 (25 + 25 + 10).
+        assertEquals(25, GmSyncEngine.MAX_INGEST_BATCH_SIZE)
+        val msgs = (1..60).map { i ->
+            GmMessageDto(
+                id = "m-${String.format("%03d", i)}",
+                conversationId = "c-1",
+                accountId = accountId,
+                content = "Message $i",
+                timestampMs = clock - 100_000L + i * 1_000L,
+                timestampIso = "2026-12-03T11:${String.format("%02d", i % 60)}:00Z",
+            )
+        }
+        store.upsertMessages(msgs)
+
+        val batchSizes = mutableListOf<Int>()
+        while (true) {
+            val w = engine.chatSyncPrepare(uid) ?: break
+            assertEquals("ingest", w.getString("kind"))
+            val batch = w.getJSONObject("batch")
+            val count = batch.getJSONArray("messages").length()
+            assertTrue("Ingest batch size ($count) must not exceed 25", count <= 25)
+            batchSizes.add(count)
+            engine.chatSyncAck(uid, key, "src-uuid-batch", batch.getString("cursor"))
+        }
+        assertEquals(listOf(25, 25, 10), batchSizes)
     }
 }

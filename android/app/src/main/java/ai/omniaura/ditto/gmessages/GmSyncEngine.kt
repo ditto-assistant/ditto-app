@@ -363,6 +363,7 @@ class GmSyncEngine(
     suspend fun runCatalogSync() {
         if (!protocol.currentSession().isUsable) return
         if (!catalogRunning.compareAndSet(false, true)) return
+        var completedConversations = false
         try {
             val acctId = currentAccountId()
             val allConversations = mutableListOf<GmConversationDto>()
@@ -390,6 +391,7 @@ class GmSyncEngine(
                     page++
                 }
             }
+            completedConversations = allConversations.isNotEmpty()
             emitEvent("conversations.updated", JSONObject().put("accountId", acctId))
 
             // Fetch newest page only for active threads within the 14-day window (up to 25 threads)
@@ -406,6 +408,9 @@ class GmSyncEngine(
             }
         } finally {
             catalogRunning.set(false)
+            if (completedConversations) {
+                emitEvent("directory.changed", JSONObject().put("accountId", currentAccountId()))
+            }
         }
     }
 
@@ -890,11 +895,11 @@ class GmSyncEngine(
                 .put("registration", registration)
         }
 
-        // 3. Catalog if digest differs
+        // 3. Catalog if digest differs (skip while initial/full catalog sync is still paging conversations)
         val allConvs = store.listConversations()
         val includedConvs = allConvs.filterNot { it.id in state.excludedChatIds }
         val digest = computeCatalogDigest(allConvs, state.excludedChatIds)
-        if (includedConvs.isNotEmpty() && digest != state.catalogDigest) {
+        if (!catalogRunning.get() && includedConvs.isNotEmpty() && digest != state.catalogDigest) {
             val convsArr = JSONArray()
             for (c in includedConvs.take(MAX_CATALOG_BATCH_SIZE)) {
                 convsArr.put(
@@ -923,7 +928,7 @@ class GmSyncEngine(
                 .put("batch", batch)
         }
 
-        // 4. Ingest undelivered messages (priority threads first, then active threads; max 100)
+        // 4. Ingest undelivered messages (priority threads first, then active threads; max 25)
         val orderedThreads = LinkedHashSet<String>()
         for (p in store.listPriorityThreads(state.accountKey)) {
             if (p !in state.excludedChatIds) orderedThreads.add(p)
@@ -1072,7 +1077,11 @@ class GmSyncEngine(
         return false
     }
 
-    private fun computeCatalogDigest(
+    internal fun setCatalogRunningForTest(running: Boolean) {
+        catalogRunning.set(running)
+    }
+
+    internal fun computeCatalogDigest(
         convs: List<GmConversationDto>,
         excludedChatIds: Set<String>,
     ): String {
@@ -1080,7 +1089,9 @@ class GmSyncEngine(
             .filterNot { it.id in excludedChatIds }
             .sortedBy { it.id }
             .joinToString("\n") { c ->
-                "${c.id}|${c.title}|${c.kind}|${c.handle}|${c.latestMessageAt}|${c.hasUnread}|${c.archived}"
+                // Intentionally excludes volatile `hasUnread` because backend SyncDesktopCatalog
+                // does not store unread state, preventing redundant /catalog storms on read flips.
+                "${c.id}|${c.title}|${c.kind}|${c.handle}|${c.latestMessageAt}|${c.archived}"
             }
         return GmCrypto.sha256Hex(canonical.toByteArray(StandardCharsets.UTF_8))
     }
@@ -1258,7 +1269,7 @@ class GmSyncEngine(
         private const val MAX_CATALOG_PAGES_PER_FOLDER = 20
         private const val THREAD_FETCH_COOLDOWN_MS = 5_000L
         private const val MAX_CATALOG_BATCH_SIZE = 200
-        private const val MAX_INGEST_BATCH_SIZE = 100
+        internal const val MAX_INGEST_BATCH_SIZE = 25
         private const val MAX_CLOUD_URL_BYTES = 2048
         private const val MAX_TEXT_BYTES = 32 * 1024
         private const val MAX_THREAD_NAME_BYTES = 1024
