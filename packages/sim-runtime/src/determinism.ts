@@ -47,19 +47,26 @@ export function installDeterminism(options: DeterminismOptions): Determinism {
   const undo: Array<() => void> = []
   let rng: SimRng | undefined
   let clock: SimClock | undefined
-  if (options.seed !== undefined) {
-    rng = createRng(options.seed)
-    undo.push(installSeededRandom(rng, target))
+  const unwind = () => {
+    for (const fn of undo.splice(0).reverse()) fn()
   }
-  if (options.clock !== undefined) {
-    clock = createClock({ start: options.clock, rate: options.rate ?? 1 })
-    undo.push(clock.install(target))
+  try {
+    if (options.seed !== undefined) {
+      rng = createRng(options.seed)
+      undo.push(installSeededRandom(rng, target))
+    }
+    if (options.clock !== undefined) {
+      clock = createClock({ start: options.clock, rate: options.rate ?? 1 })
+      undo.push(clock.install(target))
+    }
+  } catch (error) {
+    // A bad clock must not leave the seeded RNG patched with no way to undo it.
+    unwind()
+    throw error
   }
   return {
     rng,
     clock,
-    uninstall: () => {
-      for (const fn of undo.reverse()) fn()
-    },
+    uninstall: unwind,
   }
 }
