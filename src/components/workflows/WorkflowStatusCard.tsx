@@ -105,9 +105,11 @@ export const WorkflowStatusCard: Component<{
                 <span class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
                   <AlertTriangle size={13} aria-hidden="true" />
                   {s().health.attentionDetail ||
-                    t(msg("{{count}} consecutive failures"), {
-                      count: s().health.consecutiveFailures,
-                    })}
+                    (s().health.consecutiveFailures > 0
+                      ? t(msg("{{count}} consecutive failures"), {
+                          count: s().health.consecutiveFailures,
+                        })
+                      : s().health.attention)}
                 </span>
               </Show>
             </div>

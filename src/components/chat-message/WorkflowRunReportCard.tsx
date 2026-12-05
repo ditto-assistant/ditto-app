@@ -2,6 +2,7 @@ import { AlertTriangle, Check, Loader2, Workflow, X } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
+import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
 import { approveToolApproval, rejectToolApproval } from "@/api/toolApprovals"
 import { StatusBadge } from "@/components/automations/automationsShared"
 import {
@@ -21,9 +22,7 @@ import { msg, T, useT } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
 
 const WorkflowRunApprovalItemSchema = z.object({
-  source: z
-    .enum(["recipe_action", "automation_action", "tool_approval"])
-    .catch("recipe_action"),
+  source: z.string().default("recipe_action"),
   status: z.string().default("pending"),
   actionId: z.string().optional(),
   approvalId: z.string().optional(),
@@ -82,6 +81,7 @@ type ApprovalItemDecision =
   | "busy"
   | "approved"
   | "rejected"
+  | "failed"
   | "error"
 
 function approvalItemKey(item: WorkflowRunApprovalItem, index: number): string {
@@ -131,20 +131,62 @@ export const WorkflowRunReportCard: Component<{
     setItemDecision(key, "busy")
     try {
       if (item.source === "recipe_action" && item.actionId) {
-        await resolveRecipeAction.mutate({
+        const resolved = await resolveRecipeAction.mutate({
           actionId: item.actionId,
           apply: approve,
           runId: item.runId || props.report.provenance.runId,
         })
+        if (approve && resolved?.status === "failed") {
+          setItemDecision(
+            key,
+            "failed",
+            t(msg("Approved, but the tool reported an error."))
+          )
+          return
+        }
       } else if (item.source === "automation_action" && item.actionId) {
-        await resolveAutomationAction.mutate({
+        const resolved = await resolveAutomationAction.mutate({
           actionId: item.actionId,
           apply: approve,
           runId: item.runId || props.report.provenance.runId,
         })
+        if (approve && resolved?.status === "failed") {
+          setItemDecision(
+            key,
+            "failed",
+            t(msg("Approved, but the tool reported an error."))
+          )
+          return
+        }
       } else if (item.source === "tool_approval" && item.approvalId) {
         if (approve) {
-          await approveToolApproval(item.approvalId)
+          const approvalId = item.approvalId
+          const res = await resolveApprovalWithPasskeyRetry(
+            approvalId,
+            async (passkeyProof) => {
+              try {
+                const data = await approveToolApproval(
+                  approvalId,
+                  passkeyProof ? { passkeyProof } : undefined
+                )
+                return { ok: data }
+              } catch (err) {
+                return {
+                  err: err instanceof Error ? err : new Error(String(err)),
+                }
+              }
+            }
+          )
+          if (res.err) throw res.err
+          if (res.ok?.status === "failed") {
+            setItemDecision(
+              key,
+              "failed",
+              res.ok.error ||
+                t(msg("Approved, but the tool reported an error."))
+            )
+            return
+          }
         } else {
           await rejectToolApproval(item.approvalId)
         }
@@ -152,7 +194,11 @@ export const WorkflowRunReportCard: Component<{
         void queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
       } else {
-        throw new Error(t(msg("This approval item is missing an identifier.")))
+        throw new Error(
+          t(
+            msg("This approval item is not supported or missing an identifier.")
+          )
+        )
       }
       setItemDecision(key, approve ? "approved" : "rejected")
     } catch (error) {
@@ -257,18 +303,32 @@ export const WorkflowRunReportCard: Component<{
                   <ActionRow class="mt-2.5" aria-live="polite">
                     <Show
                       when={
-                        dec().state !== "approved" && dec().state !== "rejected"
+                        dec().state !== "approved" &&
+                        dec().state !== "rejected" &&
+                        dec().state !== "failed"
                       }
                       fallback={
                         <span class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
                           <Show
                             when={dec().state === "approved"}
-                            fallback={<X size={13} aria-hidden="true" />}
+                            fallback={
+                              dec().state === "failed" ? (
+                                <AlertTriangle
+                                  size={13}
+                                  class="text-amber-600 dark:text-amber-400"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <X size={13} aria-hidden="true" />
+                              )
+                            }
                           >
                             <Check size={13} aria-hidden="true" />
                           </Show>
                           {dec().state === "approved" ? (
                             <T>Approved</T>
+                          ) : dec().state === "failed" ? (
+                            dec().error || <T>Action failed</T>
                           ) : (
                             <T>Rejected</T>
                           )}

@@ -1284,8 +1284,13 @@ export const RecipeApprovalCard: Component<{
     // backend keeps it only while it still assembles into these steps.
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
-    const chosenOwner = ownerOverride()
-    const chosenRouting = routingOverride()
+    const allowCardOverrides = !drafted.runsInChat
+    const chosenOwner = allowCardOverrides
+      ? (edited?.owner ?? ownerOverride())
+      : undefined
+    const chosenRouting = allowCardOverrides
+      ? (edited?.outputRouting ?? routingOverride())
+      : undefined
     const withRouting: RecipeWriteSpec = {
       ...drafted,
       ...(chosenOwner ? { owner: chosenOwner } : {}),

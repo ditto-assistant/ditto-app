@@ -349,7 +349,10 @@ export const WorkflowOutputRoutingSchema = z.object({
   destination: WorkflowOutputDestinationSchema.default({
     kind: "owner_thread",
   }),
-  wake: WorkflowWakePolicySchema.default({ mode: "on_action_needed" }),
+  wake: WorkflowWakePolicySchema.default({
+    mode: "on_action_needed",
+    allowStepOverride: true,
+  }),
 })
 export type WorkflowOutputRouting = z.infer<typeof WorkflowOutputRoutingSchema>
 
@@ -1014,33 +1017,37 @@ export const WorkflowRunsResponseSchema = z.object({
 })
 export type WorkflowRunsResponse = z.infer<typeof WorkflowRunsResponseSchema>
 
-export function getWorkflowStatus(
-  recipeId: string
-): Promise<Result<WorkflowStatus>> {
-  return fetchDittoAPI(
-    `/api/v5/workflows/${encodeURIComponent(recipeId)}/status`,
-    WorkflowStatusSchema
-  )
+export function workflowStatusUrl(recipeId: string): string {
+  return `/api/v5/workflows/${encodeURIComponent(recipeId)}/status`
 }
 
-export function listWorkflowRuns(
-  params: {
-    ownerAgent?: string
-    status?: string
-    kgId?: string
-    limit?: number
-  } = {}
-): Promise<Result<WorkflowRunsResponse>> {
+export interface WorkflowRunsQueryParams {
+  ownerAgent?: string
+  status?: string
+  kgId?: string
+  limit?: number
+}
+
+export function workflowRunsUrl(params: WorkflowRunsQueryParams = {}): string {
   const qs = new URLSearchParams()
   if (params.ownerAgent) qs.set("owner_agent", params.ownerAgent)
   if (params.status) qs.set("status", params.status)
   if (params.kgId) qs.set("kg", params.kgId)
   if (params.limit && params.limit > 0) qs.set("limit", String(params.limit))
   const suffix = qs.toString()
-  return fetchDittoAPI(
-    `/api/v5/workflow-runs${suffix ? `?${suffix}` : ""}`,
-    WorkflowRunsResponseSchema
-  )
+  return `/api/v5/workflow-runs${suffix ? `?${suffix}` : ""}`
+}
+
+export function getWorkflowStatus(
+  recipeId: string
+): Promise<Result<WorkflowStatus>> {
+  return fetchDittoAPI(workflowStatusUrl(recipeId), WorkflowStatusSchema)
+}
+
+export function listWorkflowRuns(
+  params: WorkflowRunsQueryParams = {}
+): Promise<Result<WorkflowRunsResponse>> {
+  return fetchDittoAPI(workflowRunsUrl(params), WorkflowRunsResponseSchema)
 }
 
 export function runRecipeNow(

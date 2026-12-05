@@ -1,4 +1,11 @@
-import { Component, createMemo, createUniqueId, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createUniqueId,
+  For,
+  Show,
+} from "solid-js"
 import {
   defaultWorkflowOutputRouting,
   type WorkflowDestKind,
@@ -101,6 +108,7 @@ export const WorkflowOwnershipFields: Component<
   const agentsQuery = useChatAgents({ dittoAgentsOnly: true })
 
   const currentOwnerId = () => props.owner?.agentId?.trim() || "main"
+  let ownerSelectRef: HTMLSelectElement | undefined
   const routing = createMemo(() =>
     normalizeWorkflowRouting(props.outputRouting)
   )
@@ -134,6 +142,17 @@ export const WorkflowOwnershipFields: Component<
     }
     return options
   })
+
+  // Re-sync the select element's displayed value whenever async options arrive
+  // so a specialist owner never snaps visually to "Main Agent".
+  createEffect(
+    () => ({ options: agentOptions(), value: currentOwnerId() }),
+    ({ value }) => {
+      if (ownerSelectRef && ownerSelectRef.value !== value) {
+        ownerSelectRef.value = value
+      }
+    }
+  )
 
   const updateDestinationKind = (kind: WorkflowDestKind) => {
     const cur = routing()
@@ -186,19 +205,13 @@ export const WorkflowOwnershipFields: Component<
         <T>Owner &amp; output delivery</T>
       </legend>
 
-      <div
-        class={cn(
-          "grid gap-3",
-          props.compact
-            ? "grid-cols-1 sm:grid-cols-2"
-            : "grid-cols-1 sm:grid-cols-2"
-        )}
-      >
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div class={fieldStack}>
           <label for={ownerSelectId} class={fieldLabel}>
             <T>Owned by</T>
           </label>
           <select
+            ref={ownerSelectRef}
             id={ownerSelectId}
             data-testid="workflow-owner-select"
             class={fieldControl}
@@ -212,7 +225,11 @@ export const WorkflowOwnershipFields: Component<
             }}
           >
             <For each={agentOptions()}>
-              {(opt) => <option value={opt.id}>{opt.label}</option>}
+              {(opt) => (
+                <option value={opt.id} selected={opt.id === currentOwnerId()}>
+                  {opt.label}
+                </option>
+              )}
             </For>
           </select>
         </div>

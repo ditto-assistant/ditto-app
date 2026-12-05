@@ -27,7 +27,9 @@ import {
   updateRecipe,
   type WorkflowAuthoringDecisionRequest,
   WorkflowRunsResponseSchema,
+  workflowRunsUrl,
   WorkflowStatusSchema,
+  workflowStatusUrl,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import {
@@ -421,6 +423,10 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
         // The detail query is keyed ["recipe", id, userId] — not a prefix of
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+        queryClient.invalidateQueries({
+          queryKey: ["workflow-status", vars.id],
+        })
+        queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         track("recipes", { action: "update" })
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
@@ -472,6 +478,8 @@ export function useDeleteRecipe() {
     mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       track("recipes", { action: "delete" })
       toast.success(t(msg("Workflow deleted")))
     },
@@ -513,6 +521,8 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       track("recipes", { action: "run_now" })
       if (!opts.quiet) toast.success(t(msg("Run started")))
     },
@@ -665,8 +675,7 @@ export function useResolveRecipeAction() {
 export function useWorkflowStatus(recipeId: () => string | undefined) {
   return useDittoQuery({
     queryKey: () => ["workflow-status", recipeId() ?? ""],
-    url: () =>
-      `/api/v5/workflows/${encodeURIComponent(recipeId() ?? "")}/status`,
+    url: () => workflowStatusUrl(recipeId() ?? ""),
     schema: WorkflowStatusSchema,
     enabled: () => !!recipeId(),
     retry: retryUnlessGone,
@@ -696,16 +705,7 @@ export function useWorkflowRuns(
         p.limit ?? 25,
       ]
     },
-    url: () => {
-      const p = params()
-      const qs = new URLSearchParams()
-      if (p.ownerAgent) qs.set("owner_agent", p.ownerAgent)
-      if (p.status) qs.set("status", p.status)
-      if (p.kgId) qs.set("kg", p.kgId)
-      if (p.limit && p.limit > 0) qs.set("limit", String(p.limit))
-      const suffix = qs.toString()
-      return `/api/v5/workflow-runs${suffix ? `?${suffix}` : ""}`
-    },
+    url: () => workflowRunsUrl(params()),
     schema: WorkflowRunsResponseSchema,
     enabled: () => params().enabled ?? true,
     staleTime: 15_000,

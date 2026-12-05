@@ -41,6 +41,13 @@ vi.mock("@/hooks/useAutomations", () => ({
   }),
 }))
 
+vi.mock("@/api/passkeys", () => ({
+  resolveApprovalWithPasskeyRetry: async (
+    _id: string,
+    fn: (proof?: string) => Promise<unknown>
+  ) => fn(undefined),
+}))
+
 vi.mock("@/api/toolApprovals", () => ({
   approveToolApproval: mocks.approveTool,
   rejectToolApproval: mocks.rejectTool,
@@ -134,5 +141,57 @@ describe("WorkflowRunReportCard", () => {
       recipeId: "rec-1",
       runId: "run-42",
     })
+  })
+
+  it("reports resolved-but-failed actions distinctly and rejects unknown approval sources", async () => {
+    mocks.resolveRecipeMutate.mockResolvedValueOnce({ status: "failed" })
+    const report = parseWorkflowRunReport({
+      kind: "workflow_run_report",
+      provenance: {
+        recipeId: "rec-1",
+        recipeName: "Pushy sender triage",
+        runId: "run-43",
+        status: "awaiting_approval",
+      },
+      pendingApprovals: [
+        {
+          source: "recipe_action",
+          actionId: "act-fail",
+          runId: "run-43",
+          toolName: "gmail_create_draft",
+          summary: "Draft reply",
+        },
+        {
+          source: "future_unknown_source",
+          actionId: "act-unknown",
+          runId: "run-43",
+          toolName: "mystery_tool",
+          summary: "Unknown approval",
+        },
+      ],
+    })
+    expect(report).not.toBeNull()
+
+    const queryClient = new QueryClient()
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <WorkflowRunReportCard report={report!} />
+      </QueryClientProvider>
+    ))
+
+    const approveBtns = screen.getAllByTestId("workflow-approval-approve-btn")
+    fireEvent.click(approveBtns[0])
+    await waitFor(() => {
+      expect(
+        screen.getByText("Approved, but the tool reported an error.")
+      ).toBeTruthy()
+      expect(screen.queryByText("Approved")).toBeNull()
+    })
+
+    fireEvent.click(approveBtns[1])
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy()
+    })
+    expect(mocks.resolveRecipeMutate).toHaveBeenCalledTimes(1)
   })
 })
