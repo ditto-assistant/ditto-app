@@ -1,0 +1,277 @@
+import { createEffect } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import { getAPIBaseURL } from "@/firebaseConfig"
+
+export const LOCAL_COMPUTERS_FLAG = "local_computers"
+
+const INITIAL_BACKOFF_MS = 1_000
+const MAX_BACKOFF_MS = 60_000
+const STABLE_UPTIME_RESET_MS = 30_000
+
+/**
+ * Keeps Ditto Desktop's device-bound computer RPC relay connected when
+ * `local_computers` is enabled for the signed-in account, refreshing the
+ * Firebase ID token with exponential backoff + jitter on disconnects,
+ * stopping immediately on sign-out, flag-off, revocation, peer replacement,
+ * server disable, or Mac-local STOP.
+ */
+export default function DesktopComputerRelayController() {
+  const api = window.dittoDesktop?.computerRelay
+  if (!api?.link) return null
+
+  const auth = useAuth()
+  const flag = useFeature(LOCAL_COMPUTERS_FLAG)
+
+  createEffect(
+    () => (flag() ? auth.user() : null),
+    (user) => {
+      if (!user) {
+        void api.unlink?.()?.catch(() => {})
+        return
+      }
+
+      let disposed = false
+      let connecting = false
+      let reconnect = false
+      let blockedByTerminalState = false
+      let pausedBySuspend = false
+      let relayConnected = false
+      let lastStatusSeq = -1
+      let backoffMs = INITIAL_BACKOFF_MS
+      let retryTimer: ReturnType<typeof setTimeout> | undefined
+      let stableResetTimer: ReturnType<typeof setTimeout> | undefined
+
+      function clearRetryTimer() {
+        if (retryTimer !== undefined) {
+          clearTimeout(retryTimer)
+          retryTimer = undefined
+        }
+      }
+
+      function clearStableResetTimer() {
+        if (stableResetTimer !== undefined) {
+          clearTimeout(stableResetTimer)
+          stableResetTimer = undefined
+        }
+      }
+
+      function isOffline(): boolean {
+        return typeof navigator !== "undefined" && navigator.onLine === false
+      }
+
+      function scheduleReconnect(immediate = false) {
+        if (
+          disposed ||
+          blockedByTerminalState ||
+          pausedBySuspend ||
+          isOffline()
+        )
+          return
+        if (immediate) {
+          clearRetryTimer()
+        } else if (retryTimer !== undefined) {
+          return
+        }
+        if (immediate) {
+          void connect()
+          return
+        }
+        const jitter = Math.floor(
+          Math.random() * Math.min(1_000, backoffMs * 0.25)
+        )
+        const delay = backoffMs + jitter
+        backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined
+          if (
+            !disposed &&
+            !blockedByTerminalState &&
+            !pausedBySuspend &&
+            !relayConnected &&
+            !isOffline()
+          ) {
+            void connect()
+          }
+        }, delay)
+      }
+
+      async function connect() {
+        if (
+          disposed ||
+          blockedByTerminalState ||
+          pausedBySuspend ||
+          isOffline()
+        )
+          return
+        if (connecting) {
+          reconnect = true
+          return
+        }
+        clearRetryTimer()
+        connecting = true
+        try {
+          const base = getAPIBaseURL()
+          const token = await user!.getIdToken()
+          if (disposed || auth.user()?.uid !== user!.uid || !flag()) return
+          const res = await api!.link(user!.uid, token, base)
+          if (res && res.ok && res.value) {
+            const stale =
+              typeof res.value.seq === "number" && res.value.seq < lastStatusSeq
+            if (
+              typeof res.value.seq === "number" &&
+              res.value.seq > lastStatusSeq
+            ) {
+              lastStatusSeq = res.value.seq
+            }
+            const terminal = Boolean(
+              res.value.replaced ||
+              res.value.revoked ||
+              res.value.authFailed ||
+              res.value.disabled ||
+              res.value.localStopped
+            )
+            if (!stale && terminal) {
+              blockedByTerminalState = true
+              pausedBySuspend = false
+              relayConnected = false
+              clearRetryTimer()
+              clearStableResetTimer()
+            } else if (!stale && res.value.suspended) {
+              pausedBySuspend = true
+              relayConnected = false
+              clearRetryTimer()
+              clearStableResetTimer()
+            } else if (!stale && (res.value.connected || !res.value.enabled)) {
+              pausedBySuspend = false
+              relayConnected = res.value.connected
+            } else if (
+              !stale &&
+              !disposed &&
+              !blockedByTerminalState &&
+              res.value.state === "disconnected"
+            ) {
+              pausedBySuspend = false
+              scheduleReconnect(false)
+            }
+          } else if (
+            res &&
+            !res.ok &&
+            (res.code === "unauthorized" ||
+              res.code === "invalid-operation" ||
+              res.code === "closed")
+          ) {
+            blockedByTerminalState = true
+            relayConnected = false
+            clearRetryTimer()
+            clearStableResetTimer()
+          } else if (!disposed && !blockedByTerminalState && !pausedBySuspend) {
+            scheduleReconnect(false)
+          }
+        } catch {
+          if (!disposed && !blockedByTerminalState && !pausedBySuspend) {
+            scheduleReconnect(false)
+          }
+        } finally {
+          connecting = false
+          if (
+            reconnect &&
+            !disposed &&
+            !blockedByTerminalState &&
+            !pausedBySuspend
+          ) {
+            reconnect = false
+            scheduleReconnect(false)
+          }
+        }
+      }
+
+      const off = api!.onStatus((status) => {
+        if (disposed) return
+        if (typeof status.seq === "number") {
+          if (status.seq < lastStatusSeq) return
+          lastStatusSeq = status.seq
+        }
+        if (
+          status.replaced ||
+          status.revoked ||
+          status.authFailed ||
+          status.disabled ||
+          status.localStopped
+        ) {
+          blockedByTerminalState = true
+          pausedBySuspend = false
+          relayConnected = false
+          clearRetryTimer()
+          clearStableResetTimer()
+          return
+        }
+        if (status.suspended) {
+          pausedBySuspend = true
+          relayConnected = false
+          clearRetryTimer()
+          clearStableResetTimer()
+          return
+        }
+        pausedBySuspend = false
+        if (status.connected) {
+          blockedByTerminalState = false
+          relayConnected = true
+          clearRetryTimer()
+          if (stableResetTimer === undefined) {
+            stableResetTimer = setTimeout(() => {
+              stableResetTimer = undefined
+              if (relayConnected) backoffMs = INITIAL_BACKOFF_MS
+            }, STABLE_UPTIME_RESET_MS)
+          }
+          return
+        }
+        relayConnected = false
+        clearStableResetTimer()
+        if (status.enabled && status.state === "disconnected") {
+          blockedByTerminalState = false
+          scheduleReconnect(false)
+        }
+      })
+
+      const onOnline = () => {
+        if (disposed || blockedByTerminalState || pausedBySuspend) return
+        backoffMs = INITIAL_BACKOFF_MS
+        if (!relayConnected) {
+          scheduleReconnect(true)
+        }
+      }
+      const onOffline = () => {
+        clearRetryTimer()
+      }
+      window.addEventListener("online", onOnline)
+      window.addEventListener("offline", onOffline)
+
+      void connect()
+      const timer = setInterval(() => {
+        if (
+          !relayConnected &&
+          !blockedByTerminalState &&
+          !pausedBySuspend &&
+          !isOffline() &&
+          retryTimer === undefined
+        ) {
+          void connect()
+        }
+      }, 30_000)
+
+      return () => {
+        disposed = true
+        clearInterval(timer)
+        clearRetryTimer()
+        clearStableResetTimer()
+        window.removeEventListener("online", onOnline)
+        window.removeEventListener("offline", onOffline)
+        off()
+        void api!.unlink?.()?.catch(() => {})
+      }
+    }
+  )
+
+  return null
+}

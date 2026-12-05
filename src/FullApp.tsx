@@ -89,6 +89,9 @@ const DesktopObsidianController = lazy(
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
+const DesktopComputerRelayController = lazy(
+  () => import("@/desktop/DesktopComputerRelayController")
+)
 const DesktopChannelRelayController = lazy(
   () => import("@/desktop/DesktopChannelRelayController")
 )
@@ -805,6 +808,13 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={window.dittoDesktop?.computerRelay?.link}
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopComputerRelayController />
                                 </Loading>
                               </Show>
                               <Show

@@ -26,6 +26,10 @@ import {
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
 } from "./computerPermissions"
+import {
+  type ComputerRelayHandle,
+  registerComputerRelay,
+} from "./computerRelay"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -580,9 +584,16 @@ registerComputerPermissions({
   onPermissionsChange: onComputerUsePermissionsChange,
 })
 
+let computerRelayHandle: ComputerRelayHandle | undefined
+
 const computerKillSwitch = registerComputerKillSwitch({
   getLocalPolicy: getSharedComputerLocalPolicy,
-  stopComputerRuntime: async () => {
+  stopComputerRuntime: async (reason) => {
+    computerRelayHandle?.stop(
+      reason
+        ? `Local computer control stopped (${reason}).`
+        : "Local computer control is stopped on this Mac."
+    )
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
@@ -630,13 +641,38 @@ let desktopIdentityHandle:
       updateComputerUseCapabilities: (
         snapshot: ComputerUseCapabilitiesSnapshot | null
       ) => void
+      getDeviceRelayIdentity(uid: string): {
+        hasKey: boolean
+        deviceId: string
+        hostId: string | null
+        keyAlg: "ed25519" | "p256" | null
+        publicKey: string | null
+      }
       signEgressChallenge(
+        uid: string,
+        challenge: string
+      ): Promise<string | null>
+      signComputerRelayChallenge(
         uid: string,
         challenge: string
       ): Promise<string | null>
       handleEgressRevoked(uid: string): void
     }
   | undefined
+
+computerRelayHandle = registerComputerRelay({
+  desktopMainDir,
+  nativeRequire,
+  getComputerService: getSharedComputerService,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  getDeviceIdentity: (uid) =>
+    desktopIdentityHandle?.getDeviceRelayIdentity(uid) ?? null,
+  signChallenge: (uid, challenge) =>
+    desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
+  onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+})
 
 registerEgressTunnel({
   desktopMainDir,
