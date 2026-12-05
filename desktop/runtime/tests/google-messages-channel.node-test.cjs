@@ -1823,3 +1823,74 @@ test("GoogleMessagesChannel status() when disconnected does not initialize SQLit
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel rejects lazy SQLite initialization after close() completes mid-fetch", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-close-race-"));
+  const stateDir = path.join(home, "state");
+  const dbPath = path.join(stateDir, "googlemessages-cache.sqlite");
+  let resolveSync;
+  let markSyncStarted;
+  const syncStarted = new Promise((resolve) => {
+    markSyncStarted = resolve;
+  });
+  const channel = new GoogleMessagesChannel({
+    stateDir,
+    vault: {
+      available: () => true,
+      read: () => ({
+        accountId: "gm-close-1",
+        displayName: "close@example.com",
+        sessionJson: JSON.stringify({ session: "close" }),
+      }),
+      write: () => {},
+      clear: () => {},
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async (endpoint) => {
+        if (endpoint === "/v1/sync") {
+          return new Promise((resolve) => {
+            resolveSync = resolve;
+            markSyncStarted();
+          });
+        }
+        return { threads: [], messages: [], nextCursor: "" };
+      },
+      stop: async () => {},
+      close: async () => {},
+    },
+  });
+  try {
+    const convPromise = channel.conversations("gm-close-1");
+    await syncStarted;
+    assert.equal(typeof resolveSync, "function");
+
+    await channel.close();
+    fs.rmSync(dbPath, { force: true });
+    assert.equal(channel._db, null);
+
+    resolveSync({
+      threads: [
+        {
+          threadId: "conv-after-close",
+          threadName: "Late",
+          threadKind: "dm",
+          lastMessageAt: "2026-12-05T02:00:00.000Z",
+        },
+      ],
+      messages: [],
+      nextCursor: "",
+    });
+
+    await assert.rejects(convPromise, /Local chats are closing\./);
+    assert.equal(channel._db, null, "close() must not leak a reopened DB handle");
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "resuming after close() must not recreate googlemessages-cache.sqlite",
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

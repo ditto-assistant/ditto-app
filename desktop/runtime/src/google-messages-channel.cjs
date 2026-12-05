@@ -342,6 +342,7 @@ class GoogleMessagesChannel {
   }
 
   get db() {
+    if (this.closed) throw new Error("Local chats are closing.")
     if (this._db) return this._db
     fs.mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
     const db = new DatabaseSync(this.dbPath)
