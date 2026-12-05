@@ -55,6 +55,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_LOCAL_COMPUTERS } from "@/lib/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -590,6 +592,7 @@ export default function ImportTabContent() {
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   return (
     <SettingsPage class="settings-import-page">
@@ -597,7 +600,12 @@ export default function ImportTabContent() {
         <Show when={window.dittoDesktop?.legacyImport}>
           <DesktopLegacyImport />
         </Show>
-        <Show when={window.dittoDesktop?.localBrowser?.discoverImportProfiles}>
+        <Show
+          when={
+            localComputersFlag() &&
+            window.dittoDesktop?.localBrowser?.discoverImportProfiles
+          }
+        >
           <DesktopBrowserImport />
         </Show>
       </Loading>

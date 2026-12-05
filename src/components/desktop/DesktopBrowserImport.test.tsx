@@ -285,7 +285,11 @@ describe("DesktopBrowserImport", () => {
     const startBtn = screen.getByTestId("browser-import-start")
     expect(startBtn).toBeDisabled()
 
+    // Toggling a category after checking consent resets consent so the user must re-confirm.
+    fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
+    expect(startBtn).not.toBeDisabled()
     fireEvent.click(screen.getByTestId("browser-import-cat-passwords"))
+    expect(startBtn).toBeDisabled()
     fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
     expect(startBtn).not.toBeDisabled()
 

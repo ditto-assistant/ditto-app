@@ -1494,6 +1494,13 @@ class BrowserProfileImporter {
     }
   }
 
+  _canRelaunchRuntime() {
+    if (this.isRevoked()) return false;
+    const status = this.runtime.status?.();
+    if (status && status.automationPaused === true) return false;
+    return true;
+  }
+
   _recordAudit(toolName, outcome, summaryArgs, reason = undefined) {
     if (!this.localPolicy || typeof this.localPolicy.appendLog !== "function") return;
     this.localPolicy.appendLog({
@@ -1592,20 +1599,18 @@ class BrowserProfileImporter {
   }
 
   async _injectCookiesOverCdp(cookieEntries) {
-    let imported = 0;
     let failed = 0;
     let consecutiveFailures = 0;
-    const importedHashes = [];
+    const candidateEntries = [];
 
     for (let offset = 0; offset < cookieEntries.length; offset += COOKIE_BATCH_SIZE) {
       const slice = cookieEntries.slice(offset, offset + COOKIE_BATCH_SIZE);
       const batchParams = slice.map((entry) => entry.cdpCookie);
       try {
         await this.runtime.sendCdp("Storage.setCookies", { cookies: batchParams });
-        imported += slice.length;
         consecutiveFailures = 0;
         for (const entry of slice) {
-          importedHashes.push(entry.hash);
+          candidateEntries.push(entry);
         }
       } catch {
         // If a single cookie in a chunk violates a Chrome invariant, fall back to
@@ -1616,9 +1621,8 @@ class BrowserProfileImporter {
           const entry = slice[i];
           try {
             await this.runtime.sendCdp("Storage.setCookies", { cookies: [entry.cdpCookie] });
-            imported += 1;
             consecutiveFailures = 0;
-            importedHashes.push(entry.hash);
+            candidateEntries.push(entry);
           } catch {
             failed += 1;
             consecutiveFailures += 1;
@@ -1633,8 +1637,43 @@ class BrowserProfileImporter {
         }
         if (aborted) break;
       }
-      const pct = 72 + Math.round(((offset + slice.length) / Math.max(1, cookieEntries.length)) * 22);
-      this._emitProgress("cookies", pct, `Loaded ${imported} cookies…`);
+      const pct = 72 + Math.round(((offset + slice.length) / Math.max(1, cookieEntries.length)) * 20);
+      this._emitProgress("cookies", pct, `Loaded ${candidateEntries.length} cookies…`);
+    }
+
+    // Reconcile candidate cookies against the target store via Storage.getCookies so
+    // any cookie silently rejected by Chromium during a resolved Storage.setCookies
+    // call is counted as failed rather than recorded in counts or the undo manifest.
+    let imported = 0;
+    const importedHashes = [];
+    if (candidateEntries.length > 0) {
+      let storedHashSet = null;
+      try {
+        const readback = await this.runtime.sendCdp("Storage.getCookies", {});
+        if (Array.isArray(readback?.cookies)) {
+          storedHashSet = new Set();
+          for (const c of readback.cookies) {
+            const domain = String(c.domain || "");
+            const bare = domain.replace(/^\./, "");
+            const p = c.path || "/";
+            storedHashSet.add(cookieKeyHash(domain, c.name, p));
+            storedHashSet.add(cookieKeyHash(`.${bare}`, c.name, p));
+            storedHashSet.add(cookieKeyHash(bare, c.name, p));
+          }
+        }
+      } catch {
+        storedHashSet = null;
+      }
+
+      for (const entry of candidateEntries) {
+        if (!storedHashSet || storedHashSet.has(entry.hash)) {
+          imported += 1;
+          importedHashes.push(entry.hash);
+        } else {
+          failed += 1;
+        }
+      }
+      this._emitProgress("cookies", 94, `Confirmed ${imported} cookies…`);
     }
 
     return { imported, failed, importedHashes };
@@ -1966,7 +2005,7 @@ class BrowserProfileImporter {
         }
       }
 
-      if (closedForOfflineMerge && wasRunning) {
+      if (closedForOfflineMerge && wasRunning && this._canRelaunchRuntime()) {
         await this.runtime.ensureRunning(this.launchOptions);
         closedForOfflineMerge = false;
       }
@@ -2030,7 +2069,7 @@ class BrowserProfileImporter {
         },
         code,
       );
-      if (closedForOfflineMerge && wasRunning && !this.isRevoked()) {
+      if (closedForOfflineMerge && wasRunning && this._canRelaunchRuntime()) {
         await this.runtime.ensureRunning(this.launchOptions).catch(() => {});
       }
       throw err;
@@ -2232,7 +2271,7 @@ class BrowserProfileImporter {
       const manifestPath = path.join(profileDir, MANIFEST_FILENAME);
       await fsp.rm(manifestPath, { force: true }).catch(() => {});
 
-      if (wasRunning && !this.runtime.isRunning()) {
+      if (wasRunning && !this.runtime.isRunning() && this._canRelaunchRuntime()) {
         await this.runtime.ensureRunning(this.launchOptions).catch(() => {});
       }
 
@@ -2259,7 +2298,7 @@ class BrowserProfileImporter {
           extensionsCleared: cleared.extensions,
         },
       }, code);
-      if (wasRunning && !this.runtime.isRunning()) {
+      if (wasRunning && !this.runtime.isRunning() && this._canRelaunchRuntime()) {
         await this.runtime.ensureRunning(this.launchOptions).catch(() => {});
       }
       throw err;

@@ -247,6 +247,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
 
   const toggleCategory = (key: keyof DesktopBrowserImportCategories) => {
     setCategories((prev) => ({ ...prev, [key]: !prev[key] }))
+    setConsentChecked(false)
   }
 
   const runImport = async () => {

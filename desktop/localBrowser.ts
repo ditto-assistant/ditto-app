@@ -512,9 +512,12 @@ export function registerLocalBrowser(
               }
             }
             const extId = typeof args[0] === "string" ? args[0].trim() : ""
-            return {
-              ok: true,
-              value: await imp.openExtensionInstallPage(extId),
+            const op = imp.openExtensionInstallPage(extId)
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
             }
           }
           default:

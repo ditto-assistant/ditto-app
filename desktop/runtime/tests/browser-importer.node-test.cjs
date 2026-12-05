@@ -946,3 +946,127 @@ test("persists partial undo manifest when a later category fails and retains man
   assert.equal(retryRuntime.storedCookies.length, 0);
   assert.equal(fs.existsSync(path.join(clearTargetDir, MANIFEST_FILENAME)), false);
 });
+
+test("reconciles partially rejected Storage.setCookies batches via readback and respects automationPaused on offline restore", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-imp-reconcile-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const srcFixture = createSyntheticProfileFixture(tmpDir, {
+    browserId: "chrome",
+    safeStoragePassword: "right-password",
+    cookieDbVersion: 24,
+  });
+
+  // 1. Storage.setCookies resolves without throwing, but Chromium only retains 1 of 2 cookies.
+  const partialCookieTarget = path.join(tmpDir, "ditto-partial-cookie");
+  const partialCookieRuntime = createFakeRuntime(partialCookieTarget);
+  const origSend = partialCookieRuntime.sendCdp;
+  partialCookieRuntime.sendCdp = async (method, params) => {
+    if (method === "Storage.setCookies") {
+      // Silently drop __Host-sid as if Chromium rejected it inside a resolved batch.
+      const accepted = (params.cookies || []).filter((c) => c.name !== "__Host-sid");
+      return origSend("Storage.setCookies", { cookies: accepted });
+    }
+    return origSend(method, params);
+  };
+
+  const partialCookieImporter = new BrowserProfileImporter({
+    runtime: partialCookieRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+
+  const cookieRes = await partialCookieImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true },
+  });
+  assert.equal(cookieRes.counts.cookies.imported, 1);
+  assert.equal(cookieRes.counts.cookies.failed, 1);
+  assert.equal(partialCookieImporter.getImportStatus().trackedCounts.cookies, 1);
+
+  // 2. When automationPaused becomes true after offline merge closes Chrome, neither
+  //    success cleanup nor error cleanup relaunches Chrome.
+  const pausedTarget = path.join(tmpDir, "ditto-paused-profile");
+  const pausedRuntime = createFakeRuntime(pausedTarget);
+  let automationPaused = false;
+  let ensureRunningCalls = 0;
+  const origStatus = pausedRuntime.status;
+  const origClose = pausedRuntime.close;
+  const origEnsureRunning = pausedRuntime.ensureRunning;
+  pausedRuntime.status = () => ({ ...origStatus(), automationPaused });
+  pausedRuntime.close = async (reason) => {
+    automationPaused = true; // Simulate user stopping automation while offline merge is running.
+    return origClose(reason);
+  };
+  pausedRuntime.ensureRunning = async (opts) => {
+    ensureRunningCalls += 1;
+    return origEnsureRunning(opts);
+  };
+
+  // Start with Chrome running so wasRunning === true.
+  await origEnsureRunning();
+  assert.equal(pausedRuntime.isRunning(), true);
+
+  const pausedImporter = new BrowserProfileImporter({
+    runtime: pausedRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+
+  // Success path (bookmarks-only offline merge): must NOT relaunch while automationPaused.
+  await pausedImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { bookmarks: true },
+  });
+  assert.equal(ensureRunningCalls, 0, "success path must not relaunch when automationPaused");
+  assert.equal(pausedRuntime.isRunning(), false);
+
+  // Error path (bookmarks succeed, cookies fail with wrong_key): must NOT relaunch while automationPaused.
+  automationPaused = false;
+  await origEnsureRunning();
+  const pausedFailImporter = new BrowserProfileImporter({
+    runtime: pausedRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("wrong-password", "utf8"),
+  });
+  await assert.rejects(
+    () =>
+      pausedFailImporter.importProfile({
+        profileId: "chrome:Default",
+        consentConfirmed: true,
+        categories: { bookmarks: true, cookies: true },
+      }),
+    (err) => err.code === "wrong_key",
+  );
+  assert.equal(ensureRunningCalls, 0, "error path must not relaunch when automationPaused");
+  assert.equal(pausedRuntime.isRunning(), false);
+});
