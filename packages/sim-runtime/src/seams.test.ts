@@ -178,4 +178,26 @@ describe("review fixes", () => {
       removed: false,
     })
   })
+
+  it("keeps a seam when a user webpack alias collides with its exact key", () => {
+    const config = withSimRuntime({} as NextConfigLike, {
+      seams: [{ find: "@/lib/firebase", replacement: "sim/firebase.ts" }],
+      root: "/repo",
+      enabled: true,
+    })
+    const out = config.webpack!(
+      {
+        resolve: {
+          alias: { "@/lib/firebase$": "/repo/src/lib/firebase.ts", "@": "/x" },
+        },
+      },
+      {}
+    )
+    expect(out.resolve?.alias).toEqual({
+      "@/lib/firebase$": "/repo/sim/firebase.ts",
+      "@": "/x",
+    })
+    // Seams stay first, ahead of any user prefix alias.
+    expect(Object.keys(out.resolve?.alias ?? {})[0]).toBe("@/lib/firebase$")
+  })
 })
