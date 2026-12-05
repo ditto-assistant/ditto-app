@@ -2151,7 +2151,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const didChange = element.value !== nextText
       const scrollFollowActive = untrack(composerScrollFollowEnabled)
-      if (scrollFollowActive) {
+      if (scrollFollowActive && (didChange || isScopeSwitch)) {
         composerScrollFollow.preserveScrollAcrossWrite(element, () => {
           composerField.write(nextText, { replace: isScopeSwitch })
         })

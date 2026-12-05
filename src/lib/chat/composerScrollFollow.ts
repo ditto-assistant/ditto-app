@@ -179,8 +179,9 @@ export function createComposerScrollFollow(
     // programmatic write before new content increased scrollHeight.
     if (
       lastProgrammaticScrollTop !== null &&
-      Math.abs(element.scrollTop - lastProgrammaticScrollTop) <= 1
+      element.scrollTop === lastProgrammaticScrollTop
     ) {
+      lastProgrammaticScrollTop = null
       return
     }
     pausedByUser = true
@@ -252,6 +253,7 @@ export function createComposerScrollFollow(
         )
         if (element.scrollTop !== clamped) {
           element.scrollTop = clamped
+          lastProgrammaticScrollTop = element.scrollTop
           options.onScrollTopWritten?.(element.scrollTop)
         }
       }

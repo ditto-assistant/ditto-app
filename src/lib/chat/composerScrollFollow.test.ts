@@ -260,6 +260,70 @@ describe("composerScrollFollow", () => {
     controller.reset()
   })
 
+  it("treats a 1px user scroll away from the last programmatic position as deliberate user scroll-up", () => {
+    const mock = createMockComposerElement({
+      value: "Line ".repeat(50),
+      clientHeight: 200,
+      scrollHeight: 400,
+    })
+    const controller = createComposerScrollFollow()
+
+    controller.onDictationText(mock.el, { allowSilenceResume: true })
+    expect(mock.el.scrollTop).toBe(200)
+
+    // Content grows so old scrollTop (200) is > 12px from bottom (260),
+    // and the user moves scrollTop by 1px to 199.
+    mock.setGeometry({ scrollHeight: 460 })
+    mock.setUserScrollTop(199)
+    controller.onScroll(mock.el)
+
+    expect(controller.isPausedByUser()).toBe(true)
+    controller.reset()
+  })
+
+  it("marks restored scroll offsets in preserveScrollAcrossWrite as programmatic so async scroll events do not delay silence resume", () => {
+    let clock = 10_000
+    const mock = createMockComposerElement({
+      value: "Line ".repeat(50),
+      clientHeight: 200,
+      scrollHeight: 420,
+    })
+    const controller = createComposerScrollFollow({ now: () => clock })
+
+    controller.onDictationText(mock.el, { allowSilenceResume: true })
+    expect(mock.el.scrollTop).toBe(220)
+
+    // User scrolls up to 30 at t=10_100
+    clock += 100
+    mock.setUserScrollTop(30)
+    controller.onScroll(mock.el)
+    expect(controller.isPausedByUser()).toBe(true)
+
+    // A write runs at t=10_200, momentarily resets scrollTop to 0, and
+    // preserveScrollAcrossWrite restores it to 30.
+    clock += 100
+    controller.preserveScrollAcrossWrite(mock.el, () => {
+      mock.setGeometry({ scrollHeight: 480 })
+      mock.setUserScrollTop(0)
+    })
+    expect(mock.el.scrollTop).toBe(30)
+
+    // Browser delivers the async scroll event for the restored offset 1_400ms later
+    // (total 1_500ms after the user's real scroll-up). That async event must NOT
+    // refresh lastUserScrollUpAt.
+    clock += COMPOSER_SPEECH_RESUME_SILENCE_MS - 100
+    controller.onScroll(mock.el)
+    expect(controller.isPausedByUser()).toBe(true)
+
+    // Fresh speech arrives right after the 1_500ms quiet window -> resumes immediately.
+    clock += 100
+    mock.setGeometry({ scrollHeight: 540 })
+    controller.onDictationText(mock.el, { allowSilenceResume: true })
+    expect(controller.isPausedByUser()).toBe(false)
+    expect(mock.el.scrollTop).toBe(340)
+    controller.reset()
+  })
+
   it("cancels pending rAF follow when user scrolls up before the next frame", () => {
     let rafCallback: FrameRequestCallback | null = null
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
