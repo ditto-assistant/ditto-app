@@ -5,7 +5,14 @@ const { ComputerRelay } = require("./src/computer-relay.cjs")
 const { ComputerLiveStreamManager } = require("./src/computer-live-stream.cjs")
 const { readOrCreateDesktopDeviceId } = require("./egress-tunnel-host.cjs")
 
-const OPERATIONS = Object.freeze(["status", "link", "unlink", "token"])
+const OPERATIONS = Object.freeze([
+  "status",
+  "link",
+  "unlink",
+  "update-token",
+  "token",
+])
+const CONTROL_ACTIONS = new Set(["take-over", "hand-back", "resume"])
 // How long a token request waits for the renderer before the last token is used.
 const TOKEN_REQUEST_MS = 10_000
 const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
@@ -36,6 +43,17 @@ function isAllowedApiBase(raw, allowLocal = false) {
   return trusted || local
 }
 
+// A relay bearer token: 20..10000 characters with no CR/LF, so it cannot
+// smuggle extra header lines into the relay handshake.
+function isValidRelayToken(token) {
+  return (
+    typeof token === "string" &&
+    token.length >= 20 &&
+    token.length <= 10_000 &&
+    !/[\r\n]/.test(token)
+  )
+}
+
 function createComputerRelayHost({
   userDataDir,
   getComputerService,
@@ -53,6 +71,7 @@ function createComputerRelayHost({
   getSystemIdleTime = null,
   onPermissionLapse = () => {},
   onLiveViewIndicator = () => {},
+  fetchImpl = typeof fetch === "function" ? fetch : null,
   WebSocketImpl,
 }) {
   let deviceId = ""
@@ -66,9 +85,11 @@ function createComputerRelayHost({
   let suspended = false
   let hostSeq = 0
   let connectGen = 0
+  let controlSeq = 0
   let lastCreds = null // { uid, token, apiBase } in memory only
   const pendingTokens = new Map() // requestId -> { uid, apiBase, settle }
   let relay = null
+  let currentLiveStream = null
   let lastState = {
     connected: false,
     connecting: false,
@@ -182,6 +203,7 @@ function createComputerRelayHost({
       lastState = { ...relay.status(), ...flags }
       if (dropRelay) {
         relay = null
+        currentLiveStream = null
       }
     } else {
       lastState = {
@@ -280,6 +302,7 @@ function createComputerRelayHost({
     ) {
       liveStream.registerSource("browser", browserDriver.createLiveViewSource())
     }
+    currentLiveStream = liveStream
     relay = new ComputerRelay({
       service,
       browserDriver,
@@ -336,14 +359,40 @@ function createComputerRelayHost({
       return { ok: true, value: next }
     }
 
+    if (operation === "update-token") {
+      const [uid, token, apiBase] = args
+      if (
+        typeof uid !== "string" ||
+        !isValidRelayToken(token) ||
+        typeof apiBase !== "string" ||
+        !isAllowedApiBase(apiBase, allowLocal)
+      ) {
+        return INVALID
+      }
+      if (
+        !lastCreds ||
+        lastCreds.uid !== uid ||
+        lastCreds.apiBase !== apiBase
+      ) {
+        return {
+          ok: false,
+          code: "credentials_mismatch",
+          error: "Relay credentials do not match the active link.",
+        }
+      }
+      lastCreds = { uid, token, apiBase }
+      videoService()?.setCredentials?.({ token, apiBase })
+      return { ok: true, value: status() }
+    }
+
     if (operation === "token") {
       const [requestId, uid, token, apiBase] = args
       if (
         typeof requestId !== "string" ||
         typeof uid !== "string" ||
-        typeof token !== "string" ||
+        !isValidRelayToken(token) ||
         typeof apiBase !== "string" ||
-        !token
+        !isAllowedApiBase(apiBase, allowLocal)
       ) {
         return INVALID
       }
@@ -387,9 +436,145 @@ function createComputerRelayHost({
     return INVALID
   }
 
+  async function callControlEndpoint(action, params = {}) {
+    if (closed) {
+      return { ok: false, code: "closed", error: "Computer relay is closed." }
+    }
+    if (!CONTROL_ACTIONS.has(action)) {
+      return {
+        ok: false,
+        code: "invalid_action",
+        error: "Unsupported control action.",
+      }
+    }
+    const mySeq = ++controlSeq
+    const current = status()
+    if (current.localStopped) {
+      if (currentLiveStream) {
+        currentLiveStream.setControlState("paused")
+      }
+      return {
+        ok: false,
+        localOnly: true,
+        code: "local_stopped",
+        state: "paused",
+        error: "Local computer control is stopped on this Mac.",
+      }
+    }
+    const nextLocalState = action === "take-over" ? "human" : "agent"
+    if (
+      !current.connected ||
+      !current.computerId ||
+      !lastCreds ||
+      !lastCreds.token ||
+      !isAllowedApiBase(lastCreds.apiBase, allowLocal) ||
+      typeof fetchImpl !== "function"
+    ) {
+      if (currentLiveStream && mySeq === controlSeq) {
+        currentLiveStream.setControlState(nextLocalState)
+      }
+      return {
+        ok: true,
+        localOnly: true,
+        code: "relay_disconnected",
+        state: nextLocalState,
+      }
+    }
+
+    const endpoint = new URL(
+      `/api/v5/computers/${encodeURIComponent(current.computerId)}/control/${action}`,
+      lastCreds.apiBase
+    )
+    const body = {}
+    if (typeof params?.reason === "string" && params.reason.trim()) {
+      body.reason = params.reason.trim().slice(0, 160)
+    }
+    if (typeof params?.note === "string" && params.note.trim()) {
+      body.note = params.note.trim().slice(0, 160)
+    }
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8_000)
+    timer.unref?.()
+    try {
+      const response = await fetchImpl(endpoint.toString(), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${lastCreds.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        let message = `Control endpoint returned HTTP ${response.status}.`
+        try {
+          const payload = await response.json()
+          if (typeof payload?.message === "string" && payload.message.trim()) {
+            message = payload.message.trim().slice(0, 160)
+          }
+        } catch {
+          // Keep status message.
+        }
+        return {
+          ok: false,
+          code: `http_${response.status}`,
+          error: message,
+        }
+      }
+      let record = null
+      try {
+        record = await response.json()
+      } catch {
+        record = null
+      }
+      const postStatus = status()
+      const resolvedState = postStatus.localStopped
+        ? "paused"
+        : record &&
+            (record.state === "agent" ||
+              record.state === "human" ||
+              record.state === "paused")
+          ? record.state
+          : nextLocalState
+      if (mySeq !== controlSeq) {
+        return {
+          ok: false,
+          code: "superseded",
+          error: "A newer control action superseded this response.",
+        }
+      }
+      if (currentLiveStream) {
+        currentLiveStream.setControlState(resolvedState)
+      }
+      return {
+        ok: true,
+        localOnly: false,
+        state: resolvedState,
+      }
+    } catch (error) {
+      // Transport failure only: fail closed locally for take-over without
+      // fabricating a physical local_input telemetry frame to the server.
+      if (action === "take-over" && currentLiveStream && mySeq === controlSeq) {
+        currentLiveStream.setControlState(
+          status().localStopped ? "paused" : "human"
+        )
+      }
+      return {
+        ok: false,
+        code: "control_request_failed",
+        error:
+          error instanceof Error ? error.message : "Control request failed.",
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   return {
     handle,
     status,
+    callControlEndpoint,
     stop(reason = "Cloud chats are disconnected.") {
       stopRelay(reason)
     },
