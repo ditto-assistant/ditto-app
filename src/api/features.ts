@@ -198,6 +198,11 @@ export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_LOCAL_AUTH = "x_local_auth"
 
+// Device-local X media uploads (images, GIFs, chunked video, alt text, and
+// Ditto Video Studio SRT captions) through XLocalAuthManager. Depends on
+// FLAG_X_LOCAL_AUTH and ships OFF globally; fails closed while unresolved.
+export const FLAG_X_MEDIA_UPLOAD = "x_media_upload"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
