@@ -1,0 +1,259 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush, For } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  appDetailRouteState,
+  resetAppPageRouteState,
+  setAppDetailRouteState,
+} from "@/lib/appPageRoutes"
+import { setTestFlags } from "@/test/featureFlags"
+
+const mockState = vi.hoisted(() => ({
+  lastCatalogProps: null as null | {
+    routeAppId?: string
+    openNativeAppId?: string
+    onOpenRouteApp?: (appId: string) => void
+    onCloseRouteApp?: () => void
+    onInvalidRouteApp?: () => void
+  },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "apps-user" }) }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: () => Promise.resolve({ accounts: [] }),
+  fetchDittoAPI: () => Promise.resolve({ ok: [], err: null }),
+}))
+vi.mock("@/components/apps/AppCatalog", () => ({
+  default: (props: {
+    routeAppId?: string
+    openNativeAppId?: string
+    onOpenRouteApp?: (appId: string) => void
+    onCloseRouteApp?: () => void
+    onInvalidRouteApp?: () => void
+    nativeApps: { slug: string; name: string; onManage: () => void }[]
+  }) => {
+    mockState.lastCatalogProps = props
+    return (
+      <div>
+        <div data-testid="catalog-open-native">
+          {props.openNativeAppId ?? ""}
+        </div>
+        <div data-testid="catalog-route-app">{props.routeAppId ?? ""}</div>
+        <For each={props.nativeApps}>
+          {(app) => (
+            <button type="button" onClick={app.onManage}>
+              Open {app.name}
+            </button>
+          )}
+        </For>
+        <button
+          type="button"
+          onClick={() => props.onInvalidRouteApp?.()}
+          data-testid="simulate-invalid-app"
+        >
+          Invalid app
+        </button>
+      </div>
+    )
+  },
+}))
+vi.mock("@/components/apps/useOfficialMcpApps", () => ({
+  useOfficialMcpApps: () => ({
+    apps: () => [],
+    catalog: () => [],
+    serversFor: () => [],
+    refreshing: () => false,
+    status: () => "available",
+    connecting: () => false,
+    busy: () => false,
+    connect: vi.fn(),
+    setEnabled: vi.fn(),
+    disconnect: vi.fn(),
+    isError: () => false,
+    isPending: () => false,
+    retry: vi.fn(),
+    skillsReview: () => undefined,
+    closeSkillsReview: () => {},
+  }),
+}))
+vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
+  GoogleWorkspaceBundleDialog: () => null,
+  useGoogleWorkspaceBundle: () => ({
+    summary: () => ({ connectedSlugs: [], needsAttention: false }),
+    isPending: () => false,
+    isError: () => false,
+    refetch: vi.fn(),
+  }),
+}))
+vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
+  GitHubLinkedAccounts: () => null,
+}))
+vi.mock("@/components/automations/ToolAccessMatrix", () => ({
+  ToolAccessMatrix: () => null,
+}))
+vi.mock("@/hooks/useGoogleApps", () => ({
+  useGoogleStatus: () => ({
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    data: { accounts: [] },
+    refetch: vi.fn(),
+  }),
+  useDisconnectAllGoogleAccounts: () => ({ mutate: vi.fn() }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/hooks/useGitHub", () => ({
+  useGitHubStatus: () => ({
+    refetch: vi.fn(),
+    isSuccess: true,
+    data: {
+      connected: true,
+      reauthorizationRequired: false,
+      connection: {
+        id: "gh1",
+        githubLogin: "test-dev",
+        avatarUrl: "",
+        createdAt: "2026-01-01",
+      },
+    },
+    error: null,
+    isPending: false,
+    isError: false,
+  }),
+  useGitHubRepos: () => ({
+    isSuccess: true,
+    data: [],
+    error: null,
+    isPending: false,
+    isError: false,
+  }),
+  useGitHubOAuth: () => ({
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    prepareAppInstallation: vi.fn(),
+    isConnecting: () => false,
+    isDisconnecting: () => false,
+    isInstalling: () => false,
+  }),
+}))
+vi.mock("@/hooks/useSlack", () => ({
+  useSlackStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+  }),
+}))
+vi.mock("@/hooks/useDiscord", () => ({
+  useDiscordStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+  }),
+}))
+vi.mock("@/hooks/useFeatures", async () => {
+  const { featuresMock } = await import("@/test/featureFlags")
+  return featuresMock
+})
+vi.mock("./useChatApps", () => ({
+  useChatApps: () => ({
+    apps: () => [
+      {
+        id: "slack",
+        name: "Slack",
+        logoKey: "slack",
+        connected: true,
+        connection: {
+          id: "conn-slack",
+          status: "active",
+          messageCount: 12,
+          isCatchingUp: false,
+        },
+      },
+    ],
+    loading: () => false,
+    error: () => null,
+    retryLists: vi.fn(),
+    refreshConnections: vi.fn(),
+    handleConnect: vi.fn(),
+    handleDisconnect: vi.fn(),
+  }),
+}))
+
+import AppsTabContent from "./AppsTabContent"
+
+function renderAppsTab() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={queryClient}>
+      <AppsTabContent />
+    </QueryClientProvider>
+  ))
+}
+
+beforeEach(() => {
+  mockState.lastCatalogProps = null
+  resetAppPageRouteState()
+  setTestFlags({ chat_connectors: true, app_page_urls: true })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe("AppsTabContent app-detail URL synchronization", () => {
+  it("syncs opening an app detail to appDetailRouteState and hydrates on reload", () => {
+    const view = renderAppsTab()
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Open GitHub" }))
+    flush()
+    expect(appDetailRouteState()).toEqual({
+      appId: "github",
+      connectionId: null,
+    })
+
+    // Simulate reload with `/settings/apps/slack` hydrated into appDetailRouteState.
+    view.unmount()
+    setAppDetailRouteState({ appId: "slack", connectionId: null })
+    renderAppsTab()
+    flush()
+
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("slack")
+  })
+
+  it("clears an unknown app id back to the Apps list view with no crash", () => {
+    setAppDetailRouteState({ appId: "nonexistent-app-999", connectionId: null })
+    renderAppsTab()
+    flush()
+
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
+    expect(screen.getByTestId("catalog-route-app").textContent).toBe(
+      "nonexistent-app-999"
+    )
+
+    fireEvent.click(screen.getByTestId("simulate-invalid-app"))
+    flush()
+
+    expect(appDetailRouteState()).toBeNull()
+    expect(screen.getByTestId("catalog-route-app").textContent).toBe("")
+  })
+
+  it("does not write appDetailRouteState when FLAG_APP_PAGE_URLS is off", () => {
+    setTestFlags({ chat_connectors: true, app_page_urls: false })
+    renderAppsTab()
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Open GitHub" }))
+    flush()
+
+    expect(appDetailRouteState()).toBeNull()
+  })
+})

@@ -5,6 +5,11 @@ export const FLAG_COMPANIES = "companies"
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
 export const FLAG_APPS = "apps"
+// Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
+// and messaging-app pages (/messages/:provider[/:conversationId]), encoding
+// app, connection/account, selected conversation, and sidebar state so refreshes
+// restore the view. Ships OFF by default; fails closed while unresolved.
+export const FLAG_APP_PAGE_URLS = "app_page_urls"
 export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"

@@ -342,6 +342,10 @@ export const AppCatalog: Component<{
   onManageChatApp?: (appId: string) => void
   openNativeAppId?: string
   onCloseNativeApp?: () => void
+  routeAppId?: string
+  onOpenRouteApp?: (appId: string) => void
+  onCloseRouteApp?: () => void
+  onInvalidRouteApp?: () => void
   onComposioGoogleConnected?: () => void
   embedded?: boolean
   connectionDirectory?: boolean
@@ -365,7 +369,13 @@ export const AppCatalog: Component<{
     },
   })
   const ownedConnect = useConnectNativeApp()
-  const [ownedAppId, setOwnedAppId] = createSignal("")
+  const [ownedAppId, setOwnedAppIdRaw] = createSignal("")
+  const setOwnedAppId = (next: string, options?: { syncRoute?: boolean }) => {
+    setOwnedAppIdRaw(next)
+    if (options?.syncRoute === false) return
+    if (next) props.onOpenRouteApp?.(next)
+    else props.onCloseRouteApp?.()
+  }
   onSettled(() => {
     completeNativeAppCallback()
   })
@@ -529,7 +539,16 @@ export const AppCatalog: Component<{
       state.app = app
     })
   }
-  const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
+  const [managedAppSlug, setManagedAppSlugRaw] = createSignal<string>()
+  const setManagedAppSlug = (
+    next: string | undefined,
+    options?: { syncRoute?: boolean }
+  ) => {
+    setManagedAppSlugRaw(next)
+    if (options?.syncRoute === false) return
+    if (next) props.onOpenRouteApp?.(next)
+    else props.onCloseRouteApp?.()
+  }
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
@@ -1109,8 +1128,8 @@ export const AppCatalog: Component<{
       setLinkedApp(undefined)
       if (hadRequest) {
         setReviewApp(undefined)
-        setManagedAppSlug(undefined)
-        setOwnedAppId("")
+        setManagedAppSlug(undefined, { syncRoute: false })
+        setOwnedAppId("", { syncRoute: false })
         props.onCloseNativeApp?.()
       }
       if (requested) {
@@ -1236,6 +1255,93 @@ export const AppCatalog: Component<{
     }),
     ({ opened, open }) => {
       if (opened && !open) dismissConnectRequest()
+    }
+  )
+
+  // Hydrate owned native or Composio catalog app detail dialogs from
+  // `/settings/apps/:appId` (or `/apps/:appId`) when FLAG_APP_PAGE_URLS is on.
+  const routeAppSlug = () => normalizeConnectSlug(props.routeAppId ?? "")
+  const routeAppLookup = useComposioApps(() => ({
+    slugs: [...new Set([routeAppSlug(), routeAppSlug().replace(/-/g, "_")])],
+    limit: 2,
+    enabled:
+      !!routeAppSlug() &&
+      !props.openNativeAppId &&
+      !rawConnectRequest() &&
+      !isComposioCallbackPage(),
+  }))
+  createEffect(
+    () => ({
+      routeAppId: props.routeAppId,
+      routeSlug: routeAppSlug(),
+      openNative: props.openNativeAppId,
+      hasConnectRequest: Boolean(rawConnectRequest()),
+      nativePending: Boolean(props.nativePending),
+      ownedPending:
+        ownedAppsQuery.isPending || ownedAppsQuery.isPlaceholderData,
+      ownedApps: ownedAppsData()?.apps ?? [],
+      lookup: snapshot(deepData(queryData(routeAppLookup))),
+      lookupSuccess: routeAppLookup.isSuccess,
+      lookupPlaceholder: routeAppLookup.isPlaceholderData,
+      lookupFetching: routeAppLookup.isFetching,
+      lookupError: routeAppLookup.isError,
+    }),
+    ({
+      routeAppId,
+      routeSlug,
+      openNative,
+      hasConnectRequest,
+      nativePending,
+      ownedPending,
+      ownedApps,
+      lookup,
+      lookupSuccess,
+      lookupPlaceholder,
+      lookupFetching,
+      lookupError,
+    }) => {
+      if (hasConnectRequest || isComposioCallbackPage()) return
+      if (!routeAppId) {
+        if (props.onOpenRouteApp) {
+          setManagedAppSlug(undefined, { syncRoute: false })
+          setOwnedAppId("", { syncRoute: false })
+        }
+        return
+      }
+      if (openNative) return
+      if (!routeSlug) {
+        props.onInvalidRouteApp?.()
+        return
+      }
+      const matchedOwned = ownedApps.find(
+        (app) =>
+          app.id.toLowerCase() === routeAppId.trim().toLowerCase() ||
+          matchesComposioConnectSlug(app.id, routeSlug)
+      )
+      if (matchedOwned) {
+        setOwnedAppId(matchedOwned.id, { syncRoute: false })
+        return
+      }
+      if (nativePending || ownedPending) return
+      if (lookupError) {
+        props.onInvalidRouteApp?.()
+        return
+      }
+      if (!lookupSuccess || lookupPlaceholder || lookupFetching) return
+      const found = lookup?.pages
+        .flatMap((page) => page.apps)
+        .find((app) => matchesComposioConnectSlug(app.slug, routeSlug))
+      if (found) {
+        const app = copyLinkedApp(found)
+        setLinkedApp(app)
+        if (app.connections.length > 0) {
+          setManagedAppSlug(app.slug, { syncRoute: false })
+        } else {
+          reviewConnection(app)
+        }
+        return
+      }
+      props.onInvalidRouteApp?.()
     }
   )
 

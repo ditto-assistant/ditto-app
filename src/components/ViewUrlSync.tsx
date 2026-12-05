@@ -1,5 +1,11 @@
 import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router"
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js"
 import {
   consumeCanonicalGraphNavigation,
   projectActiveGraphLocation,
@@ -10,14 +16,53 @@ import {
   filesRouteState,
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
+import { useThreads } from "@/hooks/useThreads"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
+  buildViewUrl,
+  isAppOrMessagingUrl,
   isDefaultHomeLaunch,
   parsePathToView,
 } from "@/lib/viewRoutes"
+import {
+  appDetailRouteState,
+  applySidebarUrlState,
+  desktopSidebarCollapsedState,
+  isLocalMessagingProvider,
+  type MessagingRouteState,
+  normalizeMessagingRouteProvider,
+  pendingMessagingRoute,
+  scopedProviderLanes,
+  setAppDetailRouteState,
+  setPendingMessagingRoute,
+  useAppPageUrlsEnabled,
+  useAppPageUrlsPending,
+} from "@/lib/appPageRoutes"
+import {
+  MESSAGING_APPS,
+  setSidebarDrill,
+  sidebarDrill,
+  type SidebarDrill,
+} from "@/components/shell/agentPane"
+import {
+  channels,
+  clearLocalSelection,
+  discordAccountFilter,
+  DISCORD_BOT_ACCOUNT_FILTER,
+  initializeLocalChannels,
+  localSelection,
+  openLocalConversation,
+  refreshChannel,
+  resolveConversationAccountId,
+  setDiscordAccountFilter,
+} from "@/desktop/local-chat-state"
+import {
+  connectedLocalAccounts,
+  type LocalService,
+} from "@/desktop/local-chat-model"
 import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
@@ -103,11 +148,24 @@ function writeAddressBar(
   return true
 }
 
+function drillForMessagingProvider(provider: string): SidebarDrill | null {
+  if (MESSAGING_APPS.has(provider)) {
+    return { kind: "app", provider }
+  }
+  if (isLocalMessagingProvider(provider)) {
+    return { kind: "local", service: provider }
+  }
+  return null
+}
+
 export default function ViewUrlSync() {
   const location = useLocation()
   const navigate = useNavigate()
   const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
   const auth = useAuth()
+  const appPageUrlsEnabled = useAppPageUrlsEnabled()
+  const appPageUrlsPending = useAppPageUrlsPending()
   // Firebase token refreshes replace the user object without changing access.
   // Keep those updates out of path hydration: replaying "/" would drop an
   // unsent agent target that cannot be encoded in the URL.
@@ -157,7 +215,77 @@ export default function ViewUrlSync() {
   let ownTraversalUnconfirmed = false
   let traversalTimer: ReturnType<typeof setTimeout> | undefined
   const [appliedPath, setAppliedPath] = createSignal<string | null>(null)
+  let appliedAppUrlsFlag: boolean | null = null
   onCleanup(() => clearTimeout(traversalTimer))
+
+  // Derive the active messaging-app URL state when FLAG_APP_PAGE_URLS is on.
+  const activeMessagingRoute = createMemo<MessagingRouteState | null>(() => {
+    if (!appPageUrlsEnabled()) return null
+    const surface = surfaces.surface()
+    if (surface !== "chat" && surface !== "new-chat") return null
+    const pending = pendingMessagingRoute()
+    if (pending) return pending
+    const local = localSelection()
+    if (local) {
+      const conv = local.conversation
+      const accountId = conv
+        ? conv.accountId || resolveConversationAccountId(local.service, conv)
+        : local.service === "discord" && discordAccountFilter() !== "all"
+          ? discordAccountFilter()
+          : resolveConversationAccountId(local.service)
+      return {
+        provider: local.service,
+        conversationId: conv?.id ?? null,
+        connectionId: accountId || null,
+        source: "local",
+      }
+    }
+    const drill = sidebarDrill()
+    if (drill?.kind === "app" || drill?.kind === "local") {
+      const provider = normalizeMessagingRouteProvider(
+        drill.kind === "app" ? drill.provider : drill.service
+      )
+      if (!provider) return null
+      const activeId = surfaces.activeThreadId()
+      if (activeId) {
+        const scopedSessions = scopedProviderLanes()[provider]?.sessions ?? []
+        const session =
+          threads.sessions().find((row) => row.id === activeId) ??
+          scopedSessions.find((row) => row.id === activeId)
+        if (
+          session &&
+          normalizeMessagingRouteProvider(session.metadata?.provider) ===
+            provider
+        ) {
+          const connectionId =
+            (typeof session.metadata?.connectionId === "string" &&
+              session.metadata.connectionId.trim()) ||
+            (typeof session.metadata?.accountId === "string" &&
+              session.metadata.accountId.trim()) ||
+            null
+          return {
+            provider,
+            conversationId: session.id,
+            connectionId,
+            source: "cloud",
+          }
+        }
+      }
+      const connectionId =
+        provider === "discord" && discordAccountFilter() !== "all"
+          ? discordAccountFilter()
+          : isLocalMessagingProvider(provider)
+            ? resolveConversationAccountId(provider) || null
+            : null
+      return {
+        provider,
+        conversationId: null,
+        connectionId,
+        source: null,
+      }
+    }
+    return null
+  })
 
   // Router owns restoring a blocked browser Back/Forward entry. Blocking here
   // keeps URL, graph and thread selection together; reflecting the old path
@@ -185,23 +313,48 @@ export default function ViewUrlSync() {
 
   // path -> signals
   createEffect(
-    () => [location.pathname + location.search, canHydrate()] as const,
-    ([destination, ready]) => {
-      if (!ready || destination === appliedPath()) return
+    () =>
+      [
+        location.pathname + location.search,
+        location.pathname,
+        location.search,
+        canHydrate(),
+        appPageUrlsEnabled(),
+        appPageUrlsPending(),
+      ] as const,
+    ([destination, pathname, search, ready, appUrlsOn, appUrlsPending]) => {
+      if (!ready) return
+      // Cold reload of an app-detail or messaging-app URL: wait for feature
+      // flags to settle before deciding whether to hydrate or fall back, so we
+      // never overwrite a flagged user's incoming URL during boot.
+      if (
+        !appUrlsOn &&
+        appUrlsPending &&
+        isAppOrMessagingUrl(pathname, search)
+      ) {
+        return
+      }
+      if (
+        destination === untrack(appliedPath) &&
+        appliedAppUrlsFlag === appUrlsOn
+      ) {
+        return
+      }
       pendingTraversal = undefined
       ownTraversalUnconfirmed = false
       clearTimeout(traversalTimer)
-      const pathname = location.pathname
       applyApprovedSurfaceNavigation(() => {
         // Reset the old graph exactly once before hydrating the new route.
-        projectActiveGraphLocation(location.search)
+        projectActiveGraphLocation(search)
         setAppliedPath(destination)
+        appliedAppUrlsFlag = appUrlsOn
         const fromTraversal = traversedTo === destination
         traversedTo = undefined
         replaceNormalization = true
 
-        if (consumeCanonicalGraphNavigation(destination) && hydrated()) return
-        const firstHydration = !hydrated()
+        if (consumeCanonicalGraphNavigation(destination) && untrack(hydrated))
+          return
+        const firstHydration = !untrack(hydrated)
         const initialLaunch = !window.__dittoInitialViewHydrated
         window.__dittoInitialViewHydrated = true
         // A tapped alert opened this window and WebPushLaunchTap routes it;
@@ -213,15 +366,20 @@ export default function ViewUrlSync() {
         // Do not replay startup after a shell remount, or turn Back to chats
         // into another draft. An existing pending target also survives reloads
         // of this component; its identity is deliberately absent from the URL.
+        const currentLocation = untrack(() => ({
+          pathname: location.pathname,
+          search: location.search,
+          hash: location.hash,
+        }))
         if (
           firstHydration &&
-          isDefaultHomeLaunch(location) &&
-          (pendingAgentThread() || cardSurfaceView() === "cards")
+          isDefaultHomeLaunch(currentLocation) &&
+          (untrack(pendingAgentThread) || untrack(cardSurfaceView) === "cards")
         ) {
           setHydrated(true)
           return
         }
-        if (initialLaunch && isDefaultHomeLaunch(location)) {
+        if (initialLaunch && isDefaultHomeLaunch(currentLocation)) {
           // Open Main Ditto's conversation immediately without creating a draft
           // or showing any intermediate home screen.
           surfaces.openMainLaunch()
@@ -230,11 +388,8 @@ export default function ViewUrlSync() {
         }
 
         if (simulatorDrivesSurfaces()) {
-          if (
-            firstHydration &&
-            !new URLSearchParams(location.search).has("snapshot")
-          ) {
-            surfaces.applyView(parsePathToView(pathname, location.search))
+          if (firstHydration && !new URLSearchParams(search).has("snapshot")) {
+            surfaces.applyView(parsePathToView(pathname, search))
           }
           setHydrated(true)
           return
@@ -264,7 +419,7 @@ export default function ViewUrlSync() {
         // hidden background chat behind it.
         if (
           fromTraversal &&
-          !mobileNavDisabledForDesktop() &&
+          !untrack(mobileNavDisabledForDesktop) &&
           isMobileSidebarHistoryState(window.history.state)
         ) {
           replaceNormalization = false
@@ -275,15 +430,229 @@ export default function ViewUrlSync() {
         // HomeScreen on mount; don't clobber them with the home surface
         // before that runs. The reflect effect normalizes the URL afterward
         // once HomeScreen has switched to the requested surface.
-        if (
-          pathname === "/" &&
-          /[?&](openModal|openTab)=/.test(location.search)
-        ) {
+        if (pathname === "/" && /[?&](openModal|openTab)=/.test(search)) {
           return
         }
 
-        surfaces.applyView(parsePathToView(pathname, location.search))
+        const parsed = parsePathToView(pathname, search)
+
+        if (!appUrlsOn) {
+          setPendingMessagingRoute(null)
+          setAppDetailRouteState(null)
+          if (parsed.messagingApp || parsed.messagingAppInvalid) {
+            surfaces.applyView({
+              surface: "chat",
+              threadId: null,
+              settingsTab: null,
+              memoriesTab: null,
+            })
+            return
+          }
+          surfaces.applyView(parsed)
+          return
+        }
+
+        if (parsed.sidebarState) {
+          applySidebarUrlState(parsed.sidebarState)
+        }
+
+        if (parsed.messagingAppInvalid) {
+          setPendingMessagingRoute(null)
+          setAppDetailRouteState(null)
+          clearLocalSelection()
+          setSidebarDrill(null)
+          surfaces.applyView({
+            surface: "chat",
+            threadId: null,
+            settingsTab: null,
+            memoriesTab: null,
+          })
+          return
+        }
+
+        if (parsed.messagingApp) {
+          const route = parsed.messagingApp
+          setAppDetailRouteState(null)
+          const drill = drillForMessagingProvider(route.provider)
+          if (drill) setSidebarDrill(drill)
+          if (route.provider === "discord" && route.connectionId) {
+            setDiscordAccountFilter(route.connectionId)
+          }
+          if (route.conversationId) {
+            setPendingMessagingRoute(route)
+            if (
+              route.source !== "cloud" &&
+              isLocalMessagingProvider(route.provider) &&
+              typeof window !== "undefined" &&
+              window.dittoDesktop?.channels
+            ) {
+              initializeLocalChannels()
+              const state = untrack(channels)[route.provider]
+              if (!state?.status && !state?.loading) {
+                void refreshChannel(route.provider)
+              }
+            }
+            const currentSurface = untrack(surfaces.surface)
+            if (currentSurface !== "chat" && currentSurface !== "new-chat") {
+              surfaces.applyView({
+                surface: "new-chat",
+                threadId: null,
+                settingsTab: null,
+                memoriesTab: null,
+              })
+            }
+            return
+          }
+          setPendingMessagingRoute(null)
+          clearLocalSelection()
+          const currentSurface = untrack(surfaces.surface)
+          const currentThread = untrack(surfaces.activeThreadId)
+          if (
+            (currentSurface !== "chat" && currentSurface !== "new-chat") ||
+            currentThread !== null
+          ) {
+            surfaces.applyView({
+              surface: "new-chat",
+              threadId: null,
+              settingsTab: null,
+              memoriesTab: null,
+            })
+          }
+          return
+        }
+
+        setPendingMessagingRoute(null)
+        if (parsed.surface === "settings" && parsed.settingsTab === "apps") {
+          setAppDetailRouteState(parsed.appDetail ?? null)
+          surfaces.applyView(parsed)
+          return
+        }
+
+        setAppDetailRouteState(null)
+        surfaces.applyView(parsed)
       })
+    }
+  )
+
+  // Resolve a hydrated `/messages/:provider/:conversationId` once its backing
+  // local channel rows or cloud sessions arrive; fall back cleanly to the
+  // messaging app list view if the id is missing or stale.
+  createEffect(
+    () => {
+      if (!appPageUrlsEnabled()) return null
+      const pending = pendingMessagingRoute()
+      if (!pending) return null
+      const provider = pending.provider
+      const hasLocalBridge =
+        isLocalMessagingProvider(provider) &&
+        typeof window !== "undefined" &&
+        Boolean(window.dittoDesktop?.channels)
+      const localState = hasLocalBridge
+        ? channels()[provider as LocalService]
+        : undefined
+      const scopedLane = scopedProviderLanes()[provider]
+      return {
+        pending,
+        hasLocalBridge,
+        localState,
+        sessions: threads.sessions(),
+        threadsPending: Boolean(threads.isPending),
+        scopedLane,
+      }
+    },
+    (state) => {
+      if (!state) return
+      const {
+        pending,
+        hasLocalBridge,
+        localState,
+        sessions,
+        threadsPending,
+        scopedLane,
+      } = state
+      const conversationId = pending.conversationId
+      if (!conversationId) {
+        setPendingMessagingRoute(null)
+        return
+      }
+      const provider = pending.provider
+
+      if (pending.source !== "cloud" && hasLocalBridge) {
+        const match = (localState?.rows ?? []).find(
+          (row) =>
+            row.id === conversationId &&
+            (!pending.connectionId ||
+              !row.accountId ||
+              row.accountId === pending.connectionId)
+        )
+        if (match) {
+          surfaces.applyView({
+            surface: "new-chat",
+            threadId: null,
+            settingsTab: null,
+            memoriesTab: null,
+          })
+          openLocalConversation(provider as LocalService, match)
+          setPendingMessagingRoute(null)
+          return
+        }
+      }
+
+      if (pending.source !== "local") {
+        const candidates = [...sessions, ...(scopedLane?.sessions ?? [])]
+        const match = candidates.find((session) => {
+          const sessionProvider = normalizeMessagingRouteProvider(
+            session.metadata?.provider
+          )
+          const idMatches =
+            session.id === conversationId ||
+            (session.metadata?.threadId === conversationId &&
+              sessionProvider === provider)
+          if (!idMatches) return false
+          if (sessionProvider && sessionProvider !== provider) return false
+          if (!pending.connectionId) return true
+          const conn =
+            (typeof session.metadata?.connectionId === "string" &&
+              session.metadata.connectionId.trim()) ||
+            (typeof session.metadata?.accountId === "string" &&
+              session.metadata.accountId.trim()) ||
+            ""
+          return !conn || conn === pending.connectionId
+        })
+        if (match) {
+          threads.registerThreadMetadata?.(match)
+          clearLocalSelection()
+          surfaces.openThread(match.id)
+          setPendingMessagingRoute(null)
+          return
+        }
+      }
+
+      const localSettled =
+        !hasLocalBridge ||
+        pending.source === "cloud" ||
+        (localState?.status !== undefined && !localState.loading) ||
+        Boolean(localState?.statusError)
+      const cloudSettled =
+        pending.source === "local" ||
+        (!threadsPending && (!scopedLane || !scopedLane.pending))
+
+      if (localSettled && cloudSettled) {
+        // Missing or stale conversation/connection id: fall back to the
+        // messaging app's list view with no crash.
+        replaceNormalization = true
+        setPendingMessagingRoute(null)
+        clearLocalSelection()
+        if (provider === "discord" && pending.connectionId) {
+          const connected = connectedLocalAccounts(localState?.status)
+          const validFilter =
+            pending.connectionId === DISCORD_BOT_ACCOUNT_FILTER ||
+            connected.some((acct) => acct.accountId === pending.connectionId)
+          if (!validFilter) setDiscordAccountFilter("all")
+        }
+        const drill = drillForMessagingProvider(provider)
+        if (drill) setSidebarDrill(drill)
+      }
     }
   )
 
@@ -315,16 +684,51 @@ export default function ViewUrlSync() {
           suppressedByMobileHome: true as const,
           consumePoppedHome: !mobileHomeOpen(),
         }
-      const desiredPath = buildViewPath({
-        surface: surfaces.surface(),
-        threadId: surfaces.activeThreadId(),
-        settingsTab: surfaces.settingsTab(),
-        memoriesTab: surfaces.memoriesTab(),
-        filesCategory: filesRouteState().category,
-        filesMemoryView: filesMemoryView(),
-        agentTasksView: agentTasksView(),
-      })
-      const query = new URLSearchParams(location.search)
+      const appUrlsOn = appPageUrlsEnabled()
+      const messagingApp = appUrlsOn ? activeMessagingRoute() : null
+      const appDetail =
+        appUrlsOn &&
+        surfaces.surface() === "settings" &&
+        surfaces.settingsTab() === "apps"
+          ? appDetailRouteState()
+          : null
+      const sidebarState =
+        appUrlsOn &&
+        (messagingApp !== null ||
+          (surfaces.surface() === "settings" &&
+            surfaces.settingsTab() === "apps"))
+          ? desktopSidebarCollapsedState()
+            ? ("closed" as const)
+            : ("open" as const)
+          : null
+
+      const desiredBase = appUrlsOn
+        ? buildViewUrl({
+            surface: surfaces.surface(),
+            threadId: surfaces.activeThreadId(),
+            settingsTab: surfaces.settingsTab(),
+            memoriesTab: surfaces.memoriesTab(),
+            filesCategory: filesRouteState().category,
+            filesMemoryView: filesMemoryView(),
+            agentTasksView: agentTasksView(),
+            appDetail,
+            messagingApp,
+            sidebarState,
+            existingSearch: location.search,
+          })
+        : buildViewPath({
+            surface: surfaces.surface(),
+            threadId: surfaces.activeThreadId(),
+            settingsTab: surfaces.settingsTab(),
+            memoriesTab: surfaces.memoriesTab(),
+            filesCategory: filesRouteState().category,
+            filesMemoryView: filesMemoryView(),
+            agentTasksView: agentTasksView(),
+          })
+      const [desiredPath, baseSearch = ""] = appUrlsOn
+        ? desiredBase.split("?")
+        : [desiredBase, location.search.replace(/^\?/, "")]
+      const query = new URLSearchParams(baseSearch)
       if (
         surfaces.surface() === "files" &&
         filesMemoryView() === "closed" &&

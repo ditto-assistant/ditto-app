@@ -80,6 +80,7 @@ import {
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
+import { setPendingMessagingRoute } from "@/lib/appPageRoutes"
 import { toast } from "@/lib/toast"
 import type { ConnectorMessage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -356,6 +357,7 @@ export function LocalChatRow(props: {
         aria-label={`${props.session.title}${props.accountBadge ? ` (${props.accountBadge})` : ""}, ${isGoogleMessages() ? "Google Messages" : `Local ${props.session.metadata?.connector}`}`}
         aria-current={selected() ? "page" : undefined}
         onClick={() => {
+          setPendingMessagingRoute(null)
           surfaces.openChatDirectory()
           openLocalSession(props.session.id)
           props.onNavigate?.()
@@ -2313,6 +2315,7 @@ export function LocalChatRows(props: {
   const open = (conversation?: LocalConversation) => {
     const provider = service()
     if (!provider) return
+    setPendingMessagingRoute(null)
     surfaces.openChatDirectory()
     setLocalSelection({ service: provider, conversation })
     props.onNavigate?.()
