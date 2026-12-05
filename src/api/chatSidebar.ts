@@ -237,6 +237,20 @@ export const ChatSidebarReadAllSchema = z.object({
   readAt: z.string().optional().default(""),
 })
 
+export const ChatSidebarDiscordAccountSchema = z.object({
+  accountId: z.string(),
+  displayName: z.string().optional().default(""),
+  handle: z.string().optional().default(""),
+  connected: z.boolean().optional().default(false),
+})
+
+export const ChatSidebarDiscordDirectorySchema = z.object({
+  items: z.array(ChatSidebarItemSchema).default([]),
+  accounts: z.array(ChatSidebarDiscordAccountSchema).default([]),
+  desktopOnline: z.boolean().optional().default(false),
+  truncated: z.boolean().optional().default(false),
+})
+
 export type ChatSidebarList = z.infer<typeof ChatSidebarListSchema>
 export type ChatSidebarSelectedItem = z.infer<
   typeof ChatSidebarSelectedItemSchema
@@ -245,9 +259,22 @@ export type ChatSidebarCounts = z.infer<typeof ChatSidebarCountsSchema>
 export type ChatSidebarUnread = z.infer<typeof ChatSidebarUnreadSchema>
 export type ChatSidebarMarkRead = z.infer<typeof ChatSidebarMarkReadSchema>
 export type ChatSidebarReadAll = z.infer<typeof ChatSidebarReadAllSchema>
+export type ChatSidebarDiscordAccount = z.infer<
+  typeof ChatSidebarDiscordAccountSchema
+>
+export type ChatSidebarDiscordDirectory = z.infer<
+  typeof ChatSidebarDiscordDirectorySchema
+>
 
 export function chatSidebarBaseUrl(userId: string) {
   return `/api/v3/users/${encodeURIComponent(userId)}/chat-sidebar`
+}
+
+export function chatSidebarDiscordDirectoryUrl(userId: string, kgID: string) {
+  const params = new URLSearchParams()
+  if (kgID) params.set("kg", kgID)
+  const qs = params.toString()
+  return `${chatSidebarBaseUrl(userId)}/discord-directory${qs ? `?${qs}` : ""}`
 }
 
 export function chatSidebarListUrl(
