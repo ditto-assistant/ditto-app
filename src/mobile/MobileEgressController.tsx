@@ -169,15 +169,14 @@ export default function MobileEgressController() {
         }
         if (
           wasRecoverablePause &&
+          st.state === "disconnected" &&
           !RECOVERABLE_PAUSE_REASONS.has(st.pauseReason)
         ) {
           terminalStopReason = null
-          if (!st.connected) {
-            connected = false
-            clearStable()
-            scheduleReconnect(false)
-            return
-          }
+          connected = false
+          clearStable()
+          scheduleReconnect(false)
+          return
         }
 
         if (st.connected) {

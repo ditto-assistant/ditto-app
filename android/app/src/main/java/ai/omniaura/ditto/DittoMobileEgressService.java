@@ -278,7 +278,7 @@ public class DittoMobileEgressService extends Service {
                 if ("cap_reached".equals(pauseReason)) {
                     pauseReason = "";
                     if ("paused".equals(currentState)) {
-                        currentState = "off";
+                        currentState = "disconnected";
                     }
                 }
                 shouldStopSelf = !running.get();

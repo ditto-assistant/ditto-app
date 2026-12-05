@@ -422,6 +422,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             self.isBackgrounded = false
             self.endBackgroundDrainTask()
             if self.state == "paused" && self.pauseReason == "backgrounded" {
+                self.state = "disconnected"
                 self.pauseReason = ""
                 self.publishStatusLocked()
             }

@@ -235,7 +235,7 @@ describe("MobileEgressController", () => {
     expect(plugin.start).toHaveBeenCalledTimes(2)
   })
 
-  it("schedules reconnect when a recoverable cap_reached pause is cleared by usage reset", async () => {
+  it("schedules reconnect when a recoverable cap_reached pause transitions to disconnected on usage reset, but not on explicit off", async () => {
     vi.useFakeTimers()
     try {
       const { plugin, fireStatus } = makeBridge("android")
@@ -260,6 +260,7 @@ describe("MobileEgressController", () => {
           pauseReason: "cap_reached",
         })
       )
+      // Explicit stop ("off") after a recoverable pause must NOT reconnect.
       fireStatus(
         makeStatus("android", {
           seq: 3,
@@ -268,7 +269,19 @@ describe("MobileEgressController", () => {
           pauseReason: "",
         })
       )
+      await vi.advanceTimersByTimeAsync(1_500)
+      await flushMicrotasks()
+      expect(plugin.start).toHaveBeenCalledTimes(1)
 
+      // Usage reset emits "disconnected" with empty pauseReason -> reconnects.
+      fireStatus(
+        makeStatus("android", {
+          seq: 4,
+          state: "disconnected",
+          connected: false,
+          pauseReason: "",
+        })
+      )
       await vi.advanceTimersByTimeAsync(1_500)
       await flushMicrotasks()
       expect(plugin.start).toHaveBeenCalledTimes(2)
