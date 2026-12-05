@@ -164,7 +164,9 @@ class ComputerLiveStreamManager {
   startLocalInputMonitor() {
     if (!this.getSystemIdleTime || this.localInputTimer) return
     try {
-      const initial = Number(this.getSystemIdleTime())
+      const raw = this.getSystemIdleTime()
+      const initial =
+        raw !== null && raw !== undefined ? Number(raw) : Number.NaN
       this.lastIdleSeconds = Number.isFinite(initial) ? initial : null
     } catch {
       this.lastIdleSeconds = null
@@ -196,7 +198,9 @@ class ComputerLiveStreamManager {
     const nowMs = this.now()
     let idle
     try {
-      idle = Number(this.getSystemIdleTime())
+      const raw = this.getSystemIdleTime()
+      if (raw === null || raw === undefined) return
+      idle = Number(raw)
     } catch {
       return
     }
@@ -237,8 +241,9 @@ class ComputerLiveStreamManager {
     targetFps = DEFAULT_FPS,
   }) {
     if (typeof streamId !== "string" || !streamId) return
-    const resolvedSourceKind = this.sources.has(source) ? source : "screen"
-    const sourceImpl = this.sources.get(resolvedSourceKind)
+    const requestedSource =
+      typeof source === "string" && source.trim() ? source.trim() : "screen"
+    const sourceImpl = this.sources.get(requestedSource)
     const existing = this.streams.get(streamId)
     this.stopStream(streamId, "replaced", false, {
       keepSource: Boolean(existing && existing.sourceImpl === sourceImpl),
@@ -250,14 +255,14 @@ class ComputerLiveStreamManager {
         hostId: this.hostId,
         status: "stopped",
         code: "source_unavailable",
-        message: "Screen capture is not available on this Mac.",
+        message: "Requested live-view source is not available on this Mac.",
       })
       return
     }
 
     const state = {
       streamId,
-      sourceKind: resolvedSourceKind,
+      sourceKind: requestedSource,
       sourceImpl,
       viewerLabel: typeof viewerLabel === "string" && viewerLabel.trim() ? viewerLabel.trim() : "Phone",
       maxWidth: clamp(maxWidth, MIN_WIDTH, MAX_WIDTH, 1280),
@@ -402,6 +407,10 @@ class ComputerLiveStreamManager {
       const inFlight = state.seq - state.lastAckedSeq
       if (inFlight >= MAX_IN_FLIGHT) {
         state.consecutiveDrops += 1
+        if (state.consecutiveDrops >= 30) {
+          this.stopStream(state.streamId, "viewer_stalled", true)
+          return
+        }
         if (state.consecutiveDrops >= 2) {
           state.effectiveFps = Math.max(MIN_FPS, state.effectiveFps - 1)
           state.effectiveQuality = Math.max(MIN_QUALITY, state.effectiveQuality - 10)
@@ -475,6 +484,14 @@ class ComputerLiveStreamManager {
       if (state.stopped) return
       const errMsg = error instanceof Error ? error.message : String(error)
       if (/permission|screen.?recording|not.?authorized|tcc|denied/i.test(errMsg)) {
+        if (typeof state.sourceImpl.checkPermission === "function") {
+          const perm = await state.sourceImpl.checkPermission().catch(() => null)
+          if (state.stopped) return
+          if (perm && perm.granted === true) {
+            this.logError("Live view capture failed despite Screen Recording grant", error)
+            return
+          }
+        }
         await this.handlePermissionLapse(
           state,
           "screen_recording_lapsed",

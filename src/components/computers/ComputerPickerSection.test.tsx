@@ -145,6 +145,9 @@ describe("ComputerPickerSection", () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
+    queryClient.setQueryData(["features", "user-1"], {
+      features: { local_computers: true },
+    })
   })
 
   afterEach(() => {

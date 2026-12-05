@@ -208,7 +208,7 @@ export default function BrowserSurface() {
   // connects, so say what is happening rather than showing an empty window.
   const startingComputer = () =>
     !minimized() &&
-    !localComputer() &&
+    !pendingLocalComputerRequest() &&
     browserOpen?.() !== false &&
     !viewSession() &&
     !connectionError()

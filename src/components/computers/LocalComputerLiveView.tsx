@@ -173,6 +173,15 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     ({ computerId }) => {
       let cancelled = false
       closeSocket(true)
+      clearTimeout(longPressTimer)
+      clearTimeout(pendingClickTimer)
+      clearTimeout(hintTimer)
+      pointerDownPoint = null
+      lastTapPoint = null
+      lastTapAt = 0
+      longPressFired = false
+      twoFingerStartY = null
+      twoFingerGestureActive = false
       setStreamState("connecting")
       setStatusMessage("")
       setFrameSrc("")
@@ -504,6 +513,11 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     if (!coords) return
     longPressFired = false
     pointerDownPoint = { x: coords.x, y: coords.y, at: Date.now() }
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    } catch {
+      // Ignore environments where pointer capture is unavailable (e.g. jsdom).
+    }
     clearTimeout(longPressTimer)
     longPressTimer = setTimeout(() => {
       if (!pointerDownPoint) return

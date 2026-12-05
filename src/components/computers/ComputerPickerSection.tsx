@@ -15,6 +15,7 @@ import {
   Show,
 } from "solid-js"
 import type { Computer } from "@/api/computers"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
   computerPresenceMeta,
@@ -28,6 +29,7 @@ import {
   useStopAllComputers,
 } from "@/hooks/useComputers"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   browserOpen,
   requestBrowser,
@@ -54,6 +56,7 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
   const t = useT()
   const titleId = createUniqueId()
   const confirm = useConfirmationDialog()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const { activeThreadId } = useThreads()
   const activeKgId = useActiveGraphKgID()
 
@@ -315,23 +318,25 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                       when={computer.kind === "cloud"}
                       fallback={
                         <div class="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            class="computer-picker__action"
-                            data-testid={`computer-row-view-${computer.hostId ?? computer.id}`}
-                            aria-label={t(msg("View {{name}} live"), {
-                              name: label(),
-                            })}
-                            onClick={() => {
-                              requestLocalComputerLiveView({
-                                computerId: computer.id,
-                                computerName: label(),
-                              })
-                              props.onOpen?.()
-                            }}
-                          >
-                            <T>View</T>
-                          </button>
+                          <Show when={localComputersEnabled()}>
+                            <button
+                              type="button"
+                              class="computer-picker__action"
+                              data-testid={`computer-row-view-${computer.hostId ?? computer.id}`}
+                              aria-label={t(msg("View {{name}} live"), {
+                                name: label(),
+                              })}
+                              onClick={() => {
+                                requestLocalComputerLiveView({
+                                  computerId: computer.id,
+                                  computerName: label(),
+                                })
+                                props.onOpen?.()
+                              }}
+                            >
+                              <T>View</T>
+                            </button>
+                          </Show>
                           <button
                             type="button"
                             class="computer-picker__icon-btn"

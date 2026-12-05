@@ -238,6 +238,7 @@ const applyRequestedBrowserSession = (
       isDesktopBrowserSession(session)
     if (alreadyOpenSameDesktop) return
     requestedBrowserSessionFreshFlag = freshTicket
+    setRequestedLocalComputer(undefined)
     setRequestedBrowserSession((prev) =>
       prev &&
       prev.id === session.id &&

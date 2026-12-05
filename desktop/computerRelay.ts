@@ -153,7 +153,7 @@ export function registerComputerRelay(
         try {
           return powerMonitor.getSystemIdleTime()
         } catch {
-          return 0
+          return null
         }
       }
 

@@ -35,6 +35,7 @@ import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
   createSimulatorComputerGrant,
+  dispatchSimulatorComputerLiveInput,
   getSimulatorAllHosts,
   getSimulatorComputerControl,
   getSimulatorComputersList,
@@ -6216,10 +6217,12 @@ const handleSimulatorRequest = (
     /^\/api\/v5\/computers\/([^/]+)\/live-view\/input$/
   )
   if (computerInputMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerInputMatch[1] || "")
+    const res = dispatchSimulatorComputerLiveInput(computerId)
     return {
       handled: true,
-      status: 200,
-      body: { ok: true, result: { ok: true } },
+      status: res.status,
+      body: res.body,
     }
   }
 

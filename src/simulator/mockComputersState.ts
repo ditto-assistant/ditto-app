@@ -793,3 +793,23 @@ export function mintSimulatorComputerLiveViewToken(
     wsPath: `/api/v5/computers/live-view/ws/${encodeURIComponent(`host:${host.id}`)}`,
   }
 }
+
+export function dispatchSimulatorComputerLiveInput(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) {
+    return {
+      status: 404,
+      body: { code: "computer_not_found", message: "Computer not found." },
+    }
+  }
+  if (host.controlState !== "human") {
+    return {
+      status: 409,
+      body: {
+        code: "takeover_required",
+        message: "Tap Take over before sending input to this computer.",
+      },
+    }
+  }
+  return { status: 200, body: { ok: true } }
+}
