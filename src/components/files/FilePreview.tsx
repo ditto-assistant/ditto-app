@@ -85,6 +85,7 @@ import DocumentWorkspace from "@/components/files/DocumentWorkspace"
 import { fileKind } from "@/components/files/FileDirectoryControls"
 import type { FilePreviewTarget } from "@/components/files/FilesDirectory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { isDesktopApp } from "@/lib/platform"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   useAgentArtifactRead,
@@ -2535,7 +2536,9 @@ export default function FilePreview(props: {
             </Show>
             <Show
               when={
-                (displayKind() !== "audio" || canDownloadAudio()) && openURL()
+                !isDesktopApp() &&
+                (displayKind() !== "audio" || canDownloadAudio()) &&
+                openURL()
               }
             >
               {(url) => (
@@ -2999,7 +3002,7 @@ function ArtifactPreview(props: {
               ? props.artifact.contentType || "File"
               : "No browser preview is available for this file."}
           </small>
-          <Show when={openURL()}>
+          <Show when={!isDesktopApp() && openURL()}>
             {(url) => (
               <a href={url()} target="_blank" rel="noreferrer">
                 Open file
@@ -3155,7 +3158,7 @@ function ArtifactPreview(props: {
           <span class="file-kind">{fileKind(props.artifact)}</span>
           <strong>Word preview is in early access</strong>
           <small>DOCX preview is not enabled for this account yet.</small>
-          <Show when={openURL()}>
+          <Show when={!isDesktopApp() && openURL()}>
             {(url) => (
               <a href={url()} target="_blank" rel="noreferrer">
                 Open file
