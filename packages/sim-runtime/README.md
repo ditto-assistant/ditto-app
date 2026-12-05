@@ -186,9 +186,14 @@ setting a key that is not in the app's real flag registry throws.
   kept in sessionStorage. `setSimulatorLatencyMs(ms)` sets it at runtime.
 - `?simSlow=<substring>:<ms>[,…]`: extra delay for matching paths (a trailing
   `$` anchors to the end of the path). `setSimulatorSlowPaths(spec)`.
-- `window.__dittoSimRequests`: `{ path, method, start, end?, aborted? }` per
-  request on the `performance.now()` clock. `simulatorInFlightRequests()` lists
-  the unanswered ones.
+- `window.__dittoSimRequests`: `{ seq, path, method, start, end?, aborted? }`
+  per request on the `performance.now()` clock. `simulatorInFlightRequests()`
+  lists the unanswered ones. The log is complete by default; a long-lived page
+  can opt in to a cap with `setSimulatorRequestLogLimit(n)`, which drops the
+  oldest finished records. With a cap, read intervals by `seq`
+  (`simulatorRequestCursor()` / `simulatorRequestsSince(seq)`) rather than by
+  array index, and check `simulatorDroppedRequestCount()` before treating the
+  log as a complete corpus.
 - `?simWire=1` (plus `?simBytesPerSecond=`): opt-in benchmark transport that
   serializes bodies and models transfer time.
 

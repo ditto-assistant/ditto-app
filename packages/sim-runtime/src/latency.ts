@@ -15,10 +15,18 @@
  *
  * Every mocked request is recorded on `window.__dittoSimRequests` with its
  * start and end on the `performance.now()` clock, so a probe can read the
- * order and overlap of the requests a cold load makes.
+ * order and overlap of the requests a cold load makes. The log is complete by
+ * default (benchmarks treat it as the corpus, and probes slice it by index);
+ * a long-lived page can opt in to a cap with `setSimulatorRequestLogLimit`.
  */
 
 export type SimulatorRequestRecord = {
+  /**
+   * Monotonic per-page sequence number (1, 2, …). Unlike an array index it
+   * stays valid when a capped log drops old records, so use it as a cursor
+   * (`simulatorRequestsSince`).
+   */
+  seq?: number
   path: string
   method: string
   start: number
@@ -124,6 +132,8 @@ export function simulatorLatencyMs(): number {
 export function resetSimulatorLatencyCache(): void {
   cached = undefined
   cachedSlow = undefined
+  requestLogLimit = undefined
+  droppedRequests = 0
 }
 
 /**
@@ -171,7 +181,8 @@ export function beginSimulatorRequest(
   method: string
 ): SimulatorRequestRecord | undefined {
   if (typeof window === "undefined") return undefined
-  const record = {
+  const record: SimulatorRequestRecord = {
+    seq: ++requestSeq,
     path,
     method: method.toUpperCase(),
     start: performance.now(),
@@ -179,26 +190,68 @@ export function beginSimulatorRequest(
   requestWireOptions.set(record, simulatorWireOptions())
   const log = (window.__dittoSimRequests ??= [])
   log.push(record)
-  trimSimulatorRequestLog(log)
+  if (requestLogLimit !== undefined) trimSimulatorRequestLog(log)
   return record
 }
 
+let requestSeq = 0
+let requestLogLimit: number | undefined
+let droppedRequests = 0
+
 /**
- * Most records `window.__dittoSimRequests` keeps. Past it, the oldest
+ * Opt in to bounding `window.__dittoSimRequests` at `limit` records (`null`
+ * restores the default, an unbounded log). Past the limit the oldest
  * finished records are dropped; in-flight ones are always kept, since
  * `ready()` and probes read them.
+ *
+ * Off by default: probes slice the log by index and benchmarks read it as
+ * the complete request corpus, and both would silently lose records. A page
+ * that enables it should read with `simulatorRequestsSince(seq)` and check
+ * `simulatorDroppedRequestCount()` before treating the log as complete.
  */
-export const SIMULATOR_REQUEST_LOG_LIMIT = 10_000
+export function setSimulatorRequestLogLimit(limit: number | null): void {
+  if (limit !== null && (!Number.isInteger(limit) || limit < 1))
+    throw new RangeError(
+      `[sim-runtime] request log limit must be a positive integer, got ${limit}`
+    )
+  requestLogLimit = limit ?? undefined
+  if (requestLogLimit !== undefined && typeof window !== "undefined") {
+    const log = window.__dittoSimRequests
+    if (log) trimSimulatorRequestLog(log)
+  }
+}
+
+/** How many finished records a capped log has dropped on this page. */
+export function simulatorDroppedRequestCount(): number {
+  return droppedRequests
+}
+
+/** The `seq` of the newest recorded request (0 before the first one). */
+export function simulatorRequestCursor(): number {
+  return requestSeq
+}
+
+/** Records started after `cursor` (a `seq` from `simulatorRequestCursor`). */
+export function simulatorRequestsSince(
+  cursor: number
+): SimulatorRequestRecord[] {
+  if (typeof window === "undefined") return []
+  return (window.__dittoSimRequests ?? []).filter(
+    (record) => (record.seq ?? 0) > cursor
+  )
+}
 
 function trimSimulatorRequestLog(log: SimulatorRequestRecord[]): void {
-  if (log.length <= SIMULATOR_REQUEST_LOG_LIMIT) return
+  const limit = requestLogLimit
+  if (limit === undefined || log.length <= limit) return
   // Trim to 90 %, in one in-place pass, so a full log is not rescanned on
   // every request.
-  let excess = log.length - Math.floor(SIMULATOR_REQUEST_LOG_LIMIT * 0.9)
+  let excess = log.length - Math.max(1, Math.floor(limit * 0.9))
   let write = 0
   for (const entry of log) {
     if (excess > 0 && (entry.end !== undefined || entry.aborted)) {
       excess--
+      droppedRequests++
       continue
     }
     log[write++] = entry
