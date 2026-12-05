@@ -19,22 +19,44 @@
  *   `location.href` with EVERY event, so `/companies/join/<token>`,
  *   `?graph=app_<id>_<uid>` and OAuth `?code=` went out with each click.
  * - Pageviews are manual (`autoCapturePageviews: false`), with a redacted URL,
- *   and `transformRequest` re-applies all of the above to every payload the
- *   tracker builds, engagement pings included, and cuts the referrer to its
- *   origin. This mirrors landing-astro's `sanitizeAnalyticsPayload`.
+ *   and `transformRequest` re-applies all of the above to every event payload
+ *   the tracker builds and cuts the referrer to its origin. (The tracker's
+ *   engagement pings do not pass through `transformRequest`; they reuse the
+ *   URL and props of the last, already sanitized, pageview.) This mirrors
+ *   landing-astro's `sanitizeAnalyticsPayload`.
+ *
+ * Dual-send (DITTO-3472): every pageview and `track()` event handed to
+ * Plausible is also queued, after the same sanitization, for our own
+ * cookieless endpoint (`@/lib/analyticsFirstParty`), behind the same
+ * automation and self-exclusion gate the tracker applies before it sends
+ * (`isTrackerIgnored`), so both sinks count the same events. Nothing is sent to
+ * either when the visitor opted out (`setAnalyticsOptOut`), sends Global
+ * Privacy Control, or sets Do Not Track. Analytics writes no cookie and no
+ * storage key; only the explicit opt-out control writes
+ * `ditto_analytics_optout`.
  *
  * The tracker is the official npm build, bundled and loaded lazily, so no
  * third-party script runs in the app origin. The rules live in
  * `@/lib/analyticsPrivacy`; `analytics.privacy.test.ts` scans
  * every `track()` call and fails on a forbidden key or value.
  */
-import type { PlausibleEventOptions } from "@plausible-analytics/tracker"
+import type {
+  PlausibleEventOptions,
+  PlausibleRequestPayload,
+} from "@plausible-analytics/tracker"
+import { getAPIBaseURL } from "./apiBase"
+import {
+  createFirstPartyTransport,
+  FIRST_PARTY_ANALYTICS_PATH,
+  type FirstPartyTransport,
+} from "./analyticsFirstParty"
 import {
   type AnalyticsProps,
   isSafeAnalyticsEventName,
   redactAnalyticsUrl,
   sanitizeAnalyticsPayload,
   sanitizeAnalyticsProps,
+  sanitizeFirstPartyEvent,
 } from "./analyticsPrivacy"
 
 export {
@@ -46,12 +68,99 @@ export {
   redactAnalyticsUrl,
   sanitizeAnalyticsPayload,
   sanitizeAnalyticsProps,
+  sanitizeFirstPartyEvent,
 } from "./analyticsPrivacy"
 export type {
   AnalyticsPropKey,
   AnalyticsProps,
   AnalyticsPropValue,
+  FirstPartyAnalyticsEvent,
 } from "./analyticsPrivacy"
+
+/**
+ * The only storage key analytics code touches, and only through
+ * `setAnalyticsOptOut`, the explicit user control. Tracking never writes it.
+ */
+export const ANALYTICS_OPT_OUT_KEY = "ditto_analytics_optout"
+
+/** Whether the visitor opted out with the explicit control. */
+export function isAnalyticsOptedOut(): boolean {
+  try {
+    return window.localStorage.getItem(ANALYTICS_OPT_OUT_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The explicit opt-out control. Opting out also drops anything queued and
+ * not yet sent.
+ */
+export function setAnalyticsOptOut(optOut: boolean): void {
+  try {
+    if (optOut) window.localStorage.setItem(ANALYTICS_OPT_OUT_KEY, "1")
+    else window.localStorage.removeItem(ANALYTICS_OPT_OUT_KEY)
+  } catch {
+    // Storage blocked: the browser's own privacy signals still apply.
+  }
+  if (optOut) {
+    pending.length = 0
+    firstParty?.clear()
+  }
+}
+
+/**
+ * Whether nothing may be sent: an explicit opt-out, Global Privacy Control,
+ * or Do Not Track. Read on every event, so a change applies immediately.
+ */
+export function isAnalyticsSuppressed(): boolean {
+  try {
+    const nav = navigator as Navigator & { globalPrivacyControl?: boolean }
+    if (nav.globalPrivacyControl === true) return true
+    if (nav.doNotTrack === "1") return true
+  } catch {
+    // Treat an unreadable navigator as no signal.
+  }
+  return isAnalyticsOptedOut()
+}
+
+/**
+ * What the Plausible tracker drops before `transformRequest` ever runs
+ * (tracker `track.js`): automated browsers (`navigator.webdriver`, Cypress,
+ * PhantomJS, Nightmare) and a browser that set `plausible_ignore`. The
+ * first-party sink applies the same gate, so the two sinks agree during the
+ * dual-send comparison and crawlers stay out of our counts after cutover.
+ * Read only, never written.
+ */
+export function isTrackerIgnored(): boolean {
+  try {
+    const w = window as Window & {
+      Cypress?: unknown
+      _phantom?: unknown
+      __nightmare?: unknown
+    }
+    if (navigator.webdriver || w.Cypress || w._phantom || w.__nightmare)
+      return true
+  } catch {
+    // Unreadable: no signal.
+  }
+  try {
+    return window.localStorage.getItem("plausible_ignore") === "true"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The tracker's last check on its event payloads: nothing while suppressed,
+ * otherwise the usual sanitization.
+ */
+export function transformAnalyticsRequest(
+  payload: PlausibleRequestPayload
+): PlausibleRequestPayload | null {
+  if (isAnalyticsSuppressed()) return null
+  return sanitizeAnalyticsPayload(payload)
+}
 
 const getAnalyticsDomain = (): string | null => {
   const mode = import.meta.env.MODE
@@ -75,8 +184,44 @@ let emitToTracker: Emit | undefined
 const pending: Array<[string, PlausibleEventOptions]> = []
 const MAX_PENDING = 50
 
-function emit(eventName: string, options: PlausibleEventOptions): void {
+/** The first-party queue; set only in production and staging. */
+let firstParty: FirstPartyTransport | undefined
+/** document.referrer goes with the first pageview of a page load only. */
+let referrerSent = false
+
+function firstPartyEndpoint(): string | null {
   try {
+    return new URL(FIRST_PARTY_ANALYTICS_PATH, getAPIBaseURL()).toString()
+  } catch {
+    return null
+  }
+}
+
+function emitFirstParty(eventName: string, options: PlausibleEventOptions) {
+  if (!firstParty || isTrackerIgnored()) return
+  let referrer: string | undefined
+  if (eventName === "pageview" && !referrerSent) {
+    referrerSent = true
+    referrer = document.referrer
+  }
+  const event = sanitizeFirstPartyEvent(
+    eventName,
+    options.url ?? "",
+    options.props as Record<string, unknown> | undefined,
+    referrer
+  )
+  if (event) firstParty.enqueue(event)
+}
+
+function emit(eventName: string, options: PlausibleEventOptions): void {
+  if (isAnalyticsSuppressed()) return
+  try {
+    emitFirstParty(eventName, options)
+  } catch {
+    // Never let the first-party queue stop the Plausible send, or throw.
+  }
+  try {
+    loadTracker()
     if (emitToTracker) emitToTracker(eventName, options)
     else if (pending.length < MAX_PENDING) pending.push([eventName, options])
   } catch {
@@ -102,7 +247,22 @@ function recordPageview(): void {
  * module (HMR, tests) replaces it instead of counting every pageview twice.
  */
 const CAPTURE_KEY = "__dittoPageviewCapture"
-type CaptureWindow = Window & { [CAPTURE_KEY]?: { uninstall: () => void } }
+const FIRST_PARTY_KEY = "__dittoFirstPartyAnalytics"
+type CaptureWindow = Window & {
+  [CAPTURE_KEY]?: { uninstall: () => void }
+  [FIRST_PARTY_KEY]?: FirstPartyTransport
+}
+
+/** Install the first-party queue, replacing one a previous evaluation left. */
+function installFirstParty(): void {
+  const captureWindow = window as CaptureWindow
+  captureWindow[FIRST_PARTY_KEY]?.uninstall()
+  firstParty = createFirstPartyTransport({
+    endpoint: firstPartyEndpoint,
+    suppressed: isAnalyticsSuppressed,
+  })
+  captureWindow[FIRST_PARTY_KEY] = firstParty
+}
 
 function installPageviewCapture(): void {
   const captureWindow = window as CaptureWindow
@@ -147,15 +307,16 @@ function installPageviewCapture(): void {
   recordPageview()
 }
 
+let trackerRequested = false
+
 /**
- * Start pageview capture and load the tracker. Only runs in
- * production/staging. Events queue until the tracker loads; a blocked or
- * failed load drops them and never affects the app.
+ * Load the Plausible tracker once, on the first event that may be sent: a
+ * visitor who opted out (or sends GPC/DNT) never loads it at all.
  */
-const initPlausible = () => {
+function loadTracker(): void {
   const domain = ANALYTICS_DOMAIN
-  if (!domain) return
-  installPageviewCapture()
+  if (!domain || trackerRequested) return
+  trackerRequested = true
   import("@plausible-analytics/tracker")
     .then(({ init, track: trackerTrack }) => {
       init({
@@ -166,11 +327,18 @@ const initPlausible = () => {
         fileDownloads: false,
         formSubmissions: false,
         bindToWindow: false,
-        transformRequest: sanitizeAnalyticsPayload,
+        transformRequest: transformAnalyticsRequest,
       })
       emitToTracker = trackerTrack
-      for (const [eventName, options] of pending.splice(0)) {
-        emit(eventName, options)
+      // Straight to the tracker: these already went to the first-party queue.
+      const queued = pending.splice(0)
+      if (isAnalyticsSuppressed()) return
+      for (const [eventName, options] of queued) {
+        try {
+          trackerTrack(eventName, options)
+        } catch {
+          // The tracker is third-party code; see track().
+        }
       }
     })
     .catch(() => {
@@ -179,6 +347,18 @@ const initPlausible = () => {
       emitToTracker = () => {}
       pending.length = 0
     })
+}
+
+/**
+ * Start the first-party queue and pageview capture; the first sendable event
+ * loads the tracker. Only runs in production/staging. Events queue until the
+ * tracker loads; a blocked or failed load drops them and never affects the
+ * app.
+ */
+const initPlausible = () => {
+  if (!ANALYTICS_DOMAIN) return
+  installFirstParty()
+  installPageviewCapture()
 }
 
 // Auto-start on module load
