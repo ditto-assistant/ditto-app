@@ -123,7 +123,7 @@ commands:
 --manifest defaults to <project-dir>/video.json; --work defaults to <project-dir>.
 video-engine --version prints the engine version.`
 
-class EngineError extends Error {
+export class EngineError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -300,9 +300,13 @@ async function needChromium() {
 
 export function playwrightError(e: unknown): never {
   const msg = e instanceof Error ? e.message : String(e)
+  // Only a missing playwright/playwright-core is this dependency error; any
+  // other ERR_MODULE_NOT_FOUND (a broken engine file, say) stays itself.
+  const namesPlaywright = /(^|['"/\\])playwright(-core)?(['"/\\]|$)/i.test(msg)
   if (
     /Cannot find (package|module) ['"]playwright(-core)?['"]/i.test(msg) ||
-    (e as { code?: string })?.code === "ERR_MODULE_NOT_FOUND"
+    ((e as { code?: string })?.code === "ERR_MODULE_NOT_FOUND" &&
+      namesPlaywright)
   ) {
     throw new EngineError(
       "video_dependency_missing",
@@ -344,10 +348,25 @@ async function executeSim(a: Args): Promise<unknown> {
       journal,
     })
   } catch (e) {
-    if (e instanceof sim.SimError)
-      throw new EngineError(e.code, e.message, e.exitCode)
-    playwrightError(e)
+    simFailure(e, sim.SimError)
   }
+}
+
+/** Maps a sim-snapshot/sim-control failure to its engine error. */
+export function simFailure(
+  e: unknown,
+  SimErrorClass: abstract new (...args: never[]) => {
+    code: string
+    message: string
+    exitCode: number
+  }
+): never {
+  if (e instanceof SimErrorClass)
+    throw new EngineError(e.code, e.message, e.exitCode)
+  // A --out that exists and is not a regular file (a symlink, a dir).
+  if (e instanceof UnsafeTargetError)
+    throw new EngineError("usage", e.message, 2)
+  playwrightError(e)
 }
 
 /**

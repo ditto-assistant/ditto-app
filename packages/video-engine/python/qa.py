@@ -98,7 +98,7 @@ def main(argv: list[str]) -> int:
     M = json.loads(Path(argv[0]).read_text())
     work = Path(argv[1]).resolve()
     name = M.get("output")
-    if not (isinstance(name, str) and name.endswith(".mp4") and len(name) > 4 and "/" not in name and "\\" not in name):
+    if not load_module("audio").bare_mp4_name(name):
         print("qa: video.json output must be a file name ending in .mp4 (no folders)")
         return 2
     mp4 = work / "out" / name
@@ -115,12 +115,17 @@ def main(argv: list[str]) -> int:
     else:  # an unchecked overlap is not a pass
         overlaps = [{"line": "", "after": "", "bySec": None,
                      "issue": "missing build/timeline.json or audio/vo/durations.json; voice overlaps were not checked"}]
-    in_spec = abs(loud - TARGET_LUFS) <= LUFS_TOLERANCE and tp <= MAX_DBTP
-    report = {"mp4": str(mp4), "srt": str(srt), "durationSec": round(dur, 3), "lufs": round(loud, 2),
-              "truePeakDb": round(tp, 2), "cues": len(cues), "captionIssues": captions, "overlaps": overlaps,
+    # A silent master measures -inf: null plus an issue, never -Infinity,
+    # which json.dumps would write and no JSON parser reads.
+    facts = load_module("audio").loudness_facts(loud, tp)
+    in_spec = (facts["lufs"] is not None and facts["truePeakDb"] is not None
+               and abs(facts["lufs"] - TARGET_LUFS) <= LUFS_TOLERANCE and facts["truePeakDb"] <= MAX_DBTP)
+    report = {"mp4": str(mp4), "srt": str(srt), "durationSec": round(dur, 3), "lufs": facts["lufs"],
+              "truePeakDb": facts["truePeakDb"], "loudnessIssues": facts["issues"], "cues": len(cues),
+              "captionIssues": captions, "overlaps": overlaps,
               "pass": bool(in_spec and not captions and not overlaps)}
     (work / "build").mkdir(exist_ok=True)
-    (work / "build/qa.json").write_text(json.dumps(report, indent=1))
+    (work / "build/qa.json").write_text(json.dumps(report, indent=1, allow_nan=False))
     print(f"qa: {dur:.2f}s, {report['lufs']} LUFS, true peak {report['truePeakDb']} dBTP, {len(cues)} cues, "
           f"{len(captions)} caption issue(s), {len(overlaps)} voice overlap(s) -> {'pass' if report['pass'] else 'FAIL'}")
     return 0

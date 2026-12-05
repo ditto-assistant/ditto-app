@@ -3,7 +3,9 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-import { parseArgs, playwrightError } from "./cli"
+import { UnsafeTargetError } from "./atomic-write"
+import { EngineError, parseArgs, playwrightError, simFailure } from "./cli"
+import { SimError } from "./sim"
 
 const BIN = resolve(import.meta.dir, "../bin/video-engine")
 
@@ -135,5 +137,48 @@ describe("playwrightError", () => {
   })
   test("other failures pass through", () => {
     expect(() => playwrightError(new Error("boom"))).toThrow("boom")
+  })
+  test("ERR_MODULE_NOT_FOUND maps only when it names playwright", () => {
+    const missing = (message: string) =>
+      Object.assign(new Error(message), { code: "ERR_MODULE_NOT_FOUND" })
+    for (const message of [
+      "Cannot find module '/x/node_modules/playwright-core/lib/index.mjs' imported from /x/sim.ts",
+      "Cannot find module '/x/node_modules/playwright/index.mjs'",
+    ]) {
+      expect(() => playwrightError(missing(message))).toThrow(
+        "playwright package is not installed"
+      )
+    }
+    // Another missing module stays itself, not a playwright install hint.
+    expect(() =>
+      playwrightError(missing("Cannot find module './record-lib' from sim.ts"))
+    ).toThrow("Cannot find module './record-lib'")
+    expect(() =>
+      playwrightError(
+        missing("Cannot find module '/x/playwright-helpers/util.ts'")
+      )
+    ).toThrow("playwright-helpers")
+  })
+})
+
+describe("simFailure", () => {
+  const code = (e: unknown) => {
+    try {
+      simFailure(e, SimError)
+    } catch (err) {
+      return err
+    }
+  }
+  test("an unsafe snapshot --out is a usage error", () => {
+    const err = code(
+      new UnsafeTargetError("/x/shot.jpg exists and is not a regular file")
+    ) as EngineError
+    expect(err).toBeInstanceOf(EngineError)
+    expect(err.code).toBe("usage")
+    expect(err.exitCode).toBe(2)
+  })
+  test("a SimError keeps its code", () => {
+    const err = code(new SimError("sim_not_ready", "no sim", 3)) as EngineError
+    expect([err.code, err.exitCode]).toEqual(["sim_not_ready", 3])
   })
 })

@@ -81,6 +81,24 @@ class Report(unittest.TestCase):
             self.assertLess(r["lufs"], -20)  # a quiet tone: out of spec, so no pass
             self.assertFalse(r["pass"])
 
+    def test_silent_master_writes_valid_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            (work / "out").mkdir()
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x36:r=30:d=2",
+                            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "2", "-c:v", "libx264",
+                            "-c:a", "aac", "-shortest", str(work / "out/X.mp4")], check=True)
+            (work / "out/X.srt").write_text("1\n00:00:00,500 --> 00:00:01,500\nHello there.\n")
+            m = work / "video.json"
+            m.write_text(json.dumps({"output": "X.mp4"}))
+            self.assertEqual(qa.main([str(m), str(work)]), 0)
+            text = (work / "build/qa.json").read_text()
+            self.assertNotIn("Infinity", text)
+            r = json.loads(text, parse_constant=lambda c: self.fail(f"non-JSON constant {c}"))
+            self.assertIsNone(r["lufs"])
+            self.assertTrue(any("lufs" in issue for issue in r["loudnessIssues"]))
+            self.assertFalse(r["pass"])
+
 
 if __name__ == "__main__":
     unittest.main()
