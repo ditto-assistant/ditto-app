@@ -84,11 +84,18 @@ export interface RegisterComputerKillSwitchOptions {
  * the helper, relay, and Live computer sessions immediately. No server frame
  * or cloud API call can override it — only an explicit local resume on this Mac.
  */
+export interface LiveViewTrayIndicator {
+  active: boolean
+  controlState: "agent" | "human" | "paused"
+  viewerLabel?: string
+}
+
 export function registerComputerKillSwitch(
   options: RegisterComputerKillSwitchOptions
 ): {
   triggerLocalStop: (reason?: string) => Promise<ComputerLocalPolicyStatus>
   getStatus: () => ComputerLocalPolicyStatus
+  setLiveViewIndicator: (indicator: LiveViewTrayIndicator) => void
   close: () => void
 } {
   const platform = options.platform ?? process.platform
@@ -124,6 +131,11 @@ export function registerComputerKillSwitch(
   let closed = false
   let hotkeyRegistered = false
   let tray: Tray | null = null
+  let liveViewIndicator: LiveViewTrayIndicator = {
+    active: false,
+    controlState: "agent",
+    viewerLabel: "",
+  }
 
   const buildStatus = (): ComputerLocalPolicyStatus => {
     const raw = options.getLocalPolicy().status()
@@ -145,17 +157,35 @@ export function registerComputerKillSwitch(
   const updateTrayMenu = (status: ComputerLocalPolicyStatus) => {
     if (!tray || tray.isDestroyed()) return
     try {
-      tray.setTitle(status.localStopped ? "Ditto STOPPED" : "Ditto")
-      tray.setToolTip(
-        status.localStopped
-          ? "Ditto local computer control is STOPPED on this Mac"
-          : "Ditto local computer safety — click to STOP"
-      )
+      const viewer = liveViewIndicator.viewerLabel?.trim() || "phone"
+      const isControlled =
+        liveViewIndicator.active && liveViewIndicator.controlState === "human"
+      const title = status.localStopped
+        ? "Ditto STOPPED"
+        : isControlled
+          ? `Ditto · Controlled`
+          : liveViewIndicator.active
+            ? `Ditto · Viewed`
+            : "Ditto"
+      const tooltip = status.localStopped
+        ? "Ditto local computer control is STOPPED on this Mac"
+        : isControlled
+          ? `Controlled from ${viewer} — click to STOP`
+          : liveViewIndicator.active
+            ? `Viewed from ${viewer} — click to STOP`
+            : "Ditto local computer safety — click to STOP"
+      const statusLabel = status.localStopped
+        ? "Local Computer: STOPPED on this Mac"
+        : isControlled
+          ? `Controlled from ${viewer}`
+          : liveViewIndicator.active
+            ? `Viewed from ${viewer}`
+            : "Local Computer: Ready"
+      tray.setTitle(title)
+      tray.setToolTip(tooltip)
       const menu = Menu.buildFromTemplate([
         {
-          label: status.localStopped
-            ? "Local Computer: STOPPED on this Mac"
-            : "Local Computer: Ready",
+          label: statusLabel,
           enabled: false,
         },
         { type: "separator" },
@@ -381,9 +411,27 @@ export function registerComputerKillSwitch(
 
   app.on("before-quit", close)
 
+  const setLiveViewIndicator = (indicator: LiveViewTrayIndicator) => {
+    if (closed) return
+    liveViewIndicator = {
+      active: Boolean(indicator.active),
+      controlState:
+        indicator.controlState === "human" ||
+        indicator.controlState === "paused"
+          ? indicator.controlState
+          : "agent",
+      viewerLabel: indicator.viewerLabel?.trim() || "",
+    }
+    if (liveViewIndicator.active) {
+      ensureControlsInstalled()
+    }
+    updateTrayMenu(buildStatus())
+  }
+
   return {
     triggerLocalStop,
     getStatus: buildStatus,
+    setLiveViewIndicator,
     close,
   }
 }

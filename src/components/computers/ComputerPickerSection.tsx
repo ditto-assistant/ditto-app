@@ -15,6 +15,7 @@ import {
   Show,
 } from "solid-js"
 import type { Computer } from "@/api/computers"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
   computerPresenceMeta,
@@ -28,7 +29,12 @@ import {
   useStopAllComputers,
 } from "@/hooks/useComputers"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { browserOpen, requestBrowser } from "@/hooks/useHomeScreen"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import {
+  browserOpen,
+  requestBrowser,
+  requestLocalComputerLiveView,
+} from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -50,6 +56,7 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
   const t = useT()
   const titleId = createUniqueId()
   const confirm = useConfirmationDialog()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const { activeThreadId } = useThreads()
   const activeKgId = useActiveGraphKgID()
 
@@ -87,8 +94,6 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
   const hasLocalComputers = createMemo(() =>
     computers().some((item) => item.kind === "local")
   )
-
-  const selectedIsLocal = createMemo(() => selectedComputer()?.kind === "local")
 
   const handleSelect = async (computer: Computer) => {
     if (selectMutation.isPending) return
@@ -312,18 +317,39 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                     <Show
                       when={computer.kind === "cloud"}
                       fallback={
-                        <button
-                          type="button"
-                          class="computer-picker__icon-btn"
-                          aria-label={t(msg("Settings for {{name}}"), {
-                            name: label(),
-                          })}
-                          title={t(msg("Computer settings"))}
-                          data-testid={`computer-row-settings-${computer.hostId ?? computer.id}`}
-                          onClick={() => setSettingsComputerId(computer.id)}
-                        >
-                          <SlidersHorizontal size={15} aria-hidden="true" />
-                        </button>
+                        <div class="flex shrink-0 items-center gap-1">
+                          <Show when={localComputersEnabled()}>
+                            <button
+                              type="button"
+                              class="computer-picker__action"
+                              data-testid={`computer-row-view-${computer.hostId ?? computer.id}`}
+                              aria-label={t(msg("View {{name}} live"), {
+                                name: label(),
+                              })}
+                              onClick={() => {
+                                requestLocalComputerLiveView({
+                                  computerId: computer.id,
+                                  computerName: label(),
+                                })
+                                props.onOpen?.()
+                              }}
+                            >
+                              <T>View</T>
+                            </button>
+                          </Show>
+                          <button
+                            type="button"
+                            class="computer-picker__icon-btn"
+                            aria-label={t(msg("Settings for {{name}}"), {
+                              name: label(),
+                            })}
+                            title={t(msg("Computer settings"))}
+                            data-testid={`computer-row-settings-${computer.hostId ?? computer.id}`}
+                            onClick={() => setSettingsComputerId(computer.id)}
+                          >
+                            <SlidersHorizontal size={15} aria-hidden="true" />
+                          </button>
+                        </div>
                       }
                     >
                       <button
@@ -342,18 +368,6 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
               }}
             </For>
           </ul>
-
-          <Show when={selectedIsLocal()}>
-            <p
-              class="computer-picker__note"
-              data-testid="computer-picker-readonly-note"
-            >
-              <T>
-                Saved for this chat. Live actions still run on your cloud
-                computer until local control rolls out.
-              </T>
-            </p>
-          </Show>
 
           <footer class="computer-picker__footer">
             <Show
