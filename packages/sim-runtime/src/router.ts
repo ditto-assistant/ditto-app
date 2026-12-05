@@ -264,6 +264,22 @@ function toResponse(result: unknown, signal: AbortSignal): Response {
   return json(result)
 }
 
+function decodeParams(
+  match: RegExpExecArray,
+  keys: string[]
+): Record<string, string> | null {
+  const params: Record<string, string> = { ...(match.groups ?? {}) }
+  try {
+    keys.forEach((key, i) => {
+      params[key] = decodeURIComponent(match[i + 1] ?? "")
+    })
+  } catch (error) {
+    if (error instanceof URIError) return null
+    throw error
+  }
+  return params
+}
+
 const delay = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason)
@@ -288,10 +304,10 @@ export function createRouter<S>(options: SimRouterOptions<S>): SimRouter<S> {
       if (route.method !== "*" && route.method !== method) continue
       const match = route.regex.exec(path)
       if (!match) continue
-      const params: Record<string, string> = { ...(match.groups ?? {}) }
-      route.keys.forEach((key, i) => {
-        params[key] = decodeURIComponent(match[i + 1] ?? "")
-      })
+      const params = decodeParams(match, route.keys)
+      // A malformed percent-encoding (e.g. `%ED%A0%80`) is no match, so the
+      // request is reported as unhandled instead of escaping as a URIError.
+      if (!params) continue
       return { route, params }
     }
     return null

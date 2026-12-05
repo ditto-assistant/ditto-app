@@ -288,4 +288,24 @@ describe("review fixes", () => {
     release()
     await vi.waitFor(() => expect(cleaned).toBe(true))
   })
+
+  it("treats a malformed percent-encoded param as no match, not a URIError", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const onUnhandled = vi.fn()
+    const router = createRouter({ state: {}, onUnhandled }).get(
+      "/api/items/:id",
+      (req) => ({ id: req.params.id })
+    )
+    expect(router.matches("GET", "/api/items/%ED%A0%80")).toBe(false)
+    await expect(router.handle("/api/items/%ED%A0%80")).rejects.toThrow(
+      SimUnhandledRequestError
+    )
+    expect(onUnhandled).toHaveBeenCalledWith({
+      method: "GET",
+      path: "/api/items/%ED%A0%80",
+    })
+    expect(
+      await (await router.handle("/api/items/a%20b")).json()
+    ).toEqual({ id: "a b" })
+  })
 })
