@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Check,
+  Home,
   Link,
   Plus,
   Trash2,
@@ -26,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { createStore, reconcile } from "solid-js"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import {
   useDisconnectGoogleAccount,
@@ -83,6 +85,84 @@ const AppCard: Component<{
         aria-label={t(msg("Toggle {{name}}"), { name: props.app.name })}
         class="ml-3 flex-shrink-0"
       />
+    </div>
+  )
+}
+
+const HomeCard: Component<{
+  enabled: boolean
+  isConnected: boolean
+  isUpdating: boolean
+  needsReconnect: boolean
+  isConnecting: boolean
+  onToggle: (enabled: boolean) => void
+  onReconnect: () => void
+}> = (props) => {
+  const t = useT()
+  return (
+    <div
+      data-testid="google-home-card"
+      class={cn(
+        "rounded-lg border p-3 transition-colors",
+        props.enabled && props.isConnected
+          ? "border-primary/30 bg-primary/5"
+          : "border-border"
+      )}
+    >
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="h-10 w-10 rounded-lg bg-muted/50 flex items-center justify-center flex-shrink-0">
+            <Home class="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium">Google Home</span>
+              <Badge variant="secondary" class="text-[10px]">
+                <T>Early access</T>
+              </Badge>
+            </div>
+            <p class="text-xs text-muted-foreground mt-0.5">
+              <T>
+                See and control your smart home devices. Ditto asks before it
+                changes anything.
+              </T>
+            </p>
+          </div>
+        </div>
+        <Switch
+          checked={props.enabled}
+          onChange={props.onToggle}
+          disabled={!props.isConnected || props.isUpdating}
+          aria-label={t(msg("Toggle {{name}}"), { name: "Google Home" })}
+          class="ml-3 flex-shrink-0"
+        />
+      </div>
+      <Show when={props.enabled && props.needsReconnect}>
+        <div
+          role="note"
+          class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"
+        >
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Reconnect Google so it can grant access to your home. Google
+              currently offers this to Google Home Premium Advanced households
+              in the US.
+            </T>
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={props.onReconnect}
+            disabled={props.isConnecting}
+          >
+            {props.isConnecting ? (
+              <T>Connecting...</T>
+            ) : (
+              <T>Reconnect Google</T>
+            )}
+          </Button>
+        </div>
+      </Show>
     </div>
   )
 }
@@ -204,6 +284,11 @@ export const GoogleWorkspacePanel: Component = () => {
   const disconnectAccount = useDisconnectGoogleAccount()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const googleHomeAvailable = useFeature("google_home")
+  // The status response cannot say whether a connected account granted the
+  // Home scope, so after switching Home on we ask for a reconnect once; the
+  // auth URL then includes the Home scope because homeEnabled is saved.
+  const [homeNeedsReconnect, setHomeNeedsReconnect] = createSignal(false)
 
   // Retained + keyed rows: a background status refresh must not blank the
   // account list or remount the open nickname editor (#2628).
@@ -222,6 +307,16 @@ export const GoogleWorkspacePanel: Component = () => {
   const handleToggle = (app: AppInfo, enabled: boolean) => {
     track("apps", { action: enabled ? "enable" : "disable", app: app.id })
     updateSettings.mutate({ [app.settingsKey]: enabled })
+  }
+
+  const handleHomeToggle = (enabled: boolean) => {
+    track("apps", { action: enabled ? "enable" : "disable", app: "home" })
+    void updateSettings
+      .mutate({ homeEnabled: enabled })
+      .then(() => setHomeNeedsReconnect(enabled))
+      .catch(() => {
+        // onError in useUpdateGoogleSettings already notified the user.
+      })
   }
 
   const handleDisconnect = (account: GoogleAccount) => {
@@ -396,6 +491,20 @@ export const GoogleWorkspacePanel: Component = () => {
                 />
               )}
             </For>
+            <Show when={googleHomeAvailable()}>
+              <HomeCard
+                enabled={status()?.homeEnabled ?? false}
+                isConnected={status()?.isConnected ?? false}
+                isUpdating={updateSettings.isPending}
+                needsReconnect={homeNeedsReconnect()}
+                isConnecting={isConnecting()}
+                onToggle={handleHomeToggle}
+                onReconnect={() => {
+                  track("apps", { action: "connect_google", app: "home" })
+                  connect()
+                }}
+              />
+            </Show>
           </div>
         </Show>
       </SettingsAppSection>
