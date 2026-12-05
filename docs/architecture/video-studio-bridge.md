@@ -67,7 +67,7 @@ those tools are **jobs**:
 2. The agent calls `video_job_status {jobId, waitSec}`. This is a long poll of
    up to 60 s, and the result arrives on the terminal state.
 3. Jobs are **idempotent by key**: `(tool, slug or repo, hash of arguments and
-   inputs)`. Repeating a call after `computer_unknown_outcome` attaches to the
+inputs)`. Repeating a call after `computer_unknown_outcome` attaches to the
    running or finished job instead of starting a second one. That makes the
    no-retry rule safe for video tools.
 4. Jobs live in the Desktop main process. They are cancelled by local STOP,
