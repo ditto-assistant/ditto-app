@@ -326,6 +326,23 @@ export const ComposioConnectionCompletionSchema = z.object({
   reused: z.boolean(),
 })
 
+export const ComposioConnectionCancelSchema = z.object({
+  connectedAccountId: z.string(),
+  status: z.enum(["cancelled", "active", "finished"]),
+})
+
+export function cancelPendingComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/cancel`,
+    ComposioConnectionCancelSchema,
+    { method: "POST" }
+  )
+}
+
 export function completeComposioConnection(
   userId: string,
   slug: string,

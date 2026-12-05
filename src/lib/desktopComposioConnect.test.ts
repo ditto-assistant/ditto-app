@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import {
+  bindDesktopComposioConnection,
+  DESKTOP_COMPOSIO_CONNECT_LIFETIME_MS,
+  GSC_CONNECTOR_SLUG,
+  notifyDesktopComposioConnectionSettled,
+  openDesktopExternalComposioConnectWindow,
+} from "@/lib/desktopComposioConnect"
+
+describe("desktopComposioConnect", () => {
+  const originalDesktop = window.dittoDesktop
+  const openExternal = vi.fn()
+  const windowOpen = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    openExternal.mockResolvedValue({ ok: true })
+    windowOpen.mockReturnValue({
+      closed: false,
+      location: { href: "" },
+      close: vi.fn(),
+    })
+    vi.stubGlobal("open", windowOpen)
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        platform: "electron",
+        openExternal,
+      },
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: originalDesktop,
+    })
+  })
+
+  it("opens Google Search Console auth in the Desktop system browser when opted in", async () => {
+    const handle = openComposioConnectPopup(GSC_CONNECTOR_SLUG, {
+      useDesktopSystemBrowser: true,
+    })
+    expect(handle).not.toBeNull()
+    expect(windowOpen).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+
+    handle!.location.href = "https://backend.composio.dev/link/gsc-session"
+    await Promise.resolve()
+
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+      "https://backend.composio.dev/link/gsc-session"
+    )
+    expect(handle!.closed).toBe(false)
+  })
+
+  it("keeps other connectors on the existing popup flow in Desktop", () => {
+    const handle = openComposioConnectPopup("notion")
+    expect(handle).not.toBeNull()
+    expect(windowOpen).toHaveBeenCalledTimes(1)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it("marks handle closed and notifies when Desktop openExternal fails", async () => {
+    openExternal.mockResolvedValueOnce({ ok: false, error: "blocked" })
+    const failed = Promise.withResolvers<void>()
+    const onOpenFailed = vi.fn(() => failed.resolve())
+    const handle = openDesktopExternalComposioConnectWindow({ onOpenFailed })
+
+    handle.location.href = "https://backend.composio.dev/link/gsc-session"
+    await failed.promise
+    expect(onOpenFailed).toHaveBeenCalledTimes(1)
+    expect(handle.closed).toBe(true)
+  })
+
+  it("closes handle when the bound connection settles in the renderer", async () => {
+    const handle = openComposioConnectPopup(GSC_CONNECTOR_SLUG, {
+      useDesktopSystemBrowser: true,
+    })
+    expect(handle).not.toBeNull()
+    bindDesktopComposioConnection(handle, "ca-gsc-42")
+    handle!.location.href = "https://backend.composio.dev/link/gsc-session"
+    await Promise.resolve()
+    expect(handle!.closed).toBe(false)
+
+    // Unrelated connection settlement does not close this handle.
+    notifyDesktopComposioConnectionSettled("ca-other")
+    expect(handle!.closed).toBe(false)
+
+    notifyDesktopComposioConnectionSettled("ca-gsc-42")
+    expect(handle!.closed).toBe(true)
+  })
+
+  it("bounds an abandoned desktop handle lifetime and clears timers on close", async () => {
+    vi.useFakeTimers()
+    try {
+      const handle = openDesktopExternalComposioConnectWindow()
+      handle.location.href = "https://backend.composio.dev/link/gsc-session"
+      await Promise.resolve()
+      expect(handle.closed).toBe(false)
+      expect(vi.getTimerCount()).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(DESKTOP_COMPOSIO_CONNECT_LIFETIME_MS)
+      expect(handle.closed).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+
+      const closedEarly = openDesktopExternalComposioConnectWindow()
+      closedEarly.location.href = "https://backend.composio.dev/link/gsc-early"
+      await Promise.resolve()
+      expect(vi.getTimerCount()).toBe(1)
+      closedEarly.close()
+      expect(closedEarly.closed).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
