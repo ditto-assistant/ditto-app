@@ -240,11 +240,13 @@ async function main() {
     // port) and refuse browser requests, which always carry an Origin.
     const token = crypto.randomBytes(32).toString("hex")
     const server = http.createServer((req, res) => {
-      const auth = String(req.headers.authorization || "")
-      const expected = `Bearer ${token}`
+      // Compare bytes, not UTF-16 lengths: timingSafeEqual throws on a
+      // byte-length mismatch, e.g. a header with a multi-byte character.
+      const auth = Buffer.from(String(req.headers.authorization || ""))
+      const expected = Buffer.from(`Bearer ${token}`)
       const authorized =
         auth.length === expected.length &&
-        crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(expected))
+        crypto.timingSafeEqual(auth, expected)
       if (req.method !== "POST" || req.headers.origin || !authorized) {
         res.statusCode = 403
         res.end("forbidden\n")
