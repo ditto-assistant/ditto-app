@@ -184,8 +184,14 @@ test("device-bound ComputerRelay invokes onRevoked on close 4403", async (t) => 
   assert.equal(relay.status().revoked, true);
 });
 
-test("computer-relay-host enforces API allowlist, local STOP, and suspend/close", async (t) => {
+test("computer-relay-host enforces strict API allowlist, local STOP, account switch, unlink reset, and suspend", async (t) => {
   assert.equal(isAllowedApiBase("https://api.heyditto.ai", false), true);
+  assert.equal(isAllowedApiBase("https://staging-api.heyditto.ai", false), true);
+  assert.equal(isAllowedApiBase("https://pr-42-api.heyditto.ai", false), true);
+  assert.equal(isAllowedApiBase("https://random.heyditto.ai", false), false);
+  assert.equal(isAllowedApiBase("https://api.heyditto.ai:8443", false), false);
+  assert.equal(isAllowedApiBase("https://user:pw@api.heyditto.ai", false), false);
+  assert.equal(isAllowedApiBase("https://api.heyditto.ai?x=1", false), false);
   assert.equal(isAllowedApiBase("https://evil.example.com", false), false);
   assert.equal(isAllowedApiBase("http://127.0.0.1:3400", false), false);
   assert.equal(isAllowedApiBase("http://127.0.0.1:3400", true), true);
@@ -193,7 +199,7 @@ test("computer-relay-host enforces API allowlist, local STOP, and suspend/close"
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-relay-host-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-  const host = createComputerRelayHost({
+  const stoppedHost = createComputerRelayHost({
     userDataDir: tmpDir,
     allowLocal: true,
     getComputerService: () => ({
@@ -201,9 +207,9 @@ test("computer-relay-host enforces API allowlist, local STOP, and suspend/close"
       localPolicy: { status: () => ({ localStopped: true }) },
     }),
   });
-  t.after(() => host.close());
+  t.after(() => stoppedHost.close());
 
-  const res = await host.handle(
+  const res = await stoppedHost.handle(
     "link",
     "u-1",
     "fixture-bearer-credential-123456",
@@ -212,4 +218,67 @@ test("computer-relay-host enforces API allowlist, local STOP, and suspend/close"
   assert.equal(res.ok, true);
   assert.equal(res.value.connected, false);
   assert.equal(res.value.localStopped, true);
+
+  // Account switch replaces existing relay; suspend prevents relink until resume; unlink clears terminal flags.
+  const server = http.createServer();
+  const wss = new WebSocketServer({ server });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const apiBase = `http://127.0.0.1:${server.address().port}`;
+  const seenAuth = [];
+  wss.on("connection", (peer, req) => {
+    seenAuth.push(req.headers.authorization);
+    peer.once("message", () => {
+      peer.send(JSON.stringify({ type: "ready", leaseID: randomUUID() }));
+    });
+  });
+  t.after(async () => {
+    wss.close();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  const host = createComputerRelayHost({
+    userDataDir: tmpDir,
+    allowLocal: true,
+    getDeviceIdentity: async (uid) => ({
+      hasKey: true,
+      deviceId: "dev-switch",
+      hostId: uid === "u-A" ? "11111111-1111-1111-1111-111111111111" : "22222222-2222-2222-2222-222222222222",
+      keyAlg: "ed25519",
+      publicKey: "pub",
+    }),
+    getComputerService: () => ({
+      enabled: true,
+      createSession: async () => ({ tools: [], close: () => {} }),
+    }),
+  });
+  t.after(() => host.close());
+
+  const linkA = await host.handle("link", "u-A", "token-account-A-1234567890", apiBase);
+  assert.equal(linkA.value.connected, true);
+  const linkB = await host.handle("link", "u-B", "token-account-B-1234567890", apiBase);
+  assert.equal(linkB.value.connected, true);
+  assert.deepEqual(seenAuth, [
+    "Bearer token-account-A-1234567890",
+    "Bearer token-account-B-1234567890",
+  ]);
+
+  host.stopForSuspend();
+  assert.equal(host.status().suspended, true);
+  assert.equal(host.status().connected, false);
+  const whileSuspended = await host.handle("link", "u-B", "token-account-B-1234567890", apiBase);
+  assert.equal(whileSuspended.value.suspended, true);
+  assert.equal(whileSuspended.value.connected, false);
+  assert.equal(seenAuth.length, 2);
+
+  await host.resumeAfterSuspend();
+  assert.equal(host.status().suspended, false);
+  assert.equal(host.status().connected, true);
+
+  // Unlink clears terminal flags even if relay previously set authFailed.
+  await host.handle("link", "u-B", "token-account-B-1234567890", "https://evil.example.com");
+  assert.equal(host.status().authFailed, true);
+  const unlinked = await host.handle("unlink");
+  assert.equal(unlinked.value.authFailed, false);
+  assert.equal(unlinked.value.revoked, false);
 });

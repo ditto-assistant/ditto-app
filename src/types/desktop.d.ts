@@ -802,6 +802,7 @@ export interface DesktopComputerRelayStatus {
   connected: boolean
   enabled: boolean
   localStopped: boolean
+  suspended?: boolean
   leaseID: string
   hostId: string
   computerId: string

@@ -35,6 +35,7 @@ export default function DesktopComputerRelayController() {
       let connecting = false
       let reconnect = false
       let blockedByTerminalState = false
+      let pausedBySuspend = false
       let relayConnected = false
       let lastStatusSeq = -1
       let backoffMs = INITIAL_BACKOFF_MS
@@ -60,7 +61,13 @@ export default function DesktopComputerRelayController() {
       }
 
       function scheduleReconnect(immediate = false) {
-        if (disposed || blockedByTerminalState || isOffline()) return
+        if (
+          disposed ||
+          blockedByTerminalState ||
+          pausedBySuspend ||
+          isOffline()
+        )
+          return
         if (immediate) {
           clearRetryTimer()
         } else if (retryTimer !== undefined) {
@@ -80,6 +87,7 @@ export default function DesktopComputerRelayController() {
           if (
             !disposed &&
             !blockedByTerminalState &&
+            !pausedBySuspend &&
             !relayConnected &&
             !isOffline()
           ) {
@@ -89,7 +97,13 @@ export default function DesktopComputerRelayController() {
       }
 
       async function connect() {
-        if (disposed || blockedByTerminalState || isOffline()) return
+        if (
+          disposed ||
+          blockedByTerminalState ||
+          pausedBySuspend ||
+          isOffline()
+        )
+          return
         if (connecting) {
           reconnect = true
           return
@@ -119,10 +133,17 @@ export default function DesktopComputerRelayController() {
             )
             if (!stale && terminal) {
               blockedByTerminalState = true
+              pausedBySuspend = false
+              relayConnected = false
+              clearRetryTimer()
+              clearStableResetTimer()
+            } else if (!stale && res.value.suspended) {
+              pausedBySuspend = true
               relayConnected = false
               clearRetryTimer()
               clearStableResetTimer()
             } else if (!stale && (res.value.connected || !res.value.enabled)) {
+              pausedBySuspend = false
               relayConnected = res.value.connected
             } else if (
               !stale &&
@@ -130,18 +151,35 @@ export default function DesktopComputerRelayController() {
               !blockedByTerminalState &&
               res.value.state === "disconnected"
             ) {
+              pausedBySuspend = false
               scheduleReconnect(false)
             }
-          } else if (!disposed && !blockedByTerminalState) {
+          } else if (
+            res &&
+            !res.ok &&
+            (res.code === "unauthorized" ||
+              res.code === "invalid-operation" ||
+              res.code === "closed")
+          ) {
+            blockedByTerminalState = true
+            relayConnected = false
+            clearRetryTimer()
+            clearStableResetTimer()
+          } else if (!disposed && !blockedByTerminalState && !pausedBySuspend) {
             scheduleReconnect(false)
           }
         } catch {
-          if (!disposed && !blockedByTerminalState) {
+          if (!disposed && !blockedByTerminalState && !pausedBySuspend) {
             scheduleReconnect(false)
           }
         } finally {
           connecting = false
-          if (reconnect && !disposed && !blockedByTerminalState) {
+          if (
+            reconnect &&
+            !disposed &&
+            !blockedByTerminalState &&
+            !pausedBySuspend
+          ) {
             reconnect = false
             scheduleReconnect(false)
           }
@@ -162,11 +200,20 @@ export default function DesktopComputerRelayController() {
           status.localStopped
         ) {
           blockedByTerminalState = true
+          pausedBySuspend = false
           relayConnected = false
           clearRetryTimer()
           clearStableResetTimer()
           return
         }
+        if (status.suspended) {
+          pausedBySuspend = true
+          relayConnected = false
+          clearRetryTimer()
+          clearStableResetTimer()
+          return
+        }
+        pausedBySuspend = false
         if (status.connected) {
           blockedByTerminalState = false
           relayConnected = true
@@ -188,7 +235,7 @@ export default function DesktopComputerRelayController() {
       })
 
       const onOnline = () => {
-        if (disposed || blockedByTerminalState) return
+        if (disposed || blockedByTerminalState || pausedBySuspend) return
         backoffMs = INITIAL_BACKOFF_MS
         if (!relayConnected) {
           scheduleReconnect(true)
@@ -205,6 +252,7 @@ export default function DesktopComputerRelayController() {
         if (
           !relayConnected &&
           !blockedByTerminalState &&
+          !pausedBySuspend &&
           !isOffline() &&
           retryTimer === undefined
         ) {

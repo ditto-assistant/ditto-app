@@ -168,4 +168,62 @@ describe("DesktopComputerRelayController", () => {
     await vi.advanceTimersByTimeAsync(120_000)
     expect(api.link).toHaveBeenCalledTimes(1)
   })
+
+  it("stays paused while suspended and stops retrying on unauthorized IPC failure", async () => {
+    const { api, emit } = makeMockRelayApi()
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+    } as never
+    setMockFlag(true)
+    setMockUser({
+      uid: "u-1",
+      getIdToken: vi.fn().mockResolvedValue("token-12345678901234567890"),
+    })
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(api.link).toHaveBeenCalledTimes(1)
+
+    emit({
+      seq: 3,
+      state: "off",
+      connected: false,
+      enabled: true,
+      localStopped: false,
+      suspended: true,
+      leaseID: "",
+      hostId: "",
+      computerId: "",
+      deviceId: "dev-1",
+      detail: "Mac is asleep or locked; computer relay paused.",
+    })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(api.link).toHaveBeenCalledTimes(1)
+
+    // Once resumed (suspended=false) and disconnected, reconnect resumes;
+    // a hard IPC unauthorized response blocks further retries.
+    ;(api.link as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      code: "unauthorized",
+    })
+    emit({
+      seq: 4,
+      state: "disconnected",
+      connected: false,
+      enabled: true,
+      localStopped: false,
+      suspended: false,
+      leaseID: "",
+      hostId: "",
+      computerId: "",
+      deviceId: "dev-1",
+      detail: "disconnected",
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(api.link).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(api.link).toHaveBeenCalledTimes(2)
+  })
 })

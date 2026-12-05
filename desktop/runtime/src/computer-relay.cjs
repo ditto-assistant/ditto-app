@@ -162,6 +162,10 @@ class ComputerRelay {
             this.stop("Local computer control is disabled for this Mac.", {
               disabled: true,
             });
+          } else if (this.authFailed) {
+            this.stop("Computer relay device authentication failed.", {
+              authFailed: true,
+            });
           } else {
             this.stop(
               "Cloud computer tools are disconnected. Local Ditto Code remains available.",

@@ -6,8 +6,8 @@ const { readOrCreateDesktopDeviceId } = require("./egress-tunnel-host.cjs")
 const OPERATIONS = Object.freeze(["status", "link", "unlink"])
 const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 
-const ALLOWED_PROD_HOST_SUFFIXES = [".heyditto.ai", ".heyditto.dev"]
-const ALLOWED_PROD_HOSTS = new Set(["heyditto.ai", "heyditto.dev"])
+const TRUSTED_API_HOST_RE =
+  /^(?:api|staging-api|(?:pr|be|br)-\d+-api)\.heyditto\.ai$/
 
 function isAllowedApiBase(raw, allowLocal = false) {
   if (typeof raw !== "string" || !raw.trim()) return false
@@ -17,28 +17,19 @@ function isAllowedApiBase(raw, allowLocal = false) {
   } catch {
     return false
   }
-  const host = parsed.hostname.toLowerCase()
-  if (parsed.protocol === "https:") {
-    if (ALLOWED_PROD_HOSTS.has(host)) return true
-    if (ALLOWED_PROD_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
-      return true
-    }
-    if (
-      allowLocal &&
-      (host === "localhost" || host === "127.0.0.1" || host === "::1")
-    ) {
-      return true
-    }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     return false
   }
-  if (
+  const host = parsed.hostname.toLowerCase()
+  const trusted =
+    parsed.protocol === "https:" &&
+    TRUSTED_API_HOST_RE.test(host) &&
+    !parsed.port
+  const local =
     allowLocal &&
-    parsed.protocol === "http:" &&
+    (parsed.protocol === "http:" || parsed.protocol === "https:") &&
     (host === "localhost" || host === "127.0.0.1" || host === "::1")
-  ) {
-    return true
-  }
-  return false
+  return trusted || local
 }
 
 function createComputerRelayHost({
@@ -60,6 +51,7 @@ function createComputerRelayHost({
   }
 
   let closed = false
+  let suspended = false
   let hostSeq = 0
   let connectGen = 0
   let lastCreds = null // { uid, token, apiBase } in memory only
@@ -86,7 +78,7 @@ function createComputerRelayHost({
       ? "connected"
       : base.connecting
         ? "connecting"
-        : !serviceEnabled || localStopped || base.disabled
+        : !serviceEnabled || localStopped || base.disabled || suspended
           ? "off"
           : "disconnected"
     return {
@@ -95,6 +87,7 @@ function createComputerRelayHost({
       connected: Boolean(base.connected),
       enabled: serviceEnabled && !localStopped,
       localStopped,
+      suspended,
       leaseID: base.leaseID || "",
       hostId: base.hostId || "",
       computerId: base.computerId || "",
@@ -116,11 +109,18 @@ function createComputerRelayHost({
     }
   }
 
-  function stopRelay(detail = "Cloud chats are disconnected.", flags = {}) {
+  function stopRelay(
+    detail = "Cloud chats are disconnected.",
+    flags = {},
+    dropRelay = false
+  ) {
     connectGen += 1
     if (relay) {
-      relay.stop(detail)
+      relay.stop(detail, flags)
       lastState = { ...relay.status(), ...flags }
+      if (dropRelay) {
+        relay = null
+      }
     } else {
       lastState = {
         ...lastState,
@@ -137,6 +137,7 @@ function createComputerRelayHost({
   async function linkWithCreds(creds) {
     const gen = ++connectGen
     if (closed || !creds) return status()
+    if (suspended) return status()
     if (!isAllowedApiBase(creds.apiBase, allowLocal)) {
       stopRelay("Refused untrusted API origin for computer relay.", {
         authFailed: true,
@@ -157,7 +158,7 @@ function createComputerRelayHost({
       (typeof getDeviceIdentity === "function"
         ? await getDeviceIdentity(creds.uid)
         : null) || {}
-    if (gen !== connectGen || closed) return status()
+    if (gen !== connectGen || closed || suspended) return status()
 
     const resolvedDeviceId = identity.deviceId || deviceId
     const resolvedHostId = identity.hostId || ""
@@ -172,7 +173,12 @@ function createComputerRelayHost({
       return status()
     }
 
-    if (relay && relay.apiBase === creds.apiBase && relay.status().connected) {
+    if (
+      relay &&
+      relay.uid === creds.uid &&
+      relay.apiBase === creds.apiBase &&
+      relay.status().connected
+    ) {
       return status()
     }
     if (relay) {
@@ -233,12 +239,17 @@ function createComputerRelayHost({
 
     if (operation === "unlink") {
       lastCreds = null
-      stopRelay("Cloud chats are disconnected.", {
-        revoked: false,
-        replaced: false,
-        disabled: false,
-        authFailed: false,
-      })
+      suspended = false
+      stopRelay(
+        "Cloud chats are disconnected.",
+        {
+          revoked: false,
+          replaced: false,
+          disabled: false,
+          authFailed: false,
+        },
+        true
+      )
       return { ok: true, value: status() }
     }
 
@@ -252,12 +263,17 @@ function createComputerRelayHost({
       stopRelay(reason)
     },
     stopForSuspend() {
+      suspended = true
       stopRelay("Mac is asleep or locked; computer relay paused.")
     },
     async resumeAfterSuspend() {
-      if (closed || !lastCreds) return status()
+      suspended = false
+      if (closed || !lastCreds) {
+        publish()
+        return status()
+      }
       const current = status()
-      if (current.revoked || current.replaced || current.authFailed) {
+      if (current.revoked || current.replaced || current.disabled) {
         return current
       }
       return linkWithCreds(lastCreds)

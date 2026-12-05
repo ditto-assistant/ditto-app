@@ -101,13 +101,16 @@ export function registerComputerRelay(
     }
   )
 
+  let screenLocked = false
   powerMonitor.on("suspend", () => {
     host?.stopForSuspend()
   })
   powerMonitor.on("lock-screen", () => {
+    screenLocked = true
     host?.stopForSuspend()
   })
   powerMonitor.on("resume", () => {
+    if (screenLocked) return
     void host
       ?.resumeAfterSuspend()
       .catch((error) =>
@@ -115,6 +118,7 @@ export function registerComputerRelay(
       )
   })
   powerMonitor.on("unlock-screen", () => {
+    screenLocked = false
     void host
       ?.resumeAfterSuspend()
       .catch((error) =>
