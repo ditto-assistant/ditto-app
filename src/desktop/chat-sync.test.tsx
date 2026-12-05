@@ -24,6 +24,8 @@ import {
   DesktopChatSync,
   DiscordAccountCloudSyncControl,
   DiscordChatSyncHeaderButton,
+  LocalChannelDataFlowContract,
+  LocalChannelPrivacyModes,
   LocalChatCloudSync,
 } from "./chat-sync"
 
@@ -559,6 +561,132 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
         "acct-legacy-stop",
         false
       )
+    })
+  })
+
+  it("renders both privacy modes and the 3-line Data Flow Contract accurately without claiming E2EE for cloud inference", () => {
+    const onDemand = render(() => (
+      <>
+        <LocalChannelPrivacyModes activeMode="on-demand" />
+        <LocalChannelDataFlowContract mode="on-demand" />
+      </>
+    ))
+
+    expect(
+      onDemand.getByText("On-demand only (default — stays on this device)")
+    ).toBeTruthy()
+    expect(
+      onDemand.getByText("Vault-encrypted cloud memory (opt-in)")
+    ).toBeTruthy()
+    expect(
+      onDemand.getByTestId("privacy-mode-on-demand").getAttribute("data-active")
+    ).toBe("true")
+    expect(
+      onDemand
+        .getByTestId("privacy-mode-cloud-vault")
+        .getAttribute("data-active")
+    ).toBe("false")
+
+    const contract = onDemand.getByTestId("local-channel-data-flow-contract")
+    expect(contract.getAttribute("data-mode")).toBe("on-demand")
+    expect(contract.textContent).toMatch(/Credentials/i)
+    expect(contract.textContent).toMatch(/Storage/i)
+    expect(contract.textContent).toMatch(/Inference/i)
+    expect(contract.textContent).toMatch(/Zero message history stored/i)
+    expect(contract.textContent).toMatch(/chosen AI model provider/i)
+    // Never claim E2EE where a cloud LLM reads plaintext.
+    expect(contract.textContent).not.toMatch(/e2ee|end-to-end encrypted/i)
+
+    cleanup()
+
+    const cloudVault = render(() => (
+      <>
+        <LocalChannelPrivacyModes activeMode="cloud-vault" />
+        <LocalChannelDataFlowContract mode="cloud-vault" />
+      </>
+    ))
+    expect(
+      cloudVault
+        .getByTestId("privacy-mode-cloud-vault")
+        .getAttribute("data-active")
+    ).toBe("true")
+    const vaultContract = cloudVault.getByTestId(
+      "local-channel-data-flow-contract"
+    )
+    expect(vaultContract.getAttribute("data-mode")).toBe("cloud-vault")
+    expect(vaultContract.textContent).toMatch(/sealed under your Ditto Vault/i)
+    expect(vaultContract.textContent).toMatch(/Media stays on this device/i)
+    expect(vaultContract.textContent).not.toMatch(/e2ee|end-to-end encrypted/i)
+  })
+
+  it("updates AccountCloudSyncControl active privacy mode and Data Flow Contract when toggling between on-demand and cloud-vault", async () => {
+    installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-gm",
+          provider: "googlemessages",
+          accountId: "gm-1",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ]),
+      chatSyncAccount: vi.fn().mockResolvedValue([
+        {
+          key: "k-gm",
+          provider: "googlemessages",
+          accountId: "gm-1",
+          syncMode: "account",
+          accountEnabled: true,
+          excludedChatIds: [],
+          catalogCount: 5,
+          chats: [],
+          error: "",
+          lastSynced: "2026-12-04T20:00:00Z",
+          queued: false,
+        },
+      ]),
+    })
+
+    const { getByTestId, getByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <AccountCloudSyncControl
+          provider="googlemessages"
+          accountId="gm-1"
+          accountLabel="Pixel 10"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Enable cloud sync")).toBeTruthy()
+      expect(
+        getByTestId("privacy-mode-on-demand").getAttribute("data-active")
+      ).toBe("true")
+      expect(
+        getByTestId("local-channel-data-flow-contract").getAttribute(
+          "data-mode"
+        )
+      ).toBe("on-demand")
+    })
+
+    await fireEvent.click(getByText("Enable cloud sync"))
+
+    await waitFor(() => {
+      expect(
+        getByTestId("privacy-mode-cloud-vault").getAttribute("data-active")
+      ).toBe("true")
+      expect(
+        getByTestId("local-channel-data-flow-contract").getAttribute(
+          "data-mode"
+        )
+      ).toBe("cloud-vault")
     })
   })
 })

@@ -1317,6 +1317,15 @@ describe("Local Discord organized directory UI", () => {
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
       expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+      expect(
+        surface.getByText("On-demand only (default — stays on this device)")
+      ).toBeTruthy()
+      expect(
+        surface.getByText("Vault-encrypted cloud memory (opt-in)")
+      ).toBeTruthy()
+      expect(
+        surface.getByTestId("local-channel-data-flow-contract")
+      ).toBeTruthy()
     })
 
     // Primary flow: Sign in with Google -> emoji pairing card.
