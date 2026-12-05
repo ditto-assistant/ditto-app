@@ -768,6 +768,8 @@ export interface DesktopEgressTunnelStatus {
   revoked?: boolean
   authFailed?: boolean
   deviceId?: string
+  deviceKind?: string
+  leaseExpiresAt?: string
   seq?: number
   activeStreams: number
   totalStreams: number
