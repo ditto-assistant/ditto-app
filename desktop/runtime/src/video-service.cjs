@@ -15,6 +15,9 @@ const { ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video
 // outcome attaches to the job that is already running.
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+// Scene names follow the engine and manifest (scene-compile SCENE_NAME):
+// letters, digits, - and _, e.g. "s1_intro". Still a single path segment.
+const SCENE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REPO_KEY = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_.-]{1,100}$/;
 const SIM_ID = /^sim_[a-f0-9]{32}$/;
 const JOB_ID = /^job_[a-f0-9]{32}$/;
@@ -103,7 +106,7 @@ const TOOL_DEFS = [
     properties: {
       slug: SLUG_PROP,
       repo: REPO_PROP,
-      scene: strProp("Scene name.", { pattern: SLUG.source }),
+      scene: strProp("Scene name: letters, digits, - and _.", { pattern: SCENE_NAME.source }),
       steps: { type: "array", items: { type: "object" } },
     },
     required: ["slug", "scene", "steps"],
@@ -125,7 +128,7 @@ const TOOL_DEFS = [
       slug: SLUG_PROP,
       repo: REPO_PROP,
       simId: SIM_PROP,
-      scenes: { type: "array", items: { type: "string", pattern: SLUG.source } },
+      scenes: { type: "array", items: { type: "string", pattern: SCENE_NAME.source } },
     },
     required: ["slug", "simId"],
   },
@@ -1268,7 +1271,9 @@ class VideoService {
   // ---- project tools -------------------------------------------------------
 
   async sceneWrite(args) {
-    const scene = this.slugOf(args.scene, "scene");
+    if (typeof args.scene !== "string" || !SCENE_NAME.test(args.scene))
+      fail("video_invalid_slug", `scene must match ${SCENE_NAME.source}.`);
+    const scene = args.scene;
     if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 500)
       fail("video_invalid_arguments", "steps must be a non-empty array of at most 500 steps.");
     this.requireDeps(["video-engine"]);
@@ -1300,7 +1305,7 @@ class VideoService {
 
   async sceneRecord(args) {
     const sim = this.sim(args.simId);
-    if (args.scenes !== undefined && (!Array.isArray(args.scenes) || args.scenes.some((s) => !SLUG.test(String(s)))))
+    if (args.scenes !== undefined && (!Array.isArray(args.scenes) || args.scenes.some((s) => typeof s !== "string" || !SCENE_NAME.test(s))))
       fail("video_invalid_arguments", "scenes must be scene names.");
     const project = await this.project({ ...args, repo: args.repo ?? sim.repo });
     if (project.repo !== sim.repo) fail("video_invalid_arguments", "The simulator belongs to another repo.");

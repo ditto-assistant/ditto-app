@@ -674,3 +674,24 @@ test("voice omits creditsUsed unless the engine reports it; deliver finds the cu
   const delivered = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
   assert.equal(delivered.state, "succeeded");
 });
+
+test("scene names follow the engine: underscores pass, path segments do not", async (t) => {
+  const engine = fakeEngine({
+    sceneCompile: async (options) => {
+      const file = path.join(options.project, "scenes", `${options.scene}.ts`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "");
+      return { file, record: "generated" };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const ok = await svc.call("video_scene_write", { slug: "launch", scene: "s1_list", steps: [{ hold: 100 }] });
+  assert.equal(ok.isError, undefined, JSON.stringify(structured(ok)));
+  assert.equal(structured(ok).file, path.join(".ditto", "videos", "launch", "scenes", "s1_list.ts"));
+  for (const scene of ["../x", "a/b", "_lead", "x".repeat(65)]) {
+    const refused = await svc.call("video_scene_write", { slug: "launch", scene, steps: [{ hold: 1 }] });
+    assert.equal(structured(refused).code, "video_invalid_slug", scene);
+  }
+  const catalog = svc.tools.find((tool) => tool.name === "video_scene_write");
+  assert.ok(new RegExp(catalog.inputSchema.properties.scene.pattern).test("s1_list"));
+});
