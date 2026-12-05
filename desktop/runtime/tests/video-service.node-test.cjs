@@ -11,7 +11,7 @@ const {
   readTomlTable,
   repoKeyFromRemote,
 } = require("../src/video-service.cjs");
-const { createVideoEngine, childEnv, ENGINE_ARGS } = require("../src/video-engine.cjs");
+const { createVideoEngine, childEnv, devEngineBin, ENGINE_ARGS, voiceEnv } = require("../src/video-engine.cjs");
 
 const TOKEN = "synthetic-ditto-id-token-0123456789abcdef";
 
@@ -345,10 +345,10 @@ test("missing dependencies return video_dependency_missing with the install comm
   assert.equal(structured(result).code, "video_dependency_missing");
   assert.equal(structured(result).install, "brew install ffmpeg");
 
-  const real = createVideoEngine({ whichImpl: () => null, chromiumCheck: () => false });
+  const real = createVideoEngine({ whichImpl: () => null, chromiumCheck: () => false, devBinImpl: () => null });
   assert.deepEqual(real.missing(["video-engine"]), {
     dependency: "video-engine",
-    install: "bun add -g @heyditto/video-engine",
+    install: "from a ditto-app checkout: bun add -g ./packages/video-engine",
   });
   assert.equal(real.missing(["chromium"]).install, "bunx playwright install chromium");
 });
@@ -384,12 +384,15 @@ test("the user's token reaches the TTS child by env only, never argv, logs or er
   assert.match(text, /\[redacted\]/);
   assert.equal(spawned.length, 1);
   assert.equal(spawned[0].args.some((arg) => arg.includes(TOKEN)), false);
-  assert.equal(spawned[0].env.DITTO_API_TOKEN, TOKEN);
+  assert.equal(spawned[0].env.DITTO_TOKEN, TOKEN);
+  assert.equal(spawned[0].env.DITTO_API_BASE, "https://api.heyditto.ai");
+  assert.deepEqual(spawned[0].args.slice(0, 2), ["tts", fs.realpathSync(path.join(spawned[0].args[1]))]);
   assert.equal(spawned[0].env.DITTO_SECRET_FROM_PARENT, undefined);
   assert.equal(JSON.stringify(policy.log).includes(TOKEN), false);
   assert.equal(JSON.stringify(svc.status()).includes(TOKEN), false);
   // No engine command line can carry a token: argv builders take none.
-  assert.equal(JSON.stringify(ENGINE_ARGS.voice({ project: "p", work: "w", apiBase: "b" })).includes("token"), false);
+  assert.equal(JSON.stringify(ENGINE_ARGS.voice({ project: "p", work: "w" })).includes("token"), false);
+  assert.deepEqual(Object.keys(voiceEnv({ token: "t", apiBase: "b" })), ["DITTO_TOKEN", "DITTO_API_BASE"]);
   assert.equal(childEnv({}, { SECRET: TOKEN, PATH: "/bin" }).SECRET, undefined);
 });
 
@@ -445,4 +448,229 @@ test("the catalog lists every contract tool with observe/act hints", () => {
   );
   const observe = CATALOG.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name);
   assert.deepEqual(observe, ["video_sim_snapshot", "video_cut_inspect", "video_cut_qa", "video_job_status"]);
+});
+
+// A job's result: inline when it finished quickly, else from video_job_status.
+async function jobOutcome(svc, started) {
+  const status =
+    started.state === "running"
+      ? structured(await svc.call("video_job_status", { jobId: started.jobId, waitSec: 5 }))
+      : started;
+  return status.result ?? status;
+}
+
+// ---- the real engine CLI ----------------------------------------------------
+
+// A child that prints `stdout` (the engine's --json line) and exits.
+function engineChild({ stdout = "", stderr = "", code = 0 } = {}) {
+  const child = fakeChild();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  setImmediate(() => {
+    if (stderr) child.stderr.emit("data", stderr);
+    if (stdout) child.stdout.emit("data", stdout);
+    child.emit("close", code);
+  });
+  return child;
+}
+
+function realEngine(respond, extra = {}) {
+  const spawned = [];
+  const engine = createVideoEngine({
+    whichImpl: (bin) => (bin === "video-engine" ? null : `/usr/local/bin/${bin}`),
+    devBinImpl: () => "/checkout/packages/video-engine/bin/video-engine",
+    chromiumCheck: () => true,
+    env: { PATH: "/usr/bin", HOME: "/home/someone" },
+    home: "/home/someone",
+    spawnImpl: (bin, args, options) => {
+      spawned.push({ bin, args, env: options.env });
+      return engineChild(respond(args));
+    },
+    ...extra,
+  });
+  return { engine, spawned };
+}
+
+const ok = (command, result) => ({
+  stdout: `${JSON.stringify({ ok: true, command, engineVersion: "0.1.0", result })}\n`,
+});
+const err = (command, code, message, exitCode = 1) => ({
+  stdout: `${JSON.stringify({ ok: false, command, engineVersion: "0.1.0", error: { code, message, exitCode } })}\n`,
+  code: exitCode,
+});
+
+test("engine argv matches the video-engine CLI: positional project, --sim-url, new subcommands", () => {
+  assert.deepEqual(ENGINE_ARGS.sceneCompile({ project: "/p", scene: "s1", stepsFile: "/t/s.json" }), [
+    "scene-compile",
+    "/p",
+    "--scene",
+    "s1",
+    "--steps",
+    "/t/s.json",
+  ]);
+  assert.deepEqual(ENGINE_ARGS.manifestPatch({ project: "/p", patchFile: "/t/p.json" }), [
+    "manifest-patch",
+    "/p",
+    "--patch",
+    "/t/p.json",
+  ]);
+  assert.deepEqual(
+    ENGINE_ARGS.simSnapshot({ url: "http://127.0.0.1:3011", route: "/a", out: "/o.jpg", maxBytes: 1048576, journal: "/j" }),
+    ["sim-snapshot", "--sim-url", "http://127.0.0.1:3011", "--route", "/a", "--out", "/o.jpg", "--max-bytes", "1048576", "--journal", "/j"],
+  );
+  assert.deepEqual(ENGINE_ARGS.simControl({ url: "http://127.0.0.1:1", op: "scenario", argsFile: "/a.json", journal: "/j" }), [
+    "sim-control",
+    "--sim-url",
+    "http://127.0.0.1:1",
+    "--op",
+    "scenario",
+    "--args",
+    "/a.json",
+    "--journal",
+    "/j",
+  ]);
+  assert.deepEqual(ENGINE_ARGS.record({ project: "/p", work: "/w", url: "http://127.0.0.1:1", scenes: ["a", "b"], journal: "/j" }), [
+    "record",
+    "/p",
+    "--work",
+    "/w",
+    "--sim-url",
+    "http://127.0.0.1:1",
+    "--scenes",
+    "a,b",
+    "--sim-journal",
+    "/j",
+  ]);
+  assert.deepEqual(ENGINE_ARGS.voice({ project: "/p", work: "/w" }), ["tts", "/p", "--work", "/w"]);
+  assert.deepEqual(ENGINE_ARGS.build({ project: "/p", work: "/w", audioOnly: true }), ["build", "/p", "--work", "/w", "--audio-only"]);
+  assert.deepEqual(ENGINE_ARGS.inspect({ project: "/p", work: "/w", at: [1.5, 3], out: "/o.jpg", maxBytes: 9 }), [
+    "inspect",
+    "/p",
+    "--work",
+    "/w",
+    "--at",
+    "1.5,3",
+    "--out",
+    "/o.jpg",
+    "--max-bytes",
+    "9",
+  ]);
+  assert.deepEqual(ENGINE_ARGS.qa({ project: "/p", work: "/w" }), ["qa", "/p", "--work", "/w"]);
+});
+
+test("the engine envelope: result on ok, mapped and scrubbed error codes otherwise", async () => {
+  const { engine, spawned } = realEngine((args) => {
+    if (args[0] === "qa") return ok("qa", { lufs: -16, pass: true });
+    if (args[0] === "build")
+      return err("build", "video_dependency_missing", "ffmpeg is not installed; install it with: brew install ffmpeg", 127);
+    if (args[0] === "tts")
+      return err("tts", "step_failed", `tts failed for ${TOKEN} in /home/someone/.ditto/studio/x`, 2);
+    return { stdout: "not json", code: 0 };
+  });
+  assert.deepEqual(await engine.engine("qa", { project: "/p", work: "/w" }), { lufs: -16, pass: true });
+  assert.equal(spawned[0].bin, "/checkout/packages/video-engine/bin/video-engine");
+  assert.deepEqual(spawned[0].args, ["qa", "/p", "--work", "/w", "--json"]);
+
+  await assert.rejects(engine.engine("build", { project: "/p", work: "/w" }), (e) => {
+    assert.equal(e.code, "video_dependency_missing");
+    assert.equal(e.install, "brew install ffmpeg");
+    return true;
+  });
+  await assert.rejects(
+    engine.engine("voice", { project: "/p", work: "/w" }, { secrets: [TOKEN], extraEnv: voiceEnv({ token: TOKEN, apiBase: "b" }) }),
+    (e) => {
+      assert.equal(e.code, "video_tool_failed");
+      assert.equal(e.engineCode, "step_failed");
+      assert.equal(e.message.includes(TOKEN), false);
+      assert.equal(e.message.includes("/home/someone"), false);
+      assert.match(e.message, /\[redacted\] in ~\/\.ditto/);
+      return true;
+    },
+  );
+  await assert.rejects(engine.engine("inspect", { project: "/p", work: "/w", at: "scenes", out: "/o", maxBytes: 1 }), (e) => {
+    assert.equal(e.code, "video_tool_failed");
+    return true;
+  });
+});
+
+test("the engine is found on PATH first, then in a ditto-app checkout", () => {
+  const onPath = createVideoEngine({ whichImpl: (bin) => `/opt/bin/${bin}`, devBinImpl: () => "/dev/engine" });
+  assert.equal(onPath.missing(["video-engine"]), null);
+  const devOnly = createVideoEngine({ whichImpl: () => null, devBinImpl: () => "/dev/engine" });
+  assert.equal(devOnly.missing(["video-engine"]), null);
+  // This test runs from a ditto-app checkout, so the dev lookup finds it.
+  const found = devEngineBin(__dirname);
+  if (fs.existsSync(path.resolve(__dirname, "../../../packages/video-engine/bin/video-engine")))
+    assert.equal(found, path.resolve(__dirname, "../../../packages/video-engine/bin/video-engine"));
+  assert.equal(devEngineBin(os.tmpdir()), null);
+});
+
+test("sim tools share one control journal per simulator, dropped when it stops", async (t) => {
+  const engine = fakeEngine({
+    simControl: async () => ({ ok: true, state: { scenario: "busy" } }),
+    simSnapshot: async (options) => {
+      fs.writeFileSync(options.out, Buffer.from([0xff, 0xd8, 0xff]));
+      return { a11yTree: "- heading", screenshot: options.out, inflight: [] };
+    },
+    record: async () => ({ scenes: [{ name: "s1", durationSec: 2, events: 3 }], durationSec: 2, events: 3 }),
+  });
+  const spawnImpl = (_bin, args) => {
+    const child = fakeChild();
+    if (args[1] === "bun run build") setImmediate(() => child.emit("close", 0));
+    return child;
+  };
+  const { svc } = await service(t, {
+    engine,
+    spawnImpl,
+    fetchImpl: async () => ({ status: 200 }),
+    config: '[simulator]\nbuild = "bun run build"\nserve = "bun run serve"\nurl = "http://127.0.0.1:3999"\n',
+  });
+  const { simId } = structured(await svc.call("video_sim_start", { repo: "example-org/demo-app" }));
+  const control = structured(await svc.call("video_sim_control", { simId, op: "scenario", args: { name: "busy" } }));
+  assert.deepEqual(control, { ok: true, state: { scenario: "busy" } });
+  await svc.call("video_sim_snapshot", { simId });
+  const recorded = structured(await svc.call("video_scene_record", { slug: "launch", simId }));
+  const finished = await jobOutcome(svc, recorded);
+  assert.equal(finished.events, 3);
+  assert.equal(finished.durationSec, 2);
+  assert.deepEqual(finished.locatorFailures, []);
+
+  const journals = engine.calls.map((c) => c.options.journal);
+  assert.equal(journals.length, 3);
+  assert.ok(journals[0].endsWith(`${simId}.journal.jsonl`));
+  assert.ok(journals.every((j) => j === journals[0]));
+  fs.writeFileSync(journals[0], '{"op":"scenario","args":{}}\n');
+  await svc.call("video_sim_stop", { simId });
+  assert.equal(fs.existsSync(journals[0]), false);
+});
+
+test("voice omits creditsUsed unless the engine reports it; deliver finds the cut via build/result.json", async (t) => {
+  const engine = fakeEngine({
+    voice: async () => ({ lines: [{ key: "s1", durSec: 1.5, aligned: true, source: "ditto" }] }),
+  });
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    return { ok: true, status: 201, json: async () => ({ id: `id-${body.originalFilename || body.path}` }) };
+  };
+  const { svc } = await service(t, { engine, fetchImpl });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  const voiced = structured(await svc.call("video_voice_render", { slug: "launch" }));
+  const done = await jobOutcome(svc, voiced);
+  assert.deepEqual(done.lines, [{ key: "s1", durSec: 1.5, aligned: true }]);
+  assert.equal("creditsUsed" in done, false);
+  assert.deepEqual(engine.calls[0].ctx.extraEnv, { DITTO_TOKEN: TOKEN, DITTO_API_BASE: "https://api.heyditto.ai" });
+
+  // The manifest's output name, not the slug, as the engine reports it.
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "out"), { recursive: true });
+  fs.mkdirSync(path.join(work, "build"), { recursive: true });
+  const mp4 = path.join(work, "out", "Launch-Demo.mp4");
+  fs.writeFileSync(mp4, "mp4");
+  fs.writeFileSync(mp4.replace(/\.mp4$/, ".srt"), "1\n");
+  fs.writeFileSync(
+    path.join(work, "build", "result.json"),
+    JSON.stringify({ mp4, srt: mp4.replace(/\.mp4$/, ".srt"), durationSec: 1, audioOnly: false }),
+  );
+  const delivered = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(delivered.state, "succeeded");
 });

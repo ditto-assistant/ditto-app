@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
-const { ToolRunError, childEnv, createVideoEngine } = require("./video-engine.cjs");
+const { ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video-engine.cjs");
 
 // Video Studio: video_* tools that cloud agents call over the Local Computers
 // relay (docs/architecture/video-studio-bridge.md). The cloud never sends a
@@ -974,6 +974,13 @@ class VideoService {
       const job = this.jobs.get(this.jobsByKey.get(sim.jobKey));
       if (job?.result?.simId === id) this.jobsByKey.delete(sim.jobKey);
     }
+    // The control journal is this simulator's state; a new one starts clean.
+    if (sim.journal)
+      try {
+        fs.rmSync(sim.journal, { force: true });
+      } catch {
+        /* already gone */
+      }
     sim.killTree("SIGTERM");
     const timer = setTimeout(() => sim.killTree("SIGKILL"), 5000);
     timer.unref?.();
@@ -1007,7 +1014,10 @@ class VideoService {
     const [owner, name] = sim.repo.split("/");
     await fsp.mkdir(this.workRoot, { recursive: true, mode: 0o700 });
     const workDir = await confinedDir(fs.realpathSync(this.workRoot), [owner, name, "_sim"]);
-    return { workDir };
+    // One control journal per running simulator: the engine replays it on
+    // every fresh page (see video-engine.cjs).
+    sim.journal = path.join(workDir, `${sim.id}.journal.jsonl`);
+    return { workDir, journal: sim.journal };
   }
 
   async simSnapshot(args) {
@@ -1022,6 +1032,7 @@ class VideoService {
       route: args.route,
       out,
       maxBytes: MAX_IMAGE_BYTES,
+      journal: scratch.journal,
     });
     const image = await this.imageContent(result.screenshot || out, scratch.workDir);
     await fsp.rm(out, { force: true });
@@ -1038,7 +1049,12 @@ class VideoService {
     const scratch = await this.simScratch(sim);
     const argsFile = await this.writeScratch(scratch, "control", JSON.stringify(args.args ?? {}));
     try {
-      const result = await this.engine.engine("simControl", { url: sim.baseUrl, op: args.op, argsFile });
+      const result = await this.engine.engine("simControl", {
+        url: sim.baseUrl,
+        op: args.op,
+        argsFile,
+        journal: scratch.journal,
+      });
       return { ok: result.ok === true, ...(result.state !== undefined ? { state: result.state } : {}) };
     } finally {
       await fsp.rm(argsFile, { force: true });
@@ -1085,6 +1101,7 @@ class VideoService {
     const project = await this.project({ ...args, repo: args.repo ?? sim.repo });
     if (project.repo !== sim.repo) fail("video_invalid_arguments", "The simulator belongs to another repo.");
     this.requireDeps(["video-engine", "chromium"]);
+    const { journal } = await this.simScratch(sim);
     const inputs = await fingerprintDir(project.projectDir);
     const job = await this.startJob(
       "video_scene_record",
@@ -1094,7 +1111,7 @@ class VideoService {
         this.engine
           .engine(
             "record",
-            { project: project.projectDir, work: project.workDir, url: sim.baseUrl, scenes: args.scenes },
+            { project: project.projectDir, work: project.workDir, url: sim.baseUrl, scenes: args.scenes, journal },
             { signal, onProgress: progress },
           )
           .then((result) => ({
@@ -1120,18 +1137,21 @@ class VideoService {
         this.engine
           .engine(
             "voice",
-            { project: project.projectDir, work: project.workDir, apiBase: credentials.apiBase },
+            { project: project.projectDir, work: project.workDir },
             {
               signal,
               onProgress: progress,
               // The token reaches the child through its env only.
-              extraEnv: { DITTO_API_TOKEN: credentials.token },
+              extraEnv: voiceEnv(credentials),
               secrets: [credentials.token],
             },
           )
           .then((result) => ({
-            lines: Array.isArray(result.lines) ? result.lines : [],
-            creditsUsed: result.creditsUsed ?? 0,
+            lines: Array.isArray(result.lines)
+              ? result.lines.map(({ key, durSec, aligned }) => ({ key, durSec, aligned: aligned === true }))
+              : [],
+            // Reported only when the engine knows what the narration cost.
+            ...(typeof result.creditsUsed === "number" ? { creditsUsed: result.creditsUsed } : {}),
           })),
     );
     return this.jobResult(job);
@@ -1178,7 +1198,7 @@ class VideoService {
       async ({ signal, progress }) => {
         const result = await this.engine.engine(
           "build",
-          { project: project.projectDir, work: project.workDir, output: project.slug, audioOnly: args.audioOnly === true },
+          { project: project.projectDir, work: project.workDir, audioOnly: args.audioOnly === true },
           { signal, onProgress: progress },
         );
         const mp4 = insideRoots(result.mp4, [project.workDir]);
@@ -1228,6 +1248,7 @@ class VideoService {
       captionIssues: Array.isArray(result.captionIssues) ? result.captionIssues : [],
       flagAudit: result.flagAudit ?? null,
       durationSec: result.durationSec ?? null,
+      ...(typeof result.pass === "boolean" ? { pass: result.pass } : {}),
     };
   }
 
@@ -1253,8 +1274,7 @@ class VideoService {
     if (typeof args.title !== "string" || !args.title.trim() || args.title.length > 200)
       fail("video_invalid_arguments", "title must be 1 to 200 characters.");
     const project = await this.project(args, { create: false });
-    const mp4 = insideRoots(path.join("out", `${project.slug}.mp4`), [project.workDir]);
-    const srt = insideRoots(path.join("out", `${project.slug}.srt`), [project.workDir]);
+    const { mp4, srt } = builtCut(project);
     if (!mp4 || !srt) fail("video_input_missing", "Build the cut with video_cut_build before delivering it.");
     const credentials = this.credentials;
     if (!credentials) fail("video_auth_required", "Sign in to Ditto Desktop to deliver to your Library.");
@@ -1309,6 +1329,27 @@ class VideoService {
     );
     return this.jobResult(job);
   }
+}
+
+// The finished cut: the engine's build/result.json names it (the manifest's
+// `output`); a cut named after the slug is the fallback. Both stay in the
+// work dir.
+function builtCut(project) {
+  let built = null;
+  try {
+    built = JSON.parse(fs.readFileSync(path.join(project.workDir, "build", "result.json"), "utf8"));
+  } catch {
+    /* no build yet */
+  }
+  if (built && typeof built.mp4 === "string" && typeof built.srt === "string") {
+    const mp4 = insideRoots(built.mp4, [project.workDir]);
+    const srt = insideRoots(built.srt, [project.workDir]);
+    if (mp4 && srt) return { mp4, srt };
+  }
+  return {
+    mp4: insideRoots(path.join("out", `${project.slug}.mp4`), [project.workDir]),
+    srt: insideRoots(path.join("out", `${project.slug}.srt`), [project.workDir]),
+  };
 }
 
 function isVideoToolName(name) {

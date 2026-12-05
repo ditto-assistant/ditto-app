@@ -5,29 +5,40 @@ const { spawn } = require("node:child_process");
 
 // The only file that knows the command lines of the local video tools. Video
 // Studio (video-service.cjs) calls these functions; an interface change in the
-// video engine CLI (@heyditto/video-engine, DITTO-3581) or the OmniSynth CLI
-// touches this file and its tests only.
+// video engine CLI (@heyditto/video-engine, packages/video-engine, DITTO-3581)
+// or the OmniSynth CLI touches this file and its tests only.
 //
-// Engine CLI contract assumed here (one subcommand per tool, `--json` prints a
-// single JSON object on stdout; progress is written to stderr as JSON lines
-// `{"progress":0.42}`; exit code 0 means success):
+// Engine CLI (packages/video-engine/README.md). Every call passes --json; the
+// engine prints exactly one stdout line, {ok: true, command, engineVersion,
+// ..., result} or {ok: false, ..., error: {code, message, exitCode}}, and
+// stage logs go to stderr.
 //
-//   video-engine scene compile  --project D --scene S --steps F --json        -> {file}
-//   video-engine manifest patch --project D --patch F --json                  -> {ok, errors[]}
-//   video-engine sim snapshot   --url U [--route R] --out F --max-bytes N --json
-//                                                       -> {a11yTree, screenshot, inflight}
-//   video-engine sim control    --url U --op O --args F --json                -> {ok, state?}
-//   video-engine record  --project D --work W --url U [--scenes a,b] --json
-//                                                       -> {events, durationSec, locatorFailures[]}
-//   video-engine voice   --project D --work W --provider ditto --api-base B --json
-//                                                       -> {lines[], creditsUsed}
-//                        (bearer token in env DITTO_API_TOKEN, never argv)
-//   video-engine build   --project D --work W --output SLUG [--audio-only] --json
-//                                                       -> {mp4, srt, durationSec, lufs}
-//   video-engine inspect --project D --work W --at 1.5,3|scenes --out F --max-bytes N --json
-//                                                       -> {contactSheet, frames[]}
-//   video-engine qa      --project D --work W --json
-//                                                       -> {lufs, overlaps[], captionIssues[], flagAudit, durationSec}
+//   video-engine scene-compile  <project> --scene S --steps F             -> {file, record}
+//   video-engine manifest-patch <project> --patch F                       -> {ok, errors[]}
+//   video-engine sim-snapshot --sim-url U [--route R] --out F --max-bytes N --journal J
+//                                                 -> {a11yTree, screenshot, inflight}
+//   video-engine sim-control  --sim-url U --op O --args F --journal J     -> {ok, state?}
+//   video-engine record  <project> --work W --sim-url U [--scenes a,b] --sim-journal J
+//                                                 -> {scenes[], durationSec, events}
+//   video-engine tts     <project> --work W       -> {lines: [{key, durSec, aligned, source}]}
+//                        (DITTO_TOKEN and DITTO_API_BASE in env, never argv)
+//   video-engine build   <project> --work W [--audio-only]
+//                                                 -> {mp4, srt, durationSec, lufs, truePeakDb, audioOnly}
+//   video-engine inspect <project> --work W --at 1.5,3|scenes --out F --max-bytes N
+//                                                 -> {contactSheet, frames[]}
+//   video-engine qa      <project> --work W       -> {mp4, srt, durationSec, lufs, truePeakDb,
+//                                                     cues, captionIssues[], overlaps[], pass}
+//
+// Simulator state lives in the page and every engine call opens a fresh one,
+// so Desktop owns one control journal per running simulator (`journal`
+// below): sim-control appends to it, sim-snapshot and record replay it.
+//
+// Error codes: video_dependency_missing passes through (with its install
+// command); every other engine code becomes video_tool_failed with the
+// message scrubbed of secrets and local paths.
+//
+// The engine is `video-engine` on PATH, else, in a dev build running from a
+// ditto-app checkout, the checkout's packages/video-engine/bin/video-engine.
 //
 // OmniSynth 0.2.1: `omnisynth render <file.strudel> --out <wav> --json`.
 
@@ -38,7 +49,7 @@ const KILL_GRACE_MS = 5000;
 const DEPENDENCIES = Object.freeze({
   "video-engine": {
     bins: ["video-engine"],
-    install: "bun add -g @heyditto/video-engine",
+    install: "from a ditto-app checkout: bun add -g ./packages/video-engine",
   },
   uv: { bins: ["uv"], install: "brew install uv" },
   ffmpeg: { bins: ["ffmpeg"], install: "brew install ffmpeg" },
@@ -76,6 +87,25 @@ function which(bin, env = process.env, home = os.homedir()) {
   return null;
 }
 
+// Dev builds run from a ditto-app checkout (desktop/runtime/src); the
+// checkout's engine works without a global install. Packaged apps have none.
+function devEngineBin(start = __dirname) {
+  let dir = start;
+  for (let i = 0; i < 6; i++) {
+    const candidate = path.join(dir, "packages", "video-engine", "bin", "video-engine");
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      /* not here */
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
 function chromiumInstalled(home = os.homedir()) {
   const cache = path.join(home, "Library", "Caches", "ms-playwright");
   try {
@@ -95,11 +125,37 @@ function childEnv(extra = {}, env = process.env, home = os.homedir()) {
   return { ...base, ...extra };
 }
 
-function redact(text, secrets) {
+function redact(text, secrets, home = os.homedir()) {
   let out = String(text || "");
   for (const secret of secrets || [])
     if (typeof secret === "string" && secret.length >= 8) out = out.split(secret).join("[redacted]");
+  if (home && home.length > 1) out = out.split(home).join("~");
   return out;
+}
+
+// The engine's --json envelope, or null when stdout holds none.
+function parseEnvelope(stdout) {
+  const value = parseJsonOutput(stdout);
+  if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.ok !== "boolean") return null;
+  return value;
+}
+
+// Maps an engine error to a Video Studio error. Only a missing dependency
+// keeps its own code; its message names the install command.
+function engineError(error, secrets, home = os.homedir()) {
+  const code = typeof error?.code === "string" ? error.code : "internal";
+  const message = redact(typeof error?.message === "string" ? error.message : "", secrets, home).trim().slice(0, 2000);
+  if (code === "video_dependency_missing") {
+    const install = /install it with: (.+)$/m.exec(message)?.[1]?.trim();
+    return new ToolRunError("video_dependency_missing", message || "A video dependency is not installed.", {
+      ...(install ? { install } : {}),
+    });
+  }
+  return new ToolRunError(
+    "video_tool_failed",
+    `The video engine failed (${code})${message ? `: ${message}` : "."}`,
+    { engineCode: code },
+  );
 }
 
 function parseJsonOutput(stdout) {
@@ -130,7 +186,17 @@ class ToolRunError extends Error {
 function runProcess(
   bin,
   args,
-  { cwd, env, signal, onProgress, secrets = [], spawnImpl = spawn, killImpl = process.kill } = {},
+  {
+    cwd,
+    env,
+    signal,
+    onProgress,
+    secrets = [],
+    envelope = false,
+    home = os.homedir(),
+    spawnImpl = spawn,
+    killImpl = process.kill,
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -196,12 +262,24 @@ function runProcess(
         reject(new ToolRunError("video_job_cancelled", String(signal.reason || "cancelled")));
         return;
       }
+      if (envelope) {
+        const env = parseEnvelope(stdout);
+        if (env?.ok === true && env.result && typeof env.result === "object" && !Array.isArray(env.result)) {
+          resolve(env.result);
+          return;
+        }
+        if (env?.ok === false) {
+          reject(engineError(env.error, secrets, home));
+          return;
+        }
+      }
       const parsed = parseJsonOutput(stdout);
       if (code !== 0) {
         const detail = redact(
           (parsed && typeof parsed.error === "string" ? parsed.error : stderr).trim().slice(-2000),
           secrets,
-        );
+          home,
+        ).trim();
         reject(
           new ToolRunError(
             "video_tool_failed",
@@ -225,63 +303,45 @@ function csv(value) {
 
 // Builds argv per tool. Pure, so tests can check that no secret is ever argv.
 const ENGINE_ARGS = {
-  sceneCompile: ({ project, scene, stepsFile }) => [
-    "scene",
-    "compile",
-    "--project",
-    project,
-    "--scene",
-    scene,
-    "--steps",
-    stepsFile,
-  ],
-  manifestPatch: ({ project, patchFile }) => ["manifest", "patch", "--project", project, "--patch", patchFile],
-  simSnapshot: ({ url, route, out, maxBytes }) => [
-    "sim",
-    "snapshot",
-    "--url",
+  sceneCompile: ({ project, scene, stepsFile }) => ["scene-compile", project, "--scene", scene, "--steps", stepsFile],
+  manifestPatch: ({ project, patchFile }) => ["manifest-patch", project, "--patch", patchFile],
+  simSnapshot: ({ url, route, out, maxBytes, journal }) => [
+    "sim-snapshot",
+    "--sim-url",
     url,
     ...(route ? ["--route", route] : []),
     "--out",
     out,
     "--max-bytes",
     String(maxBytes),
+    ...(journal ? ["--journal", journal] : []),
   ],
-  simControl: ({ url, op, argsFile }) => ["sim", "control", "--url", url, "--op", op, "--args", argsFile],
-  record: ({ project, work, url, scenes }) => [
+  simControl: ({ url, op, argsFile, journal }) => [
+    "sim-control",
+    "--sim-url",
+    url,
+    "--op",
+    op,
+    "--args",
+    argsFile,
+    ...(journal ? ["--journal", journal] : []),
+  ],
+  record: ({ project, work, url, scenes, journal }) => [
     "record",
-    "--project",
     project,
     "--work",
     work,
-    "--url",
+    "--sim-url",
     url,
     ...(scenes?.length ? ["--scenes", csv(scenes)] : []),
+    ...(journal ? ["--sim-journal", journal] : []),
   ],
-  voice: ({ project, work, apiBase }) => [
-    "voice",
-    "--project",
-    project,
-    "--work",
-    work,
-    "--provider",
-    "ditto",
-    "--api-base",
-    apiBase,
-  ],
-  build: ({ project, work, output, audioOnly }) => [
-    "build",
-    "--project",
-    project,
-    "--work",
-    work,
-    "--output",
-    output,
-    ...(audioOnly ? ["--audio-only"] : []),
-  ],
+  // Video Studio's voice is the engine's tts stage with the ditto provider;
+  // the token and API base travel in env (voiceEnv), never argv.
+  voice: ({ project, work }) => ["tts", project, "--work", work],
+  build: ({ project, work, audioOnly }) => ["build", project, "--work", work, ...(audioOnly ? ["--audio-only"] : [])],
   inspect: ({ project, work, at, out, maxBytes }) => [
     "inspect",
-    "--project",
     project,
     "--work",
     work,
@@ -292,8 +352,13 @@ const ENGINE_ARGS = {
     "--max-bytes",
     String(maxBytes),
   ],
-  qa: ({ project, work }) => ["qa", "--project", project, "--work", work],
+  qa: ({ project, work }) => ["qa", project, "--work", work],
 };
+
+// The env the tts stage reads for the ditto provider.
+function voiceEnv({ token, apiBase }) {
+  return { DITTO_TOKEN: token, DITTO_API_BASE: apiBase };
+}
 
 function omnisynthRenderArgs({ input, out, seconds }) {
   return [
@@ -313,17 +378,24 @@ function createVideoEngine({
   home = os.homedir(),
   whichImpl = (bin) => which(bin, env, home),
   chromiumCheck = () => chromiumInstalled(home),
+  devBinImpl = () => devEngineBin(),
 } = {}) {
+  const engineBin = () => whichImpl("video-engine") || devBinImpl();
   const missing = (names) => {
     for (const name of names) {
       const dep = DEPENDENCIES[name];
-      const present = name === "chromium" ? chromiumCheck() : dep.bins.every((bin) => whichImpl(bin));
+      const present =
+        name === "chromium"
+          ? chromiumCheck()
+          : name === "video-engine"
+            ? !!engineBin()
+            : dep.bins.every((bin) => whichImpl(bin));
       if (!present) return { dependency: name, install: dep.install };
     }
     return null;
   };
   const engine = (operation, options, { signal, onProgress, extraEnv = {}, secrets = [] } = {}) => {
-    const bin = whichImpl("video-engine");
+    const bin = engineBin();
     if (!bin)
       throw new ToolRunError("video_dependency_missing", "The video engine CLI is not installed.", {
         dependency: "video-engine",
@@ -335,6 +407,8 @@ function createVideoEngine({
       signal,
       onProgress,
       secrets,
+      envelope: true,
+      home,
       spawnImpl,
       killImpl,
     });
@@ -407,7 +481,11 @@ module.exports = {
   childEnv,
   chromiumInstalled,
   createVideoEngine,
+  devEngineBin,
+  engineError,
   omnisynthRenderArgs,
+  parseEnvelope,
+  voiceEnv,
   parseJsonOutput,
   redact,
   runProcess,
