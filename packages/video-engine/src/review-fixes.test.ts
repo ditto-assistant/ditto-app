@@ -130,6 +130,27 @@ describe("readSimJournal", () => {
     expect(() => readSimJournal(f)).toThrow("line 2 is not JSON")
   })
 
+  test("skips a torn final line that has no newline yet", () => {
+    const f = join(tmp(), "sim.journal")
+    const done = JSON.stringify({ op: "clock", args: { t: 1 } })
+    writeFileSync(f, `${done}\n{"op":"scen`)
+    expect(readSimJournal(f)).toEqual([{ op: "clock", args: { t: 1 } }])
+    // A complete record that merely lacks its newline is still read.
+    writeFileSync(f, `${done}\n${done}`)
+    expect(readSimJournal(f)).toHaveLength(2)
+  })
+
+  test("a malformed interior line, or a terminated bad tail, stays fatal", () => {
+    const f = join(tmp(), "sim.journal")
+    const done = JSON.stringify({ op: "clock", args: {} })
+    writeFileSync(f, `{oops\n${done}`)
+    expect(() => readSimJournal(f)).toThrow("line 1 is not JSON")
+    writeFileSync(f, `${done}\n{oops\n`)
+    expect(() => readSimJournal(f)).toThrow("line 2 is not JSON")
+    writeFileSync(f, `${done}\n{"op":"eval","args":{}}`)
+    expect(() => readSimJournal(f)).toThrow("line 2 has an unsupported op")
+  })
+
   test("keeps the supported ops", () => {
     const f = join(tmp(), "sim.journal")
     writeFileSync(f, `${JSON.stringify({ op: "scenario", args: { id: 1 } })}\n`)
