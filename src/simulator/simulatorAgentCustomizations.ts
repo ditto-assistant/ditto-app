@@ -5,7 +5,7 @@ import {
   type PixelColor,
   type PixelShape,
   storedPixelLook,
-} from "@/components/shell/PixelAvatar"
+} from "@/lib/pixelAvatarCustomization"
 import type { SimulatorChatAgentRow } from "./mockChatState"
 
 const STORAGE_KEY = "ditto-simulator-agent-customizations"
