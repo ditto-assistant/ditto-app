@@ -36,7 +36,10 @@ import type {
   AgentArtifactAttachment,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import type { ShareVisibility } from "@/api/artifactShares"
@@ -318,6 +321,24 @@ export default function FilePreview(props: {
           ? (props.target.artifact ?? undefined)
           : undefined))
   )
+  const loadPdfFallback = createMemo(() => {
+    const file = artifact()
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (!file || kg === undefined || !uid) return undefined
+
+    return async (signal: AbortSignal): Promise<Blob> => {
+      if (authUser()?.uid !== uid || activeKgID() !== kg) {
+        throw new DOMException("The file workspace changed", "AbortError")
+      }
+      const response = await fetchAgentArtifactContent(
+        file.agentId || "main",
+        file.id,
+        { kg, signal }
+      )
+      return response.blob()
+    }
+  })
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
   )
@@ -2806,6 +2827,9 @@ export default function FilePreview(props: {
                 onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
+                loadPdfFallback={loadPdfFallback()}
+                downloading={fileDownload.downloading(file().id)}
+                onDownload={() => download()}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2963,6 +2987,9 @@ function ArtifactPreview(props: {
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
+  loadPdfFallback?: (signal: AbortSignal) => Promise<Blob>
+  downloading?: boolean
+  onDownload?: () => Promise<void>
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
@@ -3164,7 +3191,7 @@ function ArtifactPreview(props: {
           </Show>
         </div>
       </Match>
-      <Match when={props.displayKind === "pdf" && !!openURL()}>
+      <Match when={props.displayKind === "pdf"}>
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
         <Loading
@@ -3175,8 +3202,11 @@ function ArtifactPreview(props: {
           }
         >
           <PdfPreview
-            url={openURL()}
+            url={openURL() ?? ""}
             filename={props.artifact.title || props.artifact.path}
+            loadFallback={props.loadPdfFallback}
+            downloading={props.downloading}
+            onDownload={props.onDownload}
             class="pdf-preview"
           />
         </Loading>
