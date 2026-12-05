@@ -1379,7 +1379,7 @@ function mergeUniqueStrings(existing, added) {
   return [...new Set([...(Array.isArray(existing) ? existing : []), ...(Array.isArray(added) ? added : [])])];
 }
 
-function resolveTargetBrowserKeychain(runtime) {
+function resolveTargetBrowserKeychain(runtime, launchOptions = {}) {
   const status = runtime?.status?.() || {};
   const discovery = runtime?.discoverBrowsers?.() || {};
   const candidates = [
@@ -1387,15 +1387,22 @@ function resolveTargetBrowserKeychain(runtime) {
     ...(Array.isArray(discovery.fallbacks) ? discovery.fallbacks : []),
     ...(discovery.recommended ? [discovery.recommended] : []),
   ];
-  const activeBinary =
+  const runningBinary =
+    runtime?.isRunning?.() && typeof status.binaryPath === "string"
+      ? status.binaryPath.trim()
+      : "";
+  const configuredBinary =
+    typeof launchOptions?.binaryPath === "string" ? launchOptions.binaryPath.trim() : "";
+  const fallbackStatusBinary =
     typeof status.binaryPath === "string" ? status.binaryPath.trim() : "";
+  const effectiveBinary = runningBinary || configuredBinary || fallbackStatusBinary;
 
   let matched = null;
-  if (activeBinary) {
-    matched = candidates.find((b) => b && b.binaryPath === activeBinary) || null;
+  if (effectiveBinary) {
+    matched = candidates.find((b) => b && b.binaryPath === effectiveBinary) || null;
     if (!matched) {
       const err = new Error(
-        "Cannot import saved passwords because the active Ditto Browser binary does not match a known Keychain Safe Storage service.",
+        "Cannot import saved passwords because the target Ditto Browser binary does not match a known Keychain Safe Storage service.",
       );
       err.code = "unsupported_target_keychain";
       throw err;
@@ -1441,6 +1448,7 @@ class BrowserProfileImporter {
     maxHistoryUrls = MAX_HISTORY_URLS,
     maxHistoryVisits = MAX_HISTORY_VISITS,
     launchOptions = {},
+    isRevoked = () => false,
   } = {}) {
     if (!runtime || typeof runtime.getProfileDir !== "function") {
       throw new Error("BrowserProfileImporter requires a BrowserRuntime instance.");
@@ -1448,6 +1456,7 @@ class BrowserProfileImporter {
     this.runtime = runtime;
     this.localPolicy = localPolicy;
     this.platform = platform;
+    this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.homeDir = homeDir;
     this.tempBaseDir = tempBaseDir;
     this.sourceBrowsers = sourceBrowsers;
@@ -1474,6 +1483,14 @@ class BrowserProfileImporter {
       });
     } catch {
       // Never abort import on listener failure.
+    }
+  }
+
+  _throwIfRevoked() {
+    if (this.isRevoked()) {
+      const err = new Error("Browser import was cancelled because this device was revoked.");
+      err.code = "device_revoked";
+      throw err;
     }
   }
 
@@ -1695,9 +1712,11 @@ class BrowserProfileImporter {
     };
 
     try {
+      this._throwIfRevoked();
       const safeTargetProfileDir = await ensureSafeProfileDir(this.runtime.getProfileDir());
       const targetDefaultDir = path.join(safeTargetProfileDir, "Default");
       await fsp.mkdir(targetDefaultDir, { recursive: true, mode: 0o700 });
+      this._throwIfRevoked();
 
       // 1. Copy only selected source files into a private 0700 temp directory so
       //    live browser SQLite locks never block or corrupt the source profile.
@@ -1765,7 +1784,8 @@ class BrowserProfileImporter {
         }
 
         if (copied.passwords) {
-          const targetKeychain = resolveTargetBrowserKeychain(this.runtime);
+          this._throwIfRevoked();
+          const targetKeychain = resolveTargetBrowserKeychain(this.runtime, this.launchOptions);
           if (targetKeychain.service === sourceProfile.keychainService) {
             targetKey = Buffer.from(sourceKey);
           } else {
@@ -1833,6 +1853,7 @@ class BrowserProfileImporter {
       }
 
       // 4. Bookmarks merge (idempotent).
+      this._throwIfRevoked();
       if (copied.bookmarks) {
         this._emitProgress("bookmarks", 38, "Merging bookmarks…");
         const bmRes = mergeBookmarksFiles(
@@ -1914,6 +1935,7 @@ class BrowserProfileImporter {
       }
 
       // 8. Cookies: decrypt in memory and inject via CDP Storage.setCookies over the P4b pipe.
+      this._throwIfRevoked();
       if (copied.cookies) {
         this._emitProgress("cookies", 70, "Decrypting cookies locally…");
         const parsedCookies = readCookiesFromCopiedDb(
@@ -1926,7 +1948,9 @@ class BrowserProfileImporter {
         counts.cookies.failed = parsedCookies.decryptFailed;
 
         if (parsedCookies.cookies.length > 0) {
+          this._throwIfRevoked();
           await this.runtime.ensureRunning(this.launchOptions);
+          this._throwIfRevoked();
           closedForOfflineMerge = false;
           const injectRes = await this._injectCookiesOverCdp(parsedCookies.cookies);
           counts.cookies.imported = injectRes.imported;
@@ -2006,7 +2030,7 @@ class BrowserProfileImporter {
         },
         code,
       );
-      if (closedForOfflineMerge && wasRunning) {
+      if (closedForOfflineMerge && wasRunning && !this.isRevoked()) {
         await this.runtime.ensureRunning(this.launchOptions).catch(() => {});
       }
       throw err;
@@ -2097,6 +2121,9 @@ class BrowserProfileImporter {
                   domain: c.domain,
                   path: c.path || "/",
                 };
+                if (c.partitionKey !== undefined && c.partitionKey !== null) {
+                  delParams.partitionKey = c.partitionKey;
+                }
                 try {
                   if (pageSessionId) {
                     await this.runtime.sendCdp("Network.deleteCookies", delParams, {

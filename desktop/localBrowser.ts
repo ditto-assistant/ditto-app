@@ -177,6 +177,7 @@ export function registerLocalBrowser(
         localPolicy: options.getLocalPolicy(),
         onProgress: (progress: unknown) => emitImportProgress(progress),
         logError: options.logError,
+        isRevoked: () => revoking,
       })
     }
     return { runtime, driver, importer }
@@ -186,15 +187,21 @@ export function registerLocalBrowser(
   const runPendingWipeIfNeeded = () => {
     const marker = pendingWipePath()
     if (!existsSync(marker)) return
+    revoking = true
     const { runtime: rt } = ensureInstances()
-    void rt
+    const op = rt
       .wipeProfile()
       .then(() => {
         rmSync(marker, { force: true })
+        revoking = false
       })
       .catch((error) => {
         options.logError("Pending revoked browser profile wipe failed", error)
       })
+      .finally(() => {
+        if (activeImportOp === op) activeImportOp = null
+      })
+    activeImportOp = op
   }
 
   if (app.isReady()) {
@@ -249,6 +256,8 @@ export function registerLocalBrowser(
         } catch {
           // Ignore marker cleanup errors.
         }
+        // Wipe finished cleanly; allow future enrollment in this Electron session.
+        revoking = false
       })
       .catch((error) => {
         options.logError("Browser profile wipe on device revoke failed", error)
@@ -366,7 +375,15 @@ export function registerLocalBrowser(
           }
           case "close":
             return { ok: true, value: await rt.close("user_closed") }
-          case "wipe-profile":
+          case "wipe-profile": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "A revocation profile wipe is already in progress for this device.",
+              }
+            }
             if (activeImportOp) {
               return {
                 ok: false,
@@ -375,7 +392,14 @@ export function registerLocalBrowser(
                   "Wait for the active browser import to finish before wiping the profile.",
               }
             }
-            return { ok: true, value: await rt.wipeProfile() }
+            const op = rt.wipeProfile()
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
+          }
           case "get-window-bounds": {
             const targetId = typeof args[0] === "string" ? args[0] : undefined
             return { ok: true, value: await rt.getWindowBounds(targetId) }

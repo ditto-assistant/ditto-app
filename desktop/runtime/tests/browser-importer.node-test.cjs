@@ -632,6 +632,15 @@ test("full import handles WAL-locked DB, v24 cookies, re-encrypted passwords, ze
   assert.equal(fs.existsSync(path.join(targetProfileDir, MANIFEST_FILENAME)), false);
   assert.equal(runtime.storedCookies.length, 1);
   assert.equal(runtime.storedCookies[0].name, "organic_session");
+  // Verify CHIPS partitionKey was forwarded when deleting the partitioned cookie.
+  const deleteHostCall = runtime.cdpCalls.find(
+    (c) => c.method === "Network.deleteCookies" && c.params.name === "__Host-sid",
+  );
+  assert.ok(deleteHostCall, "expected Network.deleteCookies call for __Host-sid");
+  assert.deepEqual(deleteHostCall.params.partitionKey, {
+    topLevelSite: "https://example.com",
+    hasCrossSiteAncestor: false,
+  });
 });
 
 test("old cookie DB version (v20) imports cleanly and wrong key fails cleanly with temp cleanup", async (t) => {

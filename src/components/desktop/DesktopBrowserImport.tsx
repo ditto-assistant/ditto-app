@@ -283,20 +283,26 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                   "Keychain access was cancelled. Choose Allow when macOS prompts to import encrypted items."
                 )
               )
-            : res.code === "wrong_key"
+            : res.code === "keychain_not_found"
               ? t(
                   msg(
-                    "Could not decrypt encrypted items with the Keychain key for this profile."
+                    "Could not find this browser's Safe Storage key in macOS Keychain. Open that browser once and try again."
                   )
                 )
-              : res.code === "unsupported_target_keychain"
+              : res.code === "wrong_key"
                 ? t(
                     msg(
-                      "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
+                      "Could not decrypt encrypted items with the Keychain key for this profile."
                     )
                   )
-                : res.error ||
-                  t(msg("Browser import did not complete. Try again."))
+                : res.code === "unsupported_target_keychain"
+                  ? t(
+                      msg(
+                        "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
+                      )
+                    )
+                  : res.error ||
+                    t(msg("Browser import did not complete. Try again."))
         setErrorMessage(errText)
         toast.error(errText)
         return

@@ -328,10 +328,15 @@ function decryptChromiumValue(encryptedInput, keyBuf, options = {}) {
         crypto.timingSafeEqual(plainBuf.subarray(0, DOMAIN_HASH_BYTES), expectedHash);
 
       if (requireDomainHash) {
-        if (!hasMatchingPrefix) {
+        if (hasMatchingPrefix) {
+          valueSlice = plainBuf.subarray(DOMAIN_HASH_BYTES);
+        } else if (isPlausibleDecryptedUtf8(plainBuf)) {
+          // Chrome 130+ DBs can still contain legacy rows written before the
+          // domain-hash migration; accept valid unhashed plaintext as Chromium does.
+          valueSlice = plainBuf;
+        } else {
           return { ok: false, skipped: false, reason: "domain_hash_mismatch" };
         }
-        valueSlice = plainBuf.subarray(DOMAIN_HASH_BYTES);
       } else if (hasMatchingPrefix) {
         valueSlice = plainBuf.subarray(DOMAIN_HASH_BYTES);
       }

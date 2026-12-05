@@ -537,6 +537,13 @@ const LocalComputerTabContent: Component = () => {
     ) {
       return t(msg("Chrome not installed"))
     }
+    if (!current.running && current.state === "crashed") {
+      const parts = [
+        current.browserName || t(msg("Chrome")),
+        current.error || t(msg("Crashed")),
+      ]
+      return parts.join(" · ")
+    }
     const parts = [
       current.browserName || t(msg("Chrome")),
       current.running ? t(msg("Running")) : t(msg("Ready")),

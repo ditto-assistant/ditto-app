@@ -38,6 +38,15 @@ test("PBKDF2 key derivation + v10 AES-128-CBC round-trips old cookie DB (v20) an
   assert.equal(decV24.ok, true);
   assert.equal(decV24.value, "session-token-v24-abc");
 
+  // Legacy un-migrated row inside a Chrome 130+ (v24) DB falls back to unhashed plaintext.
+  const decLegacyInV24 = decryptChromiumValue(encV20, key, {
+    kind: "cookie",
+    hostKey: ".example.com",
+    dbVersion: CHROME_DOMAIN_HASH_MIN_DB_VERSION,
+  });
+  assert.equal(decLegacyInV24.ok, true);
+  assert.equal(decLegacyInV24.value, "session-token-v20-xyz");
+
   // Domain hash mismatch on v24 DB must fail closed (never leak raw hash bytes as cookie value).
   const mismatch = decryptChromiumValue(encV24, key, {
     kind: "cookie",
