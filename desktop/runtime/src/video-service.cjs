@@ -1417,13 +1417,19 @@ class VideoService {
     if (args.audioOnly !== undefined && typeof args.audioOnly !== "boolean")
       fail("video_invalid_arguments", "audioOnly must be a boolean.");
     const project = await this.project(args);
-    this.requireDeps(["video-engine", "uv", "ffmpeg"]);
+    const audioOnly = args.audioOnly === true;
+    // A full build composites the recording into browser chrome, which the
+    // engine's chrome stage renders with Chromium; an audio-only remix keeps
+    // the picture it already has.
+    this.requireDeps(audioOnly ? ["video-engine", "uv", "ffmpeg"] : ["video-engine", "uv", "ffmpeg", "chromium"]);
     const inputs = await fingerprintDir(project.projectDir);
     const job = await this.startJob(
       "video_cut_build",
       `${project.repo}#${project.slug}`,
-      { audioOnly: args.audioOnly === true, inputs },
+      { audioOnly, inputs },
       async ({ signal, progress }) => {
+        if (!audioOnly)
+          await this.engine.engine("chrome", { project: project.projectDir, work: project.workDir }, { signal });
         const result = await this.engine.engine(
           "build",
           { project: project.projectDir, work: project.workDir, audioOnly: args.audioOnly === true },

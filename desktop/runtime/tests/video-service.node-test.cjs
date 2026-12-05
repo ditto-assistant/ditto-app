@@ -728,3 +728,52 @@ test("a Kokoro narration runs signed out and never sees the token", async (t) =>
   fs.writeFileSync(path.join(project, "video.json"), JSON.stringify({ tts: { provider: "ditto" } }));
   assert.equal(structured(await svc.call("video_voice_render", { slug: "launch" })).code, "video_auth_required");
 });
+
+test("a full cut build renders the browser chrome first; audio-only does not", async (t) => {
+  const engine = fakeEngine({
+    build: async (options) => {
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "launch.mp4"), "x");
+      fs.writeFileSync(path.join(options.work, "out", "launch.srt"), "x");
+      return { mp4: "out/launch.mp4", srt: "out/launch.srt" };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch" })));
+  assert.deepEqual(
+    engine.calls.map((c) => c.op),
+    ["chrome", "build"],
+  );
+  assert.deepEqual(Object.keys(engine.calls[0].options).sort(), ["project", "work"]);
+  assert.deepEqual(ENGINE_ARGS.chrome({ project: "/p", work: "/w" }), ["chrome", "/p", "--work", "/w"]);
+  await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true })));
+  assert.deepEqual(
+    engine.calls.map((c) => c.op),
+    ["chrome", "build", "build"],
+  );
+  // Without Chromium a full build reports the missing dependency up front.
+  engine.missing = (names) => (names.includes("chromium") ? { dependency: "chromium", install: "bunx playwright install chromium" } : null);
+  const refused = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: false, computer: "x" }));
+  assert.equal(refused.code, "video_dependency_missing");
+});
+
+test("a failed stage's last stderr lines reach the error, scrubbed", async () => {
+  const { engine } = realEngine(() => ({
+    ...err("build", "step_failed", "build exited with code 1"),
+    stderr: [
+      '{"progress":0.5}',
+      "Traceback (most recent call last):",
+      `  File "/home/someone/ditto/build.py", line 104, in <module> ${TOKEN}`,
+      "FileNotFoundError: /home/someone/.ditto/studio/x/chrome/mask_full.png",
+      "",
+    ].join("\n"),
+  }));
+  await assert.rejects(engine.engine("build", { project: "/p", work: "/w" }, { secrets: [TOKEN] }), (e) => {
+    assert.equal(e.code, "video_tool_failed");
+    assert.match(e.message, /build exited with code 1 \(.*FileNotFoundError: ~\/\.ditto\/studio\/x\/chrome\/mask_full\.png\)/);
+    assert.equal(e.message.includes(TOKEN), false);
+    assert.equal(e.message.includes("/home/someone"), false);
+    assert.equal(e.message.includes("progress"), false);
+    return true;
+  });
+});
