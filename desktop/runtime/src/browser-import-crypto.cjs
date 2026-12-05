@@ -38,10 +38,15 @@ function execFileBuffer(file, args, options) {
       if (err) {
         zeroBuffer(stdout);
         zeroBuffer(err.stdout);
-        err.stderrBuffer = Buffer.isBuffer(stderr) ? stderr : Buffer.from(String(stderr || ""), "utf8");
+        // Copy stderr into an independent Buffer before zeroing aliases on err.stderr.
+        const copiedStderr = Buffer.isBuffer(stderr)
+          ? Buffer.from(stderr)
+          : Buffer.from(String(stderr || ""), "utf8");
+        zeroBuffer(stderr);
         zeroBuffer(err.stderr);
         delete err.stdout;
         delete err.stderr;
+        err.stderrBuffer = copiedStderr;
         reject(err);
         return;
       }

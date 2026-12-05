@@ -841,3 +841,99 @@ test("rejects unknown target browser keychain for passwords, skips empty/federat
   assert.equal(boundedRes.counts.cookies.failed, 50);
   assert.equal(setCookieCalls, 21, "1 batch call + 20 bounded per-cookie retries");
 });
+
+test("persists partial undo manifest when a later category fails and retains manifest when cookie clear fails", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-imp-partial-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const srcFixture = createSyntheticProfileFixture(tmpDir, {
+    browserId: "chrome",
+    safeStoragePassword: "right-password",
+    cookieDbVersion: 24,
+  });
+
+  // 1. Bookmarks succeed, then cookies fail with wrong_key -> manifest MUST still track imported bookmarks.
+  const partialTargetDir = path.join(tmpDir, "ditto-partial-profile");
+  const partialRuntime = createFakeRuntime(partialTargetDir);
+  const failingCookiesImporter = new BrowserProfileImporter({
+    runtime: partialRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("wrong-password", "utf8"),
+  });
+
+  await assert.rejects(
+    () =>
+      failingCookiesImporter.importProfile({
+        profileId: "chrome:Default",
+        consentConfirmed: true,
+        categories: { bookmarks: true, cookies: true },
+      }),
+    (err) => err.code === "wrong_key",
+  );
+
+  // Undo must still remove the bookmarks committed before cookies failed.
+  const partialStatus = failingCookiesImporter.getImportStatus();
+  assert.equal(partialStatus.hasImportedData, true);
+  assert.equal(partialStatus.trackedCounts.bookmarks, 3); // 2 URLs + 1 folder
+  const partialCleared = await failingCookiesImporter.clearImportedData();
+  assert.equal(partialCleared.cleared.bookmarks, 2);
+  assert.equal(fs.existsSync(path.join(partialTargetDir, MANIFEST_FILENAME)), false);
+
+  // 2. Network.deleteCookies failure during clearImportedData retains manifest and allows retry.
+  const clearTargetDir = path.join(tmpDir, "ditto-clear-retry-profile");
+  const retryRuntime = createFakeRuntime(clearTargetDir);
+  let failCookieDelete = true;
+  const origSendCdp = retryRuntime.sendCdp;
+  retryRuntime.sendCdp = async (method, params) => {
+    if (method === "Network.deleteCookies" && failCookieDelete) {
+      throw new Error("Transient CDP delete failure");
+    }
+    return origSendCdp(method, params);
+  };
+
+  const retryImporter = new BrowserProfileImporter({
+    runtime: retryRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+
+  await retryImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true, bookmarks: true },
+  });
+  assert.equal(retryRuntime.storedCookies.length, 2);
+
+  await assert.rejects(
+    () => retryImporter.clearImportedData(),
+    (err) => err.code === "cookie_clear_failed",
+  );
+  assert.equal(fs.existsSync(path.join(clearTargetDir, MANIFEST_FILENAME)), true);
+  assert.equal(retryRuntime.storedCookies.length, 2);
+
+  // Retry once CDP delete succeeds -> removes both cookies and bookmarks cleanly.
+  failCookieDelete = false;
+  const retryCleared = await retryImporter.clearImportedData();
+  assert.equal(retryCleared.cleared.cookies, 2);
+  assert.equal(retryCleared.cleared.bookmarks, 2);
+  assert.equal(retryRuntime.storedCookies.length, 0);
+  assert.equal(fs.existsSync(path.join(clearTargetDir, MANIFEST_FILENAME)), false);
+});

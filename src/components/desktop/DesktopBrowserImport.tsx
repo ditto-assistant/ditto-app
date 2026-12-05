@@ -186,7 +186,13 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
         const stillExists = discVal.profiles.some((p) => p.id === currentId)
         if (!stillExists) {
           const first = discVal.profiles[0]
-          setSelectedProfileId(first?.id ?? "")
+          if (first) {
+            selectProfile(first)
+          } else {
+            setSelectedProfileId("")
+            setConsentChecked(false)
+            setCategories({ ...DEFAULT_CATEGORIES })
+          }
         }
       } else {
         setDiscovery(null)
@@ -271,8 +277,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
       })
       if (!res.ok) {
         const errText =
-          res.error ||
-          (res.code === "keychain_denied"
+          res.code === "keychain_denied"
             ? t(
                 msg(
                   "Keychain access was cancelled. Choose Allow when macOS prompts to import encrypted items."
@@ -284,7 +289,14 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                     "Could not decrypt encrypted items with the Keychain key for this profile."
                   )
                 )
-              : t(msg("Browser import did not complete. Try again.")))
+              : res.code === "unsupported_target_keychain"
+                ? t(
+                    msg(
+                      "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
+                    )
+                  )
+                : res.error ||
+                  t(msg("Browser import did not complete. Try again."))
         setErrorMessage(errText)
         toast.error(errText)
         return

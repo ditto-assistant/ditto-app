@@ -1684,6 +1684,7 @@ class BrowserProfileImporter {
     let targetKey = null;
     const wasRunning = this.runtime.isRunning();
     let closedForOfflineMerge = false;
+    let persistPartialManifest = () => {};
 
     const counts = {
       cookies: { imported: 0, skippedExpired: 0, skippedProtected: 0, failed: 0 },
@@ -1787,6 +1788,16 @@ class BrowserProfileImporter {
       }
 
       const manifest = readImportManifest(safeTargetProfileDir);
+      let manifestDirty = false;
+      persistPartialManifest = () => {
+        if (!manifestDirty) return;
+        try {
+          writeImportManifest(safeTargetProfileDir, manifest);
+          manifestDirty = false;
+        } catch {
+          // Best-effort persistence on partial progress.
+        }
+      };
       const needsOfflineMerge = Boolean(copied.bookmarks || copied.history || copied.passwords);
 
       // 3. If History or Login Data does not yet exist in a real Chrome profile,
@@ -1830,7 +1841,11 @@ class BrowserProfileImporter {
         );
         counts.bookmarks.imported = bmRes.imported;
         counts.bookmarks.skippedDuplicates = bmRes.skippedDuplicates;
-        manifest.bookmarkGuids = mergeUniqueStrings(manifest.bookmarkGuids, bmRes.addedGuids);
+        if (bmRes.addedGuids.length > 0) {
+          manifest.bookmarkGuids = mergeUniqueStrings(manifest.bookmarkGuids, bmRes.addedGuids);
+          manifestDirty = true;
+          persistPartialManifest();
+        }
       }
 
       // 5. History merge (idempotent).
@@ -1847,14 +1862,18 @@ class BrowserProfileImporter {
         counts.history.imported = histRes.imported;
         counts.history.importedVisits = histRes.importedVisits;
         counts.history.skippedDuplicates = histRes.skippedDuplicates;
-        manifest.historyUrlHashes = mergeUniqueStrings(
-          manifest.historyUrlHashes,
-          histRes.addedUrlHashes,
-        );
-        manifest.historyVisitKeys = mergeUniqueStrings(
-          manifest.historyVisitKeys,
-          histRes.addedVisitKeys,
-        );
+        if (histRes.addedUrlHashes.length > 0 || histRes.addedVisitKeys.length > 0) {
+          manifest.historyUrlHashes = mergeUniqueStrings(
+            manifest.historyUrlHashes,
+            histRes.addedUrlHashes,
+          );
+          manifest.historyVisitKeys = mergeUniqueStrings(
+            manifest.historyVisitKeys,
+            histRes.addedVisitKeys,
+          );
+          manifestDirty = true;
+          persistPartialManifest();
+        }
       }
 
       // 6. Saved passwords merge (decrypted & re-encrypted strictly in memory, never CSV).
@@ -1870,10 +1889,14 @@ class BrowserProfileImporter {
         counts.passwords.skippedDuplicates = pwRes.skippedDuplicates;
         counts.passwords.skippedProtected = pwRes.skippedProtected;
         counts.passwords.failed = pwRes.decryptFailed;
-        manifest.passwordHashes = mergeUniqueStrings(
-          manifest.passwordHashes,
-          pwRes.addedPasswordHashes,
-        );
+        if (pwRes.addedPasswordHashes.length > 0) {
+          manifest.passwordHashes = mergeUniqueStrings(
+            manifest.passwordHashes,
+            pwRes.addedPasswordHashes,
+          );
+          manifestDirty = true;
+          persistPartialManifest();
+        }
       }
 
       // 7. Extensions discovery (Chrome Web Store one-click install list).
@@ -1886,6 +1909,8 @@ class BrowserProfileImporter {
           (e) => e.alreadyInstalled,
         ).length;
         manifest.extensions = discoveredExtensions;
+        manifestDirty = true;
+        persistPartialManifest();
       }
 
       // 8. Cookies: decrypt in memory and inject via CDP Storage.setCookies over the P4b pipe.
@@ -1906,10 +1931,14 @@ class BrowserProfileImporter {
           const injectRes = await this._injectCookiesOverCdp(parsedCookies.cookies);
           counts.cookies.imported = injectRes.imported;
           counts.cookies.failed += injectRes.failed;
-          manifest.cookieHashes = mergeUniqueStrings(
-            manifest.cookieHashes,
-            injectRes.importedHashes,
-          );
+          if (injectRes.importedHashes.length > 0) {
+            manifest.cookieHashes = mergeUniqueStrings(
+              manifest.cookieHashes,
+              injectRes.importedHashes,
+            );
+            manifestDirty = true;
+            persistPartialManifest();
+          }
         }
       }
 
@@ -1965,6 +1994,7 @@ class BrowserProfileImporter {
         syncDisclosure: SYNC_DISCLOSURE,
       };
     } catch (err) {
+      persistPartialManifest();
       const code =
         err && typeof err === "object" && "code" in err ? String(err.code) : "import_failed";
       this._recordAudit(
@@ -2058,6 +2088,8 @@ class BrowserProfileImporter {
               pageSessionId = "";
             }
 
+            let cookieDeleteFailures = 0;
+            const deletedHashes = new Set();
             try {
               for (const c of toDelete) {
                 const delParams = {
@@ -2074,8 +2106,15 @@ class BrowserProfileImporter {
                     await this.runtime.sendCdp("Network.deleteCookies", delParams);
                   }
                   cleared.cookies += 1;
+                  deletedHashes.add(cookieKeyHash(c.domain, c.name, c.path));
+                  deletedHashes.add(
+                    cookieKeyHash(`.${String(c.domain || "").replace(/^\./, "")}`, c.name, c.path),
+                  );
+                  deletedHashes.add(
+                    cookieKeyHash(String(c.domain || "").replace(/^\./, ""), c.name, c.path),
+                  );
                 } catch {
-                  // Best-effort per-cookie deletion.
+                  cookieDeleteFailures += 1;
                 }
               }
             } finally {
@@ -2089,6 +2128,16 @@ class BrowserProfileImporter {
                   .sendCdp("Target.closeTarget", { targetId: createdHelperTargetId })
                   .catch(() => {});
               }
+            }
+            if (cookieDeleteFailures > 0) {
+              // Retain un-deleted cookie hashes in the manifest so a retry can finish clearing them.
+              manifest.cookieHashes = manifest.cookieHashes.filter((h) => !deletedHashes.has(h));
+              writeImportManifest(profileDir, manifest);
+              const err = new Error(
+                `Failed to clear ${cookieDeleteFailures} imported cookie(s) via CDP. Retry Clear imported data to finish.`,
+              );
+              err.code = "cookie_clear_failed";
+              throw err;
             }
           }
         } else {

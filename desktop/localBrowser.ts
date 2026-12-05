@@ -226,14 +226,10 @@ export function registerLocalBrowser(
       )
       return
     }
+    // Wait for any in-flight import/clear operation to settle before wiping the
+    // profile so revocation cannot race active writes or leave recreated files.
     const waitForImport = activeImportOp
-      ? Promise.race([
-          activeImportOp.catch(() => {}),
-          new Promise<void>((resolveTimer) => {
-            const t = setTimeout(resolveTimer, 5_000)
-            t.unref?.()
-          }),
-        ])
+      ? activeImportOp.catch(() => {})
       : Promise.resolve()
     let stopPromise: Promise<void>
     try {
@@ -475,6 +471,22 @@ export function registerLocalBrowser(
             }
           }
           case "import-open-extension": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot open extension install pages while this device is being revoked.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active browser import to finish before opening extension install pages.",
+              }
+            }
             const extId = typeof args[0] === "string" ? args[0].trim() : ""
             return {
               ok: true,
@@ -553,9 +565,9 @@ export function registerLocalBrowser(
         quitDrainScheduled = false
         driver = undefined
         runtime = undefined
-        if (!activeImportOp) {
-          importer = undefined
-        }
+        // Always rebuild importer alongside runtime; activeImportOp already
+        // guards concurrency in this closure and retains the in-flight instance.
+        importer = undefined
       }, 0)
       timer.unref?.()
     })
