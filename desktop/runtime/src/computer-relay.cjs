@@ -309,11 +309,15 @@ class ComputerRelay {
   async createSession() {
     const video = this.videoService?.enabled ? this.videoService.createSession() : null;
     let computer = null;
+    // Computer Use failing to start must not hide Video Studio, and must not
+    // read as "not enabled" either: its own error answers its calls.
+    let computerError = null;
     if (this.service.enabled) {
       try {
         computer = await this.service.createSession();
       } catch (error) {
         if (!video) throw error;
+        computerError = error instanceof Error ? error.message : String(error);
       }
     } else if (!video) throw new Error("Computer Use is not enabled.");
     if (!video) return computer;
@@ -322,7 +326,7 @@ class ComputerRelay {
       tools: [...(computer?.tools || []), ...video.tools],
       call: (name, args) => {
         if (isVideoToolName(name)) return video.call(name, args);
-        if (!computer) throw new Error("Computer Use is not enabled.");
+        if (!computer) throw new Error(computerError || "Computer Use is not enabled.");
         return computer.call(name, args);
       },
       close: () => {

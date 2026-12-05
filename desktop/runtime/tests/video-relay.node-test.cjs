@@ -108,6 +108,26 @@ test("Video Studio alone connects the relay and opens only video tools", async (
   assert.equal(computer.error, "Computer Use stopped or disconnected.");
 });
 
+test("a Computer Use startup failure keeps video tools and reports its own error", async (t) => {
+  const service = fakeComputer();
+  service.createSession = async () => {
+    throw new Error("The Computer Use helper could not start.");
+  };
+  const videoService = fakeVideo();
+  const { relay } = await connect(t, { service, videoService });
+  const session = await relay.createSession();
+  assert.deepEqual(
+    session.tools.map((tool) => tool.name),
+    CATALOG.map((tool) => tool.name),
+  );
+  assert.throws(() => session.call("computer_click", {}), /The Computer Use helper could not start\./);
+  await session.call("video_cut_qa", { slug: "launch" });
+  assert.deepEqual(
+    videoService.calls.map((c) => c.name),
+    ["video_cut_qa"],
+  );
+});
+
 test("both enabled: open lists both catalogs and calls route by name", async (t) => {
   const service = fakeComputer();
   const videoService = fakeVideo();
