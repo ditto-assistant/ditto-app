@@ -35,6 +35,10 @@ class ComputerRelay {
     this.onChange(this.status());
   }
   async link(token) {
+    if (this.service.localPolicy?.status().localStopped) {
+      this.stop("Local computer control is stopped on this Mac.");
+      return this.status();
+    }
     if (!this.service.enabled) {
       this.stop();
       return this.status();
@@ -117,6 +121,21 @@ class ComputerRelay {
     });
   }
   async handle(socket, frame) {
+    if (this.service.localPolicy?.status().localStopped) {
+      this.service.localPolicy.appendLog({
+        toolName:
+          frame?.method === "call" && typeof frame?.params?.name === "string"
+            ? frame.params.name
+            : `relay:${String(frame?.method || "frame")}`,
+        decision: "refused_locally",
+        outcome: "denied",
+        code: "local_stopped",
+        reason: "Local computer control is stopped on this Mac.",
+        args: frame?.method === "call" ? frame?.params?.arguments : undefined,
+      });
+      this.stop("Local computer control is stopped on this Mac.");
+      return;
+    }
     if (
       !UUID.test(frame.id) ||
       !UUID.test(frame.turnID) ||

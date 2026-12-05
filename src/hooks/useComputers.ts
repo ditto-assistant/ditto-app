@@ -1,10 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
 import {
+  buildComputerActionsUrl,
+  buildComputerGrantsUrl,
   buildComputersListUrl,
   type Computer,
+  type ComputerActionRecord,
+  ComputerActionsListSchema,
+  type ComputerGrant,
+  ComputerGrantsListSchema,
   type ComputersList,
   ComputersListSchema,
+  createComputerGrant,
+  revokeComputerGrant,
   selectChatComputer,
   stopAllComputers,
 } from "@/api/computers"
@@ -140,6 +148,8 @@ export function useStopAllComputers(
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["computerGrants"] }),
+        queryClient.invalidateQueries({ queryKey: ["computerActions"] }),
         queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
         queryClient.invalidateQueries({ queryKey: ["hosts"] }),
       ])
@@ -154,14 +164,20 @@ export function useUpdateLocalComputer() {
       hostId: string
       displayName?: string
       computerEnabled?: boolean
+      strictApprovalMode?: boolean
+      auditScreenshotsEnabled?: boolean
     }) =>
       updateHostSettings(params.hostId, {
         displayName: params.displayName,
         computerEnabled: params.computerEnabled,
+        strictApprovalMode: params.strictApprovalMode,
+        auditScreenshotsEnabled: params.auditScreenshotsEnabled,
       }),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["computerGrants"] }),
+        queryClient.invalidateQueries({ queryKey: ["computerActions"] }),
         queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
         queryClient.invalidateQueries({ queryKey: ["hosts"] }),
       ])
@@ -177,9 +193,83 @@ export function useRevokeLocalComputer() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ["computerGrants"] }),
+        queryClient.invalidateQueries({ queryKey: ["computerActions"] }),
         queryClient.invalidateQueries({ queryKey: ["localComputersHosts"] }),
         queryClient.invalidateQueries({ queryKey: ["hosts"] }),
       ])
     },
   }))
+}
+
+export function useComputerGrants(
+  computerId: Accessor<string | null | undefined>,
+  enabled: Accessor<boolean> = () => true
+) {
+  const query = useDittoQuery({
+    queryKey: () => ["computerGrants", computerId() ?? ""] as const,
+    url: () => buildComputerGrantsUrl(computerId() ?? ""),
+    schema: ComputerGrantsListSchema,
+    enabled: () => Boolean(computerId()?.trim()) && enabled(),
+    staleTime: 5_000,
+    retry: 1,
+  })
+  const grants = createMemo<ComputerGrant[]>(
+    () => queryData(query)?.grants ?? []
+  )
+  return { query, grants }
+}
+
+export function useCreateComputerGrant(
+  computerId: Accessor<string | null | undefined>
+) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (params: {
+      maxActionClass: "observe" | "act"
+      appName?: string
+      appBundleId?: string
+      origin?: string
+      durationMinutes: number
+    }) => createComputerGrant(computerId() ?? "", params),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["computerGrants"] }),
+        queryClient.invalidateQueries({ queryKey: ["computerActions"] }),
+        queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+      ])
+    },
+  }))
+}
+
+export function useRevokeComputerGrant() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (grantId: string) => revokeComputerGrant(grantId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["computerGrants"] }),
+        queryClient.invalidateQueries({ queryKey: ["computerActions"] }),
+        queryClient.invalidateQueries({ queryKey: [COMPUTERS_QUERY_KEY] }),
+      ])
+    },
+  }))
+}
+
+export function useComputerActions(
+  computerId: Accessor<string | null | undefined>,
+  enabled: Accessor<boolean> = () => true
+) {
+  const query = useDittoQuery({
+    queryKey: () => ["computerActions", computerId() ?? ""] as const,
+    url: () => buildComputerActionsUrl(computerId() ?? "", { limit: 50 }),
+    schema: ComputerActionsListSchema,
+    enabled: () => Boolean(computerId()?.trim()) && enabled(),
+    staleTime: COMPUTERS_POLL_MS,
+    retry: 1,
+  })
+  const actions = createMemo<ComputerActionRecord[]>(
+    () => queryData(query)?.actions ?? []
+  )
+  return { query, actions }
 }

@@ -7,6 +7,7 @@ const http = require("node:http");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { installComputerHelper } = require("./computer-helper.cjs");
+const { ComputerLocalPolicy } = require("./computer-local-policy.cjs");
 
 // Configuration, permissions, process termination and updater tools stay host-only.
 const TOOLS = new Set([
@@ -35,6 +36,7 @@ const TOOLS = new Set([
   "page",
 ]);
 const MAX_RESULT = 24 * 1024 * 1024;
+const MAX_OBSERVED_ENTRIES = 256;
 const secret = () => randomBytes(32).toString("hex");
 
 function sidecarPaths() {
@@ -128,6 +130,8 @@ class ComputerService {
     launch = launchSidecar,
     terminate = (pid) => process.kill(pid, "SIGTERM"),
     onChange = () => {},
+    localPolicy = null,
+    resolveTarget = null,
   } = {}) {
     this.paths = { ...paths };
     this.bundledApp = paths.app;
@@ -135,12 +139,19 @@ class ComputerService {
     this.launch = launch;
     this.terminate = terminate;
     this.onChange = onChange;
+    this.localPolicy =
+      localPolicy || new ComputerLocalPolicy({ userDataDir: dataDir });
+    this.resolveTarget = typeof resolveTarget === "function" ? resolveTarget : null;
     this.enabled = false;
     this.generation = 0;
     this.sessions = new Map();
     this.sockets = new Set();
     this.callTail = Promise.resolve();
     this.observations = new Map();
+    this.knownAppsByPid = new Map();
+    this.knownWindows = new Map();
+    this.knownWindowsById = new Map();
+    this.frontmostApp = null;
   }
 
   async prepare() {
@@ -314,6 +325,11 @@ class ComputerService {
   }
 
   async enable() {
+    if (this.localPolicy?.status().localStopped) {
+      throw new Error(
+        "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
+      );
+    }
     await this.prepare();
     const status = await this.status();
     if (!status.accessibility || !status.screenRecording)
@@ -348,6 +364,10 @@ class ComputerService {
     ++this.generation;
     this.enabled = false;
     this.observations.clear();
+    this.knownAppsByPid.clear();
+    this.knownWindows.clear();
+    this.knownWindowsById.clear();
+    this.frontmostApp = null;
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     for (const socket of this.sockets) socket.destroy();
@@ -372,7 +392,275 @@ class ComputerService {
     return this.status();
   }
 
+  recordObservedTargets(structured) {
+    if (!structured || typeof structured !== "object") return;
+    const pickString = (...vals) => {
+      for (const v of vals) {
+        if (typeof v === "string" && v.trim()) return v.trim();
+      }
+      return "";
+    };
+    const normalizeBounds = (raw) => {
+      if (!raw || typeof raw !== "object") return null;
+      const x = Number(raw.x ?? raw.left);
+      const y = Number(raw.y ?? raw.top);
+      const width = Number(raw.width ?? raw.w);
+      const height = Number(raw.height ?? raw.h);
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        width <= 0 ||
+        height <= 0
+      )
+        return null;
+      return { x, y, width, height };
+    };
+    const rememberApp = (entry) => {
+      if (!entry || typeof entry !== "object") return;
+      const pid = Number(entry.pid);
+      const appName = pickString(
+        entry.app_name,
+        entry.appName,
+        entry.owner_name,
+        entry.ownerName,
+        entry.name,
+      );
+      const appBundleId = pickString(
+        entry.bundle_id,
+        entry.bundleId,
+        entry.app_bundle_id,
+        entry.appBundleId,
+      );
+      if (Number.isInteger(pid) && pid > 0 && (appName || appBundleId)) {
+        const prev = this.knownAppsByPid.get(pid) || {};
+        this.knownAppsByPid.delete(pid);
+        this.knownAppsByPid.set(pid, {
+          pid,
+          appName: appName || prev.appName || "",
+          appBundleId: appBundleId || prev.appBundleId || "",
+        });
+        while (this.knownAppsByPid.size > MAX_OBSERVED_ENTRIES) {
+          this.knownAppsByPid.delete(this.knownAppsByPid.keys().next().value);
+        }
+      }
+      if (
+        (entry.is_active === true ||
+          entry.active === true ||
+          entry.frontmost === true ||
+          entry.is_frontmost === true) &&
+        (appName || appBundleId)
+      ) {
+        this.frontmostApp = {
+          pid: Number.isInteger(pid) && pid > 0 ? pid : undefined,
+          appName,
+          appBundleId,
+        };
+      }
+    };
+    const rememberWindow = (entry) => {
+      if (!entry || typeof entry !== "object") return;
+      rememberApp(entry);
+      const pid = Number(entry.pid);
+      const windowId = entry.window_id ?? entry.windowId ?? entry.id;
+      const cachedApp =
+        Number.isInteger(pid) && pid > 0 ? this.knownAppsByPid.get(pid) : null;
+      const appName = pickString(
+        entry.app_name,
+        entry.appName,
+        entry.owner_name,
+        entry.ownerName,
+        cachedApp?.appName,
+      );
+      const appBundleId = pickString(
+        entry.bundle_id,
+        entry.bundleId,
+        entry.app_bundle_id,
+        entry.appBundleId,
+        cachedApp?.appBundleId,
+      );
+      const bounds = normalizeBounds(entry.bounds || entry.frame || entry.rect);
+      if (windowId != null && (appName || appBundleId || bounds)) {
+        const record = {
+          pid: Number.isInteger(pid) && pid > 0 ? pid : undefined,
+          windowId,
+          appName,
+          appBundleId,
+          bounds,
+        };
+        if (record.pid != null) {
+          const key = `${record.pid}:${windowId}`;
+          this.knownWindows.delete(key);
+          this.knownWindows.set(key, record);
+          while (this.knownWindows.size > MAX_OBSERVED_ENTRIES) {
+            this.knownWindows.delete(this.knownWindows.keys().next().value);
+          }
+        }
+        const idKey = String(windowId);
+        this.knownWindowsById.delete(idKey);
+        this.knownWindowsById.set(idKey, record);
+        while (this.knownWindowsById.size > MAX_OBSERVED_ENTRIES) {
+          this.knownWindowsById.delete(this.knownWindowsById.keys().next().value);
+        }
+      }
+    };
+
+    if (Array.isArray(structured.apps)) {
+      for (const appEntry of structured.apps) rememberApp(appEntry);
+    }
+    if (Array.isArray(structured.windows)) {
+      for (const winEntry of structured.windows) rememberWindow(winEntry);
+    }
+    if (structured.frontmost_app && typeof structured.frontmost_app === "object") {
+      rememberApp({ ...structured.frontmost_app, frontmost: true });
+    }
+    if (structured.frontmostApp && typeof structured.frontmostApp === "object") {
+      rememberApp({ ...structured.frontmostApp, frontmost: true });
+    }
+    if (structured.app && typeof structured.app === "object") {
+      rememberApp(structured.app);
+    }
+    if (structured.window && typeof structured.window === "object") {
+      rememberWindow(structured.window);
+    }
+    rememberApp(structured);
+    rememberWindow(structured);
+  }
+
+  lookupCachedTarget(args) {
+    const pid = args.pid != null ? Number(args.pid) : null;
+    const windowId = args.window_id ?? args.windowId ?? null;
+    if (pid != null && Number.isInteger(pid) && windowId != null) {
+      const win = this.knownWindows.get(`${pid}:${windowId}`);
+      if (win && (win.appName || win.appBundleId)) {
+        return {
+          appName: win.appName,
+          appBundleId: win.appBundleId,
+          pid,
+          windowId,
+          verified: true,
+        };
+      }
+    }
+    if (pid != null && Number.isInteger(pid)) {
+      const app = this.knownAppsByPid.get(pid);
+      if (app && (app.appName || app.appBundleId)) {
+        return {
+          appName: app.appName,
+          appBundleId: app.appBundleId,
+          pid,
+          verified: true,
+        };
+      }
+    }
+    if (windowId != null) {
+      const win = this.knownWindowsById.get(String(windowId));
+      if (win && (win.appName || win.appBundleId)) {
+        return {
+          appName: win.appName,
+          appBundleId: win.appBundleId,
+          pid: win.pid,
+          windowId,
+          verified: true,
+        };
+      }
+    }
+    if (typeof args.x === "number" && typeof args.y === "number") {
+      for (const win of this.knownWindows.values()) {
+        const b = win.bounds;
+        if (
+          b &&
+          args.x >= b.x &&
+          args.x <= b.x + b.width &&
+          args.y >= b.y &&
+          args.y <= b.y + b.height &&
+          (win.appName || win.appBundleId)
+        ) {
+          return {
+            appName: win.appName,
+            appBundleId: win.appBundleId,
+            pid: win.pid,
+            windowId: win.windowId,
+            verified: true,
+          };
+        }
+      }
+      // Never assume an unbounded frontmost app owns coordinates outside every
+      // observed window: return unverified so state-changing calls fail closed.
+      return { verified: false };
+    }
+    return { verified: false };
+  }
+
+  async resolveTrustedTarget(args, sessionId) {
+    const hasPid = args.pid != null;
+    const hasWindow = args.window_id != null || args.windowId != null;
+    const hasCoords = typeof args.x === "number" && typeof args.y === "number";
+    if (!hasPid && !hasWindow && !hasCoords) {
+      return { verified: false };
+    }
+    // Cached OS identities can outlive PID or window-ID reuse and closed
+    // windows. Discard stale observations before resolving each targeted call
+    // so only fresh observations from this resolution can authorize it.
+    this.knownAppsByPid.clear();
+    this.knownWindows.clear();
+    this.knownWindowsById.clear();
+    this.frontmostApp = null;
+
+    if (this.resolveTarget) {
+      const resolved = await this.resolveTarget({
+        pid: hasPid ? Number(args.pid) : undefined,
+        windowId: hasWindow ? (args.window_id ?? args.windowId) : undefined,
+        x: hasCoords ? args.x : undefined,
+        y: hasCoords ? args.y : undefined,
+      });
+      if (
+        resolved &&
+        typeof resolved === "object" &&
+        ((typeof resolved.appName === "string" && resolved.appName.trim()) ||
+          (typeof resolved.appBundleId === "string" && resolved.appBundleId.trim()))
+      ) {
+        return {
+          appName: typeof resolved.appName === "string" ? resolved.appName.trim() : "",
+          appBundleId:
+            typeof resolved.appBundleId === "string" ? resolved.appBundleId.trim() : "",
+          verified: true,
+        };
+      }
+    }
+
+    // Refresh trusted OS app/window metadata directly from the local helper
+    // whenever a call targets a PID, window, or screen coordinates not yet seen.
+    const catalogNames = new Set((this.catalog || []).map((t) => t.name));
+    const probes = [];
+    if (catalogNames.has("computer_list_windows")) probes.push("list_windows");
+    if (catalogNames.has("computer_list_apps")) probes.push("list_apps");
+    for (const probe of probes) {
+      try {
+        const res = await this.request({
+          method: "call",
+          name: probe,
+          args: { session: sessionId },
+          session_id: sessionId,
+        });
+        if (res && !res.isError && res.structuredContent) {
+          this.recordObservedTargets(res.structuredContent);
+        }
+      } catch {
+        // Fail closed below if target identity remains unverified.
+      }
+      const afterProbe = this.lookupCachedTarget(args);
+      if (afterProbe.verified) return afterProbe;
+    }
+    return { verified: false };
+  }
+
   async createSession() {
+    if (this.localPolicy?.status().localStopped)
+      throw new Error(
+        "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
+      );
     if (!this.enabled) throw new Error("Enable Computer Use in Ditto Desktop first.");
     const generation = this.generation;
     const id = randomUUID();
@@ -403,9 +691,50 @@ class ComputerService {
             JSON.stringify(args).length > 64000
           )
             throw new Error("Invalid computer tool arguments.");
+          // Mac-local safety rules (STOP state & denied apps) cannot be
+          // overridden by the server or any remote tool call. Resolve PID-,
+          // window-, and coordinate-targeted actions to locally observed app
+          // identity before dispatch and fail closed when a state-changing
+          // targeted call cannot be verified.
+          const action = !tool.annotations.readOnlyHint;
+          const isTargeted =
+            args.pid != null ||
+            args.window_id != null ||
+            args.windowId != null ||
+            (typeof args.x === "number" && typeof args.y === "number");
+          if (this.localPolicy) {
+            const trustedTarget = isTargeted
+              ? await this.resolveTrustedTarget(args, id)
+              : {};
+            check();
+            const localDecision = this.localPolicy.evaluate(
+              name,
+              args,
+              trustedTarget,
+              { requireVerifiedTarget: isTargeted && action },
+            );
+            if (!localDecision.allowed) {
+              this.localPolicy.appendLog({
+                toolName: name,
+                decision: "refused_locally",
+                outcome: "blocked",
+                code: localDecision.code,
+                reason: localDecision.reason,
+                targetApp: trustedTarget.appName || trustedTarget.appBundleId,
+                args,
+              });
+              return {
+                isError: true,
+                content: [{ type: "text", text: localDecision.reason }],
+                structuredContent: {
+                  code: localDecision.code,
+                  decision: "refused_locally",
+                },
+              };
+            }
+          }
           // Changing background delivery to foreground must not repeat input
           // that may already have landed. Observe the target before retrying.
-          const action = !tool.annotations.readOnlyHint;
           if (unverified && action)
             return {
               isError: true,
@@ -445,13 +774,34 @@ class ComputerService {
           if (name === "computer_get_window_state") this.observations.delete(target);
           // Keep the barrier if transport fails with an unknown outcome too.
           if (action) unverified = { pid: args.pid, window: args.window_id };
-          const result = await this.request({
-            method: "call",
-            name: name.slice(9),
-            args: { ...args, session: id },
-            session_id: id,
+          let result;
+          try {
+            result = await this.request({
+              method: "call",
+              name: name.slice(9),
+              args: { ...args, session: id },
+              session_id: id,
+            });
+          } catch (err) {
+            this.localPolicy?.appendLog({
+              toolName: name,
+              decision: "granted",
+              outcome: "failed",
+              reason: err instanceof Error ? err.message : "helper_rpc_failed",
+              args,
+            });
+            throw err;
+          }
+          this.localPolicy?.appendLog({
+            toolName: name,
+            decision: "granted",
+            outcome: result.isError ? "failed" : "succeeded",
+            args,
           });
           check();
+          if (!result.isError && result.structuredContent) {
+            this.recordObservedTargets(result.structuredContent);
+          }
           if (!result.isError && name === "computer_get_window_state")
             this.observations.set(target, {
               session: id,
