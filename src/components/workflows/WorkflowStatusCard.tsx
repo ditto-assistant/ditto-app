@@ -1,0 +1,295 @@
+import { AlertTriangle, Bot, CheckCircle2, Clock, Send } from "lucide-solid"
+import { Component, For, Show } from "solid-js"
+import {
+  fmtShortDateTime,
+  StatusBadge,
+} from "@/components/automations/automationsShared"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { requestThread } from "@/hooks/useHomeScreen"
+import { useWorkflowStatus } from "@/hooks/useRecipes"
+import { msg, T, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
+import {
+  cardBox,
+  helperText,
+  insetBox,
+  SecondaryAction,
+  sectionHeading,
+  TextAction,
+} from "./WorkflowActions"
+import { destinationKindLabel, wakeModeLabel } from "./WorkflowOwnershipFields"
+
+function sessionIdFromChatHref(href: string | undefined): string | null {
+  if (!href) return null
+  const trimmed = href.trim()
+  const match = /^\/chat\/([^/?#]+)/.exec(trimmed)
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
+}
+
+/**
+ * Single aggregated status view for a workflow (`GET /api/v5/workflows/{id}/status`).
+ * Displays owner agent, output destination & wake policy, schedule state,
+ * clickable last run, waiting approvals routed to agent chat, and recent failures.
+ */
+export const WorkflowStatusCard: Component<{
+  recipeId: string
+  onSelectRun?: (runId: string) => void
+  class?: string
+}> = (props) => {
+  const t = useT()
+  const activeGraph = useActiveGraphState()
+  const statusQuery = useWorkflowStatus(() => props.recipeId)
+
+  const openChatSession = (sessionId: string, kgId?: string) => {
+    const targetKg = kgId || activeGraph().kgID || ""
+    requestThread({ graphId: targetKg, sessionId: sessionId || "main" })
+  }
+
+  return (
+    <Show when={statusQuery.isSuccess && statusQuery.data}>
+      {(status) => {
+        const s = () => status()
+        const ownerName = () => s().owner.name?.trim() || t(msg("Main Agent"))
+        const ownerThreadId = () => s().owner.mainThreadId?.trim() || "main"
+        const destLabel = () =>
+          s().routing.destination.label?.trim() ||
+          destinationKindLabel(s().routing.destination.kind, t)
+
+        const openLastRun = () => {
+          const lr = s().lastRun
+          if (!lr) return
+          const chatSession = sessionIdFromChatHref(lr.deliveredHref)
+          if (chatSession) {
+            openChatSession(chatSession, s().kgId)
+            return
+          }
+          props.onSelectRun?.(lr.runId)
+        }
+
+        const scheduleSummary = () => {
+          const st = s().scheduleState
+          const next = s().nextRunAt
+          if (st === "active" && next) {
+            return t(msg("Active · next {{time}}"), {
+              time: fmtShortDateTime(next),
+            })
+          }
+          if (st === "paused") return t(msg("Paused"))
+          if (st === "disabled") return t(msg("Disabled"))
+          if (st === "completed") return t(msg("Completed"))
+          if (st === "active") return t(msg("Scheduled"))
+          return t(msg("Runs on demand"))
+        }
+
+        return (
+          <section
+            data-testid="workflow-status-card"
+            aria-label={t(msg("Workflow status"))}
+            class={cn(cardBox, "space-y-3", props.class)}
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class={sectionHeading}>
+                <T>Status</T>
+              </h4>
+              <Show
+                when={
+                  s().health.consecutiveFailures > 0 || s().health.attention
+                }
+                fallback={
+                  <span class="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 size={13} aria-hidden="true" />
+                    <T>Healthy</T>
+                  </span>
+                }
+              >
+                <span class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                  <AlertTriangle size={13} aria-hidden="true" />
+                  {s().health.attentionDetail ||
+                    (s().health.consecutiveFailures > 0
+                      ? t(msg("{{count}} consecutive failures"), {
+                          count: s().health.consecutiveFailures,
+                        })
+                      : s().health.attention)}
+                </span>
+              </Show>
+            </div>
+
+            <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div class="space-y-1">
+                <dt class={helperText}>
+                  <T>Owning agent</T>
+                </dt>
+                <dd class="flex items-center gap-1.5">
+                  <Bot
+                    size={14}
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <TextAction
+                    data-testid="workflow-status-owner-link"
+                    onClick={() => openChatSession(ownerThreadId(), s().kgId)}
+                  >
+                    {ownerName()}
+                  </TextAction>
+                </dd>
+              </div>
+
+              <div class="space-y-1">
+                <dt class={helperText}>
+                  <T>Output &amp; wake</T>
+                </dt>
+                <dd class="space-y-0.5 text-xs text-foreground">
+                  <div class="flex items-center gap-1 font-medium">
+                    <Send
+                      size={12}
+                      class="shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span>{destLabel()}</span>
+                  </div>
+                  <Show when={s().routing.destination.kind !== "inbox"}>
+                    <p class={helperText}>
+                      {wakeModeLabel(s().routing.wake.mode, t)}
+                    </p>
+                  </Show>
+                </dd>
+              </div>
+
+              <div class="space-y-1">
+                <dt class={helperText}>
+                  <T>Schedule</T>
+                </dt>
+                <dd class="flex items-center gap-1.5 text-xs text-foreground">
+                  <Clock
+                    size={12}
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>{scheduleSummary()}</span>
+                </dd>
+              </div>
+
+              <div class="space-y-1">
+                <dt class={helperText}>
+                  <T>Last run</T>
+                </dt>
+                <dd>
+                  <Show
+                    when={s().lastRun}
+                    fallback={
+                      <span class={helperText}>
+                        <T>Not run yet</T>
+                      </span>
+                    }
+                  >
+                    {(lr) => (
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <TextAction
+                          data-testid="workflow-status-last-run-btn"
+                          onClick={openLastRun}
+                        >
+                          <StatusBadge status={lr().status} />
+                          <span>
+                            {fmtShortDateTime(
+                              lr().finishedAt ||
+                                lr().startedAt ||
+                                lr().createdAt
+                            )}
+                          </span>
+                        </TextAction>
+                        <Show when={lr().wokeAgent}>
+                          <span
+                            data-testid="workflow-status-woke-badge"
+                            class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary"
+                          >
+                            <T>Woke agent</T>
+                          </span>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+                </dd>
+              </div>
+            </dl>
+
+            <Show when={s().pendingApprovals.length > 0}>
+              <div
+                data-testid="workflow-status-pending-approvals"
+                class={cn(
+                  insetBox,
+                  "border-amber-500/40 bg-amber-500/5 space-y-2"
+                )}
+              >
+                <p class="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <T>Waiting for your approval in agent chat</T>
+                </p>
+                <ul class="space-y-1.5">
+                  <For each={s().pendingApprovals}>
+                    {(approval) => (
+                      <li class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                          <span class="font-medium text-foreground">
+                            {approval.summary || approval.toolName}
+                          </span>
+                          <span class="ml-1.5 text-muted-foreground">
+                            ({approval.toolName})
+                          </span>
+                        </div>
+                        <SecondaryAction
+                          onClick={() => {
+                            const sid =
+                              sessionIdFromChatHref(approval.chatHref) ||
+                              ownerThreadId()
+                            openChatSession(sid, s().kgId)
+                          }}
+                        >
+                          <T>Review in chat</T>
+                        </SecondaryAction>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            </Show>
+
+            <Show when={s().recentFailures.length > 0}>
+              <div
+                data-testid="workflow-status-recent-failures"
+                class={cn(insetBox, "space-y-1.5")}
+              >
+                <p class="text-xs font-medium text-destructive">
+                  <T>Recent failures</T>
+                </p>
+                <ul class="space-y-1">
+                  <For each={s().recentFailures.slice(0, 3)}>
+                    {(fail) => (
+                      <li class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span class="min-w-0 truncate text-muted-foreground">
+                          {fmtShortDateTime(fail.finishedAt || fail.createdAt)}
+                          {fail.errorMessage ? ` · ${fail.errorMessage}` : ""}
+                        </span>
+                        <Show when={props.onSelectRun}>
+                          <TextAction
+                            onClick={() => props.onSelectRun?.(fail.runId)}
+                          >
+                            <T>Inspect</T>
+                          </TextAction>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            </Show>
+          </section>
+        )
+      }}
+    </Show>
+  )
+}

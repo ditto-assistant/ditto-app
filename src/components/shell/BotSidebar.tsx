@@ -74,6 +74,7 @@ import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
+import { AgentOwnedWorkflowsSection } from "@/components/workflows/AgentOwnedWorkflowsSection"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
@@ -2045,6 +2046,19 @@ function BotThreads(props: {
         <RemoteSessions
           harness={harness()}
           compact
+          onNavigate={props.onNavigate}
+        />
+      </Show>
+      <Show
+        when={
+          agent() &&
+          !isOtherAppsContainer(agent()!) &&
+          !isRouterEndpointAgent(agent()!)
+        }
+      >
+        <AgentOwnedWorkflowsSection
+          agentId={agent()!.id}
+          isMain={agent()!.kind === "main"}
           onNavigate={props.onNavigate}
         />
       </Show>
