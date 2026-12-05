@@ -13295,6 +13295,8 @@ html:not(.dark)
 .product-shell
   [data-testid="inline-voice-recorder"][data-dictation="true"]
   button.inline-dictation-send {
+  display: inline-flex !important;
+  visibility: visible !important;
   background: var(--app-ink) !important;
   color: var(--app-surface) !important;
   transition:
@@ -13328,6 +13330,42 @@ html:not(.dark)
     var(--app-ink, currentColor) 82%,
     transparent
   );
+}
+
+.audio-playback-waveform-bar {
+  min-width: 2px;
+  transform-origin: center;
+}
+
+.audio-playback-waveform-bar--idle {
+  background: color-mix(
+    in oklch,
+    var(--app-ink, currentColor) 28%,
+    transparent
+  );
+}
+
+.audio-playback-waveform-bar--played {
+  background: var(--app-ink, var(--primary));
+}
+
+.audio-playback-waveform--playing .audio-playback-waveform-bar {
+  animation: audio-playback-wave 780ms ease-in-out infinite alternate;
+}
+
+@keyframes audio-playback-wave {
+  0% {
+    transform: scaleY(0.45);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-playback-waveform--playing .audio-playback-waveform-bar {
+    animation: none;
+  }
 }
 
 .product-shell
@@ -14624,6 +14662,26 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     [data-testid="inline-voice-recorder"] {
     min-height: var(--app-composer-control);
     background: var(--app-raised);
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"][data-dictation="true"]
+    :is(button.inline-dictation-cancel, button.inline-dictation-stop) {
+    background: var(--app-surface) !important;
+    color: var(--app-ink) !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"][data-dictation="true"]
+    button.inline-dictation-send {
+    display: inline-flex !important;
+    visibility: visible !important;
+    background: var(--app-ink) !important;
+    color: var(--app-surface) !important;
   }
 
   .product-shell

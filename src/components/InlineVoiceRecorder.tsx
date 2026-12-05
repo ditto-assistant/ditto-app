@@ -38,6 +38,9 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 
 const BAR_COUNT = 24
+const DICTATION_BASELINE_BARS = [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+] as const
 const NOISE_FLOOR = 0.06
 const VISUAL_GAIN = 2.4
 
@@ -209,7 +212,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
 
   const visibleWaveformSamples = createMemo(() => {
     const samples = dictation.waveformSamples()
-    return samples.length > 0 ? samples : [0, 0, 0]
+    return samples.length > 0 ? samples : [...DICTATION_BASELINE_BARS]
   })
 
   return (
@@ -416,18 +419,21 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
                   <TooltipTrigger asChild>
                     <Button
                       variant="default"
-                      size="icon"
-                      class="inline-dictation-send h-10 w-10 shrink-0 rounded-full"
+                      class="inline-dictation-send h-10 shrink-0 rounded-full px-3.5 gap-1.5"
                       disabled={
                         isFinalizing() ||
                         pendingAction() !== null ||
                         Boolean(props.sendDisabled)
                       }
                       onClick={() => void handleSendNow()}
+                      data-testid="dictation-send-button"
                       aria-label={t(msg("Send dictated message"))}
                       onPointerDown={() => triggerHaptic(HapticPattern.Medium)}
                     >
-                      <ArrowUp class="h-4 w-4 stroke-[2.25]" />
+                      <ArrowUp class="h-4 w-4 stroke-[2.25] shrink-0" />
+                      <span class="text-sm font-medium leading-none">
+                        <T>Send</T>
+                      </span>
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
@@ -681,13 +687,15 @@ function AudioMessageRecorder(props: InlineVoiceRecorderProps) {
             <div
               role="img"
               aria-label={t(msg("Audio level visualization"))}
-              class="flex items-end gap-[2px] h-8 flex-1 px-1"
+              data-testid="voice-recording-waveform"
+              data-waveform="true"
+              class="flex items-center gap-[2px] h-8 flex-1 px-1"
             >
               <For each={bars()}>
                 {(height) => (
                   <div
                     class="flex-1 bg-primary rounded-full transition-[height] duration-100 ease-out min-w-[2px]"
-                    style={{ height: `${height}%` }}
+                    style={{ height: `${Math.max(12, height)}%` }}
                   />
                 )}
               </For>
