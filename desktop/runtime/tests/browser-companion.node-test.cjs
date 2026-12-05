@@ -829,7 +829,7 @@ test("companion bridge handles split UTF-8 chunks, concurrent register, cached a
   assert.equal(res.ok, true);
   assert.equal(receivedReasons[0], "café ✓");
 
-  // During device revocation, take-over and hand-back are blocked.
+  // During device revocation, take-over, hand-back, and control-state sync are blocked.
   revoked = true;
   const revTakeOver = await bridge.handleTakeOver({ reason: "after_revoke" });
   assert.equal(revTakeOver.ok, false);
@@ -837,6 +837,8 @@ test("companion bridge handles split UTF-8 chunks, concurrent register, cached a
   const revHandBack = await bridge.handleHandBack({ note: "after_revoke" });
   assert.equal(revHandBack.ok, false);
   assert.equal(revHandBack.code, "device_revoked");
+  bridge.updateControlState("agent");
+  assert.equal(bridge.status().controlState, "paused");
 
   sock.destroy();
 });

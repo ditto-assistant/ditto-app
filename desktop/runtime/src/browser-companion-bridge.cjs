@@ -489,7 +489,7 @@ class BrowserCompanionBridge {
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
       client.buffer += chunk;
-      if (client.buffer.length > MAX_SOCKET_LINE_BYTES * 2) {
+      if (Buffer.byteLength(client.buffer, "utf8") > MAX_SOCKET_LINE_BYTES * 2) {
         socket.destroy();
         return;
       }
@@ -641,6 +641,12 @@ class BrowserCompanionBridge {
 
   async handleTakeOver({ reason = "companion_take_over" } = {}) {
     if (this.isRevoked()) {
+      this._recordAudit(
+        "local_browser_companion_take_over",
+        "blocked",
+        { reason: "device_revoked" },
+        "device_revoked",
+      );
       return {
         ok: false,
         code: "device_revoked",
@@ -736,6 +742,14 @@ class BrowserCompanionBridge {
     if (this.onControlAction) {
       try {
         const res = await this.onControlAction("hand-back", { note });
+        if (res && res.code === "superseded") {
+          const snap = this.buildStateSnapshot();
+          return {
+            ok: true,
+            controlState: snap.controlState,
+            localStopped: snap.localStopped,
+          };
+        }
         if (res && res.ok === false && res.code !== "relay_disconnected") {
           return {
             ok: false,
@@ -1058,13 +1072,25 @@ class BrowserCompanionBridge {
 
   updateControlState(nextState) {
     if (!CONTROL_STATES.has(nextState)) return;
+    if (this.isRevoked()) {
+      this.controlState = "paused";
+      this.agentDriving = false;
+      this.driver?.setHumanControl?.(true);
+      this._broadcastState();
+      this._emitChange({ useCache: true });
+      return;
+    }
     this.controlState = nextState;
     if (nextState === "human" || nextState === "paused") {
       this.agentDriving = false;
       if (nextState === "human") {
         this.driver?.setHumanControl?.(true);
       }
-    } else if (nextState === "agent" && !this.localPolicy?.status?.().localStopped) {
+    } else if (
+      nextState === "agent" &&
+      !this.localPolicy?.status?.().localStopped &&
+      !this._hardLocalStopped
+    ) {
       this.driver?.setHumanControl?.(false);
     }
     this._broadcastState();
