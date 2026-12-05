@@ -9,6 +9,7 @@ import {
   safeStorage,
   session,
   shell,
+  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
@@ -672,6 +673,20 @@ computerRelayHandle = registerComputerRelay({
   signChallenge: (uid, challenge) =>
     desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
   onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+  onPermissionLapse: (lapse) => {
+    const confirmedScreenRecording =
+      process.platform === "darwin"
+        ? systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : lapse.screenRecording
+    onComputerUsePermissionsChange({
+      accessibility: lapse.accessibility,
+      screenRecording: confirmedScreenRecording,
+      checkedAt: lapse.checkedAt,
+    })
+  },
+  onLiveViewIndicator: (indicator) => {
+    computerKillSwitch.setLiveViewIndicator(indicator)
+  },
 })
 
 registerEgressTunnel({

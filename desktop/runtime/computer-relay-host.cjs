@@ -1,6 +1,7 @@
 "use strict"
 
 const { ComputerRelay } = require("./src/computer-relay.cjs")
+const { ComputerLiveStreamManager } = require("./src/computer-live-stream.cjs")
 const { readOrCreateDesktopDeviceId } = require("./egress-tunnel-host.cjs")
 
 const OPERATIONS = Object.freeze(["status", "link", "unlink"])
@@ -41,6 +42,12 @@ function createComputerRelayHost({
   getDeviceIdentity = null,
   signChallenge = null,
   onRevoked = () => {},
+  captureScreen = null,
+  getScreenPermissionStatus = null,
+  getAccessibilityStatus = null,
+  getSystemIdleTime = null,
+  onPermissionLapse = () => {},
+  onLiveViewIndicator = () => {},
   WebSocketImpl,
 }) {
   let deviceId = ""
@@ -184,6 +191,25 @@ function createComputerRelayHost({
     if (relay) {
       relay.stop()
     }
+    const liveStream = new ComputerLiveStreamManager({
+      hostId: resolvedHostId,
+      send: (payload) => {
+        relay?.sendFrame(payload)
+      },
+      captureScreen,
+      getScreenPermissionStatus,
+      getAccessibilityStatus,
+      getSystemIdleTime,
+      onPermissionLapse,
+      onIndicatorChange: (indicator) => {
+        try {
+          onLiveViewIndicator(indicator)
+        } catch (error) {
+          logError("Live view indicator update failed", error)
+        }
+      },
+      logError,
+    })
     relay = new ComputerRelay({
       service,
       apiBase: creds.apiBase,
@@ -193,6 +219,7 @@ function createComputerRelayHost({
       keyAlg: identity.keyAlg || "",
       publicKey: identity.publicKey || "",
       signChallenge,
+      liveStream,
       onRevoked: (uid) => {
         try {
           onRevoked(uid)

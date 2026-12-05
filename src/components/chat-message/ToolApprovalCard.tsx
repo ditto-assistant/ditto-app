@@ -1,6 +1,14 @@
 import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
-import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
+import {
+  Check,
+  Copy,
+  Loader2,
+  Monitor,
+  RotateCcw,
+  ShieldAlert,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -24,9 +32,12 @@ import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
 import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { requestLocalComputerLiveView } from "@/hooks/useHomeScreen"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
@@ -351,6 +362,7 @@ export const ToolApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const liveMode = useOptionalLiveMode()
   const queryClient = useQueryClient()
   const approvalId = () => props.proposal.spec.approvalId
@@ -652,6 +664,52 @@ export const ToolApprovalCard: Component<{
     })
     return [...known, ...labelled].slice(0, 10)
   })
+
+  const localComputerId = () => {
+    if (!localComputersEnabled()) return undefined
+    const id = row()?.computerId
+    return id && id.startsWith("host:") ? id : undefined
+  }
+  const openLocalComputerLiveView = () => {
+    const computerId = localComputerId()
+    if (!computerId) return
+    const currentArgs = args()
+    const parseCoord = (value: unknown): number | undefined => {
+      if (value === null || value === undefined) return undefined
+      if (typeof value === "string" && value.trim() === "") return undefined
+      const n = Number(value)
+      return Number.isFinite(n) ? n : undefined
+    }
+    const parsedX = parseCoord(currentArgs.x ?? currentArgs.targetX)
+    const parsedY = parseCoord(currentArgs.y ?? currentArgs.targetY)
+    const parsedW = parseCoord(
+      currentArgs.frameWidth ??
+        currentArgs.screenWidth ??
+        currentArgs.screenshotWidth
+    )
+    const parsedH = parseCoord(
+      currentArgs.frameHeight ??
+        currentArgs.screenHeight ??
+        currentArgs.screenshotHeight
+    )
+    const hasCoords = parsedX !== undefined && parsedY !== undefined
+    const label =
+      (typeof currentArgs.app === "string" && currentArgs.app.trim()) ||
+      (typeof currentArgs.targetApp === "string" &&
+        currentArgs.targetApp.trim()) ||
+      title()
+    requestLocalComputerLiveView({
+      computerId,
+      focusTarget: {
+        x: hasCoords ? parsedX : undefined,
+        y: hasCoords ? parsedY : undefined,
+        frameWidth: parsedW,
+        frameHeight: parsedH,
+        label,
+        approvalId: approvalId(),
+      },
+    })
+  }
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
@@ -1572,6 +1630,18 @@ export const ToolApprovalCard: Component<{
                       </span>
                     </Show>
                   </Button>
+                  <Show when={localComputerId()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 gap-1.5 sm:min-h-9"
+                      data-testid="tool-approval-watch-live"
+                      onClick={openLocalComputerLiveView}
+                    >
+                      <Monitor size={14} aria-hidden="true" />
+                      <T>Watch live</T>
+                    </Button>
+                  </Show>
                 </Show>
 
                 <Show when={state() === "load-error"}>

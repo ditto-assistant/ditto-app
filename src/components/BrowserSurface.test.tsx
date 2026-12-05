@@ -60,6 +60,7 @@ vi.mock("@/lib/toast", () => ({
 }))
 vi.mock("@/components/notifications/notificationList", () => ({
   getNotificationScopeRevision: () => feedback.scope,
+  onNotificationScopeReset: vi.fn(),
 }))
 
 vi.mock("@/api/browserSessions", async (importOriginal) => ({
@@ -92,6 +93,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   }),
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
+  requestedLocalComputer: () => undefined,
   consumeRequestedBrowserSessionFresh: () => {
     if (!requestedSessionState.fresh) return false
     requestedSessionState.fresh = false

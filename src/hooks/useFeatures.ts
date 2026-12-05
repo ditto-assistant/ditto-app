@@ -282,3 +282,41 @@ export function useFeature(key: string): Accessor<boolean> {
     return data?.features?.[key] === true
   })
 }
+
+/**
+ * Passive, fail-closed feature-flag reader that observes the uid-scoped query
+ * cache populated by `useFeatures()` without starting a query or requiring a
+ * `QueryClientProvider` (returns `false` when no provider or cache entry exists).
+ */
+export function useCachedFeature(key: string): Accessor<boolean> {
+  const { user: authUser } = useAuth()
+  let client: ReturnType<typeof useQueryClient> | undefined
+  try {
+    client = useQueryClient()
+  } catch {
+    return () => false
+  }
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "updated" &&
+        event.type !== "added" &&
+        event.type !== "removed"
+      )
+        return
+      const eventKey = event.query?.queryKey
+      if (!Array.isArray(eventKey)) return
+      if (eventKey[0] !== FEATURES_QUERY_KEY) return
+      if (eventKey[1] !== authUser()?.uid) return
+      setRevision((n) => n + 1)
+    })
+  )
+  return createMemo(() => {
+    void revision()
+    const uid = authUser()?.uid
+    if (!uid || !client) return false
+    const data = client.getQueryData<FeaturesResponse>(featuresQueryKey(uid))
+    return data?.features?.[key] === true
+  })
+}
