@@ -689,4 +689,34 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
       ).toBe("cloud-vault")
     })
   })
+
+  it("renders neutral unknown privacy disclosure while sync status is still loading", async () => {
+    installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockReturnValue(new Promise(() => {})),
+    })
+
+    const { getByTestId } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <AccountCloudSyncControl
+          provider="googlemessages"
+          accountId="gm-loading"
+          accountLabel="Pixel 10"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(
+        getByTestId("privacy-mode-on-demand").getAttribute("data-active")
+      ).toBe("false")
+      expect(
+        getByTestId("privacy-mode-cloud-vault").getAttribute("data-active")
+      ).toBe("false")
+      const contract = getByTestId("local-channel-data-flow-contract")
+      expect(contract.getAttribute("data-mode")).toBe("unknown")
+      expect(contract.textContent).toMatch(/Checking cloud sync status/i)
+      expect(contract.textContent).not.toMatch(/Zero message history stored/i)
+    })
+  })
 })

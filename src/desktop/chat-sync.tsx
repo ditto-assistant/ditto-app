@@ -146,9 +146,30 @@ let cancelCurrent: (() => void) | undefined
 let activeSyncUid = ""
 
 export const useDesktopSyncStatuses = statuses
+export const useDesktopSyncStatusesLoaded = statusesLoaded
 
 export type AccountSyncProvider = "discord" | "googlemessages"
-export type LocalChannelPrivacyMode = "on-demand" | "cloud-vault"
+export type LocalChannelPrivacyMode = "on-demand" | "cloud-vault" | "unknown"
+
+/**
+ * Derives the current privacy mode for a local channel provider from loaded
+ * sync status (accounting for both whole-account and legacy per-chat sync).
+ * Returns "unknown" while status has not loaded yet so the UI never makes a
+ * false on-demand storage claim before sync enrollment is confirmed.
+ */
+export function resolveProviderPrivacyMode(
+  provider: AccountSyncProvider
+): LocalChannelPrivacyMode {
+  const providerSources = statuses().filter((s) => s.provider === provider)
+  const hasCloudSync = providerSources.some(
+    (s) =>
+      (s.syncMode === "account" && s.accountEnabled === true) ||
+      (s.syncMode === "chat" && (s.chats ?? []).some((c) => c.enabled))
+  )
+  if (hasCloudSync) return "cloud-vault"
+  if (!statusesLoaded()) return "unknown"
+  return "on-demand"
+}
 
 /**
  * Concise 3-line Data Flow Contract disclosure (Credentials / Storage /
@@ -162,7 +183,9 @@ export function LocalChannelDataFlowContract(props: {
   const storageDetail = () =>
     props.mode === "cloud-vault"
       ? "Selected threads & embeddings are sealed under your Ditto Vault (with per-chat exclusions). Media stays on this device."
-      : "Zero message history stored on Ditto servers. Live relay fetches messages only when asked."
+      : props.mode === "unknown"
+        ? "Checking cloud sync status… New connections default to on-demand only; credentials and media always stay on this device."
+        : "Zero message history stored on Ditto servers. Live relay fetches messages only when asked."
 
   return (
     <div
@@ -208,7 +231,7 @@ export function LocalChannelPrivacyModes(props: {
   activeMode?: LocalChannelPrivacyMode
   compact?: boolean
 }) {
-  const active = () => props.activeMode ?? "on-demand"
+  const active = () => props.activeMode ?? "unknown"
   return (
     <div
       class={
@@ -721,8 +744,12 @@ export function AccountCloudSyncControl(props: {
     return parts.join(" · ")
   }
 
-  const activePrivacyMode = (): LocalChannelPrivacyMode =>
-    accountEnabled() || isLegacyPerChatActive() ? "cloud-vault" : "on-demand"
+  const activePrivacyMode = (): LocalChannelPrivacyMode => {
+    if (!user() || statusUnknown()) return "unknown"
+    return accountEnabled() || isLegacyPerChatActive()
+      ? "cloud-vault"
+      : "on-demand"
+  }
 
   return (
     <div

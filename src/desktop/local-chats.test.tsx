@@ -193,6 +193,7 @@ import {
   upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
+import { DesktopChatSync } from "./chat-sync"
 import { resetDiscordPinnedChannelsForTests } from "./discord-channel-pins"
 import { resetDiscordServerOrderForTests } from "./discord-server-order"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
@@ -2756,5 +2757,150 @@ describe("Google Messages unified sidebar list", () => {
       expect(view.getByText("(555) 010-9999")).toBeTruthy()
       expect(view.getByRole("button", { name: "Show more chats" })).toBeTruthy()
     })
+  })
+
+  it("derives disconnected setup privacy mode from sync status and hides setup privacy claims when connected with no selection", async () => {
+    const channelsBridge = (
+      window as { dittoDesktop?: { channels?: Record<string, unknown> } }
+    ).dittoDesktop?.channels
+    const prevChatSyncStatus = channelsBridge?.chatSyncStatus
+    const prevChatSyncPrepare = channelsBridge?.chatSyncPrepare
+    const prevChatSyncSelect = channelsBridge?.chatSyncSelect
+    const prevChatSyncRegistered = channelsBridge?.chatSyncRegistered
+    const prevChatSyncAck = channelsBridge?.chatSyncAck
+    const prevChatSyncPaused = channelsBridge?.chatSyncPaused
+    const prevChatSyncFailed = channelsBridge?.chatSyncFailed
+    const chatSyncStatus = vi.fn().mockResolvedValue([
+      {
+        key: "k-gm-enrolled",
+        provider: "googlemessages",
+        accountId: "gm-1",
+        syncMode: "account",
+        accountEnabled: true,
+        excludedChatIds: [],
+        catalogCount: 4,
+        chats: [],
+        error: "",
+        lastSynced: "2026-12-04T20:00:00Z",
+        queued: false,
+      },
+    ])
+    if (channelsBridge) {
+      channelsBridge.chatSyncStatus = chatSyncStatus
+      channelsBridge.chatSyncPrepare = vi.fn().mockResolvedValue(null)
+      channelsBridge.chatSyncSelect = vi.fn().mockResolvedValue([])
+      channelsBridge.chatSyncRegistered = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncAck = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncPaused = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncFailed = vi.fn().mockResolvedValue(undefined)
+    }
+    try {
+      channelStatus.mockResolvedValue({
+        connected: false,
+        configured: true,
+        loginPending: false,
+        detail: "Sign in with Google to connect Google Messages locally.",
+      })
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const fakeUser = { uid: "u-gm-enrolled", getIdToken: async () => "tok" }
+
+      // 1) Enrolled account while disconnected must show cloud-vault, not on-demand.
+      const enrolled = render(() => (
+        <>
+          <DesktopChatSync user={() => fakeUser as never} />
+          <LocalChatSurface surface={DummySurface} />
+        </>
+      ))
+      await waitFor(() => {
+        expect(
+          enrolled
+            .getByTestId("local-channel-data-flow-contract")
+            .getAttribute("data-mode")
+        ).toBe("cloud-vault")
+        expect(
+          enrolled
+            .getByTestId("privacy-mode-cloud-vault")
+            .getAttribute("data-active")
+        ).toBe("true")
+      })
+      cleanup()
+
+      // 2) Non-enrolled account while disconnected shows on-demand.
+      chatSyncStatus.mockResolvedValue([
+        {
+          key: "k-gm-off",
+          provider: "googlemessages",
+          accountId: "gm-1",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ])
+      const offUser = { uid: "u-gm-off", getIdToken: async () => "tok" }
+      const notEnrolled = render(() => (
+        <>
+          <DesktopChatSync user={() => offUser as never} />
+          <LocalChatSurface surface={DummySurface} />
+        </>
+      ))
+      await waitFor(() => {
+        expect(
+          notEnrolled
+            .getByTestId("local-channel-data-flow-contract")
+            .getAttribute("data-mode")
+        ).toBe("on-demand")
+        expect(
+          notEnrolled
+            .getByTestId("privacy-mode-on-demand")
+            .getAttribute("data-active")
+        ).toBe("true")
+      })
+      cleanup()
+
+      // 3) Connected account with no selected conversation hides the disconnected setup privacy block.
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        user: { id: "gm-1", displayName: "Me" },
+      })
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const connectedEmpty = render(() => (
+        <LocalChatSurface surface={DummySurface} />
+      ))
+      await waitFor(() => {
+        expect(
+          connectedEmpty.container.querySelector(".ditto-local-privacy-section")
+        ).toBeNull()
+        const contracts = connectedEmpty.getAllByTestId(
+          "local-channel-data-flow-contract"
+        )
+        expect(contracts).toHaveLength(1)
+        expect(contracts[0].className).toContain(
+          "ditto-local-data-flow--compact"
+        )
+      })
+    } finally {
+      if (channelsBridge) {
+        channelsBridge.chatSyncStatus = prevChatSyncStatus
+        channelsBridge.chatSyncPrepare = prevChatSyncPrepare
+        channelsBridge.chatSyncSelect = prevChatSyncSelect
+        channelsBridge.chatSyncRegistered = prevChatSyncRegistered
+        channelsBridge.chatSyncAck = prevChatSyncAck
+        channelsBridge.chatSyncPaused = prevChatSyncPaused
+        channelsBridge.chatSyncFailed = prevChatSyncFailed
+      }
+    }
   })
 })

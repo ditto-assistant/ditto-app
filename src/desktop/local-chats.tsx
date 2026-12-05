@@ -76,6 +76,7 @@ import {
   LocalChannelDataFlowContract,
   LocalChannelPrivacyModes,
   LocalChatCloudSync,
+  resolveProviderPrivacyMode,
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
@@ -4081,13 +4082,23 @@ function LocalChatSurfaceInner(props: {
                   </p>
                   <Show
                     when={
-                      service() === "discord" || service() === "googlemessages"
+                      (service() === "discord" ||
+                        service() === "googlemessages") &&
+                      !state()?.status?.connected
                     }
                   >
-                    <div class="ditto-local-privacy-section">
-                      <LocalChannelPrivacyModes activeMode="on-demand" />
-                      <LocalChannelDataFlowContract mode="on-demand" />
-                    </div>
+                    {(() => {
+                      const mode = () =>
+                        resolveProviderPrivacyMode(
+                          service() === "discord" ? "discord" : "googlemessages"
+                        )
+                      return (
+                        <div class="ditto-local-privacy-section">
+                          <LocalChannelPrivacyModes activeMode={mode()} />
+                          <LocalChannelDataFlowContract mode={mode()} />
+                        </div>
+                      )
+                    })()}
                   </Show>
                   <Show
                     when={
