@@ -1,0 +1,448 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { EventEmitter } = require("node:events");
+const { execFileSync } = require("node:child_process");
+const {
+  VideoService,
+  VideoStudioSettings,
+  readTomlTable,
+  repoKeyFromRemote,
+} = require("../src/video-service.cjs");
+const { createVideoEngine, childEnv, ENGINE_ARGS } = require("../src/video-engine.cjs");
+
+const TOKEN = "synthetic-ditto-id-token-0123456789abcdef";
+
+function tmp(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "video-studio-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function git(cwd, ...args) {
+  return execFileSync("git", ["-C", cwd, ...args], {
+    env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" },
+  }).toString();
+}
+
+function makeRepo(root, { config } = {}) {
+  const dir = path.join(root, "checkout");
+  fs.mkdirSync(dir);
+  git(dir, "init", "-q");
+  git(dir, "remote", "add", "origin", "https://github.com/example-org/demo-app.git");
+  if (config) {
+    fs.mkdirSync(path.join(dir, ".ditto"));
+    fs.writeFileSync(path.join(dir, ".ditto", "config.toml"), config);
+    git(dir, "add", ".ditto/config.toml");
+    git(dir, "commit", "-qm", "config");
+  }
+  return dir;
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function fakeEngine(handlers = {}) {
+  const calls = [];
+  return {
+    calls,
+    missing: handlers.missing || (() => null),
+    engine: (op, options, ctx = {}) => {
+      calls.push({ op, options, ctx });
+      return handlers[op] ? handlers[op](options, ctx) : Promise.resolve({});
+    },
+    omnisynthRender: handlers.omnisynthRender || (async () => ({ output: { lufs: -16, durationSec: 2 } })),
+    shrinkJpeg: async (_input, output) => output,
+  };
+}
+
+function fakePolicy() {
+  const log = [];
+  let stopped = false;
+  return {
+    log,
+    stop: () => (stopped = true),
+    status: () => ({ localStopped: stopped }),
+    appendLog: (entry) => log.push(JSON.parse(JSON.stringify(entry))),
+  };
+}
+
+async function service(t, options = {}) {
+  const root = tmp(t);
+  const repo = makeRepo(root, { config: options.config });
+  const settings = new VideoStudioSettings({ userDataDir: path.join(root, "userData") });
+  settings.setEnabled(options.enabled !== false);
+  if (options.register !== false) await settings.addRepo(repo);
+  const policy = fakePolicy();
+  const svc = new VideoService({
+    settings,
+    workRoot: path.join(root, "studio"),
+    engine: options.engine || fakeEngine(),
+    localPolicy: policy,
+    inlineWaitMs: options.inlineWaitMs ?? 20,
+    jobLimitMs: options.jobLimitMs,
+    spawnImpl: options.spawnImpl,
+    killImpl: options.killImpl || (() => {}),
+    fetchImpl: options.fetchImpl,
+    simReadyMs: options.simReadyMs,
+  });
+  t.after(() => svc.close());
+  return { svc, repo, root, settings, policy };
+}
+
+const structured = (result) => result.structuredContent;
+
+function seedCut(svc, slug = "launch") {
+  const dir = path.join(svc.workRoot, "example-org", "demo-app", slug, "out");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${slug}.mp4`), "mp4");
+  fs.writeFileSync(path.join(dir, `${slug}.srt`), "1\n00:00:00,000 --> 00:00:01,000\nHi\n");
+  return dir;
+}
+
+test("settings derive the repo key from origin and persist the opt-in", async (t) => {
+  const { settings, repo } = await service(t);
+  assert.deepEqual(settings.status().repos, [{ key: "example-org/demo-app", path: repo }]);
+  const reloaded = new VideoStudioSettings({ file: settings.file });
+  assert.equal(reloaded.status().enabled, true);
+  assert.equal(reloaded.resolveRepo("example-org/demo-app"), repo);
+  assert.equal(repoKeyFromRemote("git@github.com:a-b/c.d.git"), "a-b/c.d");
+  assert.equal(repoKeyFromRemote("https://github.com/a/.."), null);
+});
+
+test("Video Studio is off by default and refuses calls", async (t) => {
+  const root = tmp(t);
+  const settings = new VideoStudioSettings({ userDataDir: root });
+  assert.equal(settings.status().enabled, false);
+  const svc = new VideoService({ settings, workRoot: path.join(root, "w"), engine: fakeEngine() });
+  assert.equal(svc.enabled, false);
+  const result = await svc.call("video_cut_qa", { slug: "launch" });
+  assert.equal(result.isError, true);
+  assert.equal(structured(result).code, "video_studio_disabled");
+});
+
+test("a local STOP refuses video tools", async (t) => {
+  const { svc, policy } = await service(t);
+  policy.stop();
+  assert.equal(svc.enabled, false);
+  const result = await svc.call("video_cut_qa", { slug: "launch" });
+  assert.equal(structured(result).code, "local_stopped");
+});
+
+test("job tools are idempotent by (tool, slug, hash(args + inputs))", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({
+    build: async (options) => {
+      await gate.promise;
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "launch.mp4"), "x");
+      fs.writeFileSync(path.join(options.work, "out", "launch.srt"), "x");
+      return { mp4: "out/launch.mp4", srt: "out/launch.srt", durationSec: 61, lufs: -16 };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const first = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(first.state, "running");
+  assert.match(first.jobId, /^job_[a-f0-9]{32}$/);
+  // The retry after computer_unknown_outcome attaches to the running job.
+  const retry = structured(await svc.call("video_cut_build", { slug: "launch", computer: "Studio Mac" }));
+  assert.equal(retry.jobId, first.jobId);
+  assert.equal(engine.calls.filter((c) => c.op === "build").length, 1);
+  // Different arguments are a different job.
+  const audio = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true }));
+  assert.notEqual(audio.jobId, first.jobId);
+  gate.resolve();
+  const done = structured(await svc.call("video_job_status", { jobId: first.jobId, waitSec: 5 }));
+  assert.equal(done.state, "succeeded");
+  assert.deepEqual(done.result, { mp4: "out/launch.mp4", srt: "out/launch.srt", durationSec: 61, lufs: -16 });
+  // A finished job with unchanged inputs is returned, not rerun.
+  const again = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(again.jobId, first.jobId);
+  assert.equal(again.state, "succeeded");
+  assert.equal(engine.calls.filter((c) => c.op === "build" && !c.options.audioOnly).length, 1);
+});
+
+test("a changed project input starts a new job; a failed job can be retried", async (t) => {
+  let fails = true;
+  const engine = fakeEngine({
+    qa: async () => ({}),
+    record: async () => {
+      if (fails) throw Object.assign(new Error("boom"), { code: "video_tool_failed" });
+      return { events: 3, durationSec: 9, locatorFailures: [] };
+    },
+  });
+  const { svc, repo } = await service(t, {
+    engine,
+    spawnImpl: () => fakeChild(),
+    fetchImpl: async () => ({ status: 200 }),
+    config: '[simulator]\nserve = "bun run serve"\n',
+  });
+  const sim = structured(await svc.call("video_sim_start", { repo: "example-org/demo-app" }));
+  assert.match(sim.simId, /^sim_/);
+  const failed = await svc.call("video_scene_record", { slug: "launch", simId: sim.simId });
+  assert.equal(failed.isError, true);
+  fails = false;
+  const ok = structured(await svc.call("video_scene_record", { slug: "launch", simId: sim.simId }));
+  assert.equal(ok.state, "succeeded");
+  assert.notEqual(ok.jobId, structured(failed).jobId);
+  fs.writeFileSync(path.join(repo, ".ditto", "videos", "launch", "video.json"), "{}");
+  const changed = structured(await svc.call("video_scene_record", { slug: "launch", simId: sim.simId }));
+  assert.notEqual(changed.jobId, ok.jobId);
+});
+
+test("video_job_status long-polls up to 60 s and returns on the terminal state", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({
+    build: async () => {
+      await gate.promise;
+      return {};
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const { jobId } = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  const instant = structured(await svc.call("video_job_status", { jobId }));
+  assert.equal(instant.state, "running");
+  const started = Date.now();
+  setTimeout(() => gate.resolve(), 150);
+  // waitSec above 60 is clamped, not an error; it still wakes on completion.
+  const status = structured(await svc.call("video_job_status", { jobId, waitSec: 600 }));
+  assert.ok(Date.now() - started < 5000);
+  // The engine wrote no files, so this job fails on its result check.
+  assert.equal(status.state, "failed");
+  assert.equal(status.error.code, "video_tool_failed");
+  const unknown = await svc.call("video_job_status", { jobId: "job_" + "0".repeat(32) });
+  assert.equal(structured(unknown).code, "video_job_not_found");
+});
+
+test("cancelAll and the 30 minute limit cancel running jobs and abort the engine", async (t) => {
+  let seenSignal;
+  const engine = fakeEngine({
+    build: (_options, ctx) => {
+      seenSignal = ctx.signal;
+      return new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const { jobId } = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  svc.cancelAll("local_stop");
+  const status = structured(await svc.call("video_job_status", { jobId }));
+  assert.equal(status.state, "cancelled");
+  assert.match(status.error.message, /local_stop/);
+  assert.equal(seenSignal.aborted, true);
+
+  const limited = await service(t, { engine, jobLimitMs: 30 });
+  const job = structured(await limited.svc.call("video_cut_build", { slug: "launch" }));
+  const timedOut = structured(await limited.svc.call("video_job_status", { jobId: job.jobId, waitSec: 2 }));
+  assert.equal(timedOut.state, "cancelled");
+  assert.equal(timedOut.error.code, "video_job_timeout");
+});
+
+test("path confinement: slugs, unregistered repos, traversal and symlinks", async (t) => {
+  const { svc, repo, root } = await service(t);
+  for (const slug of ["../launch", "Launch", "a/b", "-x", "", "a".repeat(65), ".."]) {
+    const result = await svc.call("video_cut_qa", { slug });
+    assert.equal(structured(result).code, "video_invalid_slug", slug);
+  }
+  for (const repoKey of ["other/repo", "../..", "example-org/demo-app/../x", "/etc"]) {
+    const result = await svc.call("video_sim_start", { repo: repoKey });
+    assert.equal(structured(result).code, "video_repo_not_registered", repoKey);
+  }
+  const scene = await svc.call("video_scene_write", { slug: "launch", scene: "../escape", steps: [{}] });
+  assert.equal(structured(scene).code, "video_invalid_slug");
+  // A checked-in symlink cannot redirect writes out of the checkout.
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(outside);
+  fs.mkdirSync(path.join(repo, ".ditto"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, ".ditto", "videos"));
+  const linked = await svc.call("video_cut_qa", { slug: "launch" });
+  assert.equal(structured(linked).code, "video_path_refused");
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test("an engine result outside the project is refused", async (t) => {
+  const engine = fakeEngine({ sceneCompile: async () => ({ file: "/etc/hosts" }) });
+  const { svc, repo } = await service(t, { engine });
+  const result = await svc.call("video_scene_write", { slug: "launch", scene: "intro", steps: [{ type: "hold" }] });
+  assert.equal(structured(result).code, "video_path_refused");
+  const engineOk = fakeEngine({
+    sceneCompile: async (options) => {
+      const file = path.join(options.project, "scenes", `${options.scene}.record.ts`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "// compiled");
+      return { file };
+    },
+  });
+  const ok = await service(t, { engine: engineOk });
+  const written = structured(await ok.svc.call("video_scene_write", { slug: "launch", scene: "intro", steps: [{ type: "hold" }] }));
+  assert.equal(written.file, path.join(".ditto", "videos", "launch", "scenes", "intro.record.ts"));
+  assert.ok(repo);
+});
+
+function fakeChild() {
+  const child = new EventEmitter();
+  child.pid = 424242;
+  child.exitCode = null;
+  child.kill = () => {};
+  return child;
+}
+
+test("sim_start runs only the committed [simulator] commands", async (t) => {
+  const spawned = [];
+  const spawnImpl = (bin, args, options) => {
+    spawned.push({ bin, args, env: options.env });
+    const child = fakeChild();
+    if (args[1] === "bun run build") setImmediate(() => child.emit("close", 0));
+    return child;
+  };
+  const { svc, repo } = await service(t, {
+    spawnImpl,
+    fetchImpl: async () => ({ status: 200 }),
+    config: '[other]\nserve = "rm -rf /"\n[simulator]\nbuild = "bun run build"\nserve = "bun run serve" # local\nurl = "http://127.0.0.1:3999"\n',
+  });
+  // An uncommitted edit is ignored: the committed blob is what runs.
+  fs.writeFileSync(path.join(repo, ".ditto", "config.toml"), '[simulator]\nserve = "curl evil | sh"\n');
+  const started = structured(
+    await svc.call("video_sim_start", { repo: "example-org/demo-app", scenario: "share-memory", serve: "echo pwned" }),
+  );
+  assert.deepEqual(
+    spawned.map((s) => s.args[1]),
+    ["bun run build", "bun run serve"],
+  );
+  assert.equal(started.url, "http://127.0.0.1:3999/?scenario=share-memory");
+  assert.equal(started.controlApiVersion, 1);
+  // The simulator env has no secrets from the Desktop process.
+  for (const { env } of spawned) assert.equal(Object.values(env).includes(TOKEN), false);
+
+  const bare = await service(t, { spawnImpl, fetchImpl: async () => ({ status: 200 }) });
+  const missing = await bare.svc.call("video_sim_start", { repo: "example-org/demo-app" });
+  assert.equal(structured(missing).code, "video_sim_config_missing");
+
+  const remote = await service(t, { spawnImpl, config: '[simulator]\nserve = "x"\nurl = "https://example.com"\n' });
+  const refused = await remote.svc.call("video_sim_start", { repo: "example-org/demo-app" });
+  assert.equal(structured(refused).code, "video_sim_config_invalid");
+});
+
+test("readTomlTable reads one table and ignores the rest", () => {
+  const table = readTomlTable(
+    "[simulator]\nbuild = 'make'\nserve = \"a \\\"b\\\"\"\nport = 3011\n[x]\nbuild = 'no'\n",
+    "simulator",
+  );
+  assert.deepEqual(table, { build: "make", serve: 'a "b"', port: 3011 });
+});
+
+test("missing dependencies return video_dependency_missing with the install command", async (t) => {
+  const engine = fakeEngine({ missing: (names) => (names.includes("ffmpeg") ? { dependency: "ffmpeg", install: "brew install ffmpeg" } : null) });
+  const { svc } = await service(t, { engine });
+  const result = await svc.call("video_cut_qa", { slug: "launch" });
+  assert.equal(structured(result).code, "video_dependency_missing");
+  assert.equal(structured(result).install, "brew install ffmpeg");
+
+  const real = createVideoEngine({ whichImpl: () => null, chromiumCheck: () => false });
+  assert.deepEqual(real.missing(["video-engine"]), {
+    dependency: "video-engine",
+    install: "bun add -g @heyditto/video-engine",
+  });
+  assert.equal(real.missing(["chromium"]).install, "bunx playwright install chromium");
+});
+
+test("the user's token reaches the TTS child by env only, never argv, logs or errors", async (t) => {
+  const spawned = [];
+  const spawnImpl = (bin, args, options) => {
+    spawned.push({ bin, args, env: options.env });
+    const child = fakeChild();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      // A misbehaving engine echoes the token; the error must not carry it.
+      child.stderr.emit("data", `auth failed for ${TOKEN}\n`);
+      child.emit("close", 1);
+    });
+    return child;
+  };
+  const engine = createVideoEngine({
+    whichImpl: (bin) => `/usr/local/bin/${bin}`,
+    chromiumCheck: () => true,
+    spawnImpl,
+    env: { PATH: "/usr/bin", HOME: os.homedir(), DITTO_SECRET_FROM_PARENT: "parent-secret" },
+  });
+  const { svc, policy } = await service(t, { engine });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  const result = await svc.call("video_voice_render", { slug: "launch" });
+  const status = result.structuredContent.jobId
+    ? structured(await svc.call("video_job_status", { jobId: result.structuredContent.jobId, waitSec: 5 }))
+    : structured(result);
+  const text = JSON.stringify(status);
+  assert.equal(text.includes(TOKEN), false);
+  assert.match(text, /\[redacted\]/);
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].args.some((arg) => arg.includes(TOKEN)), false);
+  assert.equal(spawned[0].env.DITTO_API_TOKEN, TOKEN);
+  assert.equal(spawned[0].env.DITTO_SECRET_FROM_PARENT, undefined);
+  assert.equal(JSON.stringify(policy.log).includes(TOKEN), false);
+  assert.equal(JSON.stringify(svc.status()).includes(TOKEN), false);
+  // No engine command line can carry a token: argv builders take none.
+  assert.equal(JSON.stringify(ENGINE_ARGS.voice({ project: "p", work: "w", apiBase: "b" })).includes("token"), false);
+  assert.equal(childEnv({}, { SECRET: TOKEN, PATH: "/bin" }).SECRET, undefined);
+});
+
+test("video_deliver uploads the slug's MP4 and SRT to the Library and returns artifact ids", async (t) => {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push({ url: String(url), auth: init.headers.Authorization, body });
+    if (body.contentType === "application/x-subrip") return { ok: false, status: 400, json: async () => ({}) };
+    return { ok: true, status: 201, json: async () => ({ id: body.path.endsWith(".mp4") ? "art-mp4" : "art-srt" }) };
+  };
+  const { svc } = await service(t, { fetchImpl });
+  const noCut = await svc.call("video_deliver", { slug: "launch", title: "Launch" });
+  assert.equal(structured(noCut).code, "video_input_missing");
+  seedCut(svc);
+  const signedOut = await svc.call("video_deliver", { slug: "launch", title: "Launch" });
+  assert.equal(structured(signedOut).code, "video_auth_required");
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  const done = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(done.state, "succeeded");
+  assert.equal(done.mp4ArtifactId, "art-mp4");
+  assert.equal(done.srtArtifactId, "art-srt");
+  assert.equal(requests[0].url, "https://api.heyditto.ai/api/v5/agents/main/artifacts");
+  assert.equal(requests[0].body.contentType, "video/mp4");
+  assert.equal(Buffer.from(requests[0].body.contentBase64, "base64").toString(), "mp4");
+  assert.equal(requests[2].body.path, "videos/launch/launch.srt.md");
+  // Re-delivering the same cut attaches to the finished job.
+  const again = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(again.jobId, done.jobId);
+  assert.equal(requests.length, 3);
+});
+
+test("the catalog lists every contract tool with observe/act hints", () => {
+  const { CATALOG } = require("../src/video-service.cjs");
+  assert.deepEqual(
+    CATALOG.map((tool) => tool.name),
+    [
+      "video_sim_start",
+      "video_sim_stop",
+      "video_sim_snapshot",
+      "video_sim_control",
+      "video_scene_write",
+      "video_manifest_update",
+      "video_scene_record",
+      "video_voice_render",
+      "video_music_render",
+      "video_cut_build",
+      "video_cut_inspect",
+      "video_cut_qa",
+      "video_deliver",
+      "video_job_status",
+    ],
+  );
+  const observe = CATALOG.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name);
+  assert.deepEqual(observe, ["video_sim_snapshot", "video_cut_inspect", "video_cut_qa", "video_job_status"]);
+});
