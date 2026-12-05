@@ -359,7 +359,7 @@ public enum DittoEgressPolicy {
         public func allow(host rawHost: String, nowMs: Int64) -> Bool {
             guard maxOpens > 0, windowMs > 0 else { return true }
             let host = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !host.isEmpty else { return true }
+            guard !host.isEmpty else { return false }
 
             let cutoff = nowMs - windowMs
             if buckets[host] == nil && buckets.count >= DittoEgressPolicy.maxHostRateKeys {

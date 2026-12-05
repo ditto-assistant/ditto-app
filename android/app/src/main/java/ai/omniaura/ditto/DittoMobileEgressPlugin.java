@@ -148,19 +148,17 @@ public class DittoMobileEgressPlugin extends Plugin {
     @PluginMethod
     public void resetDailyUsage(PluginCall call) {
         Context context = getContext();
-        if (context != null) {
-            Intent intent = new Intent(context, DittoMobileEgressService.class);
-            intent.setAction(DittoMobileEgressService.ACTION_RESET_USAGE);
-            try {
-                context.startService(intent);
-            } catch (RuntimeException ignored) {
-                // Clear directly when service is idle.
-                context
-                    .getSharedPreferences("ditto_mobile_egress_usage", Context.MODE_PRIVATE)
-                    .edit()
-                    .clear()
-                    .apply();
-            }
+        if (context == null) {
+            call.reject("Context unavailable");
+            return;
+        }
+        Intent intent = new Intent(context, DittoMobileEgressService.class);
+        intent.setAction(DittoMobileEgressService.ACTION_RESET_USAGE);
+        try {
+            context.startService(intent);
+        } catch (RuntimeException exception) {
+            call.reject("Unable to reset mobile egress usage", exception);
+            return;
         }
         call.resolve(DittoMobileEgressService.getLastStatus(context));
     }

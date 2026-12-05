@@ -177,4 +177,61 @@ describe("MobileEgressController", () => {
     await flushMicrotasks()
     expect(mobileEgressSettings().enabled).toBe(false)
   })
+
+  it("does not retry on online event after revoked, replaced, auth_failed, or cap_reached", async () => {
+    const { plugin, fireStatus } = makeBridge("android")
+    resetMobileEgressStoreForTest()
+    updateMobileEgressSettings({
+      consentAccepted: true,
+      enabled: true,
+      mode: "background",
+    })
+    setMockUser({ uid: "u-term", getIdToken: async () => "term-tok" })
+    setMockFlag(true)
+
+    render(() => <MobileEgressController />)
+    await flushMicrotasks()
+    expect(plugin.start).toHaveBeenCalledTimes(1)
+
+    fireStatus(
+      makeStatus("android", {
+        seq: 2,
+        state: "disconnected",
+        connected: false,
+        revoked: true,
+        pauseReason: "revoked",
+      })
+    )
+    window.dispatchEvent(new Event("online"))
+    await flushMicrotasks()
+    expect(plugin.start).toHaveBeenCalledTimes(1)
+  })
+
+  it("retries on online event after a retryable wifi_required pause", async () => {
+    const { plugin, fireStatus } = makeBridge("android")
+    resetMobileEgressStoreForTest()
+    updateMobileEgressSettings({
+      consentAccepted: true,
+      enabled: true,
+      mode: "background",
+    })
+    setMockUser({ uid: "u-wifi", getIdToken: async () => "wifi-tok" })
+    setMockFlag(true)
+
+    render(() => <MobileEgressController />)
+    await flushMicrotasks()
+    expect(plugin.start).toHaveBeenCalledTimes(1)
+
+    fireStatus(
+      makeStatus("android", {
+        seq: 2,
+        state: "paused",
+        connected: false,
+        pauseReason: "wifi_required",
+      })
+    )
+    window.dispatchEvent(new Event("online"))
+    await flushMicrotasks()
+    expect(plugin.start).toHaveBeenCalledTimes(2)
+  })
 })

@@ -10,8 +10,11 @@ import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type DittoMobileEgressPlugin,
+  isMobileEgressEnvOverrideEnabled,
   type MobileEgressPlatform,
+  mobileEgressSettings,
   type MobileEgressStatus,
+  reloadMobileEgressSettingsForTest,
   resetMobileEgressStoreForTest,
   setMobileEgressBridgeForTest,
   setMobileEgressStatus,
@@ -216,5 +219,88 @@ describe("MobileEgressTunnel", () => {
         "waiting for Wi-Fi"
       )
     )
+  })
+
+  it("shows revoked and paused statuses instead of standby when Live View is closed", async () => {
+    setupMockPlugin("ios")
+    resetMobileEgressStoreForTest()
+    updateMobileEgressSettings({
+      consentAccepted: true,
+      enabled: true,
+      mode: "live_view",
+    })
+    setMockFlag(true)
+    setMockBrowserOpen(false)
+    mount()
+
+    setMobileEgressStatus(
+      makeStatus("ios", {
+        state: "disconnected",
+        connected: false,
+        revoked: true,
+        pauseReason: "revoked",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("mobile-egress-status").textContent).toContain(
+        "Revoked"
+      )
+    )
+
+    setMobileEgressStatus(
+      makeStatus("ios", {
+        state: "paused",
+        connected: false,
+        pauseReason: "cap_reached",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("mobile-egress-status").textContent).toContain(
+        "daily data cap reached"
+      )
+    )
+  })
+
+  it("persists regenerated deviceId, enforces 4096 MB cap, and restricts env override to DEV", async () => {
+    setupMockPlugin("android")
+    window.localStorage.setItem(
+      "ditto:mobile-egress:settings:v1",
+      JSON.stringify({
+        enabled: true,
+        consentAccepted: true,
+        mode: "background",
+        wifiOnly: true,
+        chargingOnly: false,
+        dailyCapMB: 250,
+        deviceId: "",
+      })
+    )
+
+    const first = reloadMobileEgressSettingsForTest()
+    expect(first.deviceId.length).toBeGreaterThanOrEqual(4)
+    const second = reloadMobileEgressSettingsForTest()
+    expect(second.deviceId).toBe(first.deviceId)
+
+    const rejected = updateMobileEgressSettings({ dailyCapMB: 1e9 })
+    expect(rejected.dailyCapMB).toBe(250)
+    const accepted = updateMobileEgressSettings({ dailyCapMB: 4096 })
+    expect(accepted.dailyCapMB).toBe(4096)
+    expect(reloadMobileEgressSettingsForTest().dailyCapMB).toBe(4096)
+    await waitFor(() => expect(mobileEgressSettings().dailyCapMB).toBe(4096))
+
+    const originalDev = import.meta.env.DEV
+    const originalOverride = import.meta.env.VITE_DITTO_MOBILE_EGRESS_TUNNEL
+    try {
+      ;(import.meta.env as Record<string, unknown>).DEV = false
+      ;(
+        import.meta.env as Record<string, unknown>
+      ).VITE_DITTO_MOBILE_EGRESS_TUNNEL = "true"
+      expect(isMobileEgressEnvOverrideEnabled()).toBe(false)
+    } finally {
+      ;(import.meta.env as Record<string, unknown>).DEV = originalDev
+      ;(
+        import.meta.env as Record<string, unknown>
+      ).VITE_DITTO_MOBILE_EGRESS_TUNNEL = originalOverride
+    }
   })
 })

@@ -1848,11 +1848,11 @@ export default function KnowledgeGraphsTabContent(props: {
         </Show>
       </Show>
 
+      <MobileEgressTunnel />
       <Show
         when={!isEncryptionView()}
         fallback={
           <>
-            <MobileEgressTunnel />
             <Show when={props.onOpenSharing}>
               {(open) => (
                 <p class="text-sm text-muted-foreground">

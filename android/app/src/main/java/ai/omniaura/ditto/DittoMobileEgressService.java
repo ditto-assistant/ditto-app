@@ -106,7 +106,7 @@ public class DittoMobileEgressService extends Service {
     );
 
     private static final Object SNAPSHOT_LOCK = new Object();
-    private static volatile JSObject lastStatusSnapshot = buildIdleSnapshot(0L, 0L, DEFAULT_DAILY_CAP_BYTES, true, false);
+    private static volatile JSObject lastStatusSnapshot = null;
 
     private final ExecutorService ioExecutor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "ditto-mobile-egress-io");
@@ -126,6 +126,7 @@ public class DittoMobileEgressService extends Service {
     private final Object wsWriteLock = new Object();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicLong connectionGen = new AtomicLong(0);
     private final AtomicInteger statusSeq = new AtomicInteger(0);
     private final AtomicLong totalStreams = new AtomicLong(0);
     private final AtomicLong bytesSentToday = new AtomicLong(0);
@@ -165,6 +166,7 @@ public class DittoMobileEgressService extends Service {
 
     private static final class StreamEntry {
         final long streamId;
+        final long gen;
         volatile Socket socket;
         volatile boolean opening = true;
         volatile boolean closed = false;
@@ -175,22 +177,32 @@ public class DittoMobileEgressService extends Service {
         int unackedRx = 0;
         ScheduledFuture<?> idleFuture;
 
-        StreamEntry(long streamId) {
+        StreamEntry(long streamId, long gen) {
             this.streamId = streamId;
+            this.gen = gen;
         }
+    }
+
+    private boolean isCurrentGen(long gen) {
+        return running.get() && connectionGen.get() == gen;
     }
 
     public static JSObject getLastStatus(Context context) {
         synchronized (SNAPSHOT_LOCK) {
-            if (lastStatusSnapshot == null && context != null) {
-                long[] usage = readDailyUsageFromPrefs(context);
-                lastStatusSnapshot = buildIdleSnapshot(
+            if (lastStatusSnapshot == null) {
+                long[] usage =
+                    context != null ? readDailyUsageFromPrefs(context) : new long[] { 0L, 0L };
+                JSObject snapshot = buildIdleSnapshot(
                     usage[0],
                     usage[1],
                     DEFAULT_DAILY_CAP_BYTES,
                     true,
                     false
                 );
+                if (context != null) {
+                    lastStatusSnapshot = snapshot;
+                }
+                return cloneJson(snapshot);
             }
             return cloneJson(lastStatusSnapshot);
         }
@@ -260,7 +272,17 @@ public class DittoMobileEgressService extends Service {
         }
         if (ACTION_RESET_USAGE.equals(action)) {
             resetDailyUsage();
+            if ("cap_reached".equals(pauseReason)) {
+                pauseReason = "";
+                if ("paused".equals(currentState)) {
+                    currentState = "off";
+                }
+            }
+            updateNotification();
             publishStatus();
+            if (!running.get()) {
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
         if (ACTION_UPDATE_LIMITS.equals(action)) {
@@ -335,6 +357,8 @@ public class DittoMobileEgressService extends Service {
 
     @Override
     public void onDestroy() {
+        connectionGen.incrementAndGet();
+        running.set(false);
         unregisterGuards();
         tearDownConnection();
         ioExecutor.shutdownNow();
@@ -453,6 +477,7 @@ public class DittoMobileEgressService extends Service {
     }
 
     private void startTunnelAsync(String token, String apiBase, boolean allowLocal) {
+        long gen = connectionGen.incrementAndGet();
         tearDownConnection();
         running.set(true);
         currentState = "connecting";
@@ -465,10 +490,10 @@ public class DittoMobileEgressService extends Service {
         leaseExpiresAt = "";
         publishStatus();
 
-        ioExecutor.execute(() -> runWebSocketLoop(token, apiBase, allowLocal));
+        ioExecutor.execute(() -> runWebSocketLoop(gen, token, apiBase, allowLocal));
     }
 
-    private void runWebSocketLoop(String token, String apiBase, boolean allowLocal) {
+    private void runWebSocketLoop(long gen, String token, String apiBase, boolean allowLocal) {
         Socket socket = null;
         try {
             URI relayUri = DittoEgressPolicy.validateRelayUri(apiBase, allowLocal);
@@ -500,15 +525,16 @@ public class DittoMobileEgressService extends Service {
                 socket = plain;
             }
 
-            if (!running.get()) {
-                closeQuietly(socket);
-                return;
-            }
-
-            wsSocket = socket;
             InputStream in = new BufferedInputStream(socket.getInputStream(), 65536);
             OutputStream out = socket.getOutputStream();
-            wsOut = out;
+            synchronized (wsWriteLock) {
+                if (!isCurrentGen(gen)) {
+                    closeQuietly(socket);
+                    return;
+                }
+                wsSocket = socket;
+                wsOut = out;
+            }
 
             // RFC 6455 HTTP Upgrade — strictly NO Origin header, Bearer token auth.
             byte[] nonce = new byte[16];
@@ -528,6 +554,7 @@ public class DittoMobileEgressService extends Service {
             req.append("Authorization: Bearer ").append(token).append("\r\n");
             req.append("\r\n");
             synchronized (wsWriteLock) {
+                if (!isCurrentGen(gen) || wsOut != out) return;
                 out.write(req.toString().getBytes(StandardCharsets.US_ASCII));
                 out.flush();
             }
@@ -539,9 +566,9 @@ public class DittoMobileEgressService extends Service {
             ByteArrayOutputStream fragBuf = new ByteArrayOutputStream();
             int fragOpcode = -1;
 
-            while (running.get()) {
+            while (isCurrentGen(gen)) {
                 WsFrame frame = readWsFrame(in);
-                if (frame == null) break;
+                if (frame == null || !isCurrentGen(gen)) break;
 
                 if (frame.opcode == 0x8) {
                     if (frame.payload.length >= 2) {
@@ -551,7 +578,7 @@ public class DittoMobileEgressService extends Service {
                     break;
                 }
                 if (frame.opcode == 0x9) {
-                    sendWsFrame(0xA, frame.payload);
+                    sendWsFrame(gen, 0xA, frame.payload);
                     continue;
                 }
                 if (frame.opcode == 0xA) {
@@ -578,6 +605,8 @@ public class DittoMobileEgressService extends Service {
                     continue;
                 }
 
+                if (!isCurrentGen(gen)) break;
+
                 if (effectiveOpcode == 0x1) {
                     String text = new String(messageBytes, StandardCharsets.UTF_8);
                     JSONObject msg = new JSONObject(text);
@@ -587,6 +616,7 @@ public class DittoMobileEgressService extends Service {
                         if (!"ready".equals(type) || !UUID_PATTERN.matcher(lid).matches()) {
                             break;
                         }
+                        if (!isCurrentGen(gen)) break;
                         ready = true;
                         leaseId = lid;
                         leaseExpiresAt = msg.optString("leaseExpiresAt", "");
@@ -598,32 +628,35 @@ public class DittoMobileEgressService extends Service {
                         int hbSec = msg.optInt("heartbeatIntervalSec", DEFAULT_HEARTBEAT_SEC);
                         if (hbSec < 5 || hbSec > 300) hbSec = DEFAULT_HEARTBEAT_SEC;
 
-                        sendHello();
-                        startHeartbeat(hbSec);
+                        sendHello(gen);
+                        startHeartbeat(gen, hbSec);
 
+                        if (!isCurrentGen(gen)) break;
                         currentState = "connected";
                         updateNotification();
                         publishStatus();
                     } else if ("heartbeat.ack".equals(type)) {
                         String exp = msg.optString("leaseExpiresAt", "");
-                        if (!exp.isEmpty()) leaseExpiresAt = exp;
+                        if (!exp.isEmpty() && isCurrentGen(gen)) leaseExpiresAt = exp;
                     } else if ("ping".equals(type)) {
                         JSONObject pong = new JSONObject();
                         pong.put("type", "pong");
-                        sendText(pong);
+                        sendText(gen, pong);
                     } else if ("auth.challenge".equals(type)) {
                         // Mobile devices use Firebase Bearer auth today; if an enrolled
                         // host key challenge arrives without a local key, fail closed.
-                        authFailed = true;
+                        if (isCurrentGen(gen)) {
+                            authFailed = true;
+                        }
                         receivedCloseCode = DittoEgressProtocol.CLOSE_CODE_TOKEN_EXPIRED;
                         break;
                     }
                 } else if (effectiveOpcode == 0x2 && ready) {
-                    handleBinaryFrame(messageBytes);
+                    handleBinaryFrame(gen, messageBytes);
                 }
             }
 
-            if (running.get()) {
+            if (isCurrentGen(gen)) {
                 closeCode = receivedCloseCode;
                 replaced = receivedCloseCode == DittoEgressProtocol.CLOSE_CODE_REPLACED;
                 revoked = receivedCloseCode == DittoEgressProtocol.CLOSE_CODE_REVOKED;
@@ -633,15 +666,21 @@ public class DittoMobileEgressService extends Service {
                 stopCleanly("disconnected", revoked ? "revoked" : (replaced ? "replaced" : ""));
             }
         } catch (Exception e) {
-            if (running.get()) {
+            if (isCurrentGen(gen)) {
                 stopCleanly("disconnected", "");
             }
         } finally {
+            synchronized (wsWriteLock) {
+                if (wsSocket == socket) {
+                    wsSocket = null;
+                    wsOut = null;
+                }
+            }
             closeQuietly(socket);
         }
     }
 
-    private void sendHello() throws Exception {
+    private void sendHello(long gen) throws Exception {
         JSONObject env = new JSONObject();
         Locale loc = Locale.getDefault();
         String tag = loc.toLanguageTag();
@@ -655,19 +694,21 @@ public class DittoMobileEgressService extends Service {
         hello.put("deviceKind", "android");
         if (!deviceName.isEmpty()) hello.put("deviceName", deviceName);
         hello.put("env", env);
-        sendText(hello);
+        sendText(gen, hello);
     }
 
-    private void startHeartbeat(int intervalSec) {
+    private void startHeartbeat(long gen, int intervalSec) {
         if (heartbeatFuture != null) {
             heartbeatFuture.cancel(false);
         }
         heartbeatFuture = scheduler.scheduleAtFixedRate(
             () -> {
-                if (!running.get()) return;
+                if (!isCurrentGen(gen)) return;
                 String blockReason = checkPreconditions();
                 if (blockReason != null) {
-                    pauseAndStop(blockReason);
+                    if (isCurrentGen(gen)) {
+                        pauseAndStop(blockReason);
+                    }
                     return;
                 }
                 try {
@@ -675,7 +716,7 @@ public class DittoMobileEgressService extends Service {
                     hb.put("type", "heartbeat");
                     hb.put("ts", System.currentTimeMillis());
                     hb.put("activeStreams", streams.size());
-                    sendText(hb);
+                    sendText(gen, hb);
                 } catch (Exception ignored) {
                     // Read loop handles disconnect.
                 }
@@ -686,17 +727,18 @@ public class DittoMobileEgressService extends Service {
         );
     }
 
-    private void handleBinaryFrame(byte[] raw) {
+    private void handleBinaryFrame(long gen, byte[] raw) {
+        if (!isCurrentGen(gen)) return;
         DittoEgressProtocol.Frame frame = DittoEgressProtocol.decodeFrame(raw);
         if (frame == null || frame.streamId == 0L) return;
 
         if (frame.type == DittoEgressProtocol.FRAME_OPEN) {
-            handleOpen(frame.streamId, frame.payload);
+            handleOpen(gen, frame.streamId, frame.payload);
             return;
         }
 
         StreamEntry entry = streams.get(frame.streamId);
-        if (entry == null || entry.closed) return;
+        if (entry == null || entry.closed || entry.gen != gen) return;
 
         if (frame.type == DittoEgressProtocol.FRAME_DATA) {
             if (frame.payload.length > DittoEgressProtocol.MAX_CHUNK_BYTES) {
@@ -704,7 +746,9 @@ public class DittoMobileEgressService extends Service {
                 return;
             }
             if (!recordBytesAndCheckCap(frame.payload.length, 0)) {
-                pauseAndStop("cap_reached");
+                if (isCurrentGen(gen)) {
+                    pauseAndStop("cap_reached");
+                }
                 return;
             }
             touchIdle(entry);
@@ -729,7 +773,11 @@ public class DittoMobileEgressService extends Service {
         if (frame.type == DittoEgressProtocol.FRAME_WINDOW) {
             long delta = DittoEgressProtocol.decodeWindowDelta(frame.payload);
             synchronized (entry.lock) {
-                entry.sendWindow += (int) Math.min(delta, Integer.MAX_VALUE / 2);
+                entry.sendWindow =
+                    (int) Math.min(
+                        (long) entry.sendWindow + delta,
+                        (long) DittoEgressProtocol.INITIAL_STREAM_WINDOW
+                    );
                 entry.lock.notifyAll();
             }
             return;
@@ -755,13 +803,15 @@ public class DittoMobileEgressService extends Service {
         }
     }
 
-    private void handleOpen(long streamId, byte[] payload) {
+    private void handleOpen(long gen, long streamId, byte[] payload) {
+        if (!isCurrentGen(gen)) return;
         if (streams.containsKey(streamId)) {
-            sendBinaryQuietly(DittoEgressProtocol.encodeOpenErr(streamId, "invalid", "duplicate stream id"));
+            sendBinaryQuietly(gen, DittoEgressProtocol.encodeOpenErr(streamId, "invalid", "duplicate stream id"));
             return;
         }
         if (streams.size() >= maxStreams) {
             sendBinaryQuietly(
+                gen,
                 DittoEgressProtocol.encodeOpenErr(
                     streamId,
                     "limit_exceeded",
@@ -778,6 +828,7 @@ public class DittoMobileEgressService extends Service {
             port = req.optInt("port", -1);
         } catch (Exception e) {
             sendBinaryQuietly(
+                gen,
                 DittoEgressProtocol.encodeOpenErr(streamId, "invalid", "malformed open frame")
             );
             return;
@@ -785,6 +836,7 @@ public class DittoMobileEgressService extends Service {
 
         if (!rateLimiter.allow(host, System.currentTimeMillis())) {
             sendBinaryQuietly(
+                gen,
                 DittoEgressProtocol.encodeOpenErr(
                     streamId,
                     "rate_limited",
@@ -794,7 +846,7 @@ public class DittoMobileEgressService extends Service {
             return;
         }
 
-        StreamEntry entry = new StreamEntry(streamId);
+        StreamEntry entry = new StreamEntry(streamId, gen);
         streams.put(streamId, entry);
         totalStreams.incrementAndGet();
         touchIdle(entry);
@@ -807,17 +859,20 @@ public class DittoMobileEgressService extends Service {
             } catch (DittoEgressPolicy.PolicyException pe) {
                 streams.remove(streamId, entry);
                 cancelIdle(entry);
-                sendBinaryQuietly(
-                    DittoEgressProtocol.encodeOpenErr(streamId, pe.code, pe.getMessage())
-                );
-                publishStatus();
+                if (isCurrentGen(gen)) {
+                    sendBinaryQuietly(
+                        gen,
+                        DittoEgressProtocol.encodeOpenErr(streamId, pe.code, pe.getMessage())
+                    );
+                    publishStatus();
+                }
                 return;
             }
 
             byte[] queued;
             boolean shouldEof;
             synchronized (entry.lock) {
-                if (entry.closed || !running.get()) {
+                if (entry.closed || !isCurrentGen(gen)) {
                     closeQuietly(remote);
                     streams.remove(streamId, entry);
                     cancelIdle(entry);
@@ -831,7 +886,7 @@ public class DittoMobileEgressService extends Service {
                 entry.pendingEof = false;
             }
 
-            sendBinaryQuietly(DittoEgressProtocol.encodeFrame(DittoEgressProtocol.FRAME_OPEN_OK, streamId, null));
+            sendBinaryQuietly(gen, DittoEgressProtocol.encodeFrame(DittoEgressProtocol.FRAME_OPEN_OK, streamId, null));
 
             if (queued.length > 0) {
                 writeToStream(entry, queued);
@@ -850,7 +905,7 @@ public class DittoMobileEgressService extends Service {
 
     private void writeToStream(StreamEntry entry, byte[] payload) {
         Socket sock = entry.socket;
-        if (sock == null || entry.closed) return;
+        if (sock == null || entry.closed || !isCurrentGen(entry.gen)) return;
         try {
             OutputStream os = sock.getOutputStream();
             os.write(payload);
@@ -864,10 +919,10 @@ public class DittoMobileEgressService extends Service {
                 }
             }
             if (ackDelta > 0) {
-                sendBinaryQuietly(DittoEgressProtocol.encodeWindow(entry.streamId, ackDelta));
+                sendBinaryQuietly(entry.gen, DittoEgressProtocol.encodeWindow(entry.streamId, ackDelta));
             }
         } catch (IOException e) {
-            closeStream(entry.streamId, true);
+            closeStream(entry, true);
         }
     }
 
@@ -875,9 +930,9 @@ public class DittoMobileEgressService extends Service {
         byte[] buf = new byte[DittoEgressProtocol.MAX_CHUNK_BYTES];
         try {
             InputStream is = remote.getInputStream();
-            while (!entry.closed && running.get()) {
+            while (!entry.closed && isCurrentGen(entry.gen)) {
                 synchronized (entry.lock) {
-                    while (!entry.closed && running.get() && entry.sendWindow <= 0) {
+                    while (!entry.closed && isCurrentGen(entry.gen) && entry.sendWindow <= 0) {
                         try {
                             entry.lock.wait(1000L);
                         } catch (InterruptedException ie) {
@@ -886,12 +941,13 @@ public class DittoMobileEgressService extends Service {
                         }
                     }
                 }
-                if (entry.closed || !running.get()) break;
+                if (entry.closed || !isCurrentGen(entry.gen)) break;
 
                 int n = is.read(buf);
                 if (n < 0) {
-                    if (!entry.closed && running.get()) {
+                    if (!entry.closed && isCurrentGen(entry.gen)) {
                         sendBinaryQuietly(
+                            entry.gen,
                             DittoEgressProtocol.encodeFrame(
                                 DittoEgressProtocol.FRAME_EOF,
                                 entry.streamId,
@@ -904,7 +960,9 @@ public class DittoMobileEgressService extends Service {
                 if (n == 0) continue;
 
                 if (!recordBytesAndCheckCap(0, n)) {
-                    pauseAndStop("cap_reached");
+                    if (isCurrentGen(entry.gen)) {
+                        pauseAndStop("cap_reached");
+                    }
                     return;
                 }
                 touchIdle(entry);
@@ -914,6 +972,7 @@ public class DittoMobileEgressService extends Service {
                     entry.sendWindow -= n;
                 }
                 sendBinaryQuietly(
+                    entry.gen,
                     DittoEgressProtocol.encodeFrame(
                         DittoEgressProtocol.FRAME_DATA,
                         entry.streamId,
@@ -924,7 +983,7 @@ public class DittoMobileEgressService extends Service {
         } catch (IOException ignored) {
             // Stream closed or reset.
         } finally {
-            closeStream(entry.streamId, true);
+            closeStream(entry, true);
         }
     }
 
@@ -935,7 +994,7 @@ public class DittoMobileEgressService extends Service {
             }
             if (!entry.closed && !scheduler.isShutdown()) {
                 entry.idleFuture = scheduler.schedule(
-                    () -> closeStream(entry.streamId, true),
+                    () -> closeStream(entry, true),
                     STREAM_IDLE_TIMEOUT_MS,
                     TimeUnit.MILLISECONDS
                 );
@@ -953,8 +1012,15 @@ public class DittoMobileEgressService extends Service {
     }
 
     private void closeStream(long streamId, boolean notifyBackend) {
-        StreamEntry entry = streams.remove(streamId);
+        StreamEntry entry = streams.get(streamId);
+        if (entry != null) {
+            closeStream(entry, notifyBackend);
+        }
+    }
+
+    private void closeStream(StreamEntry entry, boolean notifyBackend) {
         if (entry == null) return;
+        streams.remove(entry.streamId, entry);
         Socket sock;
         synchronized (entry.lock) {
             if (entry.closed) return;
@@ -968,12 +1034,19 @@ public class DittoMobileEgressService extends Service {
             entry.lock.notifyAll();
         }
         closeQuietly(sock);
-        if (notifyBackend && running.get()) {
+        if (notifyBackend && isCurrentGen(entry.gen)) {
             sendBinaryQuietly(
-                DittoEgressProtocol.encodeFrame(DittoEgressProtocol.FRAME_CLOSE, streamId, null)
+                entry.gen,
+                DittoEgressProtocol.encodeFrame(
+                    DittoEgressProtocol.FRAME_CLOSE,
+                    entry.streamId,
+                    null
+                )
             );
         }
-        publishStatus();
+        if (isCurrentGen(entry.gen)) {
+            publishStatus();
+        }
     }
 
     private boolean recordBytesAndCheckCap(long sentDelta, long receivedDelta) {
@@ -991,6 +1064,7 @@ public class DittoMobileEgressService extends Service {
     }
 
     private void stopCleanly(String nextState, String reason) {
+        connectionGen.incrementAndGet();
         running.set(false);
         unregisterGuards();
         tearDownConnection();
@@ -1022,9 +1096,12 @@ public class DittoMobileEgressService extends Service {
         }
         streams.clear();
         rateLimiter.clear();
-        Socket s = wsSocket;
-        wsSocket = null;
-        wsOut = null;
+        Socket s;
+        synchronized (wsWriteLock) {
+            s = wsSocket;
+            wsSocket = null;
+            wsOut = null;
+        }
         closeQuietly(s);
     }
 
@@ -1139,21 +1216,20 @@ public class DittoMobileEgressService extends Service {
         }
     }
 
-    private void sendText(JSONObject obj) throws IOException {
-        sendWsFrame(0x1, obj.toString().getBytes(StandardCharsets.UTF_8));
+    private void sendText(long gen, JSONObject obj) throws IOException {
+        sendWsFrame(gen, 0x1, obj.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private void sendBinaryQuietly(byte[] data) {
+    private void sendBinaryQuietly(long gen, byte[] data) {
         try {
-            sendWsFrame(0x2, data);
+            sendWsFrame(gen, 0x2, data);
         } catch (IOException ignored) {
             // Connection read loop handles teardown.
         }
     }
 
-    private void sendWsFrame(int opcode, byte[] payload) throws IOException {
-        OutputStream out = wsOut;
-        if (out == null) throw new IOException("WebSocket closed");
+    private void sendWsFrame(long gen, int opcode, byte[] payload) throws IOException {
+        if (!isCurrentGen(gen)) throw new IOException("WebSocket generation superseded");
         int len = payload == null ? 0 : payload.length;
         byte[] mask = new byte[4];
         secureRandom.nextBytes(mask);
@@ -1181,6 +1257,7 @@ public class DittoMobileEgressService extends Service {
             frame.write(masked);
         }
         synchronized (wsWriteLock) {
+            if (!isCurrentGen(gen)) throw new IOException("WebSocket generation superseded");
             OutputStream currentOut = wsOut;
             if (currentOut == null) throw new IOException("WebSocket closed");
             currentOut.write(frame.toByteArray());

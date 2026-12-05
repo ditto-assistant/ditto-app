@@ -33,6 +33,8 @@ const TERMINAL_PAUSE_REASONS = new Set([
   "auth_failed",
 ])
 
+const RETRYABLE_ON_ONLINE_REASONS = new Set(["wifi_required"])
+
 /**
  * Coordinates the native mobile egress tunnel (Android dataSync foreground
  * service / iOS foreground-only relay) with Firebase auth, Live browser view
@@ -78,7 +80,7 @@ export default function MobileEgressController() {
 
       let disposed = false
       let connecting = false
-      let stoppedByTerminalReason = false
+      let terminalStopReason: string | null = null
       let connected = false
       let lastSeq = -1
       let backoffMs = INITIAL_BACKOFF_MS
@@ -105,7 +107,7 @@ export default function MobileEgressController() {
         typeof navigator !== "undefined" && navigator.onLine === false
 
       const scheduleReconnect = (immediate = false) => {
-        if (disposed || stoppedByTerminalReason || isOffline()) return
+        if (disposed || terminalStopReason !== null || isOffline()) return
         if (immediate) {
           clearRetry()
           void connect()
@@ -121,7 +123,7 @@ export default function MobileEgressController() {
           retryTimer = undefined
           if (
             !disposed &&
-            !stoppedByTerminalReason &&
+            terminalStopReason === null &&
             !connected &&
             !isOffline()
           ) {
@@ -138,13 +140,17 @@ export default function MobileEgressController() {
         }
         setMobileEgressStatus(st)
 
-        if (
-          st.replaced ||
-          st.revoked ||
-          st.authFailed ||
-          TERMINAL_PAUSE_REASONS.has(st.pauseReason)
-        ) {
-          stoppedByTerminalReason = true
+        const stopReason = st.revoked
+          ? "revoked"
+          : st.replaced
+            ? "replaced"
+            : st.authFailed
+              ? "auth_failed"
+              : TERMINAL_PAUSE_REASONS.has(st.pauseReason)
+                ? st.pauseReason
+                : null
+        if (stopReason !== null) {
+          terminalStopReason = stopReason
           connected = false
           clearRetry()
           clearStable()
@@ -152,7 +158,7 @@ export default function MobileEgressController() {
         }
 
         if (st.connected) {
-          stoppedByTerminalReason = false
+          terminalStopReason = null
           connected = true
           clearRetry()
           if (stableTimer === undefined) {
@@ -172,7 +178,12 @@ export default function MobileEgressController() {
       }
 
       const connect = async () => {
-        if (disposed || stoppedByTerminalReason || connecting || isOffline()) {
+        if (
+          disposed ||
+          terminalStopReason !== null ||
+          connecting ||
+          isOffline()
+        ) {
           return
         }
         clearRetry()
@@ -193,7 +204,7 @@ export default function MobileEgressController() {
           })
           if (st) handleStatus(st)
         } catch {
-          if (!disposed && !stoppedByTerminalReason) {
+          if (!disposed && terminalStopReason === null) {
             scheduleReconnect(false)
           }
         } finally {
@@ -215,7 +226,7 @@ export default function MobileEgressController() {
       void plugin
         .addListener("killSwitch", () => {
           if (disposed) return
-          stoppedByTerminalReason = true
+          terminalStopReason = "kill_switch"
           clearRetry()
           clearStable()
           updateMobileEgressSettings({ enabled: false })
@@ -231,9 +242,13 @@ export default function MobileEgressController() {
 
       const onOnline = () => {
         if (disposed) return
-        // Re-evaluate wifi_required / disconnected when network comes back.
-        if (stoppedByTerminalReason) {
-          stoppedByTerminalReason = false
+        // Only retry transient network pauses (e.g. wifi_required); never
+        // override terminal stops like revoked, replaced, auth_failed, or cap_reached.
+        if (terminalStopReason !== null) {
+          if (!RETRYABLE_ON_ONLINE_REASONS.has(terminalStopReason)) {
+            return
+          }
+          terminalStopReason = null
         }
         backoffMs = INITIAL_BACKOFF_MS
         if (!connected) scheduleReconnect(true)

@@ -123,6 +123,9 @@ public class DittoEgressPolicyTest {
         }
 
         DittoEgressPolicy.HostRateLimiter limiter = new DittoEgressPolicy.HostRateLimiter(2, 10_000L);
+        assertFalse(limiter.allow(null, 1000L));
+        assertFalse(limiter.allow("", 1000L));
+        assertFalse(limiter.allow("   ", 1000L));
         assertTrue(limiter.allow("example.com", 1000L));
         assertTrue(limiter.allow("EXAMPLE.COM", 2000L));
         assertFalse(limiter.allow("example.com", 3000L));

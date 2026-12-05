@@ -30,6 +30,8 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
 
     private static let defaultDailyCapBytes: Int64 = 250 * 1024 * 1024
     private static let defaultHeartbeatIntervalSec = 30
+    private static let defaultLeaseTtlSec = 90
+    private static let batteryStateWaitSeconds: TimeInterval = 1.5
     private static let streamIdleTimeoutSeconds: TimeInterval = 120.0
     private static let backgroundDrainGraceSeconds: TimeInterval = 5.0
     private static let usageDateKey = "ditto_mobile_egress_usage_date"
@@ -67,6 +69,12 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
     private var heartbeatTimer: DispatchSourceTimer?
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var backgroundDrainTask: UIBackgroundTaskIdentifier = .invalid
+    private var activeRelayURL: URL?
+    private var activeToken: String?
+    private var lastLivenessAt: Date?
+    private var staleHeartbeatTimeoutSeconds: TimeInterval = TimeInterval(DittoMobileEgressPlugin.defaultLeaseTtlSec)
+    private var pendingBatteryStartCall: CAPPluginCall?
+    private var pendingBatteryStartTimer: DispatchSourceTimer?
 
     private var isOnWifi = false
     private var isCharging = false
@@ -109,7 +117,10 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             NotificationCenter.default.removeObserver(obs)
         }
         stateQueue.sync {
+            activeRelayURL = nil
+            activeToken = nil
             tearDownLocked(nextState: "off", reason: "")
+            cancelPendingBatteryStartLocked()
         }
     }
 
@@ -154,12 +165,13 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         DispatchQueue.main.async {
             UIDevice.current.isBatteryMonitoringEnabled = true
             let batteryState = UIDevice.current.batteryState
-            let currentlyCharging = batteryState == .charging || batteryState == .full
             let currentlyBackgrounded = UIApplication.shared.applicationState == .background
             let fallbackName = UIDevice.current.name
 
-            let snapshot: [String: Any] = self.stateQueue.sync {
-                self.isCharging = currentlyCharging
+            self.stateQueue.async {
+                self.cancelPendingBatteryStartLocked()
+                self.activeRelayURL = relayURL
+                self.activeToken = token
                 self.isBackgrounded = currentlyBackgrounded
                 self.wifiOnly = requestedWifiOnly
                 self.chargingOnly = requestedChargingOnly
@@ -168,20 +180,53 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
                 self.deviceName = requestedDeviceName.isEmpty ? fallbackName : requestedDeviceName
 
                 self.rolloverDailyUsageIfNeededLocked()
+
+                if requestedChargingOnly && batteryState == .unknown {
+                    if let nonBatteryBlock = self.checkNonChargingPreconditionsLocked() {
+                        self.tearDownLocked(nextState: "paused", reason: nonBatteryBlock)
+                        let snap = self.buildStatusLocked()
+                        DispatchQueue.main.async { call.resolve(snap) }
+                        return
+                    }
+                    // Battery monitoring was just enabled; wait briefly for the initial
+                    // batteryStateDidChangeNotification before failing closed.
+                    self.pendingBatteryStartCall = call
+                    let timer = DispatchSource.makeTimerSource(queue: self.stateQueue)
+                    timer.schedule(deadline: .now() + Self.batteryStateWaitSeconds)
+                    timer.setEventHandler { [weak self] in
+                        guard let self else { return }
+                        DispatchQueue.main.async {
+                            let latest = UIDevice.current.batteryState
+                            self.stateQueue.async {
+                                self.completePendingBatteryStartLocked(batteryState: latest)
+                            }
+                        }
+                    }
+                    timer.resume()
+                    self.pendingBatteryStartTimer = timer
+                    return
+                }
+
+                self.isCharging = (batteryState == .charging || batteryState == .full)
                 if let blockReason = self.checkPreconditionsLocked() {
                     self.tearDownLocked(nextState: "paused", reason: blockReason)
-                    return self.buildStatusLocked()
+                    let snap = self.buildStatusLocked()
+                    DispatchQueue.main.async { call.resolve(snap) }
+                    return
                 }
                 self.connectLocked(relayURL: relayURL, token: token)
-                return self.buildStatusLocked()
+                let snap = self.buildStatusLocked()
+                DispatchQueue.main.async { call.resolve(snap) }
             }
-            call.resolve(snapshot)
         }
     }
 
     @objc func stop(_ call: CAPPluginCall) {
         let snapshot = stateQueue.sync {
+            activeRelayURL = nil
+            activeToken = nil
             tearDownLocked(nextState: "off", reason: "")
+            cancelPendingBatteryStartLocked()
             return buildStatusLocked()
         }
         call.resolve(snapshot)
@@ -212,7 +257,21 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             bytesSentToday = 0
             bytesReceivedToday = 0
             persistDailyUsageLocked()
-            publishStatusLocked()
+            if
+                state == "paused",
+                pauseReason == "cap_reached",
+                let relayURL = activeRelayURL,
+                let token = activeToken
+            {
+                if let blockReason = checkPreconditionsLocked() {
+                    pauseReason = blockReason
+                    publishStatusLocked()
+                } else {
+                    connectLocked(relayURL: relayURL, token: token)
+                }
+            } else {
+                publishStatusLocked()
+            }
             return buildStatusLocked()
         }
         call.resolve(snapshot)
@@ -266,13 +325,54 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             let st = UIDevice.current.batteryState
             let charging = st == .charging || st == .full
             self.stateQueue.async {
+                if st != .unknown && self.pendingBatteryStartCall != nil {
+                    self.completePendingBatteryStartLocked(batteryState: st)
+                    return
+                }
                 self.isCharging = charging
                 if self.webSocketTask != nil && self.chargingOnly && !charging {
                     self.tearDownLocked(nextState: "paused", reason: "charging_required")
+                } else if
+                    self.state == "paused",
+                    self.pauseReason == "charging_required",
+                    charging,
+                    let relayURL = self.activeRelayURL,
+                    let token = self.activeToken,
+                    self.checkPreconditionsLocked() == nil
+                {
+                    self.connectLocked(relayURL: relayURL, token: token)
                 }
             }
         }
         lifecycleObservers = [bgObs, fgObs, battObs]
+    }
+
+    private func cancelPendingBatteryStartLocked() {
+        pendingBatteryStartTimer?.cancel()
+        pendingBatteryStartTimer = nil
+        if let pendingCall = pendingBatteryStartCall {
+            pendingBatteryStartCall = nil
+            let snap = buildStatusLocked()
+            DispatchQueue.main.async { pendingCall.resolve(snap) }
+        }
+    }
+
+    private func completePendingBatteryStartLocked(batteryState: UIDevice.BatteryState) {
+        guard let pendingCall = pendingBatteryStartCall else { return }
+        pendingBatteryStartCall = nil
+        pendingBatteryStartTimer?.cancel()
+        pendingBatteryStartTimer = nil
+
+        isCharging = (batteryState == .charging || batteryState == .full)
+        if let blockReason = checkPreconditionsLocked() {
+            tearDownLocked(nextState: "paused", reason: blockReason)
+        } else if let relayURL = activeRelayURL, let token = activeToken {
+            connectLocked(relayURL: relayURL, token: token)
+        } else {
+            tearDownLocked(nextState: "off", reason: "")
+        }
+        let snap = buildStatusLocked()
+        DispatchQueue.main.async { pendingCall.resolve(snap) }
     }
 
     private func handleEnteredBackground() {
@@ -323,7 +423,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         }
     }
 
-    private func checkPreconditionsLocked() -> String? {
+    private func checkNonChargingPreconditionsLocked() -> String? {
         rolloverDailyUsageIfNeededLocked()
         if isBackgrounded {
             return "backgrounded"
@@ -333,6 +433,13 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         }
         if wifiOnly && !isOnWifi {
             return "wifi_required"
+        }
+        return nil
+    }
+
+    private func checkPreconditionsLocked() -> String? {
+        if let nonCharging = checkNonChargingPreconditionsLocked() {
+            return nonCharging
         }
         if chargingOnly && !isCharging {
             return "charging_required"
@@ -418,6 +525,10 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         if code == 1008 {
             authFailed = true
         }
+        if revoked || replaced || authFailed {
+            activeRelayURL = nil
+            activeToken = nil
+        }
         let reason = revoked ? "revoked" : (replaced ? "replaced" : "")
         tearDownLocked(nextState: "disconnected", reason: reason)
     }
@@ -451,6 +562,14 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             } else {
                 hbSec = Self.defaultHeartbeatIntervalSec
             }
+            let ttlSec: Int
+            if let srvTtl = obj["leaseTtlSec"] as? Int, srvTtl >= 30, srvTtl <= 600 {
+                ttlSec = srvTtl
+            } else {
+                ttlSec = Self.defaultLeaseTtlSec
+            }
+            staleHeartbeatTimeoutSeconds = TimeInterval(max(ttlSec, hbSec * 2 + 10))
+            lastLivenessAt = Date()
 
             sendHelloLocked(task: task)
             startHeartbeatLocked(task: task, intervalSec: hbSec)
@@ -461,17 +580,21 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         }
 
         if type == "heartbeat.ack" {
+            lastLivenessAt = Date()
             if let exp = obj["leaseExpiresAt"] as? String, !exp.isEmpty {
                 leaseExpiresAt = exp
             }
             return
         }
         if type == "ping" {
+            lastLivenessAt = Date()
             sendTextLocked(task: task, obj: ["type": "pong"])
             return
         }
         if type == "auth.challenge" {
             authFailed = true
+            activeRelayURL = nil
+            activeToken = nil
             closeCode = DittoEgressProtocol.closeCodeTokenExpired
             tearDownLocked(nextState: "disconnected", reason: "auth_failed")
         }
@@ -503,6 +626,10 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
         )
         timer.setEventHandler { [weak self] in
             guard let self, self.webSocketTask === task else { return }
+            if let last = self.lastLivenessAt, Date().timeIntervalSince(last) > self.staleHeartbeatTimeoutSeconds {
+                self.tearDownLocked(nextState: "disconnected", reason: "")
+                return
+            }
             if let blockReason = self.checkPreconditionsLocked() {
                 self.tearDownLocked(nextState: "paused", reason: blockReason)
                 return
@@ -515,7 +642,17 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
                     "activeStreams": self.streams.count,
                 ]
             )
-            task.sendPing { _ in }
+            task.sendPing { [weak self] error in
+                guard let self else { return }
+                self.stateQueue.async {
+                    guard self.webSocketTask === task else { return }
+                    if error != nil {
+                        self.tearDownLocked(nextState: "disconnected", reason: "")
+                    } else {
+                        self.lastLivenessAt = Date()
+                    }
+                }
+            }
         }
         timer.resume()
         heartbeatTimer = timer
@@ -570,8 +707,12 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
             writeToStreamLocked(task: task, entry: entry, payload: frame.payload)
 
         case DittoEgressProtocol.frameWindow:
-            let delta = Int(DittoEgressProtocol.decodeWindowDelta(frame.payload))
-            entry.sendWindow += delta
+            let delta = Int64(DittoEgressProtocol.decodeWindowDelta(frame.payload))
+            let nextWindow = min(
+                Int64(entry.sendWindow) + delta,
+                Int64(DittoEgressProtocol.initialStreamWindow)
+            )
+            entry.sendWindow = Int(nextWindow)
             if entry.sendWindow > 0 && entry.readingPaused, let conn = entry.connection {
                 entry.readingPaused = false
                 receiveFromConnectionLocked(task: task, entry: entry, connection: conn)
@@ -954,6 +1095,7 @@ public class DittoMobileEgressPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWeb
     private func tearDownLocked(nextState: String, reason: String) {
         heartbeatTimer?.cancel()
         heartbeatTimer = nil
+        lastLivenessAt = nil
         for sid in Array(streams.keys) {
             if let entry = streams.removeValue(forKey: sid) {
                 entry.closed = true

@@ -19,8 +19,9 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
@@ -65,11 +66,19 @@ public final class DittoEgressPolicy {
         "^(?:api|staging-api|(?:pr|be|br)-\\d+-api)\\.heyditto\\.ai$"
     );
 
-    private static final ExecutorService DNS_EXECUTOR = Executors.newCachedThreadPool(r -> {
-        Thread t = new Thread(r, "ditto-egress-dns");
-        t.setDaemon(true);
-        return t;
-    });
+    private static final ExecutorService DNS_EXECUTOR = new ThreadPoolExecutor(
+        0,
+        32,
+        60L,
+        TimeUnit.SECONDS,
+        new SynchronousQueue<>(),
+        r -> {
+            Thread t = new Thread(r, "ditto-egress-dns");
+            t.setDaemon(true);
+            return t;
+        },
+        new ThreadPoolExecutor.DiscardPolicy()
+    );
 
     private DittoEgressPolicy() {}
 
@@ -500,9 +509,8 @@ public final class DittoEgressPolicy {
 
         public synchronized boolean allow(String rawHost, long nowMs) {
             if (maxOpens <= 0 || windowMs <= 0) return true;
-            if (rawHost == null) return true;
+            if (rawHost == null || rawHost.trim().isEmpty()) return false;
             String host = rawHost.trim().toLowerCase(Locale.ROOT);
-            if (host.isEmpty()) return true;
 
             long cutoff = nowMs - windowMs;
             if (!buckets.containsKey(host) && buckets.size() >= MAX_HOST_RATE_KEYS) {

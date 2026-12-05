@@ -178,7 +178,13 @@ export default function MobileEgressTunnel() {
           })
         : t(msg("Connected · ready for cloud browser sessions"))
     }
-    if (s.mode === "live_view" && !browserOpen()) {
+    if (
+      s.mode === "live_view" &&
+      !browserOpen() &&
+      !st?.revoked &&
+      !st?.authFailed &&
+      !st?.pauseReason
+    ) {
       return t(msg("Standby — connects only while Live browser view is open."))
     }
     if (!st) return t(msg("Starting…"))

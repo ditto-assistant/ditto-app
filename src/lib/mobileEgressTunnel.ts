@@ -132,7 +132,10 @@ export function getMobileEgressPlugin(): DittoMobileEgressPlugin | null {
 
 export function isMobileEgressEnvOverrideEnabled(): boolean {
   try {
-    return import.meta.env?.VITE_DITTO_MOBILE_EGRESS_TUNNEL === "true"
+    return (
+      import.meta.env?.DEV === true &&
+      import.meta.env?.VITE_DITTO_MOBILE_EGRESS_TUNNEL === "true"
+    )
   } catch {
     return false
   }
@@ -204,7 +207,7 @@ function readStoredSettings(): MobileEgressSettings {
         ? Math.round(parsed.dailyCapMB)
         : DEFAULT_MOBILE_EGRESS_CAP_MB
     const consentAccepted = parsed.consentAccepted === true
-    return {
+    const next: MobileEgressSettings = {
       // Never allow enabled=true without explicit consent.
       enabled: consentAccepted && parsed.enabled === true,
       consentAccepted,
@@ -214,6 +217,14 @@ function readStoredSettings(): MobileEgressSettings {
       dailyCapMB: cap,
       deviceId,
     }
+    if (deviceId === fallback.deviceId) {
+      try {
+        window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // Keep settings in memory if storage is unavailable.
+      }
+    }
+    return next
   } catch {
     return fallback
   }
@@ -260,7 +271,8 @@ export function updateMobileEgressSettings(
     dailyCapMB:
       typeof patch.dailyCapMB === "number" &&
       Number.isFinite(patch.dailyCapMB) &&
-      patch.dailyCapMB >= 50
+      patch.dailyCapMB >= 50 &&
+      patch.dailyCapMB <= 4096
         ? Math.round(patch.dailyCapMB)
         : prev.dailyCapMB,
   }
@@ -272,6 +284,12 @@ export function updateMobileEgressSettings(
   } catch {
     // Keep settings in memory if storage is unavailable.
   }
+  return next
+}
+
+export function reloadMobileEgressSettingsForTest(): MobileEgressSettings {
+  const next = readStoredSettings()
+  setMobileEgressSettingsSignal(next)
   return next
 }
 
