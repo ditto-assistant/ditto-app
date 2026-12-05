@@ -27,7 +27,7 @@ export function isAudioUploadFile(file: Pick<File, "name" | "type">): boolean {
   const dot = name.lastIndexOf(".")
   if (dot < 0 || dot === name.length - 1) return false
   const ext = name.slice(dot + 1)
-  return ext !== "mp4" && AUDIO_EXTENSIONS.has(ext)
+  return !["mp4", "webm", "mpeg"].includes(ext) && AUDIO_EXTENSIONS.has(ext)
 }
 
 /**

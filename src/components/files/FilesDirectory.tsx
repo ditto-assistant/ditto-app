@@ -1323,7 +1323,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           if (file.size > MAX_AUDIO_ARTIFACT_UPLOAD_BYTES) {
             if (sameScope()) {
               toast.error(
-                t(msg("This audio file is larger than the 200 MB limit."))
+                t(msg("This audio file is larger than the 200 MiB limit."))
               )
             }
             continue
@@ -1347,6 +1347,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             } else if (uploadedAudio.ingestError) {
               toast.error(
                 `Uploaded ${file.name}, but indexing could not start: ${uploadedAudio.ingestError}`
+              )
+            } else if (parseSpaceAppIdFromKg(kgID)) {
+              toast.error(
+                t(msg("Audio uploaded, but indexing status is unknown."))
               )
             }
           } catch (cause) {

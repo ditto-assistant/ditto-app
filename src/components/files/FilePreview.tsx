@@ -2804,6 +2804,7 @@ export default function FilePreview(props: {
                 kg={activeKgID()}
                 kgReady={activeKgID() !== undefined}
                 canDownloadAudio={canDownloadAudio()}
+                canManageSpaceIngest={activeGraph().canAdminister === true}
                 onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
@@ -2961,6 +2962,7 @@ function ArtifactPreview(props: {
   kg?: string
   kgReady?: boolean
   canDownloadAudio?: boolean
+  canManageSpaceIngest?: boolean
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
@@ -3148,7 +3150,7 @@ function ArtifactPreview(props: {
               props.artifact.originalFilename ||
               props.artifact.path
             }
-            canManage={Boolean(props.canDownloadAudio)}
+            canManage={props.canManageSpaceIngest === true}
           />
         </div>
       </Match>

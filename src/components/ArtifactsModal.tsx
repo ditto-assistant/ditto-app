@@ -3515,6 +3515,7 @@ const HippiusBucketArtifactViewer: Component<{
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
                       canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={props.canDownloadAudio === true}
                       onAudioCanDownloadChange={(canDownload) =>
                         setServerAudioCanDownload(
                           artifact().id.startsWith("hippius:")
@@ -9766,6 +9767,9 @@ ${instruction}`
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
                       canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={
+                        activeGraph().canAdminister === true
+                      }
                       onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
@@ -12225,6 +12229,7 @@ export const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   canDownloadAudio?: boolean
+  canManageSpaceIngest?: boolean
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
@@ -12709,7 +12714,7 @@ export const ArtifactBody: Component<{
             artifactId={props.artifact.id}
             kg={activeKgID()}
             title={props.artifact.title || audioFilename()}
-            canManage={Boolean(canDownloadAudio())}
+            canManage={props.canManageSpaceIngest === true}
           />
         </div>
       </Match>

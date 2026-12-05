@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SpaceAudioIngestBar } from "./SpaceAudioIngestBar"
 
@@ -131,5 +131,51 @@ describe("SpaceAudioIngestBar", () => {
         title: "Lesson 1",
       })
     })
+  })
+
+  it("ignores stale enqueue responses if artifactId changes while in flight", async () => {
+    let resolveEnqueue!: (value: {
+      job: { id: string; artifactId: string; status: string }
+      deduplicated: boolean
+    }) => void
+    mocks.enqueue.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveEnqueue = resolve
+        })
+    )
+
+    const [artifactId, setArtifactId] = createSignal("art-1")
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <SpaceAudioIngestBar
+          artifactId={artifactId()}
+          kg="app_course-1_owner123"
+          title="Lesson 1"
+          canManage={true}
+        />
+      </QueryClientProvider>
+    ))
+
+    const trigger = await screen.findByTestId("space-audio-ingest-trigger")
+    fireEvent.click(trigger)
+    flush()
+
+    setArtifactId("art-2")
+    flush()
+
+    resolveEnqueue({
+      job: { id: "job-old", artifactId: "art-1", status: "completed" },
+      deduplicated: false,
+    })
+    await Promise.resolve()
+    flush()
+
+    expect(
+      screen.queryByText("Indexed for Course Coach")
+    ).not.toBeInTheDocument()
   })
 })

@@ -90,13 +90,15 @@ export function SpaceAudioIngestBar(props: SpaceAudioIngestBarProps) {
 
   const triggerIngest = async () => {
     const id = appId()
+    const artifactId = props.artifactId
     if (!id || submitting()) return
     setSubmitting(true)
     try {
       const res = await enqueueSpaceMediaIngest(id, {
-        artifactId: props.artifactId,
+        artifactId,
         title: props.title?.trim() || undefined,
       })
+      if (appId() !== id || props.artifactId !== artifactId) return
       setJob(res.job)
       if (res.deduplicated && res.job.status === "completed") {
         toast.success("Already indexed for Course Coach")
@@ -104,7 +106,9 @@ export function SpaceAudioIngestBar(props: SpaceAudioIngestBarProps) {
         toast.success("Indexing audio lesson for Course Coach")
       }
     } catch (err) {
-      toast.error(getErrorMessage(err))
+      if (appId() === id && props.artifactId === artifactId) {
+        toast.error(getErrorMessage(err))
+      }
     } finally {
       setSubmitting(false)
     }

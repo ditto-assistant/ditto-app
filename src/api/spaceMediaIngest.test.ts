@@ -33,6 +33,11 @@ describe("spaceMediaIngest API helpers", () => {
       true
     )
     expect(isAudioUploadFile({ name: "lesson2.m4a", type: "" })).toBe(true)
+    expect(isAudioUploadFile({ name: "voice.webm", type: "audio/webm" })).toBe(
+      true
+    )
+    expect(isAudioUploadFile({ name: "video.webm", type: "" })).toBe(false)
+    expect(isAudioUploadFile({ name: "video.mpeg", type: "" })).toBe(false)
     expect(isAudioUploadFile({ name: "clip.mp4", type: "video/mp4" })).toBe(
       false
     )
