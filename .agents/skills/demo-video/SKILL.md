@@ -28,7 +28,8 @@ per-character timing when ElevenLabs supplied it. Otherwise they snap to
 pauses in the voiceover.
 
 `packages/video-engine/make.sh <example-dir>` runs all four steps. The work
-dir defaults to `.tmp/demo-video/<slug>/`, which is gitignored. Each step is
+dir defaults to `.tmp/demo-video/<slug>-<path checksum>/` (pass a second
+argument to choose it), which is gitignored. Each step is
 also one command of the engine CLI, `packages/video-engine/bin/video-engine
 <tts|chrome|record|build|qa> <example-dir> --work <work>`. To change only the
 voice, music or sound effects of a finished cut, rerun `tts` if the voice
