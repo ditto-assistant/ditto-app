@@ -196,20 +196,45 @@ export function sse(
   init: ResponseInit & { signal?: AbortSignal } = {}
 ): Response {
   const { signal, ...responseInit } = init
+  const iterator: Iterator<SimStreamChunk> | AsyncIterator<SimStreamChunk> =
+    Symbol.asyncIterator in source
+      ? source[Symbol.asyncIterator]()
+      : source[Symbol.iterator]()
+  let cancelled = false
+  let iteratorClosed = false
+  // Close the source when the stream stops early (cancel, abort, error), so a
+  // generator's `finally` runs and whatever it holds is released.
+  const closeIterator = async () => {
+    if (iteratorClosed) return
+    iteratorClosed = true
+    await iterator.return?.()
+  }
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        for await (const chunk of source as AsyncIterable<SimStreamChunk>) {
-          if (signal?.aborted) break
+        while (!cancelled) {
+          const result = await iterator.next()
+          if (result.done) {
+            iteratorClosed = true
+            break
+          }
+          const chunk = result.value
+          if (cancelled || signal?.aborted) break
           if (chunk.delayMs && chunk.delayMs > 0)
             await new Promise((resolve) => setTimeout(resolve, chunk.delayMs))
-          if (signal?.aborted) break
+          if (cancelled || signal?.aborted) break
           controller.enqueue(sseFrame(chunk))
         }
-        controller.close()
+        if (!cancelled) controller.close()
       } catch (error) {
-        controller.error(error)
+        if (!cancelled) controller.error(error)
+      } finally {
+        await closeIterator().catch(() => {})
       }
+    },
+    cancel() {
+      cancelled = true
+      return closeIterator()
     },
   })
   return new Response(stream, {
@@ -244,15 +269,16 @@ function toResponse(result: unknown, signal: AbortSignal): Response {
 const delay = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason)
-    const timer = setTimeout(resolve, ms)
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer)
-        reject(signal.reason)
-      },
-      { once: true }
-    )
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      // A long-lived signal must not collect one listener per delay.
+      signal.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener("abort", onAbort, { once: true })
   })
 
 export function createRouter<S>(options: SimRouterOptions<S>): SimRouter<S> {
@@ -333,65 +359,75 @@ export function createRouter<S>(options: SimRouterOptions<S>): SimRouter<S> {
           ? undefined
           : beginSimulatorRequest(pathAndQuery, method)
       let response: Response
-      if (override) {
-        if (override.delayMs && override.delayMs > 0)
-          await delay(override.delayMs, signal)
-        response = overrideResponse(override)
-      } else {
-        const { route, params } = found!
-        const req: SimRequest = {
-          method,
-          url,
-          path: url.pathname,
-          query: url.searchParams,
-          params,
-          headers: request.headers,
-          signal,
-          request,
-          async json<T>() {
-            const text = await request.clone().text()
-            return (text ? JSON.parse(text) : undefined) as T
-          },
-          text: () => request.clone().text(),
-          sse(events) {
-            const bus = options.events
-            if (!bus)
-              throw new Error(
-                "[sim-runtime] req.sse() needs the router's events bus"
-              )
-            const names = new Set(
-              typeof events === "string" ? [events] : events
-            )
-            let off: (() => void) | undefined
-            const stream = new ReadableStream<Uint8Array>({
-              start(controller) {
-                off = bus.on("*", (event, payload) => {
-                  if (names.has(event))
-                    controller.enqueue(
-                      sseFrame({ event, data: payload ?? null })
-                    )
-                })
-                signal.addEventListener(
-                  "abort",
-                  () => {
-                    off?.()
-                    try {
-                      controller.close()
-                    } catch {
-                      // Already closed.
-                    }
-                  },
-                  { once: true }
+      try {
+        if (override) {
+          if (override.delayMs && override.delayMs > 0)
+            await delay(override.delayMs, signal)
+          response = overrideResponse(override)
+        } else {
+          const { route, params } = found!
+          const req: SimRequest = {
+            method,
+            url,
+            path: url.pathname,
+            query: url.searchParams,
+            params,
+            headers: request.headers,
+            signal,
+            request,
+            async json<T>() {
+              const text = await request.clone().text()
+              return (text ? JSON.parse(text) : undefined) as T
+            },
+            text: () => request.clone().text(),
+            sse(events) {
+              const bus = options.events
+              if (!bus)
+                throw new Error(
+                  "[sim-runtime] req.sse() needs the router's events bus"
                 )
-              },
-              cancel() {
-                off?.()
-              },
-            })
-            return new Response(stream, { headers: SSE_HEADERS })
-          },
+              const names = new Set(
+                typeof events === "string" ? [events] : events
+              )
+              let off: (() => void) | undefined
+              const stream = new ReadableStream<Uint8Array>({
+                start(controller) {
+                  off = bus.on("*", (event, payload) => {
+                    if (names.has(event))
+                      controller.enqueue(
+                        sseFrame({ event, data: payload ?? null })
+                      )
+                  })
+                  signal.addEventListener(
+                    "abort",
+                    () => {
+                      off?.()
+                      try {
+                        controller.close()
+                      } catch {
+                        // Already closed.
+                      }
+                    },
+                    { once: true }
+                  )
+                },
+                cancel() {
+                  off?.()
+                },
+              })
+              return new Response(stream, { headers: SSE_HEADERS })
+            },
+          }
+          response = toResponse(await route.handler(req, options.state), signal)
         }
-        response = toResponse(await route.handler(req, options.state), signal)
+      } catch (error) {
+        // A rejected handler or override delay still ends its record, so it
+        // never counts as in flight (and blocks `ready()`) forever.
+        if (record && record.end === undefined) {
+          record.end = performance.now()
+          if (signal.aborted) record.aborted = true
+        }
+        throw error
       }
       await finishSimulatorRequest(record, signal)
       return response

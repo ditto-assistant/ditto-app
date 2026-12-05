@@ -107,12 +107,16 @@ export async function waitForSimulatorIdle(
   timeoutMs = 10_000,
   inFlight: () => number = () => simulatorInFlightRequests().length
 ): Promise<void> {
-  const started = Date.now()
+  // Count real timer ticks, not `Date.now()`: the simulated clock may be
+  // frozen (`clock.rate(0)`) or jumped, but timers keep real time.
+  const tickMs = 16
+  let elapsedMs = 0
   let quiet = 0
   while (quiet < 2) {
-    await new Promise((resolve) => setTimeout(resolve, 16))
+    await new Promise((resolve) => setTimeout(resolve, tickMs))
+    elapsedMs += tickMs
     quiet = inFlight() === 0 ? quiet + 1 : 0
-    if (quiet < 2 && Date.now() - started > timeoutMs)
+    if (quiet < 2 && elapsedMs > timeoutMs)
       throw new Error(
         `[sim-runtime] ready() timed out after ${timeoutMs} ms with ${inFlight()} request(s) in flight`
       )

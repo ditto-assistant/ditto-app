@@ -97,6 +97,8 @@ export function withSimRuntime<C extends NextConfigLike>(
       resolveAlias: {
         ...nextConfig.turbopack?.resolveAlias,
         ...Object.fromEntries(
+          // Turbopack keys are already exact (only a `*` makes a wildcard);
+          // webpack's `$` suffix would be read as a literal character.
           exact.map((seam) => [seam.find, turboPath(seam.replacement)])
         ),
       },

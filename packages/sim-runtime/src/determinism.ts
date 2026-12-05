@@ -34,8 +34,11 @@ export function determinismFromURL(
   const clock = params.get("simClock")
   if (clock) options.clock = /^\d+$/.test(clock) ? Number(clock) : clock
   const rate = params.get("simClockRate")
-  if (rate !== null && Number.isFinite(Number(rate)))
-    options.rate = Number(rate)
+  // A blank value means "default", not `Number("") === 0` (frozen).
+  if (rate !== null && rate.trim() !== "") {
+    const parsed = Number(rate)
+    if (Number.isFinite(parsed)) options.rate = parsed
+  }
   return options
 }
 

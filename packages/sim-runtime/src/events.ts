@@ -30,7 +30,8 @@ export function createEventBus(
     emit(event, payload) {
       log.push({ event, payload })
       if (log.length > limit) log.splice(0, log.length - limit)
-      for (const key of [event, "*"])
+      // A Set, so emitting "*" itself reaches each wildcard listener once.
+      for (const key of new Set([event, "*"]))
         for (const listener of [...(listeners.get(key) ?? [])])
           listener(event, payload)
     },

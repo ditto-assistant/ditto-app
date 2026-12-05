@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createEventBus } from "./events"
-import { resetSimulatorLatencyCache } from "./latency"
+import {
+  resetSimulatorLatencyCache,
+  simulatorInFlightRequests,
+} from "./latency"
 import { createOverrideRegistry } from "./overrides"
 import {
   createRouter,
   installFetchRouter,
+  type SimStreamChunk,
   SimUnhandledRequestError,
   sse,
   type FetchFn,
@@ -190,5 +194,73 @@ describe("installFetchRouter", () => {
     expect(original).toHaveBeenCalledOnce()
     restore()
     expect(target.fetch).toBe(original)
+  })
+})
+
+describe("review fixes", () => {
+  it("ends the request record when a handler rejects", async () => {
+    const router = createRouter({ state: {} }).post("/api/bad", async (req) =>
+      req.json()
+    )
+    await expect(
+      router.handle("/api/bad", { method: "POST", body: "{not json" })
+    ).rejects.toThrow(SyntaxError)
+    const [record] = window.__dittoSimRequests ?? []
+    expect(record.end).toBeTypeOf("number")
+    expect(simulatorInFlightRequests()).toEqual([])
+  })
+
+  it("ends the record and drops its listener when an override delay aborts", async () => {
+    const overrides = createOverrideRegistry()
+    overrides.set("/api/slow", { status: 200, delayMs: 10_000 })
+    const router = createRouter({ state: {}, overrides })
+    const controller = new AbortController()
+    const pending = router.handle("/api/slow", { signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toBeDefined()
+    const [record] = window.__dittoSimRequests ?? []
+    expect(record).toMatchObject({ aborted: true })
+    expect(simulatorInFlightRequests()).toEqual([])
+  })
+
+  it("removes the delay's abort listener once the delay completes", async () => {
+    const overrides = createOverrideRegistry()
+    overrides.set("/api/held", { status: 200, delayMs: 1 })
+    const router = createRouter({ state: {}, overrides, latency: false })
+    const request = new Request("http://simulator.local/api/held")
+    const add = vi.spyOn(request.signal, "addEventListener")
+    const remove = vi.spyOn(request.signal, "removeEventListener")
+    await router.handle(request)
+    await router.handle(request)
+    const added = add.mock.calls.filter(([type]) => type === "abort")
+    const removed = remove.mock.calls.filter(([type]) => type === "abort")
+    expect(added).toHaveLength(2)
+    expect(removed.map(([, fn]) => fn)).toEqual(added.map(([, fn]) => fn))
+  })
+
+  it("closes the source iterator when a scripted SSE stream is cancelled", async () => {
+    // A subscription-style source: after the first chunk, next() waits for
+    // an event that never comes, so only return() can release it.
+    let sent = false
+    const returned = vi.fn(async () => ({
+      done: true as const,
+      value: undefined,
+    }))
+    const source: AsyncIterable<SimStreamChunk> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          sent
+            ? new Promise<IteratorResult<SimStreamChunk>>(() => {})
+            : ((sent = true),
+              Promise.resolve({ done: false, value: { data: "first" } })),
+        return: returned,
+      }),
+    }
+    const reader = sse(source).body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+      "data: first\n\n"
+    )
+    await reader.cancel()
+    expect(returned).toHaveBeenCalledOnce()
   })
 })
