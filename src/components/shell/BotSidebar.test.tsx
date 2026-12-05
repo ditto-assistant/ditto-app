@@ -11,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { channels, setChannels } from "@/desktop/local-chat-state"
+import {
+  channels,
+  refreshChannel,
+  setChannels,
+} from "@/desktop/local-chat-state"
 import BotSidebar from "./BotSidebar"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
@@ -2506,6 +2510,80 @@ describe("BotSidebar", () => {
       })
       expect(channelConversations).not.toHaveBeenCalled()
       expect(onChannelEvent).not.toHaveBeenCalled()
+    } finally {
+      setSidebarDrill(null)
+      setChannels({})
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
+  it("attaches Google Messages warm-up to an already-in-flight refresh without queuing a duplicate fetch", async () => {
+    setChannels({})
+    let resolveStatus!: (value: {
+      connected: boolean
+      configured: boolean
+      user: { id: string; displayName: string }
+    }) => void
+    const channelStatus = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve
+        })
+    )
+    const channelConversations = vi.fn().mockResolvedValue([
+      {
+        id: "conv-omar",
+        accountId: "gm-acct-1",
+        title: "Omar",
+        kind: "direct",
+        latestMessageAt: "2026-12-05T01:30:00.000Z",
+      },
+    ])
+    const onChannelEvent = vi.fn(() => () => {})
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      channels: {
+        channelStatus,
+        channelConversations,
+        onChannelEvent,
+      },
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = []
+    try {
+      const preflight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+      expect(channels().googlemessages?.status).toBeUndefined()
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      expect(onChannelEvent).not.toHaveBeenCalled()
+
+      resolveStatus({
+        connected: true,
+        configured: true,
+        user: { id: "gm-acct-1", displayName: "user@example.com" },
+      })
+      await preflight
+
+      await waitFor(() => {
+        expect(channels().googlemessages?.status?.connected).toBe(true)
+        expect(channels().googlemessages?.loading).toBe(false)
+        expect(onChannelEvent).toHaveBeenCalledTimes(1)
+      })
+      expect(channelStatus).toHaveBeenCalledTimes(1)
+      expect(channelConversations).toHaveBeenCalledTimes(1)
     } finally {
       setSidebarDrill(null)
       setChannels({})

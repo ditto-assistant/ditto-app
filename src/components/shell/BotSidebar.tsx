@@ -205,8 +205,10 @@ export default function BotSidebar(props: {
       void preloadLocalChats()
     }
     const gmState = channels().googlemessages
-    if (!gmState?.status && !gmState?.loading) {
-      void refreshChannel("googlemessages").then(warmConnectedGoogleMessages)
+    if (!gmState?.status) {
+      void refreshChannel("googlemessages", { queueIfInFlight: false }).then(
+        warmConnectedGoogleMessages
+      )
     } else {
       warmConnectedGoogleMessages()
     }
