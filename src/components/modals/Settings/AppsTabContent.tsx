@@ -66,7 +66,10 @@ import {
   listObsidianConnections,
   type ObsidianConnection,
 } from "@/api/obsidian"
-import { FLAG_OBSIDIAN } from "@/api/features"
+import { FLAG_OBSIDIAN, FLAG_X_LOCAL_AUTH } from "@/api/features"
+import { SiTwitter } from "@/lib/brand-icons"
+import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -190,6 +193,23 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<XLocalStatus | null>(
+    null
+  )
+  createEffect(xLocalAuthEnabled, (enabled) => {
+    if (!enabled) {
+      setXLocalStatus(null)
+      return
+    }
+    let active = true
+    onCleanup(() => {
+      active = false
+    })
+    void xLocalAuthClient.status().then((res) => {
+      if (active && res.ok) setXLocalStatus(res.value)
+    })
+  })
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
   >([])
@@ -469,6 +489,28 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManage: () => setOpenAppId("obsidian"),
       })
     }
+    if (xLocalAuthEnabled()) {
+      const xState = xLocalStatus()
+      apps.push({
+        slug: X_LOCAL_APP_ID,
+        name: "X",
+        description:
+          xState?.connected && xState.account
+            ? t(msg("Connected locally as @{{username}}"), {
+                username: xState.account.username,
+              })
+            : t(
+                msg(
+                  "Connect your X account locally in device Keychain (never stored on Ditto servers)."
+                )
+              ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />,
+        connected: Boolean(xState?.connected),
+        status: xState?.connected ? "connected" : "available",
+        onManage: () => setOpenAppId(X_LOCAL_APP_ID),
+      })
+    }
     apps.push(...officialMcp.apps())
     return apps
   })
@@ -666,6 +708,36 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         />
       </Show>
 
+      <Show when={xLocalAuthEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === X_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />}
+          name="X"
+          description={
+            <T>
+              Connect your own X account using OAuth 2.0 PKCE. Tokens stay in
+              your device Keychain and never reach Ditto servers.
+            </T>
+          }
+          status={xLocalStatus()?.connected ? "connected" : "available"}
+        >
+          <SettingsAppSection
+            title={<T>Device-only X connection</T>}
+            description={
+              <T>
+                All posting, media upload, and DM actions run locally from this
+                device and require an approval card before sending.
+              </T>
+            }
+          >
+            <XLocalAuthPanel onStatusChange={setXLocalStatus} />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -698,6 +770,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
+const X_LOCAL_APP_ID = "__x_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
