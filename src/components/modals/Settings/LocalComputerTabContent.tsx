@@ -13,6 +13,7 @@ import {
 import {
   ExternalLink,
   FolderOpen,
+  Globe,
   HardDrive,
   Terminal,
 } from "@/components/shell/AppIcons"
@@ -48,6 +49,7 @@ import type {
   DesktopEdgeNodeStatus,
   DesktopEgressTunnelStatus,
   DesktopIdentityStatus,
+  DesktopLocalBrowserStatus,
   DesktopLocalStatus,
   DesktopRemoteStatus,
 } from "@/types/desktop"
@@ -101,11 +103,15 @@ const DesktopComputerPermissions = lazy(
 const DesktopComputerSafety = lazy(
   () => import("@/components/desktop/DesktopComputerSafety")
 )
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
+)
 
 type LocalComputerDrawer =
   | "engines"
   | "memory"
   | "workspace"
+  | "browser"
   | "devices"
   | "bridges"
   | "network"
@@ -144,6 +150,56 @@ const LocalComputerTabContent: Component = () => {
   const [obsidian, setObsidian] = createSignal<DesktopObsidianStatus>()
   const [egress, setEgress] = createSignal<DesktopEgressTunnelStatus>()
   const [edge, setEdge] = createSignal<DesktopEdgeNodeStatus>()
+  const [localBrowserStatus, setLocalBrowserStatus] =
+    createSignal<DesktopLocalBrowserStatus>()
+  const [localBrowserBusy, setLocalBrowserBusy] = createSignal(false)
+
+  const refreshLocalBrowser = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi) return
+    const result = await browserApi.status().catch(() => undefined)
+    if (result?.ok) setLocalBrowserStatus(result.value)
+  }
+
+  const handleLaunchLocalBrowser = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi || localBrowserBusy()) return
+    setLocalBrowserBusy(true)
+    try {
+      const res = await browserApi.launch()
+      if (res?.ok) {
+        setLocalBrowserStatus(res.value)
+      } else {
+        toast.error(res?.error || t(msg("Could not open Ditto Browser.")))
+        void refreshLocalBrowser()
+      }
+    } catch {
+      toast.error(t(msg("Could not open Ditto Browser.")))
+      void refreshLocalBrowser()
+    } finally {
+      setLocalBrowserBusy(false)
+    }
+  }
+
+  const handleCloseLocalBrowser = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi || localBrowserBusy()) return
+    setLocalBrowserBusy(true)
+    try {
+      const res = await browserApi.close()
+      if (res?.ok) {
+        setLocalBrowserStatus(res.value)
+      } else {
+        toast.error(res?.error || t(msg("Could not close Ditto Browser.")))
+        void refreshLocalBrowser()
+      }
+    } catch {
+      toast.error(t(msg("Could not close Ditto Browser.")))
+      void refreshLocalBrowser()
+    } finally {
+      setLocalBrowserBusy(false)
+    }
+  }
 
   const refreshLocal = async () => {
     const localApi = desktop()?.local
@@ -226,6 +282,7 @@ const LocalComputerTabContent: Component = () => {
     void refreshLocal()
     void refreshIdentity()
     void refreshNetwork()
+    void refreshLocalBrowser()
 
     const cleanups: (() => void)[] = []
     if (d.local) {
@@ -274,6 +331,11 @@ const LocalComputerTabContent: Component = () => {
     }
     if (d.edgeNode) {
       cleanups.push(d.edgeNode.onStatus((next) => setEdge(next)))
+    }
+    if (d.localBrowser) {
+      cleanups.push(
+        d.localBrowser.onStatus((next) => setLocalBrowserStatus(next))
+      )
     }
 
     return () => {
@@ -455,8 +517,51 @@ const LocalComputerTabContent: Component = () => {
     )
   })
 
+  const showLocalBrowserRow = createMemo(
+    () => localComputersFlag() && Boolean(desktop()?.localBrowser)
+  )
+
+  const localBrowserSummary = createMemo(() => {
+    const current = localBrowserStatus()
+    if (!current) {
+      return t(
+        msg(
+          "Isolated Ditto Chrome profile with one-click import from Chrome, Brave, Arc, or Edge."
+        )
+      )
+    }
+    if (
+      !current.running &&
+      (current.state === "missing_browser" ||
+        (!current.chromeInstalled && !current.binaryPath))
+    ) {
+      return t(msg("Chrome not installed"))
+    }
+    if (!current.running && current.state === "crashed") {
+      const parts = [
+        current.browserName || t(msg("Chrome")),
+        current.error || t(msg("Crashed")),
+      ]
+      return parts.join(" · ")
+    }
+    const parts = [
+      current.browserName || t(msg("Chrome")),
+      current.running ? t(msg("Running")) : t(msg("Ready")),
+    ]
+    return parts.join(" · ")
+  })
+
   const drawerMeta = createMemo(() => {
     switch (openDrawer()) {
+      case "browser":
+        return {
+          title: t(msg("Local browser")),
+          description: t(
+            msg(
+              "Launch Ditto's isolated Chrome profile and import cookies, bookmarks, history, passwords, and extensions locally."
+            )
+          ),
+        }
       case "engines":
         return {
           title: t(msg("Local project & coding engine")),
@@ -567,7 +672,13 @@ const LocalComputerTabContent: Component = () => {
             }
           />
 
-          <Show when={desktop()?.local || desktop()?.capabilities}>
+          <Show
+            when={
+              desktop()?.local ||
+              desktop()?.capabilities ||
+              showLocalBrowserRow()
+            }
+          >
             <SettingsGroup title={t(msg("Coding, memory & workspace"))}>
               <Show when={desktop()?.local || desktop()?.capabilities}>
                 <SettingsRow
@@ -631,6 +742,23 @@ const LocalComputerTabContent: Component = () => {
                       size="sm"
                       data-testid="local-computer-open-workspace"
                       onClick={() => setOpenDrawer("workspace")}
+                    >
+                      <T>Configure</T>
+                    </Button>
+                  }
+                />
+              </Show>
+              <Show when={showLocalBrowserRow()}>
+                <SettingsRow
+                  icon={<Globe class="h-4 w-4" />}
+                  title={t(msg("Local browser"))}
+                  description={localBrowserSummary()}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-browser"
+                      onClick={() => setOpenDrawer("browser")}
                     >
                       <T>Configure</T>
                     </Button>
@@ -743,6 +871,38 @@ const LocalComputerTabContent: Component = () => {
                   <Match when={openDrawer() === "workspace"}>
                     <Show when={desktop()?.capabilities}>
                       <DesktopWorkspaceTasksPanel />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "browser"}>
+                    <Show when={desktop()?.localBrowser}>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={localBrowserBusy()}
+                          data-testid="local-browser-drawer-launch"
+                          onClick={() => void handleLaunchLocalBrowser()}
+                        >
+                          <ExternalLink
+                            class="mr-1.5 h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          <T>Open Ditto Browser</T>
+                        </Button>
+                        <Show when={localBrowserStatus()?.running}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={localBrowserBusy()}
+                            onClick={() => void handleCloseLocalBrowser()}
+                          >
+                            <T>Close browser</T>
+                          </Button>
+                        </Show>
+                      </div>
+                      <DesktopBrowserImport embedded />
                     </Show>
                   </Match>
                   <Match when={openDrawer() === "devices"}>

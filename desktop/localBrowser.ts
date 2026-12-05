@@ -5,6 +5,8 @@ import { join, resolve } from "node:path"
 
 export const LOCAL_BROWSER_CHANNEL = "desktop:local-browser"
 export const LOCAL_BROWSER_EVENT_CHANNEL = "desktop:local-browser-event"
+export const LOCAL_BROWSER_IMPORT_PROGRESS_CHANNEL =
+  "desktop:local-browser-import-progress"
 
 export type BrowserWindowState = "normal" | "minimized" | "fullscreen"
 
@@ -65,6 +67,15 @@ export interface LocalBrowserDriverLike {
   ): Promise<void>
 }
 
+export interface BrowserProfileImporterLike {
+  discoverProfiles(): unknown
+  getImportStatus(): unknown
+  importProfile(request: unknown): Promise<unknown>
+  clearImportedData(): Promise<unknown>
+  openExtensionInstallPage(extensionId: string): Promise<unknown>
+  isExtensionInstalled(extensionId: string): boolean
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
@@ -95,6 +106,9 @@ export function registerLocalBrowser(
 ): LocalBrowserHandle {
   let runtime: BrowserRuntime | undefined
   let driver: LocalBrowserDriverLike | undefined
+  let importer: BrowserProfileImporterLike | undefined
+  let activeImportOp: Promise<unknown> | null = null
+  let revoking = false
   let closed = false
 
   const pendingWipePath = () =>
@@ -104,6 +118,14 @@ export function registerLocalBrowser(
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
         win.webContents.send(LOCAL_BROWSER_EVENT_CHANNEL, status)
+      }
+    }
+  }
+
+  const emitImportProgress = (progress: unknown) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
+        win.webContents.send(LOCAL_BROWSER_IMPORT_PROGRESS_CHANNEL, progress)
       }
     }
   }
@@ -142,22 +164,44 @@ export function registerLocalBrowser(
         logError: options.logError,
       })
     }
-    return { runtime, driver }
+    if (!importer) {
+      const { BrowserProfileImporter } = options.nativeRequire(
+        runtimeModulePath("browser-importer.cjs")
+      ) as {
+        BrowserProfileImporter: new (
+          opts: Record<string, unknown>
+        ) => BrowserProfileImporterLike
+      }
+      importer = new BrowserProfileImporter({
+        runtime,
+        localPolicy: options.getLocalPolicy(),
+        onProgress: (progress: unknown) => emitImportProgress(progress),
+        logError: options.logError,
+        isRevoked: () => revoking,
+      })
+    }
+    return { runtime, driver, importer }
   }
 
   // If this Mac was revoked earlier (or crashed mid-wipe), complete profile wipe on boot.
   const runPendingWipeIfNeeded = () => {
     const marker = pendingWipePath()
     if (!existsSync(marker)) return
+    revoking = true
     const { runtime: rt } = ensureInstances()
-    void rt
+    const op = rt
       .wipeProfile()
       .then(() => {
         rmSync(marker, { force: true })
+        revoking = false
       })
       .catch((error) => {
         options.logError("Pending revoked browser profile wipe failed", error)
       })
+      .finally(() => {
+        if (activeImportOp === op) activeImportOp = null
+      })
+    activeImportOp = op
   }
 
   if (app.isReady()) {
@@ -167,6 +211,7 @@ export function registerLocalBrowser(
   }
 
   const handleDeviceRevoked = () => {
+    revoking = true
     try {
       mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 })
       writeFileSync(pendingWipePath(), `${new Date().toISOString()}\n`, {
@@ -188,6 +233,11 @@ export function registerLocalBrowser(
       )
       return
     }
+    // Wait for any in-flight import/clear operation to settle before wiping the
+    // profile so revocation cannot race active writes or leave recreated files.
+    const waitForImport = activeImportOp
+      ? activeImportOp.catch(() => {})
+      : Promise.resolve()
     let stopPromise: Promise<void>
     try {
       stopPromise = drv.stopAutomation("device_revoked", { closeBrowser: true })
@@ -198,8 +248,7 @@ export function registerLocalBrowser(
       )
       stopPromise = Promise.resolve()
     }
-    void stopPromise
-      .catch(() => {})
+    void Promise.allSettled([stopPromise, waitForImport])
       .then(() => rt.wipeProfile())
       .then(() => {
         try {
@@ -207,6 +256,8 @@ export function registerLocalBrowser(
         } catch {
           // Ignore marker cleanup errors.
         }
+        // Wipe finished cleanly; allow future enrollment in this Electron session.
+        revoking = false
       })
       .catch((error) => {
         options.logError("Browser profile wipe on device revoke failed", error)
@@ -267,7 +318,7 @@ export function registerLocalBrowser(
         return { ok: false, code: "unauthorized" }
       }
       try {
-        const { runtime: rt, driver: drv } = ensureInstances()
+        const { runtime: rt, driver: drv, importer: imp } = ensureInstances()
         switch (operation) {
           case "status": {
             const base = rt.status() as Record<string, unknown>
@@ -324,8 +375,31 @@ export function registerLocalBrowser(
           }
           case "close":
             return { ok: true, value: await rt.close("user_closed") }
-          case "wipe-profile":
-            return { ok: true, value: await rt.wipeProfile() }
+          case "wipe-profile": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "A revocation profile wipe is already in progress for this device.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active browser import to finish before wiping the profile.",
+              }
+            }
+            const op = rt.wipeProfile()
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
+          }
           case "get-window-bounds": {
             const targetId = typeof args[0] === "string" ? args[0] : undefined
             return { ok: true, value: await rt.getWindowBounds(targetId) }
@@ -344,6 +418,106 @@ export function registerLocalBrowser(
             return {
               ok: true,
               value: await rt.setWindowState(state, targetId),
+            }
+          }
+          case "import-discover":
+            return { ok: true, value: imp.discoverProfiles() }
+          case "import-status":
+            return { ok: true, value: imp.getImportStatus() }
+          case "import-run": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Browser import is unavailable while this device is being revoked.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error: "A browser import is already in progress.",
+              }
+            }
+            const raw =
+              args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            const rawCats =
+              raw.categories &&
+              typeof raw.categories === "object" &&
+              !Array.isArray(raw.categories)
+                ? (raw.categories as Record<string, unknown>)
+                : {}
+            const sanitizedReq = {
+              profileId: typeof raw.profileId === "string" ? raw.profileId : "",
+              consentConfirmed: raw.consentConfirmed === true,
+              categories: {
+                cookies: rawCats.cookies === true,
+                bookmarks: rawCats.bookmarks === true,
+                history: rawCats.history === true,
+                passwords: rawCats.passwords === true,
+                extensions: rawCats.extensions === true,
+              },
+            }
+            const op = imp.importProfile(sanitizedReq)
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
+          }
+          case "import-clear": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Clear imported data is unavailable while this device is being revoked.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active import to finish before clearing imported data.",
+              }
+            }
+            const op = imp.clearImportedData()
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
+          }
+          case "import-open-extension": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot open extension install pages while this device is being revoked.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active browser import to finish before opening extension install pages.",
+              }
+            }
+            const extId = typeof args[0] === "string" ? args[0].trim() : ""
+            const op = imp.openExtensionInstallPage(extId)
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
             }
           }
           default:
@@ -418,6 +592,9 @@ export function registerLocalBrowser(
         quitDrainScheduled = false
         driver = undefined
         runtime = undefined
+        // Always rebuild importer alongside runtime; activeImportOp already
+        // guards concurrency in this closure and retains the in-flight instance.
+        importer = undefined
       }, 0)
       timer.unref?.()
     })

@@ -899,6 +899,137 @@ export interface DesktopLocalBrowserStatus {
   error: string
 }
 
+export interface DesktopBrowserImportCategories {
+  cookies: boolean
+  bookmarks: boolean
+  history: boolean
+  passwords: boolean
+  extensions: boolean
+}
+
+export interface DesktopBrowserImportProfile {
+  id: string
+  browserId: "chrome" | "brave" | "arc" | "edge"
+  browserName: string
+  keychainService: string
+  profileDirName: string
+  displayName: string
+  email: string
+  avatarDataUrl: string | null
+  available: DesktopBrowserImportCategories
+}
+
+export interface DesktopBrowserImportDiscovery {
+  supported: boolean
+  platform: string
+  profiles: DesktopBrowserImportProfile[]
+  safariNote: string
+  syncDisclosure: string
+}
+
+export interface DesktopBrowserImportExtension {
+  id: string
+  name: string
+  version: string
+  description: string
+  enabled: boolean
+  alreadyInstalled: boolean
+  storeUrl: string
+}
+
+export interface DesktopBrowserImportCounts {
+  cookies: {
+    imported: number
+    skippedExpired: number
+    skippedProtected: number
+    failed: number
+  }
+  bookmarks: {
+    imported: number
+    skippedDuplicates: number
+  }
+  history: {
+    imported: number
+    importedVisits: number
+    skippedDuplicates: number
+  }
+  passwords: {
+    imported: number
+    skippedDuplicates: number
+    skippedProtected: number
+    failed: number
+  }
+  extensions: {
+    found: number
+    alreadyInstalled: number
+  }
+}
+
+export interface DesktopBrowserImportSourceSummary {
+  id: string
+  browserId: string
+  browserName: string
+  profileDirName: string
+  displayName: string
+}
+
+export interface DesktopBrowserImportProgress {
+  phase:
+    | "copying"
+    | "keychain"
+    | "preparing"
+    | "bookmarks"
+    | "history"
+    | "passwords"
+    | "extensions"
+    | "cookies"
+    | "done"
+    | string
+  percent: number
+  detail: string
+}
+
+export interface DesktopBrowserImportRequest {
+  profileId: string
+  consentConfirmed: boolean
+  categories: DesktopBrowserImportCategories
+}
+
+export interface DesktopBrowserImportResult {
+  importedAt: string
+  source: DesktopBrowserImportSourceSummary
+  categories: string[]
+  counts: DesktopBrowserImportCounts
+  extensions: DesktopBrowserImportExtension[]
+  syncDisclosure: string
+}
+
+export interface DesktopBrowserImportStatus {
+  hasImportedData: boolean
+  lastImportedAt: string | null
+  lastSource: DesktopBrowserImportSourceSummary | null
+  lastCounts: DesktopBrowserImportCounts | null
+  trackedCounts: {
+    cookies: number
+    bookmarks: number
+    historyUrls: number
+    passwords: number
+    extensions: number
+  }
+  extensions: DesktopBrowserImportExtension[]
+  syncDisclosure: string
+}
+
+export interface DesktopBrowserImportClearResult {
+  cleared: {
+    cookies: number
+    bookmarks: number
+    historyUrls: number
+    passwords: number
+    extensions: number
+  }
+}
+
 export interface DittoDesktopLocalBrowserAPI {
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
   setEnabled(
@@ -929,7 +1060,29 @@ export interface DittoDesktopLocalBrowserAPI {
     state: DesktopLocalBrowserWindowState,
     targetId?: string
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  discoverImportProfiles?(): Promise<
+    DesktopLocalBrowserResult<DesktopBrowserImportDiscovery>
+  >
+  importStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopBrowserImportStatus>
+  >
+  runImport?(
+    request: DesktopBrowserImportRequest
+  ): Promise<DesktopLocalBrowserResult<DesktopBrowserImportResult>>
+  clearImportedData?(): Promise<
+    DesktopLocalBrowserResult<DesktopBrowserImportClearResult>
+  >
+  openExtensionInstallPage?(extensionId: string): Promise<
+    DesktopLocalBrowserResult<{
+      extensionId: string
+      storeUrl: string
+      targetId: string
+    }>
+  >
   onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void
+  onImportProgress?(
+    callback: (progress: DesktopBrowserImportProgress) => void
+  ): () => void
 }
 
 export type DesktopSecurityKeyResult<T> =
