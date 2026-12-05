@@ -1055,6 +1055,22 @@ def master(x: np.ndarray, target_lufs: float = -16.0, ceiling_dbtp: float = -2.0
     return y, {"lufs": round(lufs(y), 2), "truePeakDb": round(true_peak_db(y), 2), "ceilingDb": ceiling_dbtp}
 
 
+def loudness_facts(lufs_value: float, true_peak_value: float) -> dict:
+    """`lufs`, `truePeakDb` and `issues` for build/result.json. Silence
+    measures -inf, which json.dumps writes as -Infinity, which no JSON parser
+    reads; a non-finite value is null plus an issue naming it."""
+    facts: dict = {"issues": []}
+    for key, value, rounding, what in (("lufs", lufs_value, 2, "integrated loudness"),
+                                        ("truePeakDb", true_peak_value, 2, "true peak")):
+        v = float(value)
+        if np.isfinite(v):
+            facts[key] = round(v, rounding)
+        else:
+            facts[key] = None
+            facts["issues"].append(f"{key}: the master's {what} is not finite ({v}); is the mix silent?")
+    return facts
+
+
 # ------------------------------------------------------------------ QA
 
 
