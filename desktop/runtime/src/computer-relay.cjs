@@ -1,4 +1,5 @@
 const WebSocket = require("ws");
+const { errorResult, isVideoToolName } = require("./video-service.cjs");
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const CLOSE_CODE_REVOKED = 4403;
@@ -19,6 +20,7 @@ class ComputerRelay {
     signChallenge = null,
     onRevoked = () => {},
     liveStream = null,
+    videoService = null,
   }) {
     this.service = service;
     this.apiBase = apiBase;
@@ -32,6 +34,9 @@ class ComputerRelay {
     this.signChallenge = typeof signChallenge === "function" ? signChallenge : null;
     this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {};
     this.liveStream = liveStream || null;
+    // Video Studio tools ride this relay (video_* names); see
+    // docs/architecture/video-studio-bridge.md.
+    this.videoService = videoService || null;
     this.sessions = new Map();
     this.opening = new Map();
     // Cancelled startups consume capacity until their helper creation settles.
@@ -46,6 +51,10 @@ class ComputerRelay {
     this.disabled = false;
     this.authFailed = false;
     this.detail = "Cloud chats are disconnected.";
+  }
+  // The relay serves a Mac where Computer Use or Video Studio is on.
+  active() {
+    return Boolean(this.service.enabled || this.videoService?.enabled);
   }
   status() {
     return {
@@ -76,6 +85,7 @@ class ComputerRelay {
     this.socket = null;
     socket?.terminate();
     this.liveStream?.stopAll("relay_stopped");
+    if (!flags?.reconnecting) this.videoService?.cancelAll("relay_stopped");
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     this.opening.clear();
@@ -84,7 +94,7 @@ class ComputerRelay {
     this.onChange(this.status());
   }
   sendFrame(payload) {
-    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN || !this.service.enabled) {
+    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN || !this.active()) {
       return false;
     }
     if (this.service.localPolicy?.status().localStopped) {
@@ -102,7 +112,7 @@ class ComputerRelay {
       this.stop("Local computer control is stopped on this Mac.");
       return this.status();
     }
-    if (!this.service.enabled) {
+    if (!this.active()) {
       this.stop();
       return this.status();
     }
@@ -119,6 +129,7 @@ class ComputerRelay {
       replaced: false,
       disabled: false,
       authFailed: false,
+      reconnecting: true,
     });
     this.connecting = true;
     const url = new URL("/api/v5/desktop/computer/ws", this.apiBase);
@@ -216,7 +227,7 @@ class ComputerRelay {
       socket.on("error", () => disconnected(0));
       socket.on("close", (code) => disconnected(code));
       socket.on("message", (data) => {
-        if (this.socket !== socket || !this.service.enabled) return;
+        if (this.socket !== socket || !this.active()) return;
         let frame;
         try {
           frame = JSON.parse(data.toString());
@@ -291,6 +302,34 @@ class ComputerRelay {
         void this.handle(socket, frame);
       });
     });
+  }
+  // One turn session over both tool sets: the computer catalog when Computer
+  // Use is on, plus video_* tools when Video Studio is on. video_* calls go to
+  // the VideoService; everything else to the Computer Use helper.
+  async createSession() {
+    const video = this.videoService?.enabled ? this.videoService.createSession() : null;
+    let computer = null;
+    if (this.service.enabled) {
+      try {
+        computer = await this.service.createSession();
+      } catch (error) {
+        if (!video) throw error;
+      }
+    } else if (!video) throw new Error("Computer Use is not enabled.");
+    if (!video) return computer;
+    return {
+      video,
+      tools: [...(computer?.tools || []), ...video.tools],
+      call: (name, args) => {
+        if (isVideoToolName(name)) return video.call(name, args);
+        if (!computer) throw new Error("Computer Use is not enabled.");
+        return computer.call(name, args);
+      },
+      close: () => {
+        computer?.close();
+        video?.close();
+      },
+    };
   }
   handleLiveControlFrame(frame) {
     if (!this.liveStream) return true;
@@ -406,11 +445,11 @@ class ComputerRelay {
         this.opening.set(frame.turnID, reservation);
         this.creating.add(reservation);
         try {
-          const session = await this.service.createSession();
+          const session = await this.createSession();
           if (
             this.socket !== socket ||
             this.leaseID !== owner ||
-            !this.service.enabled ||
+            !this.active() ||
             this.opening.get(frame.turnID) !== reservation
           ) {
             session.close();
@@ -425,11 +464,20 @@ class ComputerRelay {
       } else if (frame.method === "call") {
         const session = this.sessions.get(frame.turnID);
         if (!session) throw new Error();
-        this.liveStream?.beginSyntheticInput?.();
-        try {
-          result = await session.call(frame.params?.name, frame.params?.arguments);
-        } finally {
-          this.liveStream?.endSyntheticInput?.();
+        if (isVideoToolName(frame.params?.name) && !session.video) {
+          result = errorResult(
+            "video_studio_disabled",
+            "Video Studio is off on this Mac. Turn it on in Ditto Desktop settings.",
+          );
+        } else if (isVideoToolName(frame.params?.name)) {
+          result = await session.call(frame.params.name, frame.params?.arguments);
+        } else {
+          this.liveStream?.beginSyntheticInput?.();
+          try {
+            result = await session.call(frame.params?.name, frame.params?.arguments);
+          } finally {
+            this.liveStream?.endSyntheticInput?.();
+          }
         }
       } else if (frame.method === "close") {
         this.opening.delete(frame.turnID);
@@ -446,7 +494,7 @@ class ComputerRelay {
         this.stop();
       }
     }
-    if (this.socket !== socket || !this.service.enabled || this.leaseID !== owner) return;
+    if (this.socket !== socket || !this.active() || this.leaseID !== owner) return;
     let response = JSON.stringify({ id: frame.id, result, error });
     if (Buffer.byteLength(response) > 4 * 1024 * 1024)
       response = JSON.stringify({

@@ -36,6 +36,7 @@ function isAllowedApiBase(raw, allowLocal = false) {
 function createComputerRelayHost({
   userDataDir,
   getComputerService,
+  getVideoService = null,
   emit = () => {},
   logError = () => {},
   allowLocal = false,
@@ -76,10 +77,16 @@ function createComputerRelayHost({
     authFailed: false,
   }
 
+  function videoService() {
+    return typeof getVideoService === "function" ? getVideoService() : null
+  }
+
   function status() {
     const base = relay ? relay.status() : lastState
     const service = getComputerService?.()
-    const serviceEnabled = Boolean(service?.enabled)
+    const video = videoService()
+    // Video Studio alone also keeps the relay up (video_* tools only).
+    const serviceEnabled = Boolean(service?.enabled || video?.enabled)
     const localStopped = Boolean(service?.localPolicy?.status().localStopped)
     const state = base.connected
       ? "connected"
@@ -152,10 +159,13 @@ function createComputerRelayHost({
       return status()
     }
     const service = getComputerService?.()
-    if (!service || !service.enabled) {
+    const video = videoService()
+    if (!service || (!service.enabled && !video?.enabled)) {
       stopRelay("Computer Use is not enabled on this Mac.")
       return status()
     }
+    // Narration and Library delivery call the API with the same token.
+    video?.setCredentials?.({ token: creds.token, apiBase: creds.apiBase })
     if (service.localPolicy?.status().localStopped) {
       stopRelay("Local computer control is stopped on this Mac.")
       return status()
@@ -220,6 +230,7 @@ function createComputerRelayHost({
       publicKey: identity.publicKey || "",
       signChallenge,
       liveStream,
+      videoService: video,
       onRevoked: (uid) => {
         try {
           onRevoked(uid)
@@ -266,6 +277,7 @@ function createComputerRelayHost({
 
     if (operation === "unlink") {
       lastCreds = null
+      videoService()?.setCredentials?.(null)
       suspended = false
       stopRelay(
         "Cloud chats are disconnected.",
@@ -309,6 +321,7 @@ function createComputerRelayHost({
       if (closed) return
       closed = true
       lastCreds = null
+      videoService()?.setCredentials?.(null)
       if (relay) {
         relay.stop("Ditto Desktop is closing.")
         relay = null

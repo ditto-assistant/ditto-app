@@ -15,7 +15,10 @@ import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
-import { registerDesktopCapabilities } from "./capabilities"
+import {
+  registerDesktopCapabilities,
+  type VideoServiceLike,
+} from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
@@ -451,6 +454,7 @@ const gammaTransport = registerGammaWallet({
 
 registerDesktopCapabilities({
   gamma: gammaTransport,
+  getVideoService: getSharedVideoService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -557,6 +561,39 @@ function getSharedComputerService(): ComputerServiceLike {
   return sharedComputerService
 }
 
+// Video Studio shares the Mac-local policy (a local STOP refuses video tools
+// too) and rides the computer relay.
+let sharedVideoService: VideoServiceLike | undefined
+function getSharedVideoService(): VideoServiceLike {
+  if (!sharedVideoService) {
+    const { VideoService } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/video-service.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/src/video-service.cjs")
+    ) as {
+      VideoService: new (opts: {
+        userDataDir: string
+        localPolicy?: ComputerLocalPolicyLike
+        onChange?: () => void
+      }) => VideoServiceLike
+    }
+    sharedVideoService = new VideoService({
+      userDataDir: app.getPath("userData"),
+      localPolicy: getSharedComputerLocalPolicy(),
+      onChange: () => {
+        // Turning Video Studio off drops a relay that only it kept up.
+        const computer = sharedComputerService as
+          | { enabled?: boolean }
+          | undefined
+        if (!sharedVideoService?.enabled && !computer?.enabled) {
+          computerRelayHandle?.stop("Cloud chats are disconnected.")
+        }
+      },
+    })
+  }
+  return sharedVideoService
+}
+
 let updateIdentityComputerUseCapabilities:
   | ((snapshot: ComputerUseCapabilitiesSnapshot | null) => void)
   | undefined
@@ -595,6 +632,7 @@ const computerKillSwitch = registerComputerKillSwitch({
         ? `Local computer control stopped (${reason}).`
         : "Local computer control is stopped on this Mac."
     )
+    sharedVideoService?.cancelAll("local_stop")
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
@@ -665,6 +703,7 @@ computerRelayHandle = registerComputerRelay({
   desktopMainDir,
   nativeRequire,
   getComputerService: getSharedComputerService,
+  getVideoService: getSharedVideoService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -779,20 +818,29 @@ let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
   cancelGoogleMessagesSignIn("closed")
-  if ((!localRuntime && !channelRuntime && !sharedComputerService) || drained)
+  if (
+    (!localRuntime &&
+      !channelRuntime &&
+      !sharedComputerService &&
+      !sharedVideoService) ||
+    drained
+  )
     return
   event.preventDefault()
   quitting = true
   const runtime = localRuntime
   const chats = channelRuntime
   const computer = sharedComputerService
+  const video = sharedVideoService
   localRuntime = undefined
   channelRuntime = undefined
   sharedComputerService = undefined
+  sharedVideoService = undefined
   void Promise.allSettled([
     runtime?.close(),
     chats?.close(),
     computer?.stop(),
+    video?.close(),
   ]).finally(() => {
     drained = true
     app.quit()
