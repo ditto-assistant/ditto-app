@@ -14,6 +14,7 @@
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { constants as osConstants } from "node:os"
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -165,7 +166,8 @@ export function parseArgs(argv: string[]): Args {
       sp.values.includes(a)
     ) {
       const v = rest[++i]
-      if (!v) throw new EngineError("usage", `${a} needs a value`, 2)
+      if (!v || v.startsWith("--"))
+        throw new EngineError("usage", `${a} needs a value`, 2)
       values[a] = v
     } else if (a.startsWith("--"))
       throw new EngineError("usage", `${command} does not take ${a}`, 2)
@@ -237,7 +239,9 @@ function run(
       env: { ...process.env, ...env },
     })
     child.on("error", fail)
-    child.on("close", (code, signal) => done(code ?? (signal ? 128 : 1)))
+    child.on("close", (code, signal) =>
+      done(code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1))
+    )
   })
 }
 
@@ -294,8 +298,18 @@ async function needChromium() {
     throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
 }
 
-function playwrightError(e: unknown): never {
+export function playwrightError(e: unknown): never {
   const msg = e instanceof Error ? e.message : String(e)
+  if (
+    /Cannot find (package|module) ['"]playwright(-core)?['"]/i.test(msg) ||
+    (e as { code?: string })?.code === "ERR_MODULE_NOT_FOUND"
+  ) {
+    throw new EngineError(
+      "video_dependency_missing",
+      "The playwright package is not installed; install it with: bun add playwright && bunx playwright install chromium",
+      127
+    )
+  }
   if (/Executable doesn't exist|playwright install/i.test(msg)) {
     throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
   }
@@ -303,8 +317,9 @@ function playwrightError(e: unknown): never {
 }
 
 async function executeSim(a: Args): Promise<unknown> {
-  // Loaded lazily: the other commands never need Playwright.
-  const sim = await import("./sim")
+  // Loaded lazily: the other commands never need Playwright. A missing
+  // playwright package fails this import, so it maps to the dependency error.
+  const sim = await import("./sim").catch(playwrightError)
   const journal = a.values["--journal"]
     ? resolve(a.values["--journal"])
     : undefined
@@ -386,7 +401,15 @@ async function execute(a: Args): Promise<unknown> {
   if (!existsSync(a.manifest)) {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
   }
-  const m = readJSON<Manifest>(a.manifest)
+  let m: Manifest
+  try {
+    m = readJSON<Manifest>(a.manifest)
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      throw new EngineError("usage", `${a.manifest} is not valid JSON`, 2)
+    }
+    throw e
+  }
   confineManifest(a, m)
   const py = (script: string, ...extra: string[]) => [
     ...PYTHON,

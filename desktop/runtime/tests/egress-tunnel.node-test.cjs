@@ -767,3 +767,90 @@ test("egress tunnel signs auth.challenge and stops reconnecting on 4403 revocati
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("egress tunnel sends deviceKind, deviceName, and periodic heartbeat with heartbeat.ack handling", async () => {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await new Promise((r) => wss.once("listening", r))
+
+  let receivedHello = null
+  const heartbeats = []
+  const leaseId = randomUUID()
+  const initialExpiry = "2026-12-05T20:36:30Z"
+  const extendedExpiry = "2026-12-05T20:38:00Z"
+
+  wss.on("connection", (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "ready",
+        leaseId,
+        maxStreams: 64,
+        initialWindow: 262144,
+        heartbeatIntervalSec: 30,
+        leaseTtlSec: 90,
+        leaseExpiresAt: initialExpiry,
+      })
+    )
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) return
+      const msg = JSON.parse(data.toString("utf8"))
+      if (msg.type === "hello") {
+        receivedHello = msg
+      } else if (msg.type === "heartbeat") {
+        heartbeats.push(msg)
+        ws.send(
+          JSON.stringify({
+            type: "heartbeat.ack",
+            leaseId,
+            leaseExpiresAt: extendedExpiry,
+            leaseTtlSec: 90,
+          })
+        )
+      }
+    })
+  })
+
+  const client = new EgressTunnelClient({
+    deviceId: "dev-registry-test",
+    deviceKind: "desktop",
+    deviceName: "Peyton's MacBook Pro",
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    envRefreshIntervalMs: 0,
+    registryHeartbeatIntervalMs: 40,
+  })
+
+  try {
+    const connected = await client.link(
+      "u-registry",
+      "tok",
+      `http://127.0.0.1:${wss.address().port}`
+    )
+    assert.equal(connected.connected, true)
+    assert.equal(connected.deviceKind, "desktop")
+    assert.equal(connected.leaseExpiresAt, initialExpiry)
+
+    await new Promise((resolve, reject) => {
+      const start = Date.now()
+      const check = () => {
+        if (receivedHello && heartbeats.length >= 1 && client.status().leaseExpiresAt === extendedExpiry) {
+          return resolve()
+        }
+        if (Date.now() - start > 2000) {
+          return reject(new Error("timed out waiting for hello + heartbeat.ack"))
+        }
+        setTimeout(check, 20)
+      }
+      check()
+    })
+
+    assert.equal(receivedHello.deviceId, "dev-registry-test")
+    assert.equal(receivedHello.deviceKind, "desktop")
+    assert.equal(receivedHello.deviceName, "Peyton's MacBook Pro")
+    assert.equal(typeof heartbeats[0].ts, "number")
+    assert.equal(heartbeats[0].activeStreams, 0)
+    assert.equal(client.status().leaseExpiresAt, extendedExpiry)
+  } finally {
+    client.stop()
+    wss.close()
+  }
+})

@@ -9,6 +9,7 @@ import { computerPermissionsPreload } from "./preloadComputerPermissions"
 import { computerRelayPreload } from "./preloadComputerRelay"
 import { edgeNodePreload } from "./preloadEdgeNode"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
+import { localBrowserPreload } from "./preloadLocalBrowser"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
@@ -259,6 +260,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLocalPolicy: computerKillSwitchPreload,
   computerPermissions: computerPermissionsPreload,
   computerRelay: computerRelayPreload,
+  localBrowser: localBrowserPreload,
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
