@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createMemo, createSignal } from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
 
 import {
   type ChatSidebarDiscordAccount,
@@ -67,6 +67,13 @@ export function useCloudDiscordDirectory(options: {
     }
   }
 
+  createEffect(
+    () => `${user()?.uid ?? ""}::${activeKgID() ?? ""}`,
+    () => {
+      setEndpointUnsupported(false)
+    }
+  )
+
   const enabled = () =>
     (options.enabled?.() ?? true) && !!user()?.uid && activeKgID() !== undefined
 
@@ -131,8 +138,7 @@ export function useCloudDiscordDirectory(options: {
 
   const desktopOnline = createMemo<boolean | undefined>(() => {
     if (usingFallback()) return undefined
-    const payload = directoryPayload()
-    return payload ? payload.desktopOnline : undefined
+    return directoryPayload()?.desktopOnline
   })
 
   return {

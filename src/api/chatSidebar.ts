@@ -247,7 +247,7 @@ export const ChatSidebarDiscordAccountSchema = z.object({
 export const ChatSidebarDiscordDirectorySchema = z.object({
   items: z.array(ChatSidebarItemSchema).default([]),
   accounts: z.array(ChatSidebarDiscordAccountSchema).default([]),
-  desktopOnline: z.boolean().optional().default(false),
+  desktopOnline: z.boolean().optional(),
   truncated: z.boolean().optional().default(false),
 })
 

@@ -175,4 +175,26 @@ describe("useCloudDiscordDirectory", () => {
     expect(screen.getByTestId("count").textContent).toBe("1")
     expect(screen.getByTestId("online").textContent).toBe("undefined")
   })
+
+  it("preserves omitted desktopOnline as undefined so the pane can fall back to connector status", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      items: [],
+      accounts: [],
+      truncated: false,
+    })
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => {
+      expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    })
+    expect(screen.getByTestId("online").textContent).toBe("undefined")
+  })
 })

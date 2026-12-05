@@ -167,6 +167,8 @@ export function organizeCloudDiscordSessions(
     }
     if (display.accountId) {
       const existing = accountMap.get(display.accountId)
+      const labelHandleMatch = display.accountLabel.match(/\(@([^)]+)\)/)
+      const extractedHandle = labelHandleMatch?.[1]?.trim() || ""
       if (
         display.accountLabel &&
         (!existing || existing.label === display.accountId)
@@ -174,6 +176,11 @@ export function organizeCloudDiscordSessions(
         accountMap.set(display.accountId, {
           label: display.accountLabel,
           ...(existing?.handle ? { handle: existing.handle } : {}),
+        })
+      } else if (existing && !existing.handle && extractedHandle) {
+        accountMap.set(display.accountId, {
+          label: existing.label,
+          handle: extractedHandle,
         })
       } else if (!existing) {
         accountMap.set(display.accountId, { label: display.accountId })
