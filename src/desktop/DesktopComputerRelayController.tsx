@@ -235,12 +235,21 @@ export default function DesktopComputerRelayController() {
       })
 
       // Video Studio asks for a current token before each cloud call; the
-      // link token expires about an hour into a connection.
+      // link token expires about an hour into a connection. A terminal state
+      // (revoked, replaced, auth failure, disabled, local stop) ends the
+      // answers too, including for a token fetch already in flight.
       const offTokenRequest = api!.onTokenRequest?.((requestId) => {
+        if (disposed || blockedByTerminalState) return
         void (async () => {
           try {
             const token = await user!.getIdToken()
-            if (disposed || auth.user()?.uid !== user!.uid) return
+            if (
+              disposed ||
+              blockedByTerminalState ||
+              auth.user()?.uid !== user!.uid
+            ) {
+              return
+            }
             await api!.provideToken?.(
               requestId,
               user!.uid,

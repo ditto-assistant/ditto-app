@@ -176,6 +176,70 @@ describe("DesktopComputerRelayController", () => {
     expect(request).toBeNull()
   })
 
+  it("stops answering token requests after a terminal relay state", async () => {
+    const { api, emit } = makeMockRelayApi()
+    let request: ((requestId: string) => void) | null = null
+    api.onTokenRequest = vi.fn((cb) => {
+      request = cb
+      return () => {
+        request = null
+      }
+    })
+    api.provideToken = vi.fn().mockResolvedValue({ ok: true })
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+    } as never
+    setMockFlag(true)
+    let resolveSlow: ((token: string) => void) | null = null
+    const getIdToken = vi
+      .fn()
+      .mockResolvedValueOnce("token-link-1234567890123456")
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveSlow = resolve
+          })
+      )
+      .mockResolvedValue("token-fresh-123456789012345")
+    setMockUser({ uid: "u-1", getIdToken })
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(request).not.toBeNull()
+
+    // A fetch in flight when the relay is revoked must not be delivered.
+    request!("req-inflight")
+    await Promise.resolve()
+    expect(resolveSlow).not.toBeNull()
+    const revoked: DesktopComputerRelayStatus = {
+      seq: 3,
+      state: "off",
+      connected: false,
+      enabled: false,
+      localStopped: false,
+      leaseID: "",
+      hostId: "",
+      computerId: "",
+      deviceId: "dev-1",
+      detail: "revoked",
+      revoked: true,
+    }
+    emit(revoked)
+    resolveSlow!("token-slow-1234567890123456")
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // A request arriving after revocation is ignored without fetching.
+    const callsBefore = getIdToken.mock.calls.length
+    request!("req-after")
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getIdToken.mock.calls.length).toBe(callsBefore)
+    expect(api.provideToken).not.toHaveBeenCalled()
+  })
+
   it("stops reconnecting when revoked or local-stopped", async () => {
     const { api, emit } = makeMockRelayApi()
     window.dittoDesktop = {
