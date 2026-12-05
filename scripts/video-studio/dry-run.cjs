@@ -17,7 +17,9 @@
 //   --hold              after the plan, keep the service (and any simulator)
 //                       up and accept more calls as JSON on a loopback HTTP
 //                       port: POST / {"tool": "...", "args": {...}}.
-//                       POST /quit stops everything.
+//                       POST /quit stops everything. Every request needs
+//                       "Authorization: Bearer <out>/hold-token" (0600) and
+//                       must not carry an Origin header (browsers are refused).
 //
 // ledgerly-invoice-demo.plan.json beside this file is the full run used for
 // DITTO-3585: sim start and snapshot, manifest and five scenes, record, Kokoro
@@ -32,6 +34,7 @@
 // Nothing here writes a path or token to the repo.
 
 const fs = require("node:fs")
+const crypto = require("node:crypto")
 const http = require("node:http")
 const os = require("node:os")
 const path = require("node:path")
@@ -192,7 +195,10 @@ async function main() {
   const vars = { repo: repo.key }
   let seq = 0
   let failed = 0
+  let shutDown = false
   const shutdown = async () => {
+    if (shutDown) return
+    shutDown = true
     session.close()
     await service.close()
     fs.rmSync(userDataDir, { recursive: true, force: true })
@@ -211,19 +217,40 @@ async function main() {
   }
 
   if (opts.plan) {
-    const plan = JSON.parse(fs.readFileSync(opts.plan, "utf8"))
-    if (!Array.isArray(plan)) throw new Error("the plan must be a JSON array")
-    for (const step of plan) {
-      const view = await runStep(step)
-      if (view.isError && !step.expectError && !step.continueOnError) {
-        log(`stopping: ${step.tool} failed`)
-        break
+    // A throw mid-plan must still stop the service and any simulator it started.
+    try {
+      const plan = JSON.parse(fs.readFileSync(opts.plan, "utf8"))
+      if (!Array.isArray(plan)) throw new Error("the plan must be a JSON array")
+      for (const step of plan) {
+        const view = await runStep(step)
+        if (view.isError && !step.expectError && !step.continueOnError) {
+          log(`stopping: ${step.tool} failed`)
+          break
+        }
       }
+    } catch (error) {
+      await shutdown()
+      throw error
     }
   }
 
   if (opts.hold) {
+    // Loopback is not a trust boundary: any page in the user's browser can
+    // POST here. Require a random bearer token (written 0600 next to the
+    // port) and refuse browser requests, which always carry an Origin.
+    const token = crypto.randomBytes(32).toString("hex")
     const server = http.createServer((req, res) => {
+      const auth = String(req.headers.authorization || "")
+      const expected = `Bearer ${token}`
+      const authorized =
+        auth.length === expected.length &&
+        crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(expected))
+      if (req.method !== "POST" || req.headers.origin || !authorized) {
+        res.statusCode = 403
+        res.end("forbidden\n")
+        req.resume()
+        return
+      }
       let body = ""
       req.on("data", (d) => (body += d))
       req.on("end", async () => {
@@ -247,7 +274,10 @@ async function main() {
     server.listen(0, "127.0.0.1", () => {
       const port = server.address().port
       fs.writeFileSync(path.join(outDir, "hold-port"), String(port))
-      log(`holding; POST calls to http://127.0.0.1:${port}/`)
+      fs.writeFileSync(path.join(outDir, "hold-token"), token, { mode: 0o600 })
+      log(
+        `holding; POST calls to http://127.0.0.1:${port}/ with "Authorization: Bearer $(cat ${path.join(outDir, "hold-token")})"`
+      )
     })
     return
   }
