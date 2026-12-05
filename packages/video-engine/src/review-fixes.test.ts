@@ -54,6 +54,27 @@ describe("writeFileAtomic", () => {
     expect(readdirSync(dir)).toEqual([])
   })
 
+  test("writes binary data and keeps the old file when a write dies", () => {
+    const dir = tmp()
+    const out = join(dir, "shot.jpg")
+    const first = Buffer.from([0xff, 0xd8, 0x00, 0x01, 0xff, 0xd9])
+    writeFileAtomic(out, first)
+    expect(readFileSync(out).equals(first)).toBe(true)
+    atomicFs.writeFileSync = ((file: string) => {
+      writeFileSync(file, Buffer.from([0xff, 0xd8]))
+      throw new Error("killed")
+    }) as typeof atomicFs.writeFileSync
+    expect(() => writeFileAtomic(out, Buffer.alloc(4096, 7))).toThrow("killed")
+    expect(readFileSync(out).equals(first)).toBe(true)
+    expect(readdirSync(dir)).toEqual(["shot.jpg"])
+  })
+
+  test("sim snapshot writes its screenshot atomically", () => {
+    const src = readFileSync(resolve(import.meta.dir, "sim.ts"), "utf8")
+    expect(src).toContain("writeFileAtomic(opts.out,")
+    expect(src).not.toMatch(/\bwriteFileSync\(opts\.out/)
+  })
+
   test("refuses to replace a symlink", () => {
     const dir = tmp()
     const outside = join(tmp(), "victim")

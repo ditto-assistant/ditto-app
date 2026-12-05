@@ -8,7 +8,7 @@
  * journal, and `sim-snapshot --journal` / `record --sim-journal` replay it on
  * their fresh page before doing anything else (see record-lib.ts).
  */
-import { appendFileSync, writeFileSync } from "node:fs"
+import { appendFileSync } from "node:fs"
 import {
   type Browser,
   type BrowserContext,
@@ -16,6 +16,7 @@ import {
   type Page,
 } from "playwright"
 
+import { writeFileAtomic } from "./atomic-write"
 import {
   applySimJournal,
   runSimOp,
@@ -234,7 +235,8 @@ export async function snapshot(opts: {
       }
     })
     const png = await s.page.screenshot({ type: "png" })
-    writeFileSync(opts.out, await fitJpeg(s.ctx, png, opts.maxBytes))
+    // Atomic: a kill mid-write never leaves a partial JPEG at opts.out.
+    writeFileAtomic(opts.out, await fitJpeg(s.ctx, png, opts.maxBytes))
     return { a11yTree: tree, screenshot: opts.out, inflight }
   })
 }
