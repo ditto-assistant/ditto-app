@@ -85,6 +85,20 @@ function hasChatSyncBridge(
   )
 }
 
+function isTransientNetworkFetchError(failure: unknown): boolean {
+  const message = localError(failure).trim()
+  if (!message) return false
+  return /^(failed to fetch|load failed|networkerror|network request failed)\b/i.test(
+    message
+  )
+}
+
+function isDocumentHidden(): boolean {
+  return (
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+  )
+}
+
 function describeSyncFailure(failure: unknown): SyncFailureDetail {
   if (failure instanceof AuthRequiredError) {
     return {
@@ -137,6 +151,13 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
     return {
       code: "invalid_response",
       reason: failure.message.slice(0, 280),
+    }
+  }
+  if (isTransientNetworkFetchError(failure)) {
+    return {
+      code: "network_interrupted",
+      reason:
+        "Connection interrupted while syncing. Your local chats are safe and sync will resume automatically.",
     }
   }
   return { reason: localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE }
@@ -361,6 +382,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     let stopped = false
     let running = false
     let pendingKick = false
+    let pausedForBackground = isDocumentHidden()
     let consentGeneration = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let eventKickTimer: ReturnType<typeof setTimeout> | undefined
@@ -391,7 +413,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       }
     }
     const run = async () => {
-      if (!current()) return
+      if (!current() || pausedForBackground) return
       if (running) {
         pendingKick = true
         return
@@ -462,8 +484,12 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         }
         if (current()) setLoopError("")
       } catch (failure) {
+        const backgroundInterrupted =
+          (pausedForBackground || isDocumentHidden()) &&
+          isTransientNetworkFetchError(failure)
         if (
           generation !== consentGeneration ||
+          backgroundInterrupted ||
           (failure instanceof Error && failure.name === "AbortError")
         ) {
           cancelled = true
@@ -485,7 +511,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
               await api.chatSyncFailed(uid, work.key).catch(() => {})
             }
           } else if (current()) {
-            setLoopError(localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE)
+            setLoopError(detail.reason || DEFAULT_SYNC_WAIT_MESSAGE)
           }
         }
       } finally {
@@ -493,18 +519,22 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         running = false
         if (current()) {
           await refresh()
-          const offline =
-            typeof navigator !== "undefined" && navigator.onLine === false
-          const delay =
-            pendingKick || cancelled
-              ? 0
-              : failed || offline
-                ? 60000
-                : work
-                  ? 1500
-                  : 30000
-          pendingKick = false
-          timer = setTimeout(() => void run(), delay)
+          if (pausedForBackground) {
+            pendingKick = false
+          } else {
+            const offline =
+              typeof navigator !== "undefined" && navigator.onLine === false
+            const delay =
+              pendingKick || cancelled
+                ? 0
+                : failed || offline
+                  ? 60000
+                  : work
+                    ? 1500
+                    : 30000
+            pendingKick = false
+            timer = setTimeout(() => void run(), delay)
+          }
         }
       }
     }
@@ -585,9 +615,22 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
           })
         : undefined
     const onOnline = () => {
-      if (current()) trigger()
+      if (current() && !pausedForBackground) trigger()
+    }
+    const onVisibilityChange = () => {
+      if (!current()) return
+      if (isDocumentHidden()) {
+        pausedForBackground = true
+        clearTimeout(timer)
+        clearTimeout(eventKickTimer)
+        request?.abort()
+      } else if (pausedForBackground) {
+        pausedForBackground = false
+        trigger()
+      }
     }
     window.addEventListener("online", onOnline)
+    document.addEventListener("visibilitychange", onVisibilityChange)
     kick = trigger
     cancelCurrent = () => {
       ++consentGeneration
@@ -601,6 +644,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       clearTimeout(timer)
       clearTimeout(eventKickTimer)
       window.removeEventListener("online", onOnline)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
       pendingTouches.clear()
       unsubscribeEvents?.()
       request?.abort()

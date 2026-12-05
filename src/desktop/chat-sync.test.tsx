@@ -719,4 +719,106 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
       expect(contract.textContent).not.toMatch(/Zero message history stored/i)
     })
   })
+
+  it("normalizes raw Failed to fetch errors to a friendly transient status message", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    fetchDittoAPIOrThrowMock.mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    )
+
+    const bridge = installMockSyncBridge({
+      chatSyncPrepare: vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: "ingest",
+          key: "k-net",
+          provider: "googlemessages",
+          sourceId: "00000000-0000-4000-8000-000000000001",
+          batch: { previousCursor: "", cursor: "c1", messages: [] },
+        })
+        .mockResolvedValue(null),
+    })
+
+    render(() => <DesktopChatSync user={() => mockUser.current} />)
+
+    await waitFor(() => {
+      expect(bridge.chatSyncFailed).toHaveBeenCalledWith("owner-1", "k-net", {
+        code: "network_interrupted",
+        reason:
+          "Connection interrupted while syncing. Your local chats are safe and sync will resume automatically.",
+      })
+    })
+    warnSpy.mockRestore()
+  })
+
+  it("pauses in-flight sync when hidden without recording Failed to fetch and resumes immediately when visible", async () => {
+    let visibilityState: DocumentVisibilityState = "visible"
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibilityState)
+
+    let rejectInFlight: ((err: unknown) => void) | undefined
+    fetchDittoAPIOrThrowMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectInFlight = reject
+          })
+      )
+      .mockResolvedValueOnce({
+        sourceId: "00000000-0000-4000-8000-000000000001",
+        cursor: "c2",
+      })
+
+    const prepare = vi
+      .fn()
+      .mockResolvedValueOnce({
+        kind: "ingest",
+        key: "k-bg",
+        provider: "googlemessages",
+        sourceId: "00000000-0000-4000-8000-000000000001",
+        batch: { previousCursor: "", cursor: "c1", messages: [] },
+      })
+      .mockResolvedValueOnce({
+        kind: "ingest",
+        key: "k-bg",
+        provider: "googlemessages",
+        sourceId: "00000000-0000-4000-8000-000000000001",
+        batch: { previousCursor: "", cursor: "c2", messages: [] },
+      })
+      .mockResolvedValue(null)
+
+    const bridge = installMockSyncBridge({ chatSyncPrepare: prepare })
+
+    render(() => <DesktopChatSync user={() => mockUser.current} />)
+
+    await waitFor(() => {
+      expect(prepare).toHaveBeenCalledTimes(1)
+    })
+
+    // Simulate locking/backgrounding the phone mid-fetch where Android WebView rejects with Failed to fetch
+    visibilityState = "hidden"
+    document.dispatchEvent(new Event("visibilitychange"))
+    rejectInFlight?.(new TypeError("Failed to fetch"))
+
+    await waitFor(() => {
+      expect(bridge.chatSyncStatus).toHaveBeenCalled()
+    })
+    expect(bridge.chatSyncFailed).not.toHaveBeenCalled()
+    expect(prepare).toHaveBeenCalledTimes(1)
+
+    // Unlocking / foregrounding resumes immediately without waiting 60s
+    visibilityState = "visible"
+    document.dispatchEvent(new Event("visibilitychange"))
+
+    await waitFor(() => {
+      expect(prepare.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(bridge.chatSyncAck).toHaveBeenCalledWith("owner-1", "k-bg", {
+        sourceId: "00000000-0000-4000-8000-000000000001",
+        cursor: "c2",
+      })
+    })
+    expect(bridge.chatSyncFailed).not.toHaveBeenCalled()
+    visibilitySpy.mockRestore()
+  })
 })
