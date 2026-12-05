@@ -522,7 +522,10 @@ export function useSidebarContextMenus() {
     )
     const unread = agent.unreadMessages ?? 0
     const unreadChats = agent.unreadChats ?? 0
-    const hasUnread = unread > 0 || unreadChats > 0
+    // Approval cards waiting on the person count as unread here too: "Mark all
+    // read" acknowledges them so they stop counting, without deciding them.
+    const pendingApprovals = agent.pendingApprovals ?? 0
+    const hasUnread = unread > 0 || unreadChats > 0 || pendingApprovals > 0
     const mainThreadId = isMain
       ? agent.mainThreadId || "main"
       : agent.mainThreadId || agent.id
@@ -537,7 +540,13 @@ export function useSidebarContextMenus() {
           ? unreadChats === 1
             ? t(msg("1 unread chat"))
             : t(msg("{{count}} unread chats"), { count: unreadChats })
-          : undefined
+          : pendingApprovals > 0
+            ? pendingApprovals === 1
+              ? t(msg("1 approval waiting"))
+              : t(msg("{{count}} approvals waiting"), {
+                  count: pendingApprovals,
+                })
+            : undefined
 
     const canMoveSpace =
       canCustomize && canMoveChatAgent(agent) && canWriteAgentSpace()

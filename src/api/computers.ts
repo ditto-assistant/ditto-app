@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -66,6 +67,9 @@ export const ComputerCloudSchema = z.object({
 })
 export type ComputerCloud = z.infer<typeof ComputerCloudSchema>
 
+export const ComputerControlStateSchema = z.enum(["agent", "human", "paused"])
+export type ComputerControlState = z.infer<typeof ComputerControlStateSchema>
+
 export const ComputerSchema = z.object({
   id: z.string(),
   hostId: z.string().optional(),
@@ -79,6 +83,12 @@ export const ComputerSchema = z.object({
   online: z.boolean().default(false),
   enabled: z.boolean().default(false),
   selected: z.boolean().default(false),
+  controlState: ComputerControlStateSchema.catch("agent").optional(),
+  controlPausedReason: z.string().optional(),
+  liveViewActive: z.boolean().optional(),
+  strictApprovalMode: z.boolean().optional(),
+  auditScreenshotsEnabled: z.boolean().optional(),
+  activeGrantCount: z.number().optional(),
   keyAlg: z.string().optional(),
   keyFingerprint: z.string().optional(),
   enrolledAt: z.string().nullish(),
@@ -118,11 +128,82 @@ export type ComputerSelectionResponse = z.infer<
 export const StopAllComputersResponseSchema = z.object({
   disabledHostIds: z.array(z.string()).default([]),
   disabledCount: z.number().default(0),
+  revokedGrantsCount: z.number().default(0),
+  cancelledApprovalsCount: z.number().default(0),
   cloudPaused: z.boolean().default(false),
 })
 export type StopAllComputersResponse = z.infer<
   typeof StopAllComputersResponseSchema
 >
+
+export const ComputerActionClassSchema = z.enum([
+  "observe",
+  "act",
+  "sensitive",
+  "denied_locally",
+  "lifecycle",
+])
+export type ComputerActionClass = z.infer<typeof ComputerActionClassSchema>
+
+export const ComputerGrantSchema = z.object({
+  id: z.string(),
+  computerId: z.string(),
+  hostId: z.string().optional(),
+  threadId: z.string().optional(),
+  maxActionClass: z.enum(["observe", "act"]).catch("observe"),
+  appBundleId: z.string().optional(),
+  appName: z.string().optional(),
+  origin: z.string().optional(),
+  approvalId: z.string().optional(),
+  grantedByUid: z.string().optional(),
+  expiresAt: z.string(),
+  lastUsedAt: z.string().nullish(),
+  revokedAt: z.string().nullish(),
+  revokedReason: z.string().optional(),
+  useCount: z.number().default(0),
+  createdAt: z.string(),
+})
+export type ComputerGrant = z.infer<typeof ComputerGrantSchema>
+
+export const ComputerGrantsListSchema = z.object({
+  grants: z.array(ComputerGrantSchema).default([]),
+})
+export const ComputerGrantResponseSchema = z.object({
+  grant: ComputerGrantSchema,
+})
+
+export const ComputerActionRecordSchema = z.object({
+  id: z.string(),
+  computerId: z.string(),
+  hostId: z.string().optional(),
+  hostKeyFingerprint: z.string().optional(),
+  chatId: z.string().optional(),
+  requestId: z.string().optional(),
+  toolCallId: z.string().optional(),
+  toolName: z.string(),
+  actionClass: ComputerActionClassSchema.catch("act"),
+  targetApp: z.string().optional(),
+  targetOrigin: z.string().optional(),
+  summary: z.string().default(""),
+  sanitizedArgs: z.unknown().optional(),
+  decision: z.string().default(""),
+  grantId: z.string().optional(),
+  approvalId: z.string().optional(),
+  decidedByUid: z.string().optional(),
+  outcome: z.string().optional(),
+  error: z.string().optional(),
+  screenshotBlobKey: z.string().optional(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+})
+export type ComputerActionRecord = z.infer<typeof ComputerActionRecordSchema>
+
+export const ComputerActionsListSchema = z.object({
+  actions: z.array(ComputerActionRecordSchema).default([]),
+  nextBefore: z.string().optional(),
+})
+export type ComputerActionsList = z.infer<typeof ComputerActionsListSchema>
 
 export interface ComputerScope {
   threadId?: string
@@ -170,6 +251,195 @@ export async function stopAllComputers(
         threadId: scope?.threadId?.trim() || "main",
         kgId: scope?.kgId?.trim() || "",
       },
+    }
+  )
+}
+
+export function buildComputerGrantsUrl(computerId: string): string {
+  return `/api/v5/computers/${encodeURIComponent(computerId)}/grants`
+}
+
+export function buildComputerActionsUrl(
+  computerId: string,
+  options?: { before?: string; limit?: number }
+): string {
+  const params = new URLSearchParams()
+  if (options?.limit !== undefined) params.set("limit", String(options.limit))
+  if (options?.before) params.set("before", options.before)
+  const qs = params.toString()
+  return `/api/v5/computers/${encodeURIComponent(computerId)}/actions${qs ? `?${qs}` : ""}`
+}
+
+export async function createComputerGrant(
+  computerId: string,
+  params: {
+    maxActionClass: "observe" | "act"
+    appName?: string
+    appBundleId?: string
+    origin?: string
+    durationMinutes: number
+  }
+): Promise<ComputerGrant> {
+  const res = await fetchDittoAPIOrThrow(
+    buildComputerGrantsUrl(computerId),
+    ComputerGrantResponseSchema,
+    {
+      method: "POST",
+      body: params,
+    }
+  )
+  return res.grant
+}
+
+export async function revokeComputerGrant(
+  grantId: string
+): Promise<ComputerGrant> {
+  const res = await fetchDittoAPIOrThrow(
+    `/api/v5/computers/grants/${encodeURIComponent(grantId)}`,
+    ComputerGrantResponseSchema,
+    { method: "DELETE" }
+  )
+  return res.grant
+}
+
+// --- Local computers P3 (DITTO-3259): Live View, Take over / Hand back -----
+
+export const COMPUTER_LIVE_VIEW_SUBPROTOCOL = "ditto-computer-live-v1"
+
+export const ComputerLiveViewTokenSchema = z.object({
+  token: z.string(),
+  streamId: z.string(),
+  viewerSessionId: z.string(),
+  computerId: z.string(),
+  source: z.string().default("screen"),
+  wsPath: z.string(),
+  controlState: ComputerControlStateSchema.catch("agent"),
+  pausedReason: z.string().optional(),
+  relayConnected: z.boolean().default(false),
+  expiresAt: z.string(),
+})
+export type ComputerLiveViewToken = z.infer<typeof ComputerLiveViewTokenSchema>
+
+export const ComputerControlRecordSchema = z.object({
+  computerId: z.string(),
+  state: ComputerControlStateSchema.catch("agent"),
+  pausedReason: z.string().optional(),
+  actorUid: z.string().optional(),
+  handbackNote: z.string().optional(),
+  handbackAt: z.string().nullish(),
+  updatedAt: z.string().optional(),
+  liveViewActive: z.boolean().optional(),
+  screenshotCaptured: z.boolean().optional(),
+})
+export type ComputerControlRecord = z.infer<typeof ComputerControlRecordSchema>
+
+export async function mintComputerLiveViewToken(
+  computerId: string,
+  params?: { viewerSessionId?: string; source?: "screen" | "browser" }
+): Promise<ComputerLiveViewToken> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/computers/${encodeURIComponent(computerId)}/live-view/token`,
+    ComputerLiveViewTokenSchema,
+    {
+      method: "POST",
+      body: {
+        ...(params?.viewerSessionId
+          ? { viewerSessionId: params.viewerSessionId }
+          : {}),
+        ...(params?.source ? { source: params.source } : {}),
+      },
+    }
+  )
+}
+
+export function buildComputerLiveViewWSUrl(wsPath: string): string {
+  const base =
+    getAPIBaseURL() ||
+    (typeof window !== "undefined" ? window.location.origin : "")
+  if (!base && !/^wss?:\/\//i.test(wsPath)) {
+    throw new Error("API base URL is not configured for live view")
+  }
+  const resolved = base ? new URL(wsPath, base) : new URL(wsPath)
+  if (resolved.protocol === "https:") {
+    resolved.protocol = "wss:"
+  } else if (resolved.protocol === "http:") {
+    resolved.protocol = "ws:"
+  }
+  return resolved.toString()
+}
+
+export async function getComputerControlState(
+  computerId: string
+): Promise<ComputerControlRecord> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/computers/${encodeURIComponent(computerId)}/control`,
+    ComputerControlRecordSchema
+  )
+}
+
+export async function takeOverComputer(
+  computerId: string,
+  params?: { reason?: string; chatId?: string; kgId?: string }
+): Promise<ComputerControlRecord> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/computers/${encodeURIComponent(computerId)}/control/take-over`,
+    ComputerControlRecordSchema,
+    {
+      method: "POST",
+      body: params ?? {},
+    }
+  )
+}
+
+export async function handBackComputer(
+  computerId: string,
+  params?: { note?: string; chatId?: string; kgId?: string }
+): Promise<ComputerControlRecord> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/computers/${encodeURIComponent(computerId)}/control/hand-back`,
+    ComputerControlRecordSchema,
+    {
+      method: "POST",
+      body: params ?? {},
+    }
+  )
+}
+
+export async function resumeComputerControl(
+  computerId: string
+): Promise<ComputerControlRecord> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/computers/${encodeURIComponent(computerId)}/control/resume`,
+    ComputerControlRecordSchema,
+    {
+      method: "POST",
+      body: {},
+    }
+  )
+}
+
+export type ComputerLiveInputAction =
+  | "click"
+  | "double_click"
+  | "right_click"
+  | "scroll"
+  | "drag"
+  | "type_text"
+  | "press_key"
+  | "hotkey"
+  | "move_cursor"
+
+export async function sendComputerLiveInput(
+  computerId: string,
+  action: ComputerLiveInputAction,
+  args: Record<string, unknown>
+): Promise<{ ok: boolean }> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/computers/${encodeURIComponent(computerId)}/live-view/input`,
+    z.object({ ok: z.boolean() }),
+    {
+      method: "POST",
+      body: { action, args },
     }
   )
 }

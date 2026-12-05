@@ -274,6 +274,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     isSuccess: true,
     mutate: mocks.createArtifact,
   }),
+  useUploadSpaceAudioArtifact: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: vi.fn(),
+  }),
 }))
 
 // The mock factory is hoisted above every import, so Solid is handed to it

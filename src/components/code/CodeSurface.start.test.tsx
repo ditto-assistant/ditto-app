@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   createAgentJob: vi.fn(),
   notifyError: vi.fn(),
   multiHarness: false,
+  personalPRInbox: false,
   dittoCodeHarness: "",
   keys: [] as
     | { provider: string; configured: boolean; enabled: boolean }[]
@@ -88,7 +89,11 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (flag: string) => () =>
-    flag === "multi_harness" ? mocks.multiHarness : false,
+    flag === "multi_harness"
+      ? mocks.multiHarness
+      : flag === "personal_pr_inbox"
+        ? mocks.personalPRInbox
+        : false,
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
@@ -104,6 +109,9 @@ vi.mock("./CodeAttentionStrip", () => ({
 vi.mock("./CodeSidebarPanel", () => ({ CodeSidebarPanel: () => null }))
 vi.mock("./CodeRemotePanel", () => ({
   CodeConnectedHostsStrip: () => null,
+}))
+vi.mock("./PersonalPullRequests", () => ({
+  PersonalPullRequests: () => <div data-testid="personal-pr-inbox" />,
 }))
 vi.mock("./useCodeTasks", () => ({
   useCodeTaskList: () => ({ jobs: () => [] }),
@@ -130,6 +138,7 @@ describe("Code task start progress", () => {
     setCodeTaskDraft("")
     setCodeRuntime("code-user", { harness: undefined, model: undefined })
     mocks.multiHarness = false
+    mocks.personalPRInbox = false
     mocks.dittoCodeHarness = ""
     mocks.keys = []
     mocks.models = []
@@ -343,5 +352,17 @@ describe("Code task start progress", () => {
       Record<string, unknown>,
     ]
     expect(payload.model).toBeUndefined()
+  })
+
+  it("keeps the personal pull request inbox hidden when personal_pr_inbox is off", () => {
+    mocks.personalPRInbox = false
+    renderSurface()
+    expect(screen.queryByTestId("personal-pr-inbox")).toBeNull()
+  })
+
+  it("shows the personal pull request inbox when personal_pr_inbox is enabled", () => {
+    mocks.personalPRInbox = true
+    renderSurface()
+    expect(screen.getByTestId("personal-pr-inbox")).toBeInTheDocument()
   })
 })

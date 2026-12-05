@@ -143,6 +143,15 @@ describe("Android native Google Messages UI", () => {
       ).toBeTruthy()
     })
 
+    // Unpaired screen must not duplicate Google Messages intro copy across back-to-back paragraphs
+    const introMatches = surface.getAllByText(
+      /Connect Google Messages locally/i
+    )
+    expect(introMatches).toHaveLength(1)
+    expect(
+      surface.queryByText(/Sign in with Google to connect Google Messages/i)
+    ).toBeNull()
+
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,

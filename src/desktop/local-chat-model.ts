@@ -7,16 +7,18 @@ export type LocalService =
   | "discord"
   | "telegram"
   | "imessage"
+  | "slack"
   | "googlemessages"
 export { getLocalServices }
-// Messages on this Mac (iMessage) exists only on macOS; the main process also
-// refuses it elsewhere.
+// Messages and local Slack Desktop cache exist only on macOS; the main process
+// also refuses them elsewhere.
 export const localServices: LocalService[] = getLocalServices()
 export const localServiceName = (service: LocalService) =>
   ({
     discord: "Discord",
     telegram: "Telegram",
     imessage: "iMessage",
+    slack: "Slack",
     googlemessages: "Google Messages",
   })[service]
 
@@ -76,6 +78,8 @@ export interface LocalAttachment {
   size?: number
   url?: string
   proxyUrl?: string
+  localPath?: string
+  downloadedOnDisk?: boolean
   width?: number
   height?: number
   description?: string
@@ -118,6 +122,7 @@ export interface LocalConversation {
   hasUnread?: boolean
   nsfw?: boolean
   archived?: boolean
+  cachedMessageCount?: number
   rateLimitPerUser?: number
   participants?: LocalParticipant[]
 }
@@ -185,6 +190,11 @@ export interface LocalAccountStatus {
 }
 export interface LocalStatus {
   connected: boolean
+  readOnly?: boolean
+  permissionDenied?: boolean
+  reason?: string
+  installKind?: string
+  permissionRequired?: string
   configured?: boolean
   restoring?: boolean
   downloading?: boolean
@@ -201,6 +211,13 @@ export interface LocalStatus {
   detail?: string
   user?: LocalAccountUser
   accounts?: LocalAccountStatus[]
+  stats?: {
+    workspaces: number
+    channels: number
+    messages: number
+    files: number
+    downloadedFiles: number
+  }
 }
 export function connectedLocalAccounts(
   status?: LocalStatus
@@ -320,6 +337,7 @@ export const localError = (error: unknown) =>
   )
 export const canSendLocally = (selection: LocalSelection) =>
   !!selection.conversation &&
+  selection.service !== "slack" &&
   (selection.service !== "imessage" ||
     (selection.conversation.kind === "direct" &&
       !!selection.conversation.handle))

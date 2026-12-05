@@ -27,6 +27,7 @@ test("the packaged native runtime hosts load without workspace dependencies", as
     verifyNativeRuntime(app)
     for (const rel of [
       "desktop/runtime/src/omnisynth-relay.cjs",
+      "desktop/runtime/src/local-harness-relay.cjs",
       "desktop/runtime/src/channel-relay.cjs",
       "desktop/runtime/src/egress-tunnel.cjs",
       "desktop/runtime/src/computer-relay.cjs",

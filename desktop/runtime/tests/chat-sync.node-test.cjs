@@ -585,3 +585,97 @@ test("per-chat failing priority chat is evicted and touchChat clears source back
   assert.equal(work.batch.messages[0].threadId, "gm-healthy");
   failBroken = false;
 });
+
+test("Google Messages cloud sync accepts keyless/evicted empty-URL attachments while rejecting non-HTTPS URLs", async (t) => {
+  const nowIso = new Date("2026-11-30T11:59:00Z").toISOString();
+  const f = fixture(t, {
+    gmConnected: true,
+    conversations: [
+      {
+        id: "conv-1",
+        accountId: "gm-account",
+        title: "Alex",
+        kind: "direct",
+        latestMessageAt: nowIso,
+        archived: false,
+      },
+    ],
+    rows: [
+      {
+        id: "m-keyless",
+        channelId: "conv-1",
+        content: "",
+        timestamp: nowIso,
+        author: { id: "alex", displayName: "Alex", isSelf: false },
+        attachments: [
+          {
+            id: "m-keyless-att-0",
+            filename: "evicted.jpg",
+            contentType: "image/jpeg",
+          },
+        ],
+      },
+    ],
+  });
+
+  await f.queue.setAccountSync("owner", "googlemessages", "gm-account", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  assert.equal(cat.kind, "catalog");
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
+
+  const work = await f.queue.prepare("owner");
+  assert.equal(work.kind, "ingest");
+  assert.equal(work.batch.messages.length, 1);
+  assert.equal(work.batch.messages[0].attachments[0].name, "evicted.jpg");
+  assert.equal(work.batch.messages[0].attachments[0].url, "");
+
+  // Non-HTTPS attachment URLs (e.g. file://) must still be rejected.
+  const fBad = fixture(t, {
+    gmConnected: true,
+    conversations: [
+      {
+        id: "conv-bad",
+        accountId: "gm-account",
+        title: "Alex",
+        kind: "direct",
+        latestMessageAt: nowIso,
+        archived: false,
+      },
+    ],
+    rows: [
+      {
+        id: "m-bad-url",
+        channelId: "conv-bad",
+        content: "",
+        timestamp: nowIso,
+        author: { id: "alex", displayName: "Alex", isSelf: false },
+        attachments: [
+          {
+            id: "m-bad-url-att-0",
+            filename: "secret.txt",
+            contentType: "text/plain",
+            url: "file:///etc/passwd",
+          },
+        ],
+      },
+    ],
+  });
+  await fBad.queue.setAccountSync("owner", "googlemessages", "gm-account", true);
+  const regBad = await fBad.queue.prepare("owner");
+  fBad.queue.registered("owner", regBad.key, { sourceId: secondSourceId, cursor: "" });
+  const catBad = await fBad.queue.prepare("owner");
+  fBad.queue.catalogAcked("owner", catBad.key, catBad.catalogDigest);
+  assert.equal(await fBad.queue.prepare("owner"), null);
+  const badStatus = fBad.queue.status("owner").find((s) => s.provider === "googlemessages");
+  assert.match(badStatus.error, /attachment that cannot yet sync securely/i);
+});
+
+test("Google Messages disconnected error copy uses cross-platform phrasing", async (t) => {
+  const f = fixture(t, { gmConnected: false });
+  await assert.rejects(
+    () => f.queue.setAccountSync("owner", "googlemessages", "gm-account", true),
+    /Connect this chat account on this computer first\./,
+  );
+});

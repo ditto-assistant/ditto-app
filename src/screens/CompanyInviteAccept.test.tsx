@@ -50,6 +50,30 @@ const mocks = vi.hoisted(() => ({
     companySlug: "acme",
     audience: "anyone",
     valid: true,
+    isOwnerHandoff: false,
+    showcase: undefined as
+      | {
+          headline?: string
+          subtitle?: string
+          summary?: string
+          builtByName?: string
+          ctaLabel?: string
+          highlights?: Array<{
+            icon?: string
+            title: string
+            description?: string
+          }>
+          showOrgStats?: boolean
+        }
+      | undefined,
+    stats: undefined as
+      | {
+          spaceCount: number
+          audioLessonCount: number
+          documentCount: number
+          agentCount: number
+        }
+      | undefined,
   },
   companies: {
     get isSuccess() {
@@ -132,6 +156,9 @@ describe("CompanyInviteAccept", () => {
     mocks.inviteInfo.companyName = "Acme"
     mocks.inviteInfo.companySlug = "acme"
     mocks.inviteInfo.valid = true
+    mocks.inviteInfo.isOwnerHandoff = false
+    mocks.inviteInfo.showcase = undefined
+    mocks.inviteInfo.stats = undefined
     mocks.companies.isLoading = false
     mocks.companies.isPending = false
     mocks.companies.data = { companies: [] }
@@ -294,5 +321,86 @@ describe("CompanyInviteAccept", () => {
       expect(mocks.redeem.mutate).toHaveBeenCalledWith("invite-token")
     })
     expect(mocks.navigate).toHaveBeenCalledWith("/?graph=acme")
+  })
+
+  it("renders a public showcase landing page before sign-in without redirecting", async () => {
+    mocks.authUser.uid = ""
+    mocks.inviteInfo.isOwnerHandoff = true
+    mocks.inviteInfo.showcase = {
+      headline: "Your Private Course Vault on Ditto",
+      subtitle: "Protected audio lessons and a 24/7 Course Coach.",
+      builtByName: "Ditto Partner Team",
+      ctaLabel: "Claim Your Organization",
+      showOrgStats: true,
+      highlights: [
+        {
+          icon: "lock",
+          title: "Zero shareable links",
+          description: "Audio streams only to active members.",
+        },
+      ],
+    }
+    mocks.inviteInfo.stats = {
+      spaceCount: 1,
+      audioLessonCount: 24,
+      documentCount: 4,
+      agentCount: 1,
+    }
+
+    renderInvite()
+
+    expect(
+      await screen.findByText("Your Private Course Vault on Ditto")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Prepared for you by Ditto Partner Team")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Owner Handoff")).toBeInTheDocument()
+    expect(screen.getByText("24")).toBeInTheDocument()
+    expect(screen.getByText("Protected Audio Lessons")).toBeInTheDocument()
+    expect(screen.getByText("Zero shareable links")).toBeInTheDocument()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId("showcase-signin-cta"))
+    flush()
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      "/login?redirect=%2Fcompanies%2Fjoin%2Finvite-token"
+    )
+  })
+
+  it("redirects logged-out visitors to login for plain non-showcase links", async () => {
+    mocks.authUser.uid = ""
+    renderInvite()
+
+    await waitFor(() => {
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/login?redirect=%2Fcompanies%2Fjoin%2Finvite-token",
+        { replace: true }
+      )
+    })
+  })
+
+  it("lets an existing non-owner member claim an owner handoff showcase link", async () => {
+    mocks.inviteInfo.isOwnerHandoff = true
+    mocks.inviteInfo.showcase = {
+      headline: "Take the Keys to Acme",
+      ctaLabel: "Claim Ownership",
+    }
+    mocks.companies.data = {
+      companies: [
+        { id: "company-1", slug: "acme", name: "Acme", role: "member" },
+      ],
+    }
+
+    renderInvite()
+
+    const cta = await screen.findByTestId("showcase-claim-cta")
+    expect(cta).toHaveTextContent("Claim Ownership")
+    fireEvent.click(cta)
+    flush()
+
+    await waitFor(() => {
+      expect(mocks.redeem.mutate).toHaveBeenCalledWith("invite-token")
+    })
   })
 })

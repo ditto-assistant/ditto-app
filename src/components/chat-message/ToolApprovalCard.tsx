@@ -1,6 +1,14 @@
 import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
-import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
+import {
+  Check,
+  Copy,
+  Loader2,
+  Monitor,
+  RotateCcw,
+  ShieldAlert,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -24,9 +32,12 @@ import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
 import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { requestLocalComputerLiveView } from "@/hooks/useHomeScreen"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
@@ -203,6 +214,15 @@ const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
   description: msg("Description"),
 }
 
+const GITHUB_REVIEW_FIELDS = [
+  ["actor", msg("GitHub account")],
+  ["repository", msg("Repository")],
+  ["pullRequest", msg("Pull request")],
+  ["commit", msg("Commit")],
+  ["event", msg("Review action")],
+  ["body", msg("Message")],
+] as const
+
 function displayValue(value: unknown): string | null {
   if (typeof value === "string") return value.trim() || null
   if (typeof value === "number" || typeof value === "boolean") {
@@ -342,6 +362,7 @@ export const ToolApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const liveMode = useOptionalLiveMode()
   const queryClient = useQueryClient()
   const approvalId = () => props.proposal.spec.approvalId
@@ -560,8 +581,13 @@ export const ToolApprovalCard: Component<{
     props.proposal.spec.toolName
 
   const appName = () => props.proposal.spec.app?.trim() || undefined
+  const isGitHubReview = () =>
+    (row()?.toolName ?? props.proposal.spec.toolName) ===
+    "personal_github_submit_review"
   const offersAlwaysAllow = () =>
-    !!props.proposal.spec.alwaysAllowKey && !row()?.requiresPasskey
+    !!props.proposal.spec.alwaysAllowKey &&
+    !row()?.requiresPasskey &&
+    !isGitHubReview()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
@@ -571,6 +597,8 @@ export const ToolApprovalCard: Component<{
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
+    if (props.proposal.spec.toolName === "personal_github_submit_review")
+      return {}
     return props.proposal.spec.arguments ?? {}
   })
 
@@ -583,10 +611,39 @@ export const ToolApprovalCard: Component<{
     return labels
   })
 
+  const githubReviewNotSent = () =>
+    isGitHubReview() &&
+    row()?.error ===
+      "This review was not sent. Check the pull request and connection, then request a new approval."
+  const githubReviewDetailsComplete = () => {
+    if (!isGitHubReview()) return true
+    const value = args()
+    return (
+      typeof value.actor === "string" &&
+      !!value.actor.trim() &&
+      typeof value.repository === "string" &&
+      !!value.repository.trim() &&
+      typeof value.pullRequest === "number" &&
+      Number.isSafeInteger(value.pullRequest) &&
+      value.pullRequest > 0 &&
+      typeof value.commit === "string" &&
+      /^[0-9a-f]{40}$/.test(value.commit) &&
+      typeof value.event === "string" &&
+      ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(value.event) &&
+      typeof value.body === "string"
+    )
+  }
+
   // Readable rows: the familiar fields first (translated labels), then every
   // other argument the backend labelled, so an unfamiliar tool (a HighLevel
   // calendar lookup) still shows what it will do. Values are the server row's.
   const rows = createMemo(() => {
+    if (isGitHubReview()) {
+      return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
     const current = args()
     const known = HIGHLIGHT_FIELDS.flatMap((key) => {
       const value = displayValue(current[key])
@@ -607,6 +664,52 @@ export const ToolApprovalCard: Component<{
     })
     return [...known, ...labelled].slice(0, 10)
   })
+
+  const localComputerId = () => {
+    if (!localComputersEnabled()) return undefined
+    const id = row()?.computerId
+    return id && id.startsWith("host:") ? id : undefined
+  }
+  const openLocalComputerLiveView = () => {
+    const computerId = localComputerId()
+    if (!computerId) return
+    const currentArgs = args()
+    const parseCoord = (value: unknown): number | undefined => {
+      if (value === null || value === undefined) return undefined
+      if (typeof value === "string" && value.trim() === "") return undefined
+      const n = Number(value)
+      return Number.isFinite(n) ? n : undefined
+    }
+    const parsedX = parseCoord(currentArgs.x ?? currentArgs.targetX)
+    const parsedY = parseCoord(currentArgs.y ?? currentArgs.targetY)
+    const parsedW = parseCoord(
+      currentArgs.frameWidth ??
+        currentArgs.screenWidth ??
+        currentArgs.screenshotWidth
+    )
+    const parsedH = parseCoord(
+      currentArgs.frameHeight ??
+        currentArgs.screenHeight ??
+        currentArgs.screenshotHeight
+    )
+    const hasCoords = parsedX !== undefined && parsedY !== undefined
+    const label =
+      (typeof currentArgs.app === "string" && currentArgs.app.trim()) ||
+      (typeof currentArgs.targetApp === "string" &&
+        currentArgs.targetApp.trim()) ||
+      title()
+    requestLocalComputerLiveView({
+      computerId,
+      focusTarget: {
+        x: hasCoords ? parsedX : undefined,
+        y: hasCoords ? parsedY : undefined,
+        frameWidth: parsedW,
+        frameHeight: parsedH,
+        label,
+        approvalId: approvalId(),
+      },
+    })
+  }
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
@@ -1242,8 +1345,9 @@ export const ToolApprovalCard: Component<{
     return (
       <Show when={!collapse.collapsible()} fallback={decidedView()}>
         <div
-          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
+          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() || state() === "expired" ? "border-border" : "border-destructive/30"} ${state() === "expired" ? "opacity-60" : ""}`}
           data-tool-approval={approvalId()}
+          data-approval-expired={state() === "expired" ? "" : undefined}
         >
           <div class="flex min-w-0 items-start gap-3">
             <Show
@@ -1267,11 +1371,18 @@ export const ToolApprovalCard: Component<{
             </Show>
             <div class="min-w-0 flex-1">
               <p
-                class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+                class={`text-xs font-medium ${whatsAppApproved() || state() === "expired" ? "text-muted-foreground" : "text-destructive"}`}
               >
                 <Show
                   when={whatsAppApproved()}
-                  fallback={<T>Approval required</T>}
+                  fallback={
+                    <Show
+                      when={state() === "expired"}
+                      fallback={<T>Approval required</T>}
+                    >
+                      <T>Expired, older approval</T>
+                    </Show>
+                  }
                 >
                   <T>Approved</T>
                 </Show>
@@ -1291,15 +1402,25 @@ export const ToolApprovalCard: Component<{
                         {(app) => <span class="font-medium">{app()} · </span>}
                       </Show>
                       <Show
-                        when={isSend()}
+                        when={state() === "expired"}
                         fallback={
-                          <T>
-                            Ditto is waiting for your answer and continues once
-                            you decide.
-                          </T>
+                          <Show
+                            when={isSend()}
+                            fallback={
+                              <T>
+                                Ditto is waiting for your answer and continues
+                                once you decide.
+                              </T>
+                            }
+                          >
+                            <T>Ready for you to review and send.</T>
+                          </Show>
                         }
                       >
-                        <T>Ready for you to review and send.</T>
+                        <T>
+                          No longer waiting. Ask Ditto again if you still want
+                          this.
+                        </T>
                       </Show>
                     </>
                   }
@@ -1361,6 +1482,26 @@ export const ToolApprovalCard: Component<{
                 </Show>
               </Show>
 
+              <Show
+                when={state() === "pending" && !githubReviewDetailsComplete()}
+              >
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  <T>
+                    Couldn't load the full review details. This review can't be
+                    approved.
+                  </T>
+                </p>
+              </Show>
+
+              <Show when={isGitHubReview() && state() === "approving"}>
+                <p class="mt-2 text-xs text-muted-foreground" role="status">
+                  <T>
+                    If confirmation takes a while, check the pull request on
+                    GitHub before trying again.
+                  </T>
+                </p>
+              </Show>
+
               <Show when={decisionError() && state() === "pending"}>
                 <p
                   class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
@@ -1372,9 +1513,29 @@ export const ToolApprovalCard: Component<{
 
               <Show when={state() === "failed" && !delivery()}>
                 <p class="mt-2 text-xs text-destructive" role="alert">
-                  <T>The approved action could not be completed.</T>
+                  <Show
+                    when={isGitHubReview()}
+                    fallback={
+                      <T>The approved action could not be completed.</T>
+                    }
+                  >
+                    <Show
+                      when={githubReviewNotSent()}
+                      fallback={
+                        <T>
+                          Couldn't confirm whether GitHub received this review.
+                          Check the pull request before trying again.
+                        </T>
+                      }
+                    >
+                      <T>
+                        This review was not sent. Check the pull request and
+                        connection, then request a new approval.
+                      </T>
+                    </Show>
+                  </Show>
                 </p>
-                <Show when={row()?.error}>
+                <Show when={!githubReviewNotSent() && row()?.error}>
                   {(detail) => (
                     <p class="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {detail()}
@@ -1390,7 +1551,9 @@ export const ToolApprovalCard: Component<{
                     variant="destructive"
                     class="min-h-11 sm:min-h-9"
                     onClick={() => void decide("approve")}
-                    disabled={state() !== "pending"}
+                    disabled={
+                      state() !== "pending" || !githubReviewDetailsComplete()
+                    }
                   >
                     <Show
                       when={state() === "approving" && deciding() !== "always"}
@@ -1467,6 +1630,18 @@ export const ToolApprovalCard: Component<{
                       </span>
                     </Show>
                   </Button>
+                  <Show when={localComputerId()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 gap-1.5 sm:min-h-9"
+                      data-testid="tool-approval-watch-live"
+                      onClick={openLocalComputerLiveView}
+                    >
+                      <Monitor size={14} aria-hidden="true" />
+                      <T>Watch live</T>
+                    </Button>
+                  </Show>
                 </Show>
 
                 <Show when={state() === "load-error"}>
@@ -1613,7 +1788,14 @@ export const ToolApprovalCard: Component<{
                           {state() === "rejected" ? (
                             <T>Rejected. Nothing was sent or changed.</T>
                           ) : state() === "expired" ? (
-                            <T>Expired — nothing was sent or changed</T>
+                            <T>
+                              Expired, older approval. Nothing was sent or
+                              changed.
+                            </T>
+                          ) : githubReviewNotSent() ? (
+                            <T>Review not sent</T>
+                          ) : isGitHubReview() ? (
+                            <T>Review outcome unconfirmed — check GitHub</T>
                           ) : (
                             <T>The action failed and was not retried</T>
                           )}

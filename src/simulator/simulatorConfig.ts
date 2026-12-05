@@ -1,7 +1,26 @@
 /** Simulator mode constants */
 export const SIMULATOR_USER_ID = "sim-user-001"
-export const SIMULATOR_EMAIL = "maya@northstarlabs.ai"
-export const SIMULATOR_DISPLAY_NAME = "Maya Rivera"
+// `?scenario=share-memory-friend` plays Maya's friend Sam, the other side of
+// a shared Space (scenarios/shareMemory.ts). Read inline, like
+// simulatorScenario.ts reads it, because this module has no imports.
+const PLAYS_SHARE_MEMORY_FRIEND = (() => {
+  if (typeof window === "undefined") return false
+  try {
+    const scenario =
+      new URLSearchParams(window.location.search).get("scenario") ??
+      window.sessionStorage.getItem("ditto.simulator.scenario")
+    return scenario === "share-memory-friend"
+  } catch {
+    return false
+  }
+})()
+
+export const SIMULATOR_EMAIL = PLAYS_SHARE_MEMORY_FRIEND
+  ? "sam@example.com"
+  : "maya@northstarlabs.ai"
+export const SIMULATOR_DISPLAY_NAME = PLAYS_SHARE_MEMORY_FRIEND
+  ? "Sam Patel"
+  : "Maya Rivera"
 export const SIMULATOR_TOKEN = "simulator-fake-token"
 
 /**

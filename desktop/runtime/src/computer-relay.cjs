@@ -1,13 +1,37 @@
 const WebSocket = require("ws");
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const CLOSE_CODE_REVOKED = 4403;
+const CLOSE_CODE_DISABLED = 4408;
+const CLOSE_CODE_REPLACED = 4409;
 
 class ComputerRelay {
-  constructor({ service, apiBase, onChange = () => {}, WebSocketImpl = WebSocket }) {
+  constructor({
+    service,
+    apiBase,
+    onChange = () => {},
+    WebSocketImpl = WebSocket,
+    uid = "",
+    hostId = "",
+    deviceId = "",
+    keyAlg = "",
+    publicKey = "",
+    signChallenge = null,
+    onRevoked = () => {},
+    liveStream = null,
+  }) {
     this.service = service;
     this.apiBase = apiBase;
     this.onChange = onChange;
     this.WebSocket = WebSocketImpl;
+    this.uid = uid;
+    this.hostId = hostId;
+    this.deviceId = deviceId;
+    this.keyAlg = keyAlg;
+    this.publicKey = publicKey;
+    this.signChallenge = typeof signChallenge === "function" ? signChallenge : null;
+    this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {};
+    this.liveStream = liveStream || null;
     this.sessions = new Map();
     this.opening = new Map();
     // Cancelled startups consume capacity until their helper creation settles.
@@ -15,18 +39,43 @@ class ComputerRelay {
     this.pending = new Set();
     this.completed = new Set();
     this.leaseID = "";
+    this.computerId = hostId ? `host:${hostId}` : "";
+    this.connecting = false;
+    this.revoked = false;
+    this.replaced = false;
+    this.disabled = false;
+    this.authFailed = false;
     this.detail = "Cloud chats are disconnected.";
   }
   status() {
-    return { connected: Boolean(this.leaseID), leaseID: this.leaseID, detail: this.detail };
+    return {
+      connected: Boolean(this.leaseID),
+      connecting: this.connecting,
+      leaseID: this.leaseID,
+      hostId: this.hostId,
+      computerId: this.computerId,
+      revoked: this.revoked,
+      replaced: this.replaced,
+      disabled: this.disabled,
+      authFailed: this.authFailed,
+      detail: this.detail,
+    };
   }
-  stop(detail = "Cloud chats are disconnected.") {
+  stop(detail = "Cloud chats are disconnected.", flags = null) {
     this.detail = detail;
     this.leaseID = "";
+    this.connecting = false;
+    if (flags) {
+      if (typeof flags.revoked === "boolean") this.revoked = flags.revoked;
+      if (typeof flags.replaced === "boolean") this.replaced = flags.replaced;
+      if (typeof flags.disabled === "boolean") this.disabled = flags.disabled;
+      if (typeof flags.authFailed === "boolean") this.authFailed = flags.authFailed;
+    }
     clearInterval(this.heartbeat);
     const socket = this.socket;
     this.socket = null;
     socket?.terminate();
+    this.liveStream?.stopAll("relay_stopped");
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     this.opening.clear();
@@ -34,7 +83,25 @@ class ComputerRelay {
     this.completed.clear();
     this.onChange(this.status());
   }
+  sendFrame(payload) {
+    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN || !this.service.enabled) {
+      return false;
+    }
+    if (this.service.localPolicy?.status().localStopped) {
+      return false;
+    }
+    try {
+      this.socket.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async link(token) {
+    if (this.service.localPolicy?.status().localStopped) {
+      this.stop("Local computer control is stopped on this Mac.");
+      return this.status();
+    }
     if (!this.service.enabled) {
       this.stop();
       return this.status();
@@ -47,7 +114,13 @@ class ComputerRelay {
     )
       throw new Error("Sign in with Ditto to connect computer tools.");
     if (this.leaseID && this.socket?.readyState === this.WebSocket.OPEN) return this.status();
-    this.stop();
+    this.stop("Connecting to Ditto cloud...", {
+      revoked: false,
+      replaced: false,
+      disabled: false,
+      authFailed: false,
+    });
+    this.connecting = true;
     const url = new URL("/api/v5/desktop/computer/ws", this.apiBase);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new this.WebSocket(url, {
@@ -56,6 +129,7 @@ class ComputerRelay {
       handshakeTimeout: 15000,
     });
     this.socket = socket;
+    const deviceBound = Boolean(this.hostId || this.deviceId);
     let lastPong = Date.now();
     socket.on("pong", () => {
       lastPong = Date.now();
@@ -67,18 +141,56 @@ class ComputerRelay {
     this.heartbeat.unref();
     return new Promise((resolve, reject) => {
       let ready = false;
+      let settled = false;
       const timer = setTimeout(() => {
         socket.terminate();
       }, 15000);
-      const disconnected = () => {
+      const finishResolve = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      const disconnected = (code) => {
         clearTimeout(timer);
+        const closeCode = typeof code === "number" ? code : 0;
         // A newer link() replaced this socket; that is a local cancellation,
         // not evidence about the backend.
         const current = this.socket === socket;
-        if (current)
-          this.stop("Cloud computer tools are disconnected. Local Ditto Code remains available.");
+        if (current) {
+          if (closeCode === CLOSE_CODE_REVOKED) {
+            this.stop("This Mac was revoked from local computer control.", {
+              revoked: true,
+            });
+            try {
+              this.onRevoked(this.uid);
+            } catch {
+              // Revocation listener failures must not mask disconnect.
+            }
+          } else if (closeCode === CLOSE_CODE_REPLACED) {
+            this.stop("A newer connection from this Mac replaced this relay.", {
+              replaced: true,
+            });
+          } else if (closeCode === CLOSE_CODE_DISABLED) {
+            this.stop("Local computer control is disabled for this Mac.", {
+              disabled: true,
+            });
+          } else if (this.authFailed) {
+            this.stop("Computer relay device authentication failed.", {
+              authFailed: true,
+            });
+          } else {
+            this.stop(
+              "Cloud computer tools are disconnected. Local Ditto Code remains available.",
+            );
+          }
+        }
         if (!ready)
-          reject(
+          finishReject(
             new Error(
               current
                 ? "Cloud computer tools need the updated Ditto backend. Local Ditto Code remains available."
@@ -86,8 +198,23 @@ class ComputerRelay {
             ),
           );
       };
-      socket.on("error", disconnected);
-      socket.on("close", disconnected);
+      if (deviceBound) {
+        socket.on("open", () => {
+          if (this.socket !== socket) return;
+          const hello = {
+            type: "hello",
+            ...(this.hostId ? { hostId: this.hostId } : {}),
+            ...(this.deviceId ? { deviceId: this.deviceId } : {}),
+            ...(this.keyAlg ? { keyAlg: this.keyAlg } : {}),
+            ...(this.publicKey ? { publicKey: this.publicKey } : {}),
+          };
+          if (socket.readyState === this.WebSocket.OPEN) {
+            socket.send(JSON.stringify(hello));
+          }
+        });
+      }
+      socket.on("error", () => disconnected(0));
+      socket.on("close", (code) => disconnected(code));
       socket.on("message", (data) => {
         if (this.socket !== socket || !this.service.enabled) return;
         let frame;
@@ -100,23 +227,132 @@ class ComputerRelay {
           return;
         }
         if (!ready) {
+          if (frame.type === "auth.challenge") {
+            if (
+              !this.signChallenge ||
+              typeof frame.challenge !== "string" ||
+              frame.purpose !== "desktop_computer" ||
+              (this.hostId && frame.hostId && frame.hostId !== this.hostId)
+            ) {
+              this.authFailed = true;
+              socket.terminate();
+              return;
+            }
+            void Promise.resolve()
+              .then(() => this.signChallenge(this.uid, frame.challenge))
+              .then((signature) => {
+                if (this.socket !== socket) return;
+                if (typeof signature !== "string" || !signature) {
+                  this.authFailed = true;
+                  socket.terminate();
+                  return;
+                }
+                if (socket.readyState === this.WebSocket.OPEN) {
+                  socket.send(JSON.stringify({ type: "auth.response", signature }));
+                }
+              })
+              .catch(() => {
+                if (this.socket === socket) {
+                  this.authFailed = true;
+                  socket.terminate();
+                }
+              });
+            return;
+          }
           if (frame.type !== "ready" || !UUID.test(frame.leaseID)) {
             socket.terminate();
             return;
           }
+          if (typeof frame.hostId === "string" && UUID.test(frame.hostId)) {
+            if (this.hostId && this.hostId !== frame.hostId) {
+              this.authFailed = true;
+              socket.terminate();
+              return;
+            }
+            this.hostId = frame.hostId;
+            this.computerId =
+              typeof frame.computerId === "string" && frame.computerId
+                ? frame.computerId
+                : `host:${frame.hostId}`;
+          }
           clearTimeout(timer);
           ready = true;
+          this.connecting = false;
           this.leaseID = frame.leaseID;
           this.detail = "Regular Ditto agents are connected to this Mac.";
+          if (this.liveStream) {
+            this.liveStream.setHostId(this.hostId);
+            this.liveStream.syncLocalInputMonitor();
+          }
           this.onChange(this.status());
-          resolve(this.status());
+          finishResolve(this.status());
           return;
         }
         void this.handle(socket, frame);
       });
     });
   }
+  handleLiveControlFrame(frame) {
+    if (!this.liveStream) return true;
+    if (this.hostId && frame.hostId && frame.hostId !== this.hostId) {
+      return true;
+    }
+    switch (frame.type) {
+      case "live.start":
+        void this.liveStream.startStream({
+          streamId: frame.streamId,
+          source: frame.source || "screen",
+          viewerLabel: frame.viewerLabel || "Phone",
+          maxWidth: frame.maxWidth,
+          maxHeight: frame.maxHeight,
+          quality: frame.quality,
+          targetFps: frame.targetFps,
+        });
+        return true;
+      case "live.params":
+        this.liveStream.updateParams({
+          streamId: frame.streamId,
+          maxWidth: frame.maxWidth,
+          maxHeight: frame.maxHeight,
+          quality: frame.quality,
+          targetFps: frame.targetFps,
+        });
+        return true;
+      case "live.ack":
+        this.liveStream.ackFrame({
+          streamId: frame.streamId,
+          seq: frame.seq,
+        });
+        return true;
+      case "live.stop":
+        this.liveStream.stopStream(frame.streamId, frame.reason || "viewer_closed", false);
+        return true;
+      case "control.state":
+        this.liveStream.setControlState(frame.state);
+        return true;
+      default:
+        return false;
+    }
+  }
   async handle(socket, frame) {
+    if (this.service.localPolicy?.status().localStopped) {
+      this.service.localPolicy.appendLog({
+        toolName:
+          frame?.method === "call" && typeof frame?.params?.name === "string"
+            ? frame.params.name
+            : `relay:${String(frame?.method || frame?.type || "frame")}`,
+        decision: "refused_locally",
+        outcome: "denied",
+        code: "local_stopped",
+        reason: "Local computer control is stopped on this Mac.",
+        args: frame?.method === "call" ? frame?.params?.arguments : undefined,
+      });
+      this.stop("Local computer control is stopped on this Mac.");
+      return;
+    }
+    if (typeof frame.type === "string" && frame.type) {
+      if (this.handleLiveControlFrame(frame)) return;
+    }
     if (
       !UUID.test(frame.id) ||
       !UUID.test(frame.turnID) ||
@@ -126,6 +362,29 @@ class ComputerRelay {
       this.completed.has(frame.id)
     )
       return;
+    // In device-bound mode, refuse any frame whose hostId does not match this Mac.
+    if (this.hostId && frame.hostId !== this.hostId) {
+      this.service.localPolicy?.appendLog({
+        toolName:
+          frame?.method === "call" && typeof frame?.params?.name === "string"
+            ? frame.params.name
+            : `relay:${String(frame?.method || "frame")}`,
+        decision: "refused_locally",
+        outcome: "blocked",
+        code: "host_mismatch",
+        reason: "Refused misrouted computer RPC frame for another host.",
+      });
+      if (socket.readyState === this.WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({
+            id: frame.id,
+            error: "Host identity mismatch.",
+            errCode: "host_mismatch",
+          }),
+        );
+      }
+      return;
+    }
     if (this.pending.size >= 8) {
       socket.terminate();
       return;
@@ -166,7 +425,12 @@ class ComputerRelay {
       } else if (frame.method === "call") {
         const session = this.sessions.get(frame.turnID);
         if (!session) throw new Error();
-        result = await session.call(frame.params?.name, frame.params?.arguments);
+        this.liveStream?.beginSyntheticInput?.();
+        try {
+          result = await session.call(frame.params?.name, frame.params?.arguments);
+        } finally {
+          this.liveStream?.endSyntheticInput?.();
+        }
       } else if (frame.method === "close") {
         this.opening.delete(frame.turnID);
         this.sessions.get(frame.turnID)?.close();
@@ -193,4 +457,9 @@ class ComputerRelay {
   }
 }
 
-module.exports = { ComputerRelay };
+module.exports = {
+  ComputerRelay,
+  CLOSE_CODE_REVOKED,
+  CLOSE_CODE_DISABLED,
+  CLOSE_CODE_REPLACED,
+};

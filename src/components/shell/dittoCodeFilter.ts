@@ -13,7 +13,11 @@ import {
  */
 /** A code task's thread, or the Ditto Code endpoint's own thread. */
 export function isDittoCodeSession(session: Session): boolean {
-  return isCodeThreadMetadata(session.metadata) || !!codeThreadJobId(session.id)
+  return (
+    session.metadata?.personalPR === true ||
+    isCodeThreadMetadata(session.metadata) ||
+    !!codeThreadJobId(session.id)
+  )
 }
 
 function systemKindOf(metadata: Record<string, unknown>): string {
@@ -32,6 +36,7 @@ export function isDittoCodeAgent(
 ): boolean {
   return (
     codeAgentIds.has(agent.id) ||
+    agent.metadata.personalPR === true ||
     systemKindOf(agent.metadata) === DITTO_CODE_SYSTEM_KIND
   )
 }
@@ -197,7 +202,10 @@ export function isRouterThread(
 export function dittoCodeAgentIds(sessions: readonly Session[]): Set<string> {
   return new Set(
     sessions
-      .filter(isDittoCodeSession)
+      .filter(
+        (session) =>
+          isDittoCodeSession(session) && session.metadata?.personalPR !== true
+      )
       .map((session) => session.agentId ?? "")
       .filter(Boolean)
   )
@@ -219,6 +227,7 @@ export function withoutDittoCode(
   // thread. Its exact endpoint identity is safe; its display slug is not.
   const codeEndpointIds = new Set(
     codeSessions
+      .filter((session) => session.metadata?.personalPR !== true)
       .map((session) => session.metadata?.inference?.endpointId)
       .filter((id): id is string => !!id)
   )
@@ -227,7 +236,11 @@ export function withoutDittoCode(
   )
   const droppedAgentIds = new Set(
     agents
-      .filter((agent) => isDittoCodeAgent(agent, codeAgentIds))
+      .filter(
+        (agent) =>
+          agent.metadata.personalPR !== true &&
+          isDittoCodeAgent(agent, codeAgentIds)
+      )
       .map((agent) => agent.id)
   )
   return {

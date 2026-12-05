@@ -15,11 +15,15 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { LocalChatRows } from "@/desktop/lazy-local-chats"
-import { getLocalServices } from "@/lib/localChannelBridge"
+import { LocalChatRows, preloadLocalChats } from "@/desktop/lazy-local-chats"
+import {
+  getLocalChannelBridge,
+  getLocalServices,
+} from "@/lib/localChannelBridge"
 import {
   channels,
   clearLocalSelection,
+  initializeLocalChannels,
   localServiceName,
   refreshChannel,
 } from "@/desktop/local-chat-state"
@@ -74,6 +78,7 @@ import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
+import { AgentOwnedWorkflowsSection } from "@/components/workflows/AgentOwnedWorkflowsSection"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
@@ -185,6 +190,37 @@ export default function BotSidebar(props: {
   const threads = useThreads()
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
+  onSettled(() => {
+    const activeBridge = getLocalChannelBridge()
+    if (typeof activeBridge?.channelStatus !== "function") {
+      return
+    }
+    let disposed = false
+    const warmConnectedGoogleMessages = () => {
+      const gmState = channels().googlemessages
+      if (
+        disposed ||
+        getLocalChannelBridge() !== activeBridge ||
+        gmState?.bridge !== activeBridge ||
+        !gmState?.status?.connected
+      ) {
+        return
+      }
+      initializeLocalChannels()
+      void preloadLocalChats()
+    }
+    const gmState = channels().googlemessages
+    if (!gmState?.status || gmState.bridge !== activeBridge) {
+      void refreshChannel("googlemessages", { queueIfInFlight: false }).then(
+        warmConnectedGoogleMessages
+      )
+    } else {
+      warmConnectedGoogleMessages()
+    }
+    return () => {
+      disposed = true
+    }
+  })
   const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
   onCleanup(longPress.dispose)
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
@@ -2013,6 +2049,19 @@ function BotThreads(props: {
         <RemoteSessions
           harness={harness()}
           compact
+          onNavigate={props.onNavigate}
+        />
+      </Show>
+      <Show
+        when={
+          agent() &&
+          !isOtherAppsContainer(agent()!) &&
+          !isRouterEndpointAgent(agent()!)
+        }
+      >
+        <AgentOwnedWorkflowsSection
+          agentId={agent()!.id}
+          isMain={agent()!.kind === "main"}
           onNavigate={props.onNavigate}
         />
       </Show>

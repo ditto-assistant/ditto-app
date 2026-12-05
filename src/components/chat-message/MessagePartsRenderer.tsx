@@ -135,6 +135,10 @@ import {
   parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import {
+  parseWorkflowRunReport,
+  WorkflowRunReportCard,
+} from "./WorkflowRunReportCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   isGenerativeCardOutput,
@@ -529,6 +533,16 @@ const TOOL_META: Record<
     icon: Waypoints,
     activeLabel: msg("Reading the run..."),
     doneLabel: msg("Read the run"),
+  },
+  get_workflow_run_report: {
+    icon: Waypoints,
+    activeLabel: msg("Reading workflow run report..."),
+    doneLabel: msg("Read workflow run report"),
+  },
+  workflow_status: {
+    icon: Waypoints,
+    activeLabel: msg("Checking workflow status..."),
+    doneLabel: msg("Checked workflow status"),
   },
   list_schedules: {
     icon: Waypoints,
@@ -2950,6 +2964,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseToolApprovalProposal(interactiveOutput)
           if (proposal) {
             return <ToolApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "workflow_run_report") {
+          const report = parseWorkflowRunReport(interactiveOutput)
+          if (report) {
+            return <WorkflowRunReportCard report={report} />
           }
         }
 

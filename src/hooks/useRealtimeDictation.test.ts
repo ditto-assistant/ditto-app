@@ -653,4 +653,58 @@ describe("useRealtimeDictation", () => {
 
     dispose()
   })
+
+  it("accumulates rolling waveformSamples as audio frames arrive and retains them through finalizing", async () => {
+    vi.useFakeTimers()
+    try {
+      let socket!: MockSocket
+      mockRequestRealtimeToken.mockResolvedValueOnce({
+        ok: {
+          token: "sutkn_wave",
+          modelId: "scribe_v3_live",
+          wsUrl: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
+          sampleRate: 16000,
+          audioFormat: "pcm_16000",
+          commitStrategy: "vad",
+        },
+      })
+
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({
+          createSocket: (url) => {
+            socket = new MockSocket(url)
+            return socket
+          },
+          commitTimeoutMs: 500,
+        })
+        dispose = rootDispose
+      })
+
+      await dictation.start("")
+      socket.openAndStart()
+      emitMicFrame(0.3, 480)
+      vi.advanceTimersByTime(255)
+      flush()
+
+      expect(dictation.waveformSamples().length).toBeGreaterThanOrEqual(3)
+      expect(dictation.waveformSamples()[0]).toBeGreaterThan(0)
+
+      const stopPromise = dictation.stop()
+      flush()
+      expect(dictation.status()).toBe("finalizing")
+      // Waveform remains populated during finalizing so UI can cross-fade smoothly
+      expect(dictation.waveformSamples().length).toBeGreaterThanOrEqual(3)
+
+      socket.emitMessage({
+        message_type: "committed_transcript",
+        text: "Final wave.",
+      })
+      await stopPromise
+      dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

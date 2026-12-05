@@ -10,6 +10,7 @@ export const SearchCardMetadataSchema = z.object({
 
 export const SessionMetadataSchema = z
   .object({
+    personalPR: z.boolean().optional(),
     thought_train_id: z.number().optional(),
     allowed_tools: z.array(z.string()).optional(),
     // Connector-backed external threads (chatconnect) carry their origin so the

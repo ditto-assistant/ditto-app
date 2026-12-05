@@ -142,6 +142,12 @@ import {
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
+  isAudioUploadFile,
+  MAX_AUDIO_ARTIFACT_UPLOAD_BYTES,
+  parseSpaceAppIdFromKg,
+} from "@/api/spaceMediaIngest"
+import { SpaceAudioIngestBar } from "@/components/artifacts/SpaceAudioIngestBar"
+import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -170,6 +176,7 @@ import {
   useAgentArtifactsInfinite,
   useAgentProjects,
   useCreateAgentArtifact,
+  useUploadSpaceAudioArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
   useRenameAgentArtifact,
@@ -272,6 +279,8 @@ import {
   useAgentJobEvents,
 } from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
+import AppDomainsDialog from "@/components/AppDomainsDialog"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -3506,6 +3515,7 @@ const HippiusBucketArtifactViewer: Component<{
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
                       canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={props.canDownloadAudio === true}
                       onAudioCanDownloadChange={(canDownload) =>
                         setServerAudioCanDownload(
                           artifact().id.startsWith("hippius:")
@@ -4983,6 +4993,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const [fileDropActive, setFileDropActive] = createSignal(false)
   const [fileDropUploading, setFileDropUploading] = createSignal(false)
   const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
@@ -5286,11 +5297,30 @@ export const ArtifactsWorkspace: Component<{
           skipped += 1
           continue
         }
-        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+        const isAudioDoc = !isWordDoc && isAudioUploadFile(item.file)
+        const maxSize = isAudioDoc
+          ? MAX_AUDIO_ARTIFACT_UPLOAD_BYTES
+          : 25 * 1024 * 1024
+        if (item.file.size > maxSize || pathExists(item.path)) {
           skipped += 1
           continue
         }
         try {
+          if (isAudioDoc) {
+            const currentKg = activeKgID()
+            await uploadAudioArtifact.mutate({
+              agentId: newDocumentWriteAgentId(),
+              kg: currentKg,
+              file: item.file,
+              title: titleFromPath(item.path),
+              path: item.path,
+              ingestToGraph: Boolean(parseSpaceAppIdFromKg(currentKg)),
+              signal: fileDropController.signal,
+              suppressErrorToast: true,
+            })
+            uploaded += 1
+            continue
+          }
           const contentBase64 = isWordDoc
             ? await encodeValidatedDocxFileInWorker(
                 item.file,
@@ -7546,6 +7576,24 @@ ${instruction}`
     queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
   }
 
+  const appDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const [appDomainsFor, setAppDomainsFor] = createSignal<{
+    target: AppDomainTarget
+    name: string
+  } | null>(null)
+  // Captures the write target when opened, like publishing does, so the
+  // dialog keeps addressing the same app if the active workspace changes.
+  const openAppDomains = (projectDir: string) => {
+    const uid = authUser()?.uid
+    if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+    setAppDomainsFor({
+      target: { userId: uid, projectDir, kgID: target.kgID },
+      name: projectDir,
+    })
+  }
+
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
@@ -8807,6 +8855,18 @@ ${instruction}`
                                               <RefreshCw class="h-4 w-4" />
                                               <T>Publish changes</T>
                                             </DropdownMenuItem>
+                                            <Show when={appDomainsEnabled()}>
+                                              <DropdownMenuItem
+                                                onSelect={() =>
+                                                  openAppDomains(
+                                                    project().projectDir
+                                                  )
+                                                }
+                                              >
+                                                <Globe class="h-4 w-4" />
+                                                <T>Custom domains</T>
+                                              </DropdownMenuItem>
+                                            </Show>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
@@ -9355,6 +9415,18 @@ ${instruction}`
                                             <RefreshCw class="h-4 w-4" />
                                             <T>Publish changes</T>
                                           </DropdownMenuItem>
+                                          <Show when={appDomainsEnabled()}>
+                                            <DropdownMenuItem
+                                              onSelect={() =>
+                                                openAppDomains(
+                                                  project().projectDir
+                                                )
+                                              }
+                                            >
+                                              <Globe class="h-4 w-4" />
+                                              <T>Custom domains</T>
+                                            </DropdownMenuItem>
+                                          </Show>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
@@ -9695,6 +9767,9 @@ ${instruction}`
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
                       canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={
+                        activeGraph().canAdminister === true
+                      }
                       onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
@@ -10638,6 +10713,14 @@ ${instruction}`
             data={detailsData()}
             onClose={() => setDetailsData(null)}
           />
+          <Show when={appDomainsEnabled()}>
+            <AppDomainsDialog
+              open={appDomainsFor() !== null}
+              onClose={() => setAppDomainsFor(null)}
+              target={appDomainsFor()?.target ?? null}
+              projectName={appDomainsFor()?.name ?? ""}
+            />
+          </Show>
         </div>
       </Match>
     </Switch>
@@ -12146,6 +12229,7 @@ export const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   canDownloadAudio?: boolean
+  canManageSpaceIngest?: boolean
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
@@ -12611,20 +12695,28 @@ export const ArtifactBody: Component<{
           displayKind() === "audio" && !props.readLoading && !props.readError
         }
       >
-        <ArtifactAudioPlayer
-          agentId={props.artifact.agentId}
-          artifactId={props.artifact.id}
-          kg={activeKgID()}
-          kgReady={activeKgID() !== undefined}
-          filename={audioFilename()}
-          contentType={
-            props.attachment?.contentType || props.artifact.contentType
-          }
-          canDownload={canDownloadAudio()}
-          onCanDownloadChange={props.onAudioCanDownloadChange}
-          downloading={downloading()}
-          onDownload={() => void downloadFile()}
-        />
+        <div class="flex w-full flex-col items-center">
+          <ArtifactAudioPlayer
+            agentId={props.artifact.agentId}
+            artifactId={props.artifact.id}
+            kg={activeKgID()}
+            kgReady={activeKgID() !== undefined}
+            filename={audioFilename()}
+            contentType={
+              props.attachment?.contentType || props.artifact.contentType
+            }
+            canDownload={canDownloadAudio()}
+            onCanDownloadChange={props.onAudioCanDownloadChange}
+            downloading={downloading()}
+            onDownload={() => void downloadFile()}
+          />
+          <SpaceAudioIngestBar
+            artifactId={props.artifact.id}
+            kg={activeKgID()}
+            title={props.artifact.title || audioFilename()}
+            canManage={props.canManageSpaceIngest === true}
+          />
+        </div>
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">

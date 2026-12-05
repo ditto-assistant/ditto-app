@@ -9,6 +9,7 @@ import {
   safeStorage,
   session,
   shell,
+  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
@@ -18,10 +19,18 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
+  type ComputerLocalPolicyLike,
+  registerComputerKillSwitch,
+} from "./computerKillSwitch"
+import {
   type ComputerServiceLike,
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
 } from "./computerPermissions"
+import {
+  type ComputerRelayHandle,
+  registerComputerRelay,
+} from "./computerRelay"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -275,8 +284,15 @@ for (const [channel, mode] of [
         if (
           mode === "channel" &&
           method === "messages-settings" &&
-          scope === "imessage"
+          (scope === "imessage" || scope === "slack")
         ) {
+          if (process.platform !== "darwin") {
+            return {
+              ok: false,
+              message:
+                "System privacy settings shortcut is only available on macOS.",
+            }
+          }
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
           )
@@ -488,8 +504,35 @@ registerDesktopCapabilities({
   },
 })
 
-// Shared lazily-created ComputerService so Live Mode and Local Computers
-// permission onboarding never spawn two Ditto Computer Use.app helpers.
+// Shared lazily-created Mac-local policy and ComputerService so Live Mode,
+// permission onboarding, and the Layer-5 STOP kill switch share one policy.
+let sharedComputerLocalPolicy: ComputerLocalPolicyLike | undefined
+function getSharedComputerLocalPolicy(): ComputerLocalPolicyLike {
+  if (!sharedComputerLocalPolicy) {
+    const { ComputerLocalPolicy } = nativeRequire(
+      app.isPackaged
+        ? join(
+            app.getAppPath(),
+            "desktop/runtime/src/computer-local-policy.cjs"
+          )
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/computer-local-policy.cjs"
+          )
+    ) as {
+      ComputerLocalPolicy: new (opts: {
+        userDataDir: string
+        logsDir?: string
+      }) => ComputerLocalPolicyLike
+    }
+    sharedComputerLocalPolicy = new ComputerLocalPolicy({
+      userDataDir: app.getPath("userData"),
+      logsDir: app.getPath("logs"),
+    })
+  }
+  return sharedComputerLocalPolicy
+}
+
 let sharedComputerService: ComputerServiceLike | undefined
 function getSharedComputerService(): ComputerServiceLike {
   if (!sharedComputerService) {
@@ -501,10 +544,14 @@ function getSharedComputerService(): ComputerServiceLike {
             "../../desktop/runtime/src/computer-service.cjs"
           )
     ) as {
-      ComputerService: new (opts: { dataDir: string }) => ComputerServiceLike
+      ComputerService: new (opts: {
+        dataDir: string
+        localPolicy?: ComputerLocalPolicyLike
+      }) => ComputerServiceLike
     }
     sharedComputerService = new ComputerService({
       dataDir: app.getPath("userData"),
+      localPolicy: getSharedComputerLocalPolicy(),
     })
   }
   return sharedComputerService
@@ -538,6 +585,50 @@ registerComputerPermissions({
   onPermissionsChange: onComputerUsePermissionsChange,
 })
 
+let computerRelayHandle: ComputerRelayHandle | undefined
+
+const computerKillSwitch = registerComputerKillSwitch({
+  getLocalPolicy: getSharedComputerLocalPolicy,
+  stopComputerRuntime: async (reason) => {
+    computerRelayHandle?.stop(
+      reason
+        ? `Local computer control stopped (${reason}).`
+        : "Local computer control is stopped on this Mac."
+    )
+    if (sharedComputerService) {
+      await sharedComputerService.stop()
+    }
+  },
+  openSafetySettings: () => {
+    const focusedCandidate = BrowserWindow.getFocusedWindow()
+    const focused =
+      (focusedCandidate &&
+      !focusedCandidate.isDestroyed() &&
+      desktopAppWebContents.has(focusedCandidate.webContents)
+        ? focusedCandidate
+        : null) ??
+      BrowserWindow.getAllWindows().find(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+    if (focused && !focused.isDestroyed()) {
+      focused.show()
+      focused.focus()
+      focused.webContents.send("desktop:command", "settings")
+      return
+    }
+    const created = createMainWindow()
+    created.webContents.once("did-finish-load", () => {
+      if (!created.isDestroyed()) {
+        created.webContents.send("desktop:command", "settings")
+      }
+    })
+  },
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
 registerEdgeNode({
   desktopMainDir,
   nativeRequire,
@@ -551,13 +642,52 @@ let desktopIdentityHandle:
       updateComputerUseCapabilities: (
         snapshot: ComputerUseCapabilitiesSnapshot | null
       ) => void
+      getDeviceRelayIdentity(uid: string): {
+        hasKey: boolean
+        deviceId: string
+        hostId: string | null
+        keyAlg: "ed25519" | "p256" | null
+        publicKey: string | null
+      }
       signEgressChallenge(
+        uid: string,
+        challenge: string
+      ): Promise<string | null>
+      signComputerRelayChallenge(
         uid: string,
         challenge: string
       ): Promise<string | null>
       handleEgressRevoked(uid: string): void
     }
   | undefined
+
+computerRelayHandle = registerComputerRelay({
+  desktopMainDir,
+  nativeRequire,
+  getComputerService: getSharedComputerService,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  getDeviceIdentity: (uid) =>
+    desktopIdentityHandle?.getDeviceRelayIdentity(uid) ?? null,
+  signChallenge: (uid, challenge) =>
+    desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
+  onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+  onPermissionLapse: (lapse) => {
+    const confirmedScreenRecording =
+      process.platform === "darwin"
+        ? systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : lapse.screenRecording
+    onComputerUsePermissionsChange({
+      accessibility: lapse.accessibility,
+      screenRecording: confirmedScreenRecording,
+      checkedAt: lapse.checkedAt,
+    })
+  },
+  onLiveViewIndicator: (indicator) => {
+    computerKillSwitch.setLiveViewIndicator(indicator)
+  },
+})
 
 registerEgressTunnel({
   desktopMainDir,
@@ -1087,6 +1217,11 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
     onCheckUpdates,
+    onStopLocalComputer: () => {
+      void computerKillSwitch.triggerLocalStop("app_menu").catch((error) => {
+        logDesktopError("App-menu STOP local computer failed", error)
+      })
+    },
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)

@@ -156,6 +156,7 @@ describe("localChannelBridge", () => {
       "telegram",
       "googlemessages",
       "imessage",
+      "slack",
     ])
     expect(await openNativeGoogleMessagesApp()).toEqual({ opened: false })
     expect(mocks.registerPlugin).not.toHaveBeenCalled()

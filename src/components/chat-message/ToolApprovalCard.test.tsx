@@ -177,6 +177,98 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByText("friend@example.com")).toBeNull()
   })
 
+  it("hides untrusted GitHub review details until the server row loads", () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards(
+      envelope({
+        toolName: "personal_github_submit_review",
+        toolTitle: "Submit GitHub review",
+        arguments: { actor: "spoofed-actor", repository: "spoofed/repo" },
+      })
+    )
+    expect(screen.queryByText(/spoofed-actor/)).toBeNull()
+    expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("shows the server-bound GitHub review and treats a failed receipt as uncertain", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("failed", review))
+    renderCards(envelope({ ...review, arguments: { actor: "wrong-person" } }))
+    await screen.findByText("reviewer")
+    expect(screen.getByText("acme/demo")).toBeInTheDocument()
+    expect(
+      screen.getByText("abcdef1234567890abcdef1234567890abcdef12")
+    ).toBeInTheDocument()
+    expect(screen.getByText("APPROVE")).toBeInTheDocument()
+    expect(screen.queryByText("wrong-person")).toBeNull()
+    expect(
+      screen.getByText(/Couldn't confirm whether GitHub received/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("The action failed and was not retried")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("refuses approval when a GitHub review's server row lacks its exact head", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          event: "APPROVE",
+          body: "",
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("distinguishes a review known not to have been sent", async () => {
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "personal_github_submit_review",
+        error:
+          "This review was not sent. Check the pull request and connection, then request a new approval.",
+      })
+    )
+    renderCards()
+    await screen.findByText("Review not sent")
+    expect(
+      screen.queryByText("Review outcome unconfirmed — check GitHub")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("tells the user how to check an in-flight GitHub review", async () => {
+    api.get.mockResolvedValue(
+      row("applying", { toolName: "personal_github_submit_review" })
+    )
+    renderCards()
+    await screen.findByText(
+      /check the pull request on GitHub before trying again/
+    )
+    expect(approveButtons()).toHaveLength(0)
+  })
+
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
     api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
     api.get
@@ -499,10 +591,49 @@ describe("ToolApprovalCard", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
     expect(
-      screen.getByText("Expired — nothing was sent or changed")
+      screen.getByText("Expired, older approval. Nothing was sent or changed.")
     ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     expect(screen.queryByText("suspense fallback")).toBeNull()
+  })
+
+  // Regression: an approval card left pending while the conversation moved
+  // on lapses. Scrolling back up still shows it, grayed out and labelled as
+  // an older approval, and no tap on it can run the tool, even when the
+  // cached row still says "pending".
+  it("renders a lapsed pending card grayed out and never executes it on tap", async () => {
+    api.get.mockResolvedValue(
+      row("pending", { expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    const { container } = renderCards(
+      envelope({ expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    await waitFor(() =>
+      expect(screen.getByText("Expired, older approval")).toBeInTheDocument()
+    )
+    const card = container.querySelector("[data-tool-approval]")
+    expect(card).not.toBeNull()
+    expect(card).toHaveAttribute("data-approval-expired")
+    expect(card?.className).toContain("opacity-60")
+    expect(screen.queryByText("Ready for you to review and send.")).toBeNull()
+    expect(
+      screen.queryByText(
+        "Ditto is waiting for your answer and continues once you decide."
+      )
+    ).toBeNull()
+    expect(
+      screen.getByText(
+        "No longer waiting. Ask Ditto again if you still want this."
+      )
+    ).toBeInTheDocument()
+    expect(approveButtons()).toHaveLength(0)
+    for (const button of screen.queryAllByRole("button")) {
+      fireEvent.click(button)
+    }
+    fireEvent.click(card as Element)
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(api.reject).not.toHaveBeenCalled()
   })
 
   it("discards a late decision after switching accounts", async () => {

@@ -1536,3 +1536,95 @@
     min-height: 44px;
   }
 }
+
+/* Personal pull requests share the quiet list grammar of Code's task panel. */
+.personal-prs {
+  border-top: 1px solid var(--app-line);
+  padding-top: 20px;
+}
+.personal-prs-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.personal-prs-heading p,
+.personal-prs-message {
+  margin: 6px 0 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.personal-prs-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.personal-prs-tabs button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.personal-prs-tabs button[aria-pressed="true"] {
+  color: var(--app-ink);
+  border-bottom-color: currentColor;
+}
+.personal-prs-list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+}
+.personal-prs-list li {
+  border-bottom: 1px solid var(--app-line);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.personal-prs-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-ink);
+  text-align: left;
+}
+.personal-prs-row:hover:not(:disabled) {
+  background: var(--app-raised);
+}
+.personal-prs-row:disabled {
+  opacity: 0.7;
+}
+.personal-prs-title {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.personal-prs-meta {
+  color: var(--app-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.personal-prs-pagination {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.personal-prs button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

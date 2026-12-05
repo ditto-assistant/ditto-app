@@ -43,7 +43,14 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
-import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaSubjects,
+} from "./demoMemoryPersona"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 import { mockPromptSuggestions } from "./mockPromptSuggestions"
@@ -534,7 +541,9 @@ async function answerSimulatorRequest(
     }
     if (method === "POST" && !sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
-      return simulatorRawResponse(createSimulatorSession(body), { status: 201 })
+      return simulatorRawResponse(createSimulatorSession(body), {
+        status: 201,
+      })
     }
     if (method === "PATCH" && sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
@@ -590,6 +599,13 @@ async function answerSimulatorRequest(
         metadata: { limit, offset, totalCount },
       })
     }
+    if (demoMemoryPersonaActive()) {
+      const subjects = demoPersonaSubjects(isSimulatorPairDeleted)
+      return simulatorRawResponse({
+        results: subjects.slice(offset, offset + limit),
+        metadata: { limit, offset, totalCount: subjects.length },
+      })
+    }
     return simulatorRawResponse({
       results: simulatorTopSubjects(),
       metadata: { limit, offset, totalCount: simulatorTopSubjects().length },
@@ -600,8 +616,14 @@ async function answerSimulatorRequest(
     /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/search$/.test(parsedURL.pathname)
   ) {
     const query = parsedURL.searchParams.get("query") ?? ""
+    const term = query.trim().toLowerCase()
     return simulatorRawResponse({
-      results: searchSimulatorSubjects(query),
+      results: demoMemoryPersonaActive()
+        ? demoPersonaSubjects(isSimulatorPairDeleted).filter(
+            (subject) =>
+              term && subject.subjectText.toLowerCase().includes(term)
+          )
+        : searchSimulatorSubjects(query),
       metadata: {
         query,
         topK: Number(parsedURL.searchParams.get("topK") ?? 5),

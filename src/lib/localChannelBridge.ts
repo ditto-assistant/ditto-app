@@ -664,7 +664,7 @@ export function getLocalServices(): LocalService[] {
       "discord",
       "telegram",
       "googlemessages",
-      ...(isMac ? (["imessage"] as const) : []),
+      ...(isMac ? (["imessage", "slack"] as const) : []),
     ]
   }
   if (isAndroidGoogleMessagesPlatform()) {

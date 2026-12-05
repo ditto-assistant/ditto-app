@@ -88,12 +88,21 @@ const CURSOR_INIT = () => {
 
 export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext; errors: string[] }> {
   const browser = await chromium.launch()
+  return { browser, ctx: await newContext(browser), errors: [] }
+}
+
+/**
+ * A recording context: local-only network, clipboard, drawn cursor. Pages in
+ * one context share storage (and so the app's persisted query cache); a video
+ * that shows a second person needs a second context, like a second laptop.
+ */
+export async function newContext(browser: Browser): Promise<BrowserContext> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: "dark" })
   // Local only. Fonts are the one exception, for the third-party renders.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost|fonts\.(googleapis|gstatic)\.com)/, (r) => r.abort())
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
   await ctx.addInitScript(CURSOR_INIT)
-  return { browser, ctx, errors: [] }
+  return ctx
 }
 
 export async function newPage(ctx: BrowserContext, errors: string[], label: string): Promise<Page> {
@@ -107,7 +116,10 @@ export async function newPage(ctx: BrowserContext, errors: string[], label: stri
  * the "Jump to latest" pill, which otherwise covers inline cards while they
  * scroll. The page must stay open: simulator state lives in it.
  */
-export async function openDittoChat(page: Page, simURL = "http://127.0.0.1:3011/?demo") {
+/** The simulator build to record: SIM_URL, else the skill's usual port. */
+export const SIM_URL = (process.env.SIM_URL ?? "http://127.0.0.1:3011").replace(/\/+$/, "")
+
+export async function openDittoChat(page: Page, simURL = `${SIM_URL}/?demo`) {
   await page.goto(simURL)
   await page.getByRole("button", { name: "Ditto actions for Ditto" }).waitFor({ timeout: 30_000 })
   await sleep(1500)

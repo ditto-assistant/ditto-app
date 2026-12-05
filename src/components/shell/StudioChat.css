@@ -79,6 +79,14 @@ html:is(.dark, :not(.dark))
 
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
+  .composer-form-body[data-voice-dictating="true"] {
+  row-gap: 4px;
+  border-radius: 22px !important;
+  padding: 10px 8px 8px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
   .composer-form-body[data-voice-recording="true"]:has(
     > .composer-reply-banner,
     > .message-edit-status,

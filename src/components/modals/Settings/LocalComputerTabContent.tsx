@@ -98,6 +98,9 @@ const DesktopObsidianPanel = lazy(
 const DesktopComputerPermissions = lazy(
   () => import("@/components/desktop/DesktopComputerPermissions")
 )
+const DesktopComputerSafety = lazy(
+  () => import("@/components/desktop/DesktopComputerSafety")
+)
 
 type LocalComputerDrawer =
   | "engines"
@@ -695,6 +698,12 @@ const LocalComputerTabContent: Component = () => {
           <Show when={desktop()?.computerPermissions}>
             <Loading fallback={null}>
               <DesktopComputerPermissions />
+            </Loading>
+          </Show>
+
+          <Show when={desktop()?.computerLocalPolicy}>
+            <Loading fallback={null}>
+              <DesktopComputerSafety />
             </Loading>
           </Show>
 

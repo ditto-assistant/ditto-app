@@ -37,6 +37,11 @@ import {
   simulatorSubjectMemoryPreview,
 } from "./memoryFixtures"
 import { failure, noContent, reply, route, type SimulatorRoute } from "./router"
+import {
+  isShareMemoryFriendScenario,
+  isShareMemoryScenario,
+  SHARE_MEMORY_OWNER,
+} from "../scenarios/shareMemory"
 
 /** Presigned URLs in the simulator never expire within a demo session. */
 const SIMULATOR_URL_EXPIRATION = "2026-12-31T23:59:59.000Z"
@@ -117,6 +122,8 @@ const subscribableGraphs = () => [
     firstName: "Ariadne",
     lastName: "Tester",
   },
+  // Sam can subscribe to the Space Maya shared with him.
+  ...(isShareMemoryFriendScenario() ? [SHARE_MEMORY_OWNER] : []),
 ]
 let subscriptionID = 81
 
@@ -146,7 +153,11 @@ function friendSharesFor(kg: string): FriendShare[] {
     shares = []
     // Main memory starts shared with one accepted friend, so "Specific
     // friends" has a row to show and "Make private" has something to revoke.
-    const jordan = kg === "" ? simulatorFriendDirectory[0] : undefined
+    // The share-memory demo starts private, with nothing shared.
+    const jordan =
+      kg === "" && !isShareMemoryScenario()
+        ? simulatorFriendDirectory[0]
+        : undefined
     if (jordan)
       shares.push({
         id: friendShareID,

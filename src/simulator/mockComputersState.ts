@@ -21,6 +21,11 @@ export interface SimLocalHost {
   rawPresence: "online" | "idle" | "asleep" | "locked" | "offline"
   online: boolean
   enabled: boolean
+  strictApprovalMode?: boolean
+  auditScreenshotsEnabled?: boolean
+  controlState?: "agent" | "human" | "paused"
+  controlPausedReason?: string
+  liveViewActive?: boolean
   revoked: boolean
   keyAlg: string
   keyFingerprint: string
@@ -140,6 +145,68 @@ let simCliHost = makeDefaultCliHost()
 let simCloudRunning = true
 const simSelections = new Map<string, string>()
 
+export interface SimComputerGrant {
+  id: string
+  computerId: string
+  maxActionClass: "observe" | "act"
+  appName?: string
+  appBundleId?: string
+  origin?: string
+  grantedByUid: string
+  expiresAt: string
+  useCount: number
+  createdAt: string
+}
+
+export interface SimComputerAction {
+  id: string
+  computerId: string
+  toolName: string
+  actionClass: "observe" | "act" | "sensitive" | "denied_locally" | "lifecycle"
+  targetApp?: string
+  targetOrigin?: string
+  summary: string
+  decision: string
+  outcome: string
+  startedAt: string
+  createdAt: string
+}
+
+function makeDefaultGrants(): SimComputerGrant[] {
+  return [
+    {
+      id: "grant-sim-1",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      maxActionClass: "act",
+      appName: "Notes",
+      grantedByUid: "sim-user",
+      expiresAt: new Date(Date.now() + 25 * 60_000).toISOString(),
+      useCount: 3,
+      createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    },
+  ]
+}
+
+function makeDefaultActions(): SimComputerAction[] {
+  return [
+    {
+      id: "action-sim-1",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      toolName: "type_text",
+      actionClass: "act",
+      targetApp: "Notes",
+      summary: "Type text in Notes on MacBook Pro",
+      decision: "granted",
+      outcome: "succeeded",
+      startedAt: simulatorTimestamp,
+      createdAt: simulatorTimestamp,
+    },
+  ]
+}
+
+let simGrants: SimComputerGrant[] = makeDefaultGrants()
+let simActions: SimComputerAction[] = makeDefaultActions()
+
 function scopeKey(threadId: string, kgId: string): string {
   return `${kgId.trim()}::${threadId.trim() || "main"}`
 }
@@ -173,6 +240,8 @@ function effectiveLocalPresence(host: SimLocalHost): string {
 export function resetSimulatorComputers(): void {
   simHosts = makeDefaultHosts()
   simCliHost = makeDefaultCliHost()
+  simGrants = makeDefaultGrants()
+  simActions = makeDefaultActions()
   simCloudRunning = true
   simSelections.clear()
 }
@@ -239,6 +308,14 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
         rawPresence: host.rawPresence,
         online: host.online,
         enabled: host.enabled,
+        strictApprovalMode: Boolean(host.strictApprovalMode),
+        auditScreenshotsEnabled: Boolean(host.auditScreenshotsEnabled),
+        controlState: host.controlState ?? "agent",
+        controlPausedReason: host.controlPausedReason ?? "",
+        liveViewActive: Boolean(host.liveViewActive),
+        activeGrantCount: simGrants.filter(
+          (g) => g.computerId === id && Date.parse(g.expiresAt) > Date.now()
+        ).length,
         selected: selectedId === id,
         keyAlg: host.keyAlg,
         keyFingerprint: host.keyFingerprint,
@@ -317,7 +394,12 @@ export function selectSimulatorComputer(
 
 export function updateSimulatorLocalHost(
   hostId: string,
-  patch: { displayName?: string; computerEnabled?: boolean }
+  patch: {
+    displayName?: string
+    computerEnabled?: boolean
+    strictApprovalMode?: boolean
+    auditScreenshotsEnabled?: boolean
+  }
 ) {
   if (hostId === simCliHost.id) {
     if (typeof patch.displayName === "string" && patch.displayName.trim()) {
@@ -325,6 +407,24 @@ export function updateSimulatorLocalHost(
     }
     if (typeof patch.computerEnabled === "boolean") {
       simCliHost.computerEnabled = patch.computerEnabled
+      if (!patch.computerEnabled) {
+        revokeSimGrantsForComputer(`host:${simCliHost.id}`, "device_disabled")
+      }
+    }
+    if (typeof patch.strictApprovalMode === "boolean") {
+      ;(simCliHost as { strictApprovalMode?: boolean }).strictApprovalMode =
+        patch.strictApprovalMode
+      if (patch.strictApprovalMode) {
+        revokeSimGrantsForComputer(
+          `host:${simCliHost.id}`,
+          "strict_approval_mode"
+        )
+      }
+    }
+    if (typeof patch.auditScreenshotsEnabled === "boolean") {
+      ;(
+        simCliHost as { auditScreenshotsEnabled?: boolean }
+      ).auditScreenshotsEnabled = patch.auditScreenshotsEnabled
     }
     return {
       ...simCliHost,
@@ -338,6 +438,18 @@ export function updateSimulatorLocalHost(
   }
   if (typeof patch.computerEnabled === "boolean") {
     host.enabled = patch.computerEnabled
+    if (!patch.computerEnabled) {
+      revokeSimGrantsForComputer(`host:${host.id}`, "device_disabled")
+    }
+  }
+  if (typeof patch.strictApprovalMode === "boolean") {
+    host.strictApprovalMode = patch.strictApprovalMode
+    if (patch.strictApprovalMode) {
+      revokeSimGrantsForComputer(`host:${host.id}`, "strict_approval_mode")
+    }
+  }
+  if (typeof patch.auditScreenshotsEnabled === "boolean") {
+    host.auditScreenshotsEnabled = patch.auditScreenshotsEnabled
   }
   return {
     id: host.id,
@@ -350,6 +462,8 @@ export function updateSimulatorLocalHost(
     enrolled: true,
     revoked: false,
     computerEnabled: host.enabled,
+    strictApprovalMode: Boolean(host.strictApprovalMode),
+    auditScreenshotsEnabled: Boolean(host.auditScreenshotsEnabled),
   }
 }
 
@@ -360,6 +474,7 @@ export function revokeSimulatorLocalHost(hostId: string) {
   host.online = false
   host.enabled = false
   const compId = `host:${host.id}`
+  revokeSimGrantsForComputer(compId, "host_revoked")
   for (const [k, v] of simSelections.entries()) {
     if (v === compId) simSelections.delete(k)
   }
@@ -407,6 +522,31 @@ export function getSimulatorEnrolledHosts() {
   }))
 }
 
+function revokeSimGrantsForComputer(computerId: string, reason: string) {
+  const now = Date.now()
+  const removed = simGrants.filter(
+    (g) => g.computerId === computerId && Date.parse(g.expiresAt) > now
+  )
+  simGrants = simGrants.filter((g) => g.computerId !== computerId)
+  if (removed.length === 0) return 0
+  const nowIso = new Date(now).toISOString()
+  for (const grant of removed) {
+    simActions.unshift({
+      id: `action-sim-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId,
+      toolName: "grant_revoked",
+      actionClass: "lifecycle",
+      targetApp: grant.appName,
+      summary: `Revoked ${grant.maxActionClass} grant (${reason})`,
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: nowIso,
+      createdAt: nowIso,
+    })
+  }
+  return removed.length
+}
+
 export function stopAllSimulatorComputers() {
   const disabledHostIds: string[] = []
   for (const host of simHosts) {
@@ -415,11 +555,261 @@ export function stopAllSimulatorComputers() {
       disabledHostIds.push(host.id)
     }
   }
+  const now = Date.now()
+  const revokedGrants = simGrants.filter((g) => Date.parse(g.expiresAt) > now)
+  const revokedGrantsCount = revokedGrants.length
+  const nowIso = new Date(now).toISOString()
+  for (const grant of revokedGrants) {
+    simActions.unshift({
+      id: `action-sim-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId: grant.computerId,
+      toolName: "grant_revoked",
+      actionClass: "lifecycle",
+      targetApp: grant.appName,
+      summary: `Revoked ${grant.maxActionClass} grant (stop_all)`,
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: nowIso,
+      createdAt: nowIso,
+    })
+  }
+  simGrants = []
   const cloudPaused = simCloudRunning
   simCloudRunning = false
   return {
     disabledHostIds,
     disabledCount: disabledHostIds.length,
+    revokedGrantsCount,
+    cancelledApprovalsCount: 0,
     cloudPaused,
   }
+}
+
+export function listSimulatorComputerGrants(computerId: string) {
+  return {
+    grants: simGrants.filter(
+      (g) => g.computerId === computerId && Date.parse(g.expiresAt) > Date.now()
+    ),
+  }
+}
+
+export function createSimulatorComputerGrant(
+  computerId: string,
+  body: {
+    maxActionClass?: "observe" | "act"
+    appName?: string
+    appBundleId?: string
+    origin?: string
+    durationMinutes?: number
+  }
+) {
+  const mins = Math.max(1, Math.min(60, Number(body.durationMinutes) || 30))
+  const now = new Date()
+  const grant: SimComputerGrant = {
+    id: `grant-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId,
+    maxActionClass: body.maxActionClass === "observe" ? "observe" : "act",
+    appName: body.appName,
+    appBundleId: body.appBundleId,
+    origin: body.origin,
+    grantedByUid: "sim-user",
+    expiresAt: new Date(now.getTime() + mins * 60_000).toISOString(),
+    useCount: 0,
+    createdAt: now.toISOString(),
+  }
+  simGrants = [grant, ...simGrants]
+  simActions = [
+    {
+      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId,
+      toolName: "grant_created",
+      actionClass: "lifecycle",
+      targetApp: grant.appName,
+      summary: `Granted ${grant.maxActionClass} access (${mins} min)`,
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: now.toISOString(),
+      createdAt: now.toISOString(),
+    },
+    ...simActions,
+  ]
+  return { grant }
+}
+
+export function revokeSimulatorComputerGrant(grantId: string) {
+  const existing = simGrants.find((g) => g.id === grantId)
+  if (!existing) return null
+  simGrants = simGrants.filter((g) => g.id !== grantId)
+  const nowIso = new Date().toISOString()
+  simActions.unshift({
+    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId: existing.computerId,
+    toolName: "grant_revoked",
+    actionClass: "lifecycle",
+    targetApp: existing.appName,
+    summary: `Revoked ${existing.maxActionClass} grant`,
+    decision: "lifecycle",
+    outcome: "succeeded",
+    startedAt: nowIso,
+    createdAt: nowIso,
+  })
+  return { grant: existing }
+}
+
+export function listSimulatorComputerActions(computerId: string) {
+  const actions = simActions.filter((a) => a.computerId === computerId)
+  return {
+    actions: actions.slice(0, 50),
+  }
+}
+
+function findSimHostByComputerId(computerId: string): SimLocalHost | undefined {
+  const hostId = computerId.startsWith("host:")
+    ? computerId.slice("host:".length)
+    : computerId
+  return simHosts.find((h) => h.id === hostId && !h.revoked)
+}
+
+export function getSimulatorComputerControl(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  return {
+    computerId: `host:${host.id}`,
+    state: host.controlState ?? "agent",
+    pausedReason: host.controlPausedReason ?? "",
+    updatedAt: new Date().toISOString(),
+    liveViewActive: Boolean(host.liveViewActive),
+  }
+}
+
+export function takeOverSimulatorComputer(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  host.controlState = "human"
+  host.controlPausedReason = ""
+  const nowIso = new Date().toISOString()
+  simActions.unshift({
+    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId: `host:${host.id}`,
+    toolName: "take_over",
+    actionClass: "lifecycle",
+    summary: "User took over local computer control",
+    decision: "lifecycle",
+    outcome: "succeeded",
+    startedAt: nowIso,
+    createdAt: nowIso,
+  })
+  return {
+    computerId: `host:${host.id}`,
+    state: "human" as const,
+    pausedReason: "",
+    updatedAt: nowIso,
+  }
+}
+
+export function handBackSimulatorComputer(computerId: string, note?: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  host.controlState = "agent"
+  host.controlPausedReason = ""
+  const nowIso = new Date().toISOString()
+  simActions.unshift({
+    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId: `host:${host.id}`,
+    toolName: "hand_back",
+    actionClass: "lifecycle",
+    summary: note?.trim()
+      ? "User handed back local computer control with note"
+      : "User handed back local computer control",
+    decision: "lifecycle",
+    outcome: "succeeded",
+    startedAt: nowIso,
+    createdAt: nowIso,
+  })
+  return {
+    computerId: `host:${host.id}`,
+    state: "agent" as const,
+    pausedReason: "",
+    handbackNote: note?.trim() || undefined,
+    handbackAt: nowIso,
+    updatedAt: nowIso,
+    screenshotCaptured: true,
+  }
+}
+
+export function resumeSimulatorComputerControl(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  const nowIso = new Date().toISOString()
+  if (host.controlState === "human") {
+    return {
+      computerId: `host:${host.id}`,
+      state: "human" as const,
+      pausedReason: "",
+      updatedAt: nowIso,
+    }
+  }
+  const wasPaused = host.controlState === "paused"
+  host.controlState = "agent"
+  host.controlPausedReason = ""
+  if (wasPaused) {
+    simActions.unshift({
+      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      computerId: `host:${host.id}`,
+      toolName: "control_resumed",
+      actionClass: "lifecycle",
+      summary: "Resumed Ditto control",
+      decision: "lifecycle",
+      outcome: "succeeded",
+      startedAt: nowIso,
+      createdAt: nowIso,
+    })
+  }
+  return {
+    computerId: `host:${host.id}`,
+    state: "agent" as const,
+    pausedReason: "",
+    updatedAt: nowIso,
+  }
+}
+
+export function mintSimulatorComputerLiveViewToken(
+  computerId: string,
+  viewerSessionId: string
+) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  const streamId = `sim-stream-${Date.now()}`
+  return {
+    token: `sim-live-token-${viewerSessionId}-${Date.now()}`,
+    streamId,
+    viewerSessionId,
+    computerId: `host:${host.id}`,
+    source: "screen" as const,
+    controlState: host.controlState ?? "agent",
+    pausedReason: host.controlPausedReason ?? "",
+    relayConnected: host.online && host.enabled,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    wsPath: `/api/v5/computers/live-view/ws/${encodeURIComponent(`host:${host.id}`)}`,
+  }
+}
+
+export function dispatchSimulatorComputerLiveInput(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) {
+    return {
+      status: 404,
+      body: { code: "computer_not_found", message: "Computer not found." },
+    }
+  }
+  if (host.controlState !== "human") {
+    return {
+      status: 409,
+      body: {
+        code: "takeover_required",
+        message: "Tap Take over before sending input to this computer.",
+      },
+    }
+  }
+  return { status: 200, body: { ok: true } }
 }

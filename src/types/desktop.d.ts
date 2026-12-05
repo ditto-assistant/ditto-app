@@ -229,7 +229,9 @@ export interface DittoDesktopAPI {
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
+  computerLocalPolicy?: DittoDesktopComputerLocalPolicyAPI
   computerPermissions?: DittoDesktopComputerPermissionsAPI
+  computerRelay?: DittoDesktopComputerRelayAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
@@ -637,6 +639,67 @@ export interface DesktopComputerPermissionsStatus {
 }
 
 /** Computer Use permission onboarding bridge (desktop/preloadComputerPermissions.ts). */
+export type DesktopComputerLocalPolicyResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+export interface DesktopComputerBuiltinDeniedApp {
+  id: string
+  label: string
+}
+
+export interface DesktopComputerLocalPolicyStatus {
+  supported: boolean
+  platform: string
+  hotkey: string
+  hotkeyRegistered: boolean
+  trayActive: boolean
+  localStopped: boolean
+  localStoppedAt: string | null
+  localStoppedReason: string | null
+  deniedApps: string[]
+  builtinDeniedApps: DesktopComputerBuiltinDeniedApp[]
+  logPath: string
+}
+
+export interface DesktopComputerLocalLogEntry {
+  ts: string
+  toolName: string
+  decision: string
+  outcome: string
+  code?: string
+  reason?: string
+  targetApp?: string
+  args?: Record<string, unknown>
+}
+
+export interface DittoDesktopComputerLocalPolicyAPI {
+  status(): Promise<
+    DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>
+  >
+  stop(
+    reason?: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  resume(): Promise<
+    DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>
+  >
+  addDeniedApp(
+    app: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  removeDeniedApp(
+    app: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  setDeniedApps(
+    apps: string[]
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  readLog(
+    limit?: number
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalLogEntry[]>>
+  onStatus(
+    callback: (status: DesktopComputerLocalPolicyStatus) => void
+  ): () => void
+}
+
 export interface DittoDesktopComputerPermissionsAPI {
   setAvailable?(
     available: boolean
@@ -727,6 +790,39 @@ export interface DittoDesktopEgressTunnelAPI {
   unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   refreshEnv?(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
+}
+
+export type DesktopComputerRelayResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DesktopComputerRelayStatus {
+  seq?: number
+  state: "off" | "disconnected" | "connecting" | "connected"
+  connected: boolean
+  enabled: boolean
+  localStopped: boolean
+  suspended?: boolean
+  leaseID: string
+  hostId: string
+  computerId: string
+  deviceId: string
+  detail: string
+  revoked?: boolean
+  replaced?: boolean
+  disabled?: boolean
+  authFailed?: boolean
+}
+
+export interface DittoDesktopComputerRelayAPI {
+  status(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  unlink(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  onStatus(callback: (status: DesktopComputerRelayStatus) => void): () => void
 }
 
 export type DesktopSecurityKeyResult<T> =

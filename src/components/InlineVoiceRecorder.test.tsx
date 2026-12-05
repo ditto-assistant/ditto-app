@@ -70,6 +70,7 @@ const mockDictation = {
   partialText: () => dictationPartialSignal[0](),
   recordingTime: () => 4,
   levelBars: () => [20, 45, 70, 50, 25],
+  waveformSamples: () => [0, 0.25, 0.7, 0.4, 0.1],
   fallbackNotice: () => dictationFallbackNoticeSignal[0](),
   truncationWarning: () => null,
   error: () => dictationErrorSignal[0](),
@@ -139,6 +140,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 
 vi.mock("lucide-solid", () => ({
   AlertCircle: () => <span />,
+  ArrowUp: () => <span />,
   AudioWaveform: () => <span />,
   Loader2: () => <span />,
   PenLine: () => <span />,
@@ -215,6 +217,92 @@ describe("InlineVoiceRecorder", () => {
       expect(onDictationComplete).toHaveBeenCalledWith("Plan my afternoon")
     })
     expect(onAttachAudio).not.toHaveBeenCalled()
+  })
+
+  it("renders both Stop and Send Now buttons with scrolling waveform and sends immediately on Send Now", async () => {
+    const onDictationComplete = vi.fn()
+    const onDictationSend = vi.fn()
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        initialText="Today:"
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={onDictationComplete}
+        onDictationSend={onDictationSend}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    await vi.waitFor(() => {
+      expect(mockDictation.start).toHaveBeenCalledWith("Today:")
+    })
+
+    const waveform = screen.getByTestId("dictation-level-indicator")
+    expect(waveform).toHaveAttribute("data-waveform", "true")
+    expect(waveform.querySelectorAll(".dictation-waveform-bar").length).toBe(5)
+    expect(screen.getByLabelText("Stop recording")).toBeInTheDocument()
+    const sendBtn = screen.getByLabelText("Send dictated message")
+    expect(sendBtn).toBeInTheDocument()
+
+    fireEvent.click(sendBtn)
+    await vi.waitFor(() => {
+      expect(mockDictation.stop).toHaveBeenCalledOnce()
+      expect(onDictationSend).toHaveBeenCalledWith("Plan my afternoon")
+    })
+    expect(onDictationComplete).not.toHaveBeenCalled()
+  })
+
+  it("shows visible Connecting... feedback while live dictation connects and hides it once streaming", async () => {
+    dictationStatusSignal[1]("connecting")
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={vi.fn()}
+        onDictationSend={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    const connectingLabel = screen.getByTestId("dictation-status-label")
+    expect(connectingLabel).toHaveTextContent("Connecting…")
+    expect(connectingLabel).not.toHaveClass("sr-only")
+
+    dictationStatusSignal[1]("streaming")
+    flush()
+
+    const streamingLabel = screen.getByTestId("dictation-status-label")
+    expect(streamingLabel).toHaveTextContent("Listening…")
+    expect(streamingLabel).toHaveClass("sr-only")
+  })
+
+  it("keeps the bar geometry and cross-fades to Transcribing... while finalizing", async () => {
+    dictationStatusSignal[1]("finalizing")
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={vi.fn()}
+        onDictationSend={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByTestId("dictation-finalizing-label")).toHaveTextContent(
+      "Transcribing…"
+    )
+    expect(screen.getByLabelText("Stop recording")).toBeDisabled()
+    expect(screen.getByLabelText("Send dictated message")).toBeDisabled()
+    expect(screen.getByLabelText("Cancel recording")).not.toBeDisabled()
   })
 
   it("restores pre-dictation draft when live dictation is canceled", async () => {

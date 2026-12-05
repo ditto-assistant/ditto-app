@@ -131,13 +131,14 @@ describe("EventTriggersPanel", () => {
     mocks.testMutate.mockReset()
   })
 
-  it("builds signed curl example using trigger_id.delivery_id.body contract", () => {
+  it("builds signed curl example using trigger_id.delivery_id.body contract without embedding secret", () => {
     const cmd = buildWebhookCurlExample({
       ...sampleTrigger,
       signingSecret: "deadbeef",
     })
     expect(cmd).toContain('TRIGGER_ID="trig-1"')
-    expect(cmd).toContain('SECRET="deadbeef"')
+    expect(cmd).toContain("read -r -s SECRET")
+    expect(cmd).not.toContain("deadbeef")
     expect(cmd).toContain("X-Ditto-Delivery")
     expect(cmd).toContain("X-Hub-Signature-256")
     expect(cmd).toContain(sampleTrigger.url)

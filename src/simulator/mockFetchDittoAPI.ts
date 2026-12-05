@@ -34,11 +34,21 @@ import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
+  createSimulatorComputerGrant,
+  dispatchSimulatorComputerLiveInput,
   getSimulatorAllHosts,
+  getSimulatorComputerControl,
   getSimulatorComputersList,
+  handBackSimulatorComputer,
+  listSimulatorComputerActions,
+  listSimulatorComputerGrants,
+  mintSimulatorComputerLiveViewToken,
+  resumeSimulatorComputerControl,
+  revokeSimulatorComputerGrant,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
   stopAllSimulatorComputers,
+  takeOverSimulatorComputer,
   updateSimulatorLocalHost,
 } from "./mockComputersState"
 import { handleMockRecipes } from "./mockRecipes"
@@ -54,7 +64,11 @@ import {
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
-import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+  markSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
   beginSimulatorRequest,
@@ -131,6 +145,13 @@ import {
 } from "./simulatorScenario"
 import { createSimulatorTerms, SIMULATOR_TERMS } from "./termsState"
 import {
+  isShareMemoryFriendScenario,
+  isShareMemoryScenario,
+  SHARE_MEMORY_FRIEND,
+  SHARE_MEMORY_OWNER,
+  shareMemorySharesToMe,
+} from "./scenarios/shareMemory"
+import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
   wideCsvContent,
@@ -155,6 +176,11 @@ import {
 } from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaGraph,
+  isDemoPersonaPair,
+} from "./demoMemoryPersona"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -1069,6 +1095,14 @@ const simulatorUsageBlocked = (): boolean =>
 
 let simulatorHandleClaimed = false
 
+// ?scenario=share-memory-friend plays Maya's friend Sam on the same mocks.
+if (isShareMemoryFriendScenario()) {
+  Object.assign(simulatorUser, SHARE_MEMORY_FRIEND, {
+    profileDescription: "",
+    profileLinks: [],
+  })
+}
+
 export const simulatorUserResponse = () => {
   const base = {
     ...simulatorUser,
@@ -1254,6 +1288,13 @@ type SimulatorFriendship = {
 }
 
 let simulatorFriendshipIdCounter = 2
+// Friendship 2's other person: Sam, or Maya when the friend scenario plays
+// Sam (the current user is then Sam, so he can't be his own friend).
+const simulatorSecondFriend = toSimulatorFriendUser(
+  isShareMemoryFriendScenario()
+    ? SHARE_MEMORY_OWNER
+    : simulatorFriendDirectory[1]
+)
 let simulatorFriendships: SimulatorFriendship[] = [
   {
     id: 1,
@@ -1268,11 +1309,13 @@ let simulatorFriendships: SimulatorFriendship[] = [
   },
   {
     id: 2,
-    status: "pending",
+    // Accepted for the share-memory demo: the backend shares only with
+    // accepted friends.
+    status: isShareMemoryScenario() ? "accepted" : "pending",
     direction: "incoming",
-    requester: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    requester: simulatorSecondFriend,
     recipient: simulatorSelfFriendUser,
-    friend: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    friend: simulatorSecondFriend,
     friendEmail: null,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
@@ -1938,21 +1981,37 @@ export const simulatorExternalMemories = [
 
 // Graphs Maya subscribes to (Settings > Knowledge graphs). routes/memory.ts
 // appends on subscribe and removes on unsubscribe.
-export const simulatorKGSubscriptions = [
-  {
-    id: 81,
-    subscriberUserId: SIMULATOR_USER_ID,
-    graphUserId: "sim-graph-owner",
-    graphUsername: "minos",
-    graphFirstName: "Minos",
-    graphLastName: "Tester",
-    graphTitle: "Research workspace",
-    graphDescription: "Simulator subscription",
-    graphEnabled: true,
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+export const simulatorKGSubscriptions = (
+  isShareMemoryScenario()
+    ? []
+    : [
+        {
+          id: 81,
+          subscriberUserId: SIMULATOR_USER_ID,
+          graphUserId: "sim-graph-owner",
+          graphUsername: "minos",
+          graphFirstName: "Minos",
+          graphLastName: "Tester",
+          graphTitle: "Research workspace",
+          graphDescription: "Simulator subscription",
+          graphEnabled: true,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ]
+) as Array<{
+  id: number
+  subscriberUserId: string
+  graphUserId: string
+  graphUsername: string
+  graphFirstName: string
+  graphLastName: string
+  graphTitle: string
+  graphDescription: string
+  graphEnabled: boolean
+  createdAt: string
+  updatedAt: string
+}>
 
 // Whole-graph insight report served by GET /insights/latest and an unscoped
 // POST /insights/generate.
@@ -2049,20 +2108,26 @@ export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
   },
 ]
 
-const simulatorSharesToMe = [
-  {
-    id: 91,
-    graphUserId: "sim-sharer",
-    kgId: "shared_graph",
-    graphUsername: "ariadne",
-    graphFirstName: "Ariadne",
-    graphLastName: "Tester",
-    graphTitle: "Shared research",
-    graphDescription: "Simulator invitation",
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+// The share-memory demo starts with only Sam's invitation from Maya (or, on
+// Maya's side, none).
+const simulatorSharesToMe = isShareMemoryScenario()
+  ? isShareMemoryFriendScenario()
+    ? shareMemorySharesToMe()
+    : []
+  : [
+      {
+        id: 91,
+        graphUserId: "sim-sharer",
+        kgId: "shared_graph",
+        graphUsername: "ariadne",
+        graphFirstName: "Ariadne",
+        graphLastName: "Tester",
+        graphTitle: "Shared research",
+        graphDescription: "Simulator invitation",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    ]
 const simulatorDismissedSharesToMe = new Set<string>()
 
 export const simulatorInsightReport = {
@@ -2366,6 +2431,14 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
         },
       },
     ]
+// workflow-questions (the demo video account): every app is healthy, so the
+// bell holds only what the video is about.
+if (largeSpaceAccountScenario() === "workflow-questions")
+  simulatorConnections = simulatorConnections.map((connection) => ({
+    ...connection,
+    status: connection.status === "error" ? "active" : connection.status,
+    lastError: "",
+  }))
 
 if (
   typeof window !== "undefined" &&
@@ -3932,6 +4005,8 @@ const handleSimulatorRequest = (
   // Friend shares (owner side) live in routes/memory.ts so a share or revoke
   // shows up in the next list read.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/subscribers/.test(path)) {
+    // Nobody follows either Space yet in the share-memory demo.
+    if (isShareMemoryScenario()) return { handled: true, status: 200, body: [] }
     return {
       handled: true,
       status: 200,
@@ -6011,11 +6086,153 @@ const handleSimulatorRequest = (
     }
   }
 
+  const computerGrantsMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/grants$/
+  )
+  if (computerGrantsMatch) {
+    const computerId = decodeURIComponent(computerGrantsMatch[1] || "")
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: listSimulatorComputerGrants(computerId),
+      }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        maxActionClass?: "observe" | "act"
+        appName?: string
+        appBundleId?: string
+        origin?: string
+        durationMinutes?: number
+      }
+      return {
+        handled: true,
+        status: 201,
+        body: createSimulatorComputerGrant(computerId, body),
+      }
+    }
+  }
+
+  const revokeGrantMatch = path.match(/^\/api\/v5\/computers\/grants\/([^/]+)$/)
+  if (revokeGrantMatch && method === "DELETE") {
+    const grantId = decodeURIComponent(revokeGrantMatch[1] || "")
+    const res = revokeSimulatorComputerGrant(grantId)
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_grant_not_found", message: "Grant not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerActionsMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/actions(?:\?|$)/
+  )
+  if (computerActionsMatch && method === "GET") {
+    const computerId = decodeURIComponent(computerActionsMatch[1] || "")
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorComputerActions(computerId),
+    }
+  }
+
+  const computerLiveTokenMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/token$/
+  )
+  if (computerLiveTokenMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerLiveTokenMatch[1] || "")
+    const body = (options.body ?? {}) as { viewerSessionId?: string }
+    const res = mintSimulatorComputerLiveViewToken(
+      computerId,
+      body.viewerSessionId || "sim-viewer"
+    )
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_not_found", message: "Computer not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerControlMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/control(?:\/(take-over|hand-back|resume))?$/
+  )
+  if (computerControlMatch) {
+    const computerId = decodeURIComponent(computerControlMatch[1] || "")
+    const action = computerControlMatch[2] || ""
+    if (!action && method === "GET") {
+      const res = getSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "take-over" && method === "POST") {
+      const res = takeOverSimulatorComputer(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "hand-back" && method === "POST") {
+      const body = (options.body ?? {}) as { note?: string }
+      const res = handBackSimulatorComputer(computerId, body.note)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "resume" && method === "POST") {
+      const res = resumeSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+  }
+
+  const computerInputMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/input$/
+  )
+  if (computerInputMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerInputMatch[1] || "")
+    const res = dispatchSimulatorComputerLiveInput(computerId)
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
   if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
     const id = path.split("/").pop() || ""
     const body = (options.body ?? {}) as {
       displayName?: string
       computerEnabled?: boolean
+      strictApprovalMode?: boolean
+      auditScreenshotsEnabled?: boolean
     }
     const updated = updateSimulatorLocalHost(id, body)
     if (!updated) {
@@ -7222,6 +7439,12 @@ const handleSimulatorRequest = (
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
+    if (demoMemoryPersonaActive() && !largeGraph)
+      return {
+        handled: true,
+        status: 200,
+        body: demoPersonaGraph(params, isSimulatorPairDeleted),
+      }
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
@@ -7545,7 +7768,11 @@ const handleSimulatorRequest = (
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
-    const deleted = deleteSimulatorConversation(pairID)
+    // The `?demo` persona's memories live outside the chat sessions.
+    const personaPair =
+      isDemoPersonaPair(pairID) && !isSimulatorPairDeleted(pairID)
+    if (personaPair) markSimulatorPairDeleted(pairID)
+    const deleted = deleteSimulatorConversation(pairID) || personaPair
     return {
       handled: true,
       status: 200,

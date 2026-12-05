@@ -327,6 +327,21 @@ describe("desktop security policy", () => {
     }
   })
 
+  it("hands off Ditto Code deployment URLs externally without trusting them as desktop app origins", () => {
+    for (const value of [
+      "https://ditto-app-5c1a9e27d04b-uc.a.run.app/dashboard?view=weekly#top",
+      "https://ditto-app-5c1a9e27d04b-123456789012.us-central1.run.app/",
+    ]) {
+      expect(isAllowedDesktopAppURL(new URL(value))).toBe(false)
+      expect(isTrustedAppURL(value, hostedOrigin)).toBe(false)
+      expect(classifyWindowOpenURL(value, hostedOrigin)).toBe("open-external")
+      expect(classifyNavigationURL(value, hostedOrigin)).toBe("open-external")
+    }
+    expect(
+      isAllowedExternalURL("https://user@ditto-app-5c1a9e27d04b-uc.a.run.app/")
+    ).toBe(false)
+  })
+
   it("blocks unsafe external protocols and lookalike domains", () => {
     expect(
       isAllowedExternalURL("discord://-/channels/@me/12345678901234567")

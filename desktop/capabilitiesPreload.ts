@@ -67,6 +67,51 @@ export const capabilitiesBridge = {
   obsidianRelayLink: (uid: string, token: string, apiBase: string) =>
     call("obsidian.link", uid, token, apiBase),
   obsidianRelayUnlink: (uid: string) => call("obsidian.unlink", uid),
+  localHarnessStatus: (uid: string, opts?: { probeEndpoints?: boolean }) =>
+    call("localHarness.status", uid, opts),
+  localHarnessSetEnabled: (
+    uid: string,
+    patch: {
+      remoteAccess?: boolean
+      modelAccess?: boolean
+      embedder?: "auto" | "ollama" | "openai-compatible" | "hash"
+      ollamaBaseUrl?: string
+      openaiCompatBaseUrl?: string
+      embedModel?: string
+      defaultModel?: string
+    }
+  ) => call("localHarness.set-enabled", uid, patch),
+  localHarnessSearch: (
+    uid: string,
+    request: {
+      query: string
+      limit?: number
+      sessionId?: string
+      variant?: "v1" | "v2"
+      includeSubjects?: boolean
+      maxSnippetChars?: number
+    }
+  ) => call("localHarness.search", uid, request),
+  localHarnessRun: (
+    uid: string,
+    request: {
+      prompt: string
+      systemPrompt?: string
+      provider?: "ollama" | "openai-compatible"
+      baseUrl?: string
+      model?: string
+      maxTurns?: number
+      maxTokens?: number
+      temperature?: number
+      saveMemory?: boolean
+      includeMemoryTools?: boolean
+      useMemoryContext?: boolean
+      sessionId?: string
+    }
+  ) => call("localHarness.run", uid, request),
+  localHarnessRelayLink: (uid: string, token: string, apiBase: string) =>
+    call("localHarness.link", uid, token, apiBase),
+  localHarnessRelayUnlink: (uid: string) => call("localHarness.unlink", uid),
   localChatEnv: (uid: string) => call("localChat.env", uid),
   localChatHistory: (uid: string, sessionId?: string) =>
     call("localChat.history", uid, sessionId),

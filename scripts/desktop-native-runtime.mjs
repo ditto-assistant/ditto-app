@@ -16,6 +16,7 @@ export async function bundleNativeRuntime(root, app) {
     "ws",
     "omnisynth-relay",
     "obsidian-relay",
+    "local-harness-relay",
   ]) {
     await build({
       entryPoints: [resolve(root, `desktop/runtime/src/${module}.cjs`)],

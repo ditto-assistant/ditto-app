@@ -3656,6 +3656,77 @@ describe("remote stream ingestion", () => {
     })
   })
 
+  // A turn that paused for approval and finished while this device was
+  // backgrounded: pair.created/stream.done never arrived and the reconnect
+  // answered resume.miss. The queue row's resultPairID is the only receipt.
+  it("renames a stuck command row to the pair its queue row names", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "A long dictated plan" }]
+    const turn = { turnID: "turn-paused-1" }
+    const pendingId = get().addCommandMessage(input, "main", turn.turnID)
+    get().startRemoteStream("main", "A long dictated plan", "", turn)
+    flush()
+    get().clearRemoteStream("main")
+    flush()
+    expect(get().messages()[0]?.id).toBe(pendingId)
+
+    get().adoptQueuedTurnPair("main", "", turn.turnID, "pair-paused-1")
+    flush()
+
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("pair-paused-1")
+      expect(ids).not.toContain(pendingId)
+    })
+    // Idempotent: the queue link is re-reported on every queue revision.
+    get().adoptQueuedTurnPair("main", "", turn.turnID, "pair-paused-1")
+    flush()
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.id === "pair-paused-1")
+    ).toHaveLength(1)
+  })
+
+  it("finishes a still-open slot when the queue row names its pair", async () => {
+    const get = renderProvider()
+    const turn = { turnID: "turn-open-1" }
+    const pendingId = get().addCommandMessage(
+      [{ type: "text" as const, content: "Question" }],
+      "main",
+      turn.turnID
+    )
+    get().startRemoteStream("main", "Question", "", turn)
+    flush()
+    get().appendRemoteStream("main", "Answer", "", turn)
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", turn.turnID, "pair-open-1")
+    flush()
+
+    expect(get().streamingAssistant()).toBeNull()
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("pair-open-1")
+      expect(ids).not.toContain(pendingId)
+    })
+  })
+
+  it("ignores a queue link for a turn this device has no row for", () => {
+    const get = renderProvider()
+    get().adoptQueuedTurnPair("main", "", "turn-elsewhere", "pair-elsewhere")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "pair-elsewhere")
+    ).toBe(false)
+  })
+
   it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
     const get = renderProvider()
     const turn = { turnID: "turn-remote-error" }

@@ -142,6 +142,11 @@ export const FLAG_LOCAL_COMPUTERS = "local_computers"
 // strictly separate from sign-in wallets. Ships OFF by default.
 export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
 
+// Personal GitHub pull request review inbox in Ditto Code (DITTO-2275):
+// lists open PRs for the connected GitHub user and opens approval-gated PR
+// review conversations. Ships OFF globally; fails closed while unresolved.
+export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
