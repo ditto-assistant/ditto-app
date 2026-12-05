@@ -55,6 +55,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -84,6 +86,9 @@ import { formatBytes, formatRelative } from "./passport/formatters"
 const POLL_INTERVAL_MS = 1200
 const DesktopLegacyImport = lazy(
   () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
 )
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
@@ -587,12 +592,21 @@ export default function ImportTabContent() {
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   return (
     <SettingsPage class="settings-import-page">
       <Loading fallback={null}>
         <Show when={window.dittoDesktop?.legacyImport}>
           <DesktopLegacyImport />
+        </Show>
+        <Show
+          when={
+            localComputersFlag() &&
+            window.dittoDesktop?.localBrowser?.discoverImportProfiles
+          }
+        >
+          <DesktopBrowserImport />
         </Show>
       </Loading>
       <SettingsIntro

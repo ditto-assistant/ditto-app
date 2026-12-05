@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-import { parseArgs } from "./cli"
+import { parseArgs, playwrightError } from "./cli"
 
 const BIN = resolve(import.meta.dir, "../bin/video-engine")
 
@@ -57,9 +57,29 @@ describe("parseArgs", () => {
       parseArgs(["tts", "/p", "--no-cache", "--cache-only"])
     ).toThrow("conflict")
   })
+
+  test("never consumes another option as a value", () => {
+    expect(() => parseArgs(["tts", "/p/demo", "--key-file", "--json"])).toThrow(
+      "--key-file needs a value"
+    )
+    expect(() => parseArgs(["qa", "/p/demo", "--manifest"])).toThrow(
+      "--manifest needs a value"
+    )
+  })
 })
 
 describe("--json", () => {
+  test("a malformed manifest is a usage error", () => {
+    const dir = mkdtempSync(join(tmpdir(), "video-engine-"))
+    writeFileSync(join(dir, "video.json"), "{not json")
+    const r = cli("qa", dir, "--json")
+    expect(r.code).toBe(2)
+    const out = JSON.parse(r.stdout.trim())
+    expect(out.ok).toBe(false)
+    expect(out.error.code).toBe("usage")
+    expect(out.error.message).toContain("is not valid JSON")
+  })
+
   test("a failure is one JSON line on stdout with a code", () => {
     const dir = mkdtempSync(join(tmpdir(), "video-engine-"))
     const r = cli("qa", dir, "--json")
@@ -90,5 +110,30 @@ describe("--json", () => {
 
   test("--version prints the package version", () => {
     expect(cli("--version").stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+})
+
+describe("playwrightError", () => {
+  test("a missing playwright package is a dependency error", () => {
+    const e = Object.assign(
+      new Error("Cannot find package 'playwright' imported from sim.ts"),
+      { code: "ERR_MODULE_NOT_FOUND" }
+    )
+    expect(() => playwrightError(e)).toThrow(
+      "playwright package is not installed"
+    )
+    try {
+      playwrightError(e)
+    } catch (err) {
+      expect((err as { code?: string }).code).toBe("video_dependency_missing")
+    }
+  })
+  test("a missing browser is still a dependency error", () => {
+    expect(() =>
+      playwrightError(new Error("Executable doesn't exist at /x"))
+    ).toThrow("Playwright Chromium is not installed")
+  })
+  test("other failures pass through", () => {
+    expect(() => playwrightError(new Error("boom"))).toThrow("boom")
   })
 })

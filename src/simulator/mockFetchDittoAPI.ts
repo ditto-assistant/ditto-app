@@ -925,6 +925,7 @@ const resolvedSimulatorFeatures = () => ({
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
+  mobile_egress_tunnel: false,
   ...simulatorFlagOverrides(),
 })
 

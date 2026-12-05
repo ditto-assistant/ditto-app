@@ -64,6 +64,26 @@ export function discordServerInitials(name: string): string {
   return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase()
 }
 
+/**
+ * Formats a compact Discord account chip label matching Ditto Desktop's
+ * `localAccountShortLabel` (`@handle` when available, otherwise display name).
+ */
+export function discordAccountShortLabel(
+  label?: string | null,
+  handle?: string | null,
+  fallbackId?: string | null
+): string {
+  const cleanHandle = (handle ?? "").trim().replace(/^@/, "")
+  if (cleanHandle) return `@${cleanHandle}`
+  const cleanLabel = (label ?? "").trim()
+  if (cleanLabel) {
+    const parenMatch = cleanLabel.match(/\(@([^()\s]+)\)\s*$/)
+    if (parenMatch?.[1]) return `@${parenMatch[1]}`
+    return cleanLabel
+  }
+  return (fallbackId ?? "").trim()
+}
+
 export type DiscordSessionDisplay = {
   /** Channel or DM name with redundant ` · Guild` suffix and leading `#` trimmed. */
   title: string

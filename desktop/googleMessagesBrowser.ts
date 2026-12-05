@@ -20,14 +20,19 @@
  */
 import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
-import { existsSync } from "node:fs"
 import { chmod, mkdtemp, readFile, rm } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  type FindBrowsersDeps,
+  findInstalledChromiumBrowsers,
+} from "./chromiumDiscovery"
 import {
   type BrowserCookie,
   selectGoogleMessagesCookies,
 } from "./googleMessagesCookies"
+
+export { type FindBrowsersDeps, findInstalledChromiumBrowsers }
 
 export type IsolatedBrowserSignInOutcome =
   | {
@@ -140,100 +145,6 @@ export function buildIsolatedBrowserArgs(
     "--window-size=560,760",
     `--app=${signInUrl}`,
   ]
-}
-
-export interface FindBrowsersDeps {
-  readonly platform?: NodeJS.Platform
-  readonly env?: NodeJS.ProcessEnv
-  readonly homeDir?: string
-  readonly fileExists?: (path: string) => boolean
-}
-
-/**
- * Returns installed Chromium-family browser binaries in priority order.
- * Prefers official Google Chrome / Edge / Brave builds that pass Google
- * Account browser-security checks and support passkeys / Touch ID.
- */
-export function findInstalledChromiumBrowsers(
-  deps: FindBrowsersDeps = {}
-): string[] {
-  const platform = deps.platform ?? process.platform
-  const env = deps.env ?? process.env
-  const home = deps.homeDir ?? homedir()
-  const fileExists = deps.fileExists ?? existsSync
-  const candidates: string[] = []
-
-  if (platform === "darwin") {
-    candidates.push(
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-      join(
-        home,
-        "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
-      ),
-      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-      join(home, "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
-      "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
-      join(home, "Applications/Vivaldi.app/Contents/MacOS/Vivaldi"),
-      "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-      join(
-        home,
-        "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
-      ),
-      "/Applications/Chromium.app/Contents/MacOS/Chromium",
-      join(home, "Applications/Chromium.app/Contents/MacOS/Chromium")
-    )
-  } else if (platform === "win32") {
-    const roots = [
-      env.LOCALAPPDATA,
-      env.PROGRAMFILES,
-      env["PROGRAMFILES(X86)"],
-    ].filter((value): value is string => Boolean(value))
-    const relativePaths = [
-      join("Google", "Chrome", "Application", "chrome.exe"),
-      join("Microsoft", "Edge", "Application", "msedge.exe"),
-      join("BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
-      join("Vivaldi", "Application", "vivaldi.exe"),
-      join("Chromium", "Application", "chrome.exe"),
-    ]
-    for (const rel of relativePaths) {
-      for (const root of roots) {
-        candidates.push(join(root, rel))
-      }
-    }
-  } else {
-    const searchDirs = [
-      ...(env.PATH ? env.PATH.split(delimiter).filter(Boolean) : []),
-      "/usr/bin",
-      "/usr/local/bin",
-      "/snap/bin",
-    ]
-    const binaryNames = [
-      "google-chrome",
-      "google-chrome-stable",
-      "microsoft-edge",
-      "microsoft-edge-stable",
-      "brave-browser",
-      "vivaldi",
-      "chromium",
-      "chromium-browser",
-    ]
-    for (const name of binaryNames) {
-      for (const dir of searchDirs) {
-        candidates.push(join(dir, name))
-      }
-    }
-  }
-
-  const seen = new Set<string>()
-  const installed: string[] = []
-  for (const candidate of candidates) {
-    if (seen.has(candidate)) continue
-    seen.add(candidate)
-    if (fileExists(candidate)) installed.push(candidate)
-  }
-  return installed
 }
 
 function delay(ms: number): Promise<void> {

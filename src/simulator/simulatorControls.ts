@@ -27,7 +27,7 @@ import {
   type SimulatorRunFailure,
 } from "./routes/agentsRecipes"
 import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
-import { setSimulatorFlags } from "./simulatorFlags"
+import { setSimulatorFlags, simulatorFlagStore } from "./simulatorFlags"
 import {
   applySimulatorWorkflow,
   type SimulatorWorkflowApplied,
@@ -89,7 +89,13 @@ import {
   setSimulatorOverride,
   type SimulatorOverride,
   type SimulatorOverrideMatcher,
+  simulatorOverrides,
 } from "./simulatorOverrides"
+import {
+  installSimControl,
+  waitForSimulatorIdle,
+} from "@heyditto/sim-runtime/control"
+import { simulatorInFlightRequests } from "@heyditto/sim-runtime/latency"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
@@ -570,7 +576,7 @@ export function installSimulatorControls(
 ) {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
 
-  window.__dittoSimulator = {
+  const dittoControls: NonNullable<Window["__dittoSimulator"]> = {
     hasStoredExchange: hasSimulatorStoredExchange,
     openThread: navigationCommand((threadId: string | null) => {
       clearPendingAgentThread()
@@ -1710,6 +1716,22 @@ export function installSimulatorControls(
           dataUpdatedAt: query.state.dataUpdatedAt,
         })),
   }
+
+  // `window.__dittoSim` is the shared control API (version 1) every Ditto
+  // simulator exposes; `window.__dittoSimulator` stays as an alias of the same
+  // object, carrying this app's own controls alongside the standard ones.
+  installSimControl({
+    aliases: ["__dittoSimulator"],
+    extensions: dittoControls,
+    flags: simulatorFlagStore,
+    setFlags: dittoControls.setFlags,
+    overrides: simulatorOverrides,
+    ready: () =>
+      waitForSimulatorIdle(
+        10_000,
+        () => simulatorInFlightRequests().length + queryClient.isFetching()
+      ),
+  })
 
   // ?scenario=workflow-from-chat lands on its seeded thread. Boot resets the
   // active thread once the active graph resolves, so re-open it until it has
