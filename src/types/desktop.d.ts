@@ -824,6 +824,11 @@ export interface DittoDesktopComputerRelayAPI {
     token: string,
     apiBase: string
   ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  updateToken?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
   unlink(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
   onStatus(callback: (status: DesktopComputerRelayStatus) => void): () => void
   /** Answers a main-process request for a current ID token. */
@@ -1041,6 +1046,34 @@ export interface DesktopBrowserImportClearResult {
   }
 }
 
+export interface DesktopLocalBrowserCompanionStatus {
+  hostName: string
+  extensionId: string
+  extensionIdSource: "published" | "env" | "custom" | "unconfigured"
+  publicationPending: boolean
+  installed: boolean
+  nativeHostRegistered: boolean
+  nativeHostManifestPath: string
+  allowedOrigins: string[]
+  bridgeListening: boolean
+  bridgeConnected: boolean
+  connectedClients: number
+  storeUrl: string
+  controlState: "agent" | "human" | "paused"
+  agentDriving: boolean
+  localStopped: boolean
+  browserControlEnabled: boolean
+}
+
+export interface DesktopLocalBrowserCompanionControlResult {
+  ok: boolean
+  controlState?: "agent" | "human" | "paused"
+  localStopped?: boolean
+  localOnly?: boolean
+  code?: string
+  error?: string
+}
+
 export interface DittoDesktopLocalBrowserAPI {
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
   setEnabled(
@@ -1090,9 +1123,38 @@ export interface DittoDesktopLocalBrowserAPI {
       targetId: string
     }>
   >
+  companionStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>
+  >
+  registerCompanionHost?(
+    extensionId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>>
+  unregisterCompanionHost?(opts?: {
+    clearCustomExtensionId?: boolean
+  }): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>>
+  openCompanionInstallPage?(extensionId?: string): Promise<
+    DesktopLocalBrowserResult<{
+      extensionId: string
+      storeUrl: string
+      targetId: string
+    }>
+  >
+  companionTakeOver?(
+    reason?: string
+  ): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserCompanionControlResult>
+  >
+  companionHandBack?(
+    note?: string
+  ): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserCompanionControlResult>
+  >
   onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void
   onImportProgress?(
     callback: (progress: DesktopBrowserImportProgress) => void
+  ): () => void
+  onCompanionStatus?(
+    callback: (status: DesktopLocalBrowserCompanionStatus) => void
   ): () => void
 }
 

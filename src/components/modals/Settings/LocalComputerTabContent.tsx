@@ -106,6 +106,9 @@ const DesktopComputerSafety = lazy(
 const DesktopBrowserImport = lazy(
   () => import("@/components/desktop/DesktopBrowserImport")
 )
+const DesktopBrowserCompanion = lazy(
+  () => import("@/components/desktop/DesktopBrowserCompanion")
+)
 
 type LocalComputerDrawer =
   | "engines"
@@ -902,6 +905,7 @@ const LocalComputerTabContent: Component = () => {
                           </Button>
                         </Show>
                       </div>
+                      <DesktopBrowserCompanion />
                       <DesktopBrowserImport embedded />
                     </Show>
                   </Match>
