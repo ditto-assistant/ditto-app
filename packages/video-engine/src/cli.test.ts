@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-import { parseArgs } from "./cli"
+import { parseArgs, playwrightError } from "./cli"
 
 const BIN = resolve(import.meta.dir, "../bin/video-engine")
 
@@ -90,5 +90,30 @@ describe("--json", () => {
 
   test("--version prints the package version", () => {
     expect(cli("--version").stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+})
+
+describe("playwrightError", () => {
+  test("a missing playwright package is a dependency error", () => {
+    const e = Object.assign(
+      new Error("Cannot find package 'playwright' imported from sim.ts"),
+      { code: "ERR_MODULE_NOT_FOUND" }
+    )
+    expect(() => playwrightError(e)).toThrow(
+      "playwright package is not installed"
+    )
+    try {
+      playwrightError(e)
+    } catch (err) {
+      expect((err as { code?: string }).code).toBe("video_dependency_missing")
+    }
+  })
+  test("a missing browser is still a dependency error", () => {
+    expect(() =>
+      playwrightError(new Error("Executable doesn't exist at /x"))
+    ).toThrow("Playwright Chromium is not installed")
+  })
+  test("other failures pass through", () => {
+    expect(() => playwrightError(new Error("boom"))).toThrow("boom")
   })
 })

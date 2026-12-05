@@ -279,8 +279,18 @@ function inputJSON(a: Args, flag: string): unknown {
 }
 
 /** Playwright without its browser: the one dependency the sim commands add. */
-function playwrightError(e: unknown): never {
+export function playwrightError(e: unknown): never {
   const msg = e instanceof Error ? e.message : String(e)
+  if (
+    /Cannot find (package|module) ['"]playwright(-core)?['"]/i.test(msg) ||
+    (e as { code?: string })?.code === "ERR_MODULE_NOT_FOUND"
+  ) {
+    throw new EngineError(
+      "video_dependency_missing",
+      "The playwright package is not installed; install it with: bun add playwright && bunx playwright install chromium",
+      127
+    )
+  }
   if (/Executable doesn't exist|playwright install/i.test(msg)) {
     throw new EngineError(
       "video_dependency_missing",
@@ -292,8 +302,9 @@ function playwrightError(e: unknown): never {
 }
 
 async function executeSim(a: Args): Promise<unknown> {
-  // Loaded lazily: the other commands never need Playwright.
-  const sim = await import("./sim")
+  // Loaded lazily: the other commands never need Playwright. A missing
+  // playwright package fails this import, so it maps to the dependency error.
+  const sim = await import("./sim").catch(playwrightError)
   const journal = a.values["--journal"]
     ? resolve(a.values["--journal"])
     : undefined
