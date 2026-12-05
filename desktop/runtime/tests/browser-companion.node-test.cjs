@@ -545,6 +545,23 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
       ]),
     /Hacktron Atlas invariant/,
   );
+  // CSP validator rejects extra frame-src origins and duplicate directives.
+  assert.throws(
+    () =>
+      mod.validateCompanionManifest(
+        {
+          manifest_version: 3,
+          version: "0.1.0",
+          permissions: ["sidePanel", "tabGroups", "nativeMessaging"],
+          content_security_policy: {
+            extension_pages:
+              "script-src 'self'; object-src 'self'; frame-src https://app.heyditto.ai https://evil.example; connect-src 'none'",
+          },
+        },
+        path.join(repoRoot, "extensions/ditto-companion"),
+      ),
+    /CSP is too weak/,
+  );
 });
 
 test("companion bridge hardens UTF-8 token auth, unauthenticated client counts, paused hand-back, and local STOP resume", async (t) => {
@@ -730,4 +747,96 @@ test("relay host rejects HTTP 403 take-over cleanly and reports update-token cre
   );
   assert.equal(mismatch.ok, false);
   assert.equal(mismatch.code, "credentials_mismatch");
+});
+
+test("companion bridge handles split UTF-8 chunks, concurrent register, cached activity emits, and revocation gating", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-companion-pr-fixes-"));
+  const profileDir = path.join(tmpDir, "profile");
+  const userDataDir = path.join(tmpDir, "userdata");
+  fs.mkdirSync(profileDir, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const runtime = makeFakeRuntime(profileDir);
+  let installCheckCalls = 0;
+  const importer = {
+    isExtensionInstalled: () => {
+      installCheckCalls += 1;
+      return true;
+    },
+  };
+  let revoked = false;
+  const receivedReasons = [];
+  const bridge = new BrowserCompanionBridge({
+    runtime,
+    importer,
+    userDataDir,
+    isElectron: false,
+    execPath: process.execPath,
+    isRevoked: () => revoked,
+    onControlAction: async (_action, params) => {
+      if (params?.reason) receivedReasons.push(params.reason);
+      return { ok: true, localOnly: false, state: "human" };
+    },
+  });
+  t.after(async () => {
+    await bridge.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // Concurrent registerNativeHost calls must share one listening socket server.
+  await Promise.all([
+    bridge.registerNativeHost(EXT_ID_ALLOWED),
+    bridge.registerNativeHost(EXT_ID_ALLOWED),
+  ]);
+  const callsAfterRegister = installCheckCalls;
+
+  // Repeated activity updates must reuse cached install/manifest state.
+  bridge.updateDriverActivity({ driving: true, activeTabIndices: [0], taskLabel: "A" });
+  bridge.updateDriverActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
+  assert.equal(installCheckCalls, callsAfterRegister);
+
+  // Split multibyte UTF-8 sequence across socket chunks must preserve original text.
+  const sock = net.createConnection({ path: bridge.socketPath });
+  await once(sock, "connect");
+  const received = [];
+  let lineBuf = "";
+  sock.on("data", (d) => {
+    lineBuf += d.toString("utf8");
+    let idx = lineBuf.indexOf("\n");
+    while (idx !== -1) {
+      received.push(JSON.parse(lineBuf.slice(0, idx)));
+      lineBuf = lineBuf.slice(idx + 1);
+      idx = lineBuf.indexOf("\n");
+    }
+  });
+  sock.write(
+    `${JSON.stringify({
+      type: "bridge.auth",
+      token: bridge.bridgeToken,
+      origin: extensionOriginForId(EXT_ID_ALLOWED),
+    })}\n`,
+  );
+  await waitForMessage(received, (m) => m.type === "bridge.ready");
+
+  const payloadBuf = Buffer.from(
+    `${JSON.stringify({ type: "control.take_over", id: "utf8-1", reason: "café ✓" })}\n`,
+    "utf8",
+  );
+  const splitAt = payloadBuf.indexOf(0xc3) + 1;
+  sock.write(payloadBuf.subarray(0, splitAt));
+  sock.write(payloadBuf.subarray(splitAt));
+  const res = await waitForMessage(received, (m) => m.type === "control.result" && m.id === "utf8-1");
+  assert.equal(res.ok, true);
+  assert.equal(receivedReasons[0], "café ✓");
+
+  // During device revocation, take-over and hand-back are blocked.
+  revoked = true;
+  const revTakeOver = await bridge.handleTakeOver({ reason: "after_revoke" });
+  assert.equal(revTakeOver.ok, false);
+  assert.equal(revTakeOver.code, "device_revoked");
+  const revHandBack = await bridge.handleHandBack({ note: "after_revoke" });
+  assert.equal(revHandBack.ok, false);
+  assert.equal(revHandBack.code, "device_revoked");
+
+  sock.destroy();
 });

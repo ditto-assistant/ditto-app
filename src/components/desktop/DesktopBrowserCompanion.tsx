@@ -55,8 +55,10 @@ export default function DesktopBrowserCompanion() {
           setCustomExtensionId(res.value.extensionId)
         }
         setErrorMessage(null)
-      } else if (res && !res.ok && res.error) {
-        setErrorMessage(res.error)
+      } else if (res && !res.ok) {
+        setErrorMessage(
+          res.error || t(msg("Could not read Ditto Companion status."))
+        )
       }
     } catch {
       setErrorMessage(t(msg("Could not read Ditto Companion status.")))

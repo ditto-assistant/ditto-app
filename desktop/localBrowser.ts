@@ -255,6 +255,7 @@ export function registerLocalBrowser(
         onLocalStop: options.onLocalStop,
         onChange: (next: unknown) => emitCompanionStatus(next),
         logError: options.logError,
+        isRevoked: () => revoking,
       })
       if (lastControlState) {
         companion.updateControlState(lastControlState)
@@ -683,6 +684,14 @@ export function registerLocalBrowser(
             }
           }
           case "companion-take-over": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change browser control while this device is being revoked.",
+              }
+            }
             const reason = typeof args[0] === "string" ? args[0].trim() : ""
             return {
               ok: true,
@@ -692,6 +701,14 @@ export function registerLocalBrowser(
             }
           }
           case "companion-hand-back": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change browser control while this device is being revoked.",
+              }
+            }
             const note = typeof args[0] === "string" ? args[0].trim() : ""
             return {
               ok: true,

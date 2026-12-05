@@ -132,6 +132,7 @@ class BrowserCompanionBridge {
     publishedExtensionId = PUBLISHED_COMPANION_EXTENSION_ID,
     envExtensionId = process.env.DITTO_COMPANION_EXTENSION_ID || "",
     socketPath = "",
+    isRevoked = () => false,
     now = () => new Date(),
   } = {}) {
     if (!runtime) {
@@ -157,6 +158,7 @@ class BrowserCompanionBridge {
       : "";
     this.envExtensionId = isValidExtensionId(envExtensionId) ? envExtensionId.trim() : "";
     this.customSocketPath = socketPath;
+    this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.now = typeof now === "function" ? now : () => new Date();
 
     this.companionDir = path.join(this.userDataDir, COMPANION_DIRNAME);
@@ -164,6 +166,8 @@ class BrowserCompanionBridge {
     this.bridgeToken = crypto.randomBytes(32).toString("hex");
     this.socketPath = "";
     this.server = null;
+    this._socketStartPromise = null;
+    this._profileCache = null;
     this.clients = new Set();
     this.closed = false;
 
@@ -301,13 +305,37 @@ class BrowserCompanionBridge {
     });
   }
 
-  status() {
-    const resolved = this.resolveExtensionId();
-    const manifestInfo = this._inspectNativeManifest(resolved.id);
+  _invalidateProfileCache() {
+    this._profileCache = null;
+  }
+
+  _readProfileInstallState(resolvedId, { useCache = false } = {}) {
+    const nowMs = this.now().getTime();
+    if (
+      useCache &&
+      this._profileCache &&
+      this._profileCache.extensionId === resolvedId &&
+      nowMs - this._profileCache.checkedAtMs < 5_000
+    ) {
+      return this._profileCache;
+    }
+    const manifestInfo = this._inspectNativeManifest(resolvedId);
     const installed =
-      resolved.id && this.importer && typeof this.importer.isExtensionInstalled === "function"
-        ? Boolean(this.importer.isExtensionInstalled(resolved.id))
+      resolvedId && this.importer && typeof this.importer.isExtensionInstalled === "function"
+        ? Boolean(this.importer.isExtensionInstalled(resolvedId))
         : false;
+    this._profileCache = {
+      extensionId: resolvedId,
+      manifestInfo,
+      installed,
+      checkedAtMs: nowMs,
+    };
+    return this._profileCache;
+  }
+
+  status({ useCache = false } = {}) {
+    const resolved = this.resolveExtensionId();
+    const { manifestInfo, installed } = this._readProfileInstallState(resolved.id, { useCache });
     const stateSnapshot = this.buildStateSnapshot();
     let authenticatedClients = 0;
     for (const c of this.clients) {
@@ -333,9 +361,9 @@ class BrowserCompanionBridge {
     };
   }
 
-  _emitChange() {
+  _emitChange({ useCache = false } = {}) {
     try {
-      this.onChange(this.status());
+      this.onChange(this.status({ useCache }));
     } catch (err) {
       this.logError("BrowserCompanionBridge onChange callback failed", err);
     }
@@ -379,39 +407,66 @@ class BrowserCompanionBridge {
     if (this.server && this.server.listening) {
       return this.socketPath;
     }
-    const dir = ensureSafeDirSync(this.companionDir);
-    const sockPath = resolveSocketPath(dir, this.customSocketPath);
-    this.socketPath = sockPath;
+    if (this._socketStartPromise) {
+      return this._socketStartPromise;
+    }
+    const startPromise = (async () => {
+      const dir = ensureSafeDirSync(this.companionDir);
+      const sockPath = resolveSocketPath(dir, this.customSocketPath);
 
-    if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
-      const existing = safeLstat(sockPath);
-      if (existing) {
-        if (existing.isSymbolicLink()) {
-          throw new Error(`Refusing symlinked companion socket path: ${sockPath}`);
+      if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
+        const existing = safeLstat(sockPath);
+        if (existing) {
+          if (existing.isSymbolicLink()) {
+            throw new Error(`Refusing symlinked companion socket path: ${sockPath}`);
+          }
+          fs.rmSync(sockPath, { force: true });
         }
-        fs.rmSync(sockPath, { force: true });
       }
-    }
 
-    const server = net.createServer((socket) => this._handleSocketConnection(socket));
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(sockPath, () => {
-        server.removeListener("error", reject);
-        resolve();
+      const server = net.createServer((socket) => this._handleSocketConnection(socket));
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(sockPath, () => {
+          server.removeListener("error", reject);
+          resolve();
+        });
       });
-    });
 
-    if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
-      try {
-        fs.chmodSync(sockPath, 0o600);
-      } catch {
-        // Ignore if platform rejects chmod on sockets.
+      if (this.closed) {
+        await new Promise((resolve) => {
+          try {
+            server.close(() => resolve());
+          } catch {
+            resolve();
+          }
+        });
+        if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
+          await fsp.rm(sockPath, { force: true }).catch(() => {});
+        }
+        throw new Error("Companion bridge was closed during socket startup.");
+      }
+
+      if (process.platform !== "win32" && !isWindowsNamedPipe(sockPath)) {
+        try {
+          fs.chmodSync(sockPath, 0o600);
+        } catch {
+          // Ignore if platform rejects chmod on sockets.
+        }
+      }
+
+      this.socketPath = sockPath;
+      this.server = server;
+      return sockPath;
+    })();
+    this._socketStartPromise = startPromise;
+    try {
+      return await startPromise;
+    } finally {
+      if (this._socketStartPromise === startPromise) {
+        this._socketStartPromise = null;
       }
     }
-
-    this.server = server;
-    return sockPath;
   }
 
   _handleSocketConnection(socket) {
@@ -431,8 +486,9 @@ class BrowserCompanionBridge {
     }, 5_000);
     authTimer.unref?.();
 
+    socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
-      client.buffer += chunk.toString("utf8");
+      client.buffer += chunk;
       if (client.buffer.length > MAX_SOCKET_LINE_BYTES * 2) {
         socket.destroy();
         return;
@@ -584,6 +640,15 @@ class BrowserCompanionBridge {
   }
 
   async handleTakeOver({ reason = "companion_take_over" } = {}) {
+    if (this.isRevoked()) {
+      return {
+        ok: false,
+        code: "device_revoked",
+        localStopped: true,
+        controlState: "paused",
+        error: "Cannot change browser control while this device is being revoked.",
+      };
+    }
     if (this.localPolicy?.status?.().localStopped || this._hardLocalStopped) {
       return {
         ok: false,
@@ -634,6 +699,21 @@ class BrowserCompanionBridge {
   }
 
   async handleHandBack({ note = "" } = {}) {
+    if (this.isRevoked()) {
+      this._recordAudit(
+        "local_browser_companion_hand_back",
+        "blocked",
+        { reason: "device_revoked" },
+        "device_revoked",
+      );
+      return {
+        ok: false,
+        code: "device_revoked",
+        localStopped: true,
+        controlState: "paused",
+        error: "Cannot hand control back while this device is being revoked.",
+      };
+    }
     // Non-overridable Mac-local STOP invariant: extension hand-back MUST NOT resume a local STOP.
     if (this.localPolicy?.status?.().localStopped || this._hardLocalStopped) {
       this._recordAudit(
@@ -877,6 +957,7 @@ class BrowserCompanionBridge {
     writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
 
     this.runtime.registerExtensionBridge?.(this);
+    this._invalidateProfileCache();
     this._recordAudit("local_browser_companion_register", "succeeded", {
       extensionId: resolved.id,
       source: resolved.source,
@@ -919,6 +1000,7 @@ class BrowserCompanionBridge {
     }
 
     this.runtime.registerExtensionBridge?.(null);
+    this._invalidateProfileCache();
     this._recordAudit("local_browser_companion_unregister", "succeeded", {
       clearedCustomId: clearCustomExtensionId,
     });
@@ -971,7 +1053,7 @@ class BrowserCompanionBridge {
       this.taskLabel = taskLabel.replace(/[\r\n\0]+/g, " ").trim().slice(0, 48);
     }
     this._broadcastState();
-    this._emitChange();
+    this._emitChange({ useCache: true });
   }
 
   updateControlState(nextState) {
@@ -986,14 +1068,14 @@ class BrowserCompanionBridge {
       this.driver?.setHumanControl?.(false);
     }
     this._broadcastState();
-    this._emitChange();
+    this._emitChange({ useCache: true });
   }
 
   updateRelayStatus({ connected, computerId } = {}) {
     if (typeof connected === "boolean") this.relayConnected = connected;
     if (typeof computerId === "string") this.computerId = computerId;
     this._broadcastState();
-    this._emitChange();
+    this._emitChange({ useCache: true });
   }
 
   updateLocalPolicyState() {
@@ -1015,7 +1097,7 @@ class BrowserCompanionBridge {
       }
     }
     this._broadcastState();
-    this._emitChange();
+    this._emitChange({ useCache: true });
   }
 
   updateRuntimeStatus() {

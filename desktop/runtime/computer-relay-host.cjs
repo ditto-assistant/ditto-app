@@ -434,7 +434,14 @@ function createComputerRelayHost({
               record.state === "paused")
           ? record.state
           : nextLocalState
-      if (currentLiveStream && mySeq === controlSeq) {
+      if (mySeq !== controlSeq) {
+        return {
+          ok: false,
+          code: "superseded",
+          error: "A newer control action superseded this response.",
+        }
+      }
+      if (currentLiveStream) {
         currentLiveStream.setControlState(resolvedState)
       }
       return {

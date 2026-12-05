@@ -185,10 +185,32 @@ export function validateCompanionManifest(
     )
   }
   const csp = manifest.content_security_policy?.extension_pages || ""
+  const expectedCspDirectives = new Map([
+    ["script-src", "'self'"],
+    ["object-src", "'self'"],
+    ["frame-src", "https://app.heyditto.ai"],
+    ["connect-src", "'none'"],
+  ])
+  const parsedCspDirectives = new Map()
+  let duplicateCspDirective = false
+  for (const directive of csp
+    .split(";")
+    .map((d) => d.trim())
+    .filter(Boolean)) {
+    const [name, ...sources] = directive.split(/\s+/)
+    if (!name || parsedCspDirectives.has(name)) {
+      duplicateCspDirective = true
+    } else {
+      parsedCspDirectives.set(name, sources)
+    }
+  }
   if (
-    !csp.includes("script-src 'self'") ||
-    !csp.includes("frame-src https://app.heyditto.ai") ||
-    !csp.includes("connect-src 'none'")
+    duplicateCspDirective ||
+    parsedCspDirectives.size !== expectedCspDirectives.size ||
+    [...expectedCspDirectives].some(([name, source]) => {
+      const sources = parsedCspDirectives.get(name)
+      return !sources || sources.length !== 1 || sources[0] !== source
+    })
   ) {
     throw new Error(`manifest.json extension_pages CSP is too weak: "${csp}"`)
   }

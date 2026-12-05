@@ -830,19 +830,22 @@ class LocalBrowserDriver {
               targetId,
             });
             if (typeof winInfo?.windowId === "number") {
-              const sameWindow = [];
-              for (const p of browserPages) {
-                try {
-                  const info = await this.runtime.sendCdp("Browser.getWindowForTarget", {
-                    targetId: p.targetId,
-                  });
-                  if (info?.windowId === winInfo.windowId) {
-                    sameWindow.push(p);
-                  }
-                } catch {
-                  // Ignore targets that closed mid-query.
-                }
-              }
+              const sameWindow = (
+                await Promise.all(
+                  browserPages.map(async (p) => {
+                    try {
+                      const info = await this.runtime.sendCdp(
+                        "Browser.getWindowForTarget",
+                        { targetId: p.targetId },
+                      );
+                      return info?.windowId === winInfo.windowId ? p : null;
+                    } catch {
+                      // Ignore targets that closed mid-query.
+                      return null;
+                    }
+                  }),
+                )
+              ).filter(Boolean);
               if (sameWindow.length > 0) {
                 browserPages = sameWindow;
               }

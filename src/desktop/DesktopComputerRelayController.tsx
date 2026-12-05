@@ -277,16 +277,13 @@ export default function DesktopComputerRelayController() {
               freshToken,
               getAPIBaseURL()
             )
-            if (
-              res &&
-              res.ok === false &&
-              res.code === "credentials_mismatch" &&
-              !disposed
-            ) {
-              void connect()
+            if (!res || res.ok === false) {
+              if (!disposed) void connect()
             }
           })
-          .catch(() => {})
+          .catch(() => {
+            if (!disposed) void connect()
+          })
       }
 
       const tokenRefreshTimer = setInterval(pushFreshToken, 25 * 60_000)
