@@ -20,12 +20,13 @@
  */
 
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import { openDesktopExternalComposioConnectWindow } from "@/lib/desktopComposioConnect"
 import {
   type ComposioConnectWindow,
   type NativeComposioConnectOptions,
   openNativeComposioConnectWindow,
 } from "@/lib/nativeComposioConnect"
-import { isNativePlatform } from "@/lib/platform"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 
 export type { ComposioConnectWindow } from "@/lib/nativeComposioConnect"
 
@@ -228,12 +229,26 @@ export function onComposioConnectionComplete(
  * browser instead (see nativeComposioConnect). Returns null only when a web
  * browser blocked the popup.
  */
+export interface ComposioConnectPopupOptions extends NativeComposioConnectOptions {
+  /**
+   * On Ditto Desktop (Electron), open the authorization URL in the user's
+   * default system browser instead of an embedded BrowserWindow so OS passkey
+   * / Touch ID prompts work natively. Opt-in per connector behind feature flag.
+   */
+  useDesktopSystemBrowser?: boolean
+  onDesktopOpenFailed?: () => void
+}
+
 export function openComposioConnectPopup(
   scope: string,
-  nativeOptions?: NativeComposioConnectOptions
+  options?: ComposioConnectPopupOptions
 ): ComposioConnectWindow | null {
-  if (isNativePlatform())
-    return openNativeComposioConnectWindow(scope, nativeOptions)
+  if (isNativePlatform()) return openNativeComposioConnectWindow(scope, options)
+  if (isDesktopApp() && options?.useDesktopSystemBrowser) {
+    return openDesktopExternalComposioConnectWindow({
+      onOpenFailed: options.onDesktopOpenFailed,
+    })
+  }
   const popup = window.open(
     "",
     `ditto-composio-connect-${window.location.host}-${scope}`,

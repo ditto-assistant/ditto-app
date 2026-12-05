@@ -1,5 +1,11 @@
 import { useSearchParams } from "@solidjs/router"
-import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
+import {
+  cancelPendingComposioAppConnection,
+  pendingComposioAppConnect,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
+import { FLAG_GSC_CONNECTOR_RECOVERY } from "@/api/features"
+import { GSC_CONNECTOR_SLUG } from "@/lib/desktopComposioConnect"
 import ConnectionAccountIdentity, {
   connectionAccountName,
   maskEmail,
@@ -81,6 +87,7 @@ import {
 } from "@/hooks/useComposioApps"
 import {
   clearComposioCallbackParam,
+  type ComposioConnectWindow,
   isComposioCallbackPage,
   matchesComposioConnectSlug,
   normalizeConnectSlug,
@@ -251,6 +258,7 @@ type ActiveConnectionPopup = {
   connectionId: string
   slug: string
   pollTimer: number
+  popup?: ComposioConnectWindow
   verifyReconnect?: () => void
 }
 
@@ -485,6 +493,7 @@ export const AppCatalog: Component<{
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
   const recommendationsEnabled = useFeature("app_recommendations")
+  const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
   const [suggestedSelection, setSuggested] = createSignal(false)
   createEffect(recommendationsEnabled, (enabled) => {
     if (!enabled) setSuggested(false)
@@ -539,6 +548,31 @@ export const AppCatalog: Component<{
     queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
   }
   const closeReview = () => {
+    const currentReview = reviewApp()
+    const uid = authUser()?.uid
+    if (gscRecovery() && uid && currentReview?.slug === GSC_CONNECTOR_SLUG) {
+      let pendingId: string | undefined
+      if (activeConnectionPopup?.slug === GSC_CONNECTOR_SLUG) {
+        pendingId = activeConnectionPopup.connectionId
+        window.clearInterval(activeConnectionPopup.pollTimer)
+        activeConnectionPopup.popup?.close()
+        activeConnectionPopup = undefined
+      }
+      pendingId ??=
+        pendingComposioAppConnect(uid, GSC_CONNECTOR_SLUG)?.id ??
+        currentReview.connections.find(
+          (connection) =>
+            connection.status === "INITIATED" ||
+            connection.status === "INITIALIZING"
+        )?.id
+      if (pendingId) {
+        void cancelPendingComposioAppConnection(
+          uid,
+          GSC_CONNECTOR_SLUG,
+          pendingId
+        ).then(() => refreshCatalogs())
+      }
+    }
     dismissConnectRequest()
     dismissReviewPanel()
   }
@@ -1268,6 +1302,9 @@ export const AppCatalog: Component<{
     const initiatingUID = authUser()?.uid
     const popup = openComposioConnectPopup(app.slug, {
       closeButtonText: t(msg("Cancel")),
+      ...(gscRecovery() && app.slug === GSC_CONNECTOR_SLUG && !connection
+        ? { useDesktopSystemBrowser: true }
+        : {}),
     })
     if (!popup) {
       toast.error(
@@ -1289,6 +1326,7 @@ export const AppCatalog: Component<{
           connectionId: connectedAccountId,
           slug: app.slug,
           pollTimer: 0,
+          popup,
           verifyReconnect:
             connection && app.slug === "confluence"
               ? () => {
