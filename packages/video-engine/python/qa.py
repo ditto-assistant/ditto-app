@@ -110,7 +110,11 @@ def main(argv: list[str]) -> int:
     cues = parse_srt(srt.read_text(encoding="utf-8")) if srt.exists() else []
     captions = caption_issues(cues, dur) if srt.exists() else [{"cue": 0, "issue": "no .srt beside the MP4"}]
     tl_f, d_f = work / "build/timeline.json", work / "audio/vo/durations.json"
-    overlaps = voice_overlaps(json.loads(tl_f.read_text()), json.loads(d_f.read_text())) if tl_f.exists() and d_f.exists() else []
+    if tl_f.exists() and d_f.exists():
+        overlaps = voice_overlaps(json.loads(tl_f.read_text()), json.loads(d_f.read_text()))
+    else:  # an unchecked overlap is not a pass
+        overlaps = [{"line": "", "after": "", "bySec": None,
+                     "issue": "missing build/timeline.json or audio/vo/durations.json; voice overlaps were not checked"}]
     in_spec = abs(loud - TARGET_LUFS) <= LUFS_TOLERANCE and tp <= MAX_DBTP
     report = {"mp4": str(mp4), "srt": str(srt), "durationSec": round(dur, 3), "lufs": round(loud, 2),
               "truePeakDb": round(tp, 2), "cues": len(cues), "captionIssues": captions, "overlaps": overlaps,

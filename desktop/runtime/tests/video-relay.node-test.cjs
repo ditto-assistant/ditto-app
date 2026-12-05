@@ -103,9 +103,9 @@ test("Video Studio alone connects the relay and opens only video tools", async (
   );
   const call = await rpc("call", { name: "video_cut_qa", arguments: { slug: "launch" } });
   assert.equal(call.result.structuredContent.name, "video_cut_qa");
-  // Computer tools are not available on this Mac.
+  // Computer tools are not available on this Mac (the native helper is off).
   const computer = await rpc("call", { name: "computer_click", arguments: {} });
-  assert.equal(computer.error, "Computer Use stopped or disconnected.");
+  assert.equal(computer.error, "Native Computer Use helper is not enabled.");
 });
 
 test("a Computer Use startup failure keeps video tools and reports its own error", async (t) => {

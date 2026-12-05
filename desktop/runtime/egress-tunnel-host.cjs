@@ -9,6 +9,7 @@
 //   connection to `/api/v5/desktop/egress/ws`.
 const fs = require("node:fs")
 const fsp = require("node:fs/promises")
+const os = require("node:os")
 const path = require("node:path")
 const { randomUUID } = require("node:crypto")
 const { EgressTunnelClient } = require("./src/egress-tunnel.cjs")
@@ -145,6 +146,8 @@ function createEgressTunnelHost({
 
   const client = new EgressTunnelClient({
     deviceId: settings.deviceId,
+    deviceKind: "desktop",
+    deviceName: typeof os.hostname === "function" ? os.hostname() : "",
     getEnv,
     signChallenge,
     onRevoked,
@@ -174,6 +177,8 @@ function createEgressTunnelHost({
       revoked: Boolean(base.revoked),
       authFailed: Boolean(base.authFailed),
       deviceId: settings.deviceId,
+      deviceKind: base.deviceKind || "desktop",
+      leaseExpiresAt: enabled ? base.leaseExpiresAt || "" : "",
       activeStreams: enabled ? base.activeStreams : 0,
       totalStreams: base.totalStreams,
       bytesSent: base.bytesSent,

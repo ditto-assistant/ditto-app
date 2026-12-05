@@ -63,5 +63,6 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
         bridge?.registerPluginInstance(DittoGoogleWorkspaceAuthPlugin())
         bridge?.registerPluginInstance(DittoLiveActivityPlugin())
         bridge?.registerPluginInstance(DittoLiveAudioSessionPlugin())
+        bridge?.registerPluginInstance(DittoMobileEgressPlugin())
     }
 }

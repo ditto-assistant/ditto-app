@@ -47,6 +47,7 @@ interface ComputerRelayOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
   getComputerService: () => unknown
+  getBrowserDriver?: () => unknown
   /** Video Studio (video_* tools over the same relay). */
   getVideoService?: () => unknown
   trustedSender: (event: IpcMainInvokeEvent) => boolean
@@ -172,6 +173,7 @@ export function registerComputerRelay(
         userDataDir: app.getPath("userData"),
         allowLocal: !app.isPackaged,
         getComputerService: options.getComputerService,
+        getBrowserDriver: options.getBrowserDriver,
         getVideoService: options.getVideoService,
         emit,
         logError: options.logError,

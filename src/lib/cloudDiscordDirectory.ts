@@ -35,13 +35,16 @@ export type CloudDiscordServerGroup = {
   guildPosition: number
   accountId: string
   accountLabel: string
+  pinnedChannels: CloudDiscordChannelNode[]
   categories: CloudDiscordCategoryGroup[]
   channelCount: number
+  unreadCount: number
 }
 
 export type CloudDiscordAccountSummary = {
   accountId: string
   label: string
+  handle?: string
 }
 
 export type CloudDiscordDirectoryModel = {
@@ -50,6 +53,17 @@ export type CloudDiscordDirectoryModel = {
   botSessions: Session[]
   accounts: CloudDiscordAccountSummary[]
   totalCount: number
+}
+
+export type OrganizeCloudDiscordOptions = {
+  resolvePinnedIds?: (guildId: string, accountId?: string) => readonly string[]
+  resolveServerOrderIndex?: (guildId: string, accountId?: string) => number
+  isSessionUnread?: (session: Session) => boolean
+  knownAccounts?: readonly {
+    accountId: string
+    displayName?: string
+    handle?: string
+  }[]
 }
 
 const parseIntMeta = (value: unknown, fallback = 0): number => {
@@ -68,28 +82,84 @@ const activityMillis = (session: Session): number => {
   return Number.isFinite(ms) && ms > 0 ? ms : 0
 }
 
+function formatKnownAccountLabel(account: {
+  accountId: string
+  displayName?: string
+  handle?: string
+}): string {
+  const displayName = account.displayName?.trim() || ""
+  const handle = account.handle?.trim().replace(/^@/, "") || ""
+  if (
+    displayName &&
+    handle &&
+    displayName.toLowerCase() !== handle.toLowerCase()
+  ) {
+    return `${displayName} (@${handle})`
+  }
+  if (displayName) return displayName
+  if (handle) return `@${handle}`
+  return account.accountId
+}
+
 /**
- * Organizes cloud-synced Discord sessions into the same hierarchy Ditto Desktop
- * renders: Direct Messages (sorted by recent activity) + collapsible Servers
- * (with categories, channels, and nested threads) + Ditto Bot sessions.
+ * Organizes cloud-synced Discord sessions into the exact same hierarchy Ditto
+ * Desktop renders: Direct Messages (sorted by recent activity) + collapsible
+ * Servers (custom server order, pinned channels, categories, channels, and
+ * nested threads) + Ditto Bot sessions.
  */
 export function organizeCloudDiscordSessions(
   sessions: readonly Session[],
   search = "",
-  accountFilter = "all"
+  accountFilter = "all",
+  options?: OrganizeCloudDiscordOptions
 ): CloudDiscordDirectoryModel {
   const q = search.trim().toLowerCase()
-  const accountMap = new Map<string, string>()
+  const accountMap = new Map<string, { label: string; handle?: string }>()
+
+  for (const known of options?.knownAccounts ?? []) {
+    const id = known.accountId?.trim()
+    if (!id) continue
+    const handle = known.handle?.trim().replace(/^@/, "") || undefined
+    accountMap.set(id, {
+      label: formatKnownAccountLabel({
+        accountId: id,
+        displayName: known.displayName,
+        handle,
+      }),
+      ...(handle ? { handle } : {}),
+    })
+  }
 
   const desktopEntries: CloudDiscordEntry[] = []
   const botSessions: Session[] = []
+
+  const matchesQuery = (entry: CloudDiscordEntry): boolean => {
+    if (!q) return true
+    const haystack = [
+      entry.display.title,
+      entry.display.guildName,
+      entry.display.parentName,
+      entry.display.topic,
+      entry.display.accountLabel,
+      entry.categoryName,
+      typeof entry.session.metadata?.contactHandle === "string"
+        ? entry.session.metadata.contactHandle
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+    return haystack.includes(q)
+  }
 
   for (const session of sessions) {
     const display = parseDiscordSessionDisplay(session)
     if (!display.isDesktopSynced) {
       if (
         !q ||
-        `${session.title || ""} ${display.guildName}`.toLowerCase().includes(q)
+        `${session.title || ""} ${display.guildName} ${typeof session.metadata?.chat === "string" ? session.metadata.chat : ""}`
+          .toLowerCase()
+          .includes(q)
       ) {
         botSessions.push(session)
       }
@@ -97,13 +167,23 @@ export function organizeCloudDiscordSessions(
     }
     if (display.accountId) {
       const existing = accountMap.get(display.accountId)
+      const labelHandleMatch = display.accountLabel.match(/\(@([^)]+)\)/)
+      const extractedHandle = labelHandleMatch?.[1]?.trim() || ""
       if (
         display.accountLabel &&
-        (!existing || existing === display.accountId)
+        (!existing || existing.label === display.accountId)
       ) {
-        accountMap.set(display.accountId, display.accountLabel)
+        accountMap.set(display.accountId, {
+          label: display.accountLabel,
+          ...(existing?.handle ? { handle: existing.handle } : {}),
+        })
+      } else if (existing && !existing.handle && extractedHandle) {
+        accountMap.set(display.accountId, {
+          label: existing.label,
+          handle: extractedHandle,
+        })
       } else if (!existing) {
-        accountMap.set(display.accountId, display.accountId)
+        accountMap.set(display.accountId, { label: display.accountId })
       }
     }
     if (
@@ -112,25 +192,6 @@ export function organizeCloudDiscordSessions(
       display.accountId !== accountFilter
     ) {
       continue
-    }
-    if (q) {
-      const haystack = [
-        display.title,
-        display.guildName,
-        display.parentName,
-        display.topic,
-        display.accountLabel,
-        typeof session.metadata?.categoryName === "string"
-          ? session.metadata.categoryName
-          : "",
-        typeof session.metadata?.contactHandle === "string"
-          ? session.metadata.contactHandle
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-      if (!haystack.includes(q)) continue
     }
     const meta = session.metadata
     desktopEntries.push({
@@ -148,7 +209,11 @@ export function organizeCloudDiscordSessions(
   }
 
   const accounts: CloudDiscordAccountSummary[] = [...accountMap.entries()].map(
-    ([accountId, label]) => ({ accountId, label })
+    ([accountId, info]) => ({
+      accountId,
+      label: info.label,
+      ...(info.handle ? { handle: info.handle } : {}),
+    })
   )
 
   if (accountFilter === "__bot__") {
@@ -177,12 +242,15 @@ export function organizeCloudDiscordSessions(
   >()
 
   for (const entry of desktopEntries) {
-    if (entry.display.isDirect || !entry.display.guildName) {
-      dms.push(entry)
+    const effectiveGuildName =
+      entry.display.guildName ||
+      (!entry.display.isDirect && entry.display.guildId ? "Discord server" : "")
+    if (entry.display.isDirect || !effectiveGuildName) {
+      if (matchesQuery(entry)) dms.push(entry)
       continue
     }
     const guildId =
-      entry.display.guildId || `name:${entry.display.guildName.toLowerCase()}`
+      entry.display.guildId || `name:${effectiveGuildName.toLowerCase()}`
     const key = entry.display.accountId
       ? `${entry.display.accountId}::${guildId}`
       : guildId
@@ -191,7 +259,7 @@ export function organizeCloudDiscordSessions(
       bucket = {
         guildKey: key,
         guildId,
-        guildName: entry.display.guildName,
+        guildName: effectiveGuildName,
         guildAvatarUrl: entry.display.guildAvatarUrl,
         guildPosition: entry.guildPosition,
         accountId: entry.display.accountId,
@@ -218,44 +286,87 @@ export function organizeCloudDiscordSessions(
       })
   )
 
+  const isUnread = options?.isSessionUnread
+  const resolvePinnedIds = options?.resolvePinnedIds
+  const resolveServerOrderIndex = options?.resolveServerOrderIndex
+
   const servers: CloudDiscordServerGroup[] = []
   for (const bucket of guildBuckets.values()) {
+    const pinnedOrder = resolvePinnedIds
+      ? resolvePinnedIds(bucket.guildId, bucket.accountId || undefined)
+      : []
+    const pinnedIndexById = new Map<string, number>()
+    for (let i = 0; i < pinnedOrder.length; i += 1) {
+      const id = pinnedOrder[i]
+      if (id && !pinnedIndexById.has(id)) pinnedIndexById.set(id, i)
+    }
+
+    const pinIdFor = (entry: CloudDiscordEntry): string =>
+      entry.display.channelId || entry.session.id
+
     const channelById = new Map<string, CloudDiscordEntry>()
     const regularChannels: CloudDiscordEntry[] = []
     const threadsByParent = new Map<string, CloudDiscordEntry[]>()
     const orphanThreads: CloudDiscordEntry[] = []
+    const pinnedThreads: CloudDiscordEntry[] = []
 
     for (const row of bucket.rows) {
-      if (row.display.threadKind === "thread" && row.display.parentId) {
-        const list = threadsByParent.get(row.display.parentId) ?? []
-        list.push(row)
-        threadsByParent.set(row.display.parentId, list)
-      } else {
-        if (row.display.channelId) {
-          channelById.set(row.display.channelId, row)
+      if (row.display.threadKind !== "thread" && row.display.channelId) {
+        channelById.set(row.display.channelId, row)
+      }
+    }
+
+    for (const row of bucket.rows) {
+      if (row.display.threadKind === "thread") {
+        if (!matchesQuery(row)) continue
+        if (pinnedIndexById.has(pinIdFor(row))) {
+          pinnedThreads.push(row)
+          continue
         }
+        if (row.display.parentId && channelById.has(row.display.parentId)) {
+          const list = threadsByParent.get(row.display.parentId) ?? []
+          list.push(row)
+          threadsByParent.set(row.display.parentId, list)
+        } else {
+          orphanThreads.push(row)
+        }
+      } else {
         regularChannels.push(row)
       }
     }
 
-    for (const [parentId, threads] of threadsByParent.entries()) {
-      if (!channelById.has(parentId)) {
-        orphanThreads.push(...threads)
-        threadsByParent.delete(parentId)
+    const categoryMap = new Map<string, CloudDiscordCategoryGroup>()
+    const pinnedNodes: CloudDiscordChannelNode[] = []
+    let unreadCount = 0
+    let channelCount = 0
+
+    const countUnread = (entry: CloudDiscordEntry) => {
+      if (isUnread?.(entry.session)) {
+        unreadCount += 1
       }
     }
 
-    const categoryMap = new Map<string, CloudDiscordCategoryGroup>()
-    const attach = (row: CloudDiscordEntry, threads: CloudDiscordEntry[]) => {
+    const attachToCategory = (
+      row: CloudDiscordEntry,
+      threads: CloudDiscordEntry[],
+      fallbackCategoryName = ""
+    ) => {
+      const catName = row.categoryName || fallbackCategoryName
       const catKey =
         row.categoryId ||
-        (row.categoryName ? `name:${row.categoryName}` : "__uncategorized__")
+        (catName ? `name:${catName.toLowerCase()}` : "__uncategorized__")
       let cat = categoryMap.get(catKey)
       if (!cat) {
         cat = {
           categoryId: row.categoryId,
-          categoryName: row.categoryName,
-          categoryPosition: row.categoryName ? row.categoryPosition : -1,
+          categoryName: catName,
+          categoryPosition: row.categoryId
+            ? row.categoryPosition
+            : catName
+              ? fallbackCategoryName && !row.categoryName
+                ? 9999
+                : row.categoryPosition
+              : -1,
           channels: [],
         }
         categoryMap.set(catKey, cat)
@@ -274,11 +385,44 @@ export function organizeCloudDiscordSessions(
       const nested = ch.display.channelId
         ? (threadsByParent.get(ch.display.channelId) ?? [])
         : []
-      attach(ch, nested)
+      if (q && !matchesQuery(ch) && nested.length === 0) continue
+      nested.sort(
+        (a, b) =>
+          b.activityMs - a.activityMs ||
+          a.display.title.localeCompare(b.display.title, undefined, {
+            sensitivity: "base",
+          })
+      )
+      const node: CloudDiscordChannelNode = { channel: ch, threads: nested }
+      if (pinnedIndexById.has(pinIdFor(ch))) {
+        pinnedNodes.push(node)
+      } else {
+        attachToCategory(ch, nested)
+      }
+      channelCount += 1 + nested.length
+      countUnread(ch)
+      for (const th of nested) countUnread(th)
     }
+
+    for (const thread of pinnedThreads) {
+      pinnedNodes.push({ channel: thread, threads: [] })
+      channelCount += 1
+      countUnread(thread)
+    }
+
     for (const orphan of orphanThreads) {
-      attach(orphan, [])
+      attachToCategory(orphan, [], orphan.display.parentName || "Threads")
+      channelCount += 1
+      countUnread(orphan)
     }
+
+    if (channelCount === 0) continue
+
+    pinnedNodes.sort(
+      (a, b) =>
+        (pinnedIndexById.get(pinIdFor(a.channel)) ?? Number.MAX_SAFE_INTEGER) -
+        (pinnedIndexById.get(pinIdFor(b.channel)) ?? Number.MAX_SAFE_INTEGER)
+    )
 
     const categories = [...categoryMap.values()]
     for (const cat of categories) {
@@ -314,18 +458,36 @@ export function organizeCloudDiscordSessions(
       guildPosition: bucket.guildPosition,
       accountId: bucket.accountId,
       accountLabel: bucket.accountLabel,
+      pinnedChannels: pinnedNodes,
       categories,
-      channelCount: bucket.rows.length,
+      channelCount,
+      unreadCount,
     })
   }
 
-  servers.sort(
-    (a, b) =>
-      a.guildPosition - b.guildPosition ||
-      a.guildName.localeCompare(b.guildName, undefined, {
-        sensitivity: "base",
-      })
-  )
+  servers.sort((a, b) => {
+    if (resolveServerOrderIndex) {
+      const orderA = resolveServerOrderIndex(
+        a.guildId,
+        a.accountId || undefined
+      )
+      const orderB = resolveServerOrderIndex(
+        b.guildId,
+        b.accountId || undefined
+      )
+      if (orderA >= 0 && orderB >= 0 && orderA !== orderB) {
+        return orderA - orderB
+      }
+      if (orderA >= 0 && orderB < 0) return -1
+      if (orderA < 0 && orderB >= 0) return 1
+    }
+    if (a.guildPosition !== b.guildPosition) {
+      return a.guildPosition - b.guildPosition
+    }
+    return a.guildName.localeCompare(b.guildName, undefined, {
+      sensitivity: "base",
+    })
+  })
 
   const totalCount =
     dms.length +

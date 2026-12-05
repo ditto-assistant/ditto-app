@@ -550,33 +550,23 @@ export async function deleteAgentSnapshot(
   }
 }
 
-export interface RedeployResult {
-  status: string
-  serviceName: string
-  serviceUrl: string
-}
+const RedeployResultSchema = z.object({
+  status: z.string(),
+  serviceName: z.string(),
+  serviceUrl: z.string(),
+})
+export type RedeployResult = z.infer<typeof RedeployResultSchema>
 
 export async function redeployAgentApp(
   userId: string,
   projectDir: string,
   kgID: string
 ): Promise<RedeployResult> {
-  const { getAuth } = await import("firebase/auth")
-  const user = getAuth().currentUser
-  if (!user) throw new Error("Not authenticated")
-  const resp = await fetchWithDittoHeadersForUser(
-    user,
-    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    }
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
+    RedeployResultSchema,
+    { method: "POST", expectedUserID: userId }
   )
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "")
-    throw new Error(`Redeploy failed (${resp.status}): ${body}`)
-  }
-  return resp.json()
 }
 
 /** Legacy pause control remains compatible with pre-Router runners. */
