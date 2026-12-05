@@ -35,13 +35,17 @@ function git(cwd, ...args) {
   }).toString();
 }
 
-function makeRepo(root) {
+function makeRepo(root, config = '[simulator]\nserve = "bun run serve"\n', files = {}) {
   const dir = path.join(root, "checkout");
   fs.mkdirSync(dir);
   git(dir, "init", "-q");
   git(dir, "remote", "add", "origin", "https://github.com/example-org/demo-app.git");
   fs.mkdirSync(path.join(dir, ".ditto"));
-  fs.writeFileSync(path.join(dir, ".ditto", "config.toml"), '[simulator]\nserve = "bun run serve"\n');
+  fs.writeFileSync(path.join(dir, ".ditto", "config.toml"), config);
+  for (const [name, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), body);
+  }
   git(dir, "add", ".ditto/config.toml");
   git(dir, "commit", "-qm", "config");
   return dir;
@@ -82,7 +86,7 @@ function fakeChild() {
 
 async function service(t, options = {}) {
   const root = tmp(t);
-  const repo = makeRepo(root);
+  const repo = makeRepo(root, options.config, options.files);
   const settings = new VideoStudioSettings({ userDataDir: path.join(root, "userData") });
   settings.setEnabled(true);
   await settings.addRepo(repo);
@@ -98,6 +102,7 @@ async function service(t, options = {}) {
     quickCallMs: options.quickCallMs,
     uploadTimeoutMs: options.uploadTimeoutMs,
     maxRunningJobs: options.maxRunningJobs,
+    allocatePortImpl: options.allocatePortImpl,
   });
   t.after(() => svc.close());
   return { svc, repo, root };
@@ -492,4 +497,146 @@ test("music.strudel and other project inputs may not be symlinks", async (t) => 
     fs.readdirSync(project).filter((f) => f.endsWith(".tmp")),
     [],
   );
+});
+
+// ---- #4814 review follow-ups (DITTO-3594) -----------------------------------
+
+test("a recording cancelled before its run callback starts never records", async (t) => {
+  const engine = fakeEngine({ record: async () => ({ events: 1, durationSec: 1 }) });
+  const { svc } = await service(t, { engine });
+  const simId = await startSim(svc);
+  // Deliver the cancel before the callback runs: the signal it receives is
+  // already aborted, so its abort listener never fires.
+  const startJob = svc.startJob.bind(svc);
+  svc.startJob = (tool, scope, keyMaterial, run) =>
+    startJob(tool, scope, keyMaterial, (ctx) => {
+      const early = new AbortController();
+      early.abort("Cancelled: stop.");
+      return run({ ...ctx, signal: early.signal });
+    });
+  const done = await settle(svc, await svc.call("video_scene_record", { slug: "launch", simId }));
+  assert.equal(done.error?.code ?? done.code, "video_job_cancelled");
+  assert.deepEqual(
+    engine.calls.filter((c) => c.op === "record"),
+    [],
+  );
+});
+
+const PORT_CONFIG = [
+  "[simulator]",
+  'build = "pnpm --filter @demo/web sim:build --port {port}"',
+  'serve = "pnpm --filter @demo/web sim:start --port {port}"',
+  'ready = "/__ditto_sim/health"',
+  "",
+].join("\n");
+
+function recordingSpawn() {
+  const commands = [];
+  const spawnImpl = (_sh, argv) => {
+    commands.push(argv[1]);
+    const child = fakeChild();
+    // A build command exits cleanly; serve keeps running.
+    if (commands.length === 1 && argv[1].includes("sim:build")) setImmediate(() => child.emit("close", 0));
+    return child;
+  };
+  return { commands, spawnImpl };
+}
+
+test("a {port} simulator serves on an allocated port and is ready at its ready path", async (t) => {
+  const { commands, spawnImpl } = recordingSpawn();
+  const probes = [];
+  const fetchImpl = async (url) => {
+    probes.push(url);
+    return url.endsWith("/__ditto_sim/health") ? { ok: true, status: 200 } : { ok: false, status: 404 };
+  };
+  const { svc } = await service(t, {
+    config: PORT_CONFIG,
+    files: { "pnpm-lock.yaml": "lockfileVersion: 9\n", "node_modules/.keep": "" },
+    spawnImpl,
+    fetchImpl,
+    allocatePortImpl: async () => 43123,
+  });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "empty" }));
+  assert.match(sim.simId, /^sim_/);
+  assert.deepEqual(commands, [
+    "pnpm --filter @demo/web sim:build --port 43123",
+    "pnpm --filter @demo/web sim:start --port 43123",
+  ]);
+  assert.equal(sim.url, "http://127.0.0.1:43123/?scenario=empty");
+  assert.deepEqual(probes, ["http://127.0.0.1:43123/__ditto_sim/health"]);
+  assert.equal(svc.sims.get(sim.simId).baseUrl, "http://127.0.0.1:43123");
+});
+
+test("the default free-port allocator returns a bindable loopback port", async (t) => {
+  const { commands, spawnImpl } = recordingSpawn();
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "serve --port {port}"\n',
+    spawnImpl,
+  });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO }));
+  const port = Number(new URL(sim.url).port);
+  assert.ok(port > 0 && port < 65536);
+  assert.equal(commands[0], `serve --port ${port}`);
+});
+
+test("a route-only simulator is not ready until its ready path answers 2xx", async (t) => {
+  // The root 404s and the ready path 503s: not ready, and the error names the path.
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "serve --port {port}"\nready = "/dashboard"\n',
+    fetchImpl: async (url) => (url.endsWith("/dashboard") ? { ok: false, status: 503 } : { ok: false, status: 404 }),
+    allocatePortImpl: async () => 43124,
+    simReadyMs: 50,
+  });
+  const result = await svc.call("video_sim_start", { repo: REPO });
+  const outcome = await settle(svc, result);
+  const error = outcome.error ?? structured(result);
+  assert.equal(error.code, "video_sim_serve_failed");
+  assert.match(error.message, /\/dashboard/);
+});
+
+test("an explicit url without {port} is still used, with the default ready path", async (t) => {
+  const probes = [];
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "bun run serve"\nurl = "http://localhost:4100"\n',
+    fetchImpl: async (url) => {
+      probes.push(url);
+      return { ok: true, status: 200 };
+    },
+    allocatePortImpl: async () => assert.fail("no port is allocated without {port}"),
+  });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO }));
+  assert.equal(sim.url, "http://localhost:4100/");
+  assert.deepEqual(probes, ["http://localhost:4100/"]);
+});
+
+test("a ready value that is not a path is rejected", async (t) => {
+  for (const ready of ["https://example.com/health", "//example.com/x", "health", "/a b"]) {
+    const { svc } = await service(t, {
+      config: `[simulator]\nserve = "serve --port {port}"\nready = "${ready}"\n`,
+    });
+    assert.equal(structured(await svc.call("video_sim_start", { repo: REPO })).code, "video_sim_config_invalid", ready);
+  }
+});
+
+test("a lockfile without node_modules names the install command", async (t) => {
+  for (const [lockfile, install] of [
+    ["pnpm-lock.yaml", "pnpm install"],
+    ["bun.lock", "bun install"],
+    ["package-lock.json", "npm ci"],
+  ]) {
+    let spawned = 0;
+    const { svc } = await service(t, {
+      config: PORT_CONFIG,
+      files: { [lockfile]: "{}\n" },
+      spawnImpl: () => {
+        spawned += 1;
+        return fakeChild();
+      },
+    });
+    const error = structured(await svc.call("video_sim_start", { repo: REPO }));
+    assert.equal(error.code, "video_dependency_missing", lockfile);
+    assert.equal(error.install, install);
+    assert.match(error.message, new RegExp(`${lockfile.replace(".", "\\.")}.*${install}`));
+    assert.equal(spawned, 0);
+  }
 });

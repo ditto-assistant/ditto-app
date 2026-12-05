@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
@@ -33,6 +34,17 @@ const MAX_RUNNING_JOBS = 4;
 const PROJECT_INPUTS = ["video.json", "record.ts", "music.strudel", "scenes"];
 const SIM_OPS = new Set(["scenario", "setFlags", "override", "clock", "latency", "emit"]);
 const DEFAULT_SIM_URL = "http://127.0.0.1:3011";
+// `ready` is a path on the simulator, e.g. "/__ditto_sim/health".
+const SIM_READY_PATH = /^\/(?!\/)[^\s#\\]*$/;
+// A checkout with one of these but no node_modules cannot build or serve.
+const LOCKFILES = [
+  ["pnpm-lock.yaml", "pnpm install"],
+  ["bun.lock", "bun install"],
+  ["bun.lockb", "bun install"],
+  ["package-lock.json", "npm ci"],
+  ["npm-shrinkwrap.json", "npm ci"],
+  ["yarn.lock", "yarn install"],
+];
 
 const SETTINGS_FILE = "video-studio.json";
 
@@ -252,8 +264,8 @@ function repoKeyFromRemote(url) {
 }
 
 // Minimal TOML reader for one table of string/number/boolean keys. Enough for
-// `[simulator] build = "..." serve = "..." url = "..."`; anything else in the
-// file is ignored.
+// `[simulator] build = "..." serve = "..." ready = "..." url = "..."`; anything
+// else in the file is ignored.
 function readTomlTable(text, table) {
   const out = {};
   let current = null;
@@ -287,6 +299,29 @@ function readTomlTable(text, table) {
     if (parsed !== undefined) out[kv[1]] = parsed;
   }
   return out;
+}
+
+// A free port on the loopback interface for a `{port}` simulator. The port is
+// released before the serve command binds it; a race there fails readiness.
+function freeLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+// The install command for a checkout whose lockfile has no node_modules, or
+// null when its dependencies look installed (or it has no lockfile).
+function missingNodeModules(repoDir) {
+  if (fs.existsSync(path.join(repoDir, "node_modules"))) return null;
+  for (const [file, install] of LOCKFILES)
+    if (fs.existsSync(path.join(repoDir, file))) return { lockfile: file, install };
+  return null;
 }
 
 function isLoopbackHttpUrl(raw) {
@@ -501,6 +536,7 @@ class VideoService {
     quickCallMs = QUICK_CALL_MS,
     uploadTimeoutMs = UPLOAD_TIMEOUT_MS,
     maxRunningJobs = MAX_RUNNING_JOBS,
+    allocatePortImpl = freeLoopbackPort,
   } = {}) {
     this.settings = settings || new VideoStudioSettings({ userDataDir });
     this.workRoot = workRoot;
@@ -518,6 +554,7 @@ class VideoService {
     this.quickCallMs = quickCallMs;
     this.uploadTimeoutMs = uploadTimeoutMs;
     this.maxRunningJobs = maxRunningJobs;
+    this.allocatePort = allocatePortImpl;
     this.quickCalls = new Set(); // AbortControllers of in-flight quick engine calls
     this.deliveredMp4 = new Map(); // delivery key -> MP4 artifact id, kept until the SRT lands
     this.refreshCredentials = null;
@@ -966,14 +1003,23 @@ class VideoService {
     const config = readTomlTable(text, "simulator");
     if (typeof config.serve !== "string" || !config.serve.trim())
       fail("video_sim_config_missing", "[simulator] in .ditto/config.toml needs a serve command.");
+    const build = typeof config.build === "string" && config.build.trim() ? config.build : null;
+    // `serve = "... --port {port}"`: Desktop picks a free loopback port and
+    // serves there. Without {port}, the explicit (or default) url is used.
+    const usesPort = config.serve.includes("{port}") || Boolean(build?.includes("{port}"));
     const url = typeof config.url === "string" ? config.url : DEFAULT_SIM_URL;
-    if (!isLoopbackHttpUrl(url))
+    if (!usesPort && !isLoopbackHttpUrl(url))
       fail("video_sim_config_invalid", "[simulator] url must be an http://127.0.0.1 or localhost URL.");
+    const ready = config.ready === undefined ? "/" : config.ready;
+    if (typeof ready !== "string" || !SIM_READY_PATH.test(ready))
+      fail("video_sim_config_invalid", '[simulator] ready must be a path on the simulator, such as "/__ditto_sim/health".');
     const head = (await this.git(repoDir, ["rev-parse", "HEAD"]).catch(() => "")).trim();
     return {
-      build: typeof config.build === "string" && config.build.trim() ? config.build : null,
+      build,
       serve: config.serve,
-      url,
+      usesPort,
+      url: usesPort ? null : url,
+      ready,
       controlApiVersion: Number.isInteger(config.control_api_version) ? config.control_api_version : 1,
       fingerprint: sha256(`${head}\n${text}`),
     };
@@ -1034,7 +1080,10 @@ class VideoService {
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    fail("video_sim_serve_failed", "The simulator did not answer within 3 minutes.");
+    fail(
+      "video_sim_serve_failed",
+      `The simulator did not answer ${new URL(url).pathname} with a 2xx status within ${Math.round(this.simReadyMs / 1000)} seconds. Set [simulator] ready to a path it serves.`,
+    );
   }
 
   async simStart(args) {
@@ -1042,23 +1091,43 @@ class VideoService {
     if (args.scenario !== undefined && (typeof args.scenario !== "string" || !SLUG.test(args.scenario)))
       fail("video_invalid_arguments", "scenario must match the slug pattern.");
     const config = await this.simulatorConfig(repoDir);
+    const deps = missingNodeModules(repoDir);
+    if (deps)
+      fail(
+        "video_dependency_missing",
+        `The checkout has ${deps.lockfile} but no node_modules. Install its dependencies in the repo first: ${deps.install}`,
+        { dependency: "node_modules", install: deps.install },
+      );
     const job = await this.startJob(
       "video_sim_start",
       args.repo,
       { scenario: args.scenario ?? null, inputs: config.fingerprint },
       async ({ signal }) => {
-        for (const sim of this.sims.values())
-          if (sim.baseUrl === config.url) this.stopSim(sim.id, "replaced");
-        if (config.build) await this.runShell(config.build, repoDir, signal);
-        const { child, killTree } = this.spawnShell(config.serve, repoDir, null);
+        let { build, serve, url: baseUrl } = config;
+        if (config.usesPort) {
+          const port = await this.allocatePort();
+          if (!Number.isInteger(port) || port < 1 || port > 65535)
+            fail("video_sim_serve_failed", "No free local port for the simulator.");
+          baseUrl = `http://127.0.0.1:${port}`;
+          serve = serve.replaceAll("{port}", String(port));
+          build = build?.replaceAll("{port}", String(port)) ?? null;
+        } else {
+          // A fixed url: an older simulator there would answer for this one.
+          for (const sim of this.sims.values()) if (sim.baseUrl === baseUrl) this.stopSim(sim.id, "replaced");
+        }
+        if (signal.aborted) fail("video_job_cancelled", "Cancelled.");
+        if (build) await this.runShell(build, repoDir, signal);
+        const { child, killTree } = this.spawnShell(serve, repoDir, null);
         const id = `sim_${randomUUID().replace(/-/g, "")}`;
-        const url = new URL(config.url);
+        const url = new URL(baseUrl);
         if (args.scenario) url.searchParams.set("scenario", args.scenario);
-        const sim = { id, repo: args.repo, url: url.toString(), baseUrl: config.url, child, killTree, jobKey: null };
+        const sim = { id, repo: args.repo, url: url.toString(), baseUrl, child, killTree, jobKey: null };
         this.sims.set(id, sim);
         child.once("close", () => this.stopSim(id, "exited"));
         try {
-          await this.waitForUrl(config.url, signal, child);
+          // Readiness is a 2xx at `ready` (default "/"). A simulator whose
+          // root is not a page names a route that is, e.g. its health check.
+          await this.waitForUrl(new URL(config.ready, baseUrl).toString(), signal, child);
         } catch (error) {
           this.stopSim(id, "failed");
           throw error;
@@ -1243,6 +1312,9 @@ class VideoService {
       `${project.repo}#${project.slug}`,
       { simId: sim.id, scenes: args.scenes ?? null, inputs },
       async ({ signal, progress }) => {
+        // A cancel that landed before this callback ran has no event left to
+        // fire, so check first.
+        if (signal.aborted) fail("video_job_cancelled", "Cancelled.");
         // Stopping the simulator also stops a recording that replays its journal.
         const controller = new AbortController();
         const onAbort = () => controller.abort(signal.reason);
