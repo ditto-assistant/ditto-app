@@ -13,13 +13,13 @@ because the simulator build, Playwright, ffmpeg and OmniSynth all run there.
 The Local Computers project (epic DITTO-3253) already ships the channel that
 does this:
 
-| Piece | Where | What Video Studio reuses |
-|---|---|---|
+| Piece                     | Where                                                                                                                        | What Video Studio reuses                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Device-bound relay socket | backend `pkg/services/desktopcomputer` (`GET /api/v5/desktop/computer/ws`); Desktop `desktop/runtime/src/computer-relay.cjs` | Transport. The Mac connects outbound only. Auth is user Bearer plus a per-device key challenge against an enrolled, non-revoked `hosts` row. Calls cross API replicas over private chatbroker wake topics |
-| Turn sessions | `desktopcomputer.TurnSession` (`open` / `call` / `close` frames keyed by `turnID`) | One session per chat turn per Mac |
-| Policy executor | `desktopcomputer.Executor` with `computerpolicy` | Kill switches, Take over arbitration, classification, scoped expiring grants, per-action approval cards, `computer_actions` audit, Stop all |
-| Mac-local policy | `computer-local-policy.cjs` (local STOP, denied apps) | A local STOP also stops video tools |
-| Tool exposure to agents | backend `pkg/api/v2/chat_local_computers.go` (named tools, `computer` target param, prompt context) | Same registration and target resolution |
+| Turn sessions             | `desktopcomputer.TurnSession` (`open` / `call` / `close` frames keyed by `turnID`)                                           | One session per chat turn per Mac                                                                                                                                                                         |
+| Policy executor           | `desktopcomputer.Executor` with `computerpolicy`                                                                             | Kill switches, Take over arbitration, classification, scoped expiring grants, per-action approval cards, `computer_actions` audit, Stop all                                                               |
+| Mac-local policy          | `computer-local-policy.cjs` (local STOP, denied apps)                                                                        | A local STOP also stops video tools                                                                                                                                                                       |
+| Tool exposure to agents   | backend `pkg/api/v2/chat_local_computers.go` (named tools, `computer` target param, prompt context)                          | Same registration and target resolution                                                                                                                                                                   |
 
 Video Studio adds **tools to that relay**, not a channel. The older
 `/api/v5/desktop/tools/ws` lease relay (OmniSynth music turns) is not device
@@ -33,22 +33,22 @@ The cloud-facing names are `video_*`. The same names go over the wire in
 selected computer). Every tool also takes `slug`, the video project, except
 the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`.
 
-| Tool | Input → output | Class | Mode |
-|---|---|---|---|
-| `video_sim_start` | `{repo, scenario?}` → `{simId, url, controlApiVersion}` | act | job |
-| `video_sim_stop` | `{simId}` → `{ok}` | act | sync |
-| `video_sim_snapshot` | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}` | observe | sync |
-| `video_sim_control` | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}` | act | sync |
-| `video_scene_write` | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`) | act | sync |
-| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}` | act | sync |
-| `video_scene_record` | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}` | act | job |
-| `video_voice_render` | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}` | act | job |
-| `video_music_render` | `{slug, strudel?}` → `{file, lufs, durationSec}` (OmniSynth CLI `render --json`) | act | job |
-| `video_cut_build` | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}` | act | job |
-| `video_cut_inspect` | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}` | observe | sync |
-| `video_cut_qa` | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}` | observe | sync |
-| `video_deliver` | `{slug, title}` → `{mp4ArtifactId, srtArtifactId}` | act | job |
-| `video_job_status` | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}` | observe | sync |
+| Tool                    | Input → output                                                                           | Class   | Mode |
+| ----------------------- | ---------------------------------------------------------------------------------------- | ------- | ---- |
+| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                  | act     | job  |
+| `video_sim_stop`        | `{simId}` → `{ok}`                                                                       | act     | sync |
+| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                    | observe | sync |
+| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}` | act     | sync |
+| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                      | act     | sync |
+| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                   | act     | sync |
+| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                    | act     | job  |
+| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                               | act     | job  |
+| `video_music_render`    | `{slug, strudel?}` → `{file, lufs, durationSec}` (OmniSynth CLI `render --json`)         | act     | job  |
+| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                   | act     | job  |
+| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                   | observe | sync |
+| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                 | observe | sync |
+| `video_deliver`         | `{slug, title}` → `{mp4ArtifactId, srtArtifactId}`                                       | act     | job  |
+| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                         | observe | sync |
 
 `video_deliver` uploads only the finished MP4 and SRT of that slug, and only
 to the user's own Library (§4). It is never a third-party publish, so it is
@@ -100,6 +100,7 @@ All of these must pass, in this order:
    - Each tool checks its own arguments (below).
 
 **Path confinement.** The cloud never sends a filesystem path.
+
 - `repo` is a key (`owner/name`). It resolves only to a checkout the user
   registered on that Mac for Video Studio.
 - `slug` matches `^[a-z0-9][a-z0-9-]{0,63}$`.
@@ -120,23 +121,23 @@ returns the tools that are actually available.
 The Mac calls the API over HTTPS with the signed-in user's token, the same
 token the relay uses. It opens no new socket.
 
-| Need | Endpoint | Notes |
-|---|---|---|
-| Narration | `POST /api/v5/media/tts` (DITTO-3583) | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio` |
-| Library delivery | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text) | The result names the artifact IDs. The cloud agent links them in chat |
-| Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584) | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls |
-| Music composition | OmniSynth `compose` on Ditto Router | Unchanged. `render` is local and free |
+| Need                 | Endpoint                                                                                          | Notes                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Narration            | `POST /api/v5/media/tts` (DITTO-3583)                                                             | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio` |
+| Library delivery     | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text) | The result names the artifact IDs. The cloud agent links them in chat                                                       |
+| Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584)                                               | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls                |
+| Music composition    | OmniSynth `compose` on Ditto Router                                                               | Unchanged. `render` is local and free                                                                                       |
 
 ## 5. Threat model
 
-| Threat | Control |
-|---|---|
-| A stolen or replayed user token drives someone's Mac | Device-key challenge on every relay connection, and revocation from the phone (DITTO-3254). Tokens alone grant nothing |
-| A prompt-injected agent spends credits or overwrites files | `act` approval or a short scoped grant per Mac. Path confinement. Repo commands only from committed config. TTS billing is visible per job |
-| Customer repo code runs on the Mac | It runs only when the user starts it, from a repo the user registered. There is no network access beyond the recorder's allowlist, and no secrets in the simulator env |
-| Exfiltration through results | Results are schema-checked JSON and small images. Files leave only by `video_deliver`, to the user's own Library |
-| A runaway job | Local STOP and Stop all cancel jobs. Each job has a hard wall-clock limit (30 min) |
-| A cross-user request | Hub routing is keyed by `(userID, hostID)`. A host must be owned and enrolled (`lookupOwnedEnrolledHost`) |
+| Threat                                                     | Control                                                                                                                                                                |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A stolen or replayed user token drives someone's Mac       | Device-key challenge on every relay connection, and revocation from the phone (DITTO-3254). Tokens alone grant nothing                                                 |
+| A prompt-injected agent spends credits or overwrites files | `act` approval or a short scoped grant per Mac. Path confinement. Repo commands only from committed config. TTS billing is visible per job                             |
+| Customer repo code runs on the Mac                         | It runs only when the user starts it, from a repo the user registered. There is no network access beyond the recorder's allowlist, and no secrets in the simulator env |
+| Exfiltration through results                               | Results are schema-checked JSON and small images. Files leave only by `video_deliver`, to the user's own Library                                                       |
+| A runaway job                                              | Local STOP and Stop all cancel jobs. Each job has a hard wall-clock limit (30 min)                                                                                     |
+| A cross-user request                                       | Hub routing is keyed by `(userID, hostID)`. A host must be owned and enrolled (`lookupOwnedEnrolledHost`)                                                              |
 
 ## 6. Offline and failure behaviour
 
