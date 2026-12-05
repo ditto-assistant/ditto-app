@@ -36,6 +36,7 @@ function isAllowedApiBase(raw, allowLocal = false) {
 function createComputerRelayHost({
   userDataDir,
   getComputerService,
+  getBrowserDriver = null,
   getVideoService = null,
   emit = () => {},
   logError = () => {},
@@ -84,10 +85,20 @@ function createComputerRelayHost({
   function status() {
     const base = relay ? relay.status() : lastState
     const service = getComputerService?.()
+    const browserDriver =
+      typeof getBrowserDriver === "function" ? getBrowserDriver() : null
     const video = videoService()
     // Video Studio alone also keeps the relay up (video_* tools only).
-    const serviceEnabled = Boolean(service?.enabled || video?.enabled)
-    const localStopped = Boolean(service?.localPolicy?.status().localStopped)
+    const serviceEnabled = Boolean(
+      service?.enabled || browserDriver?.enabled || video?.enabled
+    )
+    const localStopped = Boolean(
+      (
+        service?.localPolicy ||
+        browserDriver?.localPolicy ||
+        video?.localPolicy
+      )?.status().localStopped
+    )
     const state = base.connected
       ? "connected"
       : base.connecting
@@ -159,17 +170,21 @@ function createComputerRelayHost({
       return status()
     }
     const service = getComputerService?.()
+    const browserDriver =
+      typeof getBrowserDriver === "function" ? getBrowserDriver() : null
     const video = videoService()
-    if (!service || (!service.enabled && !video?.enabled)) {
+    const policy =
+      service?.localPolicy || browserDriver?.localPolicy || video?.localPolicy
+    if (policy?.status().localStopped) {
+      stopRelay("Local computer control is stopped on this Mac.")
+      return status()
+    }
+    if (!service?.enabled && !browserDriver?.enabled && !video?.enabled) {
       stopRelay("Computer Use is not enabled on this Mac.")
       return status()
     }
     // Narration and Library delivery call the API with the same token.
     video?.setCredentials?.({ token: creds.token, apiBase: creds.apiBase })
-    if (service.localPolicy?.status().localStopped) {
-      stopRelay("Local computer control is stopped on this Mac.")
-      return status()
-    }
 
     const identity =
       (typeof getDeviceIdentity === "function"
@@ -220,8 +235,15 @@ function createComputerRelayHost({
       },
       logError,
     })
+    if (
+      browserDriver &&
+      typeof browserDriver.createLiveViewSource === "function"
+    ) {
+      liveStream.registerSource("browser", browserDriver.createLiveViewSource())
+    }
     relay = new ComputerRelay({
       service,
+      browserDriver,
       apiBase: creds.apiBase,
       uid: creds.uid,
       hostId: resolvedHostId,

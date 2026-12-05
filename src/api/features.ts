@@ -147,6 +147,12 @@ export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
 // review conversations. Ships OFF globally; fails closed while unresolved.
 export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
 
+// Mobile device egress tunneling (DITTO-3595): opt-in Settings controls and
+// native iOS foreground / Android dataSync foreground service tunnel for
+// routing the caller's own cloud browser through their phone. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_MOBILE_EGRESS_TUNNEL = "mobile_egress_tunnel"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

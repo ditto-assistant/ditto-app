@@ -10,7 +10,7 @@
  */
 import { resolve } from "node:path"
 import type { Page } from "playwright"
-import { launch, newPage, openDittoChat, Scene, setCursor, SIM_URL, sleep } from "../../scripts/record-lib"
+import { launch, newPage, openDittoChat, Scene, setCursor, SIM_URL, sleep } from "../../../../../packages/video-engine/src/record-lib"
 
 const W = resolve(process.argv[2] ?? ".tmp/demo-video/memory-graph")
 const SIM = `${SIM_URL}/?demo`

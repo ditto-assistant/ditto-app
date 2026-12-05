@@ -1,0 +1,691 @@
+/**
+ * The Desktop-facing commands: scene-compile, manifest-patch, sim-snapshot,
+ * sim-control and inspect, through the real CLI where it matters. The
+ * browser and ffmpeg tests run against a tiny local simulator and a generated
+ * test clip, and skip only when Playwright Chromium or ffmpeg is absent.
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+
+import { parseAt } from "./inspect"
+import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
+import {
+  compileSteps,
+  GENERATED,
+  sceneModule,
+  StepError,
+} from "./scene-compile"
+import { simOrigin, simRoute } from "./sim"
+
+const BIN = resolve(import.meta.dir, "../bin/video-engine")
+const EXAMPLES = resolve(
+  import.meta.dir,
+  "../../../.agents/skills/demo-video/examples"
+)
+
+function cli(...args: string[]) {
+  const r = Bun.spawnSync([BIN, ...args, "--json"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const lines = r.stdout.toString().trim().split("\n")
+  expect(lines).toHaveLength(1)
+  return {
+    code: r.exitCode,
+    out: JSON.parse(lines[0]),
+    stderr: r.stderr.toString(),
+  }
+}
+
+const tmp = (p = "video-engine-") => mkdtempSync(join(tmpdir(), p))
+const json = (dir: string, name: string, v: unknown) => {
+  const f = join(dir, name)
+  writeFileSync(f, JSON.stringify(v))
+  return f
+}
+
+const MANIFEST = {
+  output: "Demo.mp4",
+  vo: { s1: "First line.", s2: "Second line." },
+  chrome: { app: { url: "app.example.test" } },
+  scenes: [
+    { name: "s1", vo: "s1", chrome: "app" },
+    { name: "s2", vo: "s2", chrome: "app" },
+  ],
+}
+
+function hasChromium() {
+  const cache = join(homedir(), "Library/Caches/ms-playwright")
+  const linux = join(homedir(), ".cache/ms-playwright")
+  return [cache, linux].some(
+    (d) => existsSync(d) && readdirSync(d).some((e) => e.startsWith("chromium"))
+  )
+}
+const hasFfmpeg = !!Bun.which("ffmpeg") && !!Bun.which("ffprobe")
+
+describe("manifest-patch", () => {
+  test("applies every RFC 6902 op to a copy", () => {
+    const doc = { a: 1, list: [1, 2], o: { "x/y": true } }
+    const out = applyPatch(doc, [
+      { op: "add", path: "/list/-", value: 3 },
+      { op: "add", path: "/list/0", value: 0 },
+      { op: "replace", path: "/a", value: 2 },
+      { op: "copy", from: "/a", path: "/b" },
+      { op: "move", from: "/b", path: "/c" },
+      { op: "remove", path: "/o/x~1y" },
+      { op: "test", path: "/list", value: [0, 1, 2, 3] },
+    ])
+    expect(out).toEqual({ a: 2, c: 2, list: [0, 1, 2, 3], o: {} })
+    expect(doc).toEqual({ a: 1, list: [1, 2], o: { "x/y": true } })
+  })
+
+  test("names the failing operation", () => {
+    expect(() =>
+      applyPatch({ a: 1 }, [{ op: "test", path: "/a", value: 2 }])
+    ).toThrow("operation 0: /a: test failed")
+    expect(() => applyPatch({}, [{ op: "remove", path: "/nope" }])).toThrow(
+      PatchError
+    )
+    expect(() =>
+      applyPatch({ l: [] }, [{ op: "add", path: "/l/5", value: 1 }])
+    ).toThrow("out of range")
+    expect(() => applyPatch({}, [{ op: "eval", path: "" }])).toThrow(
+      "op must be one of"
+    )
+    expect(() =>
+      applyPatch({ a: { b: 1 } }, [{ op: "move", from: "/a", path: "/a/b/c" }])
+    ).toThrow("into itself")
+    expect(() => applyPatch({}, [])).toThrow("non-empty")
+  })
+
+  test("every example manifest validates", () => {
+    for (const dir of readdirSync(EXAMPLES)) {
+      const m = JSON.parse(
+        readFileSync(join(EXAMPLES, dir, "video.json"), "utf8")
+      )
+      expect({ dir, errors: validateManifest(m) }).toEqual({ dir, errors: [] })
+    }
+  })
+
+  test("validation catches what the build would trip on", () => {
+    const errors = validateManifest({
+      output: "../x.mp4",
+      intro: "/etc/intro.mp4",
+      vo: { s1: "" },
+      outroVo: "missing",
+      chrome: { app: {} },
+      scenes: [
+        { name: "s1", vo: "s9", chrome: "web" },
+        { name: "s1" },
+        { name: "bad name" },
+      ],
+    })
+    expect(errors).toEqual([
+      "/output must be a file name ending in .mp4",
+      "/intro must be a relative path inside the project",
+      "/vo/s1 must be non-empty text",
+      "/outroVo must name a /vo line",
+      "/scenes/0/vo must name a /vo line",
+      "/scenes/0/chrome web is not in /chrome",
+      "/scenes/1/name s1 is a duplicate",
+      "/scenes/2/name must be letters, digits, - and _",
+    ])
+  })
+
+  test("CLI: a valid patch is written, an invalid one changes nothing", () => {
+    const dir = tmp()
+    const manifest = json(dir, "video.json", MANIFEST)
+    const good = cli(
+      "manifest-patch",
+      dir,
+      "--patch",
+      json(dir, "p1.json", [{ op: "replace", path: "/vo/s1", value: "New." }])
+    )
+    expect(good.code).toBe(0)
+    expect(good.out).toMatchObject({
+      ok: true,
+      command: "manifest-patch",
+      result: { ok: true, errors: [] },
+    })
+    expect(JSON.parse(readFileSync(manifest, "utf8")).vo.s1).toBe("New.")
+
+    const before = readFileSync(manifest, "utf8")
+    const bad = cli(
+      "manifest-patch",
+      dir,
+      "--patch",
+      json(dir, "p2.json", [{ op: "remove", path: "/vo/s2" }])
+    )
+    expect(bad.code).toBe(0)
+    expect(bad.out.result).toEqual({
+      ok: false,
+      errors: ["/scenes/1/vo must name a /vo line"],
+    })
+    expect(readFileSync(manifest, "utf8")).toBe(before)
+
+    const unreadable = cli(
+      "manifest-patch",
+      dir,
+      "--patch",
+      join(dir, "missing.json")
+    )
+    expect(unreadable.out.result).toEqual({
+      ok: false,
+      errors: ["the patch file is not valid JSON"],
+    })
+    expect(cli("manifest-patch", dir).out.error).toMatchObject({
+      code: "usage",
+      exitCode: 2,
+    })
+
+    // A new project: the patch builds the manifest from {}.
+    const fresh = tmp()
+    const created = cli(
+      "manifest-patch",
+      fresh,
+      "--patch",
+      json(fresh, "p.json", [{ op: "add", path: "", value: MANIFEST }])
+    )
+    expect(created.out.result).toEqual({ ok: true, errors: [] })
+    expect(JSON.parse(readFileSync(join(fresh, "video.json"), "utf8"))).toEqual(
+      MANIFEST
+    )
+    const partial = cli(
+      "manifest-patch",
+      fresh,
+      "--patch",
+      json(fresh, "q.json", [{ op: "remove", path: "/output" }])
+    )
+    expect(partial.out.result.ok).toBe(false)
+  })
+})
+
+describe("scene-compile", () => {
+  test("compiles each action to the Scene API", () => {
+    expect(
+      compileSteps([
+        { click: { role: "button", name: "Settings", exact: true }, ms: 750 },
+        { type: "hello", into: { placeholder: "Message" }, min: 30, max: 60 },
+        { hold: 800 },
+        { scroll: { text: "Result" }, block: "start" },
+        { ev: "success" },
+        { url: "/settings?tab=a", show: "app.example.test/settings" },
+        { click: { testId: "send" }, ms: 500, pause: 200 },
+        { click: { css: "#x" } },
+        { url: "/b" },
+        { click: { label: "Name", nth: 2 } },
+      ])
+    ).toEqual([
+      'await s.click(page.getByRole("button", {"name":"Settings","exact":true}).first(), 750)',
+      'await s.click(page.getByPlaceholder("Message").first())',
+      'await s.type("hello", 30, 60)',
+      "await s.hold(800)",
+      'await lib.scrollTo(page.getByText("Result").first(), "start")',
+      's.ev("success")',
+      'await lib.simGoto(page, "/settings?tab=a")',
+      's.ev("url", "app.example.test/settings")',
+      'await s.click(page.getByTestId("send").first(), 500, 200)',
+      'await s.click(page.locator("#x").first())',
+      'await lib.simGoto(page, "/b")',
+      's.ev("url", lib.addressFor("/b"))',
+      'await s.click(page.getByLabel("Name").nth(2))',
+    ])
+  })
+
+  test("strings are literals, never code", () => {
+    const [line] = compileSteps([{ type: '"); process.exit(1); ("' }])
+    expect(line).toBe('await s.type("\\"); process.exit(1); (\\"", 40, 95)')
+  })
+
+  test("rejects malformed steps", () => {
+    const bad: [unknown, string][] = [
+      [[], "1 to 500"],
+      [[{ click: { role: "button" }, hold: 1 }], "exactly one of"],
+      [[{ click: { role: "button", css: "a" } }], "exactly one of role"],
+      [[{ click: { role: "Button()" } }], "ARIA role"],
+      [[{ click: { text: "a", name: "b" } }], "name is not allowed"],
+      [[{ hold: -1 }], "milliseconds"],
+      [[{ hold: 1, extra: 1 }], "extra is not allowed with hold"],
+      [[{ url: "https://evil.example" }], "app path"],
+      [[{ url: "//evil.example" }], "app path"],
+      [[{ ev: "Bad Cue" }], "cue name"],
+      [[{ scroll: { text: "a" }, block: "middle" }], "start, center or end"],
+      [[{ type: "a", min: 90, max: 10 }], "at least min"],
+    ]
+    for (const [steps, msg] of bad)
+      expect(() => compileSteps(steps)).toThrow(msg)
+    expect(() => compileSteps([{ hold: "1" }])).toThrow(StepError)
+  })
+
+  test("the generated module runs against the Scene API", async () => {
+    const dir = tmp()
+    const file = join(dir, "s1.ts")
+    writeFileSync(
+      file,
+      sceneModule("s1", [
+        { click: { role: "button", name: "Go" } },
+        { type: "hi" },
+        { ev: "send" },
+        { url: "/x" },
+      ])
+    )
+    const calls: unknown[] = []
+    const loc = (sel: string) => ({
+      first: () => `loc:${sel}`,
+      nth: (n: number) => `loc:${sel}#${n}`,
+    })
+    const page = {
+      getByRole: (r: string, o: { name: string }) => loc(`${r}:${o.name}`),
+    }
+    const s = {
+      click: async (...a: unknown[]) => calls.push(["click", ...a]),
+      type: async (...a: unknown[]) => calls.push(["type", ...a]),
+      hold: async (ms: number) => calls.push(["hold", ms]),
+      ev: (...a: unknown[]) => calls.push(["ev", ...a]),
+    }
+    const lib = {
+      simGoto: async (_p: unknown, r: string) => calls.push(["goto", r]),
+      addressFor: (r: string) => `sim.test${r}`,
+    }
+    const mod = await import(file)
+    await mod.default({ s, page, lib })
+    expect(calls).toEqual([
+      ["click", "loc:button:Go"],
+      ["type", "hi", 40, 95],
+      ["ev", "send"],
+      ["goto", "/x"],
+      ["ev", "url", "sim.test/x"],
+    ])
+    expect(mod.steps).toHaveLength(4)
+  })
+
+  test("CLI writes scenes/<name>.ts and a generated record.ts, keeps a hand-written one", () => {
+    const dir = tmp()
+    const steps = json(dir, "steps.json", [{ hold: 100 }])
+    const r = cli("scene-compile", dir, "--scene", "s1", "--steps", steps)
+    expect(r.code).toBe(0)
+    expect(r.out.result).toEqual({
+      file: join(dir, "scenes/s1.ts"),
+      record: "generated",
+    })
+    expect(
+      readFileSync(join(dir, "record.ts"), "utf8").startsWith(GENERATED)
+    ).toBe(true)
+    expect(readFileSync(join(dir, "scenes/s1.ts"), "utf8")).not.toContain(
+      homedir()
+    )
+
+    writeFileSync(join(dir, "record.ts"), "// mine\n")
+    expect(
+      cli("scene-compile", dir, "--scene", "s2", "--steps", steps).out.result
+        .record
+    ).toBe("kept")
+    expect(readFileSync(join(dir, "record.ts"), "utf8")).toBe("// mine\n")
+
+    const bad = cli(
+      "scene-compile",
+      dir,
+      "--scene",
+      "s3",
+      "--steps",
+      json(dir, "bad.json", [{ hold: "x" }])
+    )
+    expect(bad.code).toBe(2)
+    expect(bad.out.error).toMatchObject({ code: "invalid_steps", exitCode: 2 })
+    expect(existsSync(join(dir, "scenes/s3.ts"))).toBe(false)
+    expect(
+      cli("scene-compile", dir, "--scene", "../x", "--steps", steps).out.error
+        .code
+    ).toBe("invalid_steps")
+    expect(
+      cli("scene-compile", dir, "--steps", steps).out.error.message
+    ).toContain("needs --scene")
+  })
+})
+
+describe("sim argument checks", () => {
+  test("the simulator must be on this machine, routes stay on it", () => {
+    expect(simOrigin("http://127.0.0.1:3011/?demo")).toBe(
+      "http://127.0.0.1:3011"
+    )
+    expect(simOrigin("http://localhost:5173")).toBe("http://localhost:5173")
+    expect(() => simOrigin("https://app.example.com")).toThrow(
+      "127.0.0.1 or localhost"
+    )
+    expect(() => simOrigin("file:///etc/passwd")).toThrow()
+    expect(simRoute("http://127.0.0.1:1", "/a?b=1")).toBe(
+      "http://127.0.0.1:1/a?b=1"
+    )
+    expect(() => simRoute("http://127.0.0.1:1", "//evil.example/")).toThrow(
+      "app path"
+    )
+    expect(() =>
+      simRoute("http://127.0.0.1:1", "http://evil.example/")
+    ).toThrow("app path")
+  })
+
+  test("CLI: the sim commands take no project dir and validate the op", () => {
+    expect(
+      cli(
+        "sim-control",
+        "/p",
+        "--sim-url",
+        "http://127.0.0.1:1",
+        "--op",
+        "scenario"
+      ).out.error.message
+    ).toContain("takes no <project-dir>")
+    expect(
+      cli("sim-control", "--sim-url", "http://127.0.0.1:1", "--op", "eval").out
+        .error
+    ).toMatchObject({
+      code: "usage",
+      exitCode: 2,
+    })
+    expect(
+      cli(
+        "sim-snapshot",
+        "--sim-url",
+        "https://example.com",
+        "--out",
+        "/tmp/x.jpg"
+      ).out.error.code
+    ).toBe("usage")
+    expect(
+      cli(
+        "sim-snapshot",
+        "--sim-url",
+        "http://127.0.0.1:1",
+        "--out",
+        "/tmp/x.jpg",
+        "--max-bytes",
+        "5"
+      ).out.error.message
+    ).toContain("--max-bytes")
+  })
+})
+
+// A stand-in simulator (fixtures/fake-sim.ts) in its own process, since the
+// CLI runs synchronously here: control API state lives in the page, a slow
+// request stays in flight, and a third-party fetch must be blocked.
+describe.skipIf(!hasChromium())(
+  "sim-snapshot, sim-control and record against a running simulator",
+  () => {
+    let server: Bun.Subprocess<"ignore", "pipe", "inherit">
+    let url: string
+    beforeAll(async () => {
+      server = Bun.spawn(
+        [process.execPath, resolve(import.meta.dir, "fixtures/fake-sim.ts")],
+        { stdout: "pipe" }
+      )
+      const reader = server.stdout.getReader()
+      let text = ""
+      while (!text.includes("\n"))
+        text += new TextDecoder().decode((await reader.read()).value)
+      reader.releaseLock()
+      url = text.trim()
+    })
+    afterAll(() => server.kill())
+    const port = () => new URL(url).port
+
+    test("sim-control runs the op and journals stateful ones", () => {
+      const dir = tmp()
+      const journal = join(dir, "sim.journal")
+      const r = cli(
+        "sim-control",
+        "--sim-url",
+        url,
+        "--op",
+        "scenario",
+        "--args",
+        json(dir, "a.json", { name: "busy" }),
+        "--journal",
+        journal
+      )
+      expect(r.code).toBe(0)
+      expect(r.out).toMatchObject({
+        ok: true,
+        command: "sim-control",
+        result: { ok: true, state: { scenario: "busy" } },
+      })
+      expect(r.out.project).toBeUndefined()
+
+      // A fresh page: the journal carries the scenario into the next call.
+      const f = cli(
+        "sim-control",
+        "--sim-url",
+        url,
+        "--op",
+        "setFlags",
+        "--args",
+        json(dir, "b.json", { beta: true }),
+        "--journal",
+        journal
+      )
+      expect(f.out.result.state).toEqual({
+        scenario: "busy",
+        flags: { beta: true },
+      })
+
+      const e = cli(
+        "sim-control",
+        "--sim-url",
+        url,
+        "--op",
+        "emit",
+        "--args",
+        json(dir, "c.json", { type: "ping" }),
+        "--journal",
+        journal
+      )
+      expect(e.out.result.ok).toBe(true)
+      expect(
+        readFileSync(journal, "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l).op)
+      ).toEqual(["scenario", "setFlags"])
+
+      const u = cli(
+        "sim-control",
+        "--sim-url",
+        url,
+        "--op",
+        "latency",
+        "--args",
+        json(dir, "d.json", { ms: 5 })
+      )
+      expect(u.code).toBe(2)
+      expect(u.out.error.code).toBe("sim_op_unsupported")
+    })
+
+    test("sim-snapshot returns the tree, a JPEG under max-bytes and in-flight requests", () => {
+      const dir = tmp()
+      const journal = join(dir, "sim.journal")
+      writeFileSync(
+        journal,
+        `${JSON.stringify({ op: "scenario", args: { name: "replayed" } })}\n`
+      )
+      const out = join(dir, "shot.jpg")
+      const r = cli(
+        "sim-snapshot",
+        "--sim-url",
+        url,
+        "--route",
+        "/settings",
+        "--out",
+        out,
+        "--max-bytes",
+        "40000",
+        "--journal",
+        journal
+      )
+      expect(r.code).toBe(0)
+      const res = r.out.result
+      expect(res.screenshot).toBe(out)
+      expect(statSync(out).size).toBeLessThanOrEqual(40_000)
+      expect(readFileSync(out).subarray(0, 2)).toEqual(
+        Buffer.from([0xff, 0xd8])
+      )
+      expect(res.a11yTree).toContain('heading "Sim /settings"')
+      expect(res.a11yTree).toContain('button "Go"')
+      expect(res.inflight.map((x: { path: string }) => x.path)).toContain(
+        "/slow"
+      )
+      expect(JSON.stringify(res.inflight)).not.toContain("third-party")
+      // The journal was replayed on the routed page.
+      expect(res.a11yTree).toContain('\\"scenario\\":\\"replayed\\"')
+    })
+
+    test("record runs the generated record.ts with the journal replayed", () => {
+      const dir = tmp()
+      writeFileSync(join(dir, "video.json"), JSON.stringify(MANIFEST))
+      const steps = json(dir, "steps.json", [
+        { hold: 300 },
+        { click: { role: "button", name: "Go" }, ms: 200 },
+        { ev: "success" },
+      ])
+      expect(
+        cli("scene-compile", dir, "--scene", "s1", "--steps", steps).code
+      ).toBe(0)
+      expect(
+        cli(
+          "scene-compile",
+          dir,
+          "--scene",
+          "s2",
+          "--steps",
+          json(dir, "s2.json", [{ url: "/next" }, { hold: 200 }])
+        ).code
+      ).toBe(0)
+      const journal = join(dir, "j")
+      writeFileSync(
+        journal,
+        `${JSON.stringify({ op: "scenario", args: { name: "recorded" } })}\n`
+      )
+      const r = cli("record", dir, "--sim-url", url, "--sim-journal", journal)
+      expect({
+        code: r.code,
+        err: r.out.error,
+        stderr: r.code ? r.stderr : "",
+      }).toMatchObject({ code: 0 })
+      expect(r.out.result.scenes.map((s: { name: string }) => s.name)).toEqual([
+        "s1",
+        "s2",
+      ])
+      const ev1 = JSON.parse(
+        readFileSync(join(dir, "rec/s1/events.json"), "utf8")
+      )
+      expect(ev1.map((e: { type: string }) => e.type)).toEqual([
+        "url",
+        "click",
+        "success",
+      ])
+      expect(ev1[0].data).toBe("app.example.test")
+      const ev2 = JSON.parse(
+        readFileSync(join(dir, "rec/s2/events.json"), "utf8")
+      )
+      expect(
+        ev2.map((e: { type: string; data?: string }) => [e.type, e.data])
+      ).toEqual([
+        ["url", "app.example.test"],
+        ["url", `127.0.0.1:${port()}/next`],
+      ])
+
+      const only = cli("record", dir, "--sim-url", url, "--scenes", "s2")
+      expect(
+        only.out.result.scenes.map((s: { name: string }) => s.name)
+      ).toEqual(["s2"])
+    })
+  }
+)
+
+describe("inspect", () => {
+  test("parses --at", () => {
+    expect(parseAt("scenes")).toBe("scenes")
+    expect(parseAt("1.5, 3")).toEqual([1.5, 3])
+    expect(() => parseAt("-1")).toThrow()
+    expect(() => parseAt("1,abc")).toThrow()
+    expect(() => parseAt(Array(25).fill("1").join(","))).toThrow("up to 24")
+  })
+
+  test.skipIf(!hasFfmpeg)("builds a contact sheet from the cut", () => {
+    const dir = tmp()
+    writeFileSync(join(dir, "video.json"), JSON.stringify(MANIFEST))
+    mkdirSync(join(dir, "out"))
+    mkdirSync(join(dir, "build"))
+    const mp4 = join(dir, "out/Demo.mp4")
+    const made = spawnSync("ffmpeg", [
+      "-y",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc=size=1920x1080:rate=30:duration=4",
+      "-pix_fmt",
+      "yuv420p",
+      mp4,
+    ])
+    expect(made.status).toBe(0)
+
+    const out = join(dir, "sheet.jpg")
+    const r = cli("inspect", dir, "--at", "0.5,1.5,9", "--out", out)
+    expect(r.code).toBe(0)
+    expect(r.out.result).toEqual({
+      contactSheet: out,
+      frames: [
+        { t: 0.5, cell: 0 },
+        { t: 1.5, cell: 1 },
+        { t: 3.95, cell: 2 },
+      ],
+    })
+    expect(statSync(out).size).toBeLessThanOrEqual(1024 * 1024)
+
+    expect(
+      cli("inspect", dir, "--at", "scenes", "--out", out).out.error.code
+    ).toBe("result_missing")
+    writeFileSync(
+      join(dir, "build/timeline.json"),
+      JSON.stringify([
+        { scene: "s1", start: 0, dur: 2 },
+        { scene: "s2", start: 2, dur: 2 },
+      ])
+    )
+    const small = cli(
+      "inspect",
+      dir,
+      "--at",
+      "scenes",
+      "--out",
+      out,
+      "--max-bytes",
+      "20000"
+    )
+    expect(small.out.result.frames).toEqual([
+      { t: 1, scene: "s1", cell: 0 },
+      { t: 3, scene: "s2", cell: 1 },
+    ])
+    expect(statSync(out).size).toBeLessThanOrEqual(20_000)
+  })
+
+  test("without a cut it says to build first", () => {
+    const dir = tmp()
+    writeFileSync(join(dir, "video.json"), JSON.stringify(MANIFEST))
+    const r = cli("inspect", dir, "--at", "1", "--out", join(dir, "x.jpg"))
+    expect(r.out.error).toMatchObject({
+      code: hasFfmpeg ? "result_missing" : "video_dependency_missing",
+    })
+  })
+})

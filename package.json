@@ -3,6 +3,9 @@
   "version": "3.219.0",
   "private": true,
   "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
   "type": "module",
   "main": "dist-electron/main/main.js",
   "module": "src/index.jsx",
@@ -105,7 +108,7 @@
     "firebase:api-referrers:dev": "./scripts/sync-firebase-api-key-referrers.sh dev",
     "firebase:api-referrers:dev:apply": "./scripts/sync-firebase-api-key-referrers.sh dev --apply",
     "firebase:api-referrers:prod": "./scripts/sync-firebase-api-key-referrers.sh prod",
-    "typecheck": "tsgo -p . && tsgo -p apps/auth",
+    "typecheck": "tsgo -p . && tsgo -p apps/auth && tsgo -p packages/sim-runtime",
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
     "prepare": "husky",
@@ -261,6 +264,7 @@
     "@faircopy/config": "1.11.0",
     "@faircopy/rules-nlp": "1.11.0",
     "@faircopy/solid": "1.11.0",
+    "@heyditto/sim-runtime": "workspace:*",
     "@interfere/landmines": "0.0.0",
     "@napi-rs/canvas": "0.1.100",
     "@omniaura/scenario-sim": "^0.1.1",
