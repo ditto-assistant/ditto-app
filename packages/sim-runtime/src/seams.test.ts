@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { createFlagStore } from "./flags"
 import { type NextConfigLike, withSimRuntime } from "./next"
 import { parseSeams, simulatorAliases } from "./seams"
-import { simRuntime } from "./vite"
+import { exactViteAlias, simRuntime } from "./vite"
 
 const SEAMS = [
   { find: "@/api/client", replacement: "sim/client.ts" },
@@ -52,7 +52,7 @@ describe("vite plugin", () => {
     })
     const out = plugin.config({}, { mode: "simulator", command: "build" })
     expect(out.resolve.alias).toEqual([
-      { find: "@/api/client", replacement: resolve(root, "sim/client.ts") },
+      { find: /^@\/api\/client$/, replacement: resolve(root, "sim/client.ts") },
       { find: /^@\/auth$/, replacement: resolve(root, "sim/auth.ts") },
     ])
     expect(out.define["import.meta.env.VITE_DITTO_SIM"]).toBe('"true"')
@@ -65,7 +65,7 @@ describe("vite plugin", () => {
       { mode: "production", command: "build" }
     )
     expect(out.resolve.alias).toEqual([
-      { find: "sim/entry", replacement: resolve(root, "sim/noop.ts") },
+      { find: /^sim\/entry$/, replacement: resolve(root, "sim/noop.ts") },
     ])
   })
 })
@@ -130,5 +130,52 @@ describe("flag store", () => {
     expect(b.isOn("other")).toBe(true)
     b.reset()
     expect(createFlagStore({ storageKey: "shared" }).overrides()).toEqual({})
+  })
+})
+
+describe("review fixes", () => {
+  it("strips the stateful g/y flags from seams.json RegExps", () => {
+    const { seams } = parseSeams([
+      { find: "^@/auth$", replacement: "x.ts", regex: true, flags: "gi" },
+    ])
+    const find = seams[0].find as RegExp
+    expect(find.flags).toBe("i")
+    // A global RegExp would alternate true/false through lastIndex.
+    for (let i = 0; i < 4; i++) expect(find.test("@/auth")).toBe(true)
+  })
+
+  it("makes Vite string seams match only the exact specifier", () => {
+    const { find } = exactViteAlias({
+      find: "@/api/client.v2",
+      replacement: "/sim/client.ts",
+    }) as { find: RegExp }
+    expect(find.test("@/api/client.v2")).toBe(true)
+    expect(find.test("@/api/client.v2/forms")).toBe(false)
+    expect(find.test("@/api/clientXv2")).toBe(false)
+    const regex = { find: /^a$/, replacement: "/b" }
+    expect(exactViteAlias(regex)).toBe(regex)
+  })
+
+  it("keeps Turbopack seam keys bare (already exact; `$` would be literal)", () => {
+    const config = withSimRuntime({} as NextConfigLike, {
+      seams: [{ find: "@/lib/firebase", replacement: "sim/firebase.ts" }],
+      root: "/repo",
+      enabled: true,
+    })
+    expect(config.turbopack?.resolveAlias).toEqual({
+      "@/lib/firebase": "./sim/firebase.ts",
+    })
+  })
+
+  it("drops persisted flag overrides that are not in the registry", () => {
+    createFlagStore({ storageKey: "reg" }).set({ beta: false, removed: false })
+    const store = createFlagStore({ storageKey: "reg", registry: ["beta"] })
+    expect(store.overrides()).toEqual({ beta: false })
+    expect(store.isOn("removed")).toBe(true)
+    // Without a registry every stored boolean is still kept.
+    expect(createFlagStore({ storageKey: "reg" }).overrides()).toEqual({
+      beta: false,
+      removed: false,
+    })
   })
 })

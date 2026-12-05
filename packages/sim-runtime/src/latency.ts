@@ -177,8 +177,33 @@ export function beginSimulatorRequest(
     start: performance.now(),
   }
   requestWireOptions.set(record, simulatorWireOptions())
-  ;(window.__dittoSimRequests ??= []).push(record)
+  const log = (window.__dittoSimRequests ??= [])
+  log.push(record)
+  trimSimulatorRequestLog(log)
   return record
+}
+
+/**
+ * Most records `window.__dittoSimRequests` keeps. Past it, the oldest
+ * finished records are dropped; in-flight ones are always kept, since
+ * `ready()` and probes read them.
+ */
+export const SIMULATOR_REQUEST_LOG_LIMIT = 10_000
+
+function trimSimulatorRequestLog(log: SimulatorRequestRecord[]): void {
+  if (log.length <= SIMULATOR_REQUEST_LOG_LIMIT) return
+  // Trim to 90 %, in one in-place pass, so a full log is not rescanned on
+  // every request.
+  let excess = log.length - Math.floor(SIMULATOR_REQUEST_LOG_LIMIT * 0.9)
+  let write = 0
+  for (const entry of log) {
+    if (excess > 0 && (entry.end !== undefined || entry.aborted)) {
+      excess--
+      continue
+    }
+    log[write++] = entry
+  }
+  log.length = write
 }
 
 // Requests whose latency was already waited before their answer was built,

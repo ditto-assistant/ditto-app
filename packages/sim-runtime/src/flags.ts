@@ -48,7 +48,9 @@ export function createFlagStore(
       const stored: unknown = JSON.parse(storage()?.getItem(key) ?? "{}")
       if (stored && typeof stored === "object" && !Array.isArray(stored))
         for (const [flag, value] of Object.entries(stored))
-          if (typeof value === "boolean") overrides[flag] = value
+          // A flag removed from the registry since it was stored is dropped.
+          if (typeof value === "boolean" && (!registry || registry.has(flag)))
+            overrides[flag] = value
     } catch {
       // No storage, or nothing readable in it: no overrides.
     }

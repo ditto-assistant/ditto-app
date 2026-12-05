@@ -60,6 +60,20 @@ export function loadSeamConfig(
   return { seams: seams ?? [], noop: noop ?? [] }
 }
 
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * Vite matches a string alias as a prefix too (`find` and `find/…`). Seams
+ * swap one module, so a string `find` becomes an exact-match RegExp, the
+ * same as the webpack and Turbopack aliases in `next.ts`.
+ */
+export function exactViteAlias(seam: Seam): Seam {
+  return typeof seam.find === "string"
+    ? { ...seam, find: new RegExp(`^${escapeRegExp(seam.find)}$`) }
+    : seam
+}
+
 export function simRuntime(
   options: SimRuntimeViteOptions = {}
 ): SimRuntimeVitePlugin {
@@ -79,7 +93,7 @@ export function simRuntime(
         resolve: {
           alias: simulatorAliases(enabled, seamConfig, (path) =>
             isAbsolute(path) ? path : resolve(root, path)
-          ),
+          ).map(exactViteAlias),
         },
         define: {
           "import.meta.env.VITE_DITTO_SIM": JSON.stringify(

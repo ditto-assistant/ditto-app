@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { type ClockTarget, createClock } from "./clock"
-import { installDeterminism } from "./determinism"
+import { determinismFromURL, installDeterminism } from "./determinism"
 
 function fakeReal() {
   let now = 1000
@@ -110,5 +110,59 @@ describe("installDeterminism", () => {
     expect(run()).toEqual(first)
     expect(first.now).toBe("2026-03-10T09:30:00.000Z")
     expect(new Date().getFullYear()).not.toBe(1970)
+  })
+})
+
+describe("overlapping installs", () => {
+  const makeTarget = () => {
+    const realNow = () => 42
+    const perf = { now: realNow }
+    return { target: { Date, performance: perf } as ClockTarget, realNow }
+  }
+
+  it("restores the real Date and performance.now when restored out of order", () => {
+    const { target, realNow } = makeTarget()
+    const a = createClock({ start: 1_000, rate: 0 })
+    const b = createClock({ start: 2_000, rate: 0 })
+    const restoreA = a.install(target)
+    const restoreB = b.install(target)
+    expect(target.Date.now()).toBe(2_000)
+    restoreA()
+    // B is still on top and keeps working.
+    expect(target.Date.now()).toBe(2_000)
+    expect(new target.Date(5).getTime()).toBe(5)
+    expect(a.installed()).toBe(false)
+    restoreB()
+    expect(target.Date).toBe(Date)
+    expect(target.performance!.now).toBe(realNow)
+  })
+
+  it("still unwinds in order", () => {
+    const { target, realNow } = makeTarget()
+    const a = createClock({ start: 1_000, rate: 0 })
+    const b = createClock({ start: 2_000, rate: 0 })
+    const restoreA = a.install(target)
+    const restoreB = b.install(target)
+    restoreB()
+    expect(target.Date.now()).toBe(1_000)
+    restoreA()
+    expect(target.Date).toBe(Date)
+    expect(target.performance!.now).toBe(realNow)
+  })
+})
+
+describe("determinismFromURL", () => {
+  it("treats a blank simClockRate as the default rate, not frozen", () => {
+    expect(determinismFromURL("?simClock=0&simClockRate=")).toEqual({
+      clock: 0,
+    })
+    expect(determinismFromURL("?simClock=0&simClockRate=%20")).toEqual({
+      clock: 0,
+    })
+    expect(determinismFromURL("?simClock=0&simClockRate=0")).toEqual({
+      clock: 0,
+      rate: 0,
+    })
+    expect(determinismFromURL("?simClockRate=abc")).toEqual({})
   })
 })
