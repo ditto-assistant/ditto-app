@@ -152,12 +152,53 @@ const LocalComputerTabContent: Component = () => {
   const [edge, setEdge] = createSignal<DesktopEdgeNodeStatus>()
   const [localBrowserStatus, setLocalBrowserStatus] =
     createSignal<DesktopLocalBrowserStatus>()
+  const [localBrowserBusy, setLocalBrowserBusy] = createSignal(false)
 
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
     if (!browserApi) return
     const result = await browserApi.status().catch(() => undefined)
     if (result?.ok) setLocalBrowserStatus(result.value)
+  }
+
+  const handleLaunchLocalBrowser = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi || localBrowserBusy()) return
+    setLocalBrowserBusy(true)
+    try {
+      const res = await browserApi.launch()
+      if (res?.ok) {
+        setLocalBrowserStatus(res.value)
+      } else {
+        toast.error(res?.error || t(msg("Could not open Ditto Browser.")))
+        void refreshLocalBrowser()
+      }
+    } catch {
+      toast.error(t(msg("Could not open Ditto Browser.")))
+      void refreshLocalBrowser()
+    } finally {
+      setLocalBrowserBusy(false)
+    }
+  }
+
+  const handleCloseLocalBrowser = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi || localBrowserBusy()) return
+    setLocalBrowserBusy(true)
+    try {
+      const res = await browserApi.close()
+      if (res?.ok) {
+        setLocalBrowserStatus(res.value)
+      } else {
+        toast.error(res?.error || t(msg("Could not close Ditto Browser.")))
+        void refreshLocalBrowser()
+      }
+    } catch {
+      toast.error(t(msg("Could not close Ditto Browser.")))
+      void refreshLocalBrowser()
+    } finally {
+      setLocalBrowserBusy(false)
+    }
   }
 
   const refreshLocal = async () => {
@@ -488,6 +529,13 @@ const LocalComputerTabContent: Component = () => {
           "Isolated Ditto Chrome profile with one-click import from Chrome, Brave, Arc, or Edge."
         )
       )
+    }
+    if (
+      !current.running &&
+      (current.state === "missing_browser" ||
+        (!current.chromeInstalled && !current.binaryPath))
+    ) {
+      return t(msg("Chrome not installed"))
     }
     const parts = [
       current.browserName || t(msg("Chrome")),
@@ -825,14 +873,9 @@ const LocalComputerTabContent: Component = () => {
                           type="button"
                           variant="outline"
                           size="sm"
+                          disabled={localBrowserBusy()}
                           data-testid="local-browser-drawer-launch"
-                          onClick={() =>
-                            void desktop()
-                              ?.localBrowser?.launch()
-                              .then((res) => {
-                                if (res?.ok) setLocalBrowserStatus(res.value)
-                              })
-                          }
+                          onClick={() => void handleLaunchLocalBrowser()}
                         >
                           <ExternalLink
                             class="mr-1.5 h-3.5 w-3.5"
@@ -845,13 +888,8 @@ const LocalComputerTabContent: Component = () => {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() =>
-                              void desktop()
-                                ?.localBrowser?.close()
-                                .then((res) => {
-                                  if (res?.ok) setLocalBrowserStatus(res.value)
-                                })
-                            }
+                            disabled={localBrowserBusy()}
+                            onClick={() => void handleCloseLocalBrowser()}
                           >
                             <T>Close browser</T>
                           </Button>

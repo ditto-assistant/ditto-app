@@ -36,8 +36,12 @@ function execFileBuffer(file, args, options) {
   return new Promise((resolve, reject) => {
     execFile(file, args, { ...options, encoding: "buffer" }, (err, stdout, stderr) => {
       if (err) {
-        err.stderrBuffer = Buffer.isBuffer(stderr) ? stderr : Buffer.from(String(stderr || ""), "utf8");
         zeroBuffer(stdout);
+        zeroBuffer(err.stdout);
+        err.stderrBuffer = Buffer.isBuffer(stderr) ? stderr : Buffer.from(String(stderr || ""), "utf8");
+        zeroBuffer(err.stderr);
+        delete err.stdout;
+        delete err.stderr;
         reject(err);
         return;
       }

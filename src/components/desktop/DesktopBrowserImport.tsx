@@ -162,39 +162,55 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     return importStatus()?.extensions ?? []
   })
 
+  let refreshSeq = 0
+
   const refresh = async () => {
     const browserApi = api()
     if (!browserApi?.discoverImportProfiles || !isAvailable()) return
+    const seq = ++refreshSeq
     setLoading(true)
     setErrorMessage(null)
     try {
-      const [discRes, statusRes] = await Promise.all([
-        browserApi.discoverImportProfiles().catch(() => undefined),
-        browserApi.importStatus?.().catch(() => undefined),
+      const [discSettled, statusSettled] = await Promise.allSettled([
+        browserApi.discoverImportProfiles(),
+        browserApi.importStatus
+          ? browserApi.importStatus()
+          : Promise.resolve(undefined),
       ])
-      if (discRes?.ok) {
-        setDiscovery(discRes.value)
+      if (seq !== refreshSeq) return
+
+      if (discSettled.status === "fulfilled" && discSettled.value?.ok) {
+        const discVal = discSettled.value.value
+        setDiscovery(discVal)
         const currentId = selectedProfileId()
-        const stillExists = discRes.value.profiles.some(
-          (p) => p.id === currentId
-        )
+        const stillExists = discVal.profiles.some((p) => p.id === currentId)
         if (!stillExists) {
-          const first = discRes.value.profiles[0]
+          const first = discVal.profiles[0]
           setSelectedProfileId(first?.id ?? "")
         }
-      } else if (discRes && !discRes.ok) {
-        setErrorMessage(
-          discRes.error || t(msg("Could not scan installed browser profiles."))
-        )
+      } else {
+        setDiscovery(null)
+        const errDetail =
+          discSettled.status === "fulfilled" &&
+          discSettled.value &&
+          !discSettled.value.ok &&
+          discSettled.value.error
+            ? discSettled.value.error
+            : t(msg("Could not scan installed browser profiles."))
+        setErrorMessage(errDetail)
       }
-      if (statusRes?.ok) {
-        setImportStatus(statusRes.value)
+
+      if (statusSettled.status === "fulfilled" && statusSettled.value?.ok) {
+        setImportStatus(statusSettled.value.value)
       }
     } finally {
-      setLoading(false)
+      if (seq === refreshSeq) {
+        setLoading(false)
+      }
     }
   }
 
+  // Solid 2 createEffect(compute, effect) tracks isAvailable and runs the callback on transitions.
   createEffect(isAvailable, (available) => {
     if (available) {
       void refresh()
@@ -469,13 +485,25 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                   </div>
                 }
               >
-                <p class="font-medium text-foreground">
-                  <T>
-                    No Chrome, Brave, Arc, or Edge profiles found on this Mac.
-                  </T>
-                </p>
-                <Show when={discovery()?.safariNote}>
-                  {(note) => <p class="mt-1 text-xs">{note()}</p>}
+                <Show
+                  when={discovery() !== null}
+                  fallback={
+                    <p class="font-medium text-foreground">
+                      <T>
+                        Browser profile scan failed. Use Rescan profiles to try
+                        again.
+                      </T>
+                    </p>
+                  }
+                >
+                  <p class="font-medium text-foreground">
+                    <T>
+                      No Chrome, Brave, Arc, or Edge profiles found on this Mac.
+                    </T>
+                  </p>
+                  <Show when={discovery()?.safariNote}>
+                    {(note) => <p class="mt-1 text-xs">{note()}</p>}
+                  </Show>
                 </Show>
               </Show>
             </div>

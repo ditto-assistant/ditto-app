@@ -703,3 +703,141 @@ test("old cookie DB version (v20) imports cleanly and wrong key fails cleanly wi
   const gh = runtime.storedCookies.find((c) => c.name === "user_session");
   assert.equal(gh.value, "OLD_V20_COOKIE_VALUE");
 });
+
+test("rejects unknown target browser keychain for passwords, skips empty/federated logins, and bounds CDP cookie failures", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-imp-hardening-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const srcFixture = createSyntheticProfileFixture(tmpDir, {
+    browserId: "chrome",
+    safeStoragePassword: "synthetic-password",
+    cookieDbVersion: 24,
+  });
+
+  // Add an empty-password row and a federated login row to source Login Data.
+  const srcLoginDb = new DatabaseSync(path.join(srcFixture.profileDir, "Login Data"));
+  srcLoginDb.exec("ALTER TABLE logins ADD COLUMN federation_url VARCHAR DEFAULT '';");
+  srcLoginDb
+    .prepare(
+      "INSERT INTO logins (origin_url, action_url, username_element, username_value, password_element, password_value, submit_element, signon_realm, date_created, blacklisted_by_user, scheme, federation_url) VALUES (?, '', 'u', 'empty@example.com', 'p', X'', '', ?, 100, 0, 0, '')",
+    )
+    .run("https://empty.example/login", "https://empty.example/");
+  srcLoginDb
+    .prepare(
+      "INSERT INTO logins (origin_url, action_url, username_element, username_value, password_element, password_value, submit_element, signon_realm, date_created, blacklisted_by_user, scheme, federation_url) VALUES (?, '', 'u', 'fed@example.com', 'p', X'', '', ?, 100, 0, 0, 'https://accounts.google.com')",
+    )
+    .run("https://federated.example/login", "https://federated.example/");
+  srcLoginDb.close();
+
+  const targetProfileDir = path.join(tmpDir, "ditto-profile");
+
+  // 1. Unknown/custom target browser binary must fail closed for passwords.
+  const customRuntime = createFakeRuntime(targetProfileDir, { targetBrowserId: "custom" });
+  const customImporter = new BrowserProfileImporter({
+    runtime: customRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("synthetic-password", "utf8"),
+  });
+  await assert.rejects(
+    () =>
+      customImporter.importProfile({
+        profileId: "chrome:Default",
+        consentConfirmed: true,
+        categories: { passwords: true },
+      }),
+    (err) => err.code === "unsupported_target_keychain",
+  );
+
+  // 2. Empty-password and federated login rows are skipped on valid Chrome target.
+  const okRuntime = createFakeRuntime(targetProfileDir, { targetBrowserId: "chrome" });
+  const okImporter = new BrowserProfileImporter({
+    runtime: okRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("synthetic-password", "utf8"),
+  });
+  const pwRes = await okImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { passwords: true },
+  });
+  assert.equal(pwRes.counts.passwords.imported, 1);
+
+  // 3. Systematic CDP Storage.setCookies rejection stops after 20 consecutive failures.
+  let setCookieCalls = 0;
+  const failingRuntime = createFakeRuntime(path.join(tmpDir, "ditto-fail-cdp"));
+  failingRuntime.sendCdp = async (method) => {
+    if (method === "Storage.setCookies") {
+      setCookieCalls += 1;
+      throw new Error("Unsupported cookie parameter");
+    }
+    return {};
+  };
+  // Seed 50 valid cookies into a fresh fixture DB.
+  const manySrcRoot = path.join(tmpDir, "many-cookies-src");
+  const manyProfile = path.join(manySrcRoot, "Default");
+  fs.mkdirSync(manyProfile, { recursive: true });
+  const key = deriveChromiumAesKey("synthetic-password");
+  const cdb = new DatabaseSync(path.join(manyProfile, "Cookies"));
+  cdb.exec(`
+    CREATE TABLE meta (key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
+    CREATE TABLE cookies (
+      creation_utc INTEGER NOT NULL, host_key TEXT NOT NULL, name TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '', encrypted_value BLOB NOT NULL DEFAULT X'',
+      path TEXT NOT NULL DEFAULT '/', expires_utc INTEGER NOT NULL DEFAULT 0,
+      is_secure INTEGER NOT NULL DEFAULT 1, is_httponly INTEGER NOT NULL DEFAULT 1,
+      samesite INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 1,
+      source_scheme INTEGER NOT NULL DEFAULT 2, source_port INTEGER NOT NULL DEFAULT 443
+    );
+  `);
+  cdb.prepare("INSERT INTO meta (key, value) VALUES ('version', '24')").run();
+  const ins = cdb.prepare(
+    "INSERT INTO cookies (creation_utc, host_key, name, encrypted_value, path, expires_utc) VALUES (?, ?, ?, ?, '/', ?)",
+  );
+  for (let i = 0; i < 50; i += 1) {
+    const enc = encryptChromiumV10Value(`val-${i}`, key, { domainHashHost: `.s${i}.example` });
+    ins.run(i + 1, `.s${i}.example`, `c${i}`, enc, FUTURE_WEBKIT_MICROS);
+  }
+  cdb.close();
+  zeroBuffer(key);
+
+  const boundedImporter = new BrowserProfileImporter({
+    runtime: failingRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: manySrcRoot,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("synthetic-password", "utf8"),
+  });
+  const boundedRes = await boundedImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true },
+  });
+  assert.equal(boundedRes.counts.cookies.imported, 0);
+  assert.equal(boundedRes.counts.cookies.failed, 50);
+  assert.equal(setCookieCalls, 21, "1 batch call + 20 bounded per-cookie retries");
+});

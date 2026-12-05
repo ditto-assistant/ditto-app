@@ -107,6 +107,8 @@ export function registerLocalBrowser(
   let runtime: BrowserRuntime | undefined
   let driver: LocalBrowserDriverLike | undefined
   let importer: BrowserProfileImporterLike | undefined
+  let activeImportOp: Promise<unknown> | null = null
+  let revoking = false
   let closed = false
 
   const pendingWipePath = () =>
@@ -202,6 +204,7 @@ export function registerLocalBrowser(
   }
 
   const handleDeviceRevoked = () => {
+    revoking = true
     try {
       mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 })
       writeFileSync(pendingWipePath(), `${new Date().toISOString()}\n`, {
@@ -223,6 +226,15 @@ export function registerLocalBrowser(
       )
       return
     }
+    const waitForImport = activeImportOp
+      ? Promise.race([
+          activeImportOp.catch(() => {}),
+          new Promise<void>((resolveTimer) => {
+            const t = setTimeout(resolveTimer, 5_000)
+            t.unref?.()
+          }),
+        ])
+      : Promise.resolve()
     let stopPromise: Promise<void>
     try {
       stopPromise = drv.stopAutomation("device_revoked", { closeBrowser: true })
@@ -233,8 +245,7 @@ export function registerLocalBrowser(
       )
       stopPromise = Promise.resolve()
     }
-    void stopPromise
-      .catch(() => {})
+    void Promise.allSettled([stopPromise, waitForImport])
       .then(() => rt.wipeProfile())
       .then(() => {
         try {
@@ -360,6 +371,14 @@ export function registerLocalBrowser(
           case "close":
             return { ok: true, value: await rt.close("user_closed") }
           case "wipe-profile":
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active browser import to finish before wiping the profile.",
+              }
+            }
             return { ok: true, value: await rt.wipeProfile() }
           case "get-window-bounds": {
             const targetId = typeof args[0] === "string" ? args[0] : undefined
@@ -386,6 +405,21 @@ export function registerLocalBrowser(
           case "import-status":
             return { ok: true, value: imp.getImportStatus() }
           case "import-run": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Browser import is unavailable while this device is being revoked.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error: "A browser import is already in progress.",
+              }
+            }
             const raw =
               args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
                 ? (args[0] as Record<string, unknown>)
@@ -407,10 +441,39 @@ export function registerLocalBrowser(
                 extensions: rawCats.extensions === true,
               },
             }
-            return { ok: true, value: await imp.importProfile(sanitizedReq) }
+            const op = imp.importProfile(sanitizedReq)
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
           }
-          case "import-clear":
-            return { ok: true, value: await imp.clearImportedData() }
+          case "import-clear": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Clear imported data is unavailable while this device is being revoked.",
+              }
+            }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active import to finish before clearing imported data.",
+              }
+            }
+            const op = imp.clearImportedData()
+            activeImportOp = op
+            try {
+              return { ok: true, value: await op }
+            } finally {
+              if (activeImportOp === op) activeImportOp = null
+            }
+          }
           case "import-open-extension": {
             const extId = typeof args[0] === "string" ? args[0].trim() : ""
             return {
@@ -490,7 +553,9 @@ export function registerLocalBrowser(
         quitDrainScheduled = false
         driver = undefined
         runtime = undefined
-        importer = undefined
+        if (!activeImportOp) {
+          importer = undefined
+        }
       }, 0)
       timer.unref?.()
     })

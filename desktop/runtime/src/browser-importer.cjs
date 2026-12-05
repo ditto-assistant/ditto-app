@@ -20,6 +20,7 @@ const MANIFEST_FILENAME = ".ditto-import-manifest.json";
 const MANIFEST_VERSION = 1;
 const CHROME_EPOCH_OFFSET_SECONDS = 11644473600; // Seconds between 1601-01-01 and 1970-01-01
 const COOKIE_BATCH_SIZE = 200;
+const MAX_CONSECUTIVE_COOKIE_CDP_FAILURES = 20;
 const MAX_HISTORY_URLS = 25_000;
 const MAX_HISTORY_VISITS = 50_000;
 const MAX_AVATAR_BYTES = 256 * 1024;
@@ -1100,6 +1101,7 @@ function mergeLoginDataDatabases(tempSourceLoginPath, targetLoginPath, sourceKey
       cols.has("times_used") ? "times_used" : "0 AS times_used",
       cols.has("display_name") ? "display_name" : "'' AS display_name",
       cols.has("icon_url") ? "icon_url" : "'' AS icon_url",
+      cols.has("federation_url") ? "federation_url" : "'' AS federation_url",
       cols.has("date_last_used") ? "date_last_used" : "0 AS date_last_used",
       cols.has("date_password_modified") ? "date_password_modified" : "0 AS date_password_modified",
     ];
@@ -1117,6 +1119,11 @@ function mergeLoginDataDatabases(tempSourceLoginPath, targetLoginPath, sourceKey
   const preparedRows = [];
 
   for (const row of srcRows) {
+    // Skip federated logins or rows with no encrypted password blob so we never
+    // insert empty-password rows or strip federation metadata.
+    if (typeof row.federation_url === "string" && row.federation_url.trim()) {
+      continue;
+    }
     const encBuf =
       row.password_value && row.password_value.byteLength > 0
         ? Buffer.from(
@@ -1125,22 +1132,22 @@ function mergeLoginDataDatabases(tempSourceLoginPath, targetLoginPath, sourceKey
             row.password_value.byteLength,
           )
         : Buffer.alloc(0);
-
-    let reencrypted = Buffer.alloc(0);
-    if (encBuf.length > 0) {
-      encryptedAttempted += 1;
-      const dec = decryptChromiumValue(encBuf, sourceKey, { kind: "password" });
-      if (!dec.ok) {
-        if (dec.skipped) {
-          skippedProtected += 1;
-        } else {
-          decryptFailed += 1;
-        }
-        continue;
-      }
-      encryptedSucceeded += 1;
-      reencrypted = encryptChromiumV10Value(dec.value, targetKey);
+    if (encBuf.length === 0) {
+      continue;
     }
+
+    encryptedAttempted += 1;
+    const dec = decryptChromiumValue(encBuf, sourceKey, { kind: "password" });
+    if (!dec.ok) {
+      if (dec.skipped) {
+        skippedProtected += 1;
+      } else {
+        decryptFailed += 1;
+      }
+      continue;
+    }
+    encryptedSucceeded += 1;
+    const reencrypted = encryptChromiumV10Value(dec.value, targetKey);
 
     preparedRows.push({
       keyHash: passwordKeyHash(row),
@@ -1375,18 +1382,38 @@ function mergeUniqueStrings(existing, added) {
 function resolveTargetBrowserKeychain(runtime) {
   const status = runtime?.status?.() || {};
   const discovery = runtime?.discoverBrowsers?.() || {};
-  const matched =
-    (Array.isArray(discovery.all) &&
-      discovery.all.find((b) => b.binaryPath === status.binaryPath)) ||
-    discovery.recommended ||
-    null;
-  const id = matched?.id || "chrome";
-  return (
-    TARGET_KEYCHAIN_BY_BROWSER_ID[id] || {
-      service: "Chrome Safe Storage",
-      account: "Chrome",
+  const candidates = [
+    ...(Array.isArray(discovery.all) ? discovery.all : []),
+    ...(Array.isArray(discovery.fallbacks) ? discovery.fallbacks : []),
+    ...(discovery.recommended ? [discovery.recommended] : []),
+  ];
+  const activeBinary =
+    typeof status.binaryPath === "string" ? status.binaryPath.trim() : "";
+
+  let matched = null;
+  if (activeBinary) {
+    matched = candidates.find((b) => b && b.binaryPath === activeBinary) || null;
+    if (!matched) {
+      const err = new Error(
+        "Cannot import saved passwords because the active Ditto Browser binary does not match a known Keychain Safe Storage service.",
+      );
+      err.code = "unsupported_target_keychain";
+      throw err;
     }
-  );
+  } else {
+    matched = discovery.recommended || candidates[0] || null;
+  }
+
+  const targetId = matched?.id || "";
+  const entry = targetId ? TARGET_KEYCHAIN_BY_BROWSER_ID[targetId] : null;
+  if (!entry) {
+    const err = new Error(
+      `Saved password import is not supported for target browser "${targetId || "unknown"}" because its Keychain Safe Storage key is unknown.`,
+    );
+    err.code = "unsupported_target_keychain";
+    throw err;
+  }
+  return entry;
 }
 
 /**
@@ -1550,6 +1577,7 @@ class BrowserProfileImporter {
   async _injectCookiesOverCdp(cookieEntries) {
     let imported = 0;
     let failed = 0;
+    let consecutiveFailures = 0;
     const importedHashes = [];
 
     for (let offset = 0; offset < cookieEntries.length; offset += COOKIE_BATCH_SIZE) {
@@ -1558,21 +1586,35 @@ class BrowserProfileImporter {
       try {
         await this.runtime.sendCdp("Storage.setCookies", { cookies: batchParams });
         imported += slice.length;
+        consecutiveFailures = 0;
         for (const entry of slice) {
           importedHashes.push(entry.hash);
         }
       } catch {
         // If a single cookie in a chunk violates a Chrome invariant, fall back to
-        // per-cookie calls so valid sessions still import cleanly.
-        for (const entry of slice) {
+        // per-cookie calls, but bound consecutive failures so a systematic CDP
+        // incompatibility never triggers thousands of sequential retries.
+        let aborted = false;
+        for (let i = 0; i < slice.length; i += 1) {
+          const entry = slice[i];
           try {
             await this.runtime.sendCdp("Storage.setCookies", { cookies: [entry.cdpCookie] });
             imported += 1;
+            consecutiveFailures = 0;
             importedHashes.push(entry.hash);
           } catch {
             failed += 1;
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= MAX_CONSECUTIVE_COOKIE_CDP_FAILURES) {
+              const remainingInSlice = slice.length - i - 1;
+              const remainingAfterSlice = cookieEntries.length - (offset + slice.length);
+              failed += remainingInSlice + remainingAfterSlice;
+              aborted = true;
+              break;
+            }
           }
         }
+        if (aborted) break;
       }
       const pct = 72 + Math.round(((offset + slice.length) / Math.max(1, cookieEntries.length)) * 22);
       this._emitProgress("cookies", pct, `Loaded ${imported} cookies…`);
@@ -1929,7 +1971,7 @@ class BrowserProfileImporter {
         "local_browser_import",
         "failed",
         {
-          sourceBrowser: sourceProfile.browserId,
+          sourceBrowser: sourceProfile?.browserId || "unknown",
           categories: selectedCategoryNames,
         },
         code,
@@ -2132,7 +2174,18 @@ class BrowserProfileImporter {
     } catch (err) {
       const code =
         err && typeof err === "object" && "code" in err ? String(err.code) : "clear_failed";
-      this._recordAudit("local_browser_import_clear", "failed", { counts: cleared }, code);
+      this._recordAudit("local_browser_import_clear", "failed", {
+        counts: {
+          sessionsCleared: cleared.cookies,
+          bookmarksCleared: cleared.bookmarks,
+          historyUrlsCleared: cleared.historyUrls,
+          savedLoginsCleared: cleared.passwords,
+          extensionsCleared: cleared.extensions,
+        },
+      }, code);
+      if (wasRunning && !this.runtime.isRunning()) {
+        await this.runtime.ensureRunning(this.launchOptions).catch(() => {});
+      }
       throw err;
     } finally {
       this.inFlight = false;

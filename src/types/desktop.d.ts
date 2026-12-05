@@ -909,7 +909,7 @@ export interface DesktopBrowserImportCategories {
 
 export interface DesktopBrowserImportProfile {
   id: string
-  browserId: "chrome" | "brave" | "arc" | "edge" | string
+  browserId: "chrome" | "brave" | "arc" | "edge"
   browserName: string
   keychainService: string
   profileDirName: string
