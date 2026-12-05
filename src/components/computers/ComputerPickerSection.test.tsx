@@ -257,4 +257,95 @@ describe("ComputerPickerSection", () => {
       )
     })
   })
+
+  it("shows primary default badge, resets cloud primary, and displays multi-computer task activity", async () => {
+    const macId = "host:11111111-1111-4111-8111-111111111111"
+    const cloudId = "cloud:0f4d8c3a-51be-4a62-9a14-27c68b11e301"
+    const list = sampleComputersList(macId)
+    list.primaryComputerId = macId
+    list.computers = list.computers.map((c) => ({
+      ...c,
+      isPrimary: c.id === macId,
+    }))
+
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      (url: string, _schema: unknown, opts?: { method?: string }) => {
+        if (url.startsWith("/api/v5/computers?")) {
+          return Promise.resolve(list)
+        }
+        if (url.startsWith("/api/v5/computers/actions?")) {
+          return Promise.resolve({
+            actions: [
+              {
+                id: "act-cloud-1",
+                computerId: cloudId,
+                computerName: "Cloud computer",
+                computerKind: "cloud",
+                chatId: "thread-alpha",
+                toolName: "computer_browser",
+                actionClass: "observe",
+                summary: "Read page in Cloud computer",
+                decision: "granted",
+                outcome: "succeeded",
+                startedAt: "2026-12-05T18:00:00Z",
+                createdAt: "2026-12-05T18:00:00Z",
+              },
+              {
+                id: "act-mac-1",
+                computerId: macId,
+                computerName: "MacBook Pro",
+                computerKind: "local",
+                chatId: "thread-alpha",
+                toolName: "computer_click",
+                actionClass: "act",
+                summary: "Fill form on MacBook Pro",
+                decision: "approved",
+                outcome: "succeeded",
+                startedAt: "2026-12-05T18:01:00Z",
+                createdAt: "2026-12-05T18:01:00Z",
+              },
+            ],
+          })
+        }
+        if (url === "/api/v5/computers/primary" && opts?.method === "PUT") {
+          return Promise.resolve({
+            primaryComputerId: cloudId,
+            defaultComputerId: cloudId,
+          })
+        }
+        return Promise.reject(new Error(`unexpected url ${url}`))
+      }
+    )
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ComputerPickerSection />
+      </QueryClientProvider>
+    ))
+
+    // Primary badge appears on MacBook Pro
+    expect(
+      await screen.findByTestId(
+        "computer-primary-badge-11111111-1111-4111-8111-111111111111"
+      )
+    ).toBeVisible()
+
+    // Expand multi-computer Task activity
+    await fireEvent.click(screen.getByTestId("computer-task-activity-toggle"))
+    expect(await screen.findByText("Read page in Cloud computer")).toBeVisible()
+    expect(screen.getByText("Fill form on MacBook Pro")).toBeVisible()
+
+    // Reset default back to Cloud computer
+    await fireEvent.click(screen.getByTestId("computer-reset-cloud-primary"))
+    await waitFor(() => {
+      expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+        "/api/v5/computers/primary",
+        expect.anything(),
+        expect.objectContaining({
+          method: "PUT",
+          body: { computerId: "cloud" },
+        })
+      )
+    })
+  })
 })

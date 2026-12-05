@@ -42,11 +42,13 @@ import {
   handBackSimulatorComputer,
   listSimulatorComputerActions,
   listSimulatorComputerGrants,
+  listSimulatorAllComputerActions,
   mintSimulatorComputerLiveViewToken,
   resumeSimulatorComputerControl,
   revokeSimulatorComputerGrant,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
+  setSimulatorPrimaryComputer,
   stopAllSimulatorComputers,
   takeOverSimulatorComputer,
   updateSimulatorLocalHost,
@@ -6076,6 +6078,28 @@ const handleSimulatorRequest = (
       handled: true,
       status: res.status,
       body: res.body,
+    }
+  }
+
+  if (path === "/api/v5/computers/primary" && method === "PUT") {
+    const body = (options.body ?? {}) as { computerId?: string }
+    const res = setSimulatorPrimaryComputer(body.computerId || "")
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/computers\/actions(?:\?|$)/.test(path)) {
+    const parsedUrl = new URL(path, "http://simulator.local")
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorAllComputerActions({
+        threadId: parsedUrl.searchParams.get("threadId") || undefined,
+        computerId: parsedUrl.searchParams.get("computerId") || undefined,
+      }),
     }
   }
 

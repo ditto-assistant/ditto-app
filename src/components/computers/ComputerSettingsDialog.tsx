@@ -33,6 +33,7 @@ import {
   useCreateComputerGrant,
   useRevokeComputerGrant,
   useRevokeLocalComputer,
+  useSetPrimaryComputer,
   useUpdateLocalComputer,
 } from "@/hooks/useComputers"
 import { msg, T, useT } from "@/i18n"
@@ -100,6 +101,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
   const t = useT()
   const confirm = useConfirmationDialog()
   const updateMutation = useUpdateLocalComputer()
+  const setPrimaryMutation = useSetPrimaryComputer()
   const revokeMutation = useRevokeLocalComputer()
 
   // Store only primitive draft text and tab state (never a live query proxy).
@@ -158,6 +160,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
 
   const busy = () =>
     updateMutation.isPending ||
+    setPrimaryMutation.isPending ||
     revokeMutation.isPending ||
     createGrantMutation.isPending ||
     revokeGrantMutation.isPending
@@ -188,6 +191,29 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
         operation: t(msg("Couldn't rename this computer")),
         where: "Computers › Settings",
       })
+    }
+  }
+
+  const handleTogglePrimary = async (nextPrimary: boolean) => {
+    const comp = props.computer
+    if (!comp || busy() || actionInFlight) return
+    actionInFlight = true
+    try {
+      await setPrimaryMutation.mutate(nextPrimary ? comp.id : "cloud")
+      toast.success(
+        nextPrimary
+          ? t(msg("{{name}} set as default computer."), {
+              name: currentName(),
+            })
+          : t(msg("Cloud computer set as default."))
+      )
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't update default computer")),
+        where: "Computers › Settings",
+      })
+    } finally {
+      actionInFlight = false
     }
   }
 
@@ -495,6 +521,28 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                       </form>
 
                       <div class="grid gap-2">
+                        <div class="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-3">
+                          <div class="grid gap-0.5">
+                            <span class="text-sm font-medium text-foreground">
+                              <T>Default computer</T>
+                            </span>
+                            <span class="text-xs text-muted-foreground">
+                              <T>
+                                Use this Mac as your default computer for new
+                                chats and CLI/MCP runs unless another computer
+                                is named.
+                              </T>
+                            </span>
+                          </div>
+                          <ToggleSwitch
+                            checked={Boolean(computer().isPrimary)}
+                            onChange={handleTogglePrimary}
+                            disabled={busy()}
+                            aria-label={t(msg("Default computer"))}
+                            data-testid="computer-primary-switch"
+                          />
+                        </div>
+
                         <div class="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-3">
                           <div class="grid gap-0.5">
                             <span class="text-sm font-medium text-foreground">
@@ -935,6 +983,12 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                                   </span>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                                  <Show when={item.computerName}>
+                                    <span class="font-medium text-foreground/80">
+                                      {item.computerName}
+                                    </span>
+                                    <span>·</span>
+                                  </Show>
                                   <span>{item.actionClass}</span>
                                   <Show
                                     when={item.targetApp || item.targetOrigin}

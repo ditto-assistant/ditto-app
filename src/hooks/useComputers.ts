@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
 import {
+  buildAllComputerActionsUrl,
   buildComputerActionsUrl,
   buildComputerGrantsUrl,
   buildComputersListUrl,
@@ -14,6 +15,7 @@ import {
   createComputerGrant,
   revokeComputerGrant,
   selectChatComputer,
+  setPrimaryComputer,
   stopAllComputers,
 } from "@/api/computers"
 import { revokeHost, updateHostSettings } from "@/api/sessionControl"
@@ -67,6 +69,9 @@ export function useComputers(
   const selectedComputerId = createMemo<string | undefined>(
     () => data()?.selectedComputerId
   )
+  const primaryComputerId = createMemo<string | undefined>(
+    () => data()?.primaryComputerId ?? data()?.defaultComputerId
+  )
   const defaultComputerId = createMemo<string | undefined>(
     () => data()?.defaultComputerId
   )
@@ -86,6 +91,7 @@ export function useComputers(
     data,
     computers,
     selectedComputerId,
+    primaryComputerId,
     defaultComputerId,
     selectedComputer,
   }
@@ -119,10 +125,39 @@ export function useSelectChatComputer(
           return {
             ...prev,
             selectedComputerId: response.selectedComputerId,
+            primaryComputerId:
+              response.primaryComputerId ?? prev.primaryComputerId,
             defaultComputerId: response.defaultComputerId,
             computers: prev.computers.map((item) => ({
               ...item,
               selected: item.id === response.selectedComputerId,
+            })),
+          }
+        }
+      )
+      await queryClient.invalidateQueries({
+        queryKey: [COMPUTERS_QUERY_KEY],
+      })
+    },
+  }))
+}
+
+export function useSetPrimaryComputer() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (computerId: string) => setPrimaryComputer(computerId),
+    onSuccess: async (response) => {
+      queryClient.setQueriesData<ComputersList>(
+        { queryKey: [COMPUTERS_QUERY_KEY] },
+        (prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            primaryComputerId: response.primaryComputerId,
+            defaultComputerId: response.defaultComputerId,
+            computers: prev.computers.map((item) => ({
+              ...item,
+              isPrimary: item.id === response.primaryComputerId,
             })),
           }
         }
@@ -265,6 +300,34 @@ export function useComputerActions(
     url: () => buildComputerActionsUrl(computerId() ?? "", { limit: 50 }),
     schema: ComputerActionsListSchema,
     enabled: () => Boolean(computerId()?.trim()) && enabled(),
+    staleTime: COMPUTERS_POLL_MS,
+    retry: 1,
+  })
+  const actions = createMemo<ComputerActionRecord[]>(
+    () => queryData(query)?.actions ?? []
+  )
+  return { query, actions }
+}
+
+/**
+ * Unified cross-computer task Activity for one thread (`GET /api/v5/computers/actions`).
+ * Returns steps across both Cloud computer and local Macs with each entry's
+ * computer name and kind (DITTO-3261).
+ */
+export function useChatComputerActions(
+  threadId: Accessor<string | null | undefined>,
+  enabled: Accessor<boolean> = () => true
+) {
+  const normalizedThread = createMemo(() => threadId()?.trim() || "main")
+  const query = useDittoQuery({
+    queryKey: () => ["computerActions", "thread", normalizedThread()] as const,
+    url: () =>
+      buildAllComputerActionsUrl({
+        threadId: normalizedThread(),
+        limit: 30,
+      }),
+    schema: ComputerActionsListSchema,
+    enabled,
     staleTime: COMPUTERS_POLL_MS,
     retry: 1,
   })

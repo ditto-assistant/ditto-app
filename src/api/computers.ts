@@ -83,6 +83,7 @@ export const ComputerSchema = z.object({
   online: z.boolean().default(false),
   enabled: z.boolean().default(false),
   selected: z.boolean().default(false),
+  isPrimary: z.boolean().optional(),
   controlState: ComputerControlStateSchema.catch("agent").optional(),
   controlPausedReason: z.string().optional(),
   liveViewActive: z.boolean().optional(),
@@ -110,6 +111,7 @@ export const ComputersListSchema = z.object({
   threadId: z.string(),
   kgId: z.string().default(""),
   selectedComputerId: z.string(),
+  primaryComputerId: z.string().optional(),
   defaultComputerId: z.string(),
   computers: z.array(ComputerSchema).default([]),
 })
@@ -119,10 +121,19 @@ export const ComputerSelectionResponseSchema = z.object({
   threadId: z.string(),
   kgId: z.string().default(""),
   selectedComputerId: z.string(),
+  primaryComputerId: z.string().optional(),
   defaultComputerId: z.string(),
 })
 export type ComputerSelectionResponse = z.infer<
   typeof ComputerSelectionResponseSchema
+>
+
+export const PrimaryComputerResponseSchema = z.object({
+  primaryComputerId: z.string(),
+  defaultComputerId: z.string(),
+})
+export type PrimaryComputerResponse = z.infer<
+  typeof PrimaryComputerResponseSchema
 >
 
 export const StopAllComputersResponseSchema = z.object({
@@ -175,6 +186,8 @@ export const ComputerGrantResponseSchema = z.object({
 export const ComputerActionRecordSchema = z.object({
   id: z.string(),
   computerId: z.string(),
+  computerName: z.string().optional(),
+  computerKind: ComputerKindSchema.optional(),
   hostId: z.string().optional(),
   hostKeyFingerprint: z.string().optional(),
   chatId: z.string().optional(),
@@ -239,6 +252,19 @@ export async function selectChatComputer(params: {
   )
 }
 
+export async function setPrimaryComputer(
+  computerId: string
+): Promise<PrimaryComputerResponse> {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/computers/primary",
+    PrimaryComputerResponseSchema,
+    {
+      method: "PUT",
+      body: { computerId },
+    }
+  )
+}
+
 export async function stopAllComputers(
   scope?: ComputerScope
 ): Promise<StopAllComputersResponse> {
@@ -268,6 +294,23 @@ export function buildComputerActionsUrl(
   if (options?.before) params.set("before", options.before)
   const qs = params.toString()
   return `/api/v5/computers/${encodeURIComponent(computerId)}/actions${qs ? `?${qs}` : ""}`
+}
+
+export function buildAllComputerActionsUrl(options?: {
+  threadId?: string
+  computerId?: string
+  before?: string
+  limit?: number
+}): string {
+  const params = new URLSearchParams()
+  if (options?.threadId?.trim()) params.set("threadId", options.threadId.trim())
+  if (options?.computerId?.trim()) {
+    params.set("computerId", options.computerId.trim())
+  }
+  if (options?.limit !== undefined) params.set("limit", String(options.limit))
+  if (options?.before) params.set("before", options.before)
+  const qs = params.toString()
+  return `/api/v5/computers/actions${qs ? `?${qs}` : ""}`
 }
 
 export async function createComputerGrant(

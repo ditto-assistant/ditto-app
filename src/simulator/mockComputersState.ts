@@ -143,6 +143,7 @@ function makeDefaultCliHost() {
 let simHosts: SimLocalHost[] = makeDefaultHosts()
 let simCliHost = makeDefaultCliHost()
 let simCloudRunning = true
+let simPrimaryComputerId: string | null = null
 const simSelections = new Map<string, string>()
 
 export interface SimComputerGrant {
@@ -161,6 +162,9 @@ export interface SimComputerGrant {
 export interface SimComputerAction {
   id: string
   computerId: string
+  computerName?: string
+  computerKind?: "cloud" | "local"
+  chatId?: string
   toolName: string
   actionClass: "observe" | "act" | "sensitive" | "denied_locally" | "lifecycle"
   targetApp?: string
@@ -192,10 +196,27 @@ function makeDefaultActions(): SimComputerAction[] {
     {
       id: "action-sim-1",
       computerId: "host:11111111-1111-4111-8111-111111111111",
+      computerName: "MacBook Pro",
+      computerKind: "local",
+      chatId: "main",
       toolName: "type_text",
       actionClass: "act",
       targetApp: "Notes",
       summary: "Type text in Notes on MacBook Pro",
+      decision: "granted",
+      outcome: "succeeded",
+      startedAt: simulatorTimestamp,
+      createdAt: simulatorTimestamp,
+    },
+    {
+      id: "action-sim-2",
+      computerId: DEFAULT_CLOUD_ID,
+      computerName: "Cloud computer",
+      computerKind: "cloud",
+      chatId: "main",
+      toolName: "computer_browser",
+      actionClass: "observe",
+      summary: "Read page in Cloud computer",
       decision: "granted",
       outcome: "succeeded",
       startedAt: simulatorTimestamp,
@@ -243,6 +264,7 @@ export function resetSimulatorComputers(): void {
   simGrants = makeDefaultGrants()
   simActions = makeDefaultActions()
   simCloudRunning = true
+  simPrimaryComputerId = null
   simSelections.clear()
 }
 
@@ -253,11 +275,19 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
   const key = scopeKey(normThread, normKg)
   const activeHosts = simHosts.filter((h) => !h.revoked)
 
-  let selectedId = simSelections.get(key) || cloudId
+  let primaryId = cloudId
+  if (
+    simPrimaryComputerId &&
+    activeHosts.some((h) => `host:${h.id}` === simPrimaryComputerId)
+  ) {
+    primaryId = simPrimaryComputerId
+  }
+
+  let selectedId = simSelections.get(key) || primaryId
   if (selectedId !== cloudId) {
     const stillValid = activeHosts.some((h) => `host:${h.id}` === selectedId)
     if (!stillValid) {
-      selectedId = cloudId
+      selectedId = primaryId
       simSelections.delete(key)
     }
   }
@@ -275,6 +305,7 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
       online: simCloudRunning,
       enabled: true,
       selected: selectedId === cloudId,
+      isPrimary: primaryId === cloudId,
       capabilities: {
         screen: true,
         input: true,
@@ -317,6 +348,7 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
           (g) => g.computerId === id && Date.parse(g.expiresAt) > Date.now()
         ).length,
         selected: selectedId === id,
+        isPrimary: primaryId === id,
         keyAlg: host.keyAlg,
         keyFingerprint: host.keyFingerprint,
         enrolledAt: host.enrolledAt,
@@ -327,7 +359,7 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
         capabilities: {
           screen: host.permissions.screenRecording,
           input: host.permissions.accessibility,
-          browserCdp: false,
+          browserCdp: true,
           shell: false,
           permissions: host.permissions,
           apps: host.apps,
@@ -341,8 +373,44 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
     threadId: normThread,
     kgId: normKg,
     selectedComputerId: selectedId,
+    primaryComputerId: primaryId,
     defaultComputerId: cloudId,
     computers,
+  }
+}
+
+export function setSimulatorPrimaryComputer(computerId: string): {
+  status: number
+  body: Record<string, unknown>
+} {
+  const trimmed = computerId.trim()
+  if (!trimmed || trimmed === "cloud" || trimmed === DEFAULT_CLOUD_ID) {
+    simPrimaryComputerId = null
+    return {
+      status: 200,
+      body: {
+        primaryComputerId: DEFAULT_CLOUD_ID,
+        defaultComputerId: DEFAULT_CLOUD_ID,
+      },
+    }
+  }
+  const host = simHosts.find((h) => !h.revoked && `host:${h.id}` === trimmed)
+  if (!host) {
+    return {
+      status: 404,
+      body: {
+        code: "computer_not_found",
+        message: "That computer is not available on your account.",
+      },
+    }
+  }
+  simPrimaryComputerId = `host:${host.id}`
+  return {
+    status: 200,
+    body: {
+      primaryComputerId: simPrimaryComputerId,
+      defaultComputerId: DEFAULT_CLOUD_ID,
+    },
   }
 }
 
@@ -658,6 +726,24 @@ export function revokeSimulatorComputerGrant(grantId: string) {
 
 export function listSimulatorComputerActions(computerId: string) {
   const actions = simActions.filter((a) => a.computerId === computerId)
+  return {
+    actions: actions.slice(0, 50),
+  }
+}
+
+export function listSimulatorAllComputerActions(options?: {
+  threadId?: string
+  computerId?: string
+}) {
+  let actions = [...simActions]
+  if (options?.computerId?.trim()) {
+    actions = actions.filter((a) => a.computerId === options.computerId?.trim())
+  }
+  if (options?.threadId?.trim()) {
+    actions = actions.filter(
+      (a) => !a.chatId || a.chatId === options.threadId?.trim()
+    )
+  }
   return {
     actions: actions.slice(0, 50),
   }
