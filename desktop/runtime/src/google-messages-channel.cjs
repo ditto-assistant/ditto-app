@@ -440,10 +440,24 @@ class GoogleMessagesChannel {
   }
 
   clearCache() {
-    if (this._db || fs.existsSync(this.dbPath)) {
-      this.db.exec(
+    if (this._db) {
+      this._db.exec(
         "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta; DELETE FROM media_cache;",
       )
+    } else if (fs.existsSync(this.dbPath)) {
+      if (this.closed) {
+        for (const p of [this.dbPath, `${this.dbPath}-wal`, `${this.dbPath}-shm`]) {
+          try {
+            fs.rmSync(p, { force: true })
+          } catch {
+            // Best-effort cleanup of closed SQLite cache files.
+          }
+        }
+      } else {
+        this.db.exec(
+          "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta; DELETE FROM media_cache;",
+        )
+      }
     }
     try {
       fs.rmSync(this.mediaCacheDir, { recursive: true, force: true })

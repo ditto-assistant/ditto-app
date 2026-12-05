@@ -1894,3 +1894,73 @@ test("GoogleMessagesChannel rejects lazy SQLite initialization after close() com
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel logout()/clearCache() clears an existing cache after close() without throwing or leaking a DB handle", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-logout-closed-"));
+  const stateDir = path.join(home, "state");
+  const dbPath = path.join(stateDir, "googlemessages-cache.sqlite");
+  let savedSession = {
+    accountId: "gm-logout-1",
+    displayName: "logout@example.com",
+    sessionJson: JSON.stringify({ session: "logout" }),
+  };
+  let stoppedSidecar = false;
+  const channel = new GoogleMessagesChannel({
+    stateDir,
+    vault: {
+      available: () => true,
+      read: () => savedSession,
+      write: (s) => {
+        savedSession = s;
+      },
+      clear: () => {
+        savedSession = null;
+      },
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async (endpoint) => {
+        if (endpoint === "/v1/sync") {
+          return {
+            threads: [
+              {
+                threadId: "conv-1",
+                threadName: "Omar",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-05T02:00:00.000Z",
+              },
+            ],
+            messages: [],
+            nextCursor: "",
+          };
+        }
+        return { threads: [], messages: [], nextCursor: "" };
+      },
+      stop: async () => {
+        stoppedSidecar = true;
+      },
+      close: async () => {},
+    },
+  });
+  try {
+    const initial = await channel.conversations("gm-logout-1");
+    assert.equal(initial.length, 1);
+    assert.equal(fs.existsSync(dbPath), true);
+
+    await channel.close();
+    assert.equal(channel._db, null);
+
+    const res = await channel.logout();
+    assert.deepEqual(res, { connected: false });
+    assert.equal(stoppedSidecar, true);
+    assert.equal(channel._db, null, "logout after close() must not leave a DB handle open");
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "logout after close() must remove the on-disk SQLite cache",
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
