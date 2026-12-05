@@ -1,0 +1,92 @@
+/**
+ * Vite plugin: apply a seam map in simulator mode only.
+ *
+ *   import { simRuntime } from "@heyditto/sim-runtime/vite"
+ *   export default defineConfig({ plugins: [simRuntime({ seams: ".ditto/simulator/seams.json" })] })
+ *
+ * Runs in the Vite config process (Node/Bun); never imported by app code.
+ */
+
+import { readFileSync } from "node:fs"
+import { isAbsolute, resolve } from "node:path"
+import {
+  parseSeams,
+  type Seam,
+  type SeamConfig,
+  simulatorAliases,
+} from "./seams"
+
+export interface SimRuntimeViteOptions {
+  /** Seams for simulator mode: an array, or a path to `seams.json`. */
+  seams?: readonly Seam[] | string
+  /** Seams for every other mode (keep the simulator entry out). */
+  noop?: readonly Seam[]
+  /**
+   * Whether this build is the simulator. Defaults to
+   * `process.env.VITE_SIMULATOR === "true"` or `--mode simulator`.
+   */
+  enabled?: boolean | ((env: { mode: string; command: string }) => boolean)
+  /** Base for relative paths. Defaults to the Vite root, else `cwd`. */
+  root?: string
+}
+
+/** The subset of Vite's Plugin this needs, so Vite is not a dependency. */
+export interface SimRuntimeVitePlugin {
+  name: string
+  enforce: "pre"
+  config(
+    config: { root?: string },
+    env: { mode: string; command: string }
+  ): { resolve: { alias: Seam[] }; define: Record<string, string> }
+}
+
+export function isSimulatorBuild(
+  mode: string,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return env.VITE_SIMULATOR === "true" || mode === "simulator"
+}
+
+export function loadSeamConfig(
+  seams: readonly Seam[] | string | undefined,
+  noop: readonly Seam[] | undefined,
+  root: string
+): Required<SeamConfig> {
+  if (typeof seams === "string") {
+    const file = isAbsolute(seams) ? seams : resolve(root, seams)
+    const parsed = parseSeams(JSON.parse(readFileSync(file, "utf8")))
+    return { seams: parsed.seams, noop: [...parsed.noop, ...(noop ?? [])] }
+  }
+  return { seams: seams ?? [], noop: noop ?? [] }
+}
+
+export function simRuntime(
+  options: SimRuntimeViteOptions = {}
+): SimRuntimeVitePlugin {
+  return {
+    name: "ditto-sim-runtime",
+    enforce: "pre",
+    config(config, env) {
+      const root = options.root ?? config.root ?? process.cwd()
+      const enabled =
+        typeof options.enabled === "function"
+          ? options.enabled(env)
+          : (options.enabled ?? isSimulatorBuild(env.mode))
+      const seamConfig = loadSeamConfig(options.seams, options.noop, root)
+      // Vite puts a plugin's aliases ahead of the user's, so these win over a
+      // broad `@` alias in the app's own config.
+      return {
+        resolve: {
+          alias: simulatorAliases(enabled, seamConfig, (path) =>
+            isAbsolute(path) ? path : resolve(root, path)
+          ),
+        },
+        define: {
+          "import.meta.env.VITE_DITTO_SIM": JSON.stringify(
+            enabled ? "true" : ""
+          ),
+        },
+      }
+    },
+  }
+}
