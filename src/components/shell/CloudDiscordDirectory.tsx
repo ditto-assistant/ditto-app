@@ -1930,7 +1930,6 @@ export function CloudDiscordPane(props: {
           <Show
             when={
               directory().totalCount === 0 &&
-              !lane.isError() &&
               !(showingBotOnly() && hasBotAccount())
             }
           >
@@ -1939,27 +1938,47 @@ export function CloudDiscordPane(props: {
               role="status"
             >
               <Show
-                when={isSearching()}
+                when={lane.isError()}
                 fallback={
-                  <>
-                    <div class="ditto-discord-empty-icon" aria-hidden="true">
-                      <MessageCircle size={18} />
-                    </div>
-                    <p class="ditto-discord-empty-title">
-                      <T>No Discord chats synced yet.</T>
+                  <Show
+                    when={isSearching()}
+                    fallback={
+                      <>
+                        <div
+                          class="ditto-discord-empty-icon"
+                          aria-hidden="true"
+                        >
+                          <MessageCircle size={18} />
+                        </div>
+                        <p class="ditto-discord-empty-title">
+                          <T>No Discord chats synced yet.</T>
+                        </p>
+                      </>
+                    }
+                  >
+                    <p class="ditto-discord-empty-copy">
+                      <T>No Discord channels or DMs match.</T>
                     </p>
-                  </>
+                    <button
+                      type="button"
+                      class="ditto-discord-empty-btn"
+                      onClick={() => setSearch("")}
+                    >
+                      <T>Clear search</T>
+                    </button>
+                  </Show>
                 }
               >
-                <p class="ditto-discord-empty-copy">
-                  <T>No Discord channels or DMs match.</T>
+                <p class="ditto-discord-empty-title">
+                  <T>Couldn’t load Discord chats.</T>
                 </p>
                 <button
                   type="button"
                   class="ditto-discord-empty-btn"
-                  onClick={() => setSearch("")}
+                  data-testid="discord-directory-retry"
+                  onClick={() => void lane.refetch()}
                 >
-                  <T>Clear search</T>
+                  <T>Retry</T>
                 </button>
               </Show>
             </div>

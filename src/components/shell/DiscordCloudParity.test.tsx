@@ -139,6 +139,8 @@ vi.mock("@/hooks/useConnectorMessages", async (importOriginal) => ({
 }))
 
 const [scopedSessionsSig, setScopedSessionsSig] = createSignal<Session[]>([])
+const [scopedErrorSig, setScopedErrorSig] = createSignal(false)
+const scopedRefetchMock = vi.fn(() => Promise.resolve())
 
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({
@@ -148,9 +150,10 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
         : mocks.scopedSessions,
     isPending: () => false,
     isFetching: () => false,
-    isError: () => false,
+    isError: () => scopedErrorSig(),
     hasNextPage: () => false,
     fetchNextPage: () => Promise.resolve(),
+    refetch: scopedRefetchMock,
   }),
 }))
 
@@ -238,6 +241,9 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     window.localStorage.clear()
     resetDiscordServerOrderForTests(null)
     resetDiscordPinnedChannelsForTests(null)
+    setScopedErrorSig(false)
+    scopedRefetchMock.mockClear()
+    mocks.scopedSessions = []
     mocks.threadReact.mockReset()
     mocks.threadRefresh.mockClear()
     mocks.hydrateDesktopThread.mockClear()
@@ -803,6 +809,18 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     })
 
     setScopedSessionsSig([])
+    unmount()
+  })
+
+  it("shows an error state with Retry action when loading the Discord directory fails", () => {
+    setScopedErrorSig(true)
+    const { container, unmount } = render(() => (
+      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+    ))
+    expect(container.textContent).toContain("Couldn’t load Discord chats.")
+    const retryBtn = screen.getByTestId("discord-directory-retry")
+    fireEvent.click(retryBtn)
+    expect(scopedRefetchMock).toHaveBeenCalledTimes(1)
     unmount()
   })
 })
