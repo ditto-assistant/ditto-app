@@ -107,7 +107,7 @@ class ComputerRelay {
     this.liveStream?.stopAll("relay_stopped");
     if (this.browserDriver && typeof this.browserDriver.stopAutomation === "function") {
       const shouldStop =
-        flags?.replaced !== true ||
+        (flags?.replaced !== true && flags?.connecting !== true) ||
         Boolean(flags?.revoked || flags?.disabled) ||
         Boolean(this._localPolicy()?.status().localStopped);
       if (shouldStop) {
@@ -157,6 +157,7 @@ class ComputerRelay {
       replaced: false,
       disabled: false,
       authFailed: false,
+      connecting: true,
     });
     this.connecting = true;
     const url = new URL("/api/v5/desktop/computer/ws", this.apiBase);
