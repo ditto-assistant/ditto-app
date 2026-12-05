@@ -346,7 +346,30 @@ class SystemChromeCdpRuntime {
       return this.status();
     }
     if (this.launchPromise) {
-      return this.launchPromise;
+      const requestedBinary = typeof options.binaryPath === "string" ? options.binaryPath.trim() : "";
+      const incompatBinary =
+        requestedBinary &&
+        this.lastLaunchOptions?.binaryPath &&
+        requestedBinary !== this.lastLaunchOptions.binaryPath;
+      const incompatAppMode =
+        options.appMode !== undefined &&
+        Boolean(options.appMode) !== Boolean(this.lastLaunchOptions?.appMode);
+      const incompatUrl =
+        typeof options.initialUrl === "string" &&
+        options.initialUrl.trim() &&
+        options.initialUrl.trim() !== (this.lastLaunchOptions?.initialUrl || "");
+      if (incompatBinary || incompatAppMode || incompatUrl) {
+        const err = new Error(
+          "A browser launch with different startup options is already in progress; call relaunch() after it completes.",
+        );
+        err.code = "incompatible_launch_options";
+        throw err;
+      }
+      const status = await this.launchPromise;
+      if (options.windowBounds && this.isRunning()) {
+        await this.setWindowBounds(options.windowBounds).catch(() => {});
+      }
+      return status;
     }
 
     const gen = ++this.generation;

@@ -107,6 +107,7 @@ class ComputerRelay {
     this.liveStream?.stopAll("relay_stopped");
     if (this.browserDriver && typeof this.browserDriver.stopAutomation === "function") {
       const shouldStop =
+        flags?.replaced !== true ||
         Boolean(flags?.revoked || flags?.disabled) ||
         Boolean(this._localPolicy()?.status().localStopped);
       if (shouldStop) {
@@ -383,7 +384,12 @@ class ComputerRelay {
         outcome: "denied",
         code: "local_stopped",
         reason: "Local computer control is stopped on this Mac.",
-        args: frame?.method === "call" ? frame?.params?.arguments : undefined,
+        isSecureField:
+          frame?.method === "call" && isBrowserToolName(frame?.params?.name),
+        args:
+          frame?.method === "call" && frame?.params?.name !== "computer_browser"
+            ? frame?.params?.arguments
+            : undefined,
       });
       this.stop("Local computer control is stopped on this Mac.");
       return;
@@ -449,7 +455,9 @@ class ComputerRelay {
             : {
                 tools: [],
                 call: async () => {
-                  throw new Error("Native Computer Use helper is not enabled.");
+                  const err = new Error("Native Computer Use helper is not enabled.");
+                  err.code = "native_helper_disabled";
+                  throw err;
                 },
                 close: () => {},
               };
@@ -530,6 +538,12 @@ class ComputerRelay {
         error = "Local browser is not installed on this Mac.";
       } else if (err && typeof err === "object" && err.code === "browser_not_configured") {
         error = "Local browser runtime is not configured on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_control_disabled") {
+        error = "Local browser control is not enabled on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_not_running") {
+        error = "Local browser is not running on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "native_helper_disabled") {
+        error = "Native Computer Use helper is not enabled.";
       } else {
         error = "Computer Use stopped or disconnected.";
       }

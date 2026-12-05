@@ -124,8 +124,12 @@ function sanitizeArgs(args, isSecureField = false, depth = 0) {
   if (!args || typeof args !== "object" || Array.isArray(args) || depth > 5) {
     return {};
   }
+  const actionLower =
+    typeof args.action === "string" ? args.action.trim().toLowerCase() : "";
   const secure =
     isSecureField === true ||
+    actionLower === "type" ||
+    actionLower === "type_text" ||
     args.isSecureField === true ||
     args.is_secure_field === true ||
     args.secureField === true ||
@@ -271,6 +275,7 @@ class ComputerLocalPolicy {
           typeof parsed.localStoppedReason === "string"
             ? parsed.localStoppedReason
             : null,
+        browserControlEnabled: parsed.browserControlEnabled === true,
         deniedApps,
         deniedOrigins,
       };
@@ -292,12 +297,31 @@ class ComputerLocalPolicy {
       localStopped: this.state.localStopped === true,
       localStoppedAt: this.state.localStoppedAt,
       localStoppedReason: this.state.localStoppedReason,
+      browserControlEnabled: this.state.browserControlEnabled === true,
       deniedApps: [...this.state.deniedApps],
       deniedOrigins: [...(this.state.deniedOrigins || [])],
       builtinDeniedApps: BUILTIN_DENIED_APPS.map((entry) => ({ ...entry })),
       builtinDeniedSchemes: [...BUILTIN_DENIED_URL_SCHEMES],
       logPath: this.logFile,
     };
+  }
+
+  /**
+   * Persisted Mac-local opt-in for local browser automation (default OFF).
+   * Cloud calls cannot enable this remotely; only a local toggle on this Mac can.
+   */
+  setBrowserControlEnabled(enabled) {
+    this.state = {
+      ...this.state,
+      browserControlEnabled: enabled === true,
+    };
+    this.persist();
+    this.appendLog({
+      toolName: enabled === true ? "local_browser_enable" : "local_browser_disable",
+      decision: "lifecycle",
+      outcome: "succeeded",
+    });
+    return this.status();
   }
 
   /**

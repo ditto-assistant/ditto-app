@@ -226,6 +226,7 @@ class LocalBrowserDriver {
     this.logError = typeof logError === "function" ? logError : () => {};
 
     this.activeTargetId = "";
+    this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
     this.screencast = {
       active: false,
@@ -242,18 +243,32 @@ class LocalBrowserDriver {
 
   get enabled() {
     if (this.localPolicy?.status().localStopped) return false;
+    if (this.localPolicy && this.localPolicy.status().browserControlEnabled !== true) {
+      return false;
+    }
     return this.runtime.isRunning() || Boolean(this.runtime.discoverBrowsers?.().recommended);
   }
 
-  async _ensureRuntime() {
+  _assertBrowserControlAllowed() {
     if (this.localPolicy?.status().localStopped) {
       const err = new Error("Local computer control is stopped on this Mac.");
       err.code = "local_stopped";
       throw err;
     }
+    if (this.localPolicy && this.localPolicy.status().browserControlEnabled !== true) {
+      const err = new Error("Local browser control is not enabled on this Mac.");
+      err.code = "browser_control_disabled";
+      throw err;
+    }
+  }
+
+  async _ensureRuntime() {
+    this._assertBrowserControlAllowed();
     if (!this.runtime.isRunning()) {
       if (!this.autoLaunch) {
-        throw new Error("Local browser is not running.");
+        const err = new Error("Local browser is not running.");
+        err.code = "browser_not_running";
+        throw err;
       }
       await this.runtime.ensureRunning();
     }
@@ -345,34 +360,135 @@ class LocalBrowserDriver {
     return res?.result?.value;
   }
 
+  async _evalInIsolatedWorld(sessionId, expression) {
+    let contextId;
+    try {
+      const tree = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+      const frameId = tree?.frameTree?.frame?.id;
+      if (frameId) {
+        const world = await this.runtime.sendCdp(
+          "Page.createIsolatedWorld",
+          {
+            frameId,
+            worldName: "ditto-policy-probe",
+            grantUniveralAccess: false,
+          },
+          { sessionId },
+        );
+        if (typeof world?.executionContextId === "number") {
+          contextId = world.executionContextId;
+        }
+      }
+    } catch {
+      // Older or mocked CDP targets without Page.createIsolatedWorld fall back
+      // to Runtime.evaluate; origin/URL NEVER come from JS evaluation anyway.
+    }
+    const evalParams = {
+      expression,
+      returnByValue: true,
+      awaitPromise: false,
+    };
+    if (contextId !== undefined) {
+      evalParams.contextId = contextId;
+    }
+    const res = await this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId });
+    if (res?.exceptionDetails) {
+      throw new Error(
+        res.exceptionDetails.exception?.description ||
+          res.exceptionDetails.text ||
+          "Browser evaluation failed.",
+      );
+    }
+    return res?.result?.value;
+  }
+
+  async _readCdpTargetInfo(target) {
+    let realUrl = typeof target?.url === "string" ? target.url : "";
+    let realTitle = typeof target?.title === "string" ? target.title : "";
+    if (target?.targetId) {
+      try {
+        const infoRes = await this.runtime.sendCdp("Target.getTargetInfo", {
+          targetId: target.targetId,
+        });
+        if (infoRes?.targetInfo?.url) realUrl = infoRes.targetInfo.url;
+        if (infoRes?.targetInfo?.title) realTitle = infoRes.targetInfo.title;
+      } catch {
+        // Fall back to target list metadata.
+      }
+    }
+    return {
+      url: realUrl,
+      origin: normalizeWebOrigin(realUrl),
+      title: realTitle,
+    };
+  }
+
   /**
    * Trusted server-side probe (`browser_target` relay RPC): inspects the REAL
    * active (or `tab_index`) CDP target and optional referenced element to supply
    * authoritative origin, URL, title, secure-field status, and login/2FA/payment
-   * page signals to `computerpolicy` — never trusting model arguments.
+   * page signals to `computerpolicy` — never trusting model arguments or main-world JS.
+   *
+   * Side-effect free before approval: never auto-launches Chrome and never
+   * creates tabs or mutates `activeTargetId` during a probe.
    */
   async inspectTarget(toolName, rawArgs = {}) {
-    if (this.localPolicy?.status().localStopped) {
-      throw new Error("Local computer control is stopped on this Mac.");
+    this._assertBrowserControlAllowed();
+    const { action, args } = normalizeBrowserCall(toolName, rawArgs);
+    const navAction = isNavigationAction(action, args);
+
+    if (!this.runtime.isRunning()) {
+      if (navAction) {
+        return {
+          url: "about:blank",
+          origin: "",
+          title: "",
+          targetId: "",
+          elementLabel: "",
+          elementRole: "",
+          isSecureField: false,
+          sensitivePageKind: "",
+          available: true,
+          running: false,
+        };
+      }
+      const err = new Error("Local browser is not running.");
+      err.code = "browser_not_running";
+      throw err;
     }
-    await this._ensureRuntime();
-    const { args } = normalizeBrowserCall(toolName, rawArgs);
+
+    const pages = await this._listPageTargets();
+    if (pages.length === 0) {
+      if (navAction) {
+        return {
+          url: "about:blank",
+          origin: "",
+          title: "",
+          targetId: "",
+          elementLabel: "",
+          elementRole: "",
+          isSecureField: false,
+          sensitivePageKind: "",
+          available: true,
+          running: true,
+        };
+      }
+      const err = new Error("No browser tab is available.");
+      err.code = "browser_not_running";
+      throw err;
+    }
+
     const tabIndex = Number.isInteger(args.tab_index) ? args.tab_index : null;
-    const target = await this._ensureActiveTarget(tabIndex);
+    const target =
+      tabIndex !== null && tabIndex >= 0 && tabIndex < pages.length
+        ? pages[tabIndex]
+        : pages.find((p) => p.targetId === this.activeTargetId) || pages[0];
     const sessionId = await this._ensureSession(target.targetId);
 
-    // Read real target info directly from CDP (never from model arguments).
-    let realUrl = typeof target.url === "string" ? target.url : "";
-    let realTitle = typeof target.title === "string" ? target.title : "";
-    try {
-      const infoRes = await this.runtime.sendCdp("Target.getTargetInfo", {
-        targetId: target.targetId,
-      });
-      if (infoRes?.targetInfo?.url) realUrl = infoRes.targetInfo.url;
-      if (infoRes?.targetInfo?.title) realTitle = infoRes.targetInfo.title;
-    } catch {
-      // Fall back to list target info.
-    }
+    // Read real target URL & origin strictly from CDP (never from page JS or model args).
+    const cdpInfo = await this._readCdpTargetInfo(target);
+    const realUrl = cdpInfo.url;
+    let realTitle = cdpInfo.title;
 
     let elementLabel = "";
     let elementRole = "";
@@ -385,10 +501,9 @@ class LocalBrowserDriver {
         const refArg = typeof args.ref === "string" ? args.ref.trim() : "";
         const selectorArg = typeof args.selector === "string" ? args.selector.trim() : "";
         const targetTextArg = typeof args.target === "string" ? args.target.trim() : "";
-        const probed = await this._evalInTarget(
+        const probed = await this._evalInIsolatedWorld(
           sessionId,
           `(() => {
-            const href = String(location.href || "");
             const title = String(document.title || "");
             const findNode = () => {
               const ref = ${JSON.stringify(refArg)};
@@ -401,7 +516,7 @@ class LocalBrowserDriver {
                 try { const n = document.querySelector(sel); if (n) return n; } catch {}
               }
               const t = ${JSON.stringify(targetTextArg)};
-              if (t && /^e\\d+$/.test(t)) {
+              if (t && /^(?:g\\d+)?e\\d+$/.test(t)) {
                 const byRef = document.querySelector('[data-ditto-ref="' + CSS.escape(t) + '"]');
                 if (byRef) return byRef;
               }
@@ -435,7 +550,7 @@ class LocalBrowserDriver {
               ).trim().slice(0, 120);
               nodeSecure = isSecureInput(node);
             }
-            // Detect sensitive page kinds directly from real DOM (DITTO-2569 handoff).
+            // Detect sensitive page kinds directly from real DOM in isolated world (DITTO-2569 handoff).
             let sensitivePageKind = "";
             const hasPasswordField = Boolean(document.querySelector('input[type="password"]'));
             const hasOtpField = Boolean(document.querySelector('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="2fa" i], input[name*="totp" i]'));
@@ -443,12 +558,12 @@ class LocalBrowserDriver {
             if (hasPaymentField) sensitivePageKind = "payment";
             else if (hasOtpField) sensitivePageKind = "2fa";
             else if (hasPasswordField) sensitivePageKind = "login";
-            return { href, title, elementLabel, elementRole, isSecureField: nodeSecure, sensitivePageKind };
+            return { title, elementLabel, elementRole, isSecureField: nodeSecure, sensitivePageKind };
           })()`,
         );
         if (probed && typeof probed === "object") {
-          if (typeof probed.href === "string" && probed.href) realUrl = probed.href;
-          if (typeof probed.title === "string" && probed.title) realTitle = probed.title;
+          // NEVER overwrite CDP realUrl/origin from JS evaluation.
+          if (!realTitle && typeof probed.title === "string" && probed.title) realTitle = probed.title;
           if (typeof probed.elementLabel === "string") elementLabel = probed.elementLabel;
           if (typeof probed.elementRole === "string") elementRole = probed.elementRole;
           isSecureField = probed.isSecureField === true;
@@ -463,7 +578,7 @@ class LocalBrowserDriver {
 
     return {
       url: realUrl,
-      origin: normalizeWebOrigin(realUrl),
+      origin: realOrigin,
       title: realTitle,
       targetId: target.targetId,
       elementLabel,
@@ -471,6 +586,7 @@ class LocalBrowserDriver {
       isSecureField,
       sensitivePageKind,
       available: true,
+      running: true,
     };
   }
 
@@ -486,6 +602,10 @@ class LocalBrowserDriver {
   }
 
   async _executeCall(toolName, rawArgs, callContext) {
+    const logSecure = Boolean(
+      (rawArgs && typeof rawArgs === "object" && (rawArgs.action === "type" || rawArgs.action === "type_text" || rawArgs.text !== undefined)) ||
+      toolName.toLowerCase().includes("type"),
+    );
     if (this.localPolicy?.status().localStopped) {
       const reason =
         "Local computer control is stopped on this Mac. Resume it locally on this Mac before retrying.";
@@ -495,9 +615,25 @@ class LocalBrowserDriver {
         outcome: "blocked",
         code: "local_stopped",
         reason,
+        isSecureField: logSecure,
         args: rawArgs,
       });
       return makeLocalRefusal("local_stopped", reason);
+    }
+
+    if (this.localPolicy && this.localPolicy.status().browserControlEnabled !== true) {
+      const reason =
+        "Local browser control is not enabled on this Mac. Enable it in Ditto Desktop settings before retrying.";
+      this.localPolicy.appendLog({
+        toolName,
+        decision: "refused_locally",
+        outcome: "blocked",
+        code: "browser_control_disabled",
+        reason,
+        isSecureField: logSecure,
+        args: rawArgs,
+      });
+      return makeLocalRefusal("browser_control_disabled", reason);
     }
 
     const { action, args } = normalizeBrowserCall(toolName, rawArgs);
@@ -511,20 +647,22 @@ class LocalBrowserDriver {
 
     const navAction = isNavigationAction(action, args);
     const observeAction = isObserveAction(action, args);
+    const isTabMeta = action === "tabs" && !navAction;
 
     // Inspect REAL CDP target state immediately before dispatch (including
-    // human_input so local denied origins, built-in schemes, and expectedOrigin
-    // TOCTOU checks are enforced consistently).
+    // observe actions and human_input so TOCTOU expectedOrigin/expectedTargetId
+    // and local policy checks apply consistently; only tabs list is exempt from TOCTOU).
     const currentTarget = await this.inspectTarget(toolName, args);
     const inspectedTargetId = currentTarget.targetId || "";
     const realUrl = currentTarget.url || "";
     const realOrigin = currentTarget.origin || "";
 
-    // TOCTOU protection: if the backend probed an expectedOrigin/expectedTargetId
-    // before approval and the tab navigated to another origin meanwhile, refuse!
+    // TOCTOU protection: if the backend probed an expectedOrigin or expectedTargetId
+    // before approval and the tab navigated or switched meanwhile, refuse — for
+    // BOTH act and observe (snapshot/screenshot) calls!
     if (
       !navAction &&
-      !observeAction &&
+      !isTabMeta &&
       callContext &&
       typeof callContext === "object"
     ) {
@@ -532,6 +670,24 @@ class LocalBrowserDriver {
         typeof callContext.expectedOrigin === "string"
           ? callContext.expectedOrigin.trim().toLowerCase()
           : "";
+      const expectedTargetId =
+        typeof callContext.expectedTargetId === "string"
+          ? callContext.expectedTargetId.trim()
+          : "";
+      if (expectedTargetId && inspectedTargetId && inspectedTargetId !== expectedTargetId) {
+        const reason = "Refused locally: active browser tab changed before execution.";
+        this.localPolicy?.appendLog({
+          toolName,
+          decision: "refused_locally",
+          outcome: "blocked",
+          code: "origin_changed",
+          reason,
+          targetOrigin: realOrigin || realUrl,
+          isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+          args,
+        });
+        return makeLocalRefusal("origin_changed", reason);
+      }
       if (expectedOrigin && realOrigin.toLowerCase() !== expectedOrigin) {
         const reason = `Refused locally: browser tab origin changed from ${expectedOrigin} to ${realOrigin || realUrl || "unknown"} before execution.`;
         this.localPolicy?.appendLog({
@@ -541,6 +697,7 @@ class LocalBrowserDriver {
           code: "origin_changed",
           reason,
           targetOrigin: realOrigin || realUrl,
+          isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
         return makeLocalRefusal("origin_changed", reason);
@@ -553,7 +710,6 @@ class LocalBrowserDriver {
     if (navAction && typeof args.url === "string" && args.url.trim()) {
       destUrl = args.url.trim();
     }
-    const isTabMeta = action === "tabs" && !navAction;
     if (this.localPolicy && typeof this.localPolicy.evaluateBrowser === "function") {
       const policyDecision = this.localPolicy.evaluateBrowser(
         toolName,
@@ -562,7 +718,7 @@ class LocalBrowserDriver {
           url: realUrl,
           origin: realOrigin,
           destinationUrl: destUrl,
-          isSecureField: currentTarget.isSecureField,
+          isSecureField: Boolean(currentTarget.isSecureField || logSecure),
         },
         {
           isNavigation: navAction,
@@ -578,7 +734,7 @@ class LocalBrowserDriver {
           code: policyDecision.code,
           reason: policyDecision.reason,
           targetOrigin: realOrigin || destUrl || realUrl,
-          isSecureField: currentTarget.isSecureField,
+          isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
         return makeLocalRefusal(policyDecision.code, policyDecision.reason);
@@ -603,10 +759,10 @@ class LocalBrowserDriver {
           result = await this._handleScreenshot(args, inspectedTargetId);
           break;
         case "click":
-          result = await this._handleClick(args, inspectedTargetId);
+          result = await this._handleClick(args, inspectedTargetId, realOrigin);
           break;
         case "type":
-          result = await this._handleType(args, inspectedTargetId);
+          result = await this._handleType(args, inspectedTargetId, realOrigin);
           break;
         case "press":
           result = await this._handlePress(args, inspectedTargetId);
@@ -615,13 +771,13 @@ class LocalBrowserDriver {
           result = await this._handleScroll(args, inspectedTargetId);
           break;
         case "back":
-          result = await this._handleHistoryStep(-1, inspectedTargetId);
+          result = await this._handleHistoryStep(-1, inspectedTargetId, realOrigin);
           break;
         case "forward":
-          result = await this._handleHistoryStep(1, inspectedTargetId);
+          result = await this._handleHistoryStep(1, inspectedTargetId, realOrigin);
           break;
         case "reload":
-          result = await this._handleReload(inspectedTargetId);
+          result = await this._handleReload(inspectedTargetId, realOrigin);
           break;
         case "wait":
           result = await this._handleWait(args);
@@ -787,8 +943,32 @@ class LocalBrowserDriver {
     }
   }
 
+  async _snapshotIfSameOrigin(target, authorizedOrigin, snapshotArgs = {}) {
+    const cdpInfo = await this._readCdpTargetInfo(target);
+    const landedOrigin = cdpInfo.origin;
+    const authNorm = (authorizedOrigin || "").trim().toLowerCase();
+    const sameOrigin = Boolean(authNorm && landedOrigin && landedOrigin.toLowerCase() === authNorm);
+    if (!sameOrigin) {
+      // Action crossed origins (e.g. redirect, history back/forward): return
+      // ONLY URL/origin/title without page text, DOM elements, or screenshots
+      // so the model must run a separately policy-checked observe call.
+      return makeMcpResult(
+        {
+          ok: true,
+          url: cdpInfo.url,
+          origin: landedOrigin,
+          title: cdpInfo.title,
+          navigatedCrossOrigin: true,
+        },
+        `Navigated to ${landedOrigin || cdpInfo.url || "another page"}. Run snapshot or screenshot separately to inspect the new origin.`,
+      );
+    }
+    return this._handleSnapshot(snapshotArgs, target.targetId);
+  }
+
   async _handleNavigate(args) {
     const url = validateWebNavigationUrl(args.url);
+    const destOrigin = normalizeWebOrigin(url);
     const target = await this._ensureActiveTarget();
     const sessionId = await this._ensureSession(target.targetId);
     const navRes = await this.runtime.sendCdp("Page.navigate", { url }, { sessionId });
@@ -796,7 +976,10 @@ class LocalBrowserDriver {
       throw new Error(`Navigation failed: ${navRes.errorText}`);
     }
     await this._waitForDocumentReady(sessionId, args.timeout_ms || 15_000);
-    return this._handleSnapshot({ ...args, includeScreenshot: Boolean(args.screenshot) });
+    return this._snapshotIfSameOrigin(target, destOrigin, {
+      ...args,
+      includeScreenshot: Boolean(args.screenshot),
+    });
   }
 
   async _handleSnapshot(args = {}, targetId = "") {
@@ -808,6 +991,7 @@ class LocalBrowserDriver {
     const offset = Math.max(0, Number(args.offset) || 0);
     const maxChars = Math.max(500, Math.min(MAX_TEXT_CHARS, Number(args.max_chars) || DEFAULT_MAX_CHARS));
 
+    const refPrefix = `g${++this.snapshotGen}e`;
     const domData = await this._evalInTarget(
       sessionId,
       `(() => {
@@ -816,6 +1000,9 @@ class LocalBrowserDriver {
         const start = Math.min(${offset}, total);
         const text = rawText.slice(start, start + ${maxChars});
         const truncated = start + ${maxChars} < total;
+        for (const old of document.querySelectorAll('[data-ditto-ref]')) {
+          old.removeAttribute("data-ditto-ref");
+        }
         const nodes = [...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]')]
           .filter((el) => {
             const r = el.getBoundingClientRect();
@@ -824,7 +1011,7 @@ class LocalBrowserDriver {
           })
           .slice(0, ${MAX_ELEMENTS});
         const elements = nodes.map((el, idx) => {
-          const ref = "e" + (idx + 1);
+          const ref = ${JSON.stringify(refPrefix)} + (idx + 1);
           el.setAttribute("data-ditto-ref", ref);
           const tag = el.tagName.toLowerCase();
           const type = (el.getAttribute("type") || "").toLowerCase();
@@ -978,7 +1165,7 @@ class LocalBrowserDriver {
         let el = null;
         if (ref) el = document.querySelector('[data-ditto-ref="' + CSS.escape(ref) + '"]');
         if (!el && sel) { try { el = document.querySelector(sel); } catch {} }
-        if (!el && txt && /^e\\d+$/.test(txt)) {
+        if (!el && txt && /^(?:g\\d+)?e\\d+$/.test(txt)) {
           el = document.querySelector('[data-ditto-ref="' + CSS.escape(txt) + '"]');
         }
         if (!el && txt) {
@@ -1023,7 +1210,7 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handleClick(args, targetId = "") {
+  async _handleClick(args, targetId = "", authorizedOrigin = "") {
     const target = await this._resolveTargetById(
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
@@ -1032,20 +1219,34 @@ class LocalBrowserDriver {
     const point = await this._locateElementPoint(sessionId, args);
     await this._dispatchMouseClick(sessionId, point.x, point.y);
     await new Promise((r) => setTimeout(r, 150));
-    const url = (await this._evalInTarget(sessionId, "String(location.href || '')").catch(() => target.url)) || "";
-    const title = (await this._evalInTarget(sessionId, "String(document.title || '')").catch(() => target.title)) || "";
+    const cdpInfo = await this._readCdpTargetInfo(target);
+    const url = cdpInfo.url;
+    const landedOrigin = cdpInfo.origin;
+    const title = cdpInfo.title;
+    const sameOrigin =
+      !authorizedOrigin ||
+      (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
     let image = null;
-    if (args.screenshot) {
+    if (args.screenshot && sameOrigin) {
       image = await this._captureScreenshotImage(sessionId, false);
     }
     return makeMcpResult(
-      { ok: true, clicked: true, x: point.x, y: point.y, url, origin: normalizeWebOrigin(url), title },
+      {
+        ok: true,
+        clicked: true,
+        x: point.x,
+        y: point.y,
+        url,
+        origin: landedOrigin,
+        title,
+        ...(sameOrigin ? {} : { navigatedCrossOrigin: true }),
+      },
       `Clicked (${point.x}, ${point.y}) on ${title || url}.`,
       { image },
     );
   }
 
-  async _handleType(args, targetId = "") {
+  async _handleType(args, targetId = "", authorizedOrigin = "") {
     const text = typeof args.text === "string" ? args.text : "";
     const target = await this._resolveTargetById(
       targetId,
@@ -1081,14 +1282,25 @@ class LocalBrowserDriver {
     if (args.submit === true) {
       await this._dispatchKey(sessionId, "Enter");
     }
-    const url = (await this._evalInTarget(sessionId, "String(location.href || '')").catch(() => target.url)) || "";
+    const cdpInfo = await this._readCdpTargetInfo(target);
+    const url = cdpInfo.url;
+    const landedOrigin = cdpInfo.origin;
+    const sameOrigin =
+      !authorizedOrigin ||
+      (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
     let image = null;
-    if (args.screenshot) {
+    if (args.screenshot && sameOrigin) {
       image = await this._captureScreenshotImage(sessionId, false);
     }
     return makeMcpResult(
-      { ok: true, typed: true, url, origin: normalizeWebOrigin(url) },
-      `Typed text into focused field on ${normalizeWebOrigin(url) || url}.`,
+      {
+        ok: true,
+        typed: true,
+        url,
+        origin: landedOrigin,
+        ...(sameOrigin ? {} : { navigatedCrossOrigin: true }),
+      },
+      `Typed text into focused field on ${landedOrigin || url}.`,
       { image },
     );
   }
@@ -1217,7 +1429,7 @@ class LocalBrowserDriver {
     );
   }
 
-  async _handleHistoryStep(delta, targetId = "") {
+  async _handleHistoryStep(delta, targetId = "", authorizedOrigin = "") {
     const target = await this._resolveTargetById(targetId);
     const sessionId = await this._ensureSession(target.targetId);
     const hist = await this.runtime.sendCdp("Page.getNavigationHistory", {}, { sessionId });
@@ -1226,21 +1438,33 @@ class LocalBrowserDriver {
     if (nextIndex < 0 || nextIndex >= entries.length) {
       throw new Error(delta < 0 ? "No previous page in tab history." : "No forward page in tab history.");
     }
+    const destUrl = typeof entries[nextIndex]?.url === "string" ? entries[nextIndex].url : "";
+    if (destUrl && this.localPolicy && typeof this.localPolicy.evaluateBrowser === "function") {
+      const decision = this.localPolicy.evaluateBrowser(
+        delta < 0 ? "browser_back" : "browser_forward",
+        {},
+        { destinationUrl: destUrl },
+        { isNavigation: true },
+      );
+      if (!decision.allowed) {
+        return makeLocalRefusal(decision.code, decision.reason);
+      }
+    }
     await this.runtime.sendCdp(
       "Page.navigateToHistoryEntry",
       { entryId: entries[nextIndex].id },
       { sessionId },
     );
     await this._waitForDocumentReady(sessionId, 10_000);
-    return this._handleSnapshot({}, target.targetId);
+    return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
   }
 
-  async _handleReload(targetId = "") {
+  async _handleReload(targetId = "", authorizedOrigin = "") {
     const target = await this._resolveTargetById(targetId);
     const sessionId = await this._ensureSession(target.targetId);
     await this.runtime.sendCdp("Page.reload", {}, { sessionId });
     await this._waitForDocumentReady(sessionId, 10_000);
-    return this._handleSnapshot({}, target.targetId);
+    return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
   }
 
   async _handleWait(args) {
@@ -1279,23 +1503,22 @@ class LocalBrowserDriver {
     const sessionId = await this._ensureSession(target.targetId);
     switch (action) {
       case "click":
-        await this._dispatchMouseClick(sessionId, Number(args.x) || 0, Number(args.y) || 0, {
-          button: "left",
-          clickCount: 1,
-        });
-        break;
       case "double_click":
-        await this._dispatchMouseClick(sessionId, Number(args.x) || 0, Number(args.y) || 0, {
-          button: "left",
-          clickCount: 2,
+      case "right_click": {
+        if (args.x === undefined || args.y === undefined) {
+          throw new Error(`Human browser ${action} requires finite x and y coordinates.`);
+        }
+        const x = Number(args.x);
+        const y = Number(args.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          throw new Error(`Human browser ${action} requires finite x and y coordinates.`);
+        }
+        await this._dispatchMouseClick(sessionId, Math.round(x), Math.round(y), {
+          button: action === "right_click" ? "right" : "left",
+          clickCount: action === "double_click" ? 2 : 1,
         });
         break;
-      case "right_click":
-        await this._dispatchMouseClick(sessionId, Number(args.x) || 0, Number(args.y) || 0, {
-          button: "right",
-          clickCount: 1,
-        });
-        break;
+      }
       case "scroll":
         await this._handleScroll(args, target.targetId);
         break;

@@ -892,6 +892,7 @@ export interface DesktopLocalBrowserStatus {
   profileDir: string
   appMode: boolean
   automationPaused: boolean
+  browserControlEnabled?: boolean
   syncDisclosure: string
   lastExitCode: number | null
   lastExitSignal: string | null
@@ -900,6 +901,9 @@ export interface DesktopLocalBrowserStatus {
 
 export interface DittoDesktopLocalBrowserAPI {
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  setEnabled(
+    enabled: boolean
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
   discover(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDiscovery>>
   launch(
     options?: DesktopLocalBrowserLaunchOptions

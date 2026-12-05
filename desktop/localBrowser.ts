@@ -269,8 +269,39 @@ export function registerLocalBrowser(
       try {
         const { runtime: rt, driver: drv } = ensureInstances()
         switch (operation) {
-          case "status":
-            return { ok: true, value: rt.status() }
+          case "status": {
+            const base = rt.status() as Record<string, unknown>
+            const policy = options.getLocalPolicy() as {
+              status?: () => { browserControlEnabled?: boolean }
+            }
+            return {
+              ok: true,
+              value: {
+                ...base,
+                browserControlEnabled:
+                  policy?.status?.()?.browserControlEnabled === true,
+              },
+            }
+          }
+          case "set-enabled": {
+            const policy = options.getLocalPolicy() as {
+              setBrowserControlEnabled?: (enabled: boolean) => {
+                browserControlEnabled?: boolean
+              }
+            }
+            const nextEnabled = Boolean(args[0])
+            const updated = policy?.setBrowserControlEnabled?.(nextEnabled)
+            if (!nextEnabled) {
+              await drv.stopAutomation("browser_disabled").catch(() => {})
+            }
+            const base = rt.status() as Record<string, unknown>
+            const statusValue = {
+              ...base,
+              browserControlEnabled: updated?.browserControlEnabled === true,
+            }
+            emitStatus(statusValue)
+            return { ok: true, value: statusValue }
+          }
           case "discover":
             return { ok: true, value: rt.discoverBrowsers() }
           case "launch": {

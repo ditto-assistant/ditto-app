@@ -50,6 +50,7 @@ test(
 
     const profileDir = path.join(tmpDir, "browser-profile");
     const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+    policy.setBrowserControlEnabled(true);
     const runtime = new SystemChromeCdpRuntime({
       profileDir,
       readyTimeoutMs: 20_000,

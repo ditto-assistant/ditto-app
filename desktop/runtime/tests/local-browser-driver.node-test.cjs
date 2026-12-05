@@ -144,6 +144,8 @@ test("LocalBrowserDriver enforces real CDP origin, TOCTOU expectedOrigin, local 
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  assert.equal(policy.status().browserControlEnabled, false, "browser control must default OFF");
+  policy.setBrowserControlEnabled(true);
   const rt = createStubBrowserRuntime({ initialUrl: "https://docs.example.com/guide" });
   const driver = new LocalBrowserDriver({ runtime: rt, localPolicy: policy });
 
@@ -203,7 +205,10 @@ test("LocalBrowserDriver registers browser CDP screencast source on ComputerLive
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  assert.equal(policy.status().browserControlEnabled, false, "browser control must default OFF");
+  policy.setBrowserControlEnabled(true);
   const rt = createStubBrowserRuntime({ initialUrl: "https://docs.example.com" });
+  await rt.ensureRunning();
   const driver = new LocalBrowserDriver({ runtime: rt, localPolicy: policy });
 
   const sent = [];
@@ -253,7 +258,10 @@ test("ComputerRelay routes browser_target + computer_browser and does not suppre
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  assert.equal(policy.status().browserControlEnabled, false, "browser control must default OFF");
+  policy.setBrowserControlEnabled(true);
   const rt = createStubBrowserRuntime({ initialUrl: "https://docs.example.com" });
+  await rt.ensureRunning();
   const driver = new LocalBrowserDriver({ runtime: rt, localPolicy: policy });
 
   const server = http.createServer();
@@ -337,6 +345,8 @@ test("ComputerRelay does not forward raw local exception messages to the cloud",
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-err-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  assert.equal(policy.status().browserControlEnabled, false, "browser control must default OFF");
+  policy.setBrowserControlEnabled(true);
 
   const server = http.createServer();
   const wss = new WebSocketServer({ server });
@@ -395,6 +405,8 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  assert.equal(policy.status().browserControlEnabled, false, "browser control must default OFF");
+  policy.setBrowserControlEnabled(true);
   policy.addDeniedOrigin("denied.example.com");
 
   const tabs = [
@@ -584,4 +596,56 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   });
   assert.equal(blockedShortcut.isError, true);
   assert.match(blockedShortcut.content[0].text, /privileged browser shortcut/i);
+
+  // 11. Observe actions (snapshot/screenshot) ALSO enforce expectedOrigin TOCTOU.
+  const obsToctou = await driver.call(
+    "computer_browser",
+    { action: "snapshot" },
+    { expectedOrigin: "https://other.example.com" },
+  );
+  assert.equal(obsToctou.isError, true);
+  assert.equal(obsToctou.structuredContent.code, "origin_changed");
+
+  // 12. Human input click with missing coordinates is rejected rather than clicking (0, 0).
+  const badClick = await driver.call("computer_browser_human_input", {
+    action: "click",
+  });
+  assert.equal(badClick.isError, true);
+  assert.match(badClick.content[0].text, /finite x and y/i);
+
+  // 13. Refused local-stop composite type redacts text in computer-actions.jsonl.
+  policy.stop("test_stop_redact");
+  const refusedType = await driver.call("computer_browser", {
+    action: "type",
+    text: "NeverLogWhenStopped999",
+  });
+  assert.equal(refusedType.isError, true);
+  const stopLog = policy.readLog(5).find((e) => e.code === "local_stopped");
+  assert.ok(stopLog);
+  assert.equal(stopLog.args.text, "[REDACTED]");
+  policy.resume();
+
+  // 14. Default-off browserControlEnabled blocks enabled and inspectTarget never auto-launches Chrome.
+  policy.setBrowserControlEnabled(false);
+  assert.equal(driver.enabled, false);
+  await assert.rejects(
+    () => driver.inspectTarget("computer_browser", { action: "snapshot" }),
+    (err) => err && err.code === "browser_control_disabled",
+  );
+  policy.setBrowserControlEnabled(true);
+  let launchedCount = 0;
+  const stoppedRt = {
+    isRunning: () => false,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome" } }),
+    ensureRunning: async () => {
+      launchedCount += 1;
+      return { running: true };
+    },
+  };
+  const noLaunchDriver = new LocalBrowserDriver({ runtime: stoppedRt, localPolicy: policy });
+  await assert.rejects(
+    () => noLaunchDriver.inspectTarget("computer_browser", { action: "snapshot" }),
+    (err) => err && err.code === "browser_not_running",
+  );
+  assert.equal(launchedCount, 0, "inspectTarget must never auto-launch Chrome before approval");
 });

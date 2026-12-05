@@ -161,9 +161,11 @@ test("SystemChromeCdpRuntime exposes getWindowBounds, setWindowBounds, and setWi
   assert.ok(spawnedArgs.includes("--app=https://example.com/"));
   assert.ok(spawnedArgs.includes("--remote-debugging-pipe"));
 
-  // Check 0700 mode on created profile dir.
-  const mode = fs.statSync(path.join(tmpDir, "browser-profile")).mode & 0o777;
-  assert.equal(mode, 0o700);
+  // Check 0700 mode on created profile dir (POSIX only).
+  if (process.platform !== "win32") {
+    const mode = fs.statSync(path.join(tmpDir, "browser-profile")).mode & 0o777;
+    assert.equal(mode, 0o700);
+  }
 
   // getWindowBounds
   const initial = await runtime.getWindowBounds();

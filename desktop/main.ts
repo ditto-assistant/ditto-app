@@ -605,7 +605,13 @@ const computerKillSwitch = registerComputerKillSwitch({
         ? `Local computer control stopped (${reason}).`
         : "Local computer control is stopped on this Mac."
     )
-    await localBrowserHandle.stopAutomation(reason || "local_stop")
+    await Promise.race([
+      localBrowserHandle.stopAutomation(reason || "local_stop").catch(() => {}),
+      new Promise<void>((resolveTimer) => {
+        const t = setTimeout(resolveTimer, 2_000)
+        t.unref?.()
+      }),
+    ])
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
