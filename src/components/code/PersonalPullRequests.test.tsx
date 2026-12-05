@@ -1,0 +1,450 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, flush } from "solid-js"
+import { expect, it, vi } from "vitest"
+import { PersonalPullRequests } from "./PersonalPullRequests"
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  conversations: vi.fn(),
+  open: vi.fn(),
+  navigate: vi.fn(),
+  DeletedError: class extends Error {},
+  uid: (): string => "alice",
+  version: (): number => 1,
+  statusVersion: (): number => mocks.version(),
+  graphStatus: (): string => "main",
+  connection: () => ({ id: "alice-connection", githubUserId: 11 }),
+}))
+vi.mock("@/api/github", () => ({
+  listPersonalPullRequests: mocks.list,
+  listPersonalPRConversations: mocks.conversations,
+  openPersonalPullRequest: mocks.open,
+  GitHubPRConversationDeletedError: mocks.DeletedError,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: mocks.uid() }),
+    accountScopedStateVersion: () => mocks.version(),
+  }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ status: mocks.graphStatus() }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread: mocks.navigate }),
+}))
+vi.mock("@/hooks/useGitHub", () => ({
+  useGitHubStatus: () => ({
+    status: "success",
+    fetchStatus: "idle",
+    isPlaceholderData: false,
+    get dataUpdatedAt() {
+      return mocks.statusVersion()
+    },
+    get data() {
+      return {
+        connected: true,
+        reauthorizationRequired: false,
+        connection: mocks.connection(),
+      }
+    },
+  }),
+}))
+
+const pr = {
+  id: 1,
+  number: 3,
+  title: "Alice's private change",
+  repository: "acme/demo",
+  url: "https://github.com/acme/demo/pull/3",
+  updatedAt: "2026-11-01T00:00:00Z",
+}
+const page = (
+  items: (typeof pr & { state?: "open" | "closed" | "merged" })[]
+) => ({
+  items,
+  totalCount: items.length,
+  incomplete: false,
+  hasMore: false,
+})
+
+it("rechecks a settled conversation before opening it", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockResolvedValue(page([]))
+  mocks.conversations.mockResolvedValue(page([{ ...pr, state: "closed" }]))
+  mocks.open.mockResolvedValue({
+    threadId: "saved-thread",
+    actor: { id: 11, login: "alice" },
+  })
+  mocks.navigate.mockClear()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(screen.getByRole("button", { name: "Conversations" }))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  expect(mocks.open).toHaveBeenCalledWith(
+    "alice",
+    expect.objectContaining({ repository: "acme/demo", number: 3 }),
+    false
+  )
+  await waitFor(() =>
+    expect(mocks.navigate).toHaveBeenCalledWith("saved-thread")
+  )
+})
+
+it("starts a new conversation only after an explicit choice", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockReset().mockResolvedValue(page([pr]))
+  mocks.open
+    .mockReset()
+    .mockRejectedValueOnce(new mocks.DeletedError())
+    .mockResolvedValueOnce({
+      threadId: "new-thread",
+      actor: { id: 11, login: "alice" },
+    })
+  mocks.navigate.mockClear()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  const start = await screen.findByRole("button", {
+    name: "Start a new conversation",
+  })
+  expect(screen.getByText(/won't restore deleted history/)).toBeInTheDocument()
+  expect(mocks.open).toHaveBeenCalledTimes(1)
+  expect(mocks.navigate).not.toHaveBeenCalled()
+  await fireEvent.click(start)
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("new-thread"))
+  expect(mocks.open).toHaveBeenLastCalledWith("alice", pr, true)
+})
+
+it("does not open a previous account's conversation after an account switch", async () => {
+  const [uid, setUID] = createSignal("alice")
+  const [version, setVersion] = createSignal(1)
+  mocks.uid = uid
+  mocks.version = version
+  mocks.connection = () =>
+    uid() === "alice"
+      ? { id: "alice-connection", githubUserId: 11 }
+      : { id: "bob-connection", githubUserId: 22 }
+  mocks.list.mockImplementation(async (user: string) =>
+    page(user === "alice" ? [pr] : [])
+  )
+  let finish!: (value: unknown) => void
+  mocks.open.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  setUID("bob")
+  setVersion(2)
+  finish({ threadId: "alice-thread", actor: { id: 11, login: "alice" } })
+  await waitFor(() =>
+    expect(screen.queryByText("Alice's private change")).toBeNull()
+  )
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenCalledWith("bob", "review-requested", 1)
+  )
+  expect(mocks.navigate).not.toHaveBeenCalled()
+})
+
+it("does not navigate when the person switches lists while opening", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list
+    .mockReset()
+    .mockImplementation(async (_uid: string, kind: string) =>
+      page(kind === "review-requested" ? [pr] : [])
+    )
+  let finish!: (value: unknown) => void
+  mocks.open.mockReset().mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mocks.navigate.mockClear()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Your pull requests" })
+  )
+  finish({ threadId: "old-thread", actor: { id: 11, login: "alice" } })
+  await waitFor(() =>
+    expect(screen.queryByText("Alice's private change")).toBeNull()
+  )
+  expect(mocks.navigate).not.toHaveBeenCalled()
+})
+
+it("clears a deleted-conversation notice when changing pages", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.statusVersion = () => mocks.version()
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list
+    .mockReset()
+    .mockImplementation(async (_uid: string, _kind: string, n: number) =>
+      n === 1
+        ? { ...page([pr]), hasMore: true }
+        : page([{ ...pr, id: 2, number: 4, title: "Second page" }])
+    )
+  mocks.open.mockReset().mockRejectedValue(new mocks.DeletedError())
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  await screen.findByRole("button", { name: "Start a new conversation" })
+  await fireEvent.click(screen.getByRole("button", { name: "Next" }))
+  await screen.findByRole("button", { name: /Second page/ })
+  expect(
+    screen.queryByRole("button", { name: "Start a new conversation" })
+  ).toBeNull()
+  expect(mocks.open).toHaveBeenCalledTimes(1)
+})
+
+it("returns to page one when the account identity changes", async () => {
+  const [uid, setUID] = createSignal("alice")
+  const [version, setVersion] = createSignal(1)
+  mocks.uid = uid
+  mocks.version = version
+  mocks.statusVersion = () => mocks.version()
+  mocks.connection = () =>
+    uid() === "alice"
+      ? { id: "alice-connection", githubUserId: 11 }
+      : { id: "bob-connection", githubUserId: 22 }
+  mocks.list
+    .mockReset()
+    .mockImplementation(async (user: string, _kind: string, n: number) =>
+      user === "alice" && n === 1
+        ? { ...page([pr]), hasMore: true }
+        : user === "bob" && n === 1
+          ? page([{ ...pr, title: "Bob's change" }])
+          : page([])
+    )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await screen.findByRole("button", { name: /Alice's private change/ })
+  await fireEvent.click(screen.getByRole("button", { name: "Next" }))
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenCalledWith("alice", "review-requested", 2)
+  )
+  setUID("bob")
+  setVersion(2)
+  await screen.findByRole("button", { name: /Bob's change/ })
+  expect(mocks.list).toHaveBeenCalledWith("bob", "review-requested", 1)
+})
+
+it("ignores an open failure after the GitHub connection changes", async () => {
+  const [conn, setConn] = createSignal({
+    id: "alice-connection",
+    githubUserId: 11,
+  })
+  const [statusVersion, setStatusVersion] = createSignal(1)
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.statusVersion = statusVersion
+  mocks.connection = conn
+  mocks.list.mockReset().mockResolvedValue(page([pr]))
+  let fail!: (reason: Error) => void
+  mocks.open.mockReset().mockImplementation(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = reject
+      })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  setConn({ id: "new-connection", githubUserId: 22 })
+  setStatusVersion(2)
+  await waitFor(() => expect(mocks.list.mock.calls.length).toBeGreaterThan(1))
+  fail(new Error("old connection failed"))
+  await waitFor(() =>
+    expect(screen.queryByText("Opening conversation…")).toBeNull()
+  )
+  expect(screen.queryByText(/Couldn't open this pull request/)).toBeNull()
+  mocks.statusVersion = () => mocks.version()
+})
+
+it("returns to page one after reconnecting a different GitHub account", async () => {
+  const [conn, setConn] = createSignal({
+    id: "alice-connection",
+    githubUserId: 11,
+  })
+  const [statusVersion, setStatusVersion] = createSignal(1)
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.statusVersion = statusVersion
+  mocks.connection = conn
+  mocks.list
+    .mockReset()
+    .mockImplementation(async (_uid: string, _kind: string, n: number) =>
+      n === 1 ? { ...page([pr]), hasMore: true } : page([])
+    )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await screen.findByRole("button", { name: /Alice's private change/ })
+  await fireEvent.click(screen.getByRole("button", { name: "Next" }))
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenCalledWith("alice", "review-requested", 2)
+  )
+  setConn({ id: "new-connection", githubUserId: 22 })
+  setStatusVersion(2)
+  await screen.findByRole("button", { name: /Alice's private change/ })
+  expect(
+    mocks.list.mock.calls.filter((args) => args[2] === 1).length
+  ).toBeGreaterThan(1)
+  mocks.statusVersion = () => mocks.version()
+})
+
+it("keeps the page when GitHub status refreshes for the same connection", async () => {
+  const [statusVersion, setStatusVersion] = createSignal(1)
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.statusVersion = statusVersion
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list
+    .mockReset()
+    .mockImplementation(async (_uid: string, _kind: string, n: number) =>
+      n === 1
+        ? { ...page([pr]), hasMore: true }
+        : page([{ ...pr, id: 2, title: "Second page" }])
+    )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await screen.findByRole("button", { name: /Alice's private change/ })
+  await fireEvent.click(screen.getByRole("button", { name: "Next" }))
+  await screen.findByRole("button", { name: /Second page/ })
+  setStatusVersion(2)
+  flush()
+  await Promise.resolve()
+  expect(
+    screen.getByRole("button", { name: /Second page/ })
+  ).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Previous" })).not.toBeDisabled()
+  mocks.statusVersion = () => mocks.version()
+})
+
+it("clears the deleted prompt when startNew succeeds after leaving Personal Space", async () => {
+  const [graphStatus, setGraphStatus] = createSignal("main")
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.statusVersion = () => 1
+  mocks.graphStatus = graphStatus
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockReset().mockResolvedValue(page([pr]))
+  let finishStartNew!: (value: unknown) => void
+  mocks.open
+    .mockReset()
+    .mockRejectedValueOnce(new mocks.DeletedError())
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStartNew = resolve
+        })
+    )
+  mocks.navigate.mockClear()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: /Alice's private change/ })
+  )
+  const start = await screen.findByRole("button", {
+    name: "Start a new conversation",
+  })
+  await fireEvent.click(start)
+  setGraphStatus("team")
+  finishStartNew({
+    threadId: "created-while-away",
+    actor: { id: 11, login: "alice" },
+  })
+  await Promise.resolve()
+  await Promise.resolve()
+  setGraphStatus("main")
+  await screen.findByRole("button", { name: /Alice's private change/ })
+  expect(
+    screen.queryByRole("button", { name: "Start a new conversation" })
+  ).toBeNull()
+  expect(mocks.navigate).not.toHaveBeenCalled()
+  mocks.graphStatus = () => "main"
+})
