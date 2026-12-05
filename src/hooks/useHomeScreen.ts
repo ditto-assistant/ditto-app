@@ -427,6 +427,8 @@ export interface ActiveSubjectData {
   name: string
   description?: string | null
   pairCount?: number
+  /** The viewer's hidden/locked mark, when the list knew it. */
+  privacy?: "hidden" | "locked"
 }
 
 const [activeSubjectData, setActiveSubjectData] =

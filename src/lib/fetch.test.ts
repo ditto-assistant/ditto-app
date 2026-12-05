@@ -38,6 +38,7 @@ vi.mock("./sessionRevocation", () => ({ revalidateCredential }))
 globalThis.fetch = mockFetch as unknown as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
+import { clearSubjectUnlock, setSubjectUnlock } from "./subjectUnlock"
 import {
   getResourceSubscription,
   resourceSubscriptionURL,
@@ -319,6 +320,62 @@ describe("fetchWithDittoHeaders", () => {
         "https://api.heyditto.ai/specific-path",
         expect.any(Object)
       )
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Locked memory subjects
+  // --------------------------------------------------------------------------
+
+  describe("subject unlock header", () => {
+    const unlockToken = "dsu_" + "a".repeat(64)
+    const inAMinute = () => new Date(Date.now() + 60_000).toISOString()
+
+    afterEach(() => clearSubjectUnlock())
+
+    it("sends the unlock token to Ditto with the unlocking account", async () => {
+      auth.currentUser = {
+        uid: "user-123",
+        email: "auth@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-abc"),
+      }
+      setSubjectUnlock(unlockToken, inAMinute(), "user-123")
+
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
+
+      const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
+      expect(callHeaders.get("X-Ditto-Subject-Unlock")).toBe(unlockToken)
+    })
+
+    it("never sends it for another account, a foreign host, or after locking", async () => {
+      auth.currentUser = {
+        uid: "user-other",
+        email: "auth@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-abc"),
+      }
+      setSubjectUnlock(unlockToken, inAMinute(), "user-123")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
+      expect(
+        (mockFetch.mock.calls[0][1].headers as Headers).get(
+          "X-Ditto-Subject-Unlock"
+        )
+      ).toBeNull()
+
+      auth.currentUser.uid = "user-123"
+      await fetchWithDittoHeaders("https://attacker.example/data")
+      expect(
+        (mockFetch.mock.calls[1][1].headers as Headers).get(
+          "X-Ditto-Subject-Unlock"
+        )
+      ).toBeNull()
+
+      clearSubjectUnlock()
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
+      expect(
+        (mockFetch.mock.calls[2][1].headers as Headers).get(
+          "X-Ditto-Subject-Unlock"
+        )
+      ).toBeNull()
     })
   })
 
