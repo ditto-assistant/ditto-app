@@ -25,6 +25,12 @@ const INLINE_WAIT_MS = 20 * 1000;
 const MAX_WAIT_SEC = 60;
 const MAX_FINISHED_JOBS = 200;
 const SIM_READY_MS = 3 * 60 * 1000;
+// Quick (non-job) engine calls: bounded, and aborted by cancelAll.
+const QUICK_CALL_MS = 2 * 60 * 1000;
+const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_RUNNING_JOBS = 4;
+// Project inputs the engine reads or Video Studio writes; none may be a symlink.
+const PROJECT_INPUTS = ["video.json", "record.ts", "music.strudel", "scenes"];
 const SIM_OPS = new Set(["scenario", "setFlags", "override", "clock", "latency", "emit"]);
 const DEFAULT_SIM_URL = "http://127.0.0.1:3011";
 
@@ -428,6 +434,39 @@ async function fingerprintDir(dir, limit = 2000) {
   return sha256(entries.join("\n"));
 }
 
+// A committed symlink at a project input would let the engine read, or Video
+// Studio write, a file outside the project. Refuse it.
+async function refuseLinkedInputs(projectDir) {
+  const names = [...PROJECT_INPUTS];
+  try {
+    for (const entry of await fsp.readdir(path.join(projectDir, "scenes"), { withFileTypes: true }))
+      names.push(path.join("scenes", entry.name));
+  } catch {
+    /* no scenes yet */
+  }
+  for (const name of names) {
+    const stat = await fsp.lstat(path.join(projectDir, name)).catch(() => null);
+    if (stat?.isSymbolicLink())
+      fail("video_path_refused", `${name} in the video project is a symlink. Video Studio uses regular files only.`);
+  }
+}
+
+// Writes a regular file in place of `file`: anything else there (a symlink,
+// a directory) is refused, and the text lands through a temp file + rename.
+async function writeRegularFile(file, text) {
+  const stat = await fsp.lstat(file).catch(() => null);
+  if (stat && !stat.isFile())
+    fail("video_path_refused", `${path.basename(file)} is not a regular file. Video Studio will not write through it.`);
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fsp.writeFile(tmp, text, { mode: 0o644, flag: "wx" });
+    await fsp.rename(tmp, file);
+  } catch (error) {
+    await fsp.rm(tmp, { force: true });
+    throw error;
+  }
+}
+
 function textResult(structured) {
   return {
     content: [{ type: "text", text: JSON.stringify(structured) }],
@@ -459,6 +498,9 @@ class VideoService {
     jobLimitMs = JOB_LIMIT_MS,
     inlineWaitMs = INLINE_WAIT_MS,
     simReadyMs = SIM_READY_MS,
+    quickCallMs = QUICK_CALL_MS,
+    uploadTimeoutMs = UPLOAD_TIMEOUT_MS,
+    maxRunningJobs = MAX_RUNNING_JOBS,
   } = {}) {
     this.settings = settings || new VideoStudioSettings({ userDataDir });
     this.workRoot = workRoot;
@@ -473,6 +515,12 @@ class VideoService {
     this.jobLimitMs = jobLimitMs;
     this.inlineWaitMs = inlineWaitMs;
     this.simReadyMs = simReadyMs;
+    this.quickCallMs = quickCallMs;
+    this.uploadTimeoutMs = uploadTimeoutMs;
+    this.maxRunningJobs = maxRunningJobs;
+    this.quickCalls = new Set(); // AbortControllers of in-flight quick engine calls
+    this.deliveredMp4 = new Map(); // delivery key -> MP4 artifact id, kept until the SRT lands
+    this.refreshCredentials = null;
     this.jobs = new Map();
     this.jobsByKey = new Map();
     this.sims = new Map();
@@ -528,6 +576,60 @@ class VideoService {
       credentials && typeof credentials.token === "string" && typeof credentials.apiBase === "string"
         ? { token: credentials.token, apiBase: credentials.apiBase }
         : null;
+  }
+
+  // `refresh` asks the relay's token source (the signed-in renderer) for a
+  // current token. The relay links with an ID token that lasts about an
+  // hour, so every cloud call (TTS, delivery) asks again first.
+  setCredentialRefresher(refresh) {
+    this.refreshCredentials = typeof refresh === "function" ? refresh : null;
+  }
+
+  // The current credentials, refreshed when a source is set. A refresh that
+  // fails or times out keeps the last token; a sign-out clears it.
+  async freshCredentials() {
+    const refresh = this.refreshCredentials;
+    if (refresh && this.credentials) {
+      try {
+        const next = await refresh();
+        if (
+          next &&
+          typeof next.token === "string" &&
+          next.token &&
+          next.apiBase === this.credentials?.apiBase
+        )
+          this.credentials = { token: next.token, apiBase: next.apiBase };
+      } catch {
+        /* keep the last token */
+      }
+    }
+    if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop again.");
+    return this.credentials;
+  }
+
+  // A quick engine call: aborted by cancelAll (STOP, quit) and bounded, so a
+  // hung engine (headless Chromium) cannot keep the relay call open.
+  async quickEngine(operation, options, { sim } = {}) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort("timeout");
+    }, this.quickCallMs);
+    timer.unref?.();
+    this.quickCalls.add(controller);
+    const untrack = sim ? this.trackSimCall(sim, controller) : null;
+    try {
+      return await this.engine.engine(operation, options, { signal: controller.signal });
+    } catch (error) {
+      if (timedOut)
+        fail("video_tool_timeout", `The video engine took longer than ${Math.round(this.quickCallMs / 1000)} s.`);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      this.quickCalls.delete(controller);
+      untrack?.();
+    }
   }
 
   createSession() {
@@ -695,6 +797,7 @@ class VideoService {
     const workDir = create
       ? await confinedDir(fs.realpathSync(this.workRoot), [owner, name, slug])
       : path.join(this.workRoot, owner, name, slug);
+    await refuseLinkedInputs(projectDir);
     return { slug, repo, repoDir, projectDir, workDir };
   }
 
@@ -713,6 +816,12 @@ class VideoService {
     const existing = existingId && this.jobs.get(existingId);
     let job = existing && (existing.state === "running" || existing.state === "succeeded") ? existing : null;
     if (!job) {
+      const running = [...this.jobs.values()].filter((candidate) => candidate.state === "running").length;
+      if (running >= this.maxRunningJobs)
+        fail(
+          "video_job_busy",
+          `At most ${this.maxRunningJobs} video jobs run at once. Wait for one to finish (video_job_status).`,
+        );
       const controller = new AbortController();
       job = {
         id: `job_${randomUUID().replace(/-/g, "")}`,
@@ -833,6 +942,7 @@ class VideoService {
   cancelAll(reason = "cancelled") {
     for (const job of this.jobs.values())
       this.cancelJob(job, "video_job_cancelled", `Cancelled: ${reason}.`);
+    for (const controller of this.quickCalls) controller.abort(`Cancelled: ${reason}.`);
     for (const sim of [...this.sims.values()]) this.stopSim(sim.id, reason);
   }
 
@@ -918,7 +1028,7 @@ class VideoService {
         fail("video_sim_serve_failed", `The [simulator] serve command exited with ${child.exitCode}.`);
       try {
         const response = await this.fetch(url, { signal: AbortSignal.timeout(2000) });
-        if (response.status < 500) return;
+        if (response.ok) return;
       } catch {
         /* not up yet */
       }
@@ -960,8 +1070,10 @@ class VideoService {
     const sim = job.result?.simId && this.sims.get(job.result.simId);
     if (sim) sim.jobKey = job.key;
     if (job.state === "succeeded" && !sim) {
-      this.jobsByKey.delete(job.key);
-      return this.simStart(args);
+      // The simulator exited after it answered. Starting again would rerun the
+      // same commands, so report it and let the agent decide.
+      if (this.jobsByKey.get(job.key) === job.id) this.jobsByKey.delete(job.key);
+      fail("video_sim_serve_failed", "The simulator exited right after it started. Check its serve command.");
     }
     return this.jobResult(job);
   }
@@ -975,16 +1087,37 @@ class VideoService {
       if (job?.result?.simId === id) this.jobsByKey.delete(sim.jobKey);
     }
     // The control journal is this simulator's state; a new one starts clean.
-    if (sim.journal)
+    // An engine call still running could write it again, so stop those calls
+    // and remove the journal once more after they have settled.
+    const removeJournal = () => {
+      if (!sim.journal) return;
       try {
         fs.rmSync(sim.journal, { force: true });
       } catch {
         /* already gone */
       }
+    };
+    removeJournal();
+    const inflight = [...(sim.calls?.values() || [])];
+    for (const call of inflight) call.controller.abort("The simulator stopped.");
+    if (inflight.length) void Promise.allSettled(inflight.map((call) => call.settled)).then(removeJournal);
     sim.killTree("SIGTERM");
     const timer = setTimeout(() => sim.killTree("SIGKILL"), 5000);
     timer.unref?.();
     return true;
+  }
+
+  // Registers an engine call that uses this simulator's journal; returns the
+  // function that ends it.
+  trackSimCall(sim, controller) {
+    if (!sim.calls) sim.calls = new Set();
+    let done;
+    const call = { controller, settled: new Promise((resolve) => (done = resolve)) };
+    sim.calls.add(call);
+    return () => {
+      sim.calls.delete(call);
+      done();
+    };
   }
 
   sim(simId) {
@@ -1003,11 +1136,16 @@ class VideoService {
     const real = insideRoots(file, [workDir]);
     if (!real) fail("video_tool_failed", "The engine returned an image outside the work dir.");
     let out = real;
-    if ((await fsp.stat(real)).size > MAX_IMAGE_BYTES)
-      out = await this.engine.shrinkJpeg(real, `${real}.small.jpg`, MAX_IMAGE_BYTES);
-    const data = await fsp.readFile(out);
-    if (data.length > MAX_IMAGE_BYTES) fail("video_result_too_large", "The image is larger than 1 MiB.");
-    return { type: "image", mimeType: "image/jpeg", data: data.toString("base64") };
+    try {
+      if ((await fsp.stat(real)).size > MAX_IMAGE_BYTES)
+        out = await this.engine.shrinkJpeg(real, `${real}.small.jpg`, MAX_IMAGE_BYTES);
+      const data = await fsp.readFile(out);
+      if (data.length > MAX_IMAGE_BYTES) fail("video_result_too_large", "The image is larger than 1 MiB.");
+      return { type: "image", mimeType: "image/jpeg", data: data.toString("base64") };
+    } finally {
+      // The resized copy lives beside the capture; never leave it behind.
+      await fsp.rm(`${real}.small.jpg`, { force: true });
+    }
   }
 
   async simScratch(sim) {
@@ -1027,13 +1165,11 @@ class VideoService {
     this.requireDeps(["video-engine", "chromium"]);
     const scratch = await this.simScratch(sim);
     const out = path.join(scratch.workDir, `snapshot-${randomUUID()}.jpg`);
-    const result = await this.engine.engine("simSnapshot", {
-      url: sim.baseUrl,
-      route: args.route,
-      out,
-      maxBytes: MAX_IMAGE_BYTES,
-      journal: scratch.journal,
-    });
+    const result = await this.quickEngine(
+      "simSnapshot",
+      { url: sim.baseUrl, route: args.route, out, maxBytes: MAX_IMAGE_BYTES, journal: scratch.journal },
+      { sim },
+    );
     const image = await this.imageContent(result.screenshot || out, scratch.workDir);
     await fsp.rm(out, { force: true });
     const structured = { a11yTree: result.a11yTree ?? null, inflight: result.inflight ?? [] };
@@ -1049,12 +1185,11 @@ class VideoService {
     const scratch = await this.simScratch(sim);
     const argsFile = await this.writeScratch(scratch, "control", JSON.stringify(args.args ?? {}));
     try {
-      const result = await this.engine.engine("simControl", {
-        url: sim.baseUrl,
-        op: args.op,
-        argsFile,
-        journal: scratch.journal,
-      });
+      const result = await this.quickEngine(
+        "simControl",
+        { url: sim.baseUrl, op: args.op, argsFile, journal: scratch.journal },
+        { sim },
+      );
       return { ok: result.ok === true, ...(result.state !== undefined ? { state: result.state } : {}) };
     } finally {
       await fsp.rm(argsFile, { force: true });
@@ -1071,7 +1206,7 @@ class VideoService {
     const project = await this.project(args);
     const stepsFile = await this.writeScratch(project, "steps", JSON.stringify(args.steps));
     try {
-      const result = await this.engine.engine("sceneCompile", { project: project.projectDir, scene, stepsFile });
+      const result = await this.quickEngine("sceneCompile", { project: project.projectDir, scene, stepsFile });
       const real = insideRoots(result.file, [project.projectDir]);
       if (!real) fail("video_path_refused", "The engine wrote outside the video project.");
       return { file: path.relative(project.repoDir, real) };
@@ -1087,7 +1222,7 @@ class VideoService {
     const project = await this.project(args);
     const patchFile = await this.writeScratch(project, "patch", JSON.stringify(args.jsonPatch));
     try {
-      const result = await this.engine.engine("manifestPatch", { project: project.projectDir, patchFile });
+      const result = await this.quickEngine("manifestPatch", { project: project.projectDir, patchFile });
       return { ok: result.ok === true, errors: Array.isArray(result.errors) ? result.errors : [] };
     } finally {
       await fsp.rm(patchFile, { force: true });
@@ -1107,18 +1242,28 @@ class VideoService {
       "video_scene_record",
       `${project.repo}#${project.slug}`,
       { simId: sim.id, scenes: args.scenes ?? null, inputs },
-      ({ signal, progress }) =>
-        this.engine
-          .engine(
+      async ({ signal, progress }) => {
+        // Stopping the simulator also stops a recording that replays its journal.
+        const controller = new AbortController();
+        const onAbort = () => controller.abort(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        const untrack = this.trackSimCall(sim, controller);
+        try {
+          const result = await this.engine.engine(
             "record",
             { project: project.projectDir, work: project.workDir, url: sim.baseUrl, scenes: args.scenes, journal },
-            { signal, onProgress: progress },
-          )
-          .then((result) => ({
+            { signal: controller.signal, onProgress: progress },
+          );
+          return {
             events: result.events ?? 0,
             durationSec: result.durationSec ?? 0,
-            locatorFailures: Array.isArray(result.locatorFailures) ? result.locatorFailures : [],
-          })),
+            locatorFailures: locatorFailures(result),
+          };
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+          untrack();
+        }
+      },
     );
     return this.jobResult(job);
   }
@@ -1126,15 +1271,16 @@ class VideoService {
   async voiceRender(args) {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "uv"]);
-    const credentials = this.credentials;
-    if (!credentials) fail("video_auth_required", "Sign in to Ditto Desktop so narration can bill your account.");
+    if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop so narration can bill your account.");
     const inputs = await fingerprintDir(project.projectDir);
     const job = await this.startJob(
       "video_voice_render",
       `${project.repo}#${project.slug}`,
       { inputs },
-      ({ signal, progress }) =>
-        this.engine
+      async ({ signal, progress }) => {
+        // Long sessions outlive the relay's token; fetch a current one.
+        const credentials = await this.freshCredentials();
+        return this.engine
           .engine(
             "voice",
             { project: project.projectDir, work: project.workDir },
@@ -1152,7 +1298,8 @@ class VideoService {
               : [],
             // Reported only when the engine knows what the narration cost.
             ...(typeof result.creditsUsed === "number" ? { creditsUsed: result.creditsUsed } : {}),
-          })),
+          }));
+      },
     );
     return this.jobResult(job);
   }
@@ -1163,7 +1310,7 @@ class VideoService {
     const project = await this.project(args);
     this.requireDeps(["omnisynth"]);
     const input = path.join(project.projectDir, "music.strudel");
-    if (args.strudel !== undefined) await fsp.writeFile(input, args.strudel, { mode: 0o644 });
+    if (args.strudel !== undefined) await writeRegularFile(input, args.strudel);
     if (!fs.existsSync(input))
       fail("video_input_missing", "The project has no music.strudel. Pass strudel to write one.");
     const audioDir = await confinedDir(project.workDir, ["audio"]);
@@ -1225,7 +1372,7 @@ class VideoService {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "ffmpeg"]);
     const out = path.join(await confinedDir(project.workDir, ["tmp"]), `contact-${randomUUID()}.jpg`);
-    const result = await this.engine.engine("inspect", {
+    const result = await this.quickEngine("inspect", {
       project: project.projectDir,
       work: project.workDir,
       at,
@@ -1241,7 +1388,7 @@ class VideoService {
   async cutQa(args) {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "ffmpeg", "uv"]);
-    const result = await this.engine.engine("qa", { project: project.projectDir, work: project.workDir });
+    const result = await this.quickEngine("qa", { project: project.projectDir, work: project.workDir });
     return {
       lufs: result.lufs ?? null,
       overlaps: Array.isArray(result.overlaps) ? result.overlaps : [],
@@ -1254,13 +1401,25 @@ class VideoService {
 
   // ---- delivery ------------------------------------------------------------
 
-  async uploadArtifact(credentials, body) {
+  // One Library upload, with a token fetched just before it. Cancelling the
+  // job aborts it, and a stalled upload ends after uploadTimeoutMs.
+  async uploadArtifact(body, signal) {
+    if (signal?.aborted) fail("video_job_cancelled", "Cancelled.");
+    const credentials = await this.freshCredentials();
     const url = new URL("/api/v5/agents/main/artifacts", credentials.apiBase);
-    const response = await this.fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${credentials.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const timeout = AbortSignal.timeout(this.uploadTimeoutMs);
+    let response;
+    try {
+      response = await this.fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${credentials.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+    } catch {
+      if (signal?.aborted) fail("video_job_cancelled", "Cancelled.");
+      fail("video_deliver_failed", timeout.aborted ? "The Library upload timed out." : "The Library upload failed.");
+    }
     let parsed = null;
     try {
       parsed = await response.json();
@@ -1276,55 +1435,72 @@ class VideoService {
     const project = await this.project(args, { create: false });
     const { mp4, srt } = builtCut(project);
     if (!mp4 || !srt) fail("video_input_missing", "Build the cut with video_cut_build before delivering it.");
-    const credentials = this.credentials;
-    if (!credentials) fail("video_auth_required", "Sign in to Ditto Desktop to deliver to your Library.");
+    if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop to deliver to your Library.");
     const [mp4Stat, srtStat] = await Promise.all([fsp.stat(mp4), fsp.stat(srt)]);
     if (mp4Stat.size > MAX_UPLOAD_BYTES)
       fail("video_too_large", "The MP4 is larger than the 25 MiB Library upload limit.");
     const inputs = `${mp4Stat.size}:${Math.floor(mp4Stat.mtimeMs)}:${srtStat.size}:${Math.floor(srtStat.mtimeMs)}`;
+    // A retry after a failed SRT upload reuses the MP4 artifact it already made.
+    const deliveryKey = `${project.repo}#${project.slug}:${sha256(`${args.title}\n${inputs}`)}`;
     const job = await this.startJob(
       "video_deliver",
       `${project.repo}#${project.slug}`,
       { title: args.title, inputs },
       async ({ signal }) => {
-        const video = await fsp.readFile(mp4);
-        if (signal.aborted) fail("video_job_cancelled", "Cancelled.");
         const base = `videos/${project.slug}/${project.slug}`;
-        const mp4Upload = await this.uploadArtifact(credentials, {
-          path: `${base}.mp4`,
-          title: args.title,
-          contentBase64: video.toString("base64"),
-          contentType: "video/mp4",
-          originalFilename: `${project.slug}.mp4`,
-          metadata: { source: "video_studio", slug: project.slug },
-        });
-        if (!mp4Upload.ok || !mp4Upload.id)
-          fail(
-            mp4Upload.status === 401 ? "video_auth_required" : "video_deliver_failed",
-            `The Library refused the MP4 (HTTP ${mp4Upload.status}).`,
+        let mp4ArtifactId = this.deliveredMp4.get(deliveryKey);
+        if (!mp4ArtifactId) {
+          const video = await fsp.readFile(mp4);
+          const mp4Upload = await this.uploadArtifact(
+            {
+              path: `${base}.mp4`,
+              title: args.title,
+              contentBase64: video.toString("base64"),
+              contentType: "video/mp4",
+              originalFilename: `${project.slug}.mp4`,
+              metadata: { source: "video_studio", slug: project.slug },
+            },
+            signal,
           );
-        if (signal.aborted) fail("video_job_cancelled", "Cancelled.");
+          if (!mp4Upload.ok || !mp4Upload.id)
+            fail(
+              mp4Upload.status === 401 ? "video_auth_required" : "video_deliver_failed",
+              `The Library refused the MP4 (HTTP ${mp4Upload.status}).`,
+            );
+          mp4ArtifactId = mp4Upload.id;
+          this.deliveredMp4.set(deliveryKey, mp4ArtifactId);
+        }
         const captions = await fsp.readFile(srt);
-        let srtUpload = await this.uploadArtifact(credentials, {
-          path: `${base}.srt`,
-          title: `${args.title} (captions)`,
-          contentBase64: captions.toString("base64"),
-          contentType: "application/x-subrip",
-          originalFilename: `${project.slug}.srt`,
-          metadata: { source: "video_studio", slug: project.slug },
-        });
+        let srtUpload = await this.uploadArtifact(
+          {
+            path: `${base}.srt`,
+            title: `${args.title} (captions)`,
+            contentBase64: captions.toString("base64"),
+            contentType: "application/x-subrip",
+            originalFilename: `${project.slug}.srt`,
+            metadata: { source: "video_studio", slug: project.slug },
+          },
+          signal,
+        );
         // Backends that do not admit SRT as a binary attachment yet keep the
         // captions as a text artifact.
         if (srtUpload.status === 400)
-          srtUpload = await this.uploadArtifact(credentials, {
-            path: `${base}.srt.md`,
-            title: `${args.title} (captions)`,
-            content: captions.toString("utf8"),
-            metadata: { source: "video_studio", slug: project.slug, format: "srt" },
-          });
+          srtUpload = await this.uploadArtifact(
+            {
+              path: `${base}.srt.md`,
+              title: `${args.title} (captions)`,
+              content: captions.toString("utf8"),
+              metadata: { source: "video_studio", slug: project.slug, format: "srt" },
+            },
+            signal,
+          );
         if (!srtUpload.ok || !srtUpload.id)
-          fail("video_deliver_failed", `The Library refused the SRT (HTTP ${srtUpload.status}).`);
-        return { mp4ArtifactId: mp4Upload.id, srtArtifactId: srtUpload.id };
+          fail(
+            srtUpload.status === 401 ? "video_auth_required" : "video_deliver_failed",
+            `The Library refused the SRT (HTTP ${srtUpload.status}). Retrying reuses the uploaded MP4.`,
+          );
+        this.deliveredMp4.delete(deliveryKey);
+        return { mp4ArtifactId, srtArtifactId: srtUpload.id };
       },
     );
     return this.jobResult(job);
@@ -1350,6 +1526,23 @@ function builtCut(project) {
     mp4: insideRoots(path.join("out", `${project.slug}.mp4`), [project.workDir]),
     srt: insideRoots(path.join("out", `${project.slug}.srt`), [project.workDir]),
   };
+}
+
+// The record result's locator failures: top-level, plus each scene's own.
+function locatorFailures(result) {
+  const top = Array.isArray(result?.locatorFailures) ? result.locatorFailures : [];
+  const perScene = Array.isArray(result?.scenes)
+    ? result.scenes.flatMap((scene) =>
+        Array.isArray(scene?.locatorFailures)
+          ? scene.locatorFailures.map((failure) =>
+              failure && typeof failure === "object" && !Array.isArray(failure)
+                ? { scene: scene.name, ...failure }
+                : { scene: scene.name, failure },
+            )
+          : [],
+      )
+    : [];
+  return [...top, ...perScene];
 }
 
 function isVideoToolName(name) {

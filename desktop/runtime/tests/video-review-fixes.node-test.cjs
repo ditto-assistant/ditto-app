@@ -1,0 +1,495 @@
+// Regression tests for the DITTO-3585 review follow-ups to the Video Studio
+// service, its engine adapter and the relay host's token refresh.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
+const { execFileSync } = require("node:child_process");
+const { VideoService, VideoStudioSettings } = require("../src/video-service.cjs");
+const { ToolRunError, createVideoEngine, engineError, runProcess } = require("../src/video-engine.cjs");
+const { createComputerRelayHost } = require("../computer-relay-host.cjs");
+
+const OLD_TOKEN = "synthetic-ditto-id-token-old-0123456789";
+const NEW_TOKEN = "synthetic-ditto-id-token-new-9876543210";
+const API = "https://api.heyditto.ai";
+const REPO = "example-org/demo-app";
+
+function tmp(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "video-fixes-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function git(cwd, ...args) {
+  return execFileSync("git", ["-C", cwd, ...args], {
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+    },
+  }).toString();
+}
+
+function makeRepo(root) {
+  const dir = path.join(root, "checkout");
+  fs.mkdirSync(dir);
+  git(dir, "init", "-q");
+  git(dir, "remote", "add", "origin", "https://github.com/example-org/demo-app.git");
+  fs.mkdirSync(path.join(dir, ".ditto"));
+  fs.writeFileSync(path.join(dir, ".ditto", "config.toml"), '[simulator]\nserve = "bun run serve"\n');
+  git(dir, "add", ".ditto/config.toml");
+  git(dir, "commit", "-qm", "config");
+  return dir;
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((res) => (resolve = res));
+  return { promise, resolve };
+}
+
+function fakeEngine(handlers = {}) {
+  const calls = [];
+  return {
+    calls,
+    missing: () => null,
+    engine: (op, options, ctx = {}) => {
+      calls.push({ op, options, ctx });
+      return handlers[op] ? handlers[op](options, ctx) : Promise.resolve({});
+    },
+    omnisynthRender: async () => ({ output: { lufs: -16, durationSec: 2 } }),
+    shrinkJpeg:
+      handlers.shrinkJpeg ||
+      (async (_input, output) => {
+        fs.writeFileSync(output, "small");
+        return output;
+      }),
+  };
+}
+
+function fakeChild() {
+  const child = new EventEmitter();
+  child.pid = 424242;
+  child.exitCode = null;
+  child.kill = () => {};
+  return child;
+}
+
+async function service(t, options = {}) {
+  const root = tmp(t);
+  const repo = makeRepo(root);
+  const settings = new VideoStudioSettings({ userDataDir: path.join(root, "userData") });
+  settings.setEnabled(true);
+  await settings.addRepo(repo);
+  const svc = new VideoService({
+    settings,
+    workRoot: path.join(root, "studio"),
+    engine: options.engine || fakeEngine(),
+    inlineWaitMs: options.inlineWaitMs ?? 20,
+    spawnImpl: options.spawnImpl || (() => fakeChild()),
+    killImpl: () => {},
+    fetchImpl: options.fetchImpl || (async () => ({ ok: true, status: 200 })),
+    simReadyMs: options.simReadyMs,
+    quickCallMs: options.quickCallMs,
+    uploadTimeoutMs: options.uploadTimeoutMs,
+    maxRunningJobs: options.maxRunningJobs,
+  });
+  t.after(() => svc.close());
+  return { svc, repo, root };
+}
+
+const structured = (result) => result.structuredContent;
+
+async function settle(svc, result) {
+  const s = structured(result);
+  if (s.state !== "running") return s;
+  return structured(await svc.call("video_job_status", { jobId: s.jobId, waitSec: 10 }));
+}
+
+function seedCut(svc, slug = "launch") {
+  const dir = path.join(svc.workRoot, "example-org", "demo-app", slug, "out");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${slug}.mp4`), "mp4");
+  fs.writeFileSync(path.join(dir, `${slug}.srt`), "1\n00:00:00,000 --> 00:00:01,000\nHi\n");
+}
+
+async function startSim(svc) {
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO }));
+  assert.match(sim.simId, /^sim_/);
+  return sim.simId;
+}
+
+// ---- token freshness --------------------------------------------------------
+
+test("voice and delivery fetch a fresh token before each cloud call", async (t) => {
+  const engine = fakeEngine({ voice: async () => ({ lines: [] }) });
+  const auths = [];
+  const fetchImpl = async (_url, init) => {
+    auths.push(init.headers.Authorization);
+    const body = JSON.parse(init.body);
+    return { ok: true, status: 201, json: async () => ({ id: `art-${body.path}` }) };
+  };
+  const { svc } = await service(t, { engine, fetchImpl });
+  // The relay linked an hour ago; its token has since expired.
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  let refreshes = 0;
+  svc.setCredentialRefresher(async () => {
+    refreshes += 1;
+    return { token: NEW_TOKEN, apiBase: API };
+  });
+
+  assert.equal((await settle(svc, await svc.call("video_voice_render", { slug: "launch" }))).state, "succeeded");
+  const voice = engine.calls.find((c) => c.op === "voice");
+  assert.equal(voice.ctx.extraEnv.DITTO_TOKEN, NEW_TOKEN);
+  assert.deepEqual(voice.ctx.secrets, [NEW_TOKEN]);
+
+  seedCut(svc);
+  assert.equal((await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }))).state, "succeeded");
+  assert.deepEqual(auths, [`Bearer ${NEW_TOKEN}`, `Bearer ${NEW_TOKEN}`]);
+  assert.equal(refreshes, 3); // voice, MP4 upload, SRT upload
+});
+
+test("a failed token refresh keeps the last token; another API's token is ignored", async (t) => {
+  const engine = fakeEngine({ voice: async () => ({ lines: [] }) });
+  const { svc } = await service(t, { engine });
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  svc.setCredentialRefresher(async () => {
+    throw new Error("renderer gone");
+  });
+  await settle(svc, await svc.call("video_voice_render", { slug: "launch" }));
+  assert.equal(engine.calls.at(-1).ctx.extraEnv.DITTO_TOKEN, OLD_TOKEN);
+  svc.setCredentialRefresher(async () => ({ token: NEW_TOKEN, apiBase: "https://elsewhere.example" }));
+  assert.deepEqual(await svc.freshCredentials(), { token: OLD_TOKEN, apiBase: API });
+  svc.setCredentials(null);
+  await assert.rejects(svc.freshCredentials(), { code: "video_auth_required" });
+});
+
+test("the relay host asks the renderer for a token and accepts only the same account", async (t) => {
+  const events = [];
+  const video = {
+    enabled: true,
+    credentials: null,
+    refresher: null,
+    setCredentials(creds) {
+      video.credentials = creds;
+    },
+    setCredentialRefresher(fn) {
+      video.refresher = fn;
+    },
+    cancelAll() {},
+  };
+  const host = createComputerRelayHost({
+    userDataDir: os.tmpdir(),
+    allowLocal: true,
+    getComputerService: () => ({ enabled: false }),
+    getVideoService: () => video,
+    emit: (value) => events.push(value),
+    getDeviceIdentity: () => ({ deviceId: "device-1", hostId: "", hasKey: true }),
+  });
+  t.after(() => host.close());
+  const apiBase = "http://127.0.0.1:9";
+  await host.handle("link", "uid-1", OLD_TOKEN, apiBase);
+  assert.equal(typeof video.refresher, "function");
+
+  const pending = video.refresher();
+  const request = events.find((e) => e?.type === "token-request");
+  assert.match(request.requestId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(await host.handle("token", "not-a-request", "uid-1", NEW_TOKEN, apiBase), {
+    ok: false,
+    code: "unknown-request",
+  });
+  assert.deepEqual(await host.handle("token", request.requestId, "uid-1", NEW_TOKEN, apiBase), { ok: true });
+  assert.deepEqual(await pending, { token: NEW_TOKEN, apiBase });
+  assert.deepEqual(video.credentials, { token: NEW_TOKEN, apiBase });
+
+  const second = video.refresher();
+  const next = events.filter((e) => e?.type === "token-request").at(-1);
+  assert.deepEqual(await host.handle("token", next.requestId, "uid-2", "x".repeat(30), apiBase), {
+    ok: false,
+    code: "token-mismatch",
+  });
+  assert.equal(await second, null);
+  assert.equal(video.credentials.token, NEW_TOKEN);
+
+  // Signing out drops a request still waiting for the renderer.
+  const third = video.refresher();
+  await host.handle("unlink");
+  assert.equal(await third, null);
+});
+
+// ---- engine adapter ---------------------------------------------------------
+
+function processChild(stdoutChunks, code = 0) {
+  const child = fakeChild();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  setImmediate(() => {
+    for (const chunk of stdoutChunks) child.stdout.write(chunk);
+    child.stdout.end();
+    child.stderr.end();
+    setImmediate(() => child.emit("close", code));
+  });
+  return child;
+}
+
+test("an ok envelope without an object result is an error", async () => {
+  for (const result of [undefined, null, "x", [1]]) {
+    const out = JSON.stringify({ ok: true, command: "qa", result });
+    await assert.rejects(
+      runProcess("/bin/video-engine", [], { envelope: true, spawnImpl: () => processChild([out]) }),
+      { code: "video_tool_failed", message: "video-engine returned no result." },
+    );
+  }
+});
+
+test("UTF-8 split across stdout chunks survives", async () => {
+  const bytes = Buffer.from(JSON.stringify({ ok: true, result: { text: "café ✓" } }));
+  const cut = bytes.indexOf(Buffer.from("é")) + 1; // inside the two-byte é
+  const result = await runProcess("/bin/video-engine", [], {
+    envelope: true,
+    spawnImpl: () => processChild([bytes.subarray(0, cut), bytes.subarray(cut)]),
+  });
+  assert.equal(result.text, "café ✓");
+});
+
+test("the install hint survives a long engine message", () => {
+  const error = engineError(
+    {
+      code: "video_dependency_missing",
+      message: `${"x".repeat(2500)}\nChromium is missing; install it with: bunx playwright install chromium`,
+    },
+    [],
+  );
+  assert.equal(error.install, "bunx playwright install chromium");
+  assert.equal(error.message.length, 2000);
+});
+
+test("every engine child runs confined", async () => {
+  const envs = [];
+  const engine = createVideoEngine({
+    whichImpl: (bin) => `/usr/local/bin/${bin}`,
+    chromiumCheck: () => true,
+    spawnImpl: (_bin, _args, options) => {
+      envs.push(options.env);
+      return processChild([JSON.stringify({ ok: true, result: {} })]);
+    },
+    env: { PATH: "/usr/bin", HOME: os.homedir() },
+  });
+  await engine.engine("qa", { project: os.tmpdir(), work: os.tmpdir() });
+  assert.equal(envs[0].VIDEO_ENGINE_CONFINE, "1");
+});
+
+// ---- service ----------------------------------------------------------------
+
+test("quick engine calls stop on cancelAll and time out", async (t) => {
+  const started = deferred();
+  const engine = fakeEngine({
+    qa: (_options, ctx) =>
+      new Promise((_resolve, reject) => {
+        started.resolve(ctx.signal);
+        ctx.signal.addEventListener("abort", () =>
+          reject(new ToolRunError("video_job_cancelled", "cancelled")),
+        );
+      }),
+  });
+  const { svc } = await service(t, { engine, quickCallMs: 60_000 });
+  const call = svc.call("video_cut_qa", { slug: "launch" });
+  const signal = await started.promise;
+  svc.cancelAll("local_stop");
+  assert.equal(signal.aborted, true);
+  assert.equal(structured(await call).code, "video_job_cancelled");
+
+  const slow = await service(t, {
+    engine: fakeEngine({
+      qa: (_options, ctx) =>
+        new Promise((_resolve, reject) =>
+          ctx.signal.addEventListener("abort", () =>
+            reject(new ToolRunError("video_job_cancelled", "cancelled")),
+          ),
+        ),
+    }),
+    quickCallMs: 30,
+  });
+  assert.equal(structured(await slow.svc.call("video_cut_qa", { slug: "launch" })).code, "video_tool_timeout");
+});
+
+test("the resized snapshot is removed after it is returned", async (t) => {
+  const engine = fakeEngine({
+    simSnapshot: async (options) => {
+      fs.writeFileSync(options.out, Buffer.alloc(1024 * 1024 + 1));
+      return { screenshot: options.out, a11yTree: "tree" };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const simId = await startSim(svc);
+  const result = await svc.call("video_sim_snapshot", { simId });
+  assert.equal(result.content[1].type, "image");
+  const simDir = path.join(svc.workRoot, "example-org", "demo-app", "_sim");
+  assert.deepEqual(
+    fs.readdirSync(simDir).filter((f) => f.endsWith(".jpg")),
+    [],
+  );
+});
+
+test("stopping a simulator cancels its engine calls and removes a late journal", async (t) => {
+  const started = deferred();
+  const finished = deferred();
+  const engine = fakeEngine({
+    simControl: (options, ctx) =>
+      new Promise((_resolve, reject) => {
+        started.resolve();
+        ctx.signal.addEventListener("abort", () => {
+          // A slow engine writes the journal after the simulator stopped.
+          fs.writeFileSync(options.journal, '{"op":"clock","args":{}}\n');
+          reject(new ToolRunError("video_job_cancelled", "cancelled"));
+          finished.resolve(options.journal);
+        });
+      }),
+  });
+  const { svc } = await service(t, { engine });
+  const simId = await startSim(svc);
+  const call = svc.call("video_sim_control", { simId, op: "clock", args: {} });
+  await started.promise;
+  await svc.call("video_sim_stop", { simId });
+  const journal = await finished.promise;
+  assert.equal(structured(await call).code, "video_job_cancelled");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fs.existsSync(journal), false);
+});
+
+test("scene recording reports each scene's locator failures", async (t) => {
+  const engine = fakeEngine({
+    record: async () => ({
+      events: 2,
+      durationSec: 4,
+      scenes: [
+        { name: "intro", locatorFailures: [{ step: 3, target: "Save" }] },
+        { name: "outro", locatorFailures: [] },
+      ],
+    }),
+  });
+  const { svc } = await service(t, { engine });
+  const simId = await startSim(svc);
+  const done = await settle(svc, await svc.call("video_scene_record", { slug: "launch", simId }));
+  assert.deepEqual(done.locatorFailures ?? done.result.locatorFailures, [{ scene: "intro", step: 3, target: "Save" }]);
+});
+
+test("a simulator that answers with an error is not ready", async (t) => {
+  const { svc } = await service(t, {
+    fetchImpl: async () => ({ ok: false, status: 404 }),
+    simReadyMs: 50,
+  });
+  const result = await svc.call("video_sim_start", { repo: REPO });
+  assert.equal((await settle(svc, result)).error?.code ?? structured(result).code, "video_sim_serve_failed");
+});
+
+test("a simulator that exits right after it answered is reported, not restarted", async (t) => {
+  let serves = 0;
+  let child;
+  const spawnImpl = () => {
+    serves += 1;
+    child = fakeChild();
+    return child;
+  };
+  const fetchImpl = async () => {
+    child.emit("close", 0);
+    return { ok: true, status: 200 };
+  };
+  const { svc } = await service(t, { spawnImpl, fetchImpl });
+  const result = await svc.call("video_sim_start", { repo: REPO });
+  assert.equal(structured(result).code, "video_sim_serve_failed");
+  assert.equal(serves, 1);
+});
+
+test("running jobs are bounded", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({ build: () => gate.promise.then(() => ({})) });
+  const { svc } = await service(t, { engine, maxRunningJobs: 1 });
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).state, "running");
+  const busy = await svc.call("video_cut_build", { slug: "launch", audioOnly: true });
+  assert.equal(structured(busy).code, "video_job_busy");
+  gate.resolve();
+});
+
+test("cancelling a delivery aborts its upload; a stalled upload times out", async (t) => {
+  const seen = deferred();
+  const fetchImpl = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      seen.resolve(init.signal);
+      init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+  const { svc } = await service(t, { fetchImpl, uploadTimeoutMs: 60_000 });
+  seedCut(svc);
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  const first = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  const signal = await seen.promise;
+  svc.cancelAll("local_stop");
+  assert.equal(signal.aborted, true);
+  const view = structured(await svc.call("video_job_status", { jobId: first.jobId }));
+  assert.equal(view.state, "cancelled");
+
+  const stalled = await service(t, {
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted")))),
+    uploadTimeoutMs: 30,
+  });
+  seedCut(stalled.svc);
+  stalled.svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  const timedOut = await settle(stalled.svc, await stalled.svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(timedOut.error.code, "video_deliver_failed");
+  assert.match(timedOut.error.message, /timed out/);
+});
+
+test("retrying a delivery whose SRT failed reuses the uploaded MP4", async (t) => {
+  let srtFails = true;
+  const uploads = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    uploads.push(body.path);
+    if (!body.path.endsWith(".mp4") && srtFails) return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, status: 201, json: async () => ({ id: `art-${uploads.length}` }) };
+  };
+  const { svc } = await service(t, { fetchImpl });
+  seedCut(svc);
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  const failed = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(failed.state, "failed");
+  srtFails = false;
+  const done = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(done.state, "succeeded");
+  assert.deepEqual(uploads, ["videos/launch/launch.mp4", "videos/launch/launch.srt", "videos/launch/launch.srt"]);
+  assert.equal(done.mp4ArtifactId ?? done.result.mp4ArtifactId, "art-1");
+});
+
+test("music.strudel and other project inputs may not be symlinks", async (t) => {
+  const { svc, repo, root } = await service(t);
+  const project = path.join(repo, ".ditto", "videos", "launch");
+  fs.mkdirSync(project, { recursive: true });
+  const victim = path.join(root, "victim.txt");
+  fs.writeFileSync(victim, "keep");
+  fs.symlinkSync(victim, path.join(project, "music.strudel"));
+  const refused = await svc.call("video_music_render", { slug: "launch", strudel: "s('bd')" });
+  assert.equal(structured(refused).code, "video_path_refused");
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep");
+
+  fs.rmSync(path.join(project, "music.strudel"));
+  fs.symlinkSync(victim, path.join(project, "video.json"));
+  const manifest = await svc.call("video_manifest_update", {
+    slug: "launch",
+    jsonPatch: [{ op: "add", path: "/output", value: "x.mp4" }],
+  });
+  assert.equal(structured(manifest).code, "video_path_refused");
+
+  fs.rmSync(path.join(project, "video.json"));
+  await settle(svc, await svc.call("video_music_render", { slug: "launch", strudel: "s('bd')" }));
+  assert.equal(fs.readFileSync(path.join(project, "music.strudel"), "utf8"), "s('bd')");
+  assert.deepEqual(
+    fs.readdirSync(project).filter((f) => f.endsWith(".tmp")),
+    [],
+  );
+});

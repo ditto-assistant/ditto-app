@@ -234,6 +234,25 @@ export default function DesktopComputerRelayController() {
         }
       })
 
+      // Video Studio asks for a current token before each cloud call; the
+      // link token expires about an hour into a connection.
+      const offTokenRequest = api!.onTokenRequest?.((requestId) => {
+        void (async () => {
+          try {
+            const token = await user!.getIdToken()
+            if (disposed || auth.user()?.uid !== user!.uid) return
+            await api!.provideToken?.(
+              requestId,
+              user!.uid,
+              token,
+              getAPIBaseURL()
+            )
+          } catch {
+            // Main keeps the last token when no answer arrives.
+          }
+        })()
+      })
+
       const onOnline = () => {
         if (disposed || blockedByTerminalState || pausedBySuspend) return
         backoffMs = INITIAL_BACKOFF_MS
@@ -268,6 +287,7 @@ export default function DesktopComputerRelayController() {
         window.removeEventListener("online", onOnline)
         window.removeEventListener("offline", onOffline)
         off()
+        offTokenRequest?.()
         void api!.unlink?.()?.catch(() => {})
       }
     }
