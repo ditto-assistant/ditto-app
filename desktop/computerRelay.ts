@@ -29,6 +29,17 @@ export interface LiveViewPermissionLapse {
 
 interface ComputerRelayHost {
   handle(operation: unknown, ...args: unknown[]): Promise<unknown>
+  status(): unknown
+  callControlEndpoint(
+    action: "take-over" | "hand-back" | "resume",
+    params?: { reason?: string; note?: string }
+  ): Promise<{
+    ok: boolean
+    localOnly?: boolean
+    code?: string
+    error?: string
+    state?: "agent" | "human" | "paused"
+  }>
   stop(reason?: string): void
   stopForSuspend(): void
   resumeAfterSuspend(): Promise<unknown>
@@ -64,10 +75,21 @@ interface ComputerRelayOptions {
   onRevoked?: (uid: string) => void
   onPermissionLapse?: (lapse: LiveViewPermissionLapse) => void
   onLiveViewIndicator?: (indicator: LiveViewIndicatorState) => void
+  onRelayStatus?: (status: { connected: boolean; computerId: string }) => void
 }
 
 export interface ComputerRelayHandle {
   stop(reason?: string): void
+  callControlAction(
+    action: "take-over" | "hand-back" | "resume",
+    params?: { reason?: string; note?: string }
+  ): Promise<{
+    ok: boolean
+    localOnly?: boolean
+    code?: string
+    error?: string
+    state?: "agent" | "human" | "paused"
+  }>
 }
 
 // Device-bound outbound computer RPC relay for Ditto Desktop (DITTO-3257).
@@ -80,6 +102,17 @@ export function registerComputerRelay(
   let closing: Promise<void> | undefined
 
   const emit = (status: unknown) => {
+    if (status && typeof status === "object") {
+      const st = status as { connected?: unknown; computerId?: unknown }
+      try {
+        options.onRelayStatus?.({
+          connected: st.connected === true,
+          computerId: typeof st.computerId === "string" ? st.computerId : "",
+        })
+      } catch (error) {
+        options.logError("Computer relay status listener failed", error)
+      }
+    }
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
         window.webContents.send(COMPUTER_RELAY_EVENT_CHANNEL, status)
@@ -242,6 +275,17 @@ export function registerComputerRelay(
   return {
     stop(reason?: string) {
       host?.stop(reason)
+    },
+    async callControlAction(action, params) {
+      if (closing || !host) {
+        return {
+          ok: true,
+          localOnly: true,
+          code: "relay_disconnected",
+          state: action === "take-over" ? "human" : "agent",
+        }
+      }
+      return host.callControlEndpoint(action, params)
     },
   }
 }

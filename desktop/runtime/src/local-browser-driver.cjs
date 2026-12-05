@@ -215,6 +215,7 @@ class LocalBrowserDriver {
     runtime,
     localPolicy = null,
     autoLaunch = true,
+    onActivity = null,
     logError = () => {},
   } = {}) {
     if (!runtime) {
@@ -223,9 +224,11 @@ class LocalBrowserDriver {
     this.runtime = runtime;
     this.localPolicy = localPolicy || null;
     this.autoLaunch = autoLaunch;
+    this.onActivity = typeof onActivity === "function" ? onActivity : null;
     this.logError = typeof logError === "function" ? logError : () => {};
 
     this.activeTargetId = "";
+    this.humanControlActive = false;
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
     this.screencast = {
@@ -247,6 +250,30 @@ class LocalBrowserDriver {
       return false;
     }
     return this.runtime.isRunning() || Boolean(this.runtime.discoverBrowsers?.().recommended);
+  }
+
+  setHumanControl(active) {
+    this.humanControlActive = Boolean(active);
+    if (this.humanControlActive) {
+      this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
+    }
+  }
+
+  isHumanControlActive() {
+    return this.humanControlActive === true;
+  }
+
+  setActivityListener(listener) {
+    this.onActivity = typeof listener === "function" ? listener : null;
+  }
+
+  _emitActivity(activity) {
+    if (!this.onActivity) return;
+    try {
+      this.onActivity(activity);
+    } catch (err) {
+      this.logError("LocalBrowserDriver onActivity callback failed", err);
+    }
   }
 
   _assertBrowserControlAllowed() {
@@ -643,6 +670,21 @@ class LocalBrowserDriver {
       });
     }
 
+    if (this.humanControlActive && action !== "human_input") {
+      const reason =
+        "You currently have control of Ditto Browser. Click Hand back to resume agent actions.";
+      this.localPolicy?.appendLog({
+        toolName,
+        decision: "refused_locally",
+        outcome: "blocked",
+        code: "human_control_active",
+        reason,
+        isSecureField: logSecure,
+        args,
+      });
+      return makeLocalRefusal("human_control_active", reason);
+    }
+
     await this._ensureRuntime();
 
     const navAction = isNavigationAction(action, args);
@@ -738,6 +780,22 @@ class LocalBrowserDriver {
           args,
         });
         return makeLocalRefusal(policyDecision.code, policyDecision.reason);
+      }
+    }
+
+    if (action !== "human_input" && action !== "takeover") {
+      try {
+        const pages = await this._listPageTargets();
+        const activeIdx = pages.findIndex(
+          (p) => p.targetId === (inspectedTargetId || this.activeTargetId),
+        );
+        this._emitActivity({
+          driving: true,
+          activeTabIndices: activeIdx >= 0 ? [activeIdx] : [],
+          taskLabel: "Browser",
+        });
+      } catch {
+        // Activity reporting is best-effort.
       }
     }
 
@@ -1680,6 +1738,7 @@ class LocalBrowserDriver {
     await this.stopScreencast().catch(() => {});
     this.sessions.clear();
     this.activeTargetId = "";
+    this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
     await this.runtime.stopAutomation(reason, opts);
   }
 }

@@ -7,6 +7,8 @@ export const LOCAL_BROWSER_CHANNEL = "desktop:local-browser"
 export const LOCAL_BROWSER_EVENT_CHANNEL = "desktop:local-browser-event"
 export const LOCAL_BROWSER_IMPORT_PROGRESS_CHANNEL =
   "desktop:local-browser-import-progress"
+export const LOCAL_BROWSER_COMPANION_EVENT_CHANNEL =
+  "desktop:local-browser-companion-event"
 
 export type BrowserWindowState = "normal" | "minimized" | "fullscreen"
 
@@ -76,10 +78,38 @@ export interface BrowserProfileImporterLike {
   isExtensionInstalled(extensionId: string): boolean
 }
 
+export interface BrowserCompanionBridgeLike {
+  status(): unknown
+  registerNativeHost(extensionIdOverride?: string): Promise<unknown>
+  unregisterNativeHost(opts?: {
+    clearCustomExtensionId?: boolean
+  }): Promise<unknown>
+  startIfRegistered(): Promise<unknown>
+  openInstallPage(extensionIdOverride?: string): Promise<unknown>
+  handleTakeOver(params?: { reason?: string }): Promise<unknown>
+  handleHandBack(params?: { note?: string }): Promise<unknown>
+  handleStop(params?: { reason?: string }): Promise<unknown>
+  updateDriverActivity(activity: {
+    driving?: boolean
+    activeTabIndices?: number[]
+    taskLabel?: string
+  }): void
+  updateControlState(nextState: "agent" | "human" | "paused"): void
+  updateRelayStatus(status: { connected?: boolean; computerId?: string }): void
+  updateLocalPolicyState(): void
+  updateRuntimeStatus(): void
+  close(): Promise<void>
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
   getLocalPolicy: () => unknown
+  onControlAction?: (
+    action: "take-over" | "hand-back" | "resume",
+    params?: { reason?: string; note?: string }
+  ) => Promise<unknown>
+  onLocalStop?: (reason: string) => Promise<unknown>
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
@@ -89,6 +119,12 @@ export interface LocalBrowserHandle {
   getRuntime(): BrowserRuntime
   getDriver(): LocalBrowserDriverLike
   stopAutomation(reason?: string): Promise<void>
+  syncCompanionControlState(state: "agent" | "human" | "paused"): void
+  syncCompanionRelayStatus(status: {
+    connected: boolean
+    computerId: string
+  }): void
+  syncCompanionPolicyState(): void
   handleDeviceRevoked(): void
   close(): Promise<void>
 }
@@ -107,6 +143,7 @@ export function registerLocalBrowser(
   let runtime: BrowserRuntime | undefined
   let driver: LocalBrowserDriverLike | undefined
   let importer: BrowserProfileImporterLike | undefined
+  let companion: BrowserCompanionBridgeLike | undefined
   let activeImportOp: Promise<unknown> | null = null
   let revoking = false
   let closed = false
@@ -130,6 +167,14 @@ export function registerLocalBrowser(
     }
   }
 
+  const emitCompanionStatus = (status: unknown) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
+        win.webContents.send(LOCAL_BROWSER_COMPANION_EVENT_CHANNEL, status)
+      }
+    }
+  }
+
   const runtimeModulePath = (name: string) =>
     app.isPackaged
       ? join(app.getAppPath(), `desktop/runtime/src/${name}`)
@@ -146,7 +191,10 @@ export function registerLocalBrowser(
       }
       runtime = new SystemChromeCdpRuntime({
         userDataDir: app.getPath("userData"),
-        onChange: (next: unknown) => emitStatus(next),
+        onChange: (next: unknown) => {
+          emitStatus(next)
+          companion?.updateRuntimeStatus()
+        },
         logError: options.logError,
       })
     }
@@ -161,6 +209,13 @@ export function registerLocalBrowser(
       driver = new LocalBrowserDriver({
         runtime,
         localPolicy: options.getLocalPolicy(),
+        onActivity: (activity: {
+          driving?: boolean
+          activeTabIndices?: number[]
+          taskLabel?: string
+        }) => {
+          companion?.updateDriverActivity(activity)
+        },
         logError: options.logError,
       })
     }
@@ -180,7 +235,27 @@ export function registerLocalBrowser(
         isRevoked: () => revoking,
       })
     }
-    return { runtime, driver, importer }
+    if (!companion) {
+      const { BrowserCompanionBridge } = options.nativeRequire(
+        runtimeModulePath("browser-companion-bridge.cjs")
+      ) as {
+        BrowserCompanionBridge: new (
+          opts: Record<string, unknown>
+        ) => BrowserCompanionBridgeLike
+      }
+      companion = new BrowserCompanionBridge({
+        runtime,
+        importer,
+        driver,
+        localPolicy: options.getLocalPolicy(),
+        userDataDir: app.getPath("userData"),
+        onControlAction: options.onControlAction,
+        onLocalStop: options.onLocalStop,
+        onChange: (next: unknown) => emitCompanionStatus(next),
+        logError: options.logError,
+      })
+    }
+    return { runtime, driver, importer, companion }
   }
 
   // If this Mac was revoked earlier (or crashed mid-wipe), complete profile wipe on boot.
@@ -204,10 +279,26 @@ export function registerLocalBrowser(
     activeImportOp = op
   }
 
+  const bootCompanionIfRegistered = () => {
+    if (closed || revoking) return
+    try {
+      const { companion: comp } = ensureInstances()
+      void comp.startIfRegistered().catch((error) => {
+        options.logError("Companion native bridge startup failed", error)
+      })
+    } catch (error) {
+      options.logError("Companion native bridge initialization failed", error)
+    }
+  }
+
   if (app.isReady()) {
     runPendingWipeIfNeeded()
+    bootCompanionIfRegistered()
   } else {
-    void app.whenReady().then(runPendingWipeIfNeeded)
+    void app.whenReady().then(() => {
+      runPendingWipeIfNeeded()
+      bootCompanionIfRegistered()
+    })
   }
 
   const handleDeviceRevoked = () => {
@@ -222,10 +313,12 @@ export function registerLocalBrowser(
     }
     let rt: BrowserRuntime
     let drv: LocalBrowserDriverLike
+    let comp: BrowserCompanionBridgeLike
     try {
       const inst = ensureInstances()
       rt = inst.runtime
       drv = inst.driver
+      comp = inst.companion
     } catch (error) {
       options.logError(
         "Failed to initialize browser runtime during device revoke",
@@ -238,6 +331,9 @@ export function registerLocalBrowser(
     const waitForImport = activeImportOp
       ? activeImportOp.catch(() => {})
       : Promise.resolve()
+    const unregisterCompanion = comp
+      .unregisterNativeHost({ clearCustomExtensionId: true })
+      .catch(() => {})
     let stopPromise: Promise<void>
     try {
       stopPromise = drv.stopAutomation("device_revoked", { closeBrowser: true })
@@ -248,7 +344,7 @@ export function registerLocalBrowser(
       )
       stopPromise = Promise.resolve()
     }
-    void Promise.allSettled([stopPromise, waitForImport])
+    void Promise.allSettled([stopPromise, waitForImport, unregisterCompanion])
       .then(() => rt.wipeProfile())
       .then(() => {
         try {
@@ -318,7 +414,12 @@ export function registerLocalBrowser(
         return { ok: false, code: "unauthorized" }
       }
       try {
-        const { runtime: rt, driver: drv, importer: imp } = ensureInstances()
+        const {
+          runtime: rt,
+          driver: drv,
+          importer: imp,
+          companion: comp,
+        } = ensureInstances()
         switch (operation) {
           case "status": {
             const base = rt.status() as Record<string, unknown>
@@ -351,6 +452,7 @@ export function registerLocalBrowser(
               browserControlEnabled: updated?.browserControlEnabled === true,
             }
             emitStatus(statusValue)
+            comp.updateLocalPolicyState()
             return { ok: true, value: statusValue }
           }
           case "discover":
@@ -520,6 +622,60 @@ export function registerLocalBrowser(
               if (activeImportOp === op) activeImportOp = null
             }
           }
+          case "companion-status":
+            return { ok: true, value: comp.status() }
+          case "companion-register": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot register the Ditto Companion native host while this device is being revoked.",
+              }
+            }
+            const extId = typeof args[0] === "string" ? args[0].trim() : ""
+            return { ok: true, value: await comp.registerNativeHost(extId) }
+          }
+          case "companion-unregister": {
+            const opts =
+              args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+                ? (args[0] as { clearCustomExtensionId?: boolean })
+                : {}
+            return {
+              ok: true,
+              value: await comp.unregisterNativeHost({
+                clearCustomExtensionId: opts.clearCustomExtensionId === true,
+              }),
+            }
+          }
+          case "companion-open-install": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot open extension install pages while this device is being revoked.",
+              }
+            }
+            const extId = typeof args[0] === "string" ? args[0].trim() : ""
+            return { ok: true, value: await comp.openInstallPage(extId) }
+          }
+          case "companion-take-over": {
+            const reason = typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: await comp.handleTakeOver({
+                reason: reason || "desktop_take_over",
+              }),
+            }
+          }
+          case "companion-hand-back": {
+            const note = typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: await comp.handleHandBack({ note }),
+            }
+          }
           default:
             return { ok: false, code: "invalid-operation" }
         }
@@ -551,7 +707,11 @@ export function registerLocalBrowser(
     closed = true
     const currentDriver = driver
     const currentRuntime = runtime
+    const currentCompanion = companion
     closePromise = (async () => {
+      if (currentCompanion) {
+        await currentCompanion.close().catch(() => {})
+      }
       if (currentDriver) {
         await Promise.race([
           currentDriver.stopAutomation("app_quit").catch(() => {}),
@@ -569,7 +729,7 @@ export function registerLocalBrowser(
   }
 
   app.on("before-quit", (event) => {
-    if (allowQuit || (!driver && !runtime)) return
+    if (allowQuit || (!driver && !runtime && !companion)) return
     event.preventDefault()
     if (quitDrainScheduled) return
     quitDrainScheduled = true
@@ -592,9 +752,10 @@ export function registerLocalBrowser(
         quitDrainScheduled = false
         driver = undefined
         runtime = undefined
-        // Always rebuild importer alongside runtime; activeImportOp already
-        // guards concurrency in this closure and retains the in-flight instance.
+        // Always rebuild importer and companion alongside runtime; activeImportOp
+        // already guards concurrency in this closure and retains the in-flight instance.
         importer = undefined
+        companion = undefined
       }, 0)
       timer.unref?.()
     })
@@ -609,6 +770,16 @@ export function registerLocalBrowser(
       } else if (runtime) {
         await runtime.stopAutomation(reason)
       }
+      companion?.updateLocalPolicyState()
+    },
+    syncCompanionControlState: (state) => {
+      companion?.updateControlState(state)
+    },
+    syncCompanionRelayStatus: (status) => {
+      companion?.updateRelayStatus(status)
+    },
+    syncCompanionPolicyState: () => {
+      companion?.updateLocalPolicyState()
     },
     handleDeviceRevoked,
     close,

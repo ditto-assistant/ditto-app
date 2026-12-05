@@ -587,11 +587,34 @@ registerComputerPermissions({
 })
 
 let computerRelayHandle: ComputerRelayHandle | undefined
+let computerKillSwitchHandle:
+  | {
+      triggerLocalStop: (reason?: string) => Promise<unknown>
+      setLiveViewIndicator: (indicator: {
+        active: boolean
+        controlState: "agent" | "human" | "paused"
+        viewerLabel?: string
+      }) => void
+    }
+  | undefined
 
 const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
   desktopMainDir,
   nativeRequire,
   getLocalPolicy: getSharedComputerLocalPolicy,
+  onControlAction: (action, params) =>
+    computerRelayHandle
+      ? computerRelayHandle.callControlAction(action, params)
+      : Promise.resolve({
+          ok: true,
+          localOnly: true,
+          code: "relay_disconnected",
+          state: action === "take-over" ? "human" : "agent",
+        }),
+  onLocalStop: (reason) =>
+    computerKillSwitchHandle
+      ? computerKillSwitchHandle.triggerLocalStop(reason)
+      : Promise.resolve(),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -599,6 +622,9 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
 
 const computerKillSwitch = registerComputerKillSwitch({
   getLocalPolicy: getSharedComputerLocalPolicy,
+  onPolicyChange: () => {
+    localBrowserHandle.syncCompanionPolicyState()
+  },
   stopComputerRuntime: async (reason) => {
     computerRelayHandle?.stop(
       reason
@@ -645,6 +671,7 @@ const computerKillSwitch = registerComputerKillSwitch({
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
 })
+computerKillSwitchHandle = computerKillSwitch
 
 registerEdgeNode({
   desktopMainDir,
@@ -707,6 +734,10 @@ computerRelayHandle = registerComputerRelay({
   },
   onLiveViewIndicator: (indicator) => {
     computerKillSwitch.setLiveViewIndicator(indicator)
+    localBrowserHandle.syncCompanionControlState(indicator.controlState)
+  },
+  onRelayStatus: (status) => {
+    localBrowserHandle.syncCompanionRelayStatus(status)
   },
 })
 

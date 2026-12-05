@@ -4,7 +4,8 @@ const { ComputerRelay } = require("./src/computer-relay.cjs")
 const { ComputerLiveStreamManager } = require("./src/computer-live-stream.cjs")
 const { readOrCreateDesktopDeviceId } = require("./egress-tunnel-host.cjs")
 
-const OPERATIONS = Object.freeze(["status", "link", "unlink"])
+const OPERATIONS = Object.freeze(["status", "link", "unlink", "update-token"])
+const CONTROL_ACTIONS = new Set(["take-over", "hand-back", "resume"])
 const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 
 const TRUSTED_API_HOST_RE =
@@ -49,6 +50,7 @@ function createComputerRelayHost({
   getSystemIdleTime = null,
   onPermissionLapse = () => {},
   onLiveViewIndicator = () => {},
+  fetchImpl = typeof fetch === "function" ? fetch : null,
   WebSocketImpl,
 }) {
   let deviceId = ""
@@ -64,6 +66,7 @@ function createComputerRelayHost({
   let connectGen = 0
   let lastCreds = null // { uid, token, apiBase } in memory only
   let relay = null
+  let currentLiveStream = null
   let lastState = {
     connected: false,
     connecting: false,
@@ -133,6 +136,7 @@ function createComputerRelayHost({
       lastState = { ...relay.status(), ...flags }
       if (dropRelay) {
         relay = null
+        currentLiveStream = null
       }
     } else {
       lastState = {
@@ -225,6 +229,7 @@ function createComputerRelayHost({
     ) {
       liveStream.registerSource("browser", browserDriver.createLiveViewSource())
     }
+    currentLiveStream = liveStream
     relay = new ComputerRelay({
       service,
       browserDriver,
@@ -280,6 +285,22 @@ function createComputerRelayHost({
       return { ok: true, value: next }
     }
 
+    if (operation === "update-token") {
+      const [uid, token, apiBase] = args
+      if (
+        typeof uid !== "string" ||
+        typeof token !== "string" ||
+        typeof apiBase !== "string" ||
+        !isAllowedApiBase(apiBase, allowLocal)
+      ) {
+        return INVALID
+      }
+      if (lastCreds && lastCreds.uid === uid && lastCreds.apiBase === apiBase) {
+        lastCreds = { uid, token, apiBase }
+      }
+      return { ok: true, value: status() }
+    }
+
     if (operation === "unlink") {
       lastCreds = null
       suspended = false
@@ -299,9 +320,134 @@ function createComputerRelayHost({
     return INVALID
   }
 
+  async function callControlEndpoint(action, params = {}) {
+    if (closed) {
+      return { ok: false, code: "closed", error: "Computer relay is closed." }
+    }
+    if (!CONTROL_ACTIONS.has(action)) {
+      return {
+        ok: false,
+        code: "invalid_action",
+        error: "Unsupported control action.",
+      }
+    }
+    const nextLocalState = action === "take-over" ? "human" : "agent"
+    const current = status()
+    if (
+      !current.connected ||
+      !current.computerId ||
+      !lastCreds ||
+      !lastCreds.token ||
+      !isAllowedApiBase(lastCreds.apiBase, allowLocal) ||
+      typeof fetchImpl !== "function"
+    ) {
+      if (currentLiveStream) {
+        currentLiveStream.setControlState(nextLocalState)
+      }
+      return {
+        ok: true,
+        localOnly: true,
+        code: "relay_disconnected",
+        state: nextLocalState,
+      }
+    }
+
+    const endpoint = new URL(
+      `/api/v5/computers/${encodeURIComponent(current.computerId)}/control/${action}`,
+      lastCreds.apiBase
+    )
+    const body = {}
+    if (typeof params?.reason === "string" && params.reason.trim()) {
+      body.reason = params.reason.trim().slice(0, 160)
+    }
+    if (typeof params?.note === "string" && params.note.trim()) {
+      body.note = params.note.trim().slice(0, 160)
+    }
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8_000)
+    timer.unref?.()
+    try {
+      const response = await fetchImpl(endpoint.toString(), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${lastCreds.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        let message = `Control endpoint returned HTTP ${response.status}.`
+        try {
+          const payload = await response.json()
+          if (typeof payload?.message === "string" && payload.message.trim()) {
+            message = payload.message.trim().slice(0, 160)
+          }
+        } catch {
+          // Keep status message.
+        }
+        if (action === "take-over" && currentLiveStream) {
+          currentLiveStream.setControlState("human")
+          relay?.sendFrame?.({
+            type: "control.local_input",
+            hostId: current.hostId,
+            idleSeconds: 0,
+            detectedAt: Date.now(),
+          })
+        }
+        return {
+          ok: false,
+          code: `http_${response.status}`,
+          error: message,
+        }
+      }
+      let record = null
+      try {
+        record = await response.json()
+      } catch {
+        record = null
+      }
+      const resolvedState =
+        record &&
+        (record.state === "agent" ||
+          record.state === "human" ||
+          record.state === "paused")
+          ? record.state
+          : nextLocalState
+      if (currentLiveStream) {
+        currentLiveStream.setControlState(resolvedState)
+      }
+      return {
+        ok: true,
+        localOnly: false,
+        state: resolvedState,
+      }
+    } catch (error) {
+      if (action === "take-over" && currentLiveStream) {
+        currentLiveStream.setControlState("human")
+        relay?.sendFrame?.({
+          type: "control.local_input",
+          hostId: current.hostId,
+          idleSeconds: 0,
+          detectedAt: Date.now(),
+        })
+      }
+      return {
+        ok: false,
+        code: "control_request_failed",
+        error:
+          error instanceof Error ? error.message : "Control request failed.",
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   return {
     handle,
     status,
+    callControlEndpoint,
     stop(reason = "Cloud chats are disconnected.") {
       stopRelay(reason)
     },
