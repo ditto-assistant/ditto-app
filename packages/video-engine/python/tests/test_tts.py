@@ -394,6 +394,67 @@ class FakeDitto:
         return 200, ditto_response(json.loads(body)["text"])
 
 
+class Redirects(unittest.TestCase):
+    """The real transport never follows a redirect with the credential."""
+
+    def serve(self, handler):
+        srv = HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def test_redirect_is_returned_not_followed(self):
+        seen = []
+
+        class Target(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                self.do_POST()
+
+            def log_message(self, *a):
+                pass
+
+        target = self.serve(Target)
+
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(302)
+                self.send_header("Location", f"{target}/steal")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        origin = self.serve(Redirect)
+        status, _ = tts.urllib_post(f"{origin}/api/v5/tts", {"Authorization": f"Bearer {KEY}"}, b"{}", 5.0)
+        self.assertEqual(status, 302)
+        self.assertEqual(seen, [])
+
+
+class LineProvider(Base):
+    def test_line_level_provider_is_rejected_before_any_call(self):
+        for top, line in (("elevenlabs", "ditto"), ("ditto", "elevenlabs")):
+            with self.subTest(top=top, line=line):
+                os.environ["ELEVENLABS_API_KEY"] = KEY
+                os.environ["DITTO_TOKEN"] = KEY
+                http = FakeEL()
+                m = self.manifest({"provider": top, "voiceId": "v", "lines": {"b": {"provider": line}}})
+                self.assertEqual(self.run_tts(m, http=http), 2)
+                self.assertEqual(http.calls, [])
+                self.assertTrue(any('lines.b sets "provider"' in l for l in self.logs))
+                self.assertFalse((self.work / "audio/vo/sources.json").exists())
+
+    def test_line_level_provider_is_rejected_with_cache_only(self):
+        m = self.manifest({"provider": "elevenlabs", "voiceId": "v", "lines": {"a": {"provider": "ditto"}}})
+        self.assertEqual(self.run_tts(m, "--cache-only"), 2)
+
+
 class Ditto(Base):
     CFG = {"provider": "ditto", "voiceId": "voiceXYZ", "model": "eleven_multilingual_v2", "stability": 0.45,
            "similarity": 0.8, "speakerBoost": True}

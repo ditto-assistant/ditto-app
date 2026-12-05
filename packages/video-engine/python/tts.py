@@ -76,10 +76,22 @@ class TTSError(Exception):
     pass
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would carry the credential headers
+    (Authorization, xi-api-key) to whatever host the response names, past the
+    destination check_ditto_base approved. The 3xx comes back as an error."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+NO_REDIRECT_OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def urllib_post(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, bytes]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with NO_REDIRECT_OPENER.open(req, timeout=timeout) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -414,6 +426,13 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
 
     if provider not in ("elevenlabs", "ditto", "kokoro", "auto"):
         log(f"tts: unknown provider {provider!r} (elevenlabs, ditto, kokoro or auto)")
+        return 2
+    # A cut never mixes voices, so the provider is chosen once for every line.
+    # A line-level provider would synthesize with the wrong credential and
+    # split the cache across providers.
+    per_line = sorted(k for k, o in ((cfg or {}).get("lines") or {}).items() if isinstance(o, dict) and "provider" in o)
+    if per_line:
+        log(f"tts: lines.{per_line[0]} sets \"provider\"; set the provider once in the tts block (a cut never mixes voices)")
         return 2
     if cache_only and provider == "auto":
         provider = "elevenlabs"  # auto caches ElevenLabs takes only
