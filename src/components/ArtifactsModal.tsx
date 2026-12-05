@@ -7583,14 +7583,14 @@ ${instruction}`
   } | null>(null)
   // Captures the write target when opened, like publishing does, so the
   // dialog keeps addressing the same app if the active workspace changes.
-  const openAppDomains = (projectDir: string) => {
+  const openAppDomains = (projectDir: string, name = projectDir) => {
     const uid = authUser()?.uid
     if (!uid) return
     const target = captureArtifactWriteTarget()
     if (!target) return
     setAppDomainsFor({
       target: { userId: uid, projectDir, kgID: target.kgID },
-      name: projectDir,
+      name,
     })
   }
 
@@ -7604,6 +7604,7 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(target)) return
       toast.success(t(msg("Published! {{url}}"), { url: result.serviceUrl }))
       invalidateAllArtifactQueries()
+      void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
       console.error("Redeploy failed:", err)
       toast.error(
@@ -8043,6 +8044,9 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      onOpenAppDomains={
+                        appDomainsEnabled() ? openAppDomains : undefined
+                      }
                       projectActionsDisabled={
                         !projectActionAvailability().publish
                       }
@@ -12811,6 +12815,7 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  onOpenAppDomains?: (projectDir: string, name: string) => void
   projectActionsDisabled?: boolean
   // Keys of projects whose deletion is in flight (owned by the parent so the
   // state survives list re-renders); their cards show a "Deleting…" status.
@@ -13177,6 +13182,19 @@ function ProjectCardList(props: {
                         ) : (
                           <T>Publish</T>
                         )}
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onOpenAppDomains && project.serviceUrl}>
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          props.onOpenAppDomains?.(
+                            project.projectDir,
+                            project.name
+                          )
+                        }
+                      >
+                        <Globe class="h-4 w-4" />
+                        <T>Custom domains</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onUnpublishProject && project.serviceUrl}>
