@@ -17,7 +17,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { atomicFs, UnsafeTargetError, writeFileAtomic } from "./atomic-write"
-import { framesFor } from "./inspect"
+import { framesFor, inspect, InspectError, inspectTools } from "./inspect"
 import { patchManifestFile, validateManifest } from "./manifest-patch"
 import { readSimJournal, simGoto, simReady } from "./record-lib"
 import { compileSceneFile } from "./scene-compile"
@@ -205,6 +205,39 @@ test("sim open closes Chromium when session setup fails", async () => {
   } finally {
     simLauncher.launch = launch
   }
+})
+
+describe("inspect frame extraction", () => {
+  test("rejects an extraction that exits 0 without writing a PNG", () => {
+    const work = tmp()
+    const mp4 = join(work, "cut.mp4")
+    writeFileSync(mp4, "not really an mp4")
+    Bun.spawnSync(["mkdir", "-p", join(work, "build")])
+    writeFileSync(join(work, "build/result.json"), JSON.stringify({ mp4 }))
+    const real = { ...inspectTools }
+    const runs: string[][] = []
+    inspectTools.ffprobeDuration = () => 10
+    inspectTools.ffmpeg = (args: string[]) => {
+      runs.push(args)
+      // Writes the first frame only; the second "succeeds" with no output.
+      if (runs.length === 1) writeFileSync(args[args.length - 1], "png")
+    }
+    try {
+      let error: unknown
+      try {
+        inspect({ work, manifest: {}, at: "1,2", out: join(work, "s.jpg"), maxBytes: 1 << 20 })
+      } catch (e) {
+        error = e
+      }
+      expect(error).toBeInstanceOf(InspectError)
+      expect((error as InspectError).code).toBe("result_missing")
+      expect((error as Error).message).toContain("t=2s")
+      // It stopped before tiling a sheet with a missing cell.
+      expect(runs.length).toBe(2)
+    } finally {
+      Object.assign(inspectTools, real)
+    }
+  })
 })
 
 describe("inspect --at scenes", () => {

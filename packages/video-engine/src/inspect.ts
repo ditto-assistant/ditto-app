@@ -127,6 +127,9 @@ function ffmpeg(args: string[]) {
   }
 }
 
+/** The external tools inspect runs; tests swap them. */
+export const inspectTools = { ffmpeg, ffprobeDuration }
+
 export interface InspectResult {
   contactSheet: string
   frames: (Frame & { cell: number })[]
@@ -141,13 +144,15 @@ export function inspect(opts: {
 }): InspectResult {
   const at = parseAt(opts.at)
   const mp4 = builtMp4(opts.work, opts.manifest)
-  const frames = framesFor(at, opts.work, ffprobeDuration(mp4))
+  const duration = inspectTools.ffprobeDuration(mp4)
+  const frames = framesFor(at, opts.work, duration)
   if (!frames.length)
     throw new InspectError("result_missing", "the cut has no scenes")
   const tmp = mkdtempSync(join(tmpdir(), "video-engine-inspect-"))
   try {
-    frames.forEach((f, i) =>
-      ffmpeg([
+    frames.forEach((f, i) => {
+      const png = join(tmp, `f${String(i).padStart(3, "0")}.png`)
+      inspectTools.ffmpeg([
         "-ss",
         String(f.t),
         "-i",
@@ -156,15 +161,23 @@ export function inspect(opts: {
         "1",
         "-vf",
         "scale=640:-2",
-        join(tmp, `f${String(i).padStart(3, "0")}.png`),
+        png,
       ])
-    )
+      // ffmpeg exits 0 without writing a frame it could not decode; a
+      // missing cell would shift every later frame in the sheet.
+      if (!existsSync(png) || statSync(png).size === 0) {
+        throw new InspectError(
+          "result_missing",
+          `ffmpeg produced no frame at t=${f.t}s (the cut is ${duration}s long)`
+        )
+      }
+    })
     const cols = Math.min(COLS, frames.length)
     const rows = Math.ceil(frames.length / cols)
     // Smaller cells, then lower quality, until the sheet fits.
     for (const width of [640, 480, 360, 240, 160]) {
       for (const q of [4, 8, 14, 22]) {
-        ffmpeg([
+        inspectTools.ffmpeg([
           "-framerate",
           "1",
           "-i",
