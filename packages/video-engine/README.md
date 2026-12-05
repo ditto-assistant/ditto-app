@@ -10,6 +10,10 @@ Ditto Desktop runs the same CLI for Video Studio.
 src/record-lib.ts     recorder library that each project's record.ts imports
 src/render-chrome.ts  backdrop, mask and browser-chrome PNGs (src/frame.html)
 src/cli.ts            the video-engine CLI (bin/video-engine)
+src/scene-compile.ts  Video Studio step DSL -> scenes/<name>.ts + a generated record.ts
+src/manifest-patch.ts RFC 6902 patches on video.json, with validation
+src/sim.ts            one-shot simulator snapshot and control (Playwright)
+src/inspect.ts        contact sheets from the built cut (ffmpeg)
 python/tts.py         voice lines -> <work>/audio/vo
 python/build.py       cut, soundtrack (python/audio.py) and captions (python/captions.py)
 python/qa.py          checks a finished cut against the delivery spec
@@ -24,6 +28,8 @@ Chromium. Kokoro needs its model files; see the skill's setup section.
 
 ```
 video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json] [options]
+video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--json]
+video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--json]
 video-engine --version
 ```
 
@@ -42,6 +48,95 @@ video-engine --version
 | `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                           |
 | `qa`     | `python/qa.py <manifest> <work>`         |                                                   | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, pass}` |
 
+`record` also takes `--scenes a,b` (record and report only those scenes; the
+generated `record.ts` honours it) and `--sim-journal <file>` (replay simulator
+state, below).
+
+The commands Ditto Desktop's Video Studio calls (one per `video_*` tool):
+
+| Command          | Options                                                                      | `result` with `--json`                                      |
+| ---------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `scene-compile`  | `--scene <name> --steps <file.json>`                                         | `{file, record}` (`record`: `generated` or `kept`)          |
+| `manifest-patch` | `--patch <file.json>`                                                        | `{ok, errors[]}`                                            |
+| `inspect`        | `--at <1.5,3 \| scenes> --out <file.jpg> [--max-bytes N]`                    | `{contactSheet, frames: [{t, scene?, cell}]}`               |
+| `sim-snapshot`   | `--sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal F]` | `{a11yTree, screenshot, inflight: [{method, path, ageMs}]}` |
+| `sim-control`    | `--sim-url <url> --op <op> [--args <file.json>] [--journal F]`               | `{ok, state?}`                                              |
+
+`--max-bytes` defaults to 1 MiB. The sim commands take no project dir, and
+their envelope has no `project`, `manifest` or `work`.
+
+### `scene-compile` and the step DSL
+
+Writes `<project-dir>/scenes/<scene>.ts`, a module that drives the
+`record-lib.ts` Scene API, and a generated `record.ts` that opens the
+simulator (`SIM_URL`), waits for it, and records every compiled scene in the
+manifest's scene order. A hand-written `record.ts` (one without the
+`@generated` header) is never overwritten; it can import `scenes/*.ts` itself.
+Generated files hold no machine paths: `record` passes record-lib's location
+in `VIDEO_ENGINE_RECORD_LIB`.
+
+Each step has exactly one action:
+
+```json
+[
+  {
+    "click": { "role": "button", "name": "Settings", "exact": true },
+    "ms": 650,
+    "pause": 140
+  },
+  {
+    "type": "Hello",
+    "into": { "placeholder": "Message" },
+    "min": 40,
+    "max": 95
+  },
+  { "hold": 800 },
+  { "scroll": { "text": "Result" }, "block": "center" },
+  { "ev": "success" },
+  { "url": "/settings", "show": "app.example.com/settings" }
+]
+```
+
+A target is one of `{role, name?, exact?}`, `{text, exact?}`, `{label}`,
+`{placeholder}`, `{testId}` or `{css}`, with an optional `nth` (default: the
+first match). `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
+`success`, `card`, `answer`, `message`); `url` navigates inside the simulator
+and logs the address bar change (`show`, default host + path). Unknown keys,
+other origins and out-of-range numbers fail with `invalid_steps` (exit 2), and
+every string is emitted as a JSON literal.
+
+### `manifest-patch`
+
+Applies an RFC 6902 patch (`add`, `remove`, `replace`, `move`, `copy`, `test`)
+to a copy of the manifest and validates the result: `output` is a bare
+`*.mp4` name, `intro`/`outro` are relative paths inside the project, `vo`
+lines are non-empty text, scene names are unique, and a scene's `vo` and
+`chrome` name an existing line and variant. Only a patch that applies and
+validates is written (atomically). Without a manifest the patch starts from
+`{}`, so a new project's first patch can create it. Otherwise the command still succeeds with
+`{ok: false, errors}` and the file is unchanged.
+
+### Simulator commands and the control journal
+
+`sim-snapshot` and `sim-control` open headless Chromium on the simulator,
+which must be on `127.0.0.1` or `localhost`. The browser may reach only that
+origin. Each waits for `window.__dittoSim.ready()` when the simulator has it.
+
+`sim-control` calls `window.__dittoSim[op](args)` for `scenario`, `setFlags`,
+`override`, `clock`, `latency` or `emit`, and returns the op's result (or
+`__dittoSim.state()`) as `state`. Without `__dittoSim` it falls back to Ditto's
+own `window.__dittoSimulator` (same name, or `override` -> `setEndpointOverride`,
+`emit` -> `emitChatFrame`; `args.params`, when an array, is spread). An op no
+API offers fails with `sim_op_unsupported`.
+
+Every call is one process with a fresh page, and simulator state lives in the
+page. So the **caller owns the state as a journal**: with `--journal <file>`,
+`sim-control` appends each stateful op that succeeded (everything but `emit`)
+as a JSON line, and `sim-snapshot --journal` and `record --sim-journal` replay
+the journal on their fresh page before doing anything else. Ditto Desktop
+keeps one journal per running simulator and deletes it when the simulator
+stops. No browser stays open between calls.
+
 `source` is `cached`, `elevenlabs`, `ditto` or `kokoro`. `aligned` means the
 line has per-character timing (`<key>.align.json`). `build` and `qa` also
 write their results to `<work>/build/result.json` and `<work>/build/qa.json`.
@@ -57,8 +152,12 @@ exactly one line:
 The process exit code equals `error.exitCode`. Error codes:
 
 - `usage` (exit 2): bad arguments, or no manifest or `record.ts`.
-- `video_dependency_missing` (exit 127): `uv`, `ffmpeg` or `ffprobe` is not on
-  `PATH`. The message names the install command.
+- `video_dependency_missing` (exit 127): `uv`, `ffmpeg`, `ffprobe` or
+  Playwright Chromium is not installed. The message names the install command.
+- `invalid_steps` (exit 2): `scene-compile` steps that do not fit the DSL.
+- `sim_unreachable`, `sim_op_unsupported` (exit 2): the simulator did not
+  load, or offers no such control op.
+- `result_too_large`: an image cannot fit in `--max-bytes`.
 - `step_failed`: the stage exited non-zero. `exitCode` is the stage's own exit
   code; `tts` uses 2 for a missing key, a cache miss under `--cache-only`, or a
   provider failure without an allowed fallback.
@@ -101,8 +200,12 @@ only the error body's `code` and `ref`, never its message.
 
 ```sh
 bun run --cwd packages/video-engine test       # Python stages (unittest under uv)
-bun run --cwd packages/video-engine test:cli   # CLI (bun test)
+bun run --cwd packages/video-engine test:cli   # CLI and Desktop commands (bun test)
 ```
+
+The Desktop-command tests drive a stand-in simulator (`src/fixtures/fake-sim.ts`)
+with real Chromium and build a contact sheet from an ffmpeg test clip; they
+skip only when Chromium or ffmpeg is missing.
 
 The Python suite covers TTS cache keys and key hygiene for both cloud
 providers, the mix, mastering, stems, captions, `--audio-only` guards, QA
