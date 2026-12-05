@@ -18,6 +18,7 @@ class ComputerRelay {
     publicKey = "",
     signChallenge = null,
     onRevoked = () => {},
+    liveStream = null,
   }) {
     this.service = service;
     this.apiBase = apiBase;
@@ -30,6 +31,7 @@ class ComputerRelay {
     this.publicKey = publicKey;
     this.signChallenge = typeof signChallenge === "function" ? signChallenge : null;
     this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {};
+    this.liveStream = liveStream || null;
     this.sessions = new Map();
     this.opening = new Map();
     // Cancelled startups consume capacity until their helper creation settles.
@@ -73,12 +75,27 @@ class ComputerRelay {
     const socket = this.socket;
     this.socket = null;
     socket?.terminate();
+    this.liveStream?.stopAll("relay_stopped");
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     this.opening.clear();
     this.pending.clear();
     this.completed.clear();
     this.onChange(this.status());
+  }
+  sendFrame(payload) {
+    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN || !this.service.enabled) {
+      return false;
+    }
+    if (this.service.localPolicy?.status().localStopped) {
+      return false;
+    }
+    try {
+      this.socket.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
   }
   async link(token) {
     if (this.service.localPolicy?.status().localStopped) {
@@ -263,6 +280,10 @@ class ComputerRelay {
           this.connecting = false;
           this.leaseID = frame.leaseID;
           this.detail = "Regular Ditto agents are connected to this Mac.";
+          if (this.liveStream) {
+            this.liveStream.setHostId(this.hostId);
+            this.liveStream.syncLocalInputMonitor();
+          }
           this.onChange(this.status());
           finishResolve(this.status());
           return;
@@ -271,13 +292,55 @@ class ComputerRelay {
       });
     });
   }
+  handleLiveControlFrame(frame) {
+    if (!this.liveStream) return true;
+    if (this.hostId && frame.hostId && frame.hostId !== this.hostId) {
+      return true;
+    }
+    switch (frame.type) {
+      case "live.start":
+        void this.liveStream.startStream({
+          streamId: frame.streamId,
+          source: frame.source || "screen",
+          viewerLabel: frame.viewerLabel || "Phone",
+          maxWidth: frame.maxWidth,
+          maxHeight: frame.maxHeight,
+          quality: frame.quality,
+          targetFps: frame.targetFps,
+        });
+        return true;
+      case "live.params":
+        this.liveStream.updateParams({
+          streamId: frame.streamId,
+          maxWidth: frame.maxWidth,
+          maxHeight: frame.maxHeight,
+          quality: frame.quality,
+          targetFps: frame.targetFps,
+        });
+        return true;
+      case "live.ack":
+        this.liveStream.ackFrame({
+          streamId: frame.streamId,
+          seq: frame.seq,
+        });
+        return true;
+      case "live.stop":
+        this.liveStream.stopStream(frame.streamId, frame.reason || "viewer_closed", false);
+        return true;
+      case "control.state":
+        this.liveStream.setControlState(frame.state);
+        return true;
+      default:
+        return false;
+    }
+  }
   async handle(socket, frame) {
     if (this.service.localPolicy?.status().localStopped) {
       this.service.localPolicy.appendLog({
         toolName:
           frame?.method === "call" && typeof frame?.params?.name === "string"
             ? frame.params.name
-            : `relay:${String(frame?.method || "frame")}`,
+            : `relay:${String(frame?.method || frame?.type || "frame")}`,
         decision: "refused_locally",
         outcome: "denied",
         code: "local_stopped",
@@ -286,6 +349,9 @@ class ComputerRelay {
       });
       this.stop("Local computer control is stopped on this Mac.");
       return;
+    }
+    if (typeof frame.type === "string" && frame.type) {
+      if (this.handleLiveControlFrame(frame)) return;
     }
     if (
       !UUID.test(frame.id) ||
@@ -359,7 +425,12 @@ class ComputerRelay {
       } else if (frame.method === "call") {
         const session = this.sessions.get(frame.turnID);
         if (!session) throw new Error();
-        result = await session.call(frame.params?.name, frame.params?.arguments);
+        this.liveStream?.markSyntheticInput();
+        try {
+          result = await session.call(frame.params?.name, frame.params?.arguments);
+        } finally {
+          this.liveStream?.markSyntheticInput();
+        }
       } else if (frame.method === "close") {
         this.opening.delete(frame.turnID);
         this.sessions.get(frame.turnID)?.close();

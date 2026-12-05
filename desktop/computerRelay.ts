@@ -1,9 +1,31 @@
-import { app, BrowserWindow, ipcMain, powerMonitor } from "electron"
+import {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  ipcMain,
+  powerMonitor,
+  screen,
+  systemPreferences,
+} from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { join, resolve } from "node:path"
 
 export const COMPUTER_RELAY_CHANNEL = "desktop:computer-relay"
 export const COMPUTER_RELAY_EVENT_CHANNEL = "desktop:computer-relay-event"
+
+export interface LiveViewIndicatorState {
+  active: boolean
+  streamCount: number
+  controlState: "agent" | "human" | "paused"
+  viewerLabel: string
+}
+
+export interface LiveViewPermissionLapse {
+  screenRecording: boolean
+  accessibility: boolean
+  checkedAt: string
+  code: string
+}
 
 interface ComputerRelayHost {
   handle(operation: unknown, ...args: unknown[]): Promise<unknown>
@@ -39,6 +61,8 @@ interface ComputerRelayOptions {
     challenge: string
   ) => string | null | Promise<string | null>
   onRevoked?: (uid: string) => void
+  onPermissionLapse?: (lapse: LiveViewPermissionLapse) => void
+  onLiveViewIndicator?: (indicator: LiveViewIndicatorState) => void
 }
 
 export interface ComputerRelayHandle {
@@ -72,6 +96,57 @@ export function registerComputerRelay(
               "../../desktop/runtime/computer-relay-host.cjs"
             )
       ) as { createComputerRelayHost(opts: unknown): ComputerRelayHost }
+      const captureScreen = async (opts: {
+        maxWidth?: number
+        maxHeight?: number
+        quality?: number
+      }) => {
+        const primary = screen.getPrimaryDisplay()
+        const maxWidth = Math.max(320, Math.min(2560, opts.maxWidth ?? 1280))
+        const maxHeight = Math.max(320, Math.min(2560, opts.maxHeight ?? 800))
+        const quality = Math.max(30, Math.min(90, opts.quality ?? 70))
+        const sources = await desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: maxWidth, height: maxHeight },
+        })
+        const first = sources[0]
+        if (!first || first.thumbnail.isEmpty()) return null
+        const size = first.thumbnail.getSize()
+        if (!size.width || !size.height) return null
+        const jpeg = first.thumbnail.toJPEG(quality)
+        if (!jpeg || jpeg.length === 0) return null
+        return {
+          mimeType: "image/jpeg",
+          data: jpeg.toString("base64"),
+          width: size.width,
+          height: size.height,
+          scaleFactor: primary?.scaleFactor ?? 1,
+        }
+      }
+      const getScreenPermissionStatus = () => {
+        if (process.platform !== "darwin") return "granted"
+        try {
+          return systemPreferences.getMediaAccessStatus("screen")
+        } catch {
+          return "unknown"
+        }
+      }
+      const getAccessibilityStatus = () => {
+        if (process.platform !== "darwin") return true
+        try {
+          return systemPreferences.isTrustedAccessibilityClient(false)
+        } catch {
+          return true
+        }
+      }
+      const getSystemIdleTime = () => {
+        try {
+          return powerMonitor.getSystemIdleTime()
+        } catch {
+          return 0
+        }
+      }
+
       host = createComputerRelayHost({
         userDataDir: app.getPath("userData"),
         allowLocal: !app.isPackaged,
@@ -81,6 +156,12 @@ export function registerComputerRelay(
         getDeviceIdentity: options.getDeviceIdentity,
         signChallenge: options.signChallenge,
         onRevoked: options.onRevoked,
+        captureScreen,
+        getScreenPermissionStatus,
+        getAccessibilityStatus,
+        getSystemIdleTime,
+        onPermissionLapse: options.onPermissionLapse,
+        onLiveViewIndicator: options.onLiveViewIndicator,
       })
     }
     return host

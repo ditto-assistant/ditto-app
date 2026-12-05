@@ -672,6 +672,16 @@ computerRelayHandle = registerComputerRelay({
   signChallenge: (uid, challenge) =>
     desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
   onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+  onPermissionLapse: (lapse) => {
+    onComputerUsePermissionsChange({
+      accessibility: lapse.accessibility,
+      screenRecording: lapse.screenRecording,
+      checkedAt: lapse.checkedAt,
+    })
+  },
+  onLiveViewIndicator: (indicator) => {
+    computerKillSwitch.setLiveViewIndicator(indicator)
+  },
 })
 
 registerEgressTunnel({

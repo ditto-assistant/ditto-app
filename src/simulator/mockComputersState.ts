@@ -23,6 +23,9 @@ export interface SimLocalHost {
   enabled: boolean
   strictApprovalMode?: boolean
   auditScreenshotsEnabled?: boolean
+  controlState?: "agent" | "human" | "paused"
+  controlPausedReason?: string
+  liveViewActive?: boolean
   revoked: boolean
   keyAlg: string
   keyFingerprint: string
@@ -307,6 +310,9 @@ export function getSimulatorComputersList(threadId: string, kgId: string) {
         enabled: host.enabled,
         strictApprovalMode: Boolean(host.strictApprovalMode),
         auditScreenshotsEnabled: Boolean(host.auditScreenshotsEnabled),
+        controlState: host.controlState ?? "agent",
+        controlPausedReason: host.controlPausedReason ?? "",
+        liveViewActive: Boolean(host.liveViewActive),
         activeGrantCount: simGrants.filter(
           (g) => g.computerId === id && Date.parse(g.expiresAt) > Date.now()
         ).length,
@@ -654,5 +660,114 @@ export function listSimulatorComputerActions(computerId: string) {
   const actions = simActions.filter((a) => a.computerId === computerId)
   return {
     actions: actions.slice(0, 50),
+  }
+}
+
+function findSimHostByComputerId(computerId: string): SimLocalHost | undefined {
+  const hostId = computerId.startsWith("host:")
+    ? computerId.slice("host:".length)
+    : computerId
+  return simHosts.find((h) => h.id === hostId && !h.revoked)
+}
+
+export function getSimulatorComputerControl(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  return {
+    computerId: `host:${host.id}`,
+    state: host.controlState ?? "agent",
+    pausedReason: host.controlPausedReason ?? "",
+    updatedAt: new Date().toISOString(),
+    liveViewActive: Boolean(host.liveViewActive),
+  }
+}
+
+export function takeOverSimulatorComputer(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  host.controlState = "human"
+  host.controlPausedReason = ""
+  const nowIso = new Date().toISOString()
+  simActions.unshift({
+    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId: `host:${host.id}`,
+    toolName: "take_over",
+    actionClass: "lifecycle",
+    summary: "User took over local computer control",
+    decision: "lifecycle",
+    outcome: "succeeded",
+    startedAt: nowIso,
+    createdAt: nowIso,
+  })
+  return {
+    computerId: `host:${host.id}`,
+    state: "human" as const,
+    pausedReason: "",
+    updatedAt: nowIso,
+  }
+}
+
+export function handBackSimulatorComputer(computerId: string, note?: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  host.controlState = "agent"
+  host.controlPausedReason = ""
+  const nowIso = new Date().toISOString()
+  simActions.unshift({
+    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    computerId: `host:${host.id}`,
+    toolName: "hand_back",
+    actionClass: "lifecycle",
+    summary: note?.trim()
+      ? "User handed back local computer control with note"
+      : "User handed back local computer control",
+    decision: "lifecycle",
+    outcome: "succeeded",
+    startedAt: nowIso,
+    createdAt: nowIso,
+  })
+  return {
+    computerId: `host:${host.id}`,
+    state: "agent" as const,
+    pausedReason: "",
+    handbackNote: note?.trim() || undefined,
+    handbackAt: nowIso,
+    updatedAt: nowIso,
+    screenshotCaptured: true,
+  }
+}
+
+export function resumeSimulatorComputerControl(computerId: string) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  host.controlState = "agent"
+  host.controlPausedReason = ""
+  const nowIso = new Date().toISOString()
+  return {
+    computerId: `host:${host.id}`,
+    state: "agent" as const,
+    pausedReason: "",
+    updatedAt: nowIso,
+  }
+}
+
+export function mintSimulatorComputerLiveViewToken(
+  computerId: string,
+  viewerSessionId: string
+) {
+  const host = findSimHostByComputerId(computerId)
+  if (!host) return null
+  const streamId = `sim-stream-${Date.now()}`
+  return {
+    token: `sim-live-token-${viewerSessionId}-${Date.now()}`,
+    streamId,
+    viewerSessionId,
+    computerId: `host:${host.id}`,
+    source: "screen" as const,
+    controlState: host.controlState ?? "agent",
+    pausedReason: host.controlPausedReason ?? "",
+    relayConnected: host.online && host.enabled,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    wsPath: `/api/v5/computers/live-view/ws/${encodeURIComponent(`host:${host.id}`)}`,
   }
 }

@@ -20,6 +20,7 @@ import {
   type RequestedThread,
   requestFileSuggestionReview,
   requestFriends,
+  requestLocalComputerLiveView,
   requestThread,
 } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
@@ -258,6 +259,40 @@ export function useNotificationTapRouter() {
       kind === "tool_approval_requested" ||
       resourceType === "tool_approval"
     ) {
+      const computerId = dataString(data, "computerId", "computer_id")
+      if (computerId.startsWith("host:")) {
+        const rawX = Number(data.targetX ?? data.target_x)
+        const rawY = Number(data.targetY ?? data.target_y)
+        const targetLabel = dataString(
+          data,
+          "targetLabel",
+          "target_label",
+          "targetApp",
+          "target_app"
+        )
+        const approvalId = dataString(
+          data,
+          "approvalId",
+          "approval_id",
+          "resourceId",
+          "resource_id"
+        )
+        const hasCoords = Number.isFinite(rawX) && Number.isFinite(rawY)
+        requestLocalComputerLiveView({
+          computerId,
+          computerName:
+            dataString(data, "computerName", "computer_name") || undefined,
+          focusTarget:
+            hasCoords || targetLabel || approvalId
+              ? {
+                  x: hasCoords ? rawX : undefined,
+                  y: hasCoords ? rawY : undefined,
+                  label: targetLabel || undefined,
+                  approvalId: approvalId || undefined,
+                }
+              : undefined,
+        })
+      }
       toggleNotificationsPopover(true)
       return true
     }

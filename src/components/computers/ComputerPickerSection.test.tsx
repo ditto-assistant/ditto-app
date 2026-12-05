@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   fetchDittoAPIOrThrow: vi.fn(),
   browserOpen: vi.fn(() => false),
   requestBrowser: vi.fn(),
+  requestLocalComputerLiveView: vi.fn(),
   confirm: vi.fn().mockResolvedValue(true),
   toastSuccess: vi.fn(),
   notifyError: vi.fn(),
@@ -39,6 +40,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => mocks.browserOpen(),
   requestBrowser: (...args: unknown[]) => mocks.requestBrowser(...args),
+  requestLocalComputerLiveView: (...args: unknown[]) =>
+    mocks.requestLocalComputerLiveView(...args),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ requestConfirmation: mocks.confirm }),
@@ -205,8 +208,15 @@ describe("ComputerPickerSection", () => {
       )
     })
 
-    // Read-only P1 note appears when a Mac is selected
-    await screen.findByTestId("computer-picker-readonly-note")
+    // View button opens live view for the enrolled Mac
+    const viewBtn = await screen.findByTestId(
+      "computer-row-view-11111111-1111-4111-8111-111111111111"
+    )
+    await fireEvent.click(viewBtn)
+    expect(mocks.requestLocalComputerLiveView).toHaveBeenCalledWith({
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      computerName: "MacBook Pro",
+    })
   })
 
   it("stops all computers after confirmation", async () => {

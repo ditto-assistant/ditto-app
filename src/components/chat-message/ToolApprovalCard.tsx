@@ -1,6 +1,14 @@
 import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
-import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
+import {
+  Check,
+  Copy,
+  Loader2,
+  Monitor,
+  RotateCcw,
+  ShieldAlert,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -27,6 +35,7 @@ import { isNativePlatform } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { requestLocalComputerLiveView } from "@/hooks/useHomeScreen"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
@@ -652,6 +661,33 @@ export const ToolApprovalCard: Component<{
     })
     return [...known, ...labelled].slice(0, 10)
   })
+
+  const localComputerId = () => {
+    const id = row()?.computerId
+    return id && id.startsWith("host:") ? id : undefined
+  }
+  const openLocalComputerLiveView = () => {
+    const computerId = localComputerId()
+    if (!computerId) return
+    const currentArgs = args()
+    const rawX = Number(currentArgs.x ?? currentArgs.targetX)
+    const rawY = Number(currentArgs.y ?? currentArgs.targetY)
+    const hasCoords = Number.isFinite(rawX) && Number.isFinite(rawY)
+    const label =
+      (typeof currentArgs.app === "string" && currentArgs.app.trim()) ||
+      (typeof currentArgs.targetApp === "string" &&
+        currentArgs.targetApp.trim()) ||
+      title()
+    requestLocalComputerLiveView({
+      computerId,
+      focusTarget: {
+        x: hasCoords ? rawX : undefined,
+        y: hasCoords ? rawY : undefined,
+        label,
+        approvalId: approvalId(),
+      },
+    })
+  }
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
@@ -1572,6 +1608,18 @@ export const ToolApprovalCard: Component<{
                       </span>
                     </Show>
                   </Button>
+                  <Show when={localComputerId()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 gap-1.5 sm:min-h-9"
+                      data-testid="tool-approval-watch-live"
+                      onClick={openLocalComputerLiveView}
+                    >
+                      <Monitor size={14} aria-hidden="true" />
+                      <T>Watch live</T>
+                    </Button>
+                  </Show>
                 </Show>
 
                 <Show when={state() === "load-error"}>

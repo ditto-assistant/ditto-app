@@ -75,6 +75,23 @@ const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
 
+export interface LocalComputerFocusTarget {
+  x?: number
+  y?: number
+  label?: string
+  approvalId?: string
+}
+
+export interface RequestedLocalComputer {
+  computerId: string
+  computerName?: string
+  focusTarget?: LocalComputerFocusTarget
+}
+
+const [requestedLocalComputer, setRequestedLocalComputer] = createSignal<
+  RequestedLocalComputer | undefined
+>(undefined)
+
 const NON_TEXT_INPUT_TYPES = new Set([
   "button",
   "checkbox",
@@ -236,7 +253,26 @@ const clearRequestedBrowserSession = () => {
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
 }
+const clearRequestedLocalComputer = () => {
+  setRequestedLocalComputer(undefined)
+}
+const requestLocalComputerLiveView = (target: RequestedLocalComputer) => {
+  if (!target.computerId?.trim()) return
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+  setRequestedLocalComputer({
+    computerId: target.computerId.trim(),
+    computerName: target.computerName?.trim() || undefined,
+    focusTarget: target.focusTarget,
+  })
+  setBrowserAutoOpenSuppressed(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
+  setBrowserOpen(true)
+}
 const requestBrowser = (session?: BrowserSession) => {
+  setRequestedLocalComputer(undefined)
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
   browserAutoMinimized = false
@@ -251,6 +287,7 @@ const closeBrowser = () => {
   setBrowserMinimizedSignal(false)
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
+  setRequestedLocalComputer(undefined)
   setBrowserAutoOpenSuppressed(true)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
@@ -754,6 +791,9 @@ export {
   requestedBrowserSession,
   consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,
+  requestedLocalComputer,
+  requestLocalComputerLiveView,
+  clearRequestedLocalComputer,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,

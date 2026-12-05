@@ -36,13 +36,18 @@ import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
   createSimulatorComputerGrant,
   getSimulatorAllHosts,
+  getSimulatorComputerControl,
   getSimulatorComputersList,
+  handBackSimulatorComputer,
   listSimulatorComputerActions,
   listSimulatorComputerGrants,
+  mintSimulatorComputerLiveViewToken,
+  resumeSimulatorComputerControl,
   revokeSimulatorComputerGrant,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
   stopAllSimulatorComputers,
+  takeOverSimulatorComputer,
   updateSimulatorLocalHost,
 } from "./mockComputersState"
 import { handleMockRecipes } from "./mockRecipes"
@@ -6131,6 +6136,90 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: listSimulatorComputerActions(computerId),
+    }
+  }
+
+  const computerLiveTokenMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/token$/
+  )
+  if (computerLiveTokenMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerLiveTokenMatch[1] || "")
+    const body = (options.body ?? {}) as { viewerSessionId?: string }
+    const res = mintSimulatorComputerLiveViewToken(
+      computerId,
+      body.viewerSessionId || "sim-viewer"
+    )
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_not_found", message: "Computer not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerControlMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/control(?:\/(take-over|hand-back|resume))?$/
+  )
+  if (computerControlMatch) {
+    const computerId = decodeURIComponent(computerControlMatch[1] || "")
+    const action = computerControlMatch[2] || ""
+    if (!action && method === "GET") {
+      const res = getSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "take-over" && method === "POST") {
+      const res = takeOverSimulatorComputer(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "hand-back" && method === "POST") {
+      const body = (options.body ?? {}) as { note?: string }
+      const res = handBackSimulatorComputer(computerId, body.note)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "resume" && method === "POST") {
+      const res = resumeSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+  }
+
+  const computerInputMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/input$/
+  )
+  if (computerInputMatch && method === "POST") {
+    return {
+      handled: true,
+      status: 200,
+      body: { ok: true, result: { ok: true } },
     }
   }
 
