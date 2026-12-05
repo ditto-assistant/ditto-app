@@ -237,6 +237,7 @@ export interface DittoDesktopAPI {
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
+  xLocalAuth?: DittoDesktopXLocalAuthAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -1140,6 +1141,72 @@ export interface DittoDesktopSecurityKeyBridgeAPI {
   onStatus(
     callback: (status: DesktopSecurityKeyBridgeStatus) => void
   ): () => void
+}
+
+export type DesktopXLocalAuthErrorCode =
+  | "unavailable"
+  | "missing_client_id"
+  | "cancelled"
+  | "timeout"
+  | "access_denied"
+  | "state_mismatch"
+  | "token_exchange_failed"
+  | "profile_fetch_failed"
+  | "not_connected"
+  | "refresh_failed"
+  | "disallowed_host"
+  | "already_in_progress"
+  | "stopped"
+  | "failed"
+
+export type DesktopXStorageBackend =
+  | "macos_keychain"
+  | "windows_dpapi"
+  | "linux_secret_service"
+  | "unavailable"
+
+export interface DesktopXLocalAccount {
+  readonly id: string
+  readonly username: string
+  readonly name: string
+  readonly profileImageUrl?: string
+}
+
+export interface DesktopXLocalStatus {
+  readonly connected: boolean
+  readonly vaultAvailable: boolean
+  readonly storageBackend: DesktopXStorageBackend
+  readonly pendingAuth: boolean
+  readonly clientConfigured: boolean
+  readonly account: DesktopXLocalAccount | null
+  readonly scopes: readonly string[]
+  readonly connectedAt: string | null
+  readonly expiresAtMs: number | null
+  readonly canRefresh: boolean
+}
+
+export interface DesktopXLocalDisconnect {
+  readonly disconnected: true
+  readonly revokedRemotely: boolean
+  readonly revokeErrorCode?: string
+}
+
+export type DesktopXLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DesktopXLocalAuthErrorCode }
+
+export interface DittoDesktopXLocalAuthAPI {
+  status(options?: {
+    clientId?: string
+  }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+  connect(options?: {
+    clientId?: string
+    scopes?: readonly string[]
+  }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+  cancel(): Promise<DesktopXLocalResult<boolean>>
+  disconnect(options?: {
+    clientId?: string
+  }): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
 }
 
 declare global {

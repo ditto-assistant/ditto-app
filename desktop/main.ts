@@ -49,6 +49,7 @@ import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
+import { registerXLocalAuth } from "./xLocalAuth"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -740,6 +741,18 @@ registerLocalWallet({
   logError: logDesktopError,
 })
 
+const xLocalAuthManager = registerXLocalAuth({
+  trustedSender,
+  isQuitting: () => quitting,
+  openExternal: async (url: string) => {
+    const ok = await openExternalAllowlisted(url)
+    if (!ok) {
+      throw new Error("URL is not allowlisted for external navigation")
+    }
+  },
+  logError: logDesktopError,
+})
+
 desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -794,6 +807,11 @@ desktopIdentityHandle = registerDesktopIdentity({
         error
       )
     }
+    try {
+      await xLocalAuthManager.clearForSignOut()
+    } catch (error) {
+      logDesktopError("Failed to clear local X auth on account switch", error)
+    }
   },
 })
 updateIdentityComputerUseCapabilities =
@@ -803,6 +821,7 @@ let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
   cancelGoogleMessagesSignIn("closed")
+  xLocalAuthManager.shutdown()
   if ((!localRuntime && !channelRuntime && !sharedComputerService) || drained)
     return
   event.preventDefault()
@@ -1344,6 +1363,9 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     } else {
       clearGoogleMessagesVault()
     }
+    await xLocalAuthManager.clearForSignOut().catch((error) => {
+      logDesktopError("Failed to clear local X auth session on sign out", error)
+    })
     return { ok: true }
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)

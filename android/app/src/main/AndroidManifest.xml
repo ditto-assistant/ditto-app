@@ -83,6 +83,10 @@
                     android:scheme="ai.omniaura.ditto"
                     android:host="bittensor"
                     android:path="/callback" />
+                <data
+                    android:scheme="ai.omniaura.ditto"
+                    android:host="x"
+                    android:path="/callback" />
             </intent-filter>
 
         </activity>

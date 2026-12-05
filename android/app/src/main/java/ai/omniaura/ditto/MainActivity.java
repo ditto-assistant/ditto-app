@@ -53,6 +53,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoSystemBarsPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
         registerPlugin(DittoMobileEgressPlugin.class);
+        registerPlugin(DittoXLocalAuthPlugin.class);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
         getBridge().addWebViewListener(new WebViewListener() {
