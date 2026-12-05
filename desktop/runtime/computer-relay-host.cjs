@@ -244,6 +244,7 @@ function createComputerRelayHost({
     }
     // Narration and Library delivery call the API with the same token, and
     // ask for a current one before each call.
+    video?.setAccount?.(creds.uid)
     video?.setCredentials?.({ token: creds.token, apiBase: creds.apiBase })
     video?.setCredentialRefresher?.(requestFreshCredentials)
 
@@ -420,6 +421,7 @@ function createComputerRelayHost({
       lastCreds = null
       dropTokenRequests()
       videoService()?.setCredentials?.(null)
+      videoService()?.setAccount?.(null)
       suspended = false
       stopRelay(
         "Cloud chats are disconnected.",

@@ -304,8 +304,9 @@ function readTomlTable(text, table) {
   return out;
 }
 
-// A free port on the loopback interface for a `{port}` simulator. The port is
-// released before the serve command binds it; a race there fails readiness.
+// Reserves a free loopback port for a `{port}` simulator. The listener holds
+// the port through the (possibly long) build so no other local process can
+// claim it; `release()` frees it just before the serve command binds it.
 function freeLoopbackPort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -313,9 +314,27 @@ function freeLoopbackPort() {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
-      server.close(() => resolve(port));
+      let released;
+      const release = () => (released ??= new Promise((done) => server.close(() => done())));
+      resolve({ port, release });
     });
   });
+}
+
+// An allocator may return a bare port (tests) or a { port, release } hold.
+function portHold(value) {
+  if (value && typeof value === "object") {
+    const release = typeof value.release === "function" ? value.release : async () => {};
+    return { port: value.port, release };
+  }
+  return { port: value, release: async () => {} };
+}
+
+// Node package-manager commands need the checkout's node_modules; a serve
+// command such as `python3 -m http.server` does not.
+const NODE_COMMAND = /(^|[\s"';&|()])(node|npx|pnpm|pnpx|npm|yarn|bun|bunx|vite)(?=$|[\s"';&|()])/;
+function usesNodeTooling(...commands) {
+  return commands.some((command) => typeof command === "string" && NODE_COMMAND.test(command));
 }
 
 // The install command for a checkout whose lockfile has no node_modules, or
@@ -565,6 +584,7 @@ class VideoService {
     this.jobsByKey = new Map();
     this.sims = new Map();
     this.credentials = null; // { token, apiBase }, memory only
+    this.accountUid = null; // the signed-in uid the cached artifact ids belong to
     this.closed = false;
   }
 
@@ -612,10 +632,22 @@ class VideoService {
   // The relay hands over the signed-in user's token; it is kept in memory and
   // given to the TTS child through its env only.
   setCredentials(credentials) {
-    this.credentials =
+    const next =
       credentials && typeof credentials.token === "string" && typeof credentials.apiBase === "string"
         ? { token: credentials.token, apiBase: credentials.apiBase }
         : null;
+    // A cached MP4 artifact id belongs to the account that uploaded it:
+    // revoked credentials or another API (another account's Library) drop it.
+    if (!next || next.apiBase !== this.credentials?.apiBase) this.deliveredMp4.clear();
+    this.credentials = next;
+  }
+
+  // The relay names the signed-in account on each link; a different account
+  // must not reuse the previous one's cached MP4 artifact ids.
+  setAccount(uid) {
+    const next = typeof uid === "string" && uid ? uid : null;
+    if (next !== this.accountUid) this.deliveredMp4.clear();
+    this.accountUid = next;
   }
 
   // `refresh` asks the relay's token source (the signed-in renderer) for a
@@ -1009,12 +1041,17 @@ class VideoService {
     const build = typeof config.build === "string" && config.build.trim() ? config.build : null;
     // `serve = "... --port {port}"`: Desktop picks a free loopback port and
     // serves there. Without {port}, the explicit (or default) url is used.
-    const usesPort = config.serve.includes("{port}") || Boolean(build?.includes("{port}"));
+    const usesPort = config.serve.includes("{port}");
+    // A build that bakes in {port} needs serve to bind that same port;
+    // otherwise the simulator would be probed where nothing listens.
+    if (!usesPort && build?.includes("{port}"))
+      fail("video_sim_config_invalid", "[simulator] build uses {port}, so serve must bind {port} too.");
     const url = typeof config.url === "string" ? config.url : DEFAULT_SIM_URL;
     if (!usesPort && !isLoopbackHttpUrl(url))
       fail("video_sim_config_invalid", "[simulator] url must be an http://127.0.0.1 or localhost URL.");
-    const ready = config.ready === undefined ? "/" : config.ready;
-    if (typeof ready !== "string" || !SIM_READY_PATH.test(ready))
+    // Without `ready`, readiness is the configured url itself (path kept).
+    const ready = config.ready === undefined ? null : config.ready;
+    if (ready !== null && (typeof ready !== "string" || !SIM_READY_PATH.test(ready)))
       fail("video_sim_config_invalid", '[simulator] ready must be a path on the simulator, such as "/__ditto_sim/health".');
     const head = (await this.git(repoDir, ["rev-parse", "HEAD"]).catch(() => "")).trim();
     return {
@@ -1094,7 +1131,7 @@ class VideoService {
     if (args.scenario !== undefined && (typeof args.scenario !== "string" || !SLUG.test(args.scenario)))
       fail("video_invalid_arguments", "scenario must match the slug pattern.");
     const config = await this.simulatorConfig(repoDir);
-    const deps = missingNodeModules(repoDir);
+    const deps = usesNodeTooling(config.build, config.serve) ? missingNodeModules(repoDir) : null;
     if (deps)
       fail(
         "video_dependency_missing",
@@ -1107,19 +1144,33 @@ class VideoService {
       { scenario: args.scenario ?? null, inputs: config.fingerprint },
       async ({ signal }) => {
         let { build, serve, url: baseUrl } = config;
+        // A rebuild in this checkout rewrites what an older simulator for the
+        // repo serves, and a fixed url would answer for this one: stop them.
+        for (const sim of [...this.sims.values()])
+          if (sim.repo === args.repo || sim.baseUrl === baseUrl) this.stopSim(sim.id, "replaced");
+        let hold = null;
         if (config.usesPort) {
-          const port = await this.allocatePort();
-          if (!Number.isInteger(port) || port < 1 || port > 65535)
+          try {
+            hold = portHold(await this.allocatePort());
+          } catch {
             fail("video_sim_serve_failed", "No free local port for the simulator.");
+          }
+          const { port } = hold;
+          if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            await hold.release();
+            fail("video_sim_serve_failed", "No free local port for the simulator.");
+          }
           baseUrl = `http://127.0.0.1:${port}`;
           serve = serve.replaceAll("{port}", String(port));
           build = build?.replaceAll("{port}", String(port)) ?? null;
-        } else {
-          // A fixed url: an older simulator there would answer for this one.
-          for (const sim of this.sims.values()) if (sim.baseUrl === baseUrl) this.stopSim(sim.id, "replaced");
         }
-        if (signal.aborted) fail("video_job_cancelled", "Cancelled.");
-        if (build) await this.runShell(build, repoDir, signal);
+        try {
+          if (signal.aborted) fail("video_job_cancelled", "Cancelled.");
+          if (build) await this.runShell(build, repoDir, signal);
+        } finally {
+          // Held through the build; freed only now, right before serve binds it.
+          await hold?.release();
+        }
         const { child, killTree } = this.spawnShell(serve, repoDir, null);
         const id = `sim_${randomUUID().replace(/-/g, "")}`;
         const url = new URL(baseUrl);
@@ -1128,9 +1179,11 @@ class VideoService {
         this.sims.set(id, sim);
         child.once("close", () => this.stopSim(id, "exited"));
         try {
-          // Readiness is a 2xx at `ready` (default "/"). A simulator whose
-          // root is not a page names a route that is, e.g. its health check.
-          await this.waitForUrl(new URL(config.ready, baseUrl).toString(), signal, child);
+          // Readiness is a 2xx at `ready`, or at the configured url itself
+          // (its path kept) when `ready` is unset. A simulator whose root is
+          // not a page names a route that is, e.g. its health check.
+          const probe = config.ready ? new URL(config.ready, baseUrl) : new URL(baseUrl);
+          await this.waitForUrl(probe.toString(), signal, child);
         } catch (error) {
           this.stopSim(id, "failed");
           throw error;
@@ -1429,7 +1482,11 @@ class VideoService {
       { audioOnly, inputs },
       async ({ signal, progress }) => {
         if (!audioOnly)
-          await this.engine.engine("chrome", { project: project.projectDir, work: project.workDir }, { signal });
+          await this.engine.engine(
+            "chrome",
+            { project: project.projectDir, work: project.workDir },
+            { signal, onProgress: progress },
+          );
         const result = await this.engine.engine(
           "build",
           { project: project.projectDir, work: project.workDir, audioOnly: args.audioOnly === true },
