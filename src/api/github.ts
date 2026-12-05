@@ -219,10 +219,11 @@ export async function listPersonalPullRequests(
 
 export async function listPersonalPRConversations(
   userId: string,
-  page: number
+  page: number,
+  archived = false
 ) {
   const res = await fetchWithDittoHeaders(
-    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/pull-request-conversations?page=${page}`
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/pull-request-conversations?page=${page}&status=${archived ? "archived" : "active"}`
   )
   if (!res.ok) throw new Error("Couldn't load pull request conversations")
   const data = z

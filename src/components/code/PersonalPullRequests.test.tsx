@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   conversations: vi.fn(),
   open: vi.fn(),
   navigate: vi.fn(),
+  updateThread: vi.fn(),
   DeletedError: class extends Error {},
   uid: (): string => "alice",
   version: (): number => 1,
@@ -33,6 +34,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: mocks.navigate }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ updateThread: mocks.updateThread }),
 }))
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
@@ -447,4 +451,49 @@ it("clears the deleted prompt when startNew succeeds after leaving Personal Spac
   ).toBeNull()
   expect(mocks.navigate).not.toHaveBeenCalled()
   mocks.graphStatus = () => "main"
+})
+
+it("archives and restores a PR conversation from Code", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockResolvedValue(page([]))
+  const conversation = { ...pr, id: "saved-thread", state: "closed" as const }
+  mocks.conversations.mockResolvedValue({
+    items: [conversation],
+    incomplete: false,
+    hasMore: false,
+  })
+  mocks.updateThread.mockReset().mockResolvedValue(undefined)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(screen.getByRole("button", { name: "Conversations" }))
+  await fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Archive Alice's private change",
+    })
+  )
+  await waitFor(() =>
+    expect(mocks.updateThread).toHaveBeenCalledWith("saved-thread", {
+      status: "archived",
+      pinned: false,
+    })
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Archived" }))
+  await fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Restore Alice's private change",
+    })
+  )
+  await waitFor(() =>
+    expect(mocks.updateThread).toHaveBeenCalledWith("saved-thread", {
+      status: "active",
+    })
+  )
 })

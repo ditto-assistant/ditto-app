@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import {
   GitHubPRConversationDeletedError,
@@ -13,6 +13,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useGitHubStatus } from "@/hooks/useGitHub"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import type { JSX } from "@solidjs/web"
@@ -20,9 +21,11 @@ import type { JSX } from "@solidjs/web"
 /** Personal GitHub results are kept separate from the current Code workspace. */
 export function PersonalPullRequests(): JSX.Element {
   const t = useT()
+  const queryClient = useQueryClient()
   const { user, accountScopedStateVersion } = useAuth()
   const graph = useActiveGraphState()
   const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
   const status = useGitHubStatus()
   const connection = createMemo(() => {
     void user()?.uid
@@ -35,11 +38,13 @@ export function PersonalPullRequests(): JSX.Element {
       : null
   })
   const [kind, setKind] = createSignal<
-    PersonalPullRequestKind | "conversations"
+    PersonalPullRequestKind | "conversations" | "archived"
   >("review-requested")
   const [page, setPage] = createSignal(1)
   const [opening, setOpening] = createSignal<number | string | null>(null)
   const [openError, setOpenError] = createSignal(false)
+  const [archiveError, setArchiveError] = createSignal(false)
+  const [archiving, setArchiving] = createSignal(false)
   const [deleted, setDeleted] = createSignal<{
     pr: PersonalPullRequest
     uid: string
@@ -60,6 +65,7 @@ export function PersonalPullRequests(): JSX.Element {
         return
       setPage(1)
       setOpenError(false)
+      setArchiveError(false)
       setDeleted(null)
     }
   )
@@ -98,8 +104,13 @@ export function PersonalPullRequests(): JSX.Element {
         actor,
         kind: selectedKind,
         page: selectedPage,
-        data: await (selectedKind === "conversations"
-          ? listPersonalPRConversations(uid, selectedPage)
+        data: await (selectedKind === "conversations" ||
+        selectedKind === "archived"
+          ? listPersonalPRConversations(
+              uid,
+              selectedPage,
+              selectedKind === "archived"
+            )
           : listPersonalPullRequests(uid, selectedKind, selectedPage)),
       }),
       enabled: !!uid && !!actor && graph().status === "main",
@@ -131,11 +142,47 @@ export function PersonalPullRequests(): JSX.Element {
       return undefined
     return cached.data
   }
-  const selectKind = (next: PersonalPullRequestKind | "conversations") => {
+  const selectKind = (
+    next: PersonalPullRequestKind | "conversations" | "archived"
+  ) => {
     setPage(1)
     setKind(next)
     setOpenError(false)
+    setArchiveError(false)
     setDeleted(null)
+  }
+  const toggleArchive = async (pr: PersonalPullRequest) => {
+    const uid = user()?.uid
+    const version = accountScopedStateVersion()
+    const selectedKind = kind()
+    if (
+      !uid ||
+      typeof pr.id !== "string" ||
+      archiving() ||
+      graph().status !== "main"
+    )
+      return
+    setArchiving(true)
+    setArchiveError(false)
+    try {
+      await threads.updateThread(
+        pr.id,
+        selectedKind === "archived"
+          ? { status: "active" }
+          : { status: "archived", pinned: false }
+      )
+      if (user()?.uid === uid && accountScopedStateVersion() === version) {
+        if (page() > 1 && (result()?.items.length ?? 0) <= 1) setPage(1)
+        await queryClient.invalidateQueries({
+          queryKey: ["personal-github-prs", uid],
+        })
+      }
+    } catch {
+      if (user()?.uid === uid && accountScopedStateVersion() === version)
+        setArchiveError(true)
+    } finally {
+      setArchiving(false)
+    }
   }
   const open = async (pr: PersonalPullRequest, startNew = false) => {
     const uid = user()?.uid
@@ -251,6 +298,13 @@ export function PersonalPullRequests(): JSX.Element {
             >
               <T>Conversations</T>
             </button>
+            <button
+              type="button"
+              aria-pressed={kind() === "archived" ? "true" : "false"}
+              onClick={() => selectKind("archived")}
+            >
+              <T>Archived</T>
+            </button>
           </div>
           <Show when={kind() === "conversations"}>
             <p class="personal-prs-message">
@@ -287,7 +341,7 @@ export function PersonalPullRequests(): JSX.Element {
                 fallback={
                   <p class="personal-prs-message">
                     <Show
-                      when={kind() === "conversations"}
+                      when={kind() === "conversations" || kind() === "archived"}
                       fallback={
                         <T>
                           No open pull requests in this list. Only repositories
@@ -331,6 +385,35 @@ export function PersonalPullRequests(): JSX.Element {
                             </Show>
                           </span>
                         </button>
+                        <Show
+                          when={
+                            (kind() === "conversations" ||
+                              kind() === "archived") &&
+                            typeof pr.id === "string"
+                          }
+                        >
+                          <Button
+                            variant="outline"
+                            disabled={archiving()}
+                            onClick={() => void toggleArchive(pr)}
+                            aria-label={
+                              kind() === "archived"
+                                ? t(msg("Restore {{title}}"), {
+                                    title: pr.title,
+                                  })
+                                : t(msg("Archive {{title}}"), {
+                                    title: pr.title,
+                                  })
+                            }
+                          >
+                            <Show
+                              when={kind() === "archived"}
+                              fallback={<T>Archive</T>}
+                            >
+                              <T>Restore</T>
+                            </Show>
+                          </Button>
+                        </Show>
                       </li>
                     )}
                   </For>
@@ -339,7 +422,7 @@ export function PersonalPullRequests(): JSX.Element {
               <Show when={result()?.incomplete}>
                 <p class="personal-prs-message">
                   <Show
-                    when={kind() === "conversations"}
+                    when={kind() === "conversations" || kind() === "archived"}
                     fallback={
                       <T>
                         GitHub couldn't complete this search. Some pull requests
@@ -394,6 +477,11 @@ export function PersonalPullRequests(): JSX.Element {
                 Couldn't open this pull request. Check your GitHub access and
                 try again.
               </T>
+            </p>
+          </Show>
+          <Show when={archiveError()}>
+            <p class="personal-prs-message" role="alert">
+              <T>Couldn't update this conversation. Try again.</T>
             </p>
           </Show>
           <Show when={deletedCurrent()}>
