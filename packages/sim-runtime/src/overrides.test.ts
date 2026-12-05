@@ -47,6 +47,16 @@ describe("createOverrideRegistry", () => {
     expect(registry.match("/items", "GET")).toBeNull()
   })
 
+  it("never fires a times: 0 override and falls through to older ones", () => {
+    const registry = createOverrideRegistry()
+    registry.set("/items", { status: 500 })
+    registry.set(/items$/, { status: 429, times: 0 })
+    expect(registry.match("/items", "GET")?.status).toBe(500)
+    expect(registry.list().map((entry) => entry.matcher)).toEqual([
+      "str:/items",
+    ])
+  })
+
   it("defaults status to 500 and clears", () => {
     const registry = createOverrideRegistry()
     registry.set("/x", {})

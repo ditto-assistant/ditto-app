@@ -133,6 +133,12 @@ export function createOverrideRegistry(
         const want = entry.override.method
         if (want && want.toUpperCase() !== method.toUpperCase()) continue
         if (!hits(entry.matcher, path)) continue
+        if (entry.remaining <= 0) {
+          // `times: 0` (or a negative count) is already spent: drop it and
+          // let an older overlapping override answer instead.
+          entries = entries.filter((other) => other !== entry)
+          continue
+        }
         entry.remaining -= 1
         if (entry.remaining <= 0)
           entries = entries.filter((other) => other !== entry)
