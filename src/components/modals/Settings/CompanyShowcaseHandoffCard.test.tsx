@@ -117,4 +117,45 @@ describe("CompanyShowcaseHandoffCard", () => {
       )
     })
   })
+
+  it("shows active non-owner showcase links with only a custom CTA and an accessible copy button", () => {
+    mocks.links = [
+      {
+        id: "link-cta-only",
+        token: "tok-cta",
+        url: "https://assistant.heyditto.ai/companies/join/tok-cta",
+        audience: "anyone",
+        allowedDomains: [],
+        allowedEmails: [],
+        role: "member",
+        active: true,
+        showcase: {
+          ctaLabel: "Join Now",
+          showOrgStats: false,
+        },
+      },
+    ]
+
+    render(() => (
+      <CompanyShowcaseHandoffCard
+        company={{
+          id: "company-1",
+          slug: "course-vault",
+          name: "Course Vault",
+          description: "",
+          kind: "company",
+          mainKgID: "app_cv_owner",
+          role: "owner",
+          createdAt: "2026-12-01T00:00:00Z",
+        }}
+      />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Copy showcase link" })
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Revoke showcase link" })
+    ).toBeTruthy()
+  })
 })

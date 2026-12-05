@@ -205,7 +205,10 @@ export default function CompanyInviteAccept() {
     const items: Array<{ label: string; value: number; icon: string }> = []
     if (stats.spaceCount > 0) {
       items.push({
-        label: stats.spaceCount === 1 ? "Private Space" : "Private Spaces",
+        label:
+          stats.spaceCount === 1
+            ? t(msg("Private Space"))
+            : t(msg("Private Spaces")),
         value: stats.spaceCount,
         icon: "spaces",
       })
@@ -214,8 +217,8 @@ export default function CompanyInviteAccept() {
       items.push({
         label:
           stats.audioLessonCount === 1
-            ? "Protected Audio Lesson"
-            : "Protected Audio Lessons",
+            ? t(msg("Protected Audio Lesson"))
+            : t(msg("Protected Audio Lessons")),
         value: stats.audioLessonCount,
         icon: "audio",
       })
@@ -223,14 +226,19 @@ export default function CompanyInviteAccept() {
     if (stats.documentCount > 0) {
       items.push({
         label:
-          stats.documentCount === 1 ? "Resource & Guide" : "Resources & Guides",
+          stats.documentCount === 1
+            ? t(msg("Resource & Guide"))
+            : t(msg("Resources & Guides")),
         value: stats.documentCount,
         icon: "docs",
       })
     }
     if (stats.agentCount > 0) {
       items.push({
-        label: stats.agentCount === 1 ? "AI Course Coach" : "AI Agents",
+        label:
+          stats.agentCount === 1
+            ? t(msg("AI Course Coach"))
+            : t(msg("AI Agents")),
         value: stats.agentCount,
         icon: "agents",
       })

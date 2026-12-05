@@ -100,6 +100,7 @@ export function CompanyShowcaseHandoffCard(props: { company: Company }) {
               link.showcase.subtitle ||
               link.showcase.summary ||
               link.showcase.builtByName ||
+              link.showcase.ctaLabel ||
               link.showcase.showOrgStats ||
               (link.showcase.highlights?.length ?? 0) > 0)
           ))
@@ -509,6 +510,7 @@ export function CompanyShowcaseHandoffCard(props: { company: Company }) {
                       type="button"
                       size="sm"
                       variant="ghost"
+                      aria-label="Copy showcase link"
                       onClick={() => copyLink(link.id, url())}
                     >
                       <Show
