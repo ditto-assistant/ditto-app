@@ -458,6 +458,23 @@ class Ditto(Base):
         kf.unlink()
         self.assert_no_key_anywhere()
 
+    def test_token_only_goes_to_https_or_loopback(self):
+        os.environ["DITTO_TOKEN"] = KEY
+        os.environ["DITTO_API_BASE"] = "http://api.example.test"
+        http = FakeDitto()
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=http), 2)
+        self.assertEqual(http.calls, [])
+        self.assertIn("DITTO_API_BASE must be an https URL", "\n".join(self.logs))
+        os.environ["DITTO_API_BASE"] = "http://127.0.0.1:8080"
+        self.assertEqual(self.run_tts(self.manifest(self.CFG), http=http), 0)
+        self.assertEqual(http.calls[0][0], "http://127.0.0.1:8080/api/v5/media/tts")
+        for ok in ("https://api.example.test", "http://localhost:3000", "http://[::1]:9"):
+            tts.check_ditto_base(ok)
+        for bad in ("ftp://api.example.test", "http://10.0.0.2", "https://", "file:///etc"):
+            with self.assertRaises(tts.TTSError):
+                tts.check_ditto_base(bad)
+        self.assert_no_key_anywhere()
+
     def test_auth_failure_redacts_and_shows_only_machine_fields(self):
         os.environ["DITTO_TOKEN"] = KEY
         http = FakeDitto([401], echo_key=True)

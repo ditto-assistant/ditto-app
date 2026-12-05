@@ -138,20 +138,28 @@ export type SimOp = (typeof SIM_OPS)[number]
 /** Ops that change simulator state and are replayed on a fresh page. `emit` is a one-off event. */
 export const STATEFUL_SIM_OPS: readonly SimOp[] = ["scenario", "setFlags", "override", "clock", "latency"]
 
-/** Waits for the control API to appear, then for `__dittoSim.ready()` when it exists. */
+/**
+ * Waits for the control API to appear, then for `__dittoSim.ready()` when it
+ * exists. `timeout` bounds the whole wait, and a page that never exposes a
+ * control API fails here instead of being recorded or replayed against.
+ */
 export async function simReady(page: Page, timeout = 30_000) {
+  const deadline = Date.now() + timeout
   await page
     .waitForFunction(() => !!((window as any).__dittoSim || (window as any).__dittoSimulator), undefined, {
       timeout: Math.min(timeout, 10_000),
     })
-    .catch(() => {})
+    .catch((e) => {
+      throw new Error(`simulator control API did not appear: ${e instanceof Error ? e.message : String(e)}`)
+    })
+  const remaining = Math.max(0, deadline - Date.now())
   await page.evaluate(
     (ms) =>
       Promise.race([
         Promise.resolve((window as any).__dittoSim?.ready?.()),
         new Promise((_, no) => setTimeout(() => no(new Error("simulator ready() timed out")), ms)),
       ]).then(() => undefined),
-    timeout,
+    remaining,
   )
 }
 
@@ -206,7 +214,18 @@ export function readSimJournal(file: string | undefined): { op: SimOp; args: unk
   return readFileSync(file, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l))
+    .map((l, i) => {
+      let e: unknown
+      try {
+        e = JSON.parse(l)
+      } catch {
+        throw new Error(`simulator journal ${file}: line ${i + 1} is not JSON`)
+      }
+      const op = (e as { op?: unknown } | null)?.op
+      if (typeof e !== "object" || e === null || typeof op !== "string" || !(SIM_OPS as readonly string[]).includes(op))
+        throw new Error(`simulator journal ${file}: line ${i + 1} has an unsupported op`)
+      return e as { op: SimOp; args: unknown }
+    })
 }
 
 export async function applySimJournal(page: Page, file = process.env.SIM_CONTROL_JOURNAL) {
@@ -223,10 +242,14 @@ export async function openSim(page: Page, route = "/") {
   await applySimJournal(page)
 }
 
-/** Navigates within the simulator during a scene. */
+/**
+ * Navigates within the simulator during a scene. A full `page.goto` resets
+ * in-page simulator state, so the journal is replayed, as in `openSim`.
+ */
 export async function simGoto(page: Page, route: string) {
   await page.goto(new URL(route, `${SIM_URL}/`).toString())
   await simReady(page)
+  await applySimJournal(page)
 }
 
 export async function openDittoChat(page: Page, simURL = `${SIM_URL}/?demo`) {

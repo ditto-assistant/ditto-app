@@ -97,7 +97,11 @@ def main(argv: list[str]) -> int:
         return 2
     M = json.loads(Path(argv[0]).read_text())
     work = Path(argv[1]).resolve()
-    mp4 = work / "out" / M["output"]
+    name = M.get("output")
+    if not (isinstance(name, str) and name.endswith(".mp4") and len(name) > 4 and "/" not in name and "\\" not in name):
+        print("qa: video.json output must be a file name ending in .mp4 (no folders)")
+        return 2
+    mp4 = work / "out" / name
     srt = mp4.with_suffix(".srt")
     if not mp4.exists():
         print(f"qa: no cut at {mp4}; run build first")

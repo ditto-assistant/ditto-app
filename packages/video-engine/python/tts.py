@@ -46,6 +46,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -308,6 +309,19 @@ def describe_ditto(status: int, raw: bytes) -> str:
     return f"Ditto TTS {what}" + (f" ({code})" if code else "") + (f"; {todo}" if todo else "")
 
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def check_ditto_base(base: str) -> None:
+    """The bearer token only goes to https, or to plain http on this machine."""
+    u = urllib.parse.urlsplit(base)
+    if u.scheme == "https" and u.hostname:
+        return
+    if u.scheme == "http" and (u.hostname or "").lower() in LOOPBACK_HOSTS:
+        return
+    raise TTSError("DITTO_API_BASE must be an https URL (plain http only on 127.0.0.1 or localhost)")
+
+
 def ditto_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost, redact: Redactor,
                 base: str = DITTO_API, use_cache: bool = True, backoff: float = 2.0) -> tuple[np.ndarray, int, dict | None, bool]:
     """(samples, rate, alignment, from_cache) for one line, through the Ditto API."""
@@ -316,6 +330,7 @@ def ditto_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpP
         hit = ditto_cached_take(text, cfg, cache)
         if hit:
             return *hit, True
+    check_ditto_base(base)
     url = f"{base.rstrip('/')}{DITTO_TTS_PATH}"
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "application/json"}
     raw = post_with_retry(url, headers, json.dumps(ditto_request(text, cfg)).encode(), http_post=http_post,

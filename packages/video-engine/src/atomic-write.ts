@@ -1,0 +1,31 @@
+/**
+ * Atomic project writes: write a temp file beside the target, then rename it
+ * over the target. A failed write or rename removes the temp file, and a
+ * target that exists but is not a regular file (a committed symlink, say) is
+ * refused rather than replaced.
+ */
+import { lstatSync, renameSync, rmSync, writeFileSync } from "node:fs"
+
+export class UnsafeTargetError extends Error {}
+
+/** Test seam: the fs calls a write goes through. */
+export const atomicFs = { writeFileSync, renameSync }
+
+export function writeFileAtomic(file: string, text: string) {
+  let st: ReturnType<typeof lstatSync> | undefined
+  try {
+    st = lstatSync(file)
+  } catch {
+    st = undefined
+  }
+  if (st && !st.isFile())
+    throw new UnsafeTargetError(`${file} exists and is not a regular file`)
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`
+  try {
+    atomicFs.writeFileSync(tmp, text, { flag: "wx" })
+    atomicFs.renameSync(tmp, file)
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    throw e
+  }
+}

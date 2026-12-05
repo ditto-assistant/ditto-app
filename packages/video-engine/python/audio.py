@@ -491,6 +491,12 @@ def stems_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n:
     return bus
 
 
+def bare_mp4_name(name) -> bool:
+    """The manifest's output: a plain file name ending in .mp4, written to <work>/out/."""
+    return (isinstance(name, str) and name.endswith(".mp4") and len(name) > 4
+            and "/" not in name and "\\" not in name and name not in (".", ".."))
+
+
 def resolve_path(p: str, work: Path, manifest_dir: Path | None) -> Path:
     """Absolute, else relative to the manifest's directory, else to the work dir."""
     q = Path(p)

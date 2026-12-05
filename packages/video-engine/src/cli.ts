@@ -13,12 +13,19 @@
  * environment only, never as arguments.
  */
 import { spawn } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
-import { basename, dirname, isAbsolute, resolve } from "node:path"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { basename, dirname, isAbsolute, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { UnsafeTargetError } from "./atomic-write"
+import { chromiumInstalled } from "./chromium"
 import { inspect, InspectError } from "./inspect"
-import { patchManifestFile } from "./manifest-patch"
+import {
+  mediaPaths,
+  patchManifestFile,
+  relativeFile,
+  validateManifest,
+} from "./manifest-patch"
 import { compileSceneFile, StepError } from "./scene-compile"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -279,14 +286,18 @@ function inputJSON(a: Args, flag: string): unknown {
 }
 
 /** Playwright without its browser: the one dependency the sim commands add. */
+const CHROMIUM_MISSING =
+  "Playwright Chromium is not installed; install it with: bunx playwright install chromium"
+
+async function needChromium() {
+  if (!(await chromiumInstalled()))
+    throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
+}
+
 function playwrightError(e: unknown): never {
   const msg = e instanceof Error ? e.message : String(e)
   if (/Executable doesn't exist|playwright install/i.test(msg)) {
-    throw new EngineError(
-      "video_dependency_missing",
-      "Playwright Chromium is not installed; install it with: bunx playwright install chromium",
-      127
-    )
+    throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
   }
   throw e
 }
@@ -324,6 +335,34 @@ async function executeSim(a: Args): Promise<unknown> {
   }
 }
 
+/**
+ * VIDEO_ENGINE_CONFINE=1 (set by Ditto Desktop): the manifest's output must
+ * be a bare .mp4 name and every file it names must resolve, symlinks
+ * included, inside the project or work dir. Skill users keep absolute paths.
+ */
+function confineManifest(a: Args, m: Manifest) {
+  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return
+  const o = m as unknown as Record<string, unknown>
+  const errors = validateManifest(o).filter(
+    (e) => e.startsWith("/output") || e.includes("relative path inside")
+  )
+  const roots = [dirname(a.manifest), a.work]
+    .filter((d) => existsSync(d))
+    .map((d) => realpathSync(d))
+  for (const { at, value } of mediaPaths(o)) {
+    if (typeof value !== "string" || !relativeFile(value)) continue
+    for (const base of [dirname(a.manifest), a.work]) {
+      const p = resolve(base, value)
+      if (!existsSync(p)) continue
+      const real = realpathSync(p)
+      if (!roots.some((r) => real === r || real.startsWith(`${r}${sep}`)))
+        errors.push(`${at} resolves outside the project`)
+    }
+  }
+  if (errors.length)
+    throw new EngineError("usage", `video.json: ${errors.join("; ")}`, 2)
+}
+
 async function execute(a: Args): Promise<unknown> {
   if (spec(a.command).project === false) return executeSim(a)
   if (a.command === "scene-compile") {
@@ -336,6 +375,8 @@ async function execute(a: Args): Promise<unknown> {
     } catch (e) {
       if (e instanceof StepError)
         throw new EngineError("invalid_steps", e.message, 2)
+      if (e instanceof UnsafeTargetError)
+        throw new EngineError("usage", e.message, 2)
       throw e
     }
   }
@@ -346,6 +387,7 @@ async function execute(a: Args): Promise<unknown> {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
   }
   const m = readJSON<Manifest>(a.manifest)
+  confineManifest(a, m)
   const py = (script: string, ...extra: string[]) => [
     ...PYTHON,
     resolve(PY_DIR, script),
@@ -395,7 +437,22 @@ async function execute(a: Args): Promise<unknown> {
         throw new EngineError("usage", `no record.ts in ${a.project}`, 2)
       }
       const simUrl = a.values["--sim-url"]
-      const only = a.values["--scenes"]?.split(",").filter(Boolean)
+      const only = a.values["--scenes"]
+        ?.split(",")
+        .map((name) => name.trim())
+        .filter(Boolean)
+      if (only?.length) {
+        const known = new Set((m.scenes ?? []).map(({ name }) => name))
+        const missing = only.filter((name) => !known.has(name))
+        if (missing.length) {
+          throw new EngineError(
+            "usage",
+            `no scene named ${missing.join(", ")} in ${a.manifest}`,
+            2
+          )
+        }
+      }
+      await needChromium()
       const journal = a.values["--sim-journal"]
       await step(a, [process.execPath, script, a.work], {
         VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),

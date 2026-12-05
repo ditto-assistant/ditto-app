@@ -1,0 +1,329 @@
+/**
+ * Regression tests for the DITTO-3585 review follow-ups: atomic writes,
+ * manifest errors, journal validation, simulator readiness and navigation,
+ * browser cleanup, scene selection and the record dependency check. None of
+ * them needs a real browser.
+ */
+import { afterEach, describe, expect, test } from "bun:test"
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+
+import { atomicFs, UnsafeTargetError, writeFileAtomic } from "./atomic-write"
+import { framesFor } from "./inspect"
+import { patchManifestFile, validateManifest } from "./manifest-patch"
+import { readSimJournal, simGoto, simReady } from "./record-lib"
+import { compileSceneFile } from "./scene-compile"
+import { open, simLauncher } from "./sim"
+
+const BIN = resolve(import.meta.dir, "../bin/video-engine")
+const tmp = () => mkdtempSync(join(tmpdir(), "video-engine-fix-"))
+const realFs = { ...atomicFs }
+
+afterEach(() => {
+  Object.assign(atomicFs, realFs)
+  delete process.env.SIM_CONTROL_JOURNAL
+})
+
+describe("writeFileAtomic", () => {
+  test("removes its temp file when the rename fails", () => {
+    const dir = tmp()
+    atomicFs.renameSync = () => {
+      throw new Error("rename failed")
+    }
+    expect(() => writeFileAtomic(join(dir, "video.json"), "{}")).toThrow(
+      "rename failed"
+    )
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  test("removes its temp file when the write fails part-way", () => {
+    const dir = tmp()
+    atomicFs.writeFileSync = ((file: string) => {
+      writeFileSync(file, "partial")
+      throw new Error("disk full")
+    }) as typeof atomicFs.writeFileSync
+    expect(() => writeFileAtomic(join(dir, "a.ts"), "x")).toThrow("disk full")
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  test("refuses to replace a symlink", () => {
+    const dir = tmp()
+    const outside = join(tmp(), "victim")
+    writeFileSync(outside, "keep")
+    symlinkSync(outside, join(dir, "video.json"))
+    expect(() => writeFileAtomic(join(dir, "video.json"), "{}")).toThrow(
+      UnsafeTargetError
+    )
+    expect(readFileSync(outside, "utf8")).toBe("keep")
+  })
+})
+
+describe("patchManifestFile", () => {
+  const patch = (dir: string) => {
+    const f = join(dir, "patch.json")
+    writeFileSync(
+      f,
+      JSON.stringify([{ op: "replace", path: "/output", value: "Demo.mp4" }])
+    )
+    return f
+  }
+
+  test("a malformed manifest is a PatchResult error, not a throw", () => {
+    const dir = tmp()
+    const manifest = join(dir, "video.json")
+    writeFileSync(manifest, "{not json")
+    expect(patchManifestFile(manifest, patch(dir))).toEqual({
+      ok: false,
+      errors: ["the manifest is not valid JSON"],
+    })
+    expect(readFileSync(manifest, "utf8")).toBe("{not json")
+  })
+
+  test("a failed write leaves no temp file and the manifest unchanged", () => {
+    const dir = tmp()
+    const manifest = join(dir, "video.json")
+    const valid = JSON.stringify({
+      output: "Old.mp4",
+      vo: { s1: "Line." },
+      scenes: [{ name: "s1", vo: "s1" }],
+    })
+    writeFileSync(manifest, valid)
+    const p = patch(dir)
+    atomicFs.renameSync = () => {
+      throw new Error("rename failed")
+    }
+    expect(() => patchManifestFile(manifest, p)).toThrow("rename failed")
+    expect(readdirSync(dir).sort()).toEqual(["patch.json", "video.json"])
+    expect(readFileSync(manifest, "utf8")).toBe(valid)
+  })
+})
+
+test("scene-compile leaves no temp file when a write fails", () => {
+  const dir = tmp()
+  const steps = join(dir, "steps.json")
+  writeFileSync(steps, JSON.stringify([{ hold: 100 }]))
+  atomicFs.renameSync = () => {
+    throw new Error("rename failed")
+  }
+  expect(() => compileSceneFile(dir, "intro", steps)).toThrow("rename failed")
+  expect(readdirSync(join(dir, "scenes"))).toEqual([])
+})
+
+describe("readSimJournal", () => {
+  test("rejects an op that is not a simulator op", () => {
+    const f = join(tmp(), "sim.journal")
+    writeFileSync(f, `${JSON.stringify({ op: "constructor", args: {} })}\n`)
+    expect(() => readSimJournal(f)).toThrow("line 1 has an unsupported op")
+  })
+
+  test("rejects a line that is not JSON", () => {
+    const f = join(tmp(), "sim.journal")
+    writeFileSync(f, `${JSON.stringify({ op: "clock", args: {} })}\n{oops\n`)
+    expect(() => readSimJournal(f)).toThrow("line 2 is not JSON")
+  })
+
+  test("keeps the supported ops", () => {
+    const f = join(tmp(), "sim.journal")
+    writeFileSync(f, `${JSON.stringify({ op: "scenario", args: { id: 1 } })}\n`)
+    expect(readSimJournal(f)).toEqual([{ op: "scenario", args: { id: 1 } }])
+  })
+})
+
+/** A Page stand-in: records calls, answers runSimOp with ok. */
+function fakePage(opts: { apiAppears?: boolean } = {}) {
+  const calls: unknown[][] = []
+  const page = {
+    goto: async (url: string) => calls.push(["goto", url]),
+    waitForFunction: async () => {
+      if (opts.apiAppears === false) throw new Error("Timeout 10000ms exceeded")
+    },
+    evaluate: async (_fn: unknown, arg: unknown) => {
+      if (Array.isArray(arg)) {
+        calls.push(["op", arg[0], arg[1]])
+        return { ok: true, api: "__dittoSim" }
+      }
+      calls.push(["ready", arg])
+      return undefined
+    },
+  }
+  return { page: page as never, calls }
+}
+
+describe("simulator readiness and navigation", () => {
+  test("simReady fails when no control API appears", async () => {
+    const { page } = fakePage({ apiAppears: false })
+    await expect(simReady(page, 1000)).rejects.toThrow(
+      "simulator control API did not appear"
+    )
+  })
+
+  test("simReady gives ready() only the time left of its budget", async () => {
+    const { page, calls } = fakePage()
+    await simReady(page, 5000)
+    const [, ms] = calls.find((c) => c[0] === "ready") as [string, number]
+    expect(ms).toBeLessThanOrEqual(5000)
+    expect(ms).toBeGreaterThan(4000)
+  })
+
+  test("simGoto replays the journal after the full navigation", async () => {
+    const f = join(tmp(), "sim.journal")
+    writeFileSync(
+      f,
+      `${JSON.stringify({ op: "scenario", args: { id: "busy" } })}\n`
+    )
+    process.env.SIM_CONTROL_JOURNAL = f
+    const { page, calls } = fakePage()
+    await simGoto(page, "/settings")
+    expect(calls.map((c) => c[0])).toEqual(["goto", "ready", "op"])
+    expect(calls[2]).toEqual(["op", "scenario", { id: "busy" }])
+  })
+})
+
+test("sim open closes Chromium when session setup fails", async () => {
+  let closed = 0
+  const launch = simLauncher.launch
+  simLauncher.launch = async () =>
+    ({
+      newContext: async () => {
+        throw new Error("context failed")
+      },
+      close: async () => {
+        closed++
+      },
+    }) as never
+  try {
+    await expect(open("http://127.0.0.1:1")).rejects.toThrow("context failed")
+    expect(closed).toBe(1)
+  } finally {
+    simLauncher.launch = launch
+  }
+})
+
+describe("inspect --at scenes", () => {
+  test("rejects a timeline longer than the frame limit", () => {
+    const work = tmp()
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+      scene: `s${i}`,
+      start: i,
+      dur: 1,
+    }))
+    Bun.spawnSync(["mkdir", "-p", join(work, "build")])
+    writeFileSync(join(work, "build/timeline.json"), JSON.stringify(rows))
+    expect(() => framesFor("scenes", work, 30)).toThrow("at most 24 scenes")
+  })
+})
+
+describe("record", () => {
+  const project = () => {
+    const dir = tmp()
+    writeFileSync(join(dir, "record.ts"), "// hand-written\n")
+    writeFileSync(
+      join(dir, "video.json"),
+      JSON.stringify({
+        output: "Demo.mp4",
+        vo: { a: "A." },
+        scenes: [{ name: "intro" }, { name: "outro" }],
+      })
+    )
+    return dir
+  }
+  const run = (dir: string, ...extra: string[]) => {
+    const r = Bun.spawnSync([BIN, "record", dir, ...extra, "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        ...process.env,
+        PLAYWRIGHT_BROWSERS_PATH: join(dir, "no-browsers"),
+      },
+    })
+    return { code: r.exitCode, out: JSON.parse(r.stdout.toString().trim()) }
+  }
+
+  test("rejects an unknown scene name before recording", () => {
+    const r = run(project(), "--scenes", "intro, nope")
+    expect(r.code).toBe(2)
+    expect(r.out.error.code).toBe("usage")
+    expect(r.out.error.message).toContain("no scene named nope")
+  })
+
+  test("trims scene names, then reports missing Chromium as a dependency", () => {
+    const dir = project()
+    const r = run(dir, "--scenes", "intro, outro")
+    expect(r.out.error.code).toBe("video_dependency_missing")
+    expect(r.out.error.message).toContain("playwright install chromium")
+    expect(existsSync(join(dir, "rec"))).toBe(false)
+  })
+})
+
+describe("manifest media paths stay in the project", () => {
+  const base = {
+    output: "Demo.mp4",
+    vo: { s1: "Line." },
+    scenes: [{ name: "s1", vo: "s1" }],
+  }
+
+  test("validateManifest refuses music, stems, sfx kit and logo paths outside", () => {
+    const errors = validateManifest({
+      ...base,
+      intro: "../intro.mp4",
+      music: { stems: { drums: "/etc/drums.wav", keys: { file: "../k.wav" } } },
+      sfx: { kit: "../../kit" },
+    })
+    expect(errors).toEqual([
+      "/intro must be a relative path inside the project",
+      "/music/stems/drums must be a relative path inside the project",
+      "/music/stems/keys must be a relative path inside the project",
+      "/sfx/kit must be a relative path inside the project",
+    ])
+    expect(
+      validateManifest({ ...base, music: { file: "../m.wav" } })
+    ).toContain("/music/file must be a relative path inside the project")
+    expect(
+      validateManifest({
+        ...base,
+        intro: "assets/intro.mp4",
+        music: { file: "music/track.wav" },
+        sfx: { kit: "sfx/" },
+      })
+    ).toEqual([])
+  })
+
+  const confined = (dir: string, manifest: object) => {
+    writeFileSync(join(dir, "video.json"), JSON.stringify(manifest))
+    const r = Bun.spawnSync(
+      [BIN, "build", dir, "--work", join(dir, "work"), "--json"],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, VIDEO_ENGINE_CONFINE: "1" },
+      }
+    )
+    return { code: r.exitCode, out: JSON.parse(r.stdout.toString().trim()) }
+  }
+
+  test("VIDEO_ENGINE_CONFINE refuses an output with folders", () => {
+    const r = confined(tmp(), { ...base, output: "../../escape.mp4" })
+    expect(r.code).toBe(2)
+    expect(r.out.error.message).toContain("/output must be a file name")
+  })
+
+  test("VIDEO_ENGINE_CONFINE refuses a symlinked asset that leaves the project", () => {
+    const dir = tmp()
+    const outside = tmp()
+    writeFileSync(join(outside, "track.wav"), "")
+    symlinkSync(outside, join(dir, "music"))
+    const r = confined(dir, { ...base, music: { file: "music/track.wav" } })
+    expect(r.code).toBe(2)
+    expect(r.out.error.message).toContain(
+      "/music/file resolves outside the project"
+    )
+  })
+})

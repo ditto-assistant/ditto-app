@@ -3,7 +3,9 @@
  * validated before anything is written. A patch that fails to apply, or leaves
  * a manifest the build would reject, changes nothing and reports why.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+
+import { UnsafeTargetError, writeFileAtomic } from "./atomic-write"
 
 export type PatchOp =
   | { op: "add" | "replace" | "test"; path: string; value: unknown }
@@ -181,9 +183,40 @@ export function applyPatch(doc: unknown, ops: unknown): unknown {
 }
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
-const PATH_KEYS = ["intro", "outro"] as const
+/**
+ * The manifest fields that name files the build reads: the logo intro/outro,
+ * the music track or stems and the sfx kit. Each must stay inside the project
+ * (or its work dir), so a patched manifest cannot point the build elsewhere.
+ */
+export function mediaPaths(
+  o: Record<string, unknown>
+): { at: string; value: unknown }[] {
+  const out: { at: string; value: unknown }[] = []
+  for (const k of ["intro", "outro"])
+    if (o[k] !== undefined) out.push({ at: `/${k}`, value: o[k] })
+  const music = o.music
+  if (isContainer(music) && !Array.isArray(music)) {
+    const mu = music as Record<string, unknown>
+    if (mu.file !== undefined) out.push({ at: "/music/file", value: mu.file })
+    const stems = mu.stems
+    if (isContainer(stems) && !Array.isArray(stems))
+      for (const [name, spec] of Object.entries(stems)) {
+        const file =
+          isContainer(spec) && !Array.isArray(spec)
+            ? (spec as Record<string, unknown>).file
+            : spec
+        out.push({ at: `/music/stems/${name}`, value: file })
+      }
+  }
+  const sfx = o.sfx
+  if (isContainer(sfx) && !Array.isArray(sfx)) {
+    const kit = (sfx as Record<string, unknown>).kit
+    if (kit !== undefined) out.push({ at: "/sfx/kit", value: kit })
+  }
+  return out
+}
 
-function relativeFile(v: unknown): boolean {
+export function relativeFile(v: unknown): boolean {
   return (
     typeof v === "string" &&
     v.length > 0 &&
@@ -205,10 +238,9 @@ export function validateManifest(m: unknown): string[] {
   if (typeof o.output !== "string" || !/^[^/\\]+\.mp4$/.test(o.output)) {
     errors.push("/output must be a file name ending in .mp4")
   }
-  for (const k of PATH_KEYS) {
-    if (o[k] !== undefined && !relativeFile(o[k])) {
-      errors.push(`/${k} must be a relative path inside the project`)
-    }
+  for (const { at, value } of mediaPaths(o)) {
+    if (!relativeFile(value))
+      errors.push(`${at} must be a relative path inside the project`)
   }
   const vo = o.vo
   if (vo !== undefined) {
@@ -319,9 +351,20 @@ export function patchManifestFile(
     return { ok: false, errors: ["the patch file is not valid JSON"] }
   }
   // A new project has no manifest yet: the patch builds it from {}.
-  const before: unknown = existsSync(manifest)
-    ? JSON.parse(readFileSync(manifest, "utf8"))
-    : {}
+  let before: unknown = {}
+  if (existsSync(manifest)) {
+    let text: string
+    try {
+      text = readFileSync(manifest, "utf8")
+    } catch {
+      return { ok: false, errors: ["the manifest could not be read"] }
+    }
+    try {
+      before = JSON.parse(text)
+    } catch {
+      return { ok: false, errors: ["the manifest is not valid JSON"] }
+    }
+  }
   let after: unknown
   try {
     after = applyPatch(before, ops)
@@ -331,8 +374,12 @@ export function patchManifestFile(
   }
   const errors = validateManifest(after)
   if (errors.length) return { ok: false, errors }
-  const tmp = `${manifest}.${process.pid}.tmp`
-  writeFileSync(tmp, `${JSON.stringify(after, null, 2)}\n`)
-  renameSync(tmp, manifest)
+  try {
+    writeFileAtomic(manifest, `${JSON.stringify(after, null, 2)}\n`)
+  } catch (e) {
+    if (e instanceof UnsafeTargetError)
+      return { ok: false, errors: ["the manifest is not a regular file"] }
+    throw e
+  }
   return { ok: true, errors: [] }
 }
