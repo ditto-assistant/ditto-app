@@ -13,6 +13,7 @@
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
+import { constants as osConstants } from "node:os"
 import { basename, dirname, isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -110,7 +111,8 @@ export function parseArgs(argv: string[]): Args {
       (spec.values as readonly string[]).includes(a)
     ) {
       const v = rest[++i]
-      if (!v) throw new EngineError("usage", `${a} needs a value`, 2)
+      if (!v || v.startsWith("--"))
+        throw new EngineError("usage", `${a} needs a value`, 2)
       values[a] = v
     } else if (a.startsWith("--"))
       throw new EngineError("usage", `${command} does not take ${a}`, 2)
@@ -165,7 +167,9 @@ function run(
       env: { ...process.env, ...env },
     })
     child.on("error", fail)
-    child.on("close", (code, signal) => done(code ?? (signal ? 128 : 1)))
+    child.on("close", (code, signal) =>
+      done(code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1))
+    )
   })
 }
 
@@ -204,7 +208,15 @@ async function execute(a: Args): Promise<unknown> {
   if (!existsSync(a.manifest)) {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
   }
-  const m = readJSON<Manifest>(a.manifest)
+  let m: Manifest
+  try {
+    m = readJSON<Manifest>(a.manifest)
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      throw new EngineError("usage", `${a.manifest} is not valid JSON`, 2)
+    }
+    throw e
+  }
   const py = (script: string, ...extra: string[]) => [
     ...PYTHON,
     resolve(PY_DIR, script),

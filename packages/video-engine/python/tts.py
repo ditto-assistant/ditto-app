@@ -400,6 +400,13 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
     if provider not in ("elevenlabs", "ditto", "kokoro", "auto"):
         log(f"tts: unknown provider {provider!r} (elevenlabs, ditto, kokoro or auto)")
         return 2
+    # A cut never mixes voices, so the provider is chosen once for every line.
+    # A line-level provider would synthesize with the wrong credential and
+    # split the cache across providers.
+    per_line = sorted(k for k, o in ((cfg or {}).get("lines") or {}).items() if isinstance(o, dict) and "provider" in o)
+    if per_line:
+        log(f"tts: lines.{per_line[0]} sets \"provider\"; set the provider once in the tts block (a cut never mixes voices)")
+        return 2
     if cache_only and provider == "auto":
         provider = "elevenlabs"  # auto caches ElevenLabs takes only
     if cache_only and provider == "kokoro":

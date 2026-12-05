@@ -394,6 +394,24 @@ class FakeDitto:
         return 200, ditto_response(json.loads(body)["text"])
 
 
+class LineProvider(Base):
+    def test_line_level_provider_is_rejected_before_any_call(self):
+        for top, line in (("elevenlabs", "ditto"), ("ditto", "elevenlabs")):
+            with self.subTest(top=top, line=line):
+                os.environ["ELEVENLABS_API_KEY"] = KEY
+                os.environ["DITTO_TOKEN"] = KEY
+                http = FakeEL()
+                m = self.manifest({"provider": top, "voiceId": "v", "lines": {"b": {"provider": line}}})
+                self.assertEqual(self.run_tts(m, http=http), 2)
+                self.assertEqual(http.calls, [])
+                self.assertTrue(any('lines.b sets "provider"' in l for l in self.logs))
+                self.assertFalse((self.work / "audio/vo/sources.json").exists())
+
+    def test_line_level_provider_is_rejected_with_cache_only(self):
+        m = self.manifest({"provider": "elevenlabs", "voiceId": "v", "lines": {"a": {"provider": "ditto"}}})
+        self.assertEqual(self.run_tts(m, "--cache-only"), 2)
+
+
 class Ditto(Base):
     CFG = {"provider": "ditto", "voiceId": "voiceXYZ", "model": "eleven_multilingual_v2", "stability": 0.45,
            "similarity": 0.8, "speakerBoost": True}

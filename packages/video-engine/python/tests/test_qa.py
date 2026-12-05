@@ -74,7 +74,10 @@ class Report(unittest.TestCase):
             self.assertEqual(qa.main([str(m), str(work)]), 0)
             r = json.loads((work / "build/qa.json").read_text())
             self.assertAlmostEqual(r["durationSec"], 3.0, delta=0.1)
-            self.assertEqual((r["cues"], r["captionIssues"], r["overlaps"]), (1, [], []))
+            self.assertEqual((r["cues"], r["captionIssues"]), (1, []))
+            # No timeline or VO durations: overlaps were not checked, which is never a pass.
+            self.assertEqual(len(r["overlaps"]), 1)
+            self.assertIn("not checked", r["overlaps"][0]["issue"])
             self.assertLess(r["lufs"], -20)  # a quiet tone: out of spec, so no pass
             self.assertFalse(r["pass"])
 

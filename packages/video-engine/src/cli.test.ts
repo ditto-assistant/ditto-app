@@ -57,9 +57,29 @@ describe("parseArgs", () => {
       parseArgs(["tts", "/p", "--no-cache", "--cache-only"])
     ).toThrow("conflict")
   })
+
+  test("never consumes another option as a value", () => {
+    expect(() => parseArgs(["tts", "/p/demo", "--key-file", "--json"])).toThrow(
+      "--key-file needs a value"
+    )
+    expect(() => parseArgs(["qa", "/p/demo", "--manifest"])).toThrow(
+      "--manifest needs a value"
+    )
+  })
 })
 
 describe("--json", () => {
+  test("a malformed manifest is a usage error", () => {
+    const dir = mkdtempSync(join(tmpdir(), "video-engine-"))
+    writeFileSync(join(dir, "video.json"), "{not json")
+    const r = cli("qa", dir, "--json")
+    expect(r.code).toBe(2)
+    const out = JSON.parse(r.stdout.trim())
+    expect(out.ok).toBe(false)
+    expect(out.error.code).toBe("usage")
+    expect(out.error.message).toContain("is not valid JSON")
+  })
+
   test("a failure is one JSON line on stdout with a code", () => {
     const dir = mkdtempSync(join(tmpdir(), "video-engine-"))
     const r = cli("qa", dir, "--json")
