@@ -43,7 +43,11 @@ export function parseSeams(input: unknown): Required<SeamConfig> {
         `[sim-runtime] seam #${index} needs string "find" and "replacement"`
       )
     return {
-      find: entry.regex ? new RegExp(entry.find, entry.flags) : entry.find,
+      // No `g`/`y`: a stateful RegExp (lastIndex) shared by the bundler's
+      // alias matcher would alternate between matching and not matching.
+      find: entry.regex
+        ? new RegExp(entry.find, (entry.flags ?? "").replace(/[gy]/g, ""))
+        : entry.find,
       replacement: entry.replacement,
     }
   }

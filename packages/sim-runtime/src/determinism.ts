@@ -34,8 +34,11 @@ export function determinismFromURL(
   const clock = params.get("simClock")
   if (clock) options.clock = /^\d+$/.test(clock) ? Number(clock) : clock
   const rate = params.get("simClockRate")
-  if (rate !== null && Number.isFinite(Number(rate)))
-    options.rate = Number(rate)
+  // A blank value means "default", not `Number("") === 0` (frozen).
+  if (rate !== null && rate.trim() !== "") {
+    const parsed = Number(rate)
+    if (Number.isFinite(parsed)) options.rate = parsed
+  }
   return options
 }
 
@@ -44,19 +47,26 @@ export function installDeterminism(options: DeterminismOptions): Determinism {
   const undo: Array<() => void> = []
   let rng: SimRng | undefined
   let clock: SimClock | undefined
-  if (options.seed !== undefined) {
-    rng = createRng(options.seed)
-    undo.push(installSeededRandom(rng, target))
+  const unwind = () => {
+    for (const fn of undo.splice(0).reverse()) fn()
   }
-  if (options.clock !== undefined) {
-    clock = createClock({ start: options.clock, rate: options.rate ?? 1 })
-    undo.push(clock.install(target))
+  try {
+    if (options.seed !== undefined) {
+      rng = createRng(options.seed)
+      undo.push(installSeededRandom(rng, target))
+    }
+    if (options.clock !== undefined) {
+      clock = createClock({ start: options.clock, rate: options.rate ?? 1 })
+      undo.push(clock.install(target))
+    }
+  } catch (error) {
+    // A bad clock must not leave the seeded RNG patched with no way to undo it.
+    unwind()
+    throw error
   }
   return {
     rng,
     clock,
-    uninstall: () => {
-      for (const fn of undo.reverse()) fn()
-    },
+    uninstall: unwind,
   }
 }

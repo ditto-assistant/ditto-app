@@ -47,6 +47,7 @@ interface ComputerRelayOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
   getComputerService: () => unknown
+  getBrowserDriver?: () => unknown
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
@@ -161,6 +162,7 @@ export function registerComputerRelay(
         userDataDir: app.getPath("userData"),
         allowLocal: !app.isPackaged,
         getComputerService: options.getComputerService,
+        getBrowserDriver: options.getBrowserDriver,
         emit,
         logError: options.logError,
         getDeviceIdentity: options.getDeviceIdentity,

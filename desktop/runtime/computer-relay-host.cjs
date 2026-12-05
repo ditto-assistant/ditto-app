@@ -36,6 +36,7 @@ function isAllowedApiBase(raw, allowLocal = false) {
 function createComputerRelayHost({
   userDataDir,
   getComputerService,
+  getBrowserDriver = null,
   emit = () => {},
   logError = () => {},
   allowLocal = false,
@@ -79,8 +80,13 @@ function createComputerRelayHost({
   function status() {
     const base = relay ? relay.status() : lastState
     const service = getComputerService?.()
-    const serviceEnabled = Boolean(service?.enabled)
-    const localStopped = Boolean(service?.localPolicy?.status().localStopped)
+    const browserDriver =
+      typeof getBrowserDriver === "function" ? getBrowserDriver() : null
+    const serviceEnabled = Boolean(service?.enabled || browserDriver?.enabled)
+    const localStopped = Boolean(
+      (service?.localPolicy || browserDriver?.localPolicy)?.status()
+        .localStopped
+    )
     const state = base.connected
       ? "connected"
       : base.connecting
@@ -152,12 +158,15 @@ function createComputerRelayHost({
       return status()
     }
     const service = getComputerService?.()
-    if (!service || !service.enabled) {
-      stopRelay("Computer Use is not enabled on this Mac.")
+    const browserDriver =
+      typeof getBrowserDriver === "function" ? getBrowserDriver() : null
+    const policy = service?.localPolicy || browserDriver?.localPolicy
+    if (policy?.status().localStopped) {
+      stopRelay("Local computer control is stopped on this Mac.")
       return status()
     }
-    if (service.localPolicy?.status().localStopped) {
-      stopRelay("Local computer control is stopped on this Mac.")
+    if (!service?.enabled && !browserDriver?.enabled) {
+      stopRelay("Computer Use is not enabled on this Mac.")
       return status()
     }
 
@@ -210,8 +219,15 @@ function createComputerRelayHost({
       },
       logError,
     })
+    if (
+      browserDriver &&
+      typeof browserDriver.createLiveViewSource === "function"
+    ) {
+      liveStream.registerSource("browser", browserDriver.createLiveViewSource())
+    }
     relay = new ComputerRelay({
       service,
+      browserDriver,
       apiBase: creds.apiBase,
       uid: creds.uid,
       hostId: resolvedHostId,

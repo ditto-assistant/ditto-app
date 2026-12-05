@@ -1,13 +1,35 @@
 const WebSocket = require("ws");
+const { isBrowserToolName } = require("./local-browser-driver.cjs");
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const CLOSE_CODE_REVOKED = 4403;
 const CLOSE_CODE_DISABLED = 4408;
 const CLOSE_CODE_REPLACED = 4409;
 
+// Only native OS input tools reset macOS CGEventSourceSecondsSinceLastEventType.
+// Read-only observe calls and renderer-scoped CDP browser calls must NOT suppress
+// physical local input detection (DITTO-3577 idle-baseline fix).
+const NATIVE_SYNTHETIC_INPUT_TOOLS = new Set([
+  "computer_click",
+  "computer_double_click",
+  "computer_right_click",
+  "computer_drag",
+  "computer_drag_cursor",
+  "computer_move_cursor",
+  "computer_type_text",
+  "computer_type_text_chars",
+  "computer_press_key",
+  "computer_hotkey",
+  "computer_set_value",
+  "computer_scroll",
+  "computer_zoom",
+  "computer_page",
+]);
+
 class ComputerRelay {
   constructor({
     service,
+    browserDriver = null,
     apiBase,
     onChange = () => {},
     WebSocketImpl = WebSocket,
@@ -21,6 +43,7 @@ class ComputerRelay {
     liveStream = null,
   }) {
     this.service = service;
+    this.browserDriver = browserDriver || null;
     this.apiBase = apiBase;
     this.onChange = onChange;
     this.WebSocket = WebSocketImpl;
@@ -46,6 +69,12 @@ class ComputerRelay {
     this.disabled = false;
     this.authFailed = false;
     this.detail = "Cloud chats are disconnected.";
+  }
+  _localPolicy() {
+    return this.service?.localPolicy || this.browserDriver?.localPolicy || null;
+  }
+  _isEnabled() {
+    return Boolean(this.service?.enabled || this.browserDriver?.enabled);
   }
   status() {
     return {
@@ -76,6 +105,15 @@ class ComputerRelay {
     this.socket = null;
     socket?.terminate();
     this.liveStream?.stopAll("relay_stopped");
+    if (this.browserDriver && typeof this.browserDriver.stopAutomation === "function") {
+      const shouldStop =
+        (flags?.replaced !== true && flags?.connecting !== true) ||
+        Boolean(flags?.revoked || flags?.disabled) ||
+        Boolean(this._localPolicy()?.status().localStopped);
+      if (shouldStop) {
+        void Promise.resolve(this.browserDriver.stopAutomation(detail)).catch(() => {});
+      }
+    }
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     this.opening.clear();
@@ -84,10 +122,10 @@ class ComputerRelay {
     this.onChange(this.status());
   }
   sendFrame(payload) {
-    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN || !this.service.enabled) {
+    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN || !this._isEnabled()) {
       return false;
     }
-    if (this.service.localPolicy?.status().localStopped) {
+    if (this._localPolicy()?.status().localStopped) {
       return false;
     }
     try {
@@ -98,11 +136,11 @@ class ComputerRelay {
     }
   }
   async link(token) {
-    if (this.service.localPolicy?.status().localStopped) {
+    if (this._localPolicy()?.status().localStopped) {
       this.stop("Local computer control is stopped on this Mac.");
       return this.status();
     }
-    if (!this.service.enabled) {
+    if (!this._isEnabled()) {
       this.stop();
       return this.status();
     }
@@ -119,6 +157,7 @@ class ComputerRelay {
       replaced: false,
       disabled: false,
       authFailed: false,
+      connecting: true,
     });
     this.connecting = true;
     const url = new URL("/api/v5/desktop/computer/ws", this.apiBase);
@@ -216,7 +255,7 @@ class ComputerRelay {
       socket.on("error", () => disconnected(0));
       socket.on("close", (code) => disconnected(code));
       socket.on("message", (data) => {
-        if (this.socket !== socket || !this.service.enabled) return;
+        if (this.socket !== socket || !this._isEnabled()) return;
         let frame;
         try {
           frame = JSON.parse(data.toString());
@@ -335,8 +374,9 @@ class ComputerRelay {
     }
   }
   async handle(socket, frame) {
-    if (this.service.localPolicy?.status().localStopped) {
-      this.service.localPolicy.appendLog({
+    const policy = this._localPolicy();
+    if (policy?.status().localStopped) {
+      policy.appendLog({
         toolName:
           frame?.method === "call" && typeof frame?.params?.name === "string"
             ? frame.params.name
@@ -345,7 +385,12 @@ class ComputerRelay {
         outcome: "denied",
         code: "local_stopped",
         reason: "Local computer control is stopped on this Mac.",
-        args: frame?.method === "call" ? frame?.params?.arguments : undefined,
+        isSecureField:
+          frame?.method === "call" && isBrowserToolName(frame?.params?.name),
+        args:
+          frame?.method === "call" && frame?.params?.name !== "computer_browser"
+            ? frame?.params?.arguments
+            : undefined,
       });
       this.stop("Local computer control is stopped on this Mac.");
       return;
@@ -364,7 +409,7 @@ class ComputerRelay {
       return;
     // In device-bound mode, refuse any frame whose hostId does not match this Mac.
     if (this.hostId && frame.hostId !== this.hostId) {
-      this.service.localPolicy?.appendLog({
+      policy?.appendLog({
         toolName:
           frame?.method === "call" && typeof frame?.params?.name === "string"
             ? frame.params.name
@@ -406,11 +451,21 @@ class ComputerRelay {
         this.opening.set(frame.turnID, reservation);
         this.creating.add(reservation);
         try {
-          const session = await this.service.createSession();
+          const session = this.service?.enabled
+            ? await this.service.createSession()
+            : {
+                tools: [],
+                call: async () => {
+                  const err = new Error("Native Computer Use helper is not enabled.");
+                  err.code = "native_helper_disabled";
+                  throw err;
+                },
+                close: () => {},
+              };
           if (
             this.socket !== socket ||
             this.leaseID !== owner ||
-            !this.service.enabled ||
+            !this._isEnabled() ||
             this.opening.get(frame.turnID) !== reservation
           ) {
             session.close();
@@ -422,14 +477,54 @@ class ComputerRelay {
           this.creating.delete(reservation);
           if (this.opening.get(frame.turnID) === reservation) this.opening.delete(frame.turnID);
         }
+      } else if (frame.method === "browser_target") {
+        if (!this.browserDriver) {
+          const err = new Error("Local browser runtime is not configured on this Mac.");
+          err.code = "browser_not_configured";
+          throw err;
+        }
+        result = await this.browserDriver.inspectTarget(
+          frame.params?.name,
+          frame.params?.arguments,
+        );
+        this.browserDriver.localPolicy?.appendLog?.({
+          toolName: "browser_target",
+          decision: "granted",
+          outcome: "succeeded",
+          targetOrigin:
+            (result && typeof result.origin === "string" && result.origin) ||
+            (result && typeof result.url === "string" && result.url) ||
+            "",
+          args: { tool: frame.params?.name || "" },
+        });
       } else if (frame.method === "call") {
-        const session = this.sessions.get(frame.turnID);
-        if (!session) throw new Error();
-        this.liveStream?.beginSyntheticInput?.();
-        try {
-          result = await session.call(frame.params?.name, frame.params?.arguments);
-        } finally {
-          this.liveStream?.endSyntheticInput?.();
+        const toolName = frame.params?.name;
+        if (isBrowserToolName(toolName)) {
+          if (!this.browserDriver) {
+            const err = new Error("Local browser runtime is not configured on this Mac.");
+            err.code = "browser_not_configured";
+            throw err;
+          }
+          // Renderer-scoped CDP calls do not trigger macOS synthetic OS idle reset.
+          result = await this.browserDriver.call(
+            toolName,
+            frame.params?.arguments,
+            frame.params?.context || null,
+          );
+        } else {
+          const session = this.sessions.get(frame.turnID);
+          if (!session) throw new Error();
+          const isSyntheticInput = NATIVE_SYNTHETIC_INPUT_TOOLS.has(toolName);
+          if (isSyntheticInput) {
+            this.liveStream?.beginSyntheticInput?.();
+          }
+          try {
+            result = await session.call(toolName, frame.params?.arguments);
+          } finally {
+            if (isSyntheticInput) {
+              this.liveStream?.endSyntheticInput?.();
+            }
+          }
         }
       } else if (frame.method === "close") {
         this.opening.delete(frame.turnID);
@@ -437,8 +532,22 @@ class ComputerRelay {
         this.sessions.delete(frame.turnID);
         result = {};
       } else throw new Error();
-    } catch {
-      error = "Computer Use stopped or disconnected.";
+    } catch (err) {
+      if (err && typeof err === "object" && err.code === "local_stopped") {
+        error = "Local computer control is stopped on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_not_installed") {
+        error = "Local browser is not installed on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_not_configured") {
+        error = "Local browser runtime is not configured on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_control_disabled") {
+        error = "Local browser control is not enabled on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "browser_not_running") {
+        error = "Local browser is not running on this Mac.";
+      } else if (err && typeof err === "object" && err.code === "native_helper_disabled") {
+        error = "Native Computer Use helper is not enabled.";
+      } else {
+        error = "Computer Use stopped or disconnected.";
+      }
     } finally {
       this.pending.delete(frame.id);
       this.completed.add(frame.id);
@@ -446,7 +555,7 @@ class ComputerRelay {
         this.stop();
       }
     }
-    if (this.socket !== socket || !this.service.enabled || this.leaseID !== owner) return;
+    if (this.socket !== socket || !this._isEnabled() || this.leaseID !== owner) return;
     let response = JSON.stringify({ id: frame.id, result, error });
     if (Buffer.byteLength(response) > 4 * 1024 * 1024)
       response = JSON.stringify({

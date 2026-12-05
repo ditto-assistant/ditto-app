@@ -126,6 +126,47 @@ describe("ready", () => {
     }
   })
 
+  it("times out on real time even when the simulated clock is frozen", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const clock = createClock({ start: 0, rate: 0 })
+      const restore = clock.install()
+      try {
+        let error: unknown
+        const ready = waitForSimulatorIdle(100, () => 1).catch((e) => {
+          error = e
+        })
+        await vi.advanceTimersByTimeAsync(200)
+        await ready
+        expect(String(error)).toMatch(/timed out/)
+      } finally {
+        restore()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("times out on real elapsed time when poll timers are throttled", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const fakeSetTimeout = globalThis.setTimeout
+    // A background tab: every short poll timer fires a second late.
+    vi.stubGlobal("setTimeout", ((fn: () => void, ms?: number) =>
+      fakeSetTimeout(fn, (ms ?? 0) < 100 ? 1_000 : ms)) as typeof setTimeout)
+    try {
+      let error: unknown
+      const ready = waitForSimulatorIdle(2_000, () => 1).catch((e) => {
+        error = e
+      })
+      await vi.advanceTimersByTimeAsync(2_500)
+      await ready
+      expect(String(error)).toMatch(/timed out after 2000 ms/)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   it("rejects after the timeout", async () => {
     await expect(waitForSimulatorIdle(30, () => 1)).rejects.toThrow(/timed out/)
   })
