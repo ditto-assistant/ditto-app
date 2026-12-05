@@ -140,7 +140,10 @@ import {
   type WorkflowOwner,
   type WorkflowPlan,
 } from "@/api/recipes"
-import { WorkflowOwnershipFields } from "./WorkflowOwnershipFields"
+import {
+  isWorkflowRoutingValid,
+  WorkflowOwnershipFields,
+} from "./WorkflowOwnershipFields"
 import {
   abilityList,
   scriptDescription,
@@ -1444,6 +1447,9 @@ export const WorkflowEditor: Component<{
   const createError = (): string | null => {
     const invalid = validationError()
     if (invalid) return invalid
+    if (!inChat() && !isWorkflowRoutingValid(outputRouting())) {
+      return t(msg("Enter a chat thread ID for output delivery."))
+    }
     const first = unanswerable()[0]
     if (!first) return null
     return advanced()

@@ -223,6 +223,8 @@ export const WorkflowRunReportCard: Component<{
       })
     } else if (prov.recipeId) {
       openWorkflowTarget({ recipeId: prov.recipeId })
+    } else if (prov.automationId) {
+      openWorkflowTarget({ automationId: prov.automationId })
     }
   }
 

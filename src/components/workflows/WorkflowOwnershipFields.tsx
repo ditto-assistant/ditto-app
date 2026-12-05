@@ -27,6 +27,13 @@ export interface WorkflowOwnershipFieldsProps {
   disabled?: boolean
 }
 
+export function isWorkflowRoutingValid(
+  routing?: WorkflowOutputRouting | null
+): boolean {
+  if (!routing || routing.destination.kind !== "thread") return true
+  return (routing.destination.sessionId ?? "").trim().length > 0
+}
+
 export function normalizeWorkflowRouting(
   routing?: WorkflowOutputRouting | null
 ): WorkflowOutputRouting {
@@ -149,7 +156,7 @@ export const WorkflowOwnershipFields: Component<
   const updateSessionId = (sessionId: string) => {
     const cur = routing()
     props.onChangeRouting({
-      destination: { kind: "thread", sessionId },
+      destination: { kind: "thread", sessionId: sessionId.trim() },
       wake: cur.wake,
     })
   }
@@ -198,9 +205,11 @@ export const WorkflowOwnershipFields: Component<
             value={currentOwnerId()}
             onChange={(e) => {
               const agentId = e.currentTarget.value.trim() || "main"
+              const prevId = props.owner?.agentId?.trim() || "main"
               props.onChangeOwner({
                 agentId,
-                agentUserId: props.owner?.agentUserId ?? "",
+                agentUserId:
+                  agentId === prevId ? (props.owner?.agentUserId ?? "") : "",
               })
             }}
           >
@@ -248,6 +257,13 @@ export const WorkflowOwnershipFields: Component<
             onInput={(e) => updateSessionId(e.currentTarget.value)}
             placeholder={t(msg("Paste a thread ID"))}
           />
+          <Show when={!isWorkflowRoutingValid(routing())}>
+            <p class="text-xs text-destructive" role="alert">
+              <T>
+                Enter a chat thread ID to route output to a specific thread.
+              </T>
+            </p>
+          </Show>
         </div>
       </Show>
 

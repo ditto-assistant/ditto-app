@@ -51,7 +51,10 @@ import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
-import { WorkflowOwnershipFields } from "@/components/workflows/WorkflowOwnershipFields"
+import {
+  isWorkflowRoutingValid,
+  WorkflowOwnershipFields,
+} from "@/components/workflows/WorkflowOwnershipFields"
 import {
   ActionRow,
   cardBox,
@@ -1099,8 +1102,14 @@ export const RecipeApprovalCard: Component<{
     (baseSpec().inputSchema ?? []).filter(
       (p) => p.required && inputValues()[p.name] === undefined
     )
+  const routingInvalid = () =>
+    !spec().runsInChat &&
+    !isWorkflowRoutingValid(routingOverride() ?? spec().outputRouting)
   const blocked = () =>
-    missing().length > 0 || missingInputs().length > 0 || invalidInputs()
+    missing().length > 0 ||
+    missingInputs().length > 0 ||
+    invalidInputs() ||
+    routingInvalid()
 
   // Why Save is unavailable, said beside it (DITTO-1470): a greyed button
   // alone left people asking the assistant what was wrong. Each thing still

@@ -194,4 +194,29 @@ describe("WorkflowRunReportCard", () => {
     })
     expect(mocks.resolveRecipeMutate).toHaveBeenCalledTimes(1)
   })
+
+  it("opens automation detail when report carries only automationId", () => {
+    const report = parseWorkflowRunReport({
+      kind: "workflow_run_report",
+      provenance: {
+        automationId: "auto-7",
+        recipeName: "Scheduled ping",
+        status: "failed",
+      },
+      errorMessage: "provider error",
+    })
+    expect(report).not.toBeNull()
+
+    const queryClient = new QueryClient()
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <WorkflowRunReportCard report={report!} />
+      </QueryClientProvider>
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Open run" }))
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      automationId: "auto-7",
+    })
+  })
 })

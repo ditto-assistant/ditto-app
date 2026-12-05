@@ -4,6 +4,7 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowOutputRouting, WorkflowOwner } from "@/api/recipes"
 import {
+  isWorkflowRoutingValid,
   normalizeWorkflowRouting,
   WorkflowOwnershipFields,
 } from "./WorkflowOwnershipFields"
@@ -126,5 +127,46 @@ describe("WorkflowOwnershipFields", () => {
     fireEvent.change(destSelect, { target: { value: "inbox" } })
     flush()
     expect(screen.queryByTestId("workflow-wake-mode-select")).toBeNull()
+  })
+
+  it("clears previous agentUserId when reassigning owner and rejects blank thread IDs", () => {
+    const onOwner = vi.fn()
+    const onRouting = vi.fn()
+    const [owner, setOwner] = createSignal<WorkflowOwner>({
+      agentId: "main",
+      agentUserId: "user-previous-owner",
+    })
+    const [routing, setRouting] = createSignal<WorkflowOutputRouting>({
+      destination: { kind: "thread", sessionId: "   " },
+      wake: { mode: "on_action_needed", allowStepOverride: true },
+    })
+
+    expect(isWorkflowRoutingValid(routing())).toBe(false)
+
+    render(() => (
+      <WorkflowOwnershipFields
+        owner={owner()}
+        outputRouting={routing()}
+        onChangeOwner={(next) => {
+          setOwner(next)
+          onOwner(next)
+        }}
+        onChangeRouting={(next) => {
+          setRouting(next)
+          onRouting(next)
+        }}
+      />
+    ))
+
+    expect(screen.getByRole("alert")).toBeTruthy()
+
+    const ownerSelect = screen.getByTestId(
+      "workflow-owner-select"
+    ) as HTMLSelectElement
+    fireEvent.change(ownerSelect, { target: { value: "agent-triage" } })
+    expect(onOwner).toHaveBeenCalledWith({
+      agentId: "agent-triage",
+      agentUserId: "",
+    })
   })
 })
