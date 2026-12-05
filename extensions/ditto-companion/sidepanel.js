@@ -138,9 +138,16 @@ async function runAction(type, extra = {}) {
         transientNotice =
           "Applied locally on this Mac (cloud relay is disconnected)."
       }
-      const latest = await chrome.runtime.sendMessage({ type: "get_state" })
-      if (latest?.ok && latest.state) {
-        render(latest.state)
+      try {
+        const latest = await chrome.runtime.sendMessage({ type: "get_state" })
+        if (latest?.ok && latest.state) {
+          render(latest.state)
+        } else {
+          render(currentState)
+        }
+      } catch {
+        // Keep the action's own outcome; live state will refresh on next push.
+        render(currentState)
       }
     }
   } catch {

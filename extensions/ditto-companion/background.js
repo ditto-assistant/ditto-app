@@ -112,21 +112,27 @@ async function syncAgentTabGroup() {
     }
 
     // Query only tab metadata permitted without the "tabs" permission
-    // (id, index, windowId, groupId — never url or title), strictly scoped
-    // to a single normal browser window so indices from different windows
-    // are never mixed into one tab group.
-    let windowTabs = await chrome.tabs.query({
-      lastFocusedWindow: true,
-      windowType: "normal",
-    })
+    // (id, index, windowId, active, groupId — never url or title), strictly
+    // scoped to a single normal browser window. Prefer the tracked Ditto
+    // group's window whenever it still exists so focusing another window
+    // does not remap indices onto unrelated tabs.
+    let windowTabs = []
+    if (trackedWindowId !== null) {
+      windowTabs = await chrome.tabs.query({
+        windowId: trackedWindowId,
+        windowType: "normal",
+      })
+    }
+    if (!Array.isArray(windowTabs) || windowTabs.length === 0) {
+      windowTabs = await chrome.tabs.query({
+        lastFocusedWindow: true,
+        windowType: "normal",
+      })
+    }
     if (!Array.isArray(windowTabs) || windowTabs.length === 0) {
       const normalTabs = await chrome.tabs.query({ windowType: "normal" })
       if (Array.isArray(normalTabs) && normalTabs.length > 0) {
-        const fallbackWindowId =
-          trackedWindowId !== null &&
-          normalTabs.some((t) => t.windowId === trackedWindowId)
-            ? trackedWindowId
-            : normalTabs[0].windowId
+        const fallbackWindowId = normalTabs[0].windowId
         windowTabs = normalTabs.filter((t) => t.windowId === fallbackWindowId)
       }
     }
@@ -136,15 +142,25 @@ async function syncAgentTabGroup() {
     const scopedTabs = windowTabs.filter((t) => t.windowId === scopeWindowId)
 
     const targetTabIds = []
-    if (
-      state.agentDriving &&
-      Array.isArray(state.activeTabIndices) &&
-      state.activeTabIndices.length > 0
-    ) {
-      const indexSet = new Set(state.activeTabIndices)
-      for (const tab of scopedTabs) {
-        if (typeof tab.id === "number" && indexSet.has(tab.index)) {
-          targetTabIds.push(tab.id)
+    if (state.agentDriving) {
+      if (
+        Array.isArray(state.activeTabIndices) &&
+        state.activeTabIndices.length > 0
+      ) {
+        const indexSet = new Set(state.activeTabIndices)
+        for (const tab of scopedTabs) {
+          if (typeof tab.id === "number" && indexSet.has(tab.index)) {
+            targetTabIds.push(tab.id)
+          }
+        }
+      } else {
+        // When tab-strip order is ambiguous across multiple tabs, group the
+        // window's active tab rather than guessing from CDP target order.
+        const activeTab = scopedTabs.find(
+          (tab) => tab.active && typeof tab.id === "number"
+        )
+        if (activeTab) {
+          targetTabIds.push(activeTab.id)
         }
       }
     }

@@ -176,6 +176,7 @@ class BrowserCompanionBridge {
     this.customExtensionId = this._loadPersistedExtensionId();
     this.registeredOrigin = "";
     this._wasLocalStopped = Boolean(this.localPolicy?.status?.().localStopped);
+    this._hardLocalStopped = false;
   }
 
   _loadPersistedExtensionId() {
@@ -283,7 +284,7 @@ class BrowserCompanionBridge {
 
   buildStateSnapshot() {
     const policyStatus = this.localPolicy?.status?.() || {};
-    const localStopped = policyStatus.localStopped === true;
+    const localStopped = policyStatus.localStopped === true || this._hardLocalStopped === true;
     return sanitizeStatePayload({
       desktopOnline: !this.closed,
       relayConnected: this.relayConnected,
@@ -361,7 +362,7 @@ class BrowserCompanionBridge {
     try {
       this.localPolicy.appendLog({
         toolName: action,
-        decision: "granted",
+        decision: outcome === "blocked" ? "refused_locally" : "granted",
         outcome,
         ...(code ? { code } : {}),
         args: extra,
@@ -419,6 +420,7 @@ class BrowserCompanionBridge {
       authenticated: false,
       origin: "",
       buffer: "",
+      lineTail: Promise.resolve(),
     };
     this.clients.add(client);
 
@@ -440,12 +442,14 @@ class BrowserCompanionBridge {
         const line = client.buffer.slice(0, nl).trim();
         client.buffer = client.buffer.slice(nl + 1);
         if (line) {
-          void this._handleClientLine(client, line).catch((err) => {
-            this.logError("Companion bridge line handler failed", err);
-            if (!client.socket.destroyed) {
-              client.socket.destroy();
-            }
-          });
+          client.lineTail = client.lineTail
+            .then(() => this._handleClientLine(client, line))
+            .catch((err) => {
+              this.logError("Companion bridge line handler failed", err);
+              if (!client.socket.destroyed) {
+                client.socket.destroy();
+              }
+            });
         }
         nl = client.buffer.indexOf("\n");
       }
@@ -580,7 +584,7 @@ class BrowserCompanionBridge {
   }
 
   async handleTakeOver({ reason = "companion_take_over" } = {}) {
-    if (this.localPolicy?.status?.().localStopped) {
+    if (this.localPolicy?.status?.().localStopped || this._hardLocalStopped) {
       return {
         ok: false,
         code: "local_stopped",
@@ -613,24 +617,25 @@ class BrowserCompanionBridge {
       localOnly = true;
     }
 
+    const currentSnapshot = this.buildStateSnapshot();
     this._recordAudit("local_browser_companion_take_over", "succeeded", {
       localOnly,
-      controlState: this.controlState,
+      controlState: currentSnapshot.controlState,
     });
     this._broadcastState();
     this._emitChange();
 
     return {
       ok: true,
-      controlState: "human",
-      localStopped: false,
+      controlState: currentSnapshot.controlState,
+      localStopped: currentSnapshot.localStopped,
       ...(localOnly ? { localOnly: true } : {}),
     };
   }
 
   async handleHandBack({ note = "" } = {}) {
     // Non-overridable Mac-local STOP invariant: extension hand-back MUST NOT resume a local STOP.
-    if (this.localPolicy?.status?.().localStopped) {
+    if (this.localPolicy?.status?.().localStopped || this._hardLocalStopped) {
       this._recordAudit(
         "local_browser_companion_hand_back",
         "blocked",
@@ -651,7 +656,7 @@ class BrowserCompanionBridge {
     if (this.onControlAction) {
       try {
         const res = await this.onControlAction("hand-back", { note });
-        if (res && res.ok === false) {
+        if (res && res.ok === false && res.code !== "relay_disconnected") {
           return {
             ok: false,
             code: res.code || "hand_back_failed",
@@ -660,7 +665,7 @@ class BrowserCompanionBridge {
             error: res.error || "Could not hand control back to the agent.",
           };
         }
-        if (res?.localOnly) localOnly = true;
+        if (res?.localOnly || res?.code === "relay_disconnected") localOnly = true;
         if (res && CONTROL_STATES.has(res.state)) {
           resolvedState = res.state;
         }
@@ -676,6 +681,17 @@ class BrowserCompanionBridge {
       }
     } else {
       localOnly = true;
+    }
+
+    // Re-check local STOP after awaiting the control call.
+    if (this.localPolicy?.status?.().localStopped || this._hardLocalStopped) {
+      return {
+        ok: false,
+        code: "local_stopped",
+        localStopped: true,
+        controlState: "paused",
+        error: "Local computer control is stopped on this Mac. Resume it in Ditto Desktop first.",
+      };
     }
 
     // Only lift the local human-control gate when the resolved state is actually "agent";
@@ -706,34 +722,66 @@ class BrowserCompanionBridge {
     this.taskLabel = "";
     this.controlState = "paused";
     this._wasLocalStopped = true;
+    this._hardLocalStopped = true;
     this.driver?.setHumanControl?.(true);
 
+    let stopPersisted = false;
+    let stopError = "";
     if (this.onLocalStop) {
       try {
         await this.onLocalStop(reason);
+        stopPersisted = true;
       } catch (err) {
+        stopError = err instanceof Error ? err.message : String(err);
         this.logError("Companion STOP kill switch failed", err);
         // Fail closed locally via localPolicy even if external callback threw.
         try {
-          this.localPolicy?.stop?.(reason);
+          if (this.localPolicy && typeof this.localPolicy.stop === "function") {
+            this.localPolicy.stop(reason);
+            stopPersisted = true;
+          }
         } catch (fallbackErr) {
+          stopError =
+            fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
           this.logError("Companion STOP fallback policy.stop failed", fallbackErr);
         }
       }
     } else {
       try {
-        this.localPolicy?.stop?.(reason);
+        if (this.localPolicy && typeof this.localPolicy.stop === "function") {
+          this.localPolicy.stop(reason);
+        }
+        stopPersisted = true;
       } catch (fallbackErr) {
+        stopError =
+          fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
         this.logError("Companion STOP localPolicy.stop failed", fallbackErr);
       }
       await this.driver?.stopAutomation?.(reason).catch(() => {});
     }
 
-    this._recordAudit("local_browser_companion_stop", "succeeded", {
-      localStopped: true,
-    });
+    if (stopPersisted && this.localPolicy?.status?.().localStopped === true) {
+      this._hardLocalStopped = false;
+    }
+
+    this._recordAudit(
+      "local_browser_companion_stop",
+      stopPersisted ? "succeeded" : "failed",
+      { localStopped: true },
+      stopPersisted ? "" : "stop_failed",
+    );
     this._broadcastState();
     this._emitChange();
+
+    if (!stopPersisted) {
+      return {
+        ok: false,
+        code: "stop_failed",
+        controlState: "paused",
+        localStopped: true,
+        error: stopError || "Failed to persist Mac-local STOP; local control remains latched off.",
+      };
+    }
 
     return {
       ok: true,
@@ -955,8 +1003,10 @@ class BrowserCompanionBridge {
       this.activeTabIndices = [];
       this.controlState = "paused";
       this._wasLocalStopped = true;
-    } else if (this._wasLocalStopped) {
+      this._hardLocalStopped = false;
+    } else if (this._wasLocalStopped || this._hardLocalStopped) {
       this._wasLocalStopped = false;
+      this._hardLocalStopped = false;
       if (this.controlState === "paused") {
         this.controlState = "agent";
       }

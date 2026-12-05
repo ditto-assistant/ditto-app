@@ -287,6 +287,7 @@ function runStdioHost({
   let closed = false;
   let socketLineBuf = "";
   const queuedMessages = [];
+  const inflightRequests = new Map();
 
   function sendToChromeSafe(msg) {
     if (closed) return;
@@ -302,30 +303,42 @@ function runStdioHost({
     while (queuedMessages.length > 0) {
       const next = queuedMessages.shift();
       try {
+        if (next.id && (next.type === "ping" || next.type.startsWith("control."))) {
+          inflightRequests.set(next.id, next);
+        }
         socket.write(`${JSON.stringify(next)}\n`);
       } catch {
+        if (next.id) inflightRequests.delete(next.id);
+        queuedMessages.unshift(next);
         break;
       }
     }
   }
 
+  function replyOfflineToMessage(msg) {
+    if (msg.type === "ping") {
+      sendToChromeSafe({ type: "pong", id: msg.id, ts: Date.now() });
+    } else if (msg.type === "state.get") {
+      sendToChromeSafe(offlineStateSnapshot());
+    } else if (msg.type.startsWith("control.")) {
+      sendToChromeSafe({
+        type: "control.result",
+        id: msg.id,
+        ok: false,
+        action: msg.type.replace(/^control\./, ""),
+        code: "desktop_offline",
+        error: "Ditto Desktop is not running. Open Ditto Desktop to control this browser.",
+      });
+    }
+  }
+
   function replyOfflineToQueued() {
+    for (const msg of inflightRequests.values()) {
+      replyOfflineToMessage(msg);
+    }
+    inflightRequests.clear();
     while (queuedMessages.length > 0) {
-      const msg = queuedMessages.shift();
-      if (msg.type === "ping") {
-        sendToChromeSafe({ type: "pong", id: msg.id, ts: Date.now() });
-      } else if (msg.type === "state.get") {
-        sendToChromeSafe(offlineStateSnapshot());
-      } else if (msg.type.startsWith("control.")) {
-        sendToChromeSafe({
-          type: "control.result",
-          id: msg.id,
-          ok: false,
-          action: msg.type.replace(/^control\./, ""),
-          code: "desktop_offline",
-          error: "Ditto Desktop is not running. Open Ditto Desktop to control this browser.",
-        });
-      }
+      replyOfflineToMessage(queuedMessages.shift());
     }
   }
 
@@ -399,6 +412,9 @@ function runStdioHost({
             });
             sock.destroy();
           } else if (parsed) {
+            if (typeof parsed.id === "string" && parsed.id) {
+              inflightRequests.delete(parsed.id);
+            }
             sendToChromeSafe(parsed);
           }
         }
@@ -443,6 +459,9 @@ function runStdioHost({
     }
 
     if (socket && socketReady && !socket.destroyed) {
+      if (validated.id && (validated.type === "ping" || validated.type.startsWith("control."))) {
+        inflightRequests.set(validated.id, validated);
+      }
       socket.write(`${JSON.stringify(validated)}\n`);
       return;
     }

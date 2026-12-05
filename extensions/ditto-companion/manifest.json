@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "114",
   "name": "Ditto Companion",
   "version": "0.1.0",
   "description": "Ditto chat in Chrome's side panel with live agent status and instant Take over, Hand back, and STOP controls for Ditto Browser.",

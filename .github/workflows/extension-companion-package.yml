@@ -6,6 +6,8 @@ on:
       - "extensions/ditto-companion/**"
       - "scripts/build-ditto-companion-extension.mjs"
       - "desktop/runtime/src/browser-companion-*.cjs"
+      - "desktop/runtime/src/local-browser-driver.cjs"
+      - "desktop/runtime/computer-relay-host.cjs"
       - "desktop/runtime/tests/browser-companion.node-test.cjs"
       - ".github/workflows/extension-companion-package.yml"
   push:
@@ -15,6 +17,8 @@ on:
       - "extensions/ditto-companion/**"
       - "scripts/build-ditto-companion-extension.mjs"
       - "desktop/runtime/src/browser-companion-*.cjs"
+      - "desktop/runtime/src/local-browser-driver.cjs"
+      - "desktop/runtime/computer-relay-host.cjs"
       - "desktop/runtime/tests/browser-companion.node-test.cjs"
       - ".github/workflows/extension-companion-package.yml"
   workflow_dispatch:

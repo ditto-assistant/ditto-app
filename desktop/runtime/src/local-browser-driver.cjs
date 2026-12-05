@@ -230,6 +230,8 @@ class LocalBrowserDriver {
     this.activeTargetId = "";
     this.humanControlActive = false;
     this._activeDriveCount = 0;
+    this._lastActiveTabIndices = [];
+    this._lastTaskLabel = "";
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
     this.screencast = {
@@ -257,6 +259,12 @@ class LocalBrowserDriver {
     this.humanControlActive = Boolean(active);
     if (this.humanControlActive) {
       this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
+    } else if (this._activeDriveCount > 0) {
+      this._emitActivity({
+        driving: true,
+        activeTabIndices: this._lastActiveTabIndices,
+        taskLabel: this._lastTaskLabel || "Browser",
+      });
     }
   }
 
@@ -859,12 +867,21 @@ class LocalBrowserDriver {
           });
           return makeLocalRefusal("human_control_active", reason);
         }
-        const activeIdx = browserPages.findIndex((p) => p.targetId === targetId);
+        // Only emit an explicit tab index when a single normal tab exists in
+        // the window (guaranteed index 0); with multiple tabs, CDP target order
+        // is not Chrome's tab-strip order, so emit [] and let the extension
+        // group the window's active tab without guessing.
+        const activeTabIndices =
+          browserPages.length === 1 && browserPages[0].targetId === targetId
+            ? [0]
+            : [];
         this._activeDriveCount += 1;
+        this._lastActiveTabIndices = activeTabIndices;
+        this._lastTaskLabel = "Browser";
         reportedDriving = true;
         this._emitActivity({
           driving: true,
-          activeTabIndices: activeIdx >= 0 ? [activeIdx] : [],
+          activeTabIndices,
           taskLabel: "Browser",
         });
       } catch {

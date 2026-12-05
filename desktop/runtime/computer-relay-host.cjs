@@ -64,6 +64,7 @@ function createComputerRelayHost({
   let suspended = false
   let hostSeq = 0
   let connectGen = 0
+  let controlSeq = 0
   let lastCreds = null // { uid, token, apiBase } in memory only
   let relay = null
   let currentLiveStream = null
@@ -290,6 +291,9 @@ function createComputerRelayHost({
       if (
         typeof uid !== "string" ||
         typeof token !== "string" ||
+        token.length < 20 ||
+        token.length > 10_000 ||
+        /[\r\n]/.test(token) ||
         typeof apiBase !== "string" ||
         !isAllowedApiBase(apiBase, allowLocal)
       ) {
@@ -340,8 +344,21 @@ function createComputerRelayHost({
         error: "Unsupported control action.",
       }
     }
-    const nextLocalState = action === "take-over" ? "human" : "agent"
+    const mySeq = ++controlSeq
     const current = status()
+    if (current.localStopped) {
+      if (currentLiveStream) {
+        currentLiveStream.setControlState("paused")
+      }
+      return {
+        ok: false,
+        localOnly: true,
+        code: "local_stopped",
+        state: "paused",
+        error: "Local computer control is stopped on this Mac.",
+      }
+    }
+    const nextLocalState = action === "take-over" ? "human" : "agent"
     if (
       !current.connected ||
       !current.computerId ||
@@ -350,7 +367,7 @@ function createComputerRelayHost({
       !isAllowedApiBase(lastCreds.apiBase, allowLocal) ||
       typeof fetchImpl !== "function"
     ) {
-      if (currentLiveStream) {
+      if (currentLiveStream && mySeq === controlSeq) {
         currentLiveStream.setControlState(nextLocalState)
       }
       return {
@@ -408,14 +425,16 @@ function createComputerRelayHost({
       } catch {
         record = null
       }
-      const resolvedState =
-        record &&
-        (record.state === "agent" ||
-          record.state === "human" ||
-          record.state === "paused")
+      const postStatus = status()
+      const resolvedState = postStatus.localStopped
+        ? "paused"
+        : record &&
+            (record.state === "agent" ||
+              record.state === "human" ||
+              record.state === "paused")
           ? record.state
           : nextLocalState
-      if (currentLiveStream) {
+      if (currentLiveStream && mySeq === controlSeq) {
         currentLiveStream.setControlState(resolvedState)
       }
       return {
@@ -426,8 +445,10 @@ function createComputerRelayHost({
     } catch (error) {
       // Transport failure only: fail closed locally for take-over without
       // fabricating a physical local_input telemetry frame to the server.
-      if (action === "take-over" && currentLiveStream) {
-        currentLiveStream.setControlState("human")
+      if (action === "take-over" && currentLiveStream && mySeq === controlSeq) {
+        currentLiveStream.setControlState(
+          status().localStopped ? "paused" : "human"
+        )
       }
       return {
         ok: false,

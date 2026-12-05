@@ -284,9 +284,10 @@ export function registerComputerRelay(
         const locallyStopped =
           svc?.localPolicy?.status?.()?.localStopped === true
         return {
-          ok: true,
+          ok: false,
           localOnly: true,
           code: "relay_disconnected",
+          error: "Computer relay is not connected.",
           state: locallyStopped
             ? "paused"
             : action === "take-over"
