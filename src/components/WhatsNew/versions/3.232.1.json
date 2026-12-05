@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when pairing is complete",
+          "description": "The pairing screen now clears its connection prompt once Google Messages connects. Improvements to conversation and attachment syncing also help keep desktop and cloud chats aligned."
+        }
+      ]
+    }
+  ]
+}
