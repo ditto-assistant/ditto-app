@@ -6,11 +6,15 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import {
   assertNoPendingComposioConnection,
+  cancelPendingComposioAppConnection,
   isComposioAppConnectionPending,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, useT } from "@/i18n"
-import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import {
+  type ComposioConnectWindow,
+  openComposioConnectPopup,
+} from "@/lib/composioConnectFlow"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
@@ -30,6 +34,13 @@ export function ChatComposioConnectButton(props: {
    * would land in another chat and leave the person a way out of setup.
    */
   reply?: boolean
+  /**
+   * Flag-gated recovery for Google Search Console: uses Desktop system browser
+   * (so OS passkey prompts appear) and lets the user cancel/retry a pending
+   * connection without getting stuck on "connecting".
+   */
+  gscRecovery?: boolean
+  pendingConnectionId?: string
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -37,6 +48,9 @@ export function ChatComposioConnectButton(props: {
   const graph = useActiveGraphState()
   const [started, setStarted] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
+  const [cancelling, setCancelling] = createSignal(false)
+  let activePopup: ComposioConnectWindow | undefined
+  let activeCloseTimer: number | undefined
   // Historical cards must not each start completion polling just by rendering.
   const connect = useConnectComposioApp(
     () =>
@@ -53,17 +67,60 @@ export function ChatComposioConnectButton(props: {
   const finish = () => {
     if (mounted) setBusy(false)
   }
+  const clearActivePopup = () => {
+    if (activeCloseTimer !== undefined) {
+      window.clearInterval(activeCloseTimer)
+      activeCloseTimer = undefined
+    }
+    if (activePopup) {
+      activePopup.close()
+      activePopup = undefined
+    }
+  }
 
   const reconnect = () =>
     props.connectionStatus === "needs_attention" && Boolean(props.reconnectId)
+  const notFinished = () =>
+    Boolean(props.gscRecovery) && props.connectionStatus === "not_finished"
   const actionable = () =>
     !props.connectionStatus ||
     props.connectionStatus === "available" ||
+    notFinished() ||
     reconnect()
   const actionLabel = () =>
     reconnect()
       ? t(msg("Reconnect {{appName}}"), { appName: props.name })
       : t(msg("Connect {{appName}}"), { appName: props.name })
+
+  const cancelPending = async () => {
+    const uid = user()?.uid
+    if (!uid || cancelling() || !props.gscRecovery) return
+    setCancelling(true)
+    clearActivePopup()
+    finish()
+    try {
+      const outcome = await cancelPendingComposioAppConnection(
+        uid,
+        props.slug,
+        props.pendingConnectionId
+      )
+      if (!mounted || user()?.uid !== uid) return
+      if (outcome === "active") {
+        toast.success(t(msg("{{appName}} connected."), { appName: props.name }))
+      } else if (outcome === "failed") {
+        toast.error(
+          t(
+            msg(
+              "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry."
+            ),
+            { appName: props.name }
+          )
+        )
+      }
+    } finally {
+      if (mounted) setCancelling(false)
+    }
+  }
 
   const start = async () => {
     const uid = user()?.uid
@@ -96,6 +153,7 @@ export function ChatComposioConnectButton(props: {
     // provider's consent can open from this single user gesture.
     const popup = openComposioConnectPopup(props.slug, {
       closeButtonText: t(msg("Cancel")),
+      ...(props.gscRecovery ? { useDesktopSystemBrowser: true } : {}),
     })
     if (!popup) {
       toast.error(
@@ -108,6 +166,23 @@ export function ChatComposioConnectButton(props: {
     // Publish the busy state and enable completion before the mutation transition.
     flush()
     try {
+      if (notFinished() && props.pendingConnectionId) {
+        const prior = await cancelPendingComposioAppConnection(
+          uid,
+          props.slug,
+          props.pendingConnectionId
+        )
+        if (prior === "active") {
+          popup.close()
+          finish()
+          if (user()?.uid === uid) {
+            toast.success(
+              t(msg("{{appName}} connected."), { appName: props.name })
+            )
+          }
+          return
+        }
+      }
       // Await the mutation itself: per-call mutate callbacks disappear when
       // their observer unmounts, which could otherwise strand a blank window.
       const { redirectUrl, connectedAccountId } = await connect.mutate({
@@ -124,17 +199,21 @@ export function ChatComposioConnectButton(props: {
         return
       }
       popup.location.href = redirectUrl
+      activePopup = popup
       // This observer belongs to the user-started popup, not the chat row. Keep
       // it alive across navigation, bounded by the completion queue's 15m TTL.
       const deadline = Date.now() + 15 * 60_000
       const closeTimer = window.setInterval(() => {
         if (!popup.closed && Date.now() < deadline) return
         window.clearInterval(closeTimer)
+        if (activeCloseTimer === closeTimer) activeCloseTimer = undefined
+        if (activePopup === popup) activePopup = undefined
         // Closure releases the overlap guard; the shared completion queue
         // still verifies status. Closing is never treated as a disconnect.
         releaseComposioAuthorization(uid, connectedAccountId)
         finish()
       }, 250)
+      activeCloseTimer = closeTimer
     } catch {
       popup.close()
       finish()
@@ -196,6 +275,8 @@ export function ChatComposioConnectButton(props: {
       () => receipt,
       () => button
     )
+    const canCancelPending = () =>
+      Boolean(props.gscRecovery) && props.connectionStatus === "connecting"
     return (
       <div
         ref={(element) => {
@@ -205,7 +286,7 @@ export function ChatComposioConnectButton(props: {
         role="group"
         data-connection-status={props.connectionStatus}
         class={cn(
-          "flex items-center border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "relative flex items-center border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           props.class
         )}
         aria-label={
@@ -217,6 +298,19 @@ export function ChatComposioConnectButton(props: {
               })
         }
       >
+        <Show when={canCancelPending()}>
+          <button
+            type="button"
+            class="absolute top-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            aria-label={t(msg("Cancel connecting {{appName}}"), {
+              appName: props.name,
+            })}
+            disabled={cancelling()}
+            onClick={() => void cancelPending()}
+          >
+            ×
+          </button>
+        </Show>
         {props.children}
       </div>
     )

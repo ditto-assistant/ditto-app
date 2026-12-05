@@ -2,6 +2,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
+  cancelPendingComposioConnection,
   checkComposioConnection,
   completeComposioConnection,
   type ComposioReplyTarget,
@@ -169,6 +170,76 @@ export function pendingComposioAppReconnect(uid: string, slug: string) {
         verifying: row.authorizing !== false || row.returned === true,
       }
     : undefined
+}
+
+export function pendingComposioAppConnect(uid: string, slug: string) {
+  revision()
+  const rows = read(uid)
+    .filter((row) => row.slug === slug && !row.reconnect)
+    .sort((left, right) => right.started - left.started)
+  const row = rows[0]
+  return row
+    ? {
+        id: row.id,
+        authorizing: holdsAuthorization(row),
+        notFinished: row.authorizing === false,
+      }
+    : undefined
+}
+
+export function removePendingComposioConnection(uid: string, id: string) {
+  if (!uid || !id) return
+  const rows = read(uid)
+  if (!rows.some((row) => row.id === id)) return
+  write(
+    uid,
+    rows.filter((row) => row.id !== id)
+  )
+}
+
+/**
+ * Cancels an unfinished initial connect attempt on the backend (deleting only
+ * INITIATED/INITIALIZING rows, never ACTIVE grants), removes the local pending
+ * entry when settled, and invalidates catalog/tool queries so UI and agent
+ * status return to "available" (or "connected" if the grant already finished).
+ */
+export async function cancelPendingComposioAppConnection(
+  uid: string,
+  slug: string,
+  connectionId?: string,
+  client?: QueryClient
+): Promise<"cancelled" | "active" | "finished" | "failed"> {
+  if (!uid || !slug) return "cancelled"
+  const targetId =
+    connectionId ??
+    read(uid)
+      .filter((row) => row.slug === slug && !row.reconnect)
+      .sort((left, right) => right.started - left.started)[0]?.id
+  if (!targetId) return "cancelled"
+  releaseComposioAuthorization(uid, targetId)
+  const result = await cancelPendingComposioConnection(uid, slug, targetId)
+  if (result.err || !result.ok) {
+    return "failed"
+  }
+  const clients = new Set<QueryClient>(storageObservers.keys())
+  if (client) clients.add(client)
+  await Promise.all(
+    [...clients].map((queryClient) =>
+      queryClient.cancelQueries({ queryKey: ["composio-apps", uid] })
+    )
+  )
+  removePendingComposioConnection(uid, targetId)
+  for (const queryClient of clients) {
+    for (const queryKey of [
+      ["composio-apps"],
+      ["onboarding-journey"],
+      ["automation-tools"],
+      ["agent-tools"],
+    ]) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
+  }
+  return result.ok.status
 }
 
 export function assertNoPendingComposioConnection(uid: string, slug: string) {

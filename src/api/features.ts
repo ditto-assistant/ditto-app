@@ -147,6 +147,12 @@ export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
 // review conversations. Ships OFF globally; fails closed while unresolved.
 export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
 
+// Google Search Console connector recovery flow: opens Desktop OAuth in the
+// system browser so OS passkey prompts work, and cancels/resets unfinished
+// pending attempts when closing the connector panel. Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
