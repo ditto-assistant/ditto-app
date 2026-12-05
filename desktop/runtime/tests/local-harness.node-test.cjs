@@ -589,9 +589,29 @@ test("LocalHarnessRelay enforces turn scoping, allowlist, and opt-in policy over
       params,
       deadline: Math.floor(Date.now() / 1000) + 15,
     }
-    const received = once(socket, "message")
+    const reply = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup()
+        reject(new Error(`no reply for ${method} (${frame.id})`))
+      }, 5_000)
+      const cleanup = () => {
+        clearTimeout(timeout)
+        socket.off("message", onMessage)
+        socket.off("error", onError)
+      }
+      const onMessage = (data) => {
+        cleanup()
+        resolve(data)
+      }
+      const onError = (error) => {
+        cleanup()
+        reject(error)
+      }
+      socket.on("message", onMessage)
+      socket.on("error", onError)
+    })
     socket.send(JSON.stringify(frame))
-    const [data] = await received
+    const data = await reply
     return JSON.parse(data)
   }
 
@@ -685,11 +705,217 @@ test("CapabilityRuntime exposes per-account opt-in localHarness operations witho
     /loopback/i
   )
 
+  // Rejects invalid access flags BEFORE persisting config fields.
+  const beforeInvalid = await host.call("localHarness.status", "account-a")
+  await assert.rejects(
+    () =>
+      host.call("localHarness.set-enabled", "account-a", {
+        defaultModel: "should-not-persist",
+        remoteAccess: "yes",
+      }),
+    /remote agents may query/i
+  )
+  const afterInvalid = await host.call("localHarness.status", "account-a")
+  assert.deepEqual(afterInvalid.defaultModel, beforeInvalid.defaultModel)
+
   const runA = await host.call("localHarness.run", "account-a", {
     prompt: "hello local",
   })
   assert.equal(runA.ok, true)
   assert.equal(runA.response, "local-reply:hello local")
+})
+
+test("CapabilityRuntime wires localHarness bridge into ChannelRuntime relay and refreshes presence", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-cap-channel-bridge-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const bindingFile = path.join(root, "mock.node")
+  fs.writeFileSync(bindingFile, "placeholder")
+  const { binding } = makeMockBinding()
+
+  let presencePushes = 0
+  const fakeChannelRuntime = {
+    relay: {
+      localHarness: null,
+      localHarnessPolicy: null,
+      pushPresence: async () => {
+        presencePushes += 1
+      },
+    },
+    setLocalHarnessBridge({ localHarness = null, localHarnessPolicy = null } = {}) {
+      this.relay.localHarness = localHarness
+      this.relay.localHarnessPolicy =
+        typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
+      void this.relay.pushPresence()
+    },
+  }
+
+  const host = new CapabilityRuntime({
+    home: path.join(root, "home"),
+    harnessBinding: bindingFile,
+    getChannelRuntime: () => fakeChannelRuntime,
+    localHarnessOptions: {
+      embedder: "hash",
+      requireBinding: () => binding,
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ models: [{ name: "qwen3:8b" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    },
+  })
+  t.after(() => host.close())
+
+  await host.call("localHarness.status", "account-a")
+  assert.equal(typeof fakeChannelRuntime.relay.localHarness, "function")
+  assert.equal(typeof fakeChannelRuntime.relay.localHarnessPolicy, "function")
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy(), {
+    enabled: false,
+    memorySearch: false,
+    modelRun: false,
+  })
+
+  const pushesBefore = presencePushes
+  await host.call("localHarness.set-enabled", "account-a", {
+    remoteAccess: true,
+    modelAccess: true,
+  })
+  assert.ok(presencePushes > pushesBefore)
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy(), {
+    enabled: true,
+    memorySearch: true,
+    modelRun: true,
+  })
+  assert.ok(fakeChannelRuntime.relay.localHarness())
+
+  // Switching accounts immediately reflects the new account's opt-out policy.
+  await host.call("localHarness.status", "account-b")
+  assert.deepEqual(fakeChannelRuntime.relay.localHarnessPolicy(), {
+    enabled: false,
+    memorySearch: false,
+    modelRun: false,
+  })
+})
+
+test("LocalHarness enforces concurrency across probes, native timeouts, and binds API key to configured origin", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-harness-hardening-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const bindingFile = path.join(dir, "mock.node")
+  fs.writeFileSync(bindingFile, "placeholder")
+
+  // 1) Slot reservation before async provider probes prevents concurrent bypass.
+  let releaseProbes
+  const probeGate = new Promise((resolve) => {
+    releaseProbes = resolve
+  })
+  const { binding: fastBinding } = makeMockBinding()
+  const probeAdapter = new LocalHarness({
+    dbPath: path.join(dir, "probe.sqlite"),
+    bindingPath: bindingFile,
+    requireBinding: () => fastBinding,
+    fetchImpl: async () => {
+      await probeGate
+      return new Response(JSON.stringify({ models: [{ name: "qwen3:8b" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    },
+  })
+  const firstRun = probeAdapter.runModel({ prompt: "first" })
+  const secondRun = probeAdapter.runModel({ prompt: "second" })
+  await assert.rejects(
+    () => probeAdapter.runModel({ prompt: "third" }),
+    /busy/i
+  )
+  releaseProbes()
+  assert.equal((await firstRun).ok, true)
+  assert.equal((await secondRun).ok, true)
+
+  // 2) Timed-out native instance.run retains slot until underlying promise settles.
+  const pendingResolvers = []
+  const stuckBinding = {
+    harnessVersion: () => "0.1.0-mock",
+    Harness: {
+      async open() {
+        return {
+          async seedUser() {},
+          run: () =>
+            new Promise((resolve) => {
+              pendingResolvers.push(resolve)
+            }),
+        }
+      },
+    },
+  }
+  const timeoutAdapter = new LocalHarness({
+    dbPath: path.join(dir, "timeout.sqlite"),
+    bindingPath: bindingFile,
+    requireBinding: () => stuckBinding,
+  })
+  for (const label of ["slow-1", "slow-2"]) {
+    await assert.rejects(
+      () =>
+        timeoutAdapter.runModel(
+          {
+            prompt: label,
+            provider: "ollama",
+            baseUrl: "http://127.0.0.1:11434",
+            model: "qwen3:8b",
+          },
+          { deadlineMs: Date.now() + 300 }
+        ),
+      /timed out/i
+    )
+  }
+  assert.equal(timeoutAdapter._activeModelRuns, 2)
+  // Still occupied while native promises have not settled.
+  await assert.rejects(
+    () =>
+      timeoutAdapter.runModel({
+        prompt: "overlap",
+        provider: "ollama",
+        baseUrl: "http://127.0.0.1:11434",
+        model: "qwen3:8b",
+      }),
+    /busy/i
+  )
+  for (const resolve of pendingResolvers) {
+    resolve({ response: "late", usage: {} })
+  }
+  await new Promise((r) => setImmediate(r))
+  assert.equal(timeoutAdapter._activeModelRuns, 0)
+
+  // 3) openaiCompatApiKey is sent only to configured openaiCompatBaseUrl origin.
+  const seenAuth = []
+  const authAdapter = new LocalHarness({
+    dbPath: path.join(dir, "auth.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: "http://127.0.0.1:1234/v1",
+    openaiCompatApiKey: "secret-local-token",
+    fetchImpl: async (url, init) => {
+      seenAuth.push({ url: String(url), auth: init?.headers?.Authorization || null })
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "ok" } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    },
+  })
+  await authAdapter.runModel({
+    prompt: "configured origin",
+    provider: "openai-compatible",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    model: "mlx-qwen",
+  })
+  await authAdapter.runModel({
+    prompt: "other local port",
+    provider: "openai-compatible",
+    baseUrl: "http://127.0.0.1:8080/v1",
+    model: "mlx-qwen",
+  })
+  assert.equal(seenAuth[0].auth, "Bearer secret-local-token")
+  assert.equal(seenAuth[1].auth, null)
 })
 
 const realNativeBinding =

@@ -257,6 +257,7 @@ class CapabilityRuntime {
     }
     if (this.active && this.active !== context) this.deactivate(this.active)
     this.active = context
+    this.syncChannelRelayLocalHarness()
     return context
   }
   // Switching accounts stops the previous account's live surfaces; its stored
@@ -265,6 +266,10 @@ class CapabilityRuntime {
     context.omnisynthRelay?.stop()
     context.obsidianRelay?.stop()
     context.localHarnessRelay?.stop()
+    if (this.active === context) {
+      this.active = null
+      if (!this.closing) this.syncChannelRelayLocalHarness()
+    }
     if (this.task?.context === context) {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
@@ -274,6 +279,35 @@ class CapabilityRuntime {
       if (key.startsWith(`${context.key.slice(0, 12)}:`))
         this.terminal.close(key)
     context.browser?.hide()
+  }
+  syncChannelRelayLocalHarness() {
+    const channelRuntime =
+      typeof this.getChannelRuntime === "function"
+        ? this.getChannelRuntime()
+        : null
+    if (
+      !channelRuntime ||
+      typeof channelRuntime.setLocalHarnessBridge !== "function"
+    ) {
+      return
+    }
+    channelRuntime.setLocalHarnessBridge({
+      localHarness: () => (this.active ? this.localHarness(this.active) : null),
+      localHarnessPolicy: () => {
+        if (!this.active) {
+          return { enabled: false, memorySearch: false, modelRun: false }
+        }
+        const remoteAccess =
+          this.setting(this.active, "localHarnessRemoteAccess", false) === true
+        const modelAccess =
+          this.setting(this.active, "localHarnessModelAccess", false) === true
+        return {
+          enabled: remoteAccess,
+          memorySearch: remoteAccess,
+          modelRun: remoteAccess && modelAccess,
+        }
+      },
+    })
   }
   localHarness(context) {
     if (!context.localHarnessAdapter) {
@@ -700,6 +734,20 @@ class CapabilityRuntime {
       }
       case "localHarness.set-enabled": {
         const patch = args[0] && typeof args[0] === "object" ? args[0] : {}
+        if (
+          patch.remoteAccess !== undefined &&
+          typeof patch.remoteAccess !== "boolean"
+        ) {
+          throw new Error(
+            "Choose whether remote agents may query the local harness."
+          )
+        }
+        if (
+          patch.modelAccess !== undefined &&
+          typeof patch.modelAccess !== "boolean"
+        ) {
+          throw new Error("Choose whether remote agents may run local models.")
+        }
         const adapter = this.localHarness(context)
         const configPatch = {}
         for (const key of [
@@ -722,24 +770,15 @@ class CapabilityRuntime {
           context.harness = null
         }
         if (patch.remoteAccess !== undefined) {
-          if (typeof patch.remoteAccess !== "boolean") {
-            throw new Error(
-              "Choose whether remote agents may query the local harness."
-            )
-          }
           store.get().setSetting("localHarnessRemoteAccess", patch.remoteAccess)
           if (!patch.remoteAccess) {
             context.localHarnessRelay?.stop()
           }
         }
         if (patch.modelAccess !== undefined) {
-          if (typeof patch.modelAccess !== "boolean") {
-            throw new Error(
-              "Choose whether remote agents may run local models."
-            )
-          }
           store.get().setSetting("localHarnessModelAccess", patch.modelAccess)
         }
+        this.syncChannelRelayLocalHarness()
         const remoteAccess =
           this.setting(context, "localHarnessRemoteAccess", false) === true
         const modelAccess =

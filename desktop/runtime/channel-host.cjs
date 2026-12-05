@@ -279,6 +279,8 @@ class ChannelRuntime {
     localSlack = undefined,
     slackDataDirs = undefined,
     slackDownloadDirs = undefined,
+    localHarness = null,
+    localHarnessPolicy = null,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -333,11 +335,24 @@ class ChannelRuntime {
       channelRuntime: this,
       allowLocal,
       emit: forwardEmit,
+      localHarness,
+      localHarnessPolicy,
     })
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
     this.closing = false
+  }
+  setLocalHarnessBridge({
+    localHarness = null,
+    localHarnessPolicy = null,
+  } = {}) {
+    this.relay.localHarness = localHarness
+    this.relay.localHarnessPolicy =
+      typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
+    if (typeof this.relay.pushPresence === "function") {
+      void this.relay.pushPresence().catch(() => {})
+    }
   }
   setMultiAccountEnabled(enabled) {
     this.multiAccountEnabled = Boolean(enabled)

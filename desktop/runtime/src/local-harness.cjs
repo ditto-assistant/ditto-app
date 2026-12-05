@@ -974,81 +974,114 @@ class LocalHarness {
       throw new Error("Local model runner is busy; retry shortly.")
     }
 
-    // Resolve target local provider + baseUrl + model.
-    let provider = requestedProvider
-    let baseUrl = requestedBaseUrl
-    let model = requestedModel || this.defaultModel
-
-    if (!provider) {
-      if (baseUrl) {
-        provider = baseUrl.includes(":11434") && !baseUrl.endsWith("/v1")
-          ? "ollama"
-          : "openai-compatible"
-      } else {
-        const ollama = await probeOllama(this.ollamaBaseUrl, this.fetchImpl, this.embedModel)
-        if (ollama.reachable && (model || ollama.models.length > 0)) {
-          provider = "ollama"
-          baseUrl = ollama.baseUrl
-          if (!model) model = chooseChatModel(ollama.models)
-        } else if (this.openaiCompatBaseUrl) {
-          const compat = await probeOpenAiCompatible(
-            this.openaiCompatBaseUrl,
-            this.fetchImpl,
-            this.openaiCompatApiKey
-          )
-          if (compat.reachable && (model || compat.models.length > 0)) {
-            provider = "openai-compatible"
-            baseUrl = compat.baseUrl
-            if (!model) model = chooseChatModel(compat.models)
-          }
-        }
+    const apiKeyForEndpoint = (targetProvider, targetBaseUrl) => {
+      if (targetProvider !== "openai-compatible" || !this.openaiCompatApiKey || !this.openaiCompatBaseUrl || !targetBaseUrl) {
+        return ""
       }
-    }
-
-    if (!provider) {
-      throw new Error(
-        "No local model endpoint is reachable. Start Ollama or configure a local OpenAI-compatible server."
-      )
-    }
-    if (!baseUrl) {
-      baseUrl =
-        provider === "ollama"
-          ? this.ollamaBaseUrl
-          : this.openaiCompatBaseUrl
-      if (!baseUrl) {
-        throw new Error(`No loopback baseUrl configured for local provider "${provider}".`)
+      try {
+        return new URL(targetBaseUrl).origin === new URL(this.openaiCompatBaseUrl).origin
+          ? this.openaiCompatApiKey
+          : ""
+      } catch {
+        return ""
       }
-    }
-    if (!model) {
-      if (provider === "ollama") {
-        const ollama = await probeOllama(baseUrl, this.fetchImpl, this.embedModel)
-        model = chooseChatModel(ollama.models)
-      } else {
-        const compat = await probeOpenAiCompatible(
-          baseUrl,
-          this.fetchImpl,
-          this.openaiCompatApiKey
-        )
-        model = chooseChatModel(compat.models)
-      }
-    }
-    if (!model) {
-      throw new Error(`No local model found on ${baseUrl}. Pull or load a model first.`)
     }
 
     this._activeModelRuns += 1
+    let slotReleased = false
+    const releaseSlot = () => {
+      if (!slotReleased) {
+        slotReleased = true
+        this._activeModelRuns = Math.max(0, this._activeModelRuns - 1)
+      }
+    }
+    let deferSlotReleaseToNativePromise = false
     const startedAt = this.now()
     try {
+      // Resolve target local provider + baseUrl + model.
+      let provider = requestedProvider
+      let baseUrl = requestedBaseUrl
+      let model = requestedModel || this.defaultModel
+
+      if (!provider) {
+        if (baseUrl) {
+          provider =
+            baseUrl.includes(":11434") && !baseUrl.endsWith("/v1")
+              ? "ollama"
+              : "openai-compatible"
+        } else {
+          const ollama = await probeOllama(
+            this.ollamaBaseUrl,
+            this.fetchImpl,
+            this.embedModel
+          )
+          if (ollama.reachable && (model || ollama.models.length > 0)) {
+            provider = "ollama"
+            baseUrl = ollama.baseUrl
+            if (!model) model = chooseChatModel(ollama.models)
+          } else if (this.openaiCompatBaseUrl) {
+            const compat = await probeOpenAiCompatible(
+              this.openaiCompatBaseUrl,
+              this.fetchImpl,
+              this.openaiCompatApiKey
+            )
+            if (compat.reachable && (model || compat.models.length > 0)) {
+              provider = "openai-compatible"
+              baseUrl = compat.baseUrl
+              if (!model) model = chooseChatModel(compat.models)
+            }
+          }
+        }
+      }
+
+      if (!provider) {
+        throw new Error(
+          "No local model endpoint is reachable. Start Ollama or configure a local OpenAI-compatible server."
+        )
+      }
+      if (!baseUrl) {
+        baseUrl =
+          provider === "ollama"
+            ? this.ollamaBaseUrl
+            : this.openaiCompatBaseUrl
+        if (!baseUrl) {
+          throw new Error(
+            `No loopback baseUrl configured for local provider "${provider}".`
+          )
+        }
+      }
+      const boundApiKey = apiKeyForEndpoint(provider, baseUrl)
+      if (!model) {
+        if (provider === "ollama") {
+          const ollama = await probeOllama(
+            baseUrl,
+            this.fetchImpl,
+            this.embedModel
+          )
+          model = chooseChatModel(ollama.models)
+        } else {
+          const compat = await probeOpenAiCompatible(
+            baseUrl,
+            this.fetchImpl,
+            boundApiKey
+          )
+          model = chooseChatModel(compat.models)
+        }
+      }
+      if (!model) {
+        throw new Error(
+          `No local model found on ${baseUrl}. Pull or load a model first.`
+        )
+      }
+
       const instance = await this.ensureOpen()
       if (instance && typeof instance.run === "function") {
-        const turnResult = await withTimeout(
+        const nativePromise = Promise.resolve().then(() =>
           instance.run(this.userId, prompt, {
             provider,
             baseUrl,
             model,
-            ...(provider === "openai-compatible" && this.openaiCompatApiKey
-              ? { apiKey: this.openaiCompatApiKey }
-              : {}),
+            ...(boundApiKey ? { apiKey: boundApiKey } : {}),
             ...(systemPrompt ? { systemPrompt } : {}),
             sessionId,
             maxTurns,
@@ -1061,7 +1094,12 @@ class LocalHarness {
             longTermLimit: useMemoryContext ? 6 : 0,
             shortTermLimit: useMemoryContext ? 4 : 0,
             source: "desktop-remote-local",
-          }),
+          })
+        )
+        deferSlotReleaseToNativePromise = true
+        nativePromise.then(releaseSlot, releaseSlot)
+        const turnResult = await withTimeout(
+          nativePromise,
           timeoutMs,
           "Local model execution timed out."
         )
@@ -1122,8 +1160,8 @@ class LocalHarness {
       messages.push({ role: "user", content: prompt })
 
       const headers = { "Content-Type": "application/json" }
-      if (provider === "openai-compatible" && this.openaiCompatApiKey) {
-        headers.Authorization = `Bearer ${this.openaiCompatApiKey}`
+      if (boundApiKey) {
+        headers.Authorization = `Bearer ${boundApiKey}`
       }
       const res = await this.fetchImpl(chatUrl, {
         method: "POST",
@@ -1170,7 +1208,9 @@ class LocalHarness {
         durationMs: Math.max(0, this.now() - startedAt),
       }
     } finally {
-      this._activeModelRuns = Math.max(0, this._activeModelRuns - 1)
+      if (!deferSlotReleaseToNativePromise) {
+        releaseSlot()
+      }
     }
   }
 
