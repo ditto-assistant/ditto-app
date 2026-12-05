@@ -112,7 +112,9 @@ export default function DesktopComputerRelayController() {
         connecting = true
         try {
           const base = getAPIBaseURL()
-          const token = await user!.getIdToken()
+          // Force a fresh Firebase ID token when linking so P3 control calls
+          // always start with a full lifetime rather than a nearly-expired token.
+          const token = await user!.getIdToken(true)
           if (disposed || auth.user()?.uid !== user!.uid || !flag()) return
           const res = await api!.link(user!.uid, token, base)
           if (res && res.ok && res.value) {
@@ -279,9 +281,36 @@ export default function DesktopComputerRelayController() {
         }
       }, 30_000)
 
+      // Keep the main-process bearer token fresh for P3 control endpoint calls
+      // (Take over / Hand back from the Ditto Companion extension) while the
+      // relay WebSocket stays open across 1-hour Firebase token lifetimes.
+      const pushFreshToken = () => {
+        if (disposed || !relayConnected || isOffline()) return
+        if (!api?.updateToken) return
+        void user!
+          .getIdToken(true)
+          .then(async (freshToken) => {
+            if (disposed || auth.user()?.uid !== user!.uid || !flag()) return
+            const res = await api.updateToken?.(
+              user!.uid,
+              freshToken,
+              getAPIBaseURL()
+            )
+            if (!res || res.ok === false) {
+              if (!disposed) void connect()
+            }
+          })
+          .catch(() => {
+            if (!disposed) void connect()
+          })
+      }
+
+      const tokenRefreshTimer = setInterval(pushFreshToken, 25 * 60_000)
+
       return () => {
         disposed = true
         clearInterval(timer)
+        clearInterval(tokenRefreshTimer)
         clearRetryTimer()
         clearStableResetTimer()
         window.removeEventListener("online", onOnline)

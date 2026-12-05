@@ -6,6 +6,7 @@ import type { IpcRendererEvent } from "electron"
 const CHANNEL = "desktop:local-browser"
 const EVENT_CHANNEL = "desktop:local-browser-event"
 const IMPORT_PROGRESS_CHANNEL = "desktop:local-browser-import-progress"
+const COMPANION_EVENT_CHANNEL = "desktop:local-browser-companion-event"
 
 const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
@@ -35,6 +36,17 @@ export const localBrowserPreload = Object.freeze({
   clearImportedData: () => invoke("import-clear"),
   openExtensionInstallPage: (extensionId: string) =>
     invoke("import-open-extension", extensionId),
+  companionStatus: () => invoke("companion-status"),
+  registerCompanionHost: (extensionId?: string) =>
+    invoke("companion-register", extensionId ?? ""),
+  unregisterCompanionHost: (opts?: { clearCustomExtensionId?: boolean }) =>
+    invoke("companion-unregister", opts ?? {}),
+  openCompanionInstallPage: (extensionId?: string) =>
+    invoke("companion-open-install", extensionId ?? ""),
+  companionTakeOver: (reason?: string) =>
+    invoke("companion-take-over", reason ?? ""),
+  companionHandBack: (note?: string) =>
+    invoke("companion-hand-back", note ?? ""),
   onStatus(callback: (status: unknown) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       callback(value)
@@ -48,5 +60,12 @@ export const localBrowserPreload = Object.freeze({
     }
     ipcRenderer.on(IMPORT_PROGRESS_CHANNEL, listener)
     return () => ipcRenderer.removeListener(IMPORT_PROGRESS_CHANNEL, listener)
+  },
+  onCompanionStatus(callback: (status: unknown) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      callback(value)
+    }
+    ipcRenderer.on(COMPANION_EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(COMPANION_EVENT_CHANNEL, listener)
   },
 })

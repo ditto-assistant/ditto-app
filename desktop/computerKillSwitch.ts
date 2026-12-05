@@ -66,6 +66,7 @@ export interface RegisterComputerKillSwitchOptions {
   getLocalPolicy: () => ComputerLocalPolicyLike
   stopComputerRuntime: (reason: string) => Promise<void>
   openSafetySettings?: () => void
+  onPolicyChange?: (status: ComputerLocalPolicyStatus) => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
@@ -226,6 +227,11 @@ export function registerComputerKillSwitch(
   const emitStatus = (): ComputerLocalPolicyStatus => {
     const next = buildStatus()
     updateTrayMenu(next)
+    try {
+      options.onPolicyChange?.(next)
+    } catch (error) {
+      options.logError("Computer kill-switch policy listener failed", error)
+    }
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
         win.webContents.send(COMPUTER_LOCAL_POLICY_EVENT_CHANNEL, next)

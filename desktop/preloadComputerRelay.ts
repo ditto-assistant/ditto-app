@@ -47,6 +47,8 @@ export const computerRelayPreload = Object.freeze({
   status: () => invoke("status"),
   link: (uid: string, token: string, apiBase: string) =>
     invoke("link", String(uid), String(token), String(apiBase)),
+  updateToken: (uid: string, token: string, apiBase: string) =>
+    invoke("update-token", String(uid), String(token), String(apiBase)),
   unlink: () => invoke("unlink"),
   // Answers a token request (Video Studio asks before each cloud call).
   provideToken: (
