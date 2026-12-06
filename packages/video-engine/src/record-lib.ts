@@ -320,6 +320,16 @@ export async function scrollTo(loc: Locator, block: "start" | "center" | "end" =
   await sleep(700)
 }
 
+/** The path of an http(s) page URL; null for about:blank and the like. */
+export function pathOf(url: string): string | null {
+  try {
+    const u = new URL(url)
+    return u.protocol === "http:" || u.protocol === "https:" ? u.pathname : null
+  } catch {
+    return null
+  }
+}
+
 export class Scene {
   frames: { ts: number; file: string }[] = []
   events: { t: number; type: string; data?: unknown }[] = []
@@ -327,6 +337,9 @@ export class Scene {
   private n = 0
   private cdp: any
   private pending: Promise<unknown>[] = []
+  private lastPath: string | null = null
+  private quietNav = false
+  private onNav?: (frame: unknown) => void
   readonly dir: string
 
   constructor(workDir: string, public name: string, public page: Page) {
@@ -355,9 +368,46 @@ export class Scene {
     await sleep(150)
     this.t0 = this.frames[0]?.ts ?? Date.now() / 1000
     this.ev("url", url)
+    this.followAddressBar()
+  }
+
+  /**
+   * Keeps the address bar on the page: when the page moves to another path by
+   * itself (a click on a link, a client-side route change), emits a `url`
+   * event with the new address, so build.py picks the matching chrome.
+   */
+  followAddressBar() {
+    if (this.onNav) return
+    this.lastPath = pathOf(this.page.url())
+    this.onNav = (frame) => {
+      if (frame !== this.page.mainFrame() || this.quietNav) return
+      const url = (frame as { url(): string }).url()
+      const p = pathOf(url)
+      if (p === null || p === this.lastPath) return
+      this.lastPath = p
+      this.ev("url", addressFor(p, new URL(url).origin))
+    }
+    this.page.on("framenavigated", this.onNav)
+  }
+
+  /**
+   * Navigates within the simulator (as `simGoto`); the address bar reads
+   * `show`, else the route's address.
+   */
+  async goto(route: string, show?: string) {
+    this.quietNav = true
+    try {
+      await simGoto(this.page, route)
+    } finally {
+      this.quietNav = false
+    }
+    this.lastPath = pathOf(this.page.url())
+    this.ev("url", show ?? addressFor(route))
   }
 
   async stop() {
+    if (this.onNav) this.page.off("framenavigated", this.onNav)
+    this.onNav = undefined
     const end = Date.now() / 1000
     await this.cdp.send("Page.stopScreencast")
     await Promise.all(this.pending)

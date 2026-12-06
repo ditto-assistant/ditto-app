@@ -22,7 +22,9 @@ import { atomicFs, UnsafeTargetError, writeFileAtomic } from "./atomic-write"
 import { framesFor, inspect, InspectError, inspectTools } from "./inspect"
 import { patchManifestFile, validateManifest } from "./manifest-patch"
 import {
+  addressFor,
   readSimJournal,
+  Scene,
   simGoto,
   simPage,
   simReady,
@@ -297,6 +299,51 @@ describe("the start scenario reaches every page", () => {
     expect(cli).toContain('SIM_SCENARIO: a.values["--scenario"]')
     const lib = readFileSync(resolve(import.meta.dir, "record-lib.ts"), "utf8")
     expect(lib).toContain("await page.goto(simPage(route))")
+  })
+})
+
+describe("the recorded address bar follows navigation", () => {
+  function navPage(start: string) {
+    const listeners = new Map<string, (f: unknown) => void>()
+    const main = { url: () => current }
+    let current = start
+    const page = {
+      url: () => current,
+      mainFrame: () => main,
+      on: (ev: string, fn: (f: unknown) => void) => listeners.set(ev, fn),
+      off: (ev: string) => listeners.delete(ev),
+    }
+    const navigate = (url: string, frame: unknown = main) => {
+      current = url
+      listeners.get("framenavigated")?.(frame)
+    }
+    return { page, navigate, listeners }
+  }
+
+  test("a click that changes route emits a url event with the new address", () => {
+    const { page, navigate } = navPage("http://127.0.0.1:4000/invoices")
+    const s = new Scene(tmp(), "a", page as never)
+    s.followAddressBar()
+    navigate("http://127.0.0.1:4000/invoices?sort=due")
+    navigate("http://127.0.0.1:4000/invoices/42")
+    navigate("about:blank", {})
+    expect(s.events.map((e) => [e.type, e.data])).toEqual([
+      ["url", addressFor("/invoices/42", "http://127.0.0.1:4000")],
+    ])
+    expect(s.events[0].data).toBe("127.0.0.1:4000/invoices/42")
+  })
+
+  test("an explicit goto emits only its own address", async () => {
+    const { page, navigate } = navPage("http://127.0.0.1:4000/")
+    const fake = Object.assign(page, {
+      goto: async (url: string) => navigate(url),
+      waitForFunction: async () => {},
+      evaluate: async () => ({ ok: true }),
+    })
+    const s = new Scene(tmp(), "b", fake as never)
+    s.followAddressBar()
+    await s.goto("/settings", "app.example.test/settings")
+    expect(s.events.map((e) => e.data)).toEqual(["app.example.test/settings"])
   })
 })
 
