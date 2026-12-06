@@ -322,8 +322,11 @@ export class PlaidLocalVault {
     const connection: PlaidSealedConnection = {
       connectionId:
         input.connectionId ??
-        existing.connections.find((item) => item.itemId === input.itemId)
-          ?.connectionId ??
+        existing.connections.find(
+          (item) =>
+            item.itemId === input.itemId &&
+            item.environment === input.environment
+        )?.connectionId ??
         randomUUID(),
       itemId: input.itemId,
       accessToken: input.accessToken,
@@ -334,7 +337,10 @@ export class PlaidLocalVault {
     const remaining = existing.connections.filter(
       (item) =>
         item.connectionId !== connection.connectionId &&
-        item.itemId !== connection.itemId
+        !(
+          item.itemId === connection.itemId &&
+          item.environment === connection.environment
+        )
     )
     this.writePayload({
       ...existing,

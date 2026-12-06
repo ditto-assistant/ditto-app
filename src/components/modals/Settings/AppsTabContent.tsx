@@ -788,9 +788,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             onStatusChange={(next) => {
               setPlaidLocalStatus(next)
               if (next === null && !plaidLocalEnabled()) {
-                void plaidLocalClient
-                  .hasLocalData()
-                  .then(setPlaidHasOrphanLocalData)
+                const gen = ++plaidFetchGeneration
+                void plaidLocalClient.hasLocalData().then((hasData) => {
+                  if (gen !== plaidFetchGeneration || plaidLocalEnabled())
+                    return
+                  setPlaidHasOrphanLocalData(hasData)
+                })
               }
             }}
             onLoadErrorChange={setPlaidLocalLoadError}

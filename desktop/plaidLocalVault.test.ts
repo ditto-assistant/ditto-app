@@ -141,5 +141,15 @@ describe("PlaidLocalVault", () => {
     expect(vault.getConnection(first.connectionId)?.accessToken).toBe(
       "access-sandbox-new-token"
     )
+
+    // Same itemId under a different Plaid environment must NOT reuse connectionId.
+    const prod = vault.saveConnection({
+      itemId: "item-reconnect-1",
+      accessToken: "access-production-token",
+      environment: "production",
+      institutionLabel: "Fixture Institution",
+    })
+    expect(prod.connectionId).not.toBe(first.connectionId)
+    expect(vault.listConnections()).toHaveLength(2)
   })
 })

@@ -1461,7 +1461,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
   } finally {
-    clearPlaidLocalForSignOut()
+    await clearPlaidLocalForSignOut()
   }
 })
 
