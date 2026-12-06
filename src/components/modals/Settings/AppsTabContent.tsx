@@ -66,7 +66,9 @@ import {
   listObsidianConnections,
   type ObsidianConnection,
 } from "@/api/obsidian"
-import { FLAG_OBSIDIAN } from "@/api/features"
+import { FLAG_OBSIDIAN, FLAG_PLAID_LOCAL_FIRST } from "@/api/features"
+import { PlaidLocalPanel } from "./PlaidLocalPanel"
+import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -190,6 +192,56 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
+  const [plaidLocalStatus, setPlaidLocalStatus] =
+    createSignal<PlaidLocalStatus | null>(null)
+  const [plaidLocalLoadError, setPlaidLocalLoadError] = createSignal(false)
+  const [plaidHasOrphanLocalData, setPlaidHasOrphanLocalData] =
+    createSignal(false)
+  let plaidFetchGeneration = 0
+  const refreshPlaidLocalStatus = async () => {
+    const gen = ++plaidFetchGeneration
+    if (!plaidLocalEnabled()) {
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      return
+    }
+    try {
+      const res = await plaidLocalClient.status({ flagEnabled: true })
+      if (gen !== plaidFetchGeneration || !plaidLocalEnabled()) return
+      if (res.ok) {
+        setPlaidLocalStatus(res.value)
+        setPlaidLocalLoadError(false)
+      } else {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    } catch {
+      if (gen === plaidFetchGeneration && plaidLocalEnabled()) {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    }
+  }
+  createEffect(plaidLocalEnabled, (enabled) => {
+    if (enabled) {
+      setPlaidHasOrphanLocalData(false)
+      void refreshPlaidLocalStatus()
+    } else {
+      const gen = ++plaidFetchGeneration
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      void plaidLocalClient.hasLocalData().then((hasData) => {
+        if (gen !== plaidFetchGeneration || plaidLocalEnabled()) return
+        setPlaidHasOrphanLocalData(hasData)
+        if (!hasData) {
+          setOpenAppId((current) =>
+            current === PLAID_LOCAL_APP_ID ? null : current
+          )
+        }
+      })
+    }
+  })
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
   >([])
@@ -469,6 +521,48 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManage: () => setOpenAppId("obsidian"),
       })
     }
+    if (plaidLocalEnabled() || plaidHasOrphanLocalData()) {
+      const plaid = plaidLocalStatus()
+      const loadFailed = plaidLocalLoadError()
+      const orphanTeardown = !plaidLocalEnabled() && plaidHasOrphanLocalData()
+      apps.push({
+        slug: PLAID_LOCAL_APP_ID,
+        name: "Plaid (Local)",
+        description: orphanTeardown
+          ? t(
+              msg(
+                "Local bank data is still stored on this device. Open to disconnect and delete."
+              )
+            )
+          : loadFailed
+            ? t(msg("Could not check local Plaid connection. Open to retry."))
+            : plaid?.connected
+              ? t(
+                  msg(
+                    "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
+                  ),
+                  {
+                    accounts: String(plaid.cachedAccountCount),
+                    tx: String(plaid.cachedTransactionCount),
+                  }
+                )
+              : t(
+                  msg(
+                    "Read-only bank accounts and transactions. Data stays on this device."
+                  )
+                ),
+        categories: ["Finance"],
+        icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
+        connected: Boolean(plaid?.connected) || orphanTeardown,
+        status:
+          orphanTeardown || loadFailed || plaid?.lastSyncErrorCode
+            ? "attention"
+            : plaid?.connected
+              ? "connected"
+              : "available",
+        onManage: () => setOpenAppId(PLAID_LOCAL_APP_ID),
+      })
+    }
     apps.push(...officialMcp.apps())
     return apps
   })
@@ -666,6 +760,47 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         />
       </Show>
 
+      <Show when={plaidLocalEnabled() || plaidHasOrphanLocalData()}>
+        <SettingsAppDialog
+          open={openAppId() === PLAID_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<Lock class="h-4 w-4" />} />}
+          name="Plaid (Local)"
+          description={
+            <T>
+              Read-only bank accounts and transactions stored strictly on this
+              device.
+            </T>
+          }
+          status={
+            plaidHasOrphanLocalData() ||
+            plaidLocalLoadError() ||
+            plaidLocalStatus()?.lastSyncErrorCode
+              ? "attention"
+              : plaidLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <PlaidLocalPanel
+            onStatusChange={(next) => {
+              setPlaidLocalStatus(next)
+              if (next === null && !plaidLocalEnabled()) {
+                const gen = ++plaidFetchGeneration
+                void plaidLocalClient.hasLocalData().then((hasData) => {
+                  if (gen !== plaidFetchGeneration || plaidLocalEnabled())
+                    return
+                  setPlaidHasOrphanLocalData(hasData)
+                })
+              }
+            }}
+            onLoadErrorChange={setPlaidLocalLoadError}
+          />
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -698,6 +833,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
+const PLAID_LOCAL_APP_ID = "__plaid_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */

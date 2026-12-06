@@ -153,6 +153,11 @@ export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
 // globally; fails closed while unresolved.
 export const FLAG_MOBILE_EGRESS_TUNNEL = "mobile_egress_tunnel"
 
+// Local-first Plaid financial data (read-only accounts & transactions):
+// OS keychain token storage, AES-256-GCM local SQLite cache, one-tap revoke.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_PLAID_LOCAL_FIRST = "plaid_local_first"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

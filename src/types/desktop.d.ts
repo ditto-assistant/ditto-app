@@ -1,5 +1,12 @@
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
+import type {
+  PlaidLocalDisconnectOutcome,
+  PlaidLocalQueryResult,
+  PlaidLocalResult,
+  PlaidLocalStatus,
+  PlaidLocalSyncResult,
+} from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
 export type DittoDesktopOpenExternalResult =
@@ -219,6 +226,39 @@ export interface DittoDesktopUpdatesAPI {
   onState(callback: (state: unknown) => void): () => void
 }
 
+export interface DittoDesktopPlaidLocalAPI {
+  hasLocalData(): Promise<
+    | { readonly ok: true; readonly hasLocalData: boolean }
+    | { readonly ok: false }
+  >
+  status(options: {
+    flagEnabled: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  configureByoCredentials(options: {
+    flagEnabled: boolean
+    clientId: string
+    secret: string
+  }): Promise<PlaidLocalResult<{ configured: true }>>
+  connect(options: {
+    flagEnabled: boolean
+    environment?: "sandbox" | "production"
+    byoCredentials?: { clientId: string; secret: string }
+  }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  sync(options: {
+    flagEnabled: boolean
+    connectionId?: string
+  }): Promise<PlaidLocalSyncResult>
+  query(options: {
+    flagEnabled: boolean
+    accountId?: string
+    limit?: number
+    days?: number
+    search?: string
+    includePending?: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalQueryResult>>
+  disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
   updates?: DittoDesktopUpdatesAPI
@@ -237,6 +277,7 @@ export interface DittoDesktopAPI {
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
+  plaidLocal?: DittoDesktopPlaidLocalAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>

@@ -52,6 +52,7 @@ import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
+import { registerPlaidLocal } from "./plaidLocalService"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -827,6 +828,23 @@ registerLocalWallet({
   logError: logDesktopError,
 })
 
+const plaidLocalHandle = registerPlaidLocal({
+  trustedSender,
+  isQuitting: () => quitting,
+  openExternal: async (url) => {
+    await shell.openExternal(url)
+  },
+  logError: logDesktopError,
+})
+
+async function clearPlaidLocalForSignOut(): Promise<void> {
+  try {
+    await plaidLocalHandle.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear Plaid local state on sign-out", error)
+  }
+}
+
 desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -880,6 +898,8 @@ desktopIdentityHandle = registerDesktopIdentity({
         "Failed to clear Google Messages state on account switch",
         error
       )
+    } finally {
+      await clearPlaidLocalForSignOut()
     }
   },
 })
@@ -890,6 +910,11 @@ let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
   cancelGoogleMessagesSignIn("closed")
+  try {
+    plaidLocalHandle.shutdown()
+  } catch (error) {
+    logDesktopError("Failed to shut down Plaid local service", error)
+  }
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1444,6 +1469,8 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
+  } finally {
+    await clearPlaidLocalForSignOut()
   }
 })
 
