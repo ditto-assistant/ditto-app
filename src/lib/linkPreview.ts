@@ -26,13 +26,24 @@ const PRIVATE_IPV4_PATTERNS = [
   /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./,
 ]
 
-const URL_IN_TEXT_PATTERN = /https?:\/\/[^\s<>"'`)\]]+/i
+const URL_IN_TEXT_PATTERN = /https?:\/\/(?:[^\s<>"'`()\]]|\([^()\s<>"'`]*\))+/i
+
+/** Truncate by Unicode code points so supplementary characters (emoji) are never split. */
+function truncateCodePoints(
+  input: string,
+  maxLen: number,
+  trimEnd = false
+): string {
+  const chars = Array.from(input)
+  if (chars.length <= maxLen) return input
+  const prefix = chars.slice(0, Math.max(0, maxLen - 1)).join("")
+  return `${trimEnd ? prefix.trimEnd() : prefix}…`
+}
 
 function cleanText(input: string | null | undefined, maxLen = 200): string {
   if (!input) return ""
   const collapsed = input.replace(/\s+/g, " ").trim()
-  if (collapsed.length <= maxLen) return collapsed
-  return `${collapsed.slice(0, maxLen - 1).trimEnd()}…`
+  return truncateCodePoints(collapsed, maxLen, true)
 }
 
 function isLocalOrPrivateHost(rawHost: string): boolean {
@@ -275,7 +286,10 @@ export function parseIntentUrl(rawHref: string): ParsedIntentUrl | null {
   }
 
   if (
-    (host === "threads.net" || host === "www.threads.net") &&
+    (host === "threads.net" ||
+      host === "www.threads.net" ||
+      host === "threads.com" ||
+      host === "www.threads.com") &&
     path === "/intent/post"
   ) {
     return buildIntent(
@@ -322,15 +336,15 @@ export function formatShortPath(rawHref: string, maxLen = 44): string {
   }
   pathname = pathname.replace(/\/+$/, "")
   if (!pathname || pathname === "/") return ""
-  if (pathname.length <= maxLen) return pathname
+  if (Array.from(pathname).length <= maxLen) return pathname
   const segments = pathname.split("/").filter(Boolean)
   if (segments.length >= 2) {
     const first = segments[0]!
     const last = segments[segments.length - 1]!
     const compact = `/${first}/…/${last}`
-    if (compact.length <= maxLen) return compact
+    if (Array.from(compact).length <= maxLen) return compact
   }
-  return `${pathname.slice(0, maxLen - 1)}…`
+  return truncateCodePoints(pathname, maxLen)
 }
 
 export function buildDefaultFaviconUrl(rawHref: string): string | undefined {

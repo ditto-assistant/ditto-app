@@ -1255,9 +1255,10 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     () => ({
       enabled: !!props.linkPreviews,
       rendered: blocks(),
+      streaming: !!props.streaming,
     }),
-    ({ enabled }) => {
-      syncLinkPreviewSlots(enabled)
+    ({ enabled, streaming }) => {
+      syncLinkPreviewSlots(enabled && !streaming)
     }
   )
   const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>

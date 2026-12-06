@@ -100,6 +100,42 @@ describe("parseIntentUrl", () => {
     )
     expect(intent?.targetUrl).toBeUndefined()
   })
+
+  it("preserves balanced parentheses in URLs extracted from intent text", () => {
+    const intent = parseIntentUrl(
+      "https://bsky.app/intent/compose?text=Read+https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FFoo_(bar)"
+    )
+    expect(intent?.targetUrl).toBe("https://en.wikipedia.org/wiki/Foo_(bar)")
+  })
+
+  it("recognizes Threads intent links on threads.com", () => {
+    const intent = parseIntentUrl(
+      "https://threads.com/intent/post?text=Hello+Threads&url=https%3A%2F%2Fexample.com%2Fpost"
+    )
+    expect(intent).toEqual({
+      action: "Post on Threads",
+      siteName: "Threads",
+      targetUrl: "https://example.com/post",
+      text: "Hello Threads",
+    })
+  })
+})
+
+describe("surrogate-pair safe truncation", () => {
+  it("never splits emoji surrogate pairs in paths or intent text", () => {
+    const emojiPath = `https://example.com/${"🚀".repeat(50)}`
+    const fallback = buildCompactLinkFallback(emojiPath)
+    expect(fallback.shortPath).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    expect(fallback.shortPath.endsWith("…")).toBe(true)
+
+    const longEmojiText = "🔥".repeat(260)
+    const intent = parseIntentUrl(
+      `https://x.com/intent/post?text=${encodeURIComponent(longEmojiText)}`
+    )
+    expect(intent?.text).toBeDefined()
+    expect(intent!.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    expect(intent!.text!.endsWith("…")).toBe(true)
+  })
 })
 
 describe("buildCompactLinkFallback", () => {

@@ -397,7 +397,7 @@ describe("chat link preview cards", () => {
     expect(tapEvent.defaultPrevented).toBe(false)
   })
 
-  it("remounts the preview card if streaming morphs a block and clears host children", async () => {
+  it("defers portal mounting while streaming and mounts cleanly once streaming finishes", async () => {
     const url = "https://example.com/streaming-remount"
     fetchDittoAPIMock.mockResolvedValue({
       ok: {
@@ -416,14 +416,16 @@ describe("chat link preview cards", () => {
       </MarkdownRenderer>
     ))
 
-    await waitFor(() => {
-      expect(
-        container.querySelector('[data-testid="link-preview-card"]')
-      ).toBeInTheDocument()
-    })
+    // During streaming: compact placeholder renders, no portal card mounted or fetched yet
+    expect(
+      container.querySelector(".chat-link-preview-placeholder")
+    ).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-testid="link-preview-card"]')
+    ).not.toBeInTheDocument()
+    expect(fetchDittoAPIMock).not.toHaveBeenCalled()
 
-    // Simulate a streaming update that appends text to the same paragraph
-    // (causing patchMarkdownBlocks to morph the paragraph).
+    // Stream finishes after appending more text to the same paragraph
     setText(`Intro ${url} and more streamed words`)
     setStreaming(false)
 
