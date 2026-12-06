@@ -1,4 +1,5 @@
 import type { InfiniteData, QueryClient } from "@tanstack/solid-query"
+import { billingResourcesURL } from "@/api/billingResources"
 import {
   ConnectorMessageSchema,
   type ConnectorMessagesPage,
@@ -129,6 +130,7 @@ type ExpandedEndpointQuery =
 type AccountQuery = "user" | "aiConsent" | "features"
 type FriendsQuery = "friends" | "requests"
 type UsageQuery =
+  | "billing"
   | "providers"
   | "keys"
   | "companies"
@@ -212,7 +214,7 @@ declare global {
       ) => Promise<void>
       /** Refetch one Friends source with one bounded HTTP failure. */
       failFriendsRefetch: (query: FriendsQuery) => Promise<void>
-      /** Clear and replay one query observed by Settings -> Usage. */
+      /** Clear and replay one query observed by the Settings provider-key form. */
       resetUsageQuery: (
         query: UsageQuery,
         companyId?: string,
@@ -842,28 +844,33 @@ export function installSimulatorControls(
     },
     resetUsageQuery: async (source, companyId = "", delayMs = 0) => {
       const [targetKey, path] =
-        source === "providers"
-          ? [["keyStorageProviders"], "/api/v5/key-storage/providers"]
-          : source === "keys"
-            ? [["keyStorage"], "/api/v5/key-storage"]
-            : source === "companies"
-              ? [["companies"], "/api/v5/companies"]
-              : source === "credits"
-                ? [
-                    ["companyCredits", companyId],
-                    `/api/v5/companies/${encodeURIComponent(companyId)}/credits`,
-                  ]
-                : source === "usage"
+        source === "billing"
+          ? [
+              ["billingResources", SIMULATOR_USER_ID, companyId || "personal"],
+              billingResourcesURL(companyId || undefined),
+            ]
+          : source === "providers"
+            ? [["keyStorageProviders"], "/api/v5/key-storage/providers"]
+            : source === "keys"
+              ? [["keyStorage"], "/api/v5/key-storage"]
+              : source === "companies"
+                ? [["companies"], "/api/v5/companies"]
+                : source === "credits"
                   ? [
-                      ["companyUsage", companyId, "leg"],
-                      `/api/v5/companies/${encodeURIComponent(companyId)}/usage?groupBy=leg`,
+                      ["companyCredits", companyId],
+                      `/api/v5/companies/${encodeURIComponent(companyId)}/credits`,
                     ]
-                  : source === "user"
+                  : source === "usage"
                     ? [
-                        ["user", SIMULATOR_USER_ID],
-                        `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`,
+                        ["companyUsage", companyId, "leg"],
+                        `/api/v5/companies/${encodeURIComponent(companyId)}/usage?groupBy=leg`,
                       ]
-                    : [["subscriptionTiers"], "/api/v2/subscriptions"]
+                    : source === "user"
+                      ? [
+                          ["user", SIMULATOR_USER_ID],
+                          `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`,
+                        ]
+                      : [["subscriptionTiers"], "/api/v2/subscriptions"]
       const query = queryClient
         .getQueryCache()
         .getAll()
