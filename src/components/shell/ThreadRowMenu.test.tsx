@@ -149,10 +149,46 @@ describe("ThreadRowMenu", () => {
     expect(mocks.openNewThreadModal).toHaveBeenCalled()
   })
 
+  it.each([
+    { pinned: false, key: "Enter" },
+    { pinned: false, key: " " },
+    { pinned: true, key: "Enter" },
+    { pinned: true, key: " " },
+  ])("selects pin=$pinned with the $key key", async ({ pinned, key }) => {
+    render(() => <ThreadRowMenu session={{ ...session, pinned }} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", {
+      name: pinned ? "Unpin" : "Pin",
+    })
+    item.focus()
+    fireEvent.keyDown(item, { key })
+    flush()
+
+    expect(mocks.updateThread).toHaveBeenCalledExactlyOnceWith("thread-1", {
+      pinned: !pinned,
+    })
+  })
+
+  it("selects Pin once for a mouse release followed by its click", async () => {
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", { name: "Pin" })
+    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    fireEvent.click(item)
+    flush()
+
+    expect(mocks.updateThread).toHaveBeenCalledExactlyOnceWith("thread-1", {
+      pinned: true,
+    })
+  })
+
   it("toggles pinning against the session's current state", async () => {
     render(() => <ThreadRowMenu session={session} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Unpin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
 
     expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
@@ -486,7 +522,10 @@ describe("ThreadRowMenu", () => {
     mocks.updateThread.mockRejectedValueOnce(new Error("PATCH 500"))
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Pin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
 
     const alert = await screen.findByRole("alert")
@@ -499,14 +538,20 @@ describe("ThreadRowMenu", () => {
       .mockResolvedValueOnce(undefined)
     render(() => <ThreadRowMenu session={{ ...session, pinned: true }} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Unpin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
 
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Unpin did not stick. Try again.")
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Unpin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
@@ -529,10 +574,16 @@ describe("ThreadRowMenu", () => {
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Pin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Pin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
     expect(pending).toHaveLength(2)
 
@@ -560,7 +611,10 @@ describe("ThreadRowMenu", () => {
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Pin" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
 
     const alert = await screen.findByRole("alert")
