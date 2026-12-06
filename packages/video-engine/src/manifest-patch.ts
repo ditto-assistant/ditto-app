@@ -371,7 +371,13 @@ export interface PatchResult {
 /** Reads (or starts from {}), patches, validates and atomically writes the manifest. */
 export function patchManifestFile(
   manifest: string,
-  patchFile: string
+  patchFile: string,
+  {
+    confine,
+  }: {
+    /** Extra checks on the patched manifest (the CLI's confinement). */
+    confine?: (after: unknown) => string[]
+  } = {}
 ): PatchResult {
   let ops: unknown
   try {
@@ -406,6 +412,8 @@ export function patchManifestFile(
   const errors = validateManifest(after, {
     confined: process.env.VIDEO_ENGINE_CONFINE === "1",
   })
+  if (!errors.length && confine)
+    for (const e of confine(after)) if (!errors.includes(e)) errors.push(e)
   if (errors.length) return { ok: false, errors }
   try {
     writeFileAtomic(manifest, `${JSON.stringify(after, null, 2)}\n`)

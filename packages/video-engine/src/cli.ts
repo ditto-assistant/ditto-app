@@ -373,13 +373,21 @@ export function simFailure(
  * VIDEO_ENGINE_CONFINE=1 (set by Ditto Desktop): the manifest's output must
  * be a bare .mp4 name and every file it names must resolve, symlinks
  * included, inside the project or work dir. Skill users keep absolute paths.
+ * Returns the violations; [] when confinement is off.
  */
-function confineManifest(a: Args, m: Manifest) {
-  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return
-  const o = m as unknown as Record<string, unknown>
-  const errors = validateManifest(o).filter(
-    (e) => e.startsWith("/output") || e.includes("relative path inside")
+export function confinementErrors(
+  a: Pick<Args, "manifest" | "work">,
+  m: unknown
+): string[] {
+  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return []
+  const errors = validateManifest(m).filter(
+    (e) =>
+      e.startsWith("/output") ||
+      e.includes("relative path inside") ||
+      e === "the manifest must be a JSON object"
   )
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
+  const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]
     .filter((d) => existsSync(d))
     .map((d) => realpathSync(d))
@@ -393,6 +401,11 @@ function confineManifest(a: Args, m: Manifest) {
         errors.push(`${at} resolves outside the project`)
     }
   }
+  return [...new Set(errors)]
+}
+
+function confineManifest(a: Args, m: Manifest) {
+  const errors = confinementErrors(a, m)
   if (errors.length)
     throw new EngineError("usage", `video.json: ${errors.join("; ")}`, 2)
 }
@@ -415,7 +428,12 @@ async function execute(a: Args): Promise<unknown> {
     }
   }
   if (a.command === "manifest-patch") {
-    return patchManifestFile(a.manifest, resolve(a.values["--patch"]))
+    // The patched manifest passes the same confinement as every other
+    // Desktop operation before it is written, so a patch cannot point
+    // music, sfx, intro/outro, stems or output outside the project.
+    return patchManifestFile(a.manifest, resolve(a.values["--patch"]), {
+      confine: (m) => confinementErrors(a, m),
+    })
   }
   if (!existsSync(a.manifest)) {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)

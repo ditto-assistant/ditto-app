@@ -392,6 +392,65 @@ describe("manifest media paths stay in the project", () => {
     return { code: r.exitCode, out: JSON.parse(r.stdout.toString().trim()) }
   }
 
+  const patch = (dir: string, ops: object[]) => {
+    writeFileSync(join(dir, "patch.json"), JSON.stringify(ops))
+    const r = Bun.spawnSync(
+      [
+        BIN,
+        "manifest-patch",
+        dir,
+        "--patch",
+        join(dir, "patch.json"),
+        "--json",
+      ],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, VIDEO_ENGINE_CONFINE: "1" },
+      }
+    )
+    return JSON.parse(r.stdout.toString().trim())
+  }
+
+  test("manifest-patch under VIDEO_ENGINE_CONFINE refuses a symlinked escape", () => {
+    const dir = tmp()
+    const outside = tmp()
+    writeFileSync(join(outside, "track.wav"), "")
+    symlinkSync(outside, join(dir, "music"))
+    const before = JSON.stringify(base)
+    writeFileSync(join(dir, "video.json"), before)
+    const out = patch(dir, [
+      { op: "add", path: "/music", value: { file: "music/track.wav" } },
+    ])
+    expect(out.result.ok).toBe(false)
+    expect(out.result.errors).toContain(
+      "/music/file resolves outside the project"
+    )
+    expect(readFileSync(join(dir, "video.json"), "utf8")).toBe(before)
+  })
+
+  test("manifest-patch under VIDEO_ENGINE_CONFINE refuses absolute and escaping paths", () => {
+    const dir = tmp()
+    const before = JSON.stringify(base)
+    writeFileSync(join(dir, "video.json"), before)
+    for (const [path, value] of [
+      ["/output", "../../escape.mp4"],
+      ["/intro", "/etc/intro.mp4"],
+      ["/sfx", { kit: "../kit" }],
+    ] as const) {
+      const out = patch(dir, [{ op: "add", path, value }])
+      expect(out.result.ok).toBe(false)
+    }
+    expect(readFileSync(join(dir, "video.json"), "utf8")).toBe(before)
+    // A path inside the project still patches.
+    mkdirSync(join(dir, "music"))
+    writeFileSync(join(dir, "music", "track.wav"), "")
+    const ok = patch(dir, [
+      { op: "add", path: "/music", value: { file: "music/track.wav" } },
+    ])
+    expect(ok.result).toEqual({ ok: true, errors: [] })
+  })
+
   test("VIDEO_ENGINE_CONFINE refuses an output with folders", () => {
     const r = confined(tmp(), { ...base, output: "../../escape.mp4" })
     expect(r.code).toBe(2)
