@@ -49,6 +49,7 @@ import {
   type PlaidEnvironment,
   PlaidLocalVault,
   type PlaidPublicConnectionSummary,
+  type PlaidSealedConnection,
   type PlaidStorageBackend,
 } from "./plaidLocalVault"
 
@@ -688,11 +689,31 @@ export class PlaidLocalService {
       }
     }
 
-    const connection = this.vault.getConnection(options.connectionId)
-    if (!connection) {
+    let targets: readonly PlaidSealedConnection[]
+    let credentials: PlaidByoCredentials | null
+    try {
+      if (options.connectionId) {
+        const single = this.vault.getConnection(options.connectionId)
+        targets = single ? [single] : []
+      } else {
+        targets = this.vault.listConnections()
+      }
+      if (targets.length === 0) {
+        return {
+          ok: false,
+          code: "not_connected",
+          cachePreserved: true,
+          cachedAccountCount: 0,
+          cachedTransactionCount: 0,
+          lastSyncedAt: null,
+        }
+      }
+      credentials = this.vault.getByoCredentials()
+    } catch (error) {
+      this.safeLog("Plaid local sync vault read failed", error)
       return {
         ok: false,
-        code: "not_connected",
+        code: "unavailable",
         cachePreserved: true,
         cachedAccountCount: 0,
         cachedTransactionCount: 0,
@@ -700,9 +721,8 @@ export class PlaidLocalService {
       }
     }
 
-    const credentials = this.vault.getByoCredentials()
     if (!credentials) {
-      const pre = this.store.getCacheSummary(connection.connectionId)
+      const pre = this.store.getCacheSummary(options.connectionId)
       return {
         ok: false,
         code: "server_relay_not_enabled",
@@ -717,6 +737,85 @@ export class PlaidLocalService {
     const controller = this.startController()
     const attemptIso = new Date(this.now()).toISOString()
 
+    let totalAdded = 0
+    let totalModified = 0
+    let totalRemoved = 0
+    let anyHasMore = false
+    let firstErrorCode: PlaidLocalErrorCode | null = null
+
+    try {
+      for (const connection of targets) {
+        if (
+          generation !== this.revocationGeneration ||
+          controller.signal.aborted
+        ) {
+          firstErrorCode ??= "cancelled"
+          break
+        }
+        const single = await this.syncSingleConnection(
+          connection,
+          credentials,
+          generation,
+          controller,
+          attemptIso
+        )
+        if (single.ok) {
+          totalAdded += single.addedCount
+          totalModified += single.modifiedCount
+          totalRemoved += single.removedCount
+          anyHasMore = anyHasMore || single.hasMore
+        } else {
+          firstErrorCode ??= single.code
+          if (single.code === "cancelled") break
+        }
+      }
+    } finally {
+      this.finishController(controller)
+    }
+
+    const summary = this.store.getCacheSummary(options.connectionId)
+    if (firstErrorCode) {
+      return {
+        ok: false,
+        code: firstErrorCode,
+        cachePreserved: true,
+        cachedAccountCount: summary.accountCount,
+        cachedTransactionCount: summary.transactionCount,
+        lastSyncedAt: summary.lastSyncedAt,
+      }
+    }
+
+    return {
+      ok: true,
+      value: {
+        synced: true,
+        addedCount: totalAdded,
+        modifiedCount: totalModified,
+        removedCount: totalRemoved,
+        accountCount: summary.accountCount,
+        transactionCount: summary.transactionCount,
+        hasMore: anyHasMore,
+        lastSyncedAt: attemptIso,
+      },
+    }
+  }
+
+  private async syncSingleConnection(
+    connection: PlaidSealedConnection,
+    credentials: PlaidByoCredentials,
+    generation: number,
+    controller: AbortController,
+    attemptIso: string
+  ): Promise<
+    | {
+        readonly ok: true
+        readonly addedCount: number
+        readonly modifiedCount: number
+        readonly removedCount: number
+        readonly hasMore: boolean
+      }
+    | { readonly ok: false; readonly code: PlaidLocalErrorCode }
+  > {
     try {
       const priorState = this.store.getSyncState(connection.connectionId)
       let cursor = priorState?.cursor ?? undefined
@@ -812,15 +911,7 @@ export class PlaidLocalService {
         generation !== this.revocationGeneration ||
         controller.signal.aborted
       ) {
-        const post = this.store.getCacheSummary(connection.connectionId)
-        return {
-          ok: false,
-          code: "cancelled",
-          cachePreserved: true,
-          cachedAccountCount: post.accountCount,
-          cachedTransactionCount: post.transactionCount,
-          lastSyncedAt: post.lastSyncedAt,
-        }
+        return { ok: false, code: "cancelled" }
       }
 
       this.store.applySyncBatch({
@@ -833,19 +924,12 @@ export class PlaidLocalService {
         syncedAt: attemptIso,
       })
 
-      const summary = this.store.getCacheSummary(connection.connectionId)
       return {
         ok: true,
-        value: {
-          synced: true,
-          addedCount: added.length,
-          modifiedCount: modified.length,
-          removedCount: removedIds.length,
-          accountCount: summary.accountCount,
-          transactionCount: summary.transactionCount,
-          hasMore,
-          lastSyncedAt: attemptIso,
-        },
+        addedCount: added.length,
+        modifiedCount: modified.length,
+        removedCount: removedIds.length,
+        hasMore,
       }
     } catch (error) {
       const code: PlaidLocalErrorCode =
@@ -860,17 +944,7 @@ export class PlaidLocalService {
       } catch {
         // Never mask the sync failure if state recording fails.
       }
-      const preserved = this.store.getCacheSummary(connection.connectionId)
-      return {
-        ok: false,
-        code,
-        cachePreserved: true,
-        cachedAccountCount: preserved.accountCount,
-        cachedTransactionCount: preserved.transactionCount,
-        lastSyncedAt: preserved.lastSyncedAt,
-      }
-    } finally {
-      this.finishController(controller)
+      return { ok: false, code }
     }
   }
 

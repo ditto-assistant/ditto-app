@@ -601,4 +601,99 @@ describe("PlaidLocalService", () => {
     expect(existsSync(service.vault.file)).toBe(false)
     expect(existsSync(service.store.dbPath)).toBe(false)
   })
+
+  it("syncs all saved connections across environments when connectionId is omitted", async () => {
+    const syncedHosts: string[] = []
+    const service = new PlaidLocalService({
+      dir,
+      cipher: makeFakeCipher(),
+      platform: "darwin",
+      fetchImpl: async (input) => {
+        const url = new URL(
+          typeof input === "string" ? input : input.toString()
+        )
+        if (url.pathname === "/transactions/sync") {
+          syncedHosts.push(url.hostname)
+          const envTag = url.hostname.startsWith("sandbox") ? "sb" : "prod"
+          return new Response(
+            JSON.stringify({
+              accounts: [],
+              added: [
+                {
+                  transaction_id: `tx-${envTag}-1`,
+                  account_id: `acct-${envTag}-1`,
+                  date: "2026-12-05",
+                  amount: 12.5,
+                  iso_currency_code: "USD",
+                  name: `Merchant ${envTag}`,
+                  merchant_name: `Merchant ${envTag}`,
+                  pending: false,
+                },
+              ],
+              modified: [],
+              removed: [],
+              next_cursor: `cursor-${envTag}`,
+              has_more: false,
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.pathname === "/accounts/get") {
+          const envTag = url.hostname.startsWith("sandbox") ? "sb" : "prod"
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  account_id: `acct-${envTag}-1`,
+                  name: `Checking ${envTag}`,
+                  mask: "1234",
+                  type: "depository",
+                  subtype: "checking",
+                  balances: {
+                    available: 100,
+                    current: 100,
+                    limit: null,
+                    iso_currency_code: "USD",
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        }
+        return new Response("{}", { status: 200 })
+      },
+      now: () => Date.parse("2026-12-05T19:30:00.000Z"),
+    })
+
+    service.vault.saveByoCredentials({ clientId: "cid", secret: "sec" })
+    service.vault.saveConnection({
+      itemId: "item-shared-1",
+      accessToken: "access-sandbox-multi-1",
+      environment: "sandbox",
+      institutionLabel: "Sandbox Fixture",
+    })
+    service.vault.saveConnection({
+      itemId: "item-shared-1",
+      accessToken: "access-production-multi-1",
+      environment: "production",
+      institutionLabel: "Production Fixture",
+    })
+
+    const syncRes = await service.sync(true)
+    expect(syncRes.ok).toBe(true)
+    if (syncRes.ok) {
+      expect(syncRes.value.addedCount).toBe(2)
+      expect(syncRes.value.accountCount).toBe(2)
+      expect(syncRes.value.transactionCount).toBe(2)
+    }
+    expect(syncedHosts).toEqual(["sandbox.plaid.com", "production.plaid.com"])
+
+    const queried = service.queryAccountsAndRecentTransactions(true)
+    expect(queried.ok).toBe(true)
+    if (queried.ok) {
+      expect(queried.value.accounts).toHaveLength(2)
+      expect(queried.value.transactions).toHaveLength(2)
+    }
+  })
 })
