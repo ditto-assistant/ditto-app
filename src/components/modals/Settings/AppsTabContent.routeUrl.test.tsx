@@ -326,4 +326,34 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     expect(appDetailRouteState()).toBeNull()
     expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
   })
+
+  it("preserves a dialog opened before FLAG_APP_PAGE_URLS resolves and closes it when a later synced route clears", () => {
+    setTestFlags({ chat_connectors: true, app_page_urls: false })
+    renderAppsTab()
+    flush()
+
+    // Open GitHub before FLAG_APP_PAGE_URLS settles as enabled.
+    fireEvent.click(screen.getByRole("button", { name: "Open GitHub" }))
+    flush()
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe(
+      "__github"
+    )
+    expect(appDetailRouteState()).toBeNull()
+
+    // Resolving the flag enabled with a null route must not close the dialog.
+    setTestFlags({ chat_connectors: true, app_page_urls: true })
+    flush()
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe(
+      "__github"
+    )
+
+    // Once a route is synced and then cleared, the dialog closes.
+    setAppDetailRouteState({ appId: "slack", connectionId: null })
+    flush()
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("slack")
+
+    setAppDetailRouteState(null)
+    flush()
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
+  })
 })

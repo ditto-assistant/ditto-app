@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   ArrowDown,
   ArrowUp,
@@ -39,6 +46,7 @@ import { useCloudDiscordDirectory } from "@/hooks/useCloudDiscordDirectory"
 import { useConnectorConnections } from "@/hooks/useConnectorMessages"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
+import { reportScopedProviderLane } from "@/lib/appPageRoutes"
 import {
   type CloudDiscordChannelNode,
   type CloudDiscordEntry,
@@ -272,6 +280,14 @@ export function CloudDiscordPane(props: {
           !isDittoCodeSession(session)
       )
   )
+
+  createEffect(
+    () => ({ sessions: rows(), pending: lane.isPending() }),
+    (snapshot) => {
+      reportScopedProviderLane("discord", snapshot)
+    }
+  )
+  onCleanup(() => reportScopedProviderLane("discord", null))
 
   const hasBotSessions = createMemo(() =>
     rows().some((s) => s.metadata?.source !== "desktop-local")

@@ -3372,4 +3372,70 @@ describe("AppCatalog", () => {
     flush()
     expect(onInvalidRouteApp).not.toHaveBeenCalled()
   })
+
+  it("defers chat and branded native app routes without letting a same-slug Composio lookup preempt or clear them", () => {
+    mocks.lookupApps = [issueApp()]
+    const onInvalidRouteApp = vi.fn()
+    const [nativePending, setNativePending] = createSignal(true)
+    const [nativeApps, setNativeApps] = createSignal<
+      {
+        slug: string
+        name: string
+        description: string
+        categories: string[]
+        connected: boolean
+      }[]
+    >([])
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        routeAppId="slack"
+        nativePending={nativePending()}
+        nativeApps={nativeApps()}
+        onInvalidRouteApp={onInvalidRouteApp}
+      />
+    ))
+    flush()
+    expect(onInvalidRouteApp).not.toHaveBeenCalled()
+
+    setNativeApps([
+      {
+        slug: "slack",
+        name: "Slack",
+        description: "Chat app",
+        categories: ["Communication"],
+        connected: true,
+      },
+    ])
+    setNativePending(false)
+    flush()
+    expect(onInvalidRouteApp).not.toHaveBeenCalled()
+  })
+
+  it("closes the review panel when a route-opened unconnected app route is cleared", () => {
+    mocks.lookupApps = [apps[2]]
+    const [routeAppId, setRouteAppId] = createSignal<string | undefined>(
+      "notion"
+    )
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        routeAppId={routeAppId()}
+        nativePending={false}
+        onOpenRouteApp={vi.fn()}
+        onCloseRouteApp={vi.fn()}
+        onInvalidRouteApp={vi.fn()}
+      />
+    ))
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toBeInTheDocument()
+
+    setRouteAppId(undefined)
+    flush()
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).not.toBeInTheDocument()
+  })
 })

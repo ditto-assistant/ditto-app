@@ -16,6 +16,7 @@ import {
   channels,
   clearLocalSelection,
   discordAccountFilter,
+  DISCORD_BOT_ACCOUNT_FILTER,
   localSelection,
   openLocalConversation,
   setChannels,
@@ -589,6 +590,80 @@ describe("ViewUrlSync app-detail and messaging-app URLs", () => {
     expect(discordAccountFilter()).toBe("all")
     expect(sidebarDrill()).toEqual({ kind: "app", provider: "discord" })
     expect(window.location.pathname).toBe("/messages/discord")
+  })
+
+  it("validates Discord account filters on list-view URL hydration when Discord status is already loaded", () => {
+    setTestFlags({ app_page_urls: true })
+    setChannels({
+      discord: {
+        status: {
+          connected: true,
+          accounts: [{ accountId: "acct-discord-1", connected: true }],
+        },
+        rows: [],
+      },
+    })
+
+    // Stale connection on list view resets to "all".
+    setLocationUrl("/messages/discord?connection=stale-acct&sidebar=open")
+    const first = render(() => <ViewUrlSync />)
+    flush()
+    expect(discordAccountFilter()).toBe("all")
+    first.unmount()
+
+    // Valid connected account is preserved.
+    delete window.__dittoInitialViewHydrated
+    setLocationUrl("/messages/discord?connection=acct-discord-1&sidebar=open")
+    const second = render(() => <ViewUrlSync />)
+    flush()
+    expect(discordAccountFilter()).toBe("acct-discord-1")
+    second.unmount()
+
+    // Bot filter is preserved.
+    delete window.__dittoInitialViewHydrated
+    setLocationUrl(
+      `/messages/discord?connection=${encodeURIComponent(DISCORD_BOT_ACCOUNT_FILTER)}&sidebar=open`
+    )
+    render(() => <ViewUrlSync />)
+    flush()
+    expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
+  })
+
+  it("restores a web cloud Discord conversation from the scoped provider lane when absent from global sessions", () => {
+    setTestFlags({ app_page_urls: true })
+    const cloudDiscordSession: Session = {
+      id: "sess-discord-page2",
+      type: "external",
+      title: "#releases",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-12-05T14:00:00Z",
+      updatedAt: "2026-12-05T15:00:00Z",
+      metadata: {
+        provider: "discord",
+        connectionId: "conn-discord-1",
+        threadId: "D98765",
+      },
+    }
+    reportScopedProviderLane("discord", {
+      sessions: [cloudDiscordSession],
+      pending: false,
+    })
+    setLocationUrl(
+      "/messages/discord/sess-discord-page2?connection=conn-discord-1&source=cloud&sidebar=open"
+    )
+
+    render(() => <ViewUrlSync />)
+    flush()
+
+    expect(threadId()).toBe("sess-discord-page2")
+    expect(pendingMessagingRoute()).toBeNull()
+    expect(window.location.pathname).toBe(
+      "/messages/discord/sess-discord-page2"
+    )
+    expect(new URLSearchParams(window.location.search).get("source")).toBe(
+      "cloud"
+    )
   })
 
   it("keeps existing /chat/:id and /settings/apps?connect=... deep links working", () => {

@@ -142,12 +142,14 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // first-party integrations get reserved ids that no connector can collide
   // with (the catalog never advertises a bare "github"/"google" connector).
   const [openAppId, setOpenAppIdRaw] = createSignal<string | null>(null)
+  let syncedRouteWhileEnabled = false
   const setOpenAppId = (
     next: string | null | ((current: string | null) => string | null)
   ) => {
     const resolved = typeof next === "function" ? next(openAppId()) : next
     setOpenAppIdRaw(resolved)
     if (appPageUrlsEnabled()) {
+      if (resolved) syncedRouteWhileEnabled = true
       setAppDetailRouteState(
         resolved
           ? { appId: canonicalAppDetailSlug(resolved), connectionId: null }
@@ -628,11 +630,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       plaidSettled,
       branded,
     }) => {
-      if (!enabled) return
-      if (!route) {
-        setOpenAppIdRaw(null)
+      if (!enabled) {
+        syncedRouteWhileEnabled = false
         return
       }
+      if (!route) {
+        if (syncedRouteWhileEnabled) {
+          setOpenAppIdRaw(null)
+        }
+        return
+      }
+      syncedRouteWhileEnabled = true
       const slug = route.appId.trim().toLowerCase()
       if (!slug) {
         setOpenAppIdRaw(null)

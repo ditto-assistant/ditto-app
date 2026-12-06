@@ -1261,27 +1261,44 @@ export const AppCatalog: Component<{
 
   // Hydrate owned native or Composio catalog app detail dialogs from
   // `/settings/apps/:appId` (or `/apps/:appId`) when FLAG_APP_PAGE_URLS is on.
-  // Built-in apps handled directly by AppsTabContent (GitHub, Google Workspace,
-  // legacy Google, Obsidian, Plaid Local) are deferred to AppsTabContent so
-  // Composio catalog lookups never race or invalidate them while loading.
+  // Built-in, chat, and branded MCP apps handled directly by AppsTabContent
+  // are deferred while native lists load or match so Composio catalog lookups
+  // never preempt or invalidate them.
   const routeAppSlug = () => normalizeConnectSlug(props.routeAppId ?? "")
   const isBuiltInRouteApp = () =>
     internalNativeAppIdFromSlug(props.routeAppId ?? "") !== null
+  const isNativeCatalogRoute = () => {
+    const raw = (props.routeAppId ?? "").trim().toLowerCase()
+    const slug = routeAppSlug()
+    if (!raw) return false
+    return (props.nativeApps ?? []).some((app) => {
+      const nativeSlug = app.slug.toLowerCase()
+      return (
+        nativeSlug === raw ||
+        nativeSlug === `mcp-${raw}` ||
+        (Boolean(slug) && matchesComposioConnectSlug(app.slug, slug))
+      )
+    })
+  }
   const routeAppLookup = useComposioApps(() => ({
     slugs: [...new Set([routeAppSlug(), routeAppSlug().replace(/-/g, "_")])],
     limit: 2,
     enabled:
       !!routeAppSlug() &&
+      !props.nativePending &&
       !isBuiltInRouteApp() &&
+      !isNativeCatalogRoute() &&
       !props.openNativeAppId &&
       !rawConnectRequest() &&
       !isComposioCallbackPage(),
   }))
+  let prevRouteAppId: string | undefined
   createEffect(
     () => ({
       routeAppId: props.routeAppId,
       routeSlug: routeAppSlug(),
       isBuiltInRoute: isBuiltInRouteApp(),
+      isNativeRoute: isNativeCatalogRoute(),
       openNative: props.openNativeAppId,
       hasConnectRequest: Boolean(rawConnectRequest()),
       nativePending: Boolean(props.nativePending),
@@ -1298,6 +1315,7 @@ export const AppCatalog: Component<{
       routeAppId,
       routeSlug,
       isBuiltInRoute,
+      isNativeRoute,
       openNative,
       hasConnectRequest,
       nativePending,
@@ -1314,10 +1332,16 @@ export const AppCatalog: Component<{
         if (props.onOpenRouteApp) {
           setManagedAppSlug(undefined, { syncRoute: false })
           setOwnedAppId("", { syncRoute: false })
+          if (prevRouteAppId) {
+            setLinkedApp(undefined)
+            setReviewApp(undefined)
+          }
         }
+        prevRouteAppId = undefined
         return
       }
-      if (openNative || isBuiltInRoute) return
+      prevRouteAppId = routeAppId
+      if (openNative || isBuiltInRoute || isNativeRoute || nativePending) return
       if (!routeSlug) {
         props.onInvalidRouteApp?.()
         return
@@ -1331,7 +1355,7 @@ export const AppCatalog: Component<{
         setOwnedAppId(matchedOwned.id, { syncRoute: false })
         return
       }
-      if (nativePending || ownedPending) return
+      if (ownedPending) return
       if (lookupError) {
         props.onInvalidRouteApp?.()
         return

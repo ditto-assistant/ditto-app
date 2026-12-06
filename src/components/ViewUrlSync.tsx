@@ -474,6 +474,16 @@ export default function ViewUrlSync() {
           setSidebarDrill(drillForMessagingProvider(route.provider))
           if (route.provider === "discord" && route.connectionId) {
             setDiscordAccountFilter(route.connectionId)
+            const status = untrack(channels).discord?.status
+            if (
+              status &&
+              route.connectionId !== DISCORD_BOT_ACCOUNT_FILTER &&
+              !connectedLocalAccounts(status).some(
+                (acct) => acct.accountId === route.connectionId
+              )
+            ) {
+              setDiscordAccountFilter("all")
+            }
           }
           if (route.conversationId) {
             setPendingMessagingRoute(route)
