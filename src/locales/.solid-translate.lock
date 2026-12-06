@@ -61089,6 +61089,26 @@
     "Use Discord chats across web and mobile": {
       "hash": "7a6e5546c8481e2d",
       "source": "Use Discord chats across web and mobile"
+    },
+    "App actions": {
+      "hash": "2c496ac4ee78b6a6",
+      "source": "App actions"
+    },
+    "App actions for {{name}}": {
+      "hash": "f21e79c7a1037cee",
+      "source": "App actions for {{name}}"
+    },
+    "App published": {
+      "hash": "5d3d754ad01c4531",
+      "source": "App published"
+    },
+    "Choose another file, or try opening this one again.": {
+      "hash": "5d367f8c670a075b",
+      "source": "Choose another file, or try opening this one again."
+    },
+    "Couldn't publish the app": {
+      "hash": "da480ffa3bff0382",
+      "source": "Couldn't publish the app"
     }
   }
 }

@@ -180,6 +180,7 @@ export default function FilePreview(props: {
   onFullscreenChange?: (fullscreen: boolean) => void
   onOpenInLibrary?: () => void
   onArtifactResolved?: (artifact: AgentArtifact) => void
+  projectActions?: JSX.Element
 }) {
   if (
     import.meta.env.DEV &&
@@ -2245,6 +2246,7 @@ export default function FilePreview(props: {
               Save
             </button>
           </Show>
+          {props.projectActions}
           <div
             class="preview-ribbon"
             role="group"

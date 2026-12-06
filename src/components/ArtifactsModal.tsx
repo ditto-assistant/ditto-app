@@ -2299,13 +2299,17 @@ export const canBeginHippiusPublish = (options: {
 export type LoadableQueryData<T> = {
   isLoading: boolean
   isPending: boolean
+  isError?: boolean
+  isRefetchError?: boolean
   data?: T
 }
 
 export const loadedQueryDataOrNull = <T,>(
   query: LoadableQueryData<T>
 ): T | null =>
-  query.isLoading || query.isPending ? null : (query.data ?? null)
+  query.isLoading || query.isPending || (query.isError && !query.isRefetchError)
+    ? null
+    : (query.data ?? null)
 
 const normalizeHippiusFolderPrefix = (prefix: string) => {
   const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
@@ -7606,12 +7610,27 @@ ${instruction}`
       invalidateAllArtifactQueries()
       void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
-      console.error("Redeploy failed:", err)
-      toast.error(
-        t(msg("Publish failed: {{error}}"), {
-          error: err instanceof Error ? err.message : t(msg("Unknown error")),
-        })
+      if (
+        authUser()?.uid !== uid ||
+        !activeGraphTargetMatches(target, activeGraph())
       )
+        return
+      notifyError(err, t, {
+        operation: t(msg("Couldn't publish the app")),
+        where: t(msg("Files")),
+        onRetry: () => {
+          if (authUser()?.uid !== uid) {
+            toast.error(t(msg("Account changed. Switch back and try again.")))
+            return false
+          }
+          if (
+            !captureArtifactWriteTarget() ||
+            !artifactWriteTargetStillActive(target)
+          )
+            return false
+          return handleRedeployProject(projectDir)
+        },
+      })
     }
   }
 
@@ -7935,7 +7954,7 @@ ${instruction}`
 
             <div class="mt-2 flex min-w-0 items-start">
               <div
-                class="artifact-filter-controls grid w-full min-w-0 grid-cols-3 gap-1.5 sm:grid-cols-6"
+                class="flex w-full min-w-0 flex-wrap gap-1.5"
                 aria-label={t(msg("File filters"))}
               >
                 <For each={filterOptions}>
@@ -7945,13 +7964,15 @@ ${instruction}`
                       onClick={() => setFilter(option.id)}
                       aria-pressed={filter() === option.id ? "true" : "false"}
                       class={cn(
-                        "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "inline-flex min-h-8 min-w-0 max-w-full items-center justify-center rounded-md border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
                           ? "border-construction-highlight/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
-                      <span class="min-w-0 truncate">{t(option.label)}</span>
+                      <span class="min-w-0 [overflow-wrap:anywhere]">
+                        {t(option.label)}
+                      </span>
                     </button>
                   )}
                 </For>
@@ -8359,15 +8380,19 @@ ${instruction}`
                 <AlertCircle class="h-8 w-8 text-destructive" />
                 <div>
                   <p class="text-sm font-medium text-foreground">
-                    <T>Artifact did not load</T>
+                    <T>Couldn't open this file</T>
                   </p>
                   <p class="mt-1 max-w-sm text-xs">
-                    <T>
-                      Ditto opened the artifact viewer, but the artifact detail
-                      request failed.
-                    </T>
+                    <T>Choose another file, or try opening this one again.</T>
                   </p>
                 </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void readQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
               </Show>
             </div>
           </Show>

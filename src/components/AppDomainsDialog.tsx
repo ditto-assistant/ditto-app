@@ -232,17 +232,24 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                   <div class="flex items-start gap-2">
                     <Globe class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <div class="min-w-0 flex-1">
-                      <a
-                        href={domain().url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="inline-flex max-w-full items-center gap-1 break-all text-sm font-medium hover:underline"
+                      <Show
+                        when={domain().status === "active"}
+                        fallback={
+                          <span class="select-text break-all text-sm font-medium">
+                            {domain().hostname}
+                          </span>
+                        }
                       >
-                        {domain().hostname}
-                        <Show when={domain().status === "active"}>
+                        <a
+                          href={domain().url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="inline-flex max-w-full items-center gap-1 break-all text-sm font-medium hover:underline"
+                        >
+                          {domain().hostname}
                           <ExternalLink class="h-3 w-3 shrink-0" />
-                        </Show>
-                      </a>
+                        </a>
+                      </Show>
                       <StatusBadge status={domain().status} />
                     </div>
                     <Show

@@ -12,6 +12,8 @@ import {
   Switch,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import AppDomainsDialog from "@/components/AppDomainsDialog"
+import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { SubjectDirectory } from "@/components/SubjectSurface"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
@@ -212,10 +214,33 @@ export default function FilesSurface() {
                   backLabel={previewBackLabel()}
                   backText={directory.categoryLabel()}
                   onArtifactResolved={directory.noteOpenedArtifact}
+                  projectActions={
+                    <Show
+                      when={
+                        directory.canPublishProjects() &&
+                        directory.previewProject()?.projectType === "app" &&
+                        directory.previewProject()
+                      }
+                    >
+                      {(project) => (
+                        <AppProjectMenu project={project()} preview />
+                      )}
+                    </Show>
+                  }
                 />
               </Loading>
             </Errored>
           </aside>
+        )}
+      </Show>
+      <Show when={directory.appDomainsProject()}>
+        {(project) => (
+          <AppDomainsDialog
+            open
+            onClose={directory.closeAppDomains}
+            projectName={project().name}
+            target={project().target}
+          />
         )}
       </Show>
     </section>
