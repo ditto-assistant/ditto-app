@@ -1312,7 +1312,14 @@ class VideoService {
     const out = path.join(scratch.workDir, `snapshot-${randomUUID()}.jpg`);
     const result = await this.quickEngine(
       "simSnapshot",
-      { url: sim.baseUrl, route: args.route, out, maxBytes: MAX_IMAGE_BYTES, journal: scratch.journal },
+      {
+        url: sim.baseUrl,
+        route: args.route,
+        out,
+        maxBytes: MAX_IMAGE_BYTES,
+        journal: scratch.journal,
+        scenario: sim.scenario,
+      },
       { sim },
     );
     const image = await this.imageContent(result.screenshot || out, scratch.workDir);
@@ -1332,7 +1339,7 @@ class VideoService {
     try {
       const result = await this.quickEngine(
         "simControl",
-        { url: sim.baseUrl, op: args.op, argsFile, journal: scratch.journal },
+        { url: sim.baseUrl, op: args.op, argsFile, journal: scratch.journal, scenario: sim.scenario },
         { sim },
       );
       return { ok: result.ok === true, ...(result.state !== undefined ? { state: result.state } : {}) };
@@ -1401,7 +1408,14 @@ class VideoService {
         try {
           const result = await this.engine.engine(
             "record",
-            { project: project.projectDir, work: project.workDir, url: sim.baseUrl, scenes: args.scenes, journal },
+            {
+              project: project.projectDir,
+              work: project.workDir,
+              url: sim.baseUrl,
+              scenes: args.scenes,
+              journal,
+              scenario: sim.scenario,
+            },
             { signal: controller.signal, onProgress: progress },
           );
           return {

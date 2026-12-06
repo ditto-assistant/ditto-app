@@ -15,11 +15,12 @@ const { spawn } = require("node:child_process");
 //
 //   video-engine scene-compile  <project> --scene S --steps F             -> {file, record}
 //   video-engine manifest-patch <project> --patch F                       -> {ok, errors[]}
-//   video-engine sim-snapshot --sim-url U [--route R] --out F --max-bytes N --journal J
+//   video-engine sim-snapshot --sim-url U [--route R] --out F --max-bytes N --journal J [--scenario S]
 //                                                 -> {a11yTree, screenshot, inflight}
-//   video-engine sim-control  --sim-url U --op O --args F --journal J     -> {ok, state?}
-//   video-engine record  <project> --work W --sim-url U [--scenes a,b] --sim-journal J
+//   video-engine sim-control  --sim-url U --op O --args F --journal J [--scenario S] -> {ok, state?}
+//   video-engine record  <project> --work W --sim-url U [--scenes a,b] --sim-journal J [--scenario S]
 //                                                 -> {scenes[], durationSec, events}
+//   (--scenario: the scenario video_sim_start was given; every page opens with ?scenario=S)
 //   video-engine tts     <project> --work W       -> {lines: [{key, durSec, aligned, source}]}
 //                        (DITTO_TOKEN and DITTO_API_BASE in env, never argv)
 //   video-engine chrome  <project> --work W       -> {dir, variants[]} (before a full build)
@@ -330,7 +331,7 @@ function csv(value) {
 const ENGINE_ARGS = {
   sceneCompile: ({ project, scene, stepsFile }) => ["scene-compile", project, "--scene", scene, "--steps", stepsFile],
   manifestPatch: ({ project, patchFile }) => ["manifest-patch", project, "--patch", patchFile],
-  simSnapshot: ({ url, route, out, maxBytes, journal }) => [
+  simSnapshot: ({ url, route, out, maxBytes, journal, scenario }) => [
     "sim-snapshot",
     "--sim-url",
     url,
@@ -340,8 +341,9 @@ const ENGINE_ARGS = {
     "--max-bytes",
     String(maxBytes),
     ...(journal ? ["--journal", journal] : []),
+    ...(scenario ? ["--scenario", scenario] : []),
   ],
-  simControl: ({ url, op, argsFile, journal }) => [
+  simControl: ({ url, op, argsFile, journal, scenario }) => [
     "sim-control",
     "--sim-url",
     url,
@@ -350,8 +352,9 @@ const ENGINE_ARGS = {
     "--args",
     argsFile,
     ...(journal ? ["--journal", journal] : []),
+    ...(scenario ? ["--scenario", scenario] : []),
   ],
-  record: ({ project, work, url, scenes, journal }) => [
+  record: ({ project, work, url, scenes, journal, scenario }) => [
     "record",
     project,
     "--work",
@@ -360,6 +363,7 @@ const ENGINE_ARGS = {
     url,
     ...(scenes?.length ? ["--scenes", csv(scenes)] : []),
     ...(journal ? ["--sim-journal", journal] : []),
+    ...(scenario ? ["--scenario", scenario] : []),
   ],
   // Video Studio's voice is the engine's tts stage with the ditto provider;
   // the token and API base travel in env (voiceEnv), never argv.

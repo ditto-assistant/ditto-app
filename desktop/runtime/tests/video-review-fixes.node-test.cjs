@@ -908,3 +908,46 @@ test("a second serve-only {port} simulator leaves the repo's other simulators ru
   assert.equal(svc.sims.has(empty.simId), true);
   assert.equal(svc.sims.has(again.simId), true);
 });
+
+test("the start scenario reaches snapshots, controls and recordings", async (t) => {
+  const engine = fakeEngine({
+    simSnapshot: async (options) => {
+      fs.writeFileSync(options.out, "jpg");
+      return { a11yTree: "", screenshot: options.out, inflight: [] };
+    },
+    simControl: async () => ({ ok: true }),
+    record: async () => ({ events: 1, durationSec: 1 }),
+  });
+  const { svc } = await service(t, { engine });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "overdue" }));
+  assert.match(sim.url, /[?&]scenario=overdue/);
+  await svc.call("video_sim_snapshot", { simId: sim.simId, route: "/invoices" });
+  await svc.call("video_sim_control", { simId: sim.simId, op: "clock", args: {} });
+  await settle(svc, await svc.call("video_scene_record", { slug: "launch", simId: sim.simId }));
+  for (const op of ["simSnapshot", "simControl", "record"]) {
+    const call = engine.calls.find((c) => c.op === op);
+    assert.ok(call, `${op} ran`);
+    assert.equal(call.options.scenario, "overdue", op);
+  }
+  // Without a scenario, nothing is passed.
+  svc.jobsByKey.clear();
+  const plain = structured(await svc.call("video_sim_start", { repo: REPO }));
+  engine.calls.length = 0;
+  await svc.call("video_sim_control", { simId: plain.simId, op: "clock", args: {} });
+  assert.equal(engine.calls[0].options.scenario, null);
+});
+
+test("the engine argv carries --scenario only when there is one", () => {
+  const { ENGINE_ARGS } = require("../src/video-engine.cjs");
+  const base = { url: "http://127.0.0.1:3011", out: "/o.jpg", maxBytes: 1048576, journal: "/j" };
+  assert.deepEqual(ENGINE_ARGS.simSnapshot({ ...base, scenario: "overdue" }).slice(-2), ["--scenario", "overdue"]);
+  assert.equal(ENGINE_ARGS.simSnapshot({ ...base, scenario: null }).includes("--scenario"), false);
+  assert.deepEqual(
+    ENGINE_ARGS.simControl({ url: base.url, op: "clock", argsFile: "/a", journal: "/j", scenario: "s" }).slice(-2),
+    ["--scenario", "s"],
+  );
+  assert.deepEqual(
+    ENGINE_ARGS.record({ project: "/p", work: "/w", url: base.url, journal: "/j", scenario: "s" }).slice(-2),
+    ["--scenario", "s"],
+  );
+});
