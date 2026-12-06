@@ -8,9 +8,11 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(git -C "$here" rev-parse --show-toplevel)"
 ex="$(cd "$1" && pwd)"
-slug="$(basename "$ex")"
+# The basename keeps the default work dir readable; a checksum of the real
+# path keeps two projects with the same basename out of each other's work dir.
+slug="$(basename "$ex")-$(cd "$ex" && pwd -P | cksum | cut -d' ' -f1)"
 work="$(mkdir -p "${2:-$repo/.tmp/demo-video/$slug}" && cd "${2:-$repo/.tmp/demo-video/$slug}" && pwd)"
-ve="$here/bin/video-engine"
+ve="${VIDEO_ENGINE_BIN:-$here/bin/video-engine}"
 
 cd "$repo"
 "$ve" tts "$ex" --work "$work"

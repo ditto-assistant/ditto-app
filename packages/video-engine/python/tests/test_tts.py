@@ -394,6 +394,49 @@ class FakeDitto:
         return 200, ditto_response(json.loads(body)["text"])
 
 
+class Redirects(unittest.TestCase):
+    """The real transport never follows a redirect with the credential."""
+
+    def serve(self, handler):
+        srv = HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def test_redirect_is_returned_not_followed(self):
+        seen = []
+
+        class Target(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                self.do_POST()
+
+            def log_message(self, *a):
+                pass
+
+        target = self.serve(Target)
+
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(302)
+                self.send_header("Location", f"{target}/steal")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        origin = self.serve(Redirect)
+        status, _ = tts.urllib_post(f"{origin}/api/v5/tts", {"Authorization": f"Bearer {KEY}"}, b"{}", 5.0)
+        self.assertEqual(status, 302)
+        self.assertEqual(seen, [])
+
+
 class LineProvider(Base):
     def test_line_level_provider_is_rejected_before_any_call(self):
         for top, line in (("elevenlabs", "ditto"), ("ditto", "elevenlabs")):

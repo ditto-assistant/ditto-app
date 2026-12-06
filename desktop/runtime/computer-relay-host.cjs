@@ -141,7 +141,8 @@ function createComputerRelayHost({
 
   // Asks the renderer, the relay's token source, for a current ID token. The
   // link token lasts about an hour, so Video Studio asks before each cloud
-  // call. Resolves null when no answer arrives in time.
+  // call. Resolves null when no answer arrives in time, or at once when no
+  // renderer received the request.
   function requestFreshCredentials() {
     if (closed || !lastCreds) return Promise.resolve(null)
     const { uid, apiBase } = lastCreds
@@ -156,7 +157,10 @@ function createComputerRelayHost({
       }
       pendingTokens.set(requestId, { uid, apiBase, settle })
       try {
-        emit({ type: "token-request", requestId })
+        // emit reports how many renderers it reached. With none, nothing can
+        // answer: settle now and keep the last token rather than wait.
+        const delivered = emit({ type: "token-request", requestId })
+        if (delivered === 0) settle(null)
       } catch (error) {
         logError("Computer relay token request could not be sent", error)
         settle(null)

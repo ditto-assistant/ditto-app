@@ -17,7 +17,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { atomicFs, UnsafeTargetError, writeFileAtomic } from "./atomic-write"
-import { framesFor } from "./inspect"
+import { framesFor, inspect, InspectError, inspectTools } from "./inspect"
 import { patchManifestFile, validateManifest } from "./manifest-patch"
 import { readSimJournal, simGoto, simReady } from "./record-lib"
 import { compileSceneFile } from "./scene-compile"
@@ -52,6 +52,27 @@ describe("writeFileAtomic", () => {
     }) as typeof atomicFs.writeFileSync
     expect(() => writeFileAtomic(join(dir, "a.ts"), "x")).toThrow("disk full")
     expect(readdirSync(dir)).toEqual([])
+  })
+
+  test("writes binary data and keeps the old file when a write dies", () => {
+    const dir = tmp()
+    const out = join(dir, "shot.jpg")
+    const first = Buffer.from([0xff, 0xd8, 0x00, 0x01, 0xff, 0xd9])
+    writeFileAtomic(out, first)
+    expect(readFileSync(out).equals(first)).toBe(true)
+    atomicFs.writeFileSync = ((file: string) => {
+      writeFileSync(file, Buffer.from([0xff, 0xd8]))
+      throw new Error("killed")
+    }) as typeof atomicFs.writeFileSync
+    expect(() => writeFileAtomic(out, Buffer.alloc(4096, 7))).toThrow("killed")
+    expect(readFileSync(out).equals(first)).toBe(true)
+    expect(readdirSync(dir)).toEqual(["shot.jpg"])
+  })
+
+  test("sim snapshot writes its screenshot atomically", () => {
+    const src = readFileSync(resolve(import.meta.dir, "sim.ts"), "utf8")
+    expect(src).toContain("writeFileAtomic(opts.out,")
+    expect(src).not.toMatch(/\bwriteFileSync\(opts\.out/)
   })
 
   test("refuses to replace a symlink", () => {
@@ -130,6 +151,27 @@ describe("readSimJournal", () => {
     expect(() => readSimJournal(f)).toThrow("line 2 is not JSON")
   })
 
+  test("skips a torn final line that has no newline yet", () => {
+    const f = join(tmp(), "sim.journal")
+    const done = JSON.stringify({ op: "clock", args: { t: 1 } })
+    writeFileSync(f, `${done}\n{"op":"scen`)
+    expect(readSimJournal(f)).toEqual([{ op: "clock", args: { t: 1 } }])
+    // A complete record that merely lacks its newline is still read.
+    writeFileSync(f, `${done}\n${done}`)
+    expect(readSimJournal(f)).toHaveLength(2)
+  })
+
+  test("a malformed interior line, or a terminated bad tail, stays fatal", () => {
+    const f = join(tmp(), "sim.journal")
+    const done = JSON.stringify({ op: "clock", args: {} })
+    writeFileSync(f, `{oops\n${done}`)
+    expect(() => readSimJournal(f)).toThrow("line 1 is not JSON")
+    writeFileSync(f, `${done}\n{oops\n`)
+    expect(() => readSimJournal(f)).toThrow("line 2 is not JSON")
+    writeFileSync(f, `${done}\n{"op":"eval","args":{}}`)
+    expect(() => readSimJournal(f)).toThrow("line 2 has an unsupported op")
+  })
+
   test("keeps the supported ops", () => {
     const f = join(tmp(), "sim.journal")
     writeFileSync(f, `${JSON.stringify({ op: "scenario", args: { id: 1 } })}\n`)
@@ -205,6 +247,45 @@ test("sim open closes Chromium when session setup fails", async () => {
   } finally {
     simLauncher.launch = launch
   }
+})
+
+describe("inspect frame extraction", () => {
+  test("rejects an extraction that exits 0 without writing a PNG", () => {
+    const work = tmp()
+    const mp4 = join(work, "cut.mp4")
+    writeFileSync(mp4, "not really an mp4")
+    Bun.spawnSync(["mkdir", "-p", join(work, "build")])
+    writeFileSync(join(work, "build/result.json"), JSON.stringify({ mp4 }))
+    const real = { ...inspectTools }
+    const runs: string[][] = []
+    inspectTools.ffprobeDuration = () => 10
+    inspectTools.ffmpeg = (args: string[]) => {
+      runs.push(args)
+      // Writes the first frame only; the second "succeeds" with no output.
+      if (runs.length === 1) writeFileSync(args[args.length - 1], "png")
+    }
+    try {
+      let error: unknown
+      try {
+        inspect({
+          work,
+          manifest: {},
+          at: "1,2",
+          out: join(work, "s.jpg"),
+          maxBytes: 1 << 20,
+        })
+      } catch (e) {
+        error = e
+      }
+      expect(error).toBeInstanceOf(InspectError)
+      expect((error as InspectError).code).toBe("result_missing")
+      expect((error as Error).message).toContain("t=2s")
+      // It stopped before tiling a sheet with a missing cell.
+      expect(runs.length).toBe(2)
+    } finally {
+      Object.assign(inspectTools, real)
+    }
+  })
 })
 
 describe("inspect --at scenes", () => {
@@ -325,5 +406,36 @@ describe("manifest media paths stay in the project", () => {
     expect(r.out.error.message).toContain(
       "/music/file resolves outside the project"
     )
+  })
+})
+
+describe("make.sh", () => {
+  const MAKE = resolve(import.meta.dir, "../make.sh")
+  const workDirFor = (project: string) => {
+    const stub = join(tmp(), "ve")
+    writeFileSync(stub, '#!/bin/sh\n[ "$1" = tts ] && echo "$4"\nexit 0\n', {
+      mode: 0o755,
+    })
+    const r = Bun.spawnSync(["bash", MAKE, project], {
+      env: { ...process.env, VIDEO_ENGINE_BIN: stub },
+    })
+    expect(r.exitCode).toBe(0)
+    return r.stdout.toString().trim()
+  }
+
+  test("projects with the same basename get distinct default work dirs", () => {
+    const a = join(tmp(), "checkout-demo")
+    const b = join(tmp(), "checkout-demo")
+    Bun.spawnSync(["mkdir", "-p", a, b])
+    const wa = workDirFor(a)
+    const wb = workDirFor(b)
+    try {
+      expect(wa).not.toBe(wb)
+      expect(wa).toContain("/.tmp/demo-video/checkout-demo-")
+      // The same project keeps its work dir across runs.
+      expect(workDirFor(a)).toBe(wa)
+    } finally {
+      Bun.spawnSync(["rm", "-rf", wa, wb])
+    }
   })
 })

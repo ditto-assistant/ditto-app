@@ -211,21 +211,30 @@ export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<Si
  */
 export function readSimJournal(file: string | undefined): { op: SimOp; args: unknown }[] {
   if (!file || !existsSync(file)) return []
-  return readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((l, i) => {
-      let e: unknown
-      try {
-        e = JSON.parse(l)
-      } catch {
-        throw new Error(`simulator journal ${file}: line ${i + 1} is not JSON`)
-      }
-      const op = (e as { op?: unknown } | null)?.op
-      if (typeof e !== "object" || e === null || typeof op !== "string" || !(SIM_OPS as readonly string[]).includes(op))
-        throw new Error(`simulator journal ${file}: line ${i + 1} has an unsupported op`)
-      return e as { op: SimOp; args: unknown }
-    })
+  const text = readFileSync(file, "utf8")
+  const lines = text.split("\n")
+  // Every record ends in "\n". A last line without one may be an append in
+  // progress: skip it when it does not parse. Malformed complete lines stay fatal.
+  const tail = text.endsWith("\n") ? undefined : lines.pop()
+  const entries: { op: SimOp; args: unknown }[] = []
+  const check = (l: string, i: number, torn: boolean) => {
+    let e: unknown
+    try {
+      e = JSON.parse(l)
+    } catch {
+      if (torn) return
+      throw new Error(`simulator journal ${file}: line ${i + 1} is not JSON`)
+    }
+    const op = (e as { op?: unknown } | null)?.op
+    if (typeof e !== "object" || e === null || typeof op !== "string" || !(SIM_OPS as readonly string[]).includes(op))
+      throw new Error(`simulator journal ${file}: line ${i + 1} has an unsupported op`)
+    entries.push(e as { op: SimOp; args: unknown })
+  }
+  lines.forEach((l, i) => {
+    if (l) check(l, i, false)
+  })
+  if (tail) check(tail, lines.length, true)
+  return entries
 }
 
 export async function applySimJournal(page: Page, file = process.env.SIM_CONTROL_JOURNAL) {

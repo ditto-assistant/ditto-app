@@ -74,6 +74,26 @@ function hasChromium() {
 const hasFfmpeg = !!Bun.which("ffmpeg") && !!Bun.which("ffprobe")
 
 describe("manifest-patch", () => {
+  test("rejects prototype-machinery pointer segments", () => {
+    for (const seg of ["__proto__", "constructor", "prototype"]) {
+      for (const op of [
+        { op: "add", path: `/${seg}`, value: { output: "ok.mp4", scenes: [] } },
+        { op: "add", path: `/a/${seg}/x`, value: 1 },
+        { op: "replace", path: `/${seg}`, value: 1 },
+        { op: "test", path: `/${seg}`, value: 1 },
+        { op: "copy", from: `/${seg}`, path: "/b" },
+        { op: "move", from: "/a", path: `/${seg}` },
+      ]) {
+        expect(() => applyPatch({ a: {} }, [op])).toThrow(PatchError)
+      }
+    }
+    // The escaped form decodes to the same name and is refused too.
+    expect(() =>
+      applyPatch({}, [{ op: "add", path: "/__proto__", value: {} }])
+    ).toThrow("is not allowed")
+    const out = applyPatch({}, [{ op: "add", path: "/x", value: 1 }]) as object
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
+  })
   test("applies every RFC 6902 op to a copy", () => {
     const doc = { a: 1, list: [1, 2], o: { "x/y": true } }
     const out = applyPatch(doc, [

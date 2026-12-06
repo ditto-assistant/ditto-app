@@ -464,3 +464,22 @@ class AudioOnlyRebuild(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoudnessFacts(unittest.TestCase):
+    def test_silent_master_is_null_plus_an_issue_and_valid_json(self):
+        silent, info = audio.master(np.zeros((48000, 2)), -16.0, -2.0)
+        facts = audio.loudness_facts(info["lufs"], audio.true_peak_db(silent))
+        self.assertIsNone(facts["lufs"])
+        self.assertEqual(len(facts["issues"]), 1)
+        self.assertIn("lufs", facts["issues"][0])
+        text = json.dumps(facts, allow_nan=False)  # raises on -inf/NaN
+        self.assertNotIn("Infinity", text)
+
+    def test_non_finite_true_peak_is_null_too(self):
+        facts = audio.loudness_facts(float("-inf"), float("nan"))
+        self.assertEqual((facts["lufs"], facts["truePeakDb"], len(facts["issues"])), (None, None, 2))
+        json.dumps(facts, allow_nan=False)
+
+    def test_finite_values_are_rounded_with_no_issue(self):
+        self.assertEqual(audio.loudness_facts(-16.0049, -1.234), {"issues": [], "lufs": -16.0, "truePeakDb": -1.23})

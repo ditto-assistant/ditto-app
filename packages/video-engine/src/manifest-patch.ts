@@ -23,11 +23,23 @@ export function parsePointer(pointer: string): string[] {
   if (!pointer.startsWith("/")) {
     throw new PatchError(`${JSON.stringify(pointer)} is not a JSON Pointer`)
   }
-  return pointer
+  const tokens = pointer
     .slice(1)
     .split("/")
     .map((t) => t.replace(/~1/g, "/").replace(/~0/g, "~"))
+  // These name the object machinery, not manifest members: assigning
+  // `__proto__` swaps the prototype, so inherited fields could pass
+  // validation and then vanish from the written JSON.
+  const bad = tokens.find((t) => FORBIDDEN_SEGMENTS.has(t))
+  if (bad !== undefined) {
+    throw new PatchError(
+      `${JSON.stringify(pointer)}: the segment ${JSON.stringify(bad)} is not allowed`
+    )
+  }
+  return tokens
 }
+
+const FORBIDDEN_SEGMENTS = new Set(["__proto__", "constructor", "prototype"])
 
 type Container = Record<string, unknown> | unknown[]
 
@@ -80,7 +92,15 @@ function add(doc: unknown, path: string, value: unknown): unknown {
   const last = tokens[tokens.length - 1]
   if (Array.isArray(parent))
     parent.splice(arrayIndex(parent, last, true), 0, value)
-  else parent[last] = value
+  // An own data property even for a name the prototype chain defines a
+  // setter for; parsePointer already refuses the dangerous ones.
+  else
+    Object.defineProperty(parent, last, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
   return doc
 }
 

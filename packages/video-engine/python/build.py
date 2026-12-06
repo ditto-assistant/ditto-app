@@ -206,5 +206,8 @@ else:
     sys.exit(f"could not bring the AAC true peak under {MAX_DBTP} dBTP (last {tp:.2f})")
 print(f"total {TOTAL:.2f}s -> {out}  ({info['lufs']} LUFS, AAC true peak {tp:.2f} dBTP, 48 kHz)\ncaptions -> {srt}")
 # The same facts for callers (the video-engine CLI): build/result.json.
+# allow_nan=False: a silent master's -inf becomes null plus an issue, never
+# the -Infinity token that JSON.parse rejects.
 (TMP / "result.json").write_text(json.dumps({"mp4": str(out), "srt": str(srt), "durationSec": round(float(vid_len), 3),
-                                             "lufs": info["lufs"], "truePeakDb": round(float(tp), 2), "audioOnly": AUDIO_ONLY}, indent=1))
+                                             **audio.loudness_facts(info["lufs"], tp), "audioOnly": AUDIO_ONLY},
+                                            indent=1, allow_nan=False))
