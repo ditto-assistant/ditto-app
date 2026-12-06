@@ -15,6 +15,9 @@ const { ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video
 // outcome attaches to the job that is already running.
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+// Scene names follow the engine and manifest (scene-compile SCENE_NAME):
+// letters, digits, - and _, e.g. "s1_intro". Still a single path segment.
+const SCENE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REPO_KEY = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_.-]{1,100}$/;
 const SIM_ID = /^sim_[a-f0-9]{32}$/;
 const JOB_ID = /^job_[a-f0-9]{32}$/;
@@ -103,7 +106,7 @@ const TOOL_DEFS = [
     properties: {
       slug: SLUG_PROP,
       repo: REPO_PROP,
-      scene: strProp("Scene name.", { pattern: SLUG.source }),
+      scene: strProp("Scene name: letters, digits, - and _.", { pattern: SCENE_NAME.source }),
       steps: { type: "array", items: { type: "object" } },
     },
     required: ["slug", "scene", "steps"],
@@ -125,7 +128,7 @@ const TOOL_DEFS = [
       slug: SLUG_PROP,
       repo: REPO_PROP,
       simId: SIM_PROP,
-      scenes: { type: "array", items: { type: "string", pattern: SLUG.source } },
+      scenes: { type: "array", items: { type: "string", pattern: SCENE_NAME.source } },
     },
     required: ["slug", "simId"],
   },
@@ -1268,7 +1271,9 @@ class VideoService {
   // ---- project tools -------------------------------------------------------
 
   async sceneWrite(args) {
-    const scene = this.slugOf(args.scene, "scene");
+    if (typeof args.scene !== "string" || !SCENE_NAME.test(args.scene))
+      fail("video_invalid_slug", `scene must match ${SCENE_NAME.source}.`);
+    const scene = args.scene;
     if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 500)
       fail("video_invalid_arguments", "steps must be a non-empty array of at most 500 steps.");
     this.requireDeps(["video-engine"]);
@@ -1300,7 +1305,7 @@ class VideoService {
 
   async sceneRecord(args) {
     const sim = this.sim(args.simId);
-    if (args.scenes !== undefined && (!Array.isArray(args.scenes) || args.scenes.some((s) => !SLUG.test(String(s)))))
+    if (args.scenes !== undefined && (!Array.isArray(args.scenes) || args.scenes.some((s) => typeof s !== "string" || !SCENE_NAME.test(s))))
       fail("video_invalid_arguments", "scenes must be scene names.");
     const project = await this.project({ ...args, repo: args.repo ?? sim.repo });
     if (project.repo !== sim.repo) fail("video_invalid_arguments", "The simulator belongs to another repo.");
@@ -1343,7 +1348,12 @@ class VideoService {
   async voiceRender(args) {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "uv"]);
-    if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop so narration can bill your account.");
+    // Only the ditto provider bills the user and needs their token. Kokoro
+    // (also the engine's default without a tts block) runs on this Mac, so a
+    // local narration works signed out and never sees the token.
+    const billed = (await ttsProvider(project.projectDir)) === "ditto";
+    if (billed && !this.credentials)
+      fail("video_auth_required", "Sign in to Ditto Desktop so narration can bill your account.");
     const inputs = await fingerprintDir(project.projectDir);
     const job = await this.startJob(
       "video_voice_render",
@@ -1351,7 +1361,7 @@ class VideoService {
       { inputs },
       async ({ signal, progress }) => {
         // Long sessions outlive the relay's token; fetch a current one.
-        const credentials = await this.freshCredentials();
+        const credentials = billed ? await this.freshCredentials() : null;
         return this.engine
           .engine(
             "voice",
@@ -1360,8 +1370,7 @@ class VideoService {
               signal,
               onProgress: progress,
               // The token reaches the child through its env only.
-              extraEnv: voiceEnv(credentials),
-              secrets: [credentials.token],
+              ...(credentials ? { extraEnv: voiceEnv(credentials), secrets: [credentials.token] } : {}),
             },
           )
           .then((result) => ({
@@ -1408,13 +1417,19 @@ class VideoService {
     if (args.audioOnly !== undefined && typeof args.audioOnly !== "boolean")
       fail("video_invalid_arguments", "audioOnly must be a boolean.");
     const project = await this.project(args);
-    this.requireDeps(["video-engine", "uv", "ffmpeg"]);
+    const audioOnly = args.audioOnly === true;
+    // A full build composites the recording into browser chrome, which the
+    // engine's chrome stage renders with Chromium; an audio-only remix keeps
+    // the picture it already has.
+    this.requireDeps(audioOnly ? ["video-engine", "uv", "ffmpeg"] : ["video-engine", "uv", "ffmpeg", "chromium"]);
     const inputs = await fingerprintDir(project.projectDir);
     const job = await this.startJob(
       "video_cut_build",
       `${project.repo}#${project.slug}`,
-      { audioOnly: args.audioOnly === true, inputs },
+      { audioOnly, inputs },
       async ({ signal, progress }) => {
+        if (!audioOnly)
+          await this.engine.engine("chrome", { project: project.projectDir, work: project.workDir }, { signal });
         const result = await this.engine.engine(
           "build",
           { project: project.projectDir, work: project.workDir, audioOnly: args.audioOnly === true },
@@ -1576,6 +1591,20 @@ class VideoService {
       },
     );
     return this.jobResult(job);
+  }
+}
+
+// The narration provider video.json asks for: tts.provider, or "kokoro"
+// without a tts block (python/tts.py). null when the manifest is unreadable;
+// the engine then reports the problem.
+async function ttsProvider(projectDir) {
+  try {
+    const manifest = JSON.parse(await fsp.readFile(path.join(projectDir, "video.json"), "utf8"));
+    const tts = manifest?.tts;
+    if (!tts || typeof tts !== "object") return "kokoro";
+    return typeof tts.provider === "string" ? tts.provider : "elevenlabs";
+  } catch {
+    return null;
   }
 }
 

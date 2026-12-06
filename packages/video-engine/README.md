@@ -90,6 +90,8 @@ Each step has exactly one action:
     "min": 40,
     "max": 95
   },
+  { "type": "12", "into": { "label": "Quantity" }, "clear": true },
+  { "select": { "label": "Client" }, "option": "Tidewater Ceramics" },
   { "hold": 800 },
   { "scroll": { "text": "Result" }, "block": "center" },
   { "ev": "success" },
@@ -99,7 +101,8 @@ Each step has exactly one action:
 
 A target is one of `{role, name?, exact?}`, `{text, exact?}`, `{label}`,
 `{placeholder}`, `{testId}` or `{css}`, with an optional `nth` (default: the
-first match). `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
+first match). `select` chooses an option of a native `<select>` by its label,
+and `type` with `clear` empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
 `success`, `card`, `answer`, `message`); `url` navigates inside the simulator
 and logs the address bar change (`show`, default host + path). Unknown keys,
 other origins and out-of-range numbers fail with `invalid_steps` (exit 2), and

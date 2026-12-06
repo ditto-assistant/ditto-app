@@ -22,6 +22,7 @@ const { spawn } = require("node:child_process");
 //                                                 -> {scenes[], durationSec, events}
 //   video-engine tts     <project> --work W       -> {lines: [{key, durSec, aligned, source}]}
 //                        (DITTO_TOKEN and DITTO_API_BASE in env, never argv)
+//   video-engine chrome  <project> --work W       -> {dir, variants[]} (before a full build)
 //   video-engine build   <project> --work W [--audio-only]
 //                                                 -> {mp4, srt, durationSec, lufs, truePeakDb, audioOnly}
 //   video-engine inspect <project> --work W --at 1.5,3|scenes --out F --max-bytes N
@@ -140,11 +141,29 @@ function parseEnvelope(stdout) {
   return value;
 }
 
+// The last lines a failed stage wrote to stderr (a Python traceback ends with
+// the exception), so "build exited with code 1" says why. Scrubbed like the
+// message.
+const STAGE_TAIL_LINES = 3;
+const STAGE_TAIL_CHARS = 600;
+function stageTail(stderr, secrets, home) {
+  const lines = redact(stderr, secrets, home)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("{"));
+  const tail = lines.slice(-STAGE_TAIL_LINES).join(" | ");
+  return tail.length > STAGE_TAIL_CHARS ? `…${tail.slice(-STAGE_TAIL_CHARS)}` : tail;
+}
+
 // Maps an engine error to a Video Studio error. Only a missing dependency
 // keeps its own code; its message names the install command.
-function engineError(error, secrets, home = os.homedir()) {
+function engineError(error, secrets, home = os.homedir(), stderr = "") {
   const code = typeof error?.code === "string" ? error.code : "internal";
-  const fullMessage = redact(typeof error?.message === "string" ? error.message : "", secrets, home).trim();
+  let fullMessage = redact(typeof error?.message === "string" ? error.message : "", secrets, home).trim();
+  if (code === "step_failed" || code === "internal") {
+    const tail = stageTail(stderr, secrets, home);
+    if (tail) fullMessage = `${fullMessage} (${tail})`;
+  }
   // The install hint can sit past the cut, so read it from the whole message.
   const install = /install it with: (.+)$/m.exec(fullMessage)?.[1]?.trim();
   const message = fullMessage.slice(0, 2000);
@@ -275,7 +294,7 @@ function runProcess(
           return;
         }
         if (env?.ok === false) {
-          reject(engineError(env.error, secrets, home));
+          reject(engineError(env.error, secrets, home, stderr));
           return;
         }
       }
@@ -345,6 +364,7 @@ const ENGINE_ARGS = {
   // Video Studio's voice is the engine's tts stage with the ditto provider;
   // the token and API base travel in env (voiceEnv), never argv.
   voice: ({ project, work }) => ["tts", project, "--work", work],
+  chrome: ({ project, work }) => ["chrome", project, "--work", work],
   build: ({ project, work, audioOnly }) => ["build", project, "--work", work, ...(audioOnly ? ["--audio-only"] : [])],
   inspect: ({ project, work, at, out, maxBytes }) => [
     "inspect",
