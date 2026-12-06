@@ -9,12 +9,12 @@ const OPERATIONS = Object.freeze([
   "status",
   "link",
   "unlink",
-  "token",
   "update-token",
+  "token",
 ])
+const CONTROL_ACTIONS = new Set(["take-over", "hand-back", "resume"])
 // How long a token request waits for the renderer before the last token is used.
 const TOKEN_REQUEST_MS = 10_000
-const CONTROL_ACTIONS = new Set(["take-over", "hand-back", "resume"])
 const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 
 const TRUSTED_API_HOST_RE =
@@ -41,6 +41,17 @@ function isAllowedApiBase(raw, allowLocal = false) {
     (parsed.protocol === "http:" || parsed.protocol === "https:") &&
     (host === "localhost" || host === "127.0.0.1" || host === "::1")
   return trusted || local
+}
+
+// A relay bearer token: 20..10000 characters with no CR/LF, so it cannot
+// smuggle extra header lines into the relay handshake.
+function isValidRelayToken(token) {
+  return (
+    typeof token === "string" &&
+    token.length >= 20 &&
+    token.length <= 10_000 &&
+    !/[\r\n]/.test(token)
+  )
 }
 
 function createComputerRelayHost({
@@ -233,6 +244,7 @@ function createComputerRelayHost({
     }
     // Narration and Library delivery call the API with the same token, and
     // ask for a current one before each call.
+    video?.setAccount?.(creds.uid)
     video?.setCredentials?.({ token: creds.token, apiBase: creds.apiBase })
     video?.setCredentialRefresher?.(requestFreshCredentials)
 
@@ -264,7 +276,8 @@ function createComputerRelayHost({
       return status()
     }
     if (relay) {
-      relay.stop()
+      // A re-link replaces the relay, not Video Studio: keep its jobs.
+      relay.stop(undefined, { keepJobs: true })
     }
     const liveStream = new ComputerLiveStreamManager({
       hostId: resolvedHostId,
@@ -348,15 +361,38 @@ function createComputerRelayHost({
       return { ok: true, value: next }
     }
 
+    if (operation === "update-token") {
+      const [uid, token, apiBase] = args
+      if (
+        typeof uid !== "string" ||
+        !isValidRelayToken(token) ||
+        typeof apiBase !== "string" ||
+        !isAllowedApiBase(apiBase, allowLocal)
+      ) {
+        return INVALID
+      }
+      if (
+        !lastCreds ||
+        lastCreds.uid !== uid ||
+        lastCreds.apiBase !== apiBase
+      ) {
+        return {
+          ok: false,
+          code: "credentials_mismatch",
+          error: "Relay credentials do not match the active link.",
+        }
+      }
+      lastCreds = { uid, token, apiBase }
+      videoService()?.setCredentials?.({ token, apiBase })
+      return { ok: true, value: status() }
+    }
+
     if (operation === "token") {
       const [requestId, uid, token, apiBase] = args
       if (
         typeof requestId !== "string" ||
         typeof uid !== "string" ||
-        typeof token !== "string" ||
-        token.length < 20 ||
-        token.length > 10_000 ||
-        /[\r\n]/.test(token) ||
+        !isValidRelayToken(token) ||
         typeof apiBase !== "string" ||
         !isAllowedApiBase(apiBase, allowLocal)
       ) {
@@ -380,40 +416,12 @@ function createComputerRelayHost({
       pending.settle({ token, apiBase })
       return { ok: true }
     }
-    if (operation === "update-token") {
-      const [uid, token, apiBase] = args
-      if (
-        typeof uid !== "string" ||
-        typeof token !== "string" ||
-        token.length < 20 ||
-        token.length > 10_000 ||
-        /[\r\n]/.test(token) ||
-        typeof apiBase !== "string" ||
-        !isAllowedApiBase(apiBase, allowLocal)
-      ) {
-        return INVALID
-      }
-      if (
-        !lastCreds ||
-        lastCreds.uid !== uid ||
-        lastCreds.apiBase !== apiBase
-      ) {
-        return {
-          ok: false,
-          code: "credentials_mismatch",
-          error: "Relay credentials do not match the active link.",
-        }
-      }
-      lastCreds = { uid, token, apiBase }
-      // Video Studio's cloud calls (narration, Library upload) use the same token.
-      videoService()?.setCredentials?.({ token, apiBase })
-      return { ok: true, value: status() }
-    }
 
     if (operation === "unlink") {
       lastCreds = null
       dropTokenRequests()
       videoService()?.setCredentials?.(null)
+      videoService()?.setAccount?.(null)
       suspended = false
       stopRelay(
         "Cloud chats are disconnected.",
@@ -576,6 +584,32 @@ function createComputerRelayHost({
     stopForSuspend() {
       suspended = true
       stopRelay("Mac is asleep or locked; computer relay paused.")
+    },
+    // Links again with the last credentials when the relay is down, e.g.
+    // after Video Studio is turned on while it was the only reason to be up.
+    // A terminal state (revoked, replaced, disabled) or sleep keeps it down.
+    async relink() {
+      if (closed || suspended || !lastCreds) return status()
+      const current = status()
+      if (current.revoked || current.replaced || current.disabled) {
+        return current
+      }
+      if (current.connected || current.connecting) return current
+      // The link token may be an hour old by now: ask the renderer for a
+      // current one (the "token" answer updates lastCreds) before linking.
+      await requestFreshCredentials()
+      if (closed || suspended || !lastCreds) return status()
+      const latest = status()
+      if (
+        latest.revoked ||
+        latest.replaced ||
+        latest.disabled ||
+        latest.connected ||
+        latest.connecting
+      ) {
+        return latest
+      }
+      return linkWithCreds(lastCreds)
     },
     async resumeAfterSuspend() {
       suspended = false

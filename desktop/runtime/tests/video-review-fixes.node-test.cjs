@@ -687,3 +687,195 @@ test("a lockfile without node_modules names the install command", async (t) => {
     assert.equal(spawned, 0);
   }
 });
+
+// ---- hardening batch 2 (DITTO-3594) -----------------------------------------
+
+test("a non-Node simulator skips the node_modules preflight", async (t) => {
+  const { commands, spawnImpl } = recordingSpawn();
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "python3 -m http.server {port} --bind 127.0.0.1"\n',
+    files: { "package-lock.json": "{}\n" },
+    spawnImpl,
+    allocatePortImpl: async () => 43130,
+  });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO }));
+  assert.match(sim.simId, /^sim_/);
+  assert.deepEqual(commands, ["python3 -m http.server 43130 --bind 127.0.0.1"]);
+});
+
+test("a Node command inside a compound serve still requires node_modules", async (t) => {
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "cd web && npx vite --port {port}"\n',
+    files: { "package-lock.json": "{}\n" },
+  });
+  assert.equal(structured(await svc.call("video_sim_start", { repo: REPO })).code, "video_dependency_missing");
+});
+
+test("a {port} rebuild stops the repo's previous simulator before building", async (t) => {
+  const order = [];
+  let ports = 43140;
+  const spawnImpl = (_sh, argv) => {
+    order.push(`spawn:${argv[1]}`);
+    const child = fakeChild();
+    if (argv[1].includes("sim:build")) setImmediate(() => child.emit("close", 0));
+    return child;
+  };
+  const { svc } = await service(t, {
+    config: PORT_CONFIG,
+    files: { "pnpm-lock.yaml": "lockfileVersion: 9\n", "node_modules/.keep": "" },
+    spawnImpl,
+    allocatePortImpl: async () => ports++,
+  });
+  const stopSim = svc.stopSim.bind(svc);
+  svc.stopSim = (id, reason) => {
+    order.push(`stop:${reason}`);
+    return stopSim(id, reason);
+  };
+  const first = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "empty" }));
+  order.length = 0;
+  const second = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "full" }));
+  assert.notEqual(first.simId, second.simId);
+  assert.equal(svc.sims.has(first.simId), false);
+  assert.deepEqual(order.slice(0, 2), ["stop:replaced", "spawn:pnpm --filter @demo/web sim:build --port 43141"]);
+});
+
+test("a port allocation failure is a simulator startup error", async (t) => {
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "serve --port {port}"\n',
+    allocatePortImpl: async () => {
+      throw new Error("listen EPERM 127.0.0.1");
+    },
+  });
+  const result = await svc.call("video_sim_start", { repo: REPO });
+  const outcome = await settle(svc, result);
+  assert.equal((outcome.error ?? structured(result)).code, "video_sim_serve_failed");
+});
+
+test("the allocated port stays reserved through the build and is freed before serve", async (t) => {
+  const net = require("node:net");
+  const gate = deferred();
+  let squatter = null;
+  const commands = [];
+  const spawnImpl = (_sh, argv) => {
+    commands.push(argv[1]);
+    const child = fakeChild();
+    if (argv[1].startsWith("build")) gate.promise.then(() => child.emit("close", 0));
+    return child;
+  };
+  const { svc } = await service(t, {
+    config: '[simulator]\nbuild = "build {port}"\nserve = "serve --port {port}"\n',
+    spawnImpl,
+  });
+  const started = svc.call("video_sim_start", { repo: REPO });
+  while (!commands.length) await new Promise((resolve) => setImmediate(resolve));
+  const port = Number(commands[0].split(" ")[1]);
+  // Another local process cannot claim the port while the build runs.
+  const bindError = await new Promise((resolve) => {
+    squatter = net.createServer();
+    squatter.once("error", resolve);
+    squatter.listen(port, "127.0.0.1", () => resolve(null));
+  });
+  assert.equal(bindError?.code, "EADDRINUSE");
+  gate.resolve();
+  const sim = await settle(svc, await started);
+  assert.equal(commands[1], `serve --port ${port}`);
+  assert.ok(sim.simId ?? sim.result?.simId);
+  // After the build the hold is released, so serve can bind it.
+  await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(port, "127.0.0.1", () => probe.close(resolve));
+  });
+});
+
+test("the default readiness probe keeps the configured url path", async (t) => {
+  const probes = [];
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "bun run serve"\nurl = "http://127.0.0.1:4100/app/"\n',
+    files: { "node_modules/.keep": "" },
+    fetchImpl: async (url) => {
+      probes.push(url);
+      return { ok: true, status: 200 };
+    },
+  });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO }));
+  assert.equal(sim.url, "http://127.0.0.1:4100/app/");
+  assert.deepEqual(probes, ["http://127.0.0.1:4100/app/"]);
+});
+
+test("{port} in build is refused when serve does not bind it", async (t) => {
+  const { svc } = await service(t, {
+    config: '[simulator]\nbuild = "build --port {port}"\nserve = "serve"\n',
+    allocatePortImpl: async () => assert.fail("no port is allocated for an invalid config"),
+  });
+  const error = structured(await svc.call("video_sim_start", { repo: REPO }));
+  assert.equal(error.code, "video_sim_config_invalid");
+  assert.match(error.message, /\{port\}/);
+});
+
+test("cached MP4 artifact ids are dropped on sign-out and account change", async (t) => {
+  const { svc } = await service(t);
+  svc.setAccount("uid-a");
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  svc.deliveredMp4.set("k", "art-a");
+  // A token refresh for the same account keeps it.
+  svc.setCredentials({ token: NEW_TOKEN, apiBase: API });
+  svc.setAccount("uid-a");
+  assert.equal(svc.deliveredMp4.get("k"), "art-a");
+  svc.setCredentials(null);
+  assert.equal(svc.deliveredMp4.size, 0);
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
+  svc.deliveredMp4.set("k", "art-a");
+  svc.setAccount("uid-b");
+  assert.equal(svc.deliveredMp4.size, 0);
+  svc.deliveredMp4.set("k", "art-b");
+  svc.setCredentials({ token: OLD_TOKEN, apiBase: "https://pr-1-api.heyditto.ai" });
+  assert.equal(svc.deliveredMp4.size, 0);
+});
+
+test("the relay host names the account to Video Studio on link and clears it on unlink", async (t) => {
+  const accounts = [];
+  const video = {
+    enabled: true,
+    setCredentials() {},
+    setCredentialRefresher() {},
+    setAccount: (uid) => accounts.push(uid),
+    cancelAll() {},
+    createSession: () => ({ tools: [], call: async () => ({}), close() {} }),
+  };
+  const host = createComputerRelayHost({
+    userDataDir: tmp(t),
+    getComputerService: () => ({ enabled: false }),
+    getVideoService: () => video,
+    getDeviceIdentity: () => ({ deviceId: "device-1", hostId: "", hasKey: true }),
+    WebSocketImpl: class {
+      constructor() {
+        throw new Error("offline");
+      }
+    },
+  });
+  t.after(() => host.close());
+  await host.handle("link", "uid-a", OLD_TOKEN, API);
+  await host.handle("unlink");
+  assert.deepEqual(accounts, ["uid-a", null]);
+});
+
+test("the chrome stage forwards job progress", async (t) => {
+  const engine = fakeEngine({
+    chrome: async (_options, ctx) => {
+      ctx.onProgress?.({ stage: "chrome", pct: 50 });
+      return {};
+    },
+    build: async (options) => {
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "launch.mp4"), "x");
+      fs.writeFileSync(path.join(options.work, "out", "launch.srt"), "x");
+      return { mp4: "out/launch.mp4", srt: "out/launch.srt" };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  await settle(svc, await svc.call("video_cut_build", { slug: "launch" }));
+  const chrome = engine.calls.find((c) => c.op === "chrome");
+  assert.equal(typeof chrome.ctx.onProgress, "function");
+  assert.equal(chrome.ctx.onProgress, engine.calls.find((c) => c.op === "build").ctx.onProgress);
+});

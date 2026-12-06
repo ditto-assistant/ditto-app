@@ -24,6 +24,16 @@ class OutputName(unittest.TestCase):
             self.assertEqual(qa.main([str(m), d]), 2)
             self.assertFalse((Path(d) / "build/qa.json").exists())
 
+    def test_drive_relative_names_are_refused(self):
+        # On Windows `C:x.mp4` resolves against drive C's current directory,
+        # not <work>/out/, so any ':' is refused on every platform.
+        for bad in ("C:x.mp4", "D:demo.mp4", "a:b.mp4"):
+            self.assertFalse(audio.bare_mp4_name(bad), bad)
+        with tempfile.TemporaryDirectory() as d:
+            m = Path(d) / "video.json"
+            m.write_text(json.dumps({"output": "C:escape.mp4", "scenes": []}))
+            self.assertEqual(qa.main([str(m), d]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

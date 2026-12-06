@@ -582,7 +582,9 @@ function getSharedVideoService(): VideoServiceLike {
       userDataDir: app.getPath("userData"),
       localPolicy: getSharedComputerLocalPolicy(),
       onChange: () => {
-        // Turning Video Studio off drops a relay that only it kept up.
+        // Turning Video Studio off drops a relay that only it kept up;
+        // turning it on links a relay that is down (Video Studio alone is
+        // enough to keep it up).
         const computer = sharedComputerService as
           | { enabled?: boolean }
           | undefined
@@ -596,6 +598,13 @@ function getSharedVideoService(): VideoServiceLike {
           !browser?.enabled
         ) {
           computerRelayHandle?.stop("Video Studio is off on this Mac.")
+        } else if (sharedVideoService?.enabled) {
+          void computerRelayHandle?.relink().catch((error: unknown) => {
+            logDesktopError(
+              "Computer relay did not link for Video Studio",
+              error
+            )
+          })
         }
       },
     })

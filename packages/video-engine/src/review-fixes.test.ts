@@ -7,9 +7,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs"
@@ -254,7 +256,7 @@ describe("inspect frame extraction", () => {
     const work = tmp()
     const mp4 = join(work, "cut.mp4")
     writeFileSync(mp4, "not really an mp4")
-    Bun.spawnSync(["mkdir", "-p", join(work, "build")])
+    mkdirSync(join(work, "build"), { recursive: true })
     writeFileSync(join(work, "build/result.json"), JSON.stringify({ mp4 }))
     const real = { ...inspectTools }
     const runs: string[][] = []
@@ -296,7 +298,7 @@ describe("inspect --at scenes", () => {
       start: i,
       dur: 1,
     }))
-    Bun.spawnSync(["mkdir", "-p", join(work, "build")])
+    mkdirSync(join(work, "build"), { recursive: true })
     writeFileSync(join(work, "build/timeline.json"), JSON.stringify(rows))
     expect(() => framesFor("scenes", work, 30)).toThrow("at most 24 scenes")
   })
@@ -426,7 +428,8 @@ describe("make.sh", () => {
   test("projects with the same basename get distinct default work dirs", () => {
     const a = join(tmp(), "checkout-demo")
     const b = join(tmp(), "checkout-demo")
-    Bun.spawnSync(["mkdir", "-p", a, b])
+    mkdirSync(a, { recursive: true })
+    mkdirSync(b, { recursive: true })
     const wa = workDirFor(a)
     const wb = workDirFor(b)
     try {
@@ -435,7 +438,82 @@ describe("make.sh", () => {
       // The same project keeps its work dir across runs.
       expect(workDirFor(a)).toBe(wa)
     } finally {
-      Bun.spawnSync(["rm", "-rf", wa, wb])
+      rmSync(wa, { recursive: true, force: true })
+      rmSync(wb, { recursive: true, force: true })
     }
+  })
+})
+
+// ---- hardening batch 2 (DITTO-3594) -----------------------------------------
+
+describe("readSimJournal tail diagnostics", () => {
+  test("a malformed tail is skipped but reported on stderr", () => {
+    const f = join(tmp(), "sim.journal")
+    writeFileSync(f, `{"oops`)
+    const logged: string[] = []
+    const error = console.error
+    console.error = (...args: unknown[]) => logged.push(args.join(" "))
+    try {
+      expect(readSimJournal(f)).toEqual([])
+    } finally {
+      console.error = error
+    }
+    expect(logged.length).toBe(1)
+    expect(logged[0]).toContain("skipping incomplete last line 1")
+    expect(logged[0]).toContain(f)
+  })
+})
+
+describe("patchManifestFile media paths", () => {
+  const manifestWith = (dir: string, music: string) => {
+    const manifest = join(dir, "video.json")
+    writeFileSync(
+      manifest,
+      JSON.stringify({ output: "Demo.mp4", scenes: [], music: { file: music } })
+    )
+    const p = join(dir, "patch.json")
+    writeFileSync(
+      p,
+      JSON.stringify([{ op: "replace", path: "/output", value: "New.mp4" }])
+    )
+    return { manifest, p }
+  }
+
+  test("unconfined, an unrelated patch keeps an absolute music path valid", () => {
+    const dir = tmp()
+    const { manifest, p } = manifestWith(dir, "/abs/music/bed.wav")
+    const before = process.env.VIDEO_ENGINE_CONFINE
+    delete process.env.VIDEO_ENGINE_CONFINE
+    try {
+      expect(patchManifestFile(manifest, p)).toEqual({ ok: true, errors: [] })
+    } finally {
+      if (before !== undefined) process.env.VIDEO_ENGINE_CONFINE = before
+    }
+    expect(JSON.parse(readFileSync(manifest, "utf8")).output).toBe("New.mp4")
+  })
+
+  test("confined, the absolute path is still refused", () => {
+    const dir = tmp()
+    const { manifest, p } = manifestWith(dir, "/abs/music/bed.wav")
+    const before = process.env.VIDEO_ENGINE_CONFINE
+    process.env.VIDEO_ENGINE_CONFINE = "1"
+    try {
+      const result = patchManifestFile(manifest, p)
+      expect(result.ok).toBe(false)
+      expect(result.errors.join(" ")).toContain("relative path inside")
+    } finally {
+      if (before === undefined) delete process.env.VIDEO_ENGINE_CONFINE
+      else process.env.VIDEO_ENGINE_CONFINE = before
+    }
+  })
+
+  test("validateManifest is confined by default", () => {
+    const m = {
+      output: "Demo.mp4",
+      scenes: [],
+      music: { file: "/abs/bed.wav" },
+    }
+    expect(validateManifest(m).join(" ")).toContain("relative path inside")
+    expect(validateManifest(m, { confined: false })).toEqual([])
   })
 })

@@ -252,6 +252,27 @@ test("cancelAll and the 30 minute limit cancel running jobs and abort the engine
   assert.equal(timedOut.error.code, "video_job_timeout");
 });
 
+test("an account switch or sign-out cancels the previous account's jobs", async (t) => {
+  const engine = fakeEngine({
+    build: (_options, ctx) =>
+      new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(new Error("aborted")))),
+  });
+  const { svc } = await service(t, { engine });
+  svc.setAccount("user-a");
+  const first = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  // Re-linking the same account keeps the job running.
+  svc.setAccount("user-a");
+  assert.equal(structured(await svc.call("video_job_status", { jobId: first.jobId })).state, "running");
+  svc.setAccount("user-b");
+  const switched = structured(await svc.call("video_job_status", { jobId: first.jobId }));
+  assert.equal(switched.state, "cancelled");
+  assert.match(switched.error.message, /account_changed/);
+
+  const second = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true }));
+  svc.setAccount(null);
+  assert.equal(structured(await svc.call("video_job_status", { jobId: second.jobId })).state, "cancelled");
+});
+
 test("path confinement: slugs, unregistered repos, traversal and symlinks", async (t) => {
   const { svc, repo, root } = await service(t);
   for (const slug of ["../launch", "Launch", "a/b", "-x", "", "a".repeat(65), ".."]) {

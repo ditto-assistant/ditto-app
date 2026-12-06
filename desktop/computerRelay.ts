@@ -41,6 +41,7 @@ interface ComputerRelayHost {
     state?: "agent" | "human" | "paused"
   }>
   stop(reason?: string): void
+  relink(): Promise<unknown>
   stopForSuspend(): void
   resumeAfterSuspend(): Promise<unknown>
   close(): Promise<void>
@@ -82,6 +83,8 @@ interface ComputerRelayOptions {
 
 export interface ComputerRelayHandle {
   stop(reason?: string): void
+  /** Links again with the last credentials when the relay is down. */
+  relink(): Promise<unknown>
   callControlAction(
     action: "take-over" | "hand-back" | "resume",
     params?: { reason?: string; note?: string }
@@ -287,6 +290,10 @@ export function registerComputerRelay(
   return {
     stop(reason?: string) {
       host?.stop(reason)
+    },
+    async relink() {
+      if (closing || !host) return undefined
+      return host.relink()
     },
     async callControlAction(action, params) {
       if (closing || !host) {

@@ -492,9 +492,11 @@ def stems_bed(cfg: dict, work: Path, manifest_dir: Path | None, total: float, n:
 
 
 def bare_mp4_name(name) -> bool:
-    """The manifest's output: a plain file name ending in .mp4, written to <work>/out/."""
+    """The manifest's output: a plain file name ending in .mp4, written to <work>/out/.
+    No separators and no ':' either: on Windows `C:x.mp4` is drive-relative and
+    would escape <work>/out/."""
     return (isinstance(name, str) and name.endswith(".mp4") and len(name) > 4
-            and "/" not in name and "\\" not in name and name not in (".", ".."))
+            and "/" not in name and "\\" not in name and ":" not in name and name not in (".", ".."))
 
 
 def resolve_path(p: str, work: Path, manifest_dir: Path | None) -> Path:

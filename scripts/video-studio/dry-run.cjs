@@ -75,13 +75,19 @@ function parseArgv(argv) {
 const log = (...parts) =>
   console.error(`[dry-run ${new Date().toISOString().slice(11, 19)}]`, ...parts)
 
+// A placeholder with no saved value fails the step, naming it, rather than
+// sending the literal "${name}", the text "undefined" or a dropped argument.
+function lookup(vars, name) {
+  if (!Object.hasOwn(vars, name) || vars[name] === undefined)
+    throw new Error(`step arg references "\${${name}}", which has no value`)
+  return vars[name]
+}
+
 function substitute(value, vars) {
   if (typeof value === "string") {
     const whole = value.match(/^\$\{(\w+)\}$/)
-    if (whole && whole[1] in vars) return vars[whole[1]]
-    return value.replace(/\$\{(\w+)\}/g, (m, k) =>
-      k in vars ? String(vars[k]) : m
-    )
+    if (whole) return lookup(vars, whole[1])
+    return value.replace(/\$\{(\w+)\}/g, (_m, k) => String(lookup(vars, k)))
   }
   if (Array.isArray(value)) return value.map((v) => substitute(v, vars))
   if (value && typeof value === "object")
@@ -164,6 +170,36 @@ async function callTool(session, name, args, outDir, seq) {
   return view
 }
 
+// Records a step's "save": {"name": "resultKey"} values. A key the result
+// does not have fails the step instead of saving undefined.
+function saveResults(step, view, vars) {
+  if (view.isError) return
+  if (step.tool === "video_sim_start") vars.simId = view.structured?.simId
+  for (const [name, key] of Object.entries(step.save || {})) {
+    const value = view.structured?.[key]
+    if (value === undefined)
+      throw new Error(
+        `${step.tool} result has no "${key}" to save as "${name}"`
+      )
+    vars[name] = value
+  }
+}
+
+// Hold-mode requests run one at a time, in arrival order, so each step sees
+// the values the steps before it saved (a call using ${simId} posted while
+// video_sim_start is still running waits for it).
+function createStepQueue(run) {
+  let chain = Promise.resolve()
+  return (step) => {
+    const next = chain.then(
+      () => run(step),
+      () => run(step)
+    )
+    chain = next.catch(() => {})
+    return next
+  }
+}
+
 async function main() {
   const opts = parseArgv(process.argv.slice(2))
   const outDir = path.resolve(
@@ -208,11 +244,8 @@ async function main() {
   const runStep = async (step) => {
     const args = substitute(step.args || {}, vars)
     const view = await callTool(session, step.tool, args, outDir, ++seq)
-    if (step.tool === "video_sim_start" && !view.isError)
-      vars.simId = view.structured.simId
-    for (const [name, key] of Object.entries(step.save || {}))
-      vars[name] = view.structured?.[key]
     if (view.isError !== (step.expectError === true)) failed++
+    saveResults(step, view, vars)
     return view
   }
 
@@ -239,6 +272,7 @@ async function main() {
     // POST here. Require a random bearer token (written 0600 next to the
     // port) and refuse browser requests, which always carry an Origin.
     const token = crypto.randomBytes(32).toString("hex")
+    const queueStep = createStepQueue(runStep)
     const server = http.createServer((req, res) => {
       // Compare bytes, not UTF-16 lengths: timingSafeEqual throws on a
       // byte-length mismatch, e.g. a header with a multi-byte character.
@@ -264,7 +298,7 @@ async function main() {
         }
         try {
           const step = JSON.parse(body)
-          const view = await runStep(step)
+          const view = await queueStep(step)
           res.setHeader("content-type", "application/json")
           res.end(JSON.stringify(view))
         } catch (error) {
@@ -292,7 +326,11 @@ async function main() {
   process.exit(failed ? 1 : 0)
 }
 
-main().catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
+module.exports = { createStepQueue, saveResults, substitute }
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
+}

@@ -214,7 +214,8 @@ export function readSimJournal(file: string | undefined): { op: SimOp; args: unk
   const text = readFileSync(file, "utf8")
   const lines = text.split("\n")
   // Every record ends in "\n". A last line without one may be an append in
-  // progress: skip it when it does not parse. Malformed complete lines stay fatal.
+  // progress: skip it when it does not parse, but say so on stderr, since it
+  // may also be a damaged journal. Malformed complete lines stay fatal.
   const tail = text.endsWith("\n") ? undefined : lines.pop()
   const entries: { op: SimOp; args: unknown }[] = []
   const check = (l: string, i: number, torn: boolean) => {
@@ -222,7 +223,12 @@ export function readSimJournal(file: string | undefined): { op: SimOp; args: unk
     try {
       e = JSON.parse(l)
     } catch {
-      if (torn) return
+      if (torn) {
+        console.error(
+          `simulator journal ${file}: skipping incomplete last line ${i + 1} (an append in progress or a damaged journal)`
+        )
+        return
+      }
       throw new Error(`simulator journal ${file}: line ${i + 1} is not JSON`)
     }
     const op = (e as { op?: unknown } | null)?.op

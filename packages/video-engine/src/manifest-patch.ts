@@ -249,8 +249,13 @@ export function relativeFile(v: unknown): boolean {
 /**
  * The checks a manifest has to pass for the build to read it. Deliberately
  * structural: the stages own the meaning of every optional block.
+ * `confined` (VIDEO_ENGINE_CONFINE=1, Ditto Desktop) requires media paths
+ * relative to the project; skill users may keep absolute paths.
  */
-export function validateManifest(m: unknown): string[] {
+export function validateManifest(
+  m: unknown,
+  { confined = true }: { confined?: boolean } = {}
+): string[] {
   const errors: string[] = []
   if (!isContainer(m) || Array.isArray(m))
     return ["the manifest must be a JSON object"]
@@ -259,8 +264,12 @@ export function validateManifest(m: unknown): string[] {
     errors.push("/output must be a file name ending in .mp4")
   }
   for (const { at, value } of mediaPaths(o)) {
-    if (!relativeFile(value))
-      errors.push(`${at} must be a relative path inside the project`)
+    if (confined) {
+      if (!relativeFile(value))
+        errors.push(`${at} must be a relative path inside the project`)
+    } else if (typeof value !== "string" || !value) {
+      errors.push(`${at} must be a file path`)
+    }
   }
   const vo = o.vo
   if (vo !== undefined) {
@@ -392,7 +401,11 @@ export function patchManifestFile(
     if (e instanceof PatchError) return { ok: false, errors: [e.message] }
     throw e
   }
-  const errors = validateManifest(after)
+  // Unconfined (skill users), absolute media paths stay valid, as the build
+  // accepts them; Ditto Desktop sets VIDEO_ENGINE_CONFINE=1.
+  const errors = validateManifest(after, {
+    confined: process.env.VIDEO_ENGINE_CONFINE === "1",
+  })
   if (errors.length) return { ok: false, errors }
   try {
     writeFileAtomic(manifest, `${JSON.stringify(after, null, 2)}\n`)
