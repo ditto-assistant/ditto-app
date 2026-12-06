@@ -3434,6 +3434,104 @@ if (
   )
 }
 
+// ?tripDemo: a fictional WhatsApp group and Google Messages DM for the
+// trip-planning demo video. Every name is made up and nothing is sent:
+// `window.__dittoTripDemo.push` appends a row locally, as an incoming reply
+// or as the user's own approved send.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("tripDemo") &&
+  !simulatorSessions.some((session) => session.id === "external:trip-group")
+) {
+  const now = new Date().toISOString()
+  simulatorSessions.unshift(
+    {
+      id: "external:trip-group",
+      type: "external",
+      title: "Miami Crew",
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "whatsapp",
+        provider: "whatsapp",
+        logoKey: "whatsapp",
+        connector: "WhatsApp",
+        threadId: "120363000000000000@g.us",
+        threadKind: "group",
+      },
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "external:trip-jordan",
+      type: "external",
+      title: "Jordan Lee",
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "googlemessages",
+        provider: "googlemessages",
+        logoKey: "googlemessages",
+        connector: "Google Messages",
+        chat: "Jordan Lee",
+      },
+      createdAt: now,
+      updatedAt: now,
+    }
+  )
+  simulatorConnectorThreadMessages.set("external:trip-group", [
+    cm(
+      "trip-group",
+      "U-priya",
+      "Priya Shah",
+      "So are we actually doing Miami this month??",
+      daysAgoAt(1, 20, 4)
+    ),
+    cm(
+      "trip-group",
+      "U-marcus",
+      "Marcus Bell",
+      "I'm in. Someone just pick a flight lol",
+      daysAgoAt(1, 20, 6)
+    ),
+  ])
+  simulatorConnectorThreadMessages.set("external:trip-jordan", [
+    cm(
+      "trip-jordan",
+      "U-jordan",
+      "Jordan Lee",
+      "Let me know when you land in Miami!",
+      daysAgoAt(1, 18, 30)
+    ),
+  ])
+  Object.assign(window, {
+    __dittoTripDemo: {
+      push: (
+        sessionId: string,
+        senderName: string,
+        text: string,
+        isFromSelf = false
+      ) => {
+        const rows = simulatorConnectorThreadMessages.get(sessionId) ?? []
+        const key = sessionId.replace("external:", "")
+        rows.push(
+          cm(
+            key,
+            isFromSelf ? "U-self" : `U-${senderName.split(" ")[0]}`,
+            isFromSelf ? "You" : senderName,
+            text,
+            new Date().toISOString(),
+            isFromSelf
+          )
+        )
+        simulatorConnectorThreadMessages.set(sessionId, rows)
+        updateSimulatorSession(sessionId, {})
+        return rows.length
+      },
+    },
+  })
+}
+
 // ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).
 if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
