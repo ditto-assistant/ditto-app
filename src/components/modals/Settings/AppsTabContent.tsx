@@ -682,14 +682,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }
         return
       }
-      if (chatEnabled) {
-        const matchedChat = chatApps.find(
-          (app) => app.id.toLowerCase() === slug
-        )
-        if (matchedChat) {
+      const matchedChat = chatApps.find((app) => app.id.toLowerCase() === slug)
+      if (matchedChat) {
+        if (chatEnabled) {
           setOpenAppIdRaw(matchedChat.id)
-          return
+        } else if (!featuresPending) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
         }
+        return
       }
       const matchedBranded = branded.find(
         (app) =>

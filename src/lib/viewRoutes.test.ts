@@ -462,6 +462,14 @@ describe("app-detail and messaging-app view routes", () => {
       settingsTab: "apps",
       memoriesTab: null,
     })
+    expect(
+      parsePathToView("/settings/apps/invite", "", { appPageUrls: true })
+    ).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+    })
   })
 
   it("round-trips a local messaging-app selected chat URL with connection, source, and sidebar state", () => {

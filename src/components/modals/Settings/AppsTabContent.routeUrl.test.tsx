@@ -356,4 +356,15 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     flush()
     expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
   })
+
+  it("clears a chat-app route instead of falling through to catalog lookup when chat_connectors is off", () => {
+    setTestFlags({ chat_connectors: false, app_page_urls: true })
+    setAppDetailRouteState({ appId: "slack", connectionId: null })
+    renderAppsTab()
+    flush()
+
+    expect(appDetailRouteState()).toBeNull()
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
+    expect(screen.getByTestId("catalog-route-app").textContent).toBe("")
+  })
 })

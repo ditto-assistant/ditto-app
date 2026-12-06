@@ -473,14 +473,18 @@ export default function ViewUrlSync() {
           setAppDetailRouteState(null)
           setSidebarDrill(drillForMessagingProvider(route.provider))
           if (route.provider === "discord" && route.connectionId) {
-            setDiscordAccountFilter(route.connectionId)
             const status = untrack(channels).discord?.status
+            const hasDesktopBridge =
+              typeof window !== "undefined" &&
+              Boolean(window.dittoDesktop?.channels)
+            setDiscordAccountFilter(route.connectionId)
             if (
-              status &&
               route.connectionId !== DISCORD_BOT_ACCOUNT_FILTER &&
-              !connectedLocalAccounts(status).some(
-                (acct) => acct.accountId === route.connectionId
-              )
+              ((!status && !hasDesktopBridge) ||
+                (status &&
+                  !connectedLocalAccounts(status).some(
+                    (acct) => acct.accountId === route.connectionId
+                  )))
             ) {
               setDiscordAccountFilter("all")
             }

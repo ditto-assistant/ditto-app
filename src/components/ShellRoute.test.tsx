@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 const [pathname, setPathname] = createSignal("/")
+const [featuresPending, setFeaturesPending] = createSignal(false)
 
 vi.mock("@solidjs/router", () => ({
   useLocation: () => ({
@@ -46,7 +47,15 @@ vi.mock("@/lib/errors/ErrorActionHost", () => ({
 }))
 vi.mock("@/hooks/useFeatures", async () => {
   const { featuresMock } = await import("@/test/featureFlags")
-  return featuresMock
+  return {
+    ...featuresMock,
+    useFeatures: () => ({
+      ...featuresMock.useFeatures(),
+      get isPending() {
+        return featuresPending()
+      },
+    }),
+  }
 })
 vi.mock("@/components/ui/Layout", () => ({
   default: (props: { children: unknown }) => (
@@ -57,6 +66,7 @@ vi.mock("@/components/ui/Layout", () => ({
 afterEach(() => {
   cleanup()
   setTestFlags({})
+  setFeaturesPending(false)
   mocks.homeMounts = 0
   mocks.homeUnmounts = 0
   mocks.urlSyncMounts = 0
@@ -146,4 +156,24 @@ describe("ShellRoute (DITTO-1771)", () => {
       expect(mocks.urlSyncMounts).toBe(1)
     }
   )
+
+  it("holds /apps/:appId on cold load while useFeatures() is pending and enters the shell once enabled", () => {
+    setTestFlags({})
+    setFeaturesPending(true)
+    setPathname("/apps/slack")
+    flush()
+    render(() => <ShellRoute />)
+    flush()
+
+    // While the cold feature query is still pending, do not trap on NotFound.
+    expect(screen.getByTestId("home")).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull()
+
+    // Once features resolve with the flag enabled, stay in the shell without remounting.
+    setTestFlags({ app_page_urls: true })
+    setFeaturesPending(false)
+    flush()
+    expect(screen.getByTestId("home")).toBeTruthy()
+    expect(mocks.homeMounts).toBe(1)
+  })
 })

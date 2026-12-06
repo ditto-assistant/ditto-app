@@ -370,12 +370,15 @@ export const AppCatalog: Component<{
     },
   })
   const ownedConnect = useConnectNativeApp()
+  const openRouteApp = createMemo(() => props.onOpenRouteApp)
+  const closeRouteApp = createMemo(() => props.onCloseRouteApp)
+  const invalidRouteApp = createMemo(() => props.onInvalidRouteApp)
   const [ownedAppId, setOwnedAppIdRaw] = createSignal("")
   const setOwnedAppId = (next: string, options?: { syncRoute?: boolean }) => {
     setOwnedAppIdRaw(next)
     if (options?.syncRoute === false) return
-    if (next) props.onOpenRouteApp?.(next)
-    else props.onCloseRouteApp?.()
+    if (next) untrack(openRouteApp)?.(next)
+    else untrack(closeRouteApp)?.()
   }
   onSettled(() => {
     completeNativeAppCallback()
@@ -547,8 +550,8 @@ export const AppCatalog: Component<{
   ) => {
     setManagedAppSlugRaw(next)
     if (options?.syncRoute === false) return
-    if (next) props.onOpenRouteApp?.(next)
-    else props.onCloseRouteApp?.()
+    if (next) untrack(openRouteApp)?.(next)
+    else untrack(closeRouteApp)?.()
   }
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
@@ -721,7 +724,7 @@ export const AppCatalog: Component<{
   createEffect(
     () => authUser()?.uid,
     (uid, previous) => {
-      if (uid !== previous) setOwnedAppId("")
+      if (uid !== previous) setOwnedAppId("", { syncRoute: false })
     }
   )
   const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()
@@ -1299,6 +1302,7 @@ export const AppCatalog: Component<{
       routeSlug: routeAppSlug(),
       isBuiltInRoute: isBuiltInRouteApp(),
       isNativeRoute: isNativeCatalogRoute(),
+      hasOpenRouteApp: Boolean(openRouteApp()),
       openNative: props.openNativeAppId,
       hasConnectRequest: Boolean(rawConnectRequest()),
       nativePending: Boolean(props.nativePending),
@@ -1316,6 +1320,7 @@ export const AppCatalog: Component<{
       routeSlug,
       isBuiltInRoute,
       isNativeRoute,
+      hasOpenRouteApp,
       openNative,
       hasConnectRequest,
       nativePending,
@@ -1329,13 +1334,11 @@ export const AppCatalog: Component<{
     }) => {
       if (hasConnectRequest || isComposioCallbackPage()) return
       if (!routeAppId) {
-        if (props.onOpenRouteApp) {
+        if (hasOpenRouteApp && prevRouteAppId) {
           setManagedAppSlug(undefined, { syncRoute: false })
           setOwnedAppId("", { syncRoute: false })
-          if (prevRouteAppId) {
-            setLinkedApp(undefined)
-            setReviewApp(undefined)
-          }
+          setLinkedApp(undefined)
+          setReviewApp(undefined)
         }
         prevRouteAppId = undefined
         return
@@ -1343,7 +1346,7 @@ export const AppCatalog: Component<{
       prevRouteAppId = routeAppId
       if (openNative || isBuiltInRoute || isNativeRoute || nativePending) return
       if (!routeSlug) {
-        props.onInvalidRouteApp?.()
+        untrack(invalidRouteApp)?.()
         return
       }
       const matchedOwned = ownedApps.find(
@@ -1356,10 +1359,7 @@ export const AppCatalog: Component<{
         return
       }
       if (ownedPending) return
-      if (lookupError) {
-        props.onInvalidRouteApp?.()
-        return
-      }
+      if (lookupError) return
       if (!lookupSuccess || lookupPlaceholder || lookupFetching) return
       const found = lookup?.pages
         .flatMap((page) => page.apps)
@@ -1374,7 +1374,7 @@ export const AppCatalog: Component<{
         }
         return
       }
-      props.onInvalidRouteApp?.()
+      untrack(invalidRouteApp)?.()
     }
   )
 

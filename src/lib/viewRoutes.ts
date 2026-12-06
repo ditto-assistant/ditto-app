@@ -429,8 +429,11 @@ export function parsePathToView(
         appPageUrls && tab === "apps" && third
           ? safeDecodeRouteSegment(third)
           : null
+      const trimmedApp = rawApp?.trim() ?? ""
       const appId =
-        rawApp && rawApp.trim() ? canonicalAppDetailSlug(rawApp.trim()) : ""
+        trimmedApp && !RESERVED_APP_SUBPATHS.has(trimmedApp.toLowerCase())
+          ? canonicalAppDetailSlug(trimmedApp)
+          : ""
       return {
         surface: "settings",
         threadId: null,

@@ -4,6 +4,7 @@ import HomeScreen from "@/components/HomeScreen"
 import Layout from "@/components/ui/Layout"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import { WebPushLaunchTap } from "@/components/WebPushNotificationsController"
+import { useFeatures } from "@/hooks/useFeatures"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import {
   useAppPageUrlsEnabled,
@@ -21,6 +22,7 @@ import NotFound from "@/screens/NotFound"
  */
 export default function ShellRoute() {
   const location = useLocation()
+  const features = useFeatures()
   const appPageUrlsEnabled = useAppPageUrlsEnabled()
   const appPageUrlsPending = useAppPageUrlsPending()
   return (
@@ -30,7 +32,8 @@ export default function ShellRoute() {
       <ErrorActionHost />
       <Show
         when={isKnownViewPath(location.pathname, {
-          appPageUrls: appPageUrlsEnabled() || appPageUrlsPending(),
+          appPageUrls:
+            appPageUrlsEnabled() || appPageUrlsPending() || features.isPending,
         })}
         fallback={<NotFound />}
       >

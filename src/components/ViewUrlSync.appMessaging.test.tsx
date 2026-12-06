@@ -629,6 +629,26 @@ describe("ViewUrlSync app-detail and messaging-app URLs", () => {
     expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
   })
 
+  it("resets an unvalidated Discord account filter on cold web list routes with no desktop bridge", () => {
+    setTestFlags({ app_page_urls: true })
+    // No desktop bridge and no loaded Discord channel status.
+    setLocationUrl("/messages/discord?connection=unvalidated-acct&sidebar=open")
+
+    const first = render(() => <ViewUrlSync />)
+    flush()
+    expect(discordAccountFilter()).toBe("all")
+    first.unmount()
+
+    // Bot filter is still preserved on web list routes.
+    delete window.__dittoInitialViewHydrated
+    setLocationUrl(
+      `/messages/discord?connection=${encodeURIComponent(DISCORD_BOT_ACCOUNT_FILTER)}&sidebar=open`
+    )
+    render(() => <ViewUrlSync />)
+    flush()
+    expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
+  })
+
   it("restores a web cloud Discord conversation from the scoped provider lane when absent from global sessions", () => {
     setTestFlags({ app_page_urls: true })
     const cloudDiscordSession: Session = {
