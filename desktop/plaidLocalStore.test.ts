@@ -168,4 +168,43 @@ describe("PlaidLocalStore", () => {
     expect(existsSync(`${store.dbPath}-wal`)).toBe(false)
     expect(existsSync(`${store.dbPath}-shm`)).toBe(false)
   })
+
+  it("handles non-finite and excessive day ranges safely without throwing", () => {
+    store.applySyncBatch({
+      connectionId: "conn-1",
+      accounts: [],
+      added: [
+        {
+          transactionId: "tx-range-1",
+          connectionId: "conn-1",
+          accountId: "acct-1",
+          date: "2026-12-04",
+          amount: 10,
+          isoCurrencyCode: "USD",
+          name: "Fixture Shop",
+          merchantName: "Fixture Shop",
+          category: [],
+          pending: false,
+          updatedAt: "2026-12-05T18:00:00.000Z",
+        },
+      ],
+      modified: [],
+      removedTransactionIds: [],
+      nextCursor: "c1",
+      syncedAt: "2026-12-05T18:00:00.000Z",
+    })
+
+    expect(
+      store.queryAccountsAndRecentTransactions({
+        days: Number.POSITIVE_INFINITY,
+        limit: Number.POSITIVE_INFINITY,
+      }).transactions
+    ).toHaveLength(1)
+    expect(
+      store.queryAccountsAndRecentTransactions({
+        days: 1_000_000_000,
+        nowMs: Date.parse("2026-12-05T19:00:00.000Z"),
+      }).transactions
+    ).toHaveLength(1)
+  })
 })

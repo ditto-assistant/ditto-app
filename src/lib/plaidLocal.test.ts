@@ -14,6 +14,7 @@ describe("plaidLocalClient", () => {
 
   it("does nothing when plaid_local_first flag is OFF", async () => {
     const statusSpy = vi.fn()
+    const configureByoSpy = vi.fn()
     const connectSpy = vi.fn()
     const syncSpy = vi.fn()
     const querySpy = vi.fn()
@@ -24,6 +25,7 @@ describe("plaidLocalClient", () => {
       platform: "electron",
       plaidLocal: {
         status: statusSpy,
+        configureByoCredentials: configureByoSpy,
         connect: connectSpy,
         sync: syncSpy,
         query: querySpy,
@@ -53,12 +55,20 @@ describe("plaidLocalClient", () => {
         flagEnabled: false,
       })
     ).toEqual({ ok: false, code: "flag_disabled" })
+    expect(
+      await plaidLocalClient.configureByoCredentials({
+        flagEnabled: false,
+        clientId: "cid",
+        secret: "sec",
+      })
+    ).toEqual({ ok: false, code: "flag_disabled" })
     expect(await plaidLocalClient.disconnect({ flagEnabled: false })).toEqual({
       ok: false,
       code: "flag_disabled",
     })
 
     expect(statusSpy).not.toHaveBeenCalled()
+    expect(configureByoSpy).not.toHaveBeenCalled()
     expect(connectSpy).not.toHaveBeenCalled()
     expect(syncSpy).not.toHaveBeenCalled()
     expect(querySpy).not.toHaveBeenCalled()

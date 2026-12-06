@@ -197,9 +197,32 @@ export const plaidLocalClient = {
     return bridge.status({ flagEnabled: true })
   },
 
+  async configureByoCredentials(options: {
+    readonly flagEnabled: boolean
+    readonly clientId: string
+    readonly secret: string
+  }): Promise<PlaidLocalResult<{ configured: true }>> {
+    if (!options.flagEnabled) {
+      return { ok: false, code: "flag_disabled" }
+    }
+    const bridge = getDesktopPlaidBridge()
+    if (!bridge) {
+      return { ok: false, code: "unsupported_web" }
+    }
+    return bridge.configureByoCredentials({
+      flagEnabled: true,
+      clientId: options.clientId,
+      secret: options.secret,
+    })
+  },
+
   async connect(options: {
     readonly flagEnabled: boolean
     readonly environment?: "sandbox" | "production"
+    readonly byoCredentials?: {
+      readonly clientId: string
+      readonly secret: string
+    }
   }): Promise<PlaidLocalResult<PlaidLocalStatus>> {
     if (!options.flagEnabled) {
       return { ok: false, code: "flag_disabled" }
@@ -211,6 +234,14 @@ export const plaidLocalClient = {
     return bridge.connect({
       flagEnabled: true,
       environment: options.environment ?? "sandbox",
+      ...(options.byoCredentials
+        ? {
+            byoCredentials: {
+              clientId: options.byoCredentials.clientId,
+              secret: options.byoCredentials.secret,
+            },
+          }
+        : {}),
     })
   },
 

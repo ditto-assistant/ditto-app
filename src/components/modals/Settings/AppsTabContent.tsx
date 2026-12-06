@@ -195,16 +195,43 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
   const [plaidLocalStatus, setPlaidLocalStatus] =
     createSignal<PlaidLocalStatus | null>(null)
-  createEffect(plaidLocalEnabled, (enabled) => {
-    if (!enabled) {
+  const [plaidLocalLoadError, setPlaidLocalLoadError] = createSignal(false)
+  let plaidFetchGeneration = 0
+  const refreshPlaidLocalStatus = async () => {
+    const gen = ++plaidFetchGeneration
+    if (!plaidLocalEnabled()) {
       setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
       return
     }
-    void plaidLocalClient.status({ flagEnabled: true }).then((res) => {
-      if (plaidLocalEnabled()) {
-        setPlaidLocalStatus(res.ok ? res.value : null)
+    try {
+      const res = await plaidLocalClient.status({ flagEnabled: true })
+      if (gen !== plaidFetchGeneration || !plaidLocalEnabled()) return
+      if (res.ok) {
+        setPlaidLocalStatus(res.value)
+        setPlaidLocalLoadError(false)
+      } else {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
       }
-    })
+    } catch {
+      if (gen === plaidFetchGeneration && plaidLocalEnabled()) {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    }
+  }
+  createEffect(plaidLocalEnabled, (enabled) => {
+    if (enabled) {
+      void refreshPlaidLocalStatus()
+    } else {
+      plaidFetchGeneration++
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      setOpenAppId((current) =>
+        current === PLAID_LOCAL_APP_ID ? null : current
+      )
+    }
   })
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
@@ -487,32 +514,36 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
     if (plaidLocalEnabled()) {
       const plaid = plaidLocalStatus()
+      const loadFailed = plaidLocalLoadError()
       apps.push({
         slug: PLAID_LOCAL_APP_ID,
         name: "Plaid (Local)",
-        description: plaid?.connected
-          ? t(
-              msg(
-                "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
-              ),
-              {
-                accounts: String(plaid.cachedAccountCount),
-                tx: String(plaid.cachedTransactionCount),
-              }
-            )
-          : t(
-              msg(
-                "Read-only bank accounts and transactions. Data stays on this device."
+        description: loadFailed
+          ? t(msg("Could not check local Plaid connection. Open to retry."))
+          : plaid?.connected
+            ? t(
+                msg(
+                  "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
+                ),
+                {
+                  accounts: String(plaid.cachedAccountCount),
+                  tx: String(plaid.cachedTransactionCount),
+                }
               )
-            ),
+            : t(
+                msg(
+                  "Read-only bank accounts and transactions. Data stays on this device."
+                )
+              ),
         categories: ["Finance"],
         icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
         connected: Boolean(plaid?.connected),
-        status: plaid?.lastSyncErrorCode
-          ? "attention"
-          : plaid?.connected
-            ? "connected"
-            : "available",
+        status:
+          loadFailed || plaid?.lastSyncErrorCode
+            ? "attention"
+            : plaid?.connected
+              ? "connected"
+              : "available",
         onManage: () => setOpenAppId(PLAID_LOCAL_APP_ID),
       })
     }
@@ -728,14 +759,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             </T>
           }
           status={
-            plaidLocalStatus()?.lastSyncErrorCode
+            plaidLocalLoadError() || plaidLocalStatus()?.lastSyncErrorCode
               ? "attention"
               : plaidLocalStatus()?.connected
                 ? "connected"
                 : "available"
           }
         >
-          <PlaidLocalPanel onStatusChange={setPlaidLocalStatus} />
+          <PlaidLocalPanel
+            onStatusChange={setPlaidLocalStatus}
+            onLoadErrorChange={setPlaidLocalLoadError}
+          />
         </SettingsAppDialog>
       </Show>
 

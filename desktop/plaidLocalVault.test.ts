@@ -120,4 +120,26 @@ describe("PlaidLocalVault", () => {
     const vault = new PlaidLocalVault(dir, makeFakeCipher(), "darwin")
     expect(() => vault.getOrCreateDataEncryptionKey()).toThrow(/symlink/i)
   })
+
+  it("preserves connectionId when reconnecting the same itemId so SQLite cache is not orphaned", () => {
+    const vault = new PlaidLocalVault(dir, makeFakeCipher(), "darwin")
+    const first = vault.saveConnection({
+      itemId: "item-reconnect-1",
+      accessToken: "access-sandbox-old-token",
+      environment: "sandbox",
+      institutionLabel: "Fixture Institution",
+    })
+    const second = vault.saveConnection({
+      itemId: "item-reconnect-1",
+      accessToken: "access-sandbox-new-token",
+      environment: "sandbox",
+      institutionLabel: "Fixture Institution",
+    })
+
+    expect(second.connectionId).toBe(first.connectionId)
+    expect(vault.listConnections()).toHaveLength(1)
+    expect(vault.getConnection(first.connectionId)?.accessToken).toBe(
+      "access-sandbox-new-token"
+    )
+  })
 })

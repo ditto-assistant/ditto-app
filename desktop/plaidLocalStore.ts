@@ -569,9 +569,14 @@ export class PlaidLocalStore {
     if (options.includePending === false) {
       transactions = transactions.filter((tx) => !tx.pending)
     }
-    if (typeof options.days === "number" && options.days > 0) {
+    if (
+      typeof options.days === "number" &&
+      Number.isFinite(options.days) &&
+      options.days > 0
+    ) {
+      const boundedDays = Math.min(options.days, 3650)
       const cutoffMs =
-        (options.nowMs ?? Date.now()) - options.days * 24 * 60 * 60 * 1000
+        (options.nowMs ?? Date.now()) - boundedDays * 24 * 60 * 60 * 1000
       const cutoffIsoDate = new Date(cutoffMs).toISOString().slice(0, 10)
       transactions = transactions.filter((tx) => tx.date >= cutoffIsoDate)
     }
@@ -591,7 +596,9 @@ export class PlaidLocalStore {
     })
 
     const limit =
-      typeof options.limit === "number" && options.limit > 0
+      typeof options.limit === "number" &&
+      Number.isFinite(options.limit) &&
+      options.limit > 0
         ? Math.min(Math.floor(options.limit), 500)
         : 50
     transactions = transactions.slice(0, limit)

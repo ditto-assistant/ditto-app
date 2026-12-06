@@ -20,6 +20,7 @@ import {
   chmodSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -271,7 +272,16 @@ export class PlaidLocalVault {
     } catch {
       // Non-POSIX filesystems ignore chmod.
     }
-    renameSync(tmpFile, this.file)
+    try {
+      renameSync(tmpFile, this.file)
+    } catch (error) {
+      try {
+        rmSync(tmpFile, { force: true })
+      } catch {
+        // Ignore temp-file cleanup errors.
+      }
+      throw error
+    }
   }
 
   /**
@@ -310,7 +320,11 @@ export class PlaidLocalVault {
       connections: [],
     }
     const connection: PlaidSealedConnection = {
-      connectionId: input.connectionId ?? randomUUID(),
+      connectionId:
+        input.connectionId ??
+        existing.connections.find((item) => item.itemId === input.itemId)
+          ?.connectionId ??
+        randomUUID(),
       itemId: input.itemId,
       accessToken: input.accessToken,
       environment: input.environment,
@@ -388,12 +402,26 @@ export class PlaidLocalVault {
     return this.readPayload()?.byoCredentials ?? null
   }
 
-  /** Unconditionally wipes the vault file from disk. */
+  /** Unconditionally wipes the vault file and any orphaned temp files from disk. */
   clear(): void {
     try {
       rmSync(this.file, { force: true })
     } catch {
       // Ignore cleanup errors on already-removed vault files.
+    }
+    try {
+      const prefix = `${PLAID_LOCAL_VAULT_FILE}.`
+      for (const entry of readdirSync(this.dir)) {
+        if (entry.startsWith(prefix) && entry.endsWith(".tmp")) {
+          try {
+            rmSync(join(this.dir, entry), { force: true })
+          } catch {
+            // Ignore per-file cleanup errors.
+          }
+        }
+      }
+    } catch {
+      // Ignore missing directory.
     }
   }
 }

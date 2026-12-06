@@ -828,6 +828,14 @@ const plaidLocalHandle = registerPlaidLocal({
   logError: logDesktopError,
 })
 
+function clearPlaidLocalForSignOut(): void {
+  try {
+    plaidLocalHandle.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear Plaid local state on sign-out", error)
+  }
+}
+
 desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -876,12 +884,13 @@ desktopIdentityHandle = registerDesktopIdentity({
         // starting the channel runtime during an account switch.
         clearGoogleMessagesVault()
       }
-      plaidLocalHandle.clearForSignOut()
     } catch (error) {
       logDesktopError(
         "Failed to clear Google Messages state on account switch",
         error
       )
+    } finally {
+      clearPlaidLocalForSignOut()
     }
   },
 })
@@ -892,7 +901,11 @@ let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
   cancelGoogleMessagesSignIn("closed")
-  plaidLocalHandle.shutdown()
+  try {
+    plaidLocalHandle.shutdown()
+  } catch (error) {
+    logDesktopError("Failed to shut down Plaid local service", error)
+  }
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1443,11 +1456,12 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     } else {
       clearGoogleMessagesVault()
     }
-    plaidLocalHandle.clearForSignOut()
     return { ok: true }
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
+  } finally {
+    clearPlaidLocalForSignOut()
   }
 })
 

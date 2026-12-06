@@ -230,9 +230,15 @@ export interface DittoDesktopPlaidLocalAPI {
   status(options: {
     flagEnabled: boolean
   }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  configureByoCredentials(options: {
+    flagEnabled: boolean
+    clientId: string
+    secret: string
+  }): Promise<PlaidLocalResult<{ configured: true }>>
   connect(options: {
     flagEnabled: boolean
     environment?: "sandbox" | "production"
+    byoCredentials?: { clientId: string; secret: string }
   }): Promise<PlaidLocalResult<PlaidLocalStatus>>
   sync(options: {
     flagEnabled: boolean

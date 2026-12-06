@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -371,5 +371,130 @@ describe("PlaidLocalService", () => {
     })
     expect(existsSync(service.vault.file)).toBe(false)
     expect(existsSync(service.store.dbPath)).toBe(false)
+  })
+
+  it("classifies Plaid HTTP errors by endpoint and catches malformed vault errors in getStatus", async () => {
+    const linkFailService = new PlaidLocalService({
+      dir,
+      cipher: makeFakeCipher(),
+      platform: "darwin",
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error_code: "INVALID_FIELD" }), {
+          status: 400,
+        }),
+      linkLauncher: async () => ({ publicToken: "public-sandbox-1" }),
+    })
+    expect(
+      await linkFailService.connect(true, {
+        byoCredentials: { clientId: "cid", secret: "sec" },
+      })
+    ).toEqual({ ok: false, code: "link_failed" })
+
+    const exchangeFailService = new PlaidLocalService({
+      dir,
+      cipher: makeFakeCipher(),
+      platform: "darwin",
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.toString()
+        if (url.endsWith("/link/token/create")) {
+          return new Response(
+            JSON.stringify({ link_token: "link-sandbox-ok" }),
+            { status: 200 }
+          )
+        }
+        return new Response(
+          JSON.stringify({ error_code: "INVALID_PUBLIC_TOKEN" }),
+          { status: 400 }
+        )
+      },
+      linkLauncher: async () => ({ publicToken: "public-sandbox-bad" }),
+    })
+    expect(
+      await exchangeFailService.connect(true, {
+        byoCredentials: { clientId: "cid", secret: "sec" },
+      })
+    ).toEqual({ ok: false, code: "exchange_failed" })
+
+    // Corrupt vault file must return coded { ok: false, code: "unavailable" }, never throw.
+    writeFileSync(linkFailService.vault.file, "{corrupt json", "utf8")
+    expect(linkFailService.getStatus(true)).toEqual({
+      ok: false,
+      code: "unavailable",
+    })
+  })
+
+  it("ignores invalid loopback callback probes and completes on the valid callback", async () => {
+    let capturedRedirect = ""
+    const service = new PlaidLocalService({
+      dir,
+      cipher: makeFakeCipher(),
+      platform: "darwin",
+      openExternal: async () => {
+        // Send an invalid probe (bad state) first — must return 400 and NOT abort connect.
+        const url = new URL(capturedRedirect)
+        const badUrl = new URL(url.toString())
+        badUrl.searchParams.set("state", "wrong-state")
+        badUrl.searchParams.set("public_token", "public-sandbox-bad")
+        const badRes = await fetch(badUrl.toString())
+        expect(badRes.status).toBe(400)
+
+        // Then send the real callback with the valid state + public_token.
+        const goodUrl = new URL(url.toString())
+        goodUrl.searchParams.set("public_token", "public-sandbox-good")
+        const goodRes = await fetch(goodUrl.toString())
+        expect(goodRes.status).toBe(200)
+      },
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        const body = typeof init?.body === "string" ? init.body : "{}"
+        if (url.endsWith("/link/token/create")) {
+          const parsed = JSON.parse(body) as {
+            hosted_link?: { completion_redirect_uri?: string }
+          }
+          capturedRedirect = parsed.hosted_link?.completion_redirect_uri ?? ""
+          return new Response(
+            JSON.stringify({
+              link_token: "link-sandbox-loopback",
+              hosted_link_url: "https://hosted.plaid.com/link/loopback-fixture",
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.endsWith("/item/public_token/exchange")) {
+          return new Response(
+            JSON.stringify({
+              access_token: "access-sandbox-loopback-ok",
+              item_id: "item-loopback-ok",
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.endsWith("/transactions/sync")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [],
+              added: [],
+              modified: [],
+              removed: [],
+              next_cursor: "c1",
+              has_more: false,
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.endsWith("/accounts/get")) {
+          return new Response(JSON.stringify({ accounts: [] }), { status: 200 })
+        }
+        return new Response("{}", { status: 200 })
+      },
+    })
+
+    const res = await service.connect(true, {
+      byoCredentials: { clientId: "cid", secret: "sec" },
+    })
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.value.connected).toBe(true)
+    }
   })
 })

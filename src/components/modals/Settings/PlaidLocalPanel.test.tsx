@@ -26,6 +26,7 @@ describe("PlaidLocalPanel", () => {
       platform: "electron",
       plaidLocal: {
         status: statusSpy,
+        configureByoCredentials: vi.fn(),
         connect: vi.fn(),
         sync: vi.fn(),
         query: vi.fn(),
@@ -100,6 +101,7 @@ describe("PlaidLocalPanel", () => {
       platform: "electron",
       plaidLocal: {
         status: statusSpy,
+        configureByoCredentials: vi.fn(),
         connect: vi.fn(),
         sync: syncSpy,
         query: vi.fn(),
@@ -119,6 +121,8 @@ describe("PlaidLocalPanel", () => {
       expect(getByTestId("plaid-local-panel")).toBeTruthy()
       expect(getByText("Data stays on this device")).toBeTruthy()
       expect(getByText(/macOS Keychain \+ AES-256-GCM/i)).toBeTruthy()
+      expect(getByText("Connected environment")).toBeTruthy()
+      expect(getByText("sandbox")).toBeTruthy()
     })
 
     // Sync failure preserves cache and clearly says so.
@@ -138,5 +142,102 @@ describe("PlaidLocalPanel", () => {
         getByText(/revoked Plaid access, and deleted all local tokens/i)
       ).toBeTruthy()
     })
+  })
+
+  it("ignores stale status responses after flag turns off and handles rejected IPC calls", async () => {
+    setTestFlags({ [FLAG_PLAID_LOCAL_FIRST]: true })
+
+    let resolveDeferred!: (value: {
+      ok: true
+      value: {
+        connected: boolean
+        keychainAvailable: boolean
+        storageBackend: "macos_keychain"
+        hasByoCredentials: boolean
+        serverRelayApproved: boolean
+        connections: []
+        cachedAccountCount: number
+        cachedTransactionCount: number
+        lastSyncedAt: null
+        lastSyncAttemptAt: null
+        lastSyncErrorCode: null
+        readOnly: true
+        dataLocality: "device_only"
+      }
+    }) => void
+    const deferred = new Promise<Parameters<typeof resolveDeferred>[0]>(
+      (res) => {
+        resolveDeferred = res
+      }
+    )
+
+    const onStatusChange = vi.fn()
+    const statusSpy = vi.fn(() => deferred)
+    window.dittoDesktop = {
+      platform: "electron",
+      plaidLocal: {
+        status: statusSpy,
+        configureByoCredentials: vi.fn(),
+        connect: vi.fn(async () => {
+          throw new Error("ipc boom")
+        }),
+        sync: vi.fn(),
+        query: vi.fn(),
+        disconnect: vi.fn(),
+      },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    render(() => <PlaidLocalPanel onStatusChange={onStatusChange} />)
+    await waitFor(() => {
+      expect(statusSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // Turn flag OFF before the pending status resolves.
+    setTestFlags({})
+    await waitFor(() => {
+      expect(onStatusChange).toHaveBeenCalledWith(null)
+    })
+    onStatusChange.mockClear()
+
+    resolveDeferred({
+      ok: true,
+      value: {
+        connected: false,
+        keychainAvailable: true,
+        storageBackend: "macos_keychain",
+        hasByoCredentials: false,
+        serverRelayApproved: false,
+        connections: [],
+        cachedAccountCount: 0,
+        cachedTransactionCount: 0,
+        lastSyncedAt: null,
+        lastSyncAttemptAt: null,
+        lastSyncErrorCode: null,
+        readOnly: true,
+        dataLocality: "device_only",
+      },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // Stale response must NOT notify parent after flag-off.
+    expect(onStatusChange).not.toHaveBeenCalled()
+
+    // Rejected status IPC renders error alert cleanly.
+    const statusReject = vi.fn(async () => {
+      throw new Error("vault read failed")
+    })
+    window.dittoDesktop.plaidLocal!.status = statusReject
+    setTestFlags({ [FLAG_PLAID_LOCAL_FIRST]: true })
+
+    const { findByRole } = render(() => <PlaidLocalPanel />)
+    const alert = await findByRole("alert")
+    expect(alert.textContent).toContain(
+      "Could not complete this local Plaid action"
+    )
   })
 })

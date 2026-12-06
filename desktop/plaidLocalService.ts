@@ -391,29 +391,34 @@ export class PlaidLocalService {
       }
     }
 
-    const connections = this.vault.listPublicSummaries()
-    const hasByoCredentials = this.vault.exists()
-      ? this.vault.getByoCredentials() !== null
-      : false
-    const summary = this.store.getCacheSummary()
+    try {
+      const connections = this.vault.listPublicSummaries()
+      const hasByoCredentials = this.vault.exists()
+        ? this.vault.getByoCredentials() !== null
+        : false
+      const summary = this.store.getCacheSummary()
 
-    return {
-      ok: true,
-      value: {
-        connected: connections.length > 0,
-        keychainAvailable: true,
-        storageBackend,
-        hasByoCredentials,
-        serverRelayApproved: false,
-        connections,
-        cachedAccountCount: summary.accountCount,
-        cachedTransactionCount: summary.transactionCount,
-        lastSyncedAt: summary.lastSyncedAt,
-        lastSyncAttemptAt: summary.lastSyncAttemptAt,
-        lastSyncErrorCode: summary.lastSyncErrorCode,
-        readOnly: true,
-        dataLocality: "device_only",
-      },
+      return {
+        ok: true,
+        value: {
+          connected: connections.length > 0,
+          keychainAvailable: true,
+          storageBackend,
+          hasByoCredentials,
+          serverRelayApproved: false,
+          connections,
+          cachedAccountCount: summary.accountCount,
+          cachedTransactionCount: summary.transactionCount,
+          lastSyncedAt: summary.lastSyncedAt,
+          lastSyncAttemptAt: summary.lastSyncAttemptAt,
+          lastSyncErrorCode: summary.lastSyncErrorCode,
+          readOnly: true,
+          dataLocality: "device_only",
+        },
+      }
+    } catch (error) {
+      this.safeLog("Plaid local status read failed", error)
+      return { ok: false, code: "unavailable" }
     }
   }
 
@@ -426,8 +431,13 @@ export class PlaidLocalService {
     if (!credentials.clientId.trim() || !credentials.secret.trim()) {
       return { ok: false, code: "link_failed" }
     }
-    this.vault.saveByoCredentials(credentials)
-    return { ok: true, value: { configured: true } }
+    try {
+      this.vault.saveByoCredentials(credentials)
+      return { ok: true, value: { configured: true } }
+    } catch (error) {
+      this.safeLog("Plaid local BYO credentials save failed", error)
+      return { ok: false, code: "unavailable" }
+    }
   }
 
   private async plaidPost<T>(
@@ -462,7 +472,15 @@ export class PlaidLocalService {
       if (errorCode === "ITEM_LOGIN_REQUIRED") {
         throw new PlaidServiceError("item_login_required")
       }
-      throw new PlaidServiceError("sync_failed")
+      throw new PlaidServiceError(
+        path === "/link/token/create"
+          ? "link_failed"
+          : path === "/item/public_token/exchange"
+            ? "exchange_failed"
+            : path === "/item/remove"
+              ? "disconnect_failed"
+              : "sync_failed"
+      )
     }
     return json as T
   }
@@ -838,14 +856,19 @@ export class PlaidLocalService {
   ): PlaidLocalResult<PlaidLocalQueryResult> {
     if (!flagEnabled) return { ok: false, code: "flag_disabled" }
     if (!this.vault.available()) return { ok: false, code: "unavailable" }
-    if (this.vault.listConnections().length === 0) {
-      return { ok: false, code: "not_connected" }
+    try {
+      if (this.vault.listConnections().length === 0) {
+        return { ok: false, code: "not_connected" }
+      }
+      const result = this.store.queryAccountsAndRecentTransactions({
+        ...options,
+        nowMs: options.nowMs ?? this.now(),
+      })
+      return { ok: true, value: result }
+    } catch (error) {
+      this.safeLog("Plaid local query failed", error)
+      return { ok: false, code: "unavailable" }
     }
-    const result = this.store.queryAccountsAndRecentTransactions({
-      ...options,
-      nowMs: options.nowMs ?? this.now(),
-    })
-    return { ok: true, value: result }
   }
 
   /**
@@ -949,10 +972,6 @@ export class PlaidLocalService {
             if (!safeCompare(receivedState, state) || !publicToken) {
               res.statusCode = 400
               res.end("Invalid callback")
-              if (!settled) {
-                settled = true
-                rejectWait(new PlaidServiceError("invalid_callback"))
-              }
               return
             }
             res.statusCode = 200
@@ -1077,6 +1096,30 @@ export function registerPlaidLocal(options: {
   )
 
   ipcMain.handle(
+    "desktop:plaid-local:configure-byo",
+    (event, payload: unknown): PlaidLocalResult<{ configured: true }> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false, code: "unavailable" }
+      }
+      const req =
+        typeof payload === "object" && payload !== null
+          ? (payload as {
+              flagEnabled?: unknown
+              clientId?: unknown
+              secret?: unknown
+            })
+          : {}
+      if (typeof req.clientId !== "string" || typeof req.secret !== "string") {
+        return { ok: false, code: "link_failed" }
+      }
+      return service.configureByoCredentials(req.flagEnabled === true, {
+        clientId: req.clientId,
+        secret: req.secret,
+      })
+    }
+  )
+
+  ipcMain.handle(
     "desktop:plaid-local:connect",
     async (
       event,
@@ -1090,12 +1133,27 @@ export function registerPlaidLocal(options: {
           ? (payload as {
               flagEnabled?: unknown
               environment?: unknown
+              byoCredentials?: { clientId?: unknown; secret?: unknown }
             })
           : {}
       const flagEnabled = req.flagEnabled === true
       const environment: PlaidEnvironment =
         req.environment === "production" ? "production" : "sandbox"
-      return service.connect(flagEnabled, { environment })
+      const byoCredentials =
+        req.byoCredentials &&
+        typeof req.byoCredentials.clientId === "string" &&
+        typeof req.byoCredentials.secret === "string" &&
+        req.byoCredentials.clientId.trim().length > 0 &&
+        req.byoCredentials.secret.trim().length > 0
+          ? {
+              clientId: req.byoCredentials.clientId,
+              secret: req.byoCredentials.secret,
+            }
+          : undefined
+      return service.connect(flagEnabled, {
+        environment,
+        ...(byoCredentials ? { byoCredentials } : {}),
+      })
     }
   )
 
@@ -1145,8 +1203,18 @@ export function registerPlaidLocal(options: {
         {
           accountId:
             typeof req.accountId === "string" ? req.accountId : undefined,
-          limit: typeof req.limit === "number" ? req.limit : undefined,
-          days: typeof req.days === "number" ? req.days : undefined,
+          limit:
+            typeof req.limit === "number" &&
+            Number.isFinite(req.limit) &&
+            req.limit > 0
+              ? Math.min(Math.floor(req.limit), 500)
+              : undefined,
+          days:
+            typeof req.days === "number" &&
+            Number.isFinite(req.days) &&
+            req.days > 0
+              ? Math.min(req.days, 3650)
+              : undefined,
           search: typeof req.search === "string" ? req.search : undefined,
           includePending:
             typeof req.includePending === "boolean"
