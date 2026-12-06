@@ -177,6 +177,11 @@ export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
 // user-scroll override. Ships OFF globally; fails closed while unresolved.
 export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 
+// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
+// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

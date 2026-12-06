@@ -11,6 +11,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { Portal } from "@solidjs/web"
 import {
   BlockHtmlCache,
   type InlineLexState,
@@ -39,6 +40,12 @@ import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
+import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
+import {
+  buildCompactLinkFallback,
+  isCustomLinkLabel,
+  isPreviewableLinkUrl,
+} from "@/lib/linkPreview"
 import "./MarkdownRenderer.css"
 
 // Markup parsed here is never inserted as-is: elements created in this inert
@@ -654,6 +661,21 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
   }
 }
 
+// Scoped toggle mirroring `withDittoLinksDisabled` so chat messages with the
+// `chat_link_previews` feature flag enabled replace public HTTP(S) links with
+// mount slots for compact Open Graph preview cards, while flag-off and
+// non-chat surfaces render the exact plain anchor HTML as before.
+let linkPreviewsEnabled = false
+const withLinkPreviewsEnabled = <T,>(run: () => T): T => {
+  const previous = linkPreviewsEnabled
+  linkPreviewsEnabled = true
+  try {
+    return run()
+  } finally {
+    linkPreviewsEnabled = previous
+  }
+}
+
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -760,6 +782,22 @@ marked.use({
       if (!isSafeLinkHref(href ?? "")) {
         return renderLinkText(text)
       }
+      if (linkPreviewsEnabled && isPreviewableLinkUrl(href)) {
+        const escapedHref = escapeHtmlAttribute(href)
+        const accessibleLabel = getAccessibleLinkText(text)
+        const customLabel = isCustomLinkLabel(accessibleLabel, href)
+          ? accessibleLabel
+          : ""
+        const labelAttr = customLabel
+          ? ` data-link-preview-label="${escapeHtmlAttribute(customLabel)}"`
+          : ""
+        const fallback = buildCompactLinkFallback(
+          href,
+          customLabel || undefined
+        )
+        const placeholderText = escapeHtml(fallback.title || fallback.domain)
+        return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
+      }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
       const renderedText = renderLinkText(text)
@@ -860,7 +898,8 @@ export const renderMarkdownBlocks = (
   source: string,
   math = false,
   streaming = false,
-  disableDittoLinks = false
+  disableDittoLinks = false,
+  linkPreviews = false
 ) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
@@ -889,7 +928,7 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}`
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}`
     // The growing table with the rows it gained since it was last rendered.
     const renderTable = (table: Tokens.Table, index: number) => {
       const at = streamingTables.findIndex(
@@ -957,7 +996,9 @@ export const renderMarkdownBlocks = (
   }
   const runWithLinks = () =>
     disableDittoLinks ? withDittoLinksDisabled(run) : run()
-  return math ? withMath(runWithLinks) : runWithLinks()
+  const runWithPreviews = () =>
+    linkPreviews ? withLinkPreviewsEnabled(runWithLinks) : runWithLinks()
+  return math ? withMath(runWithPreviews) : runWithPreviews()
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
@@ -1048,7 +1089,22 @@ interface MarkdownRendererProps {
    * the signed-out desktop local-first shell).
    */
   disableDittoLinks?: boolean
+  /**
+   * Render public HTTP(S) links as compact Open Graph preview cards instead of
+   * raw underlined anchors (gated behind `chat_link_previews`, off by default).
+   */
+  linkPreviews?: boolean
 }
+
+interface LinkPreviewSlot {
+  host: HTMLElement
+  url: string
+  label?: string
+}
+
+// Cap concurrently mounted preview cards per rendered message so a link-heavy
+// message cannot fan out an unbounded burst of metadata requests at once.
+const MAX_ACTIVE_LINK_PREVIEWS = 8
 
 interface MarkdownRendererBodyProps extends MarkdownRendererProps {
   viewArtifact?: (artifactID: string, agentID?: string) => void
@@ -1108,10 +1164,103 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
       markdown,
       !!props.math,
       !!props.streaming,
-      !!props.disableDittoLinks
+      !!props.disableDittoLinks,
+      !!props.linkPreviews
     )
   })
   let contentElement: HTMLDivElement | undefined
+  const [linkPreviewSlots, setLinkPreviewSlots] = createSignal<
+    LinkPreviewSlot[]
+  >([])
+  let previousLinkSlots = new Map<HTMLElement, LinkPreviewSlot>()
+  let linkPreviewObserver: IntersectionObserver | undefined
+  let visibleLinkHosts = new WeakSet<HTMLElement>()
+  onCleanup(() => {
+    linkPreviewObserver?.disconnect()
+    linkPreviewObserver = undefined
+  })
+
+  const syncLinkPreviewSlots = (enabled: boolean) => {
+    if (!enabled || !contentElement) {
+      linkPreviewObserver?.disconnect()
+      linkPreviewObserver = undefined
+      if (previousLinkSlots.size > 0) {
+        previousLinkSlots = new Map()
+        setLinkPreviewSlots([])
+      }
+      return
+    }
+    const nodes = Array.from(
+      contentElement.querySelectorAll<HTMLElement>("[data-link-preview-url]")
+    )
+    const canObserve = typeof IntersectionObserver === "function"
+    if (canObserve) {
+      if (!linkPreviewObserver) {
+        linkPreviewObserver = new IntersectionObserver(
+          (entries) => {
+            let changed = false
+            for (const entry of entries) {
+              if (entry.isIntersecting && entry.target instanceof HTMLElement) {
+                if (!visibleLinkHosts.has(entry.target)) {
+                  visibleLinkHosts.add(entry.target)
+                  changed = true
+                }
+                linkPreviewObserver?.unobserve(entry.target)
+              }
+            }
+            if (changed) syncLinkPreviewSlots(!!props.linkPreviews)
+          },
+          { rootMargin: "200px 0px" }
+        )
+      }
+      for (const host of nodes) {
+        if (!visibleLinkHosts.has(host)) {
+          linkPreviewObserver.observe(host)
+        }
+      }
+    }
+
+    const nextMap = new Map<HTMLElement, LinkPreviewSlot>()
+    const nextList: LinkPreviewSlot[] = []
+    for (const host of nodes) {
+      if (nextList.length >= MAX_ACTIVE_LINK_PREVIEWS) break
+      const url = host.dataset.linkPreviewUrl ?? ""
+      if (!url) continue
+      if (canObserve && !visibleLinkHosts.has(host)) continue
+      const label = host.dataset.linkPreviewLabel || undefined
+      const existing = previousLinkSlots.get(host)
+      const hasMountedCard =
+        host.querySelector('[data-testid="link-preview-card"]') !== null
+      if (
+        existing &&
+        hasMountedCard &&
+        existing.url === url &&
+        existing.label === label
+      ) {
+        nextMap.set(host, existing)
+        nextList.push(existing)
+      } else {
+        // Clear any un-mounted compact placeholder link before Portal mounts.
+        host.textContent = ""
+        const slot: LinkPreviewSlot = { host, url, label }
+        nextMap.set(host, slot)
+        nextList.push(slot)
+      }
+    }
+    previousLinkSlots = nextMap
+    setLinkPreviewSlots(nextList)
+  }
+
+  createEffect(
+    () => ({
+      enabled: !!props.linkPreviews,
+      rendered: blocks(),
+      streaming: !!props.streaming,
+    }),
+    ({ enabled, streaming }) => {
+      syncLinkPreviewSlots(enabled && !streaming)
+    }
+  )
   const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
     createMemo(() => {
       const found = new Set<string>()
@@ -1273,6 +1422,19 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
           contentElement = element
         }}
       />
+      <Show when={props.linkPreviews && linkPreviewSlots().length > 0}>
+        <For each={linkPreviewSlots()}>
+          {(slot) => (
+            <Portal mount={slot.host}>
+              <LinkPreviewCard
+                url={slot.url}
+                label={slot.label}
+                streaming={props.streaming}
+              />
+            </Portal>
+          )}
+        </For>
+      </Show>
       <Show when={!props.disableDittoLinks}>
         <For each={memoryMentionIds()}>
           {(shareId) => (
