@@ -561,8 +561,15 @@ export const AppCatalog: Component<{
     setReviewApp(undefined)
     queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
   }
+  let routeOpenedReviewSlug = ""
+  let dismissedRouteReviewSlug = ""
   const closeReview = () => {
     dismissConnectRequest()
+    if (routeOpenedReviewSlug) {
+      dismissedRouteReviewSlug = routeOpenedReviewSlug
+      routeOpenedReviewSlug = ""
+      untrack(closeRouteApp)?.()
+    }
     dismissReviewPanel()
   }
   const reviewConnection = (app: ComposioApp) => {
@@ -1308,6 +1315,7 @@ export const AppCatalog: Component<{
       nativePending: Boolean(props.nativePending),
       ownedPending:
         ownedAppsQuery.isPending || ownedAppsQuery.isPlaceholderData,
+      ownedError: ownedAppsQuery.isError,
       ownedApps: ownedAppsData()?.apps ?? [],
       lookup: snapshot(deepData(queryData(routeAppLookup))),
       lookupSuccess: routeAppLookup.isSuccess,
@@ -1325,6 +1333,7 @@ export const AppCatalog: Component<{
       hasConnectRequest,
       nativePending,
       ownedPending,
+      ownedError,
       ownedApps,
       lookup,
       lookupSuccess,
@@ -1341,7 +1350,13 @@ export const AppCatalog: Component<{
           setReviewApp(undefined)
         }
         prevRouteAppId = undefined
+        routeOpenedReviewSlug = ""
+        dismissedRouteReviewSlug = ""
         return
+      }
+      if (routeAppId !== prevRouteAppId) {
+        routeOpenedReviewSlug = ""
+        dismissedRouteReviewSlug = ""
       }
       prevRouteAppId = routeAppId
       if (openNative || isBuiltInRoute || isNativeRoute || nativePending) return
@@ -1358,7 +1373,7 @@ export const AppCatalog: Component<{
         setOwnedAppId(matchedOwned.id, { syncRoute: false })
         return
       }
-      if (ownedPending) return
+      if (ownedPending || ownedError) return
       if (lookupError) return
       if (!lookupSuccess || lookupPlaceholder || lookupFetching) return
       const found = lookup?.pages
@@ -1370,6 +1385,8 @@ export const AppCatalog: Component<{
         if (app.connections.length > 0) {
           setManagedAppSlug(app.slug, { syncRoute: false })
         } else {
+          if (dismissedRouteReviewSlug === routeSlug) return
+          routeOpenedReviewSlug = routeSlug
           reviewConnection(app)
         }
         return
