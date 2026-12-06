@@ -346,29 +346,27 @@ export default function StandingApprovalsTabContent() {
               </div>
             }
           >
+            <Show when={auditQuery.isError}>
+              <div
+                class="flex items-center justify-between gap-3 p-4"
+                data-testid="standing-audit-error"
+              >
+                <p class="text-sm text-muted-foreground">
+                  <T>Couldn't load recent auto-approved actions.</T>
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void auditQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Show>
             <Show
               when={auditEntries().length > 0}
               fallback={
-                <Show
-                  when={!auditQuery.isError}
-                  fallback={
-                    <div
-                      class="flex items-center justify-between gap-3 p-4"
-                      data-testid="standing-audit-error"
-                    >
-                      <p class="text-sm text-muted-foreground">
-                        <T>Couldn't load recent auto-approved actions.</T>
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void auditQuery.refetch()}
-                      >
-                        <T>Try again</T>
-                      </Button>
-                    </div>
-                  }
-                >
+                <Show when={!auditQuery.isError}>
                   <p
                     class="p-4 text-sm text-muted-foreground"
                     data-testid="standing-audit-empty"

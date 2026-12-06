@@ -532,7 +532,7 @@ describe("StandingApprovalBar", () => {
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 
-  it("preserves hyphenated human target labels like 2024-Q4-reports-archive", () => {
+  it("preserves hyphenated human target labels like 2024-Q4-reports-archive while hiding dashed base64url file IDs", () => {
     renderBar(
       {
         eligible: true,
@@ -549,6 +549,26 @@ describe("StandingApprovalBar", () => {
     expect(
       screen.getByText("Always approved · 2024-Q4-reports-archive")
     ).toBeInTheDocument()
+
+    cleanup()
+    const dashedDriveId = "1Bxi-Vs0XRA5nFMdKvBdBZjgmUUq-tlb"
+    renderBar(
+      {
+        eligible: true,
+        active: true,
+        grantId: "grant-file-1",
+        actionLabel: "Update file",
+        appName: "Drive",
+        targetKind: "document",
+        targetLabel: dashedDriveId,
+      },
+      vi.fn()
+    )
+
+    expect(
+      screen.getByText("Always approved · this document")
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain(dashedDriveId)
   })
 
   it("sends selected finite TTL for tool-level options even when requiresTtl is omitted, supports custom TTL labels, and supports radio-group keyboard navigation", async () => {
@@ -583,7 +603,7 @@ describe("StandingApprovalBar", () => {
         appName: "T3 Code",
         targetKind: "conversation",
         targetLabel: "this T3 thread",
-        allowedTtls: ["24h", "48h"],
+        allowedTtls: ["always", "24h", "48h"],
         options: [
           {
             level: "target",
@@ -621,6 +641,8 @@ describe("StandingApprovalBar", () => {
     const customTtlBtn = await screen.findByRole("button", {
       name: /48 hours/i,
     })
+    // "always" must never appear as a duration option for timed tool-wide rules.
+    expect(screen.queryByRole("button", { name: /until revoked/i })).toBeNull()
     fireEvent.click(customTtlBtn)
     await waitFor(() =>
       expect(customTtlBtn).toHaveAttribute("aria-pressed", "true")

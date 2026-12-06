@@ -348,7 +348,7 @@ export function isOpaqueRawTargetId(raw: string | null | undefined): boolean {
   if (HEX_ID_RE.test(bare) && /\d/.test(bare)) return true
   if (
     trimmed.length >= 20 &&
-    !/[\s@/.#\-–]/.test(trimmed) &&
+    (!/[\s@/.#\-–]/.test(trimmed) || /^[A-Za-z0-9_-]{28,33}$/.test(trimmed)) &&
     /[0-9]/.test(trimmed) &&
     /[a-zA-Z]/.test(trimmed)
   ) {
@@ -358,33 +358,41 @@ export function isOpaqueRawTargetId(raw: string | null | undefined): boolean {
 }
 
 /**
- * Formats a standing-approval TTL token into an exact human-readable duration
- * so the duration picker and preview text always match the TTL sent to the API.
+ * Parses a standing-approval TTL token into a structured unit + count so UI
+ * components can localize the duration label consistently across picker and
+ * preview while keeping non-finite sentinels out of timed scopes.
  */
-export function formatStandingTtlLabel(ttl: string): string {
+export function parseStandingTtl(
+  ttl: string
+):
+  | { kind: "always" }
+  | { kind: "hours"; count: number }
+  | { kind: "days"; count: number }
+  | { kind: "raw"; raw: string } {
   const norm = ttl.trim().toLowerCase()
-  switch (norm) {
-    case "24h":
-      return "24 hours"
-    case "7d":
-      return "7 days"
-    case "1h":
-      return "1 hour"
-    case "4h":
-    case "session":
-      return "4 hours"
-    case "always":
-      return "until revoked"
-  }
+  if (norm === "always") return { kind: "always" }
+  if (norm === "session") return { kind: "hours", count: 4 }
   const match = /^(\d+)([hd])$/.exec(norm)
   if (match) {
     const count = Number.parseInt(match[1], 10)
-    if (match[2] === "h") {
-      return count === 1 ? "1 hour" : `${count} hours`
+    if (count > 0) {
+      return { kind: match[2] === "h" ? "hours" : "days", count }
     }
-    return count === 1 ? "1 day" : `${count} days`
   }
-  return ttl.trim() || "24 hours"
+  return { kind: "raw", raw: ttl.trim() || "24h" }
+}
+
+/**
+ * Returns only finite TTL choices (excluding `"always"` and empty entries) so
+ * timed tool-wide approvals can never display or submit an unlimited TTL.
+ */
+export function filterFiniteStandingTtls(
+  ttls?: readonly string[] | null
+): string[] {
+  const filtered = (ttls ?? [])
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0 && v.toLowerCase() !== "always")
+  return filtered.length > 0 ? filtered : ["24h", "7d"]
 }
 
 /**

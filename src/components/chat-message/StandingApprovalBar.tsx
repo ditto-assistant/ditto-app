@@ -12,13 +12,14 @@ import {
 } from "solid-js"
 import { FLAG_MULTI_LEVEL_ALWAYS_APPROVE } from "@/api/features"
 import {
+  filterFiniteStandingTtls,
   formatStandingExpiry,
   formatStandingTargetLabel,
-  formatStandingTtlLabel,
   grantProposalStandingApproval,
   type GrantToolStandingOptions,
   isOpaqueRawTargetId,
   listStandingApprovals,
+  parseStandingTtl,
   type ProposalStandingKind,
   proposalStandingToolKey,
   revokeStandingApproval,
@@ -142,6 +143,39 @@ export const StandingApprovalBar: Component<{
       }
     }
   )
+
+  const allowedToolTtls = createMemo<string[]>(() =>
+    filterFiniteStandingTtls(props.standing()?.allowedTtls)
+  )
+
+  const effectiveToolTtl = createMemo<string>(() => {
+    const allowed = allowedToolTtls()
+    const current = selectedTtl().trim()
+    if (
+      current &&
+      current.toLowerCase() !== "always" &&
+      allowed.includes(current)
+    ) {
+      return current
+    }
+    return allowed[0] ?? "24h"
+  })
+
+  const formatLocalizedTtl = (ttl: string): string => {
+    const parsed = parseStandingTtl(ttl)
+    if (parsed.kind === "always") return t(msg("until revoked"))
+    if (parsed.kind === "hours") {
+      return parsed.count === 1
+        ? t(msg("1 hour"))
+        : t(msg("{{count}} hours"), { count: parsed.count })
+    }
+    if (parsed.kind === "days") {
+      return parsed.count === 1
+        ? t(msg("1 day"))
+        : t(msg("{{count}} days"), { count: parsed.count })
+    }
+    return parsed.raw
+  }
 
   const selectedOption = createMemo<StandingScopeOption | undefined>(() => {
     const opts = unlockedOptions()
@@ -267,7 +301,7 @@ export const StandingApprovalBar: Component<{
     const action =
       opt.actionLabel?.trim() || actionLabel() || t(msg("This action"))
     if (opt.level === "tool") {
-      const durationLabel = formatStandingTtlLabel(selectedTtl())
+      const durationLabel = formatLocalizedTtl(effectiveToolTtl())
       return t(
         msg(
           "Auto-approves {{action}} for all targets, for {{duration}}, then expires."
@@ -315,7 +349,9 @@ export const StandingApprovalBar: Component<{
       const opt = selectedOption()
       if (multiLevelActive() && opt?.key) {
         const ttl =
-          opt.requiresTtl || opt.level === "tool" ? selectedTtl() : "always"
+          opt.requiresTtl || opt.level === "tool"
+            ? effectiveToolTtl()
+            : "always"
         res = await props.onGrant({ scopeKey: opt.key, ttl })
       } else {
         res = await props.onGrant()
@@ -572,24 +608,22 @@ export const StandingApprovalBar: Component<{
                       <span class="text-muted-foreground">
                         <T>Duration:</T>
                       </span>
-                      <For
-                        each={props.standing()?.allowedTtls ?? ["24h", "7d"]}
-                      >
+                      <For each={allowedToolTtls()}>
                         {(ttlOpt) => (
                           <button
                             type="button"
                             data-standing-ttl-option={ttlOpt}
                             aria-pressed={
-                              selectedTtl() === ttlOpt ? "true" : "false"
+                              effectiveToolTtl() === ttlOpt ? "true" : "false"
                             }
                             class={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                              selectedTtl() === ttlOpt
+                              effectiveToolTtl() === ttlOpt
                                 ? "border-primary bg-primary/10 text-foreground"
                                 : "border-border text-muted-foreground hover:text-foreground"
                             }`}
                             onClick={() => setSelectedTtl(ttlOpt)}
                           >
-                            {formatStandingTtlLabel(ttlOpt)}
+                            {formatLocalizedTtl(ttlOpt)}
                           </button>
                         )}
                       </For>
