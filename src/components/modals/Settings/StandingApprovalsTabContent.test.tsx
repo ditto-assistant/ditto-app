@@ -275,4 +275,38 @@ describe("StandingApprovalsTabContent", () => {
     ).toBeInTheDocument()
     expect(document.body.textContent).not.toContain("f81e12b6")
   })
+
+  it("shows an error state with retry when the audit log query fails instead of claiming no actions were auto-approved", async () => {
+    api.multiLevelFlag = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    api.listAudit
+      .mockResolvedValueOnce({
+        ok: undefined,
+        err: new Error("Audit backend unavailable"),
+      })
+      .mockResolvedValueOnce({
+        ok: [
+          {
+            id: "audit-retry-1",
+            ruleId: "grant-t3",
+            tool: "t3_code__t3_thread_send",
+            actionLabel: "T3 Thread Send",
+            target: "this T3 thread",
+            scopeLevel: "target",
+            time: "2026-12-06T01:00:00Z",
+          },
+        ],
+        err: undefined,
+      })
+
+    renderTab()
+
+    expect(
+      await screen.findByText("Couldn't load recent auto-approved actions.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("standing-audit-empty")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText("T3 Thread Send")).toBeInTheDocument()
+  })
 })

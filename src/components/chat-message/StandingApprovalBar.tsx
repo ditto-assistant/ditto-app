@@ -14,6 +14,7 @@ import { FLAG_MULTI_LEVEL_ALWAYS_APPROVE } from "@/api/features"
 import {
   formatStandingExpiry,
   formatStandingTargetLabel,
+  formatStandingTtlLabel,
   grantProposalStandingApproval,
   type GrantToolStandingOptions,
   isOpaqueRawTargetId,
@@ -266,13 +267,12 @@ export const StandingApprovalBar: Component<{
     const action =
       opt.actionLabel?.trim() || actionLabel() || t(msg("This action"))
     if (opt.level === "tool") {
-      const windowText =
-        selectedTtl() === "7d" ? t(msg("for 7 days")) : t(msg("for 24 hours"))
+      const durationLabel = formatStandingTtlLabel(selectedTtl())
       return t(
         msg(
-          "Auto-approves {{action}} for all targets, {{window}}, then expires."
+          "Auto-approves {{action}} for all targets, for {{duration}}, then expires."
         ),
-        { action, window: windowText }
+        { action, duration: durationLabel }
       )
     }
     if (opt.level === "category") {
@@ -314,7 +314,8 @@ export const StandingApprovalBar: Component<{
     try {
       const opt = selectedOption()
       if (multiLevelActive() && opt?.key) {
-        const ttl = opt.requiresTtl ? selectedTtl() : "always"
+        const ttl =
+          opt.requiresTtl || opt.level === "tool" ? selectedTtl() : "always"
         res = await props.onGrant({ scopeKey: opt.key, ttl })
       } else {
         res = await props.onGrant()
@@ -486,14 +487,51 @@ export const StandingApprovalBar: Component<{
                     aria-label={t(msg("Always approve scope"))}
                   >
                     <For each={unlockedOptions()}>
-                      {(opt) => {
+                      {(opt, index) => {
                         const isSelected = () =>
                           selectedOption()?.key === opt.key
+                        const handleRadioKeyDown = (e: KeyboardEvent) => {
+                          const opts = unlockedOptions()
+                          if (opts.length <= 1) return
+                          let nextIdx: number | null = null
+                          switch (e.key) {
+                            case "ArrowDown":
+                            case "ArrowRight":
+                              nextIdx = (index() + 1) % opts.length
+                              break
+                            case "ArrowUp":
+                            case "ArrowLeft":
+                              nextIdx =
+                                (index() - 1 + opts.length) % opts.length
+                              break
+                            case "Home":
+                              nextIdx = 0
+                              break
+                            case "End":
+                              nextIdx = opts.length - 1
+                              break
+                            default:
+                              return
+                          }
+                          e.preventDefault()
+                          const nextOpt = opts[nextIdx]
+                          if (!nextOpt?.key) return
+                          setSelectedKey(nextOpt.key)
+                          const group = (
+                            e.currentTarget as HTMLElement
+                          ).closest('[role="radiogroup"]')
+                          const radios =
+                            group?.querySelectorAll<HTMLButtonElement>(
+                              '[role="radio"]'
+                            )
+                          radios?.[nextIdx]?.focus()
+                        }
                         return (
                           <button
                             type="button"
                             role="radio"
                             aria-checked={isSelected() ? "true" : "false"}
+                            tabindex={isSelected() ? 0 : -1}
                             data-standing-option-level={opt.level}
                             class={`flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
                               isSelected()
@@ -501,6 +539,7 @@ export const StandingApprovalBar: Component<{
                                 : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
                             }`}
                             onClick={() => setSelectedKey(opt.key ?? "")}
+                            onKeyDown={handleRadioKeyDown}
                           >
                             <span class="min-w-0 flex-1 space-y-0.5">
                               <span class="block font-medium text-foreground [overflow-wrap:anywhere]">
@@ -550,7 +589,7 @@ export const StandingApprovalBar: Component<{
                             }`}
                             onClick={() => setSelectedTtl(ttlOpt)}
                           >
-                            {ttlOpt === "7d" ? <T>7 days</T> : <T>24 hours</T>}
+                            {formatStandingTtlLabel(ttlOpt)}
                           </button>
                         )}
                       </For>

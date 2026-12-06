@@ -349,16 +349,37 @@ export default function StandingApprovalsTabContent() {
             <Show
               when={auditEntries().length > 0}
               fallback={
-                <p
-                  class="p-4 text-sm text-muted-foreground"
-                  data-testid="standing-audit-empty"
+                <Show
+                  when={!auditQuery.isError}
+                  fallback={
+                    <div
+                      class="flex items-center justify-between gap-3 p-4"
+                      data-testid="standing-audit-error"
+                    >
+                      <p class="text-sm text-muted-foreground">
+                        <T>Couldn't load recent auto-approved actions.</T>
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void auditQuery.refetch()}
+                      >
+                        <T>Try again</T>
+                      </Button>
+                    </div>
+                  }
                 >
-                  <T>
-                    No actions have been auto-approved yet. When a rule runs an
-                    action automatically, it appears here with the tool, target,
-                    rule ID, and time.
-                  </T>
-                </p>
+                  <p
+                    class="p-4 text-sm text-muted-foreground"
+                    data-testid="standing-audit-empty"
+                  >
+                    <T>
+                      No actions have been auto-approved yet. When a rule runs
+                      an action automatically, it appears here with the tool,
+                      target, rule ID, and time.
+                    </T>
+                  </p>
+                </Show>
               }
             >
               <For each={auditEntries()}>

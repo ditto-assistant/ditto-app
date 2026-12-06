@@ -348,13 +348,43 @@ export function isOpaqueRawTargetId(raw: string | null | undefined): boolean {
   if (HEX_ID_RE.test(bare) && /\d/.test(bare)) return true
   if (
     trimmed.length >= 20 &&
-    !/[\s@/.#]/.test(trimmed) &&
+    !/[\s@/.#\-–]/.test(trimmed) &&
     /[0-9]/.test(trimmed) &&
     /[a-zA-Z]/.test(trimmed)
   ) {
     return true
   }
   return false
+}
+
+/**
+ * Formats a standing-approval TTL token into an exact human-readable duration
+ * so the duration picker and preview text always match the TTL sent to the API.
+ */
+export function formatStandingTtlLabel(ttl: string): string {
+  const norm = ttl.trim().toLowerCase()
+  switch (norm) {
+    case "24h":
+      return "24 hours"
+    case "7d":
+      return "7 days"
+    case "1h":
+      return "1 hour"
+    case "4h":
+    case "session":
+      return "4 hours"
+    case "always":
+      return "until revoked"
+  }
+  const match = /^(\d+)([hd])$/.exec(norm)
+  if (match) {
+    const count = Number.parseInt(match[1], 10)
+    if (match[2] === "h") {
+      return count === 1 ? "1 hour" : `${count} hours`
+    }
+    return count === 1 ? "1 day" : `${count} days`
+  }
+  return ttl.trim() || "24 hours"
 }
 
 /**

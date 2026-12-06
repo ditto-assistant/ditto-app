@@ -531,4 +531,108 @@ describe("StandingApprovalBar", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
+
+  it("preserves hyphenated human target labels like 2024-Q4-reports-archive", () => {
+    renderBar(
+      {
+        eligible: true,
+        active: true,
+        grantId: "grant-folder-1",
+        actionLabel: "Create file",
+        appName: "Drive",
+        targetKind: "folder",
+        targetLabel: "2024-Q4-reports-archive",
+      },
+      vi.fn()
+    )
+
+    expect(
+      screen.getByText("Always approved · 2024-Q4-reports-archive")
+    ).toBeInTheDocument()
+  })
+
+  it("sends selected finite TTL for tool-level options even when requiresTtl is omitted, supports custom TTL labels, and supports radio-group keyboard navigation", async () => {
+    api.multiLevelFlag = true
+    const onGrant = vi.fn().mockResolvedValue({
+      ok: {
+        id: "grant-custom-ttl",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "t3_code__t3_thread_send@tool:*",
+        actionKey: "t3_code__t3_thread_send",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "tool",
+        targetValue: "*",
+        targetLabel: "all targets",
+        scopeLevel: "tool",
+        scopeSummary: "T3 Thread Send for all targets (for 48 hours)",
+        expiresAt: "2026-12-08T12:00:00Z",
+        useCount: 0,
+        createdAt: "2026-12-06T12:00:00Z",
+      } satisfies StandingApprovalGrant,
+      err: undefined,
+    })
+
+    renderBar(
+      {
+        eligible: true,
+        active: false,
+        multiLevelEnabled: true,
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "conversation",
+        targetLabel: "this T3 thread",
+        allowedTtls: ["24h", "48h"],
+        options: [
+          {
+            level: "target",
+            key: "t3_code__t3_thread_send@conversation:mcp:launch:f81e12b6",
+            label: "T3 Thread Send for this T3 thread",
+            targetKind: "conversation",
+            targetLabel: "this T3 thread",
+            recommended: true,
+          },
+          {
+            level: "tool",
+            key: "t3_code__t3_thread_send@tool:*",
+            label: "T3 Thread Send for all targets (timed)",
+            targetKind: "tool",
+            targetLabel: "all targets",
+            // Intentionally omit requiresTtl to verify tool-level options still send finite TTL.
+          },
+        ],
+      },
+      onGrant
+    )
+
+    const radios = screen.getAllByRole("radio")
+    expect(radios[0]).toHaveAttribute("tabindex", "0")
+    expect(radios[1]).toHaveAttribute("tabindex", "-1")
+
+    // ArrowDown moves selection & roving tabIndex to the tool-level option.
+    fireEvent.keyDown(radios[0], { key: "ArrowDown" })
+    await waitFor(() => {
+      expect(radios[1]).toHaveAttribute("aria-checked", "true")
+      expect(radios[1]).toHaveAttribute("tabindex", "0")
+      expect(radios[0]).toHaveAttribute("tabindex", "-1")
+    })
+
+    const customTtlBtn = await screen.findByRole("button", {
+      name: /48 hours/i,
+    })
+    fireEvent.click(customTtlBtn)
+    await waitFor(() =>
+      expect(customTtlBtn).toHaveAttribute("aria-pressed", "true")
+    )
+    expect(screen.getByText(/for 48 hours/i)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /always approve/i }))
+    await waitFor(() =>
+      expect(onGrant).toHaveBeenCalledWith({
+        scopeKey: "t3_code__t3_thread_send@tool:*",
+        ttl: "48h",
+      })
+    )
+  })
 })
