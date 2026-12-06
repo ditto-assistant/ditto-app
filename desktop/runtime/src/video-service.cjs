@@ -654,11 +654,17 @@ class VideoService {
     this.credentials = next;
   }
 
-  // The relay names the signed-in account on each link; a different account
-  // must not reuse the previous one's cached MP4 artifact ids.
+  // The relay names the signed-in account on each link. Jobs, quick calls
+  // and simulators belong to the account that started them: when the account
+  // changes (or signs out), they are cancelled, so another account's relay
+  // never receives their results and narration or Library delivery never
+  // runs with the new account's token. Cached MP4 artifact ids are dropped.
   setAccount(uid) {
     const next = typeof uid === "string" && uid ? uid : null;
-    if (next !== this.accountUid) this.deliveredMp4.clear();
+    if (next !== this.accountUid) {
+      this.deliveredMp4.clear();
+      if (this.accountUid) this.cancelAll("account_changed");
+    }
     this.accountUid = next;
   }
 
