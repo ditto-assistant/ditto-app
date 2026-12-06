@@ -59,22 +59,13 @@ function isLocalOrPrivateHost(rawHost: string): boolean {
     return true
   }
   // IPv6 literals arrive wrapped in [...] from URL.hostname in some engines
-  // and bare in others; reject loopback / link-local / unique-local IPv6.
+  // and bare in others; fail closed for raw IPv6 literals (including loopback,
+  // link-local, unique-local, IPv4-mapped ::ffff:, and IPv4-compatible forms
+  // such as ::10.0.0.1 -> ::a00:1).
   const bare =
     host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host
   if (bare.includes(":")) {
-    const lower = bare.toLowerCase()
-    if (
-      lower === "::1" ||
-      lower === "::" ||
-      lower.startsWith("fe80:") ||
-      lower.startsWith("fc") ||
-      lower.startsWith("fd") ||
-      lower.startsWith("::ffff:")
-    ) {
-      return true
-    }
-    return false
+    return true
   }
   if (!host.includes(".") || host.includes("..") || host.startsWith(".")) {
     return true
@@ -302,8 +293,23 @@ export function parseIntentUrl(rawHref: string): ParsedIntentUrl | null {
 
   if (
     (host === "wa.me" || host === "api.whatsapp.com") &&
-    (path === "/send" || (host === "wa.me" && !!q.get("text")))
+    (path === "/send" ||
+      (host === "wa.me" && (/^\/\d+$/.test(path) || !!q.get("text"))))
   ) {
+    const rawPhone =
+      host === "wa.me" && /^\/\d+$/.test(path)
+        ? path.slice(1)
+        : host === "api.whatsapp.com"
+          ? q.get("phone")?.replace(/\D/g, "")
+          : undefined
+    if (rawPhone) {
+      return buildIntent(
+        "Message on WhatsApp",
+        "WhatsApp",
+        null,
+        [`+${rawPhone}`, q.get("text")].filter(Boolean).join(" · ")
+      )
+    }
     return buildIntent("Share on WhatsApp", "WhatsApp", null, q.get("text"))
   }
 

@@ -38,6 +38,8 @@ describe("isPreviewableLinkUrl", () => {
       "http://[::1]:5173/",
       "https://[::ffff:7f00:1]/",
       "https://[::ffff:127.0.0.1]/",
+      "http://[::10.0.0.1]/",
+      "http://[::127.0.0.1]/",
       "https://printer.local/status",
       "https://user:pass@example.com/private",
       "ditto://artifact/123",
@@ -117,6 +119,35 @@ describe("parseIntentUrl", () => {
       siteName: "Threads",
       targetUrl: "https://example.com/post",
       text: "Hello Threads",
+    })
+  })
+
+  it("preserves WhatsApp recipient phone numbers and keeps share fallback when absent", () => {
+    expect(parseIntentUrl("https://wa.me/15551234567?text=Hi+there")).toEqual({
+      action: "Message on WhatsApp",
+      siteName: "WhatsApp",
+      targetUrl: undefined,
+      text: "+15551234567 · Hi there",
+    })
+
+    expect(
+      parseIntentUrl(
+        "https://api.whatsapp.com/send?phone=%2B1-555-123-4567&text=Hello"
+      )
+    ).toEqual({
+      action: "Message on WhatsApp",
+      siteName: "WhatsApp",
+      targetUrl: undefined,
+      text: "+15551234567 · Hello",
+    })
+
+    expect(
+      parseIntentUrl("https://api.whatsapp.com/send?text=Share+this+update")
+    ).toEqual({
+      action: "Share on WhatsApp",
+      siteName: "WhatsApp",
+      targetUrl: undefined,
+      text: "Share this update",
     })
   })
 })
