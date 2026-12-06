@@ -77,6 +77,10 @@ import RemoteSessions from "./RemoteSessions"
 import { AgentOwnedWorkflowsSection } from "@/components/workflows/AgentOwnedWorkflowsSection"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
+import {
+  reportScopedProviderLane,
+  setPendingMessagingRoute,
+} from "@/lib/appPageRoutes"
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
 import {
   APP_LABELS,
@@ -975,7 +979,10 @@ export default function BotSidebar(props: {
         >
           <UnifiedDiscordPane
             mobile={props.mobile}
-            onBack={() => setSidebarDrill(null)}
+            onBack={() => {
+              setPendingMessagingRoute(null)
+              setSidebarDrill(null)
+            }}
             onBeforeOpen={dropPendingOpen}
             onNavigate={props.onNavigate}
           />
@@ -994,7 +1001,10 @@ export default function BotSidebar(props: {
         >
           <UnifiedGoogleMessagesPane
             mobile={props.mobile}
-            onBack={() => setSidebarDrill(null)}
+            onBack={() => {
+              setPendingMessagingRoute(null)
+              setSidebarDrill(null)
+            }}
             onBeforeOpen={dropPendingOpen}
             onNavigate={props.onNavigate}
           />
@@ -1011,7 +1021,10 @@ export default function BotSidebar(props: {
         >
           <CloudDiscordPane
             mobile={props.mobile}
-            onBack={() => setSidebarDrill(null)}
+            onBack={() => {
+              setPendingMessagingRoute(null)
+              setSidebarDrill(null)
+            }}
             onBeforeOpen={dropPendingOpen}
             onNavigate={props.onNavigate}
           />
@@ -1025,7 +1038,10 @@ export default function BotSidebar(props: {
           {(service) => (
             <LocalChatPane
               service={service()}
-              onBack={() => setSidebarDrill(null)}
+              onBack={() => {
+                setPendingMessagingRoute(null)
+                setSidebarDrill(null)
+              }}
               onNavigate={props.onNavigate}
             />
           )}
@@ -1035,7 +1051,10 @@ export default function BotSidebar(props: {
             <BotThreads
               drill={current()}
               mobile={props.mobile}
-              onBack={() => setSidebarDrill(null)}
+              onBack={() => {
+                setPendingMessagingRoute(null)
+                setSidebarDrill(null)
+              }}
               onBeforeOpen={dropPendingOpen}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
@@ -1679,6 +1698,13 @@ function UnifiedDiscordPane(props: {
           session.metadata?.source !== "desktop-local"
       )
   )
+  createEffect(
+    () => ({ sessions: botRows(), pending: lane.isPending() }),
+    (snapshot) => {
+      reportScopedProviderLane("discord", snapshot)
+    }
+  )
+  onCleanup(() => reportScopedProviderLane("discord", null))
   const cloudBot = useCloudDiscordBot()
   const hasCloudBot = createMemo(
     () => cloudBot().connected || botRows().length > 0
@@ -1691,6 +1717,7 @@ function UnifiedDiscordPane(props: {
   })
   const openBotSession = (session: Session): void => {
     props.onBeforeOpen?.()
+    setPendingMessagingRoute(null)
     clearLocalSelection()
     threads.registerThreadMetadata(session)
     surfaces.openThread(session.id)
@@ -1768,6 +1795,13 @@ function UnifiedGoogleMessagesPane(props: {
           (!localConnected || session.metadata?.source !== "desktop-local")
       )
   })
+  createEffect(
+    () => ({ sessions: cloudRows(), pending: lane.isPending() }),
+    (snapshot) => {
+      reportScopedProviderLane("googlemessages", snapshot)
+    }
+  )
+  onCleanup(() => reportScopedProviderLane("googlemessages", null))
   onSettled(() => {
     const gmState = channels().googlemessages
     if (!gmState?.status && !gmState?.loading) {
@@ -1776,6 +1810,7 @@ function UnifiedGoogleMessagesPane(props: {
   })
   const openCloudSession = (session: Session): void => {
     props.onBeforeOpen?.()
+    setPendingMessagingRoute(null)
     clearLocalSelection()
     threads.registerThreadMetadata(session)
     surfaces.openThread(session.id)
@@ -1921,8 +1956,31 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  let reportedProvider = ""
+  createEffect(
+    () => ({
+      provider: provider(),
+      sessions: rows(),
+      pending: lane.isPending(),
+    }),
+    ({ provider: activeProvider, sessions, pending }) => {
+      if (reportedProvider && reportedProvider !== activeProvider) {
+        reportScopedProviderLane(reportedProvider, null)
+      }
+      reportedProvider = activeProvider
+      if (!activeProvider) return
+      reportScopedProviderLane(activeProvider, { sessions, pending })
+    }
+  )
+  onCleanup(() => {
+    if (reportedProvider) {
+      reportScopedProviderLane(reportedProvider, null)
+      reportedProvider = ""
+    }
+  })
   const open = (session: Session): void => {
     props.onBeforeOpen?.()
+    setPendingMessagingRoute(null)
     const current = agent()
     if (current) announceSidebarBurrowIfSwitching(pixelStageKeyFor(current))
     threads.registerThreadMetadata(session, current ? [current] : undefined)

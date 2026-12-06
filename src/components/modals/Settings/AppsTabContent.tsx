@@ -92,7 +92,7 @@ import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
-import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_APP_PAGE_URLS, FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
@@ -104,8 +104,15 @@ import {
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
 import { showChat } from "@/components/files/cardSurfaceState"
+import { setSidebarDrill } from "@/components/shell/agentPane"
 import { setLocalSelection } from "@/desktop/local-chat-state"
 import { requestNewChat } from "@/hooks/useHomeScreen"
+import {
+  appDetailRouteState,
+  canonicalAppDetailSlug,
+  internalNativeAppIdFromSlug,
+  setAppDetailRouteState,
+} from "@/lib/appPageRoutes"
 import { track } from "@/lib/analytics"
 import {
   clearSettingsAppRequest,
@@ -125,6 +132,7 @@ import type { JSX } from "@solidjs/web"
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
+  const appPageUrlsEnabled = useFeature(FLAG_APP_PAGE_URLS)
   const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
   const githubStatus = useGitHubStatus()
@@ -133,7 +141,22 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
   // first-party integrations get reserved ids that no connector can collide
   // with (the catalog never advertises a bare "github"/"google" connector).
-  const [openAppId, setOpenAppId] = createSignal<string | null>(null)
+  const [openAppId, setOpenAppIdRaw] = createSignal<string | null>(null)
+  let syncedRouteWhileEnabled = false
+  const setOpenAppId = (
+    next: string | null | ((current: string | null) => string | null)
+  ) => {
+    const resolved = typeof next === "function" ? next(openAppId()) : next
+    setOpenAppIdRaw(resolved)
+    if (appPageUrlsEnabled()) {
+      if (resolved) syncedRouteWhileEnabled = true
+      setAppDetailRouteState(
+        resolved
+          ? { appId: canonicalAppDetailSlug(resolved), connectionId: null }
+          : null
+      )
+    }
+  }
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
@@ -198,6 +221,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const [plaidLocalLoadError, setPlaidLocalLoadError] = createSignal(false)
   const [plaidHasOrphanLocalData, setPlaidHasOrphanLocalData] =
     createSignal(false)
+  const [plaidOrphanChecked, setPlaidOrphanChecked] = createSignal(false)
   let plaidFetchGeneration = 0
   const refreshPlaidLocalStatus = async () => {
     const gen = ++plaidFetchGeneration
@@ -226,14 +250,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   createEffect(plaidLocalEnabled, (enabled) => {
     if (enabled) {
       setPlaidHasOrphanLocalData(false)
+      setPlaidOrphanChecked(true)
       void refreshPlaidLocalStatus()
     } else {
       const gen = ++plaidFetchGeneration
       setPlaidLocalStatus(null)
       setPlaidLocalLoadError(false)
+      setPlaidOrphanChecked(false)
       void plaidLocalClient.hasLocalData().then((hasData) => {
         if (gen !== plaidFetchGeneration || plaidLocalEnabled()) return
         setPlaidHasOrphanLocalData(hasData)
+        setPlaidOrphanChecked(true)
         if (!hasData) {
           setOpenAppId((current) =>
             current === PLAID_LOCAL_APP_ID ? null : current
@@ -441,6 +468,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               typeof window !== "undefined" &&
               window.dittoDesktop?.channels
             ) {
+              setAppDetailRouteState(null)
+              setSidebarDrill({ kind: "app", provider: "googlemessages" })
               showChat()
               requestNewChat()
               setLocalSelection({ service: "googlemessages" })
@@ -567,6 +596,115 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return apps
   })
 
+  // Hydrate native/chat/branded app dialogs from `/settings/apps/:appId`
+  // (or `/apps/:appId`) when FLAG_APP_PAGE_URLS is enabled.
+  createEffect(
+    () => ({
+      enabled: appPageUrlsEnabled(),
+      route: appDetailRouteState(),
+      featuresPending: features.isPending,
+      chatEnabled: chatAppsEnabled(),
+      chatApps: chat.apps(),
+      githubReady: githubStatusData() !== undefined || githubStatus.isError,
+      workspacePending: workspace.isPending(),
+      googleReady: googleAccounts().length > 0 || googleStatus.isError,
+      googleSettled:
+        !googleStatus.isPending && googleStatusData() !== undefined,
+      obsidianOn: obsidianEnabled(),
+      plaidAvailable: plaidLocalEnabled() || plaidHasOrphanLocalData(),
+      plaidSettled: plaidLocalEnabled() || plaidOrphanChecked(),
+      branded: officialMcp.catalog(),
+    }),
+    ({
+      enabled,
+      route,
+      featuresPending,
+      chatEnabled,
+      chatApps,
+      githubReady,
+      workspacePending,
+      googleReady,
+      googleSettled,
+      obsidianOn,
+      plaidAvailable,
+      plaidSettled,
+      branded,
+    }) => {
+      if (!enabled) {
+        syncedRouteWhileEnabled = false
+        return
+      }
+      if (!route) {
+        if (syncedRouteWhileEnabled) {
+          setOpenAppIdRaw(null)
+        }
+        return
+      }
+      syncedRouteWhileEnabled = true
+      const slug = route.appId.trim().toLowerCase()
+      if (!slug) {
+        setOpenAppIdRaw(null)
+        return
+      }
+      const builtIn = internalNativeAppIdFromSlug(slug)
+      if (builtIn === GITHUB_APP_ID) {
+        if (githubReady) setOpenAppIdRaw(GITHUB_APP_ID)
+        return
+      }
+      if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
+        if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
+        return
+      }
+      if (builtIn === GOOGLE_APP_ID) {
+        if (googleReady) {
+          setOpenAppIdRaw(GOOGLE_APP_ID)
+        } else if (googleSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === "obsidian") {
+        if (obsidianOn) {
+          setOpenAppIdRaw("obsidian")
+        } else if (!featuresPending) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === PLAID_LOCAL_APP_ID) {
+        if (plaidAvailable) {
+          setOpenAppIdRaw(PLAID_LOCAL_APP_ID)
+        } else if (!featuresPending && plaidSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      const matchedChat = chatApps.find((app) => app.id.toLowerCase() === slug)
+      if (matchedChat) {
+        if (chatEnabled) {
+          setOpenAppIdRaw(matchedChat.id)
+        } else if (!featuresPending) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      const matchedBranded = branded.find(
+        (app) =>
+          brandedAppId(app.id).toLowerCase() === slug ||
+          app.id.toLowerCase() === slug
+      )
+      if (matchedBranded) {
+        setOpenAppIdRaw(brandedAppId(matchedBranded.id))
+        return
+      }
+      setOpenAppIdRaw(null)
+    }
+  )
+
   return (
     <SettingsPage class="settings-apps-content">
       <SettingsIntro
@@ -617,6 +755,26 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManageChatApp={setOpenAppId}
         openNativeAppId={openAppId() ?? undefined}
         onCloseNativeApp={() => setOpenAppId(null)}
+        routeAppId={
+          appPageUrlsEnabled()
+            ? (appDetailRouteState()?.appId ?? undefined)
+            : undefined
+        }
+        onOpenRouteApp={
+          appPageUrlsEnabled()
+            ? (appId) =>
+                setAppDetailRouteState({
+                  appId: canonicalAppDetailSlug(appId),
+                  connectionId: null,
+                })
+            : undefined
+        }
+        onCloseRouteApp={
+          appPageUrlsEnabled() ? () => setAppDetailRouteState(null) : undefined
+        }
+        onInvalidRouteApp={
+          appPageUrlsEnabled() ? () => setAppDetailRouteState(null) : undefined
+        }
         onRetryNative={() => {
           void features.refetch()
           if (chatAppsEnabled()) chat.retryLists()
