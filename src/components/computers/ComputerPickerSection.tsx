@@ -428,13 +428,31 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
               <Show
                 when={taskActions().length > 0}
                 fallback={
-                  <p class="computer-picker__activity-empty">
-                    {taskActionsQuery.isPending ? (
-                      <T>Loading task activity…</T>
-                    ) : (
-                      <T>No computer actions recorded in this chat yet.</T>
-                    )}
-                  </p>
+                  <Show
+                    when={taskActionsQuery.isError}
+                    fallback={
+                      <p class="computer-picker__activity-empty">
+                        {taskActionsQuery.isPending ? (
+                          <T>Loading task activity…</T>
+                        ) : (
+                          <T>No computer actions recorded in this chat yet.</T>
+                        )}
+                      </p>
+                    }
+                  >
+                    <div class="computer-picker__error" role="alert">
+                      <span>
+                        <T>Couldn’t load task activity.</T>
+                      </span>
+                      <button
+                        type="button"
+                        class="computer-picker__action"
+                        onClick={() => void taskActionsQuery.refetch()}
+                      >
+                        <RefreshCw size={12} aria-hidden="true" /> <T>Retry</T>
+                      </button>
+                    </div>
+                  </Show>
                 }
               >
                 <ul
@@ -542,6 +560,7 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
 
       <ComputerSettingsDialog
         computer={settingsComputer()}
+        primaryComputerId={primaryComputerId()}
         open={settingsComputerId() !== null}
         onOpenChange={(open) => {
           if (!open) setSettingsComputerId(null)

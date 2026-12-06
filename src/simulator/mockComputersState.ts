@@ -384,7 +384,11 @@ export function setSimulatorPrimaryComputer(computerId: string): {
   body: Record<string, unknown>
 } {
   const trimmed = computerId.trim()
-  if (!trimmed || trimmed === "cloud" || trimmed === DEFAULT_CLOUD_ID) {
+  if (
+    !trimmed ||
+    trimmed.toLowerCase() === "cloud" ||
+    trimmed.startsWith("cloud:")
+  ) {
     simPrimaryComputerId = null
     return {
       status: 200,
@@ -734,6 +738,7 @@ export function listSimulatorComputerActions(computerId: string) {
 export function listSimulatorAllComputerActions(options?: {
   threadId?: string
   computerId?: string
+  limit?: number
 }) {
   let actions = [...simActions]
   if (options?.computerId?.trim()) {
@@ -744,8 +749,13 @@ export function listSimulatorAllComputerActions(options?: {
       (a) => !a.chatId || a.chatId === options.threadId?.trim()
     )
   }
+  const rawLimit = options?.limit
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(200, Math.floor(rawLimit))
+      : 50
   return {
-    actions: actions.slice(0, 50),
+    actions: actions.slice(0, limit),
   }
 }
 

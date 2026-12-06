@@ -151,13 +151,15 @@ export function useSetPrimaryComputer() {
         { queryKey: [COMPUTERS_QUERY_KEY] },
         (prev) => {
           if (!prev) return prev
+          const nextPrimary = response.primaryComputerId.startsWith("cloud:")
+            ? prev.defaultComputerId
+            : response.primaryComputerId
           return {
             ...prev,
-            primaryComputerId: response.primaryComputerId,
-            defaultComputerId: response.defaultComputerId,
+            primaryComputerId: nextPrimary,
             computers: prev.computers.map((item) => ({
               ...item,
-              isPrimary: item.id === response.primaryComputerId,
+              isPrimary: item.id === nextPrimary,
             })),
           }
         }

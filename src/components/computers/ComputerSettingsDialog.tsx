@@ -43,6 +43,8 @@ import { toast } from "@/lib/toast"
 export interface ComputerSettingsDialogProps {
   /** Selected local computer (or undefined when closed). */
   computer: Computer | undefined
+  /** List-level account primary computer ID, when known. */
+  primaryComputerId?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -535,7 +537,11 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                             </span>
                           </div>
                           <ToggleSwitch
-                            checked={Boolean(computer().isPrimary)}
+                            checked={
+                              Boolean(computer().isPrimary) ||
+                              (Boolean(props.primaryComputerId) &&
+                                computer().id === props.primaryComputerId)
+                            }
                             onChange={handleTogglePrimary}
                             disabled={busy()}
                             aria-label={t(msg("Default computer"))}
