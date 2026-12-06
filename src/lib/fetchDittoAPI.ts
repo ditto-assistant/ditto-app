@@ -10,6 +10,7 @@ import {
   ErrorPaymentRequired,
   isBackendErrorPayload,
   isProblemDetail,
+  NonJSONResponseError,
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
@@ -164,9 +165,13 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       rawData = JSON.parse(text)
     } catch (cause) {
       return {
-        err: new ResponseValidationError(
+        err: new NonJSONResponseError(
           "Ditto returned an unexpected response. This action may not be available on the current server yet. Please try again after the service has updated.",
-          { cause }
+          {
+            cause,
+            responseStatus: response.status,
+            responseContentType: response.headers.get("content-type") ?? "",
+          }
         ),
       }
     }

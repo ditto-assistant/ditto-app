@@ -88,6 +88,26 @@ export class ResponseValidationError extends Error {
   }
 }
 
+/** Response metadata for optional API routes, without retaining the body. */
+export class NonJSONResponseError extends ResponseValidationError {
+  readonly responseStatus: number
+  readonly responseContentType: string
+
+  constructor(
+    message: string,
+    options: {
+      cause?: unknown
+      responseStatus: number
+      responseContentType: string
+    }
+  ) {
+    super(message, options)
+    this.name = "NonJSONResponseError"
+    this.responseStatus = options.responseStatus
+    this.responseContentType = options.responseContentType
+  }
+}
+
 export const ErrorPaymentRequired = new DittoBackendError(
   { status: 402, message: "payment required" },
   { userMessage: "Payment Required. Please check your account balance." }
