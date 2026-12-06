@@ -71,6 +71,30 @@ describe("writeFileAtomic", () => {
     expect(readdirSync(dir)).toEqual(["shot.jpg"])
   })
 
+  test("a cleanup failure does not mask the rename error", () => {
+    const dir = tmp()
+    atomicFs.renameSync = () => {
+      throw new Error("rename failed")
+    }
+    atomicFs.rmSync = () => {
+      throw new Error("rm failed")
+    }
+    expect(() => writeFileAtomic(join(dir, "video.json"), "{}")).toThrow(
+      "rename failed"
+    )
+  })
+
+  test("a cleanup failure does not mask the write error", () => {
+    const dir = tmp()
+    atomicFs.writeFileSync = (() => {
+      throw new Error("disk full")
+    }) as typeof atomicFs.writeFileSync
+    atomicFs.rmSync = () => {
+      throw new Error("rm failed")
+    }
+    expect(() => writeFileAtomic(join(dir, "a.ts"), "x")).toThrow("disk full")
+  })
+
   test("sim snapshot writes its screenshot atomically", () => {
     const src = readFileSync(resolve(import.meta.dir, "sim.ts"), "utf8")
     expect(src).toContain("writeFileAtomic(opts.out,")
