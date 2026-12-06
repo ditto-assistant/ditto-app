@@ -198,6 +198,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     if (e.pointerType !== "touch" && e.pointerType !== "pen") return
     e.stopPropagation()
     clearLongPress()
+    swallowClick = false
     pressOrigin = { x: e.clientX, y: e.clientY }
     longPressTimer = setTimeout(() => {
       longPressTimer = undefined
@@ -243,6 +244,8 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
         onPointerUp={clearLongPress}
         onPointerCancel={clearLongPress}
         onClick={handleAnchorClick}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ "-webkit-touch-callout": "none" }}
       >
         <Show
           when={ogImageUrl()}

@@ -93,13 +93,37 @@ export interface FetchLinkPreviewOptions {
   signal?: AbortSignal
 }
 
+function raceWithAbort(
+  promise: Promise<LinkPreviewData | null>,
+  signal: AbortSignal | undefined
+): Promise<LinkPreviewData | null> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.resolve(null)
+  return new Promise<LinkPreviewData | null>((resolve) => {
+    const onAbort = () => resolve(null)
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(signal.aborted ? null : value)
+      },
+      () => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(null)
+      }
+    )
+  })
+}
+
 /**
  * Fetches Open Graph / oEmbed preview metadata for a public HTTP(S) URL via
  * `GET /api/v5/links/preview`, with bounded timeout, in-memory TTL caching,
  * and in-flight request deduplication so re-renders never refetch.
  *
  * Returns `null` on failure or timeout so callers render a compact fallback
- * row rather than throwing or showing a blank card.
+ * row rather than throwing or showing a blank card. Caller-side aborts return
+ * `null` for that caller without cancelling shared in-flight fetches or
+ * negative-caching the URL.
  */
 export async function fetchLinkPreview(
   rawUrl: string,
@@ -111,48 +135,75 @@ export async function fetchLinkPreview(
   const cached = getCachedLinkPreview(url)
   if (cached !== undefined) return cached
 
-  const existing = inflightRequests.get(url)
-  if (existing) return existing
+  const externalSignal = options.signal
+  if (externalSignal?.aborted) return null
 
-  const timeoutMs = options.timeoutMs ?? LINK_PREVIEW_TIMEOUT_MS
-  const request = (async (): Promise<LinkPreviewData | null> => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    const externalSignal = options.signal
-    const onExternalAbort = () => controller.abort()
-    if (externalSignal) {
-      if (externalSignal.aborted) {
-        controller.abort()
-      } else {
-        externalSignal.addEventListener("abort", onExternalAbort, {
-          once: true,
-        })
-      }
-    }
+  const hasCustomTimeout = options.timeoutMs !== undefined
+  if (!hasCustomTimeout) {
+    const existing = inflightRequests.get(url)
+    if (existing) return raceWithAbort(existing, externalSignal)
 
-    try {
-      const result = await fetchDittoAPI(
-        `${LINK_PREVIEW_PATH}?url=${encodeURIComponent(url)}`,
-        LinkPreviewResponseSchema,
-        { signal: controller.signal }
+    // Detached shared request governed by LINK_PREVIEW_TIMEOUT_MS so one
+    // caller unmounting/aborting cannot cancel or poison other waiters.
+    const shared = (async (): Promise<LinkPreviewData | null> => {
+      const controller = new AbortController()
+      const timer = setTimeout(
+        () => controller.abort(),
+        LINK_PREVIEW_TIMEOUT_MS
       )
-      if (result.err !== undefined || !result.ok) {
+      try {
+        const result = await fetchDittoAPI(
+          `${LINK_PREVIEW_PATH}?url=${encodeURIComponent(url)}`,
+          LinkPreviewResponseSchema,
+          { signal: controller.signal }
+        )
+        if (result.err !== undefined || !result.ok) {
+          setCacheEntry(url, null)
+          return null
+        }
+        const clean = sanitizePreview(result.ok)
+        setCacheEntry(url, clean)
+        return clean
+      } catch {
         setCacheEntry(url, null)
         return null
+      } finally {
+        clearTimeout(timer)
+        inflightRequests.delete(url)
       }
-      const clean = sanitizePreview(result.ok)
-      setCacheEntry(url, clean)
-      return clean
-    } catch {
-      setCacheEntry(url, null)
-      return null
-    } finally {
-      clearTimeout(timer)
-      externalSignal?.removeEventListener("abort", onExternalAbort)
-      inflightRequests.delete(url)
-    }
-  })()
+    })()
 
-  inflightRequests.set(url, request)
-  return request
+    inflightRequests.set(url, shared)
+    return raceWithAbort(shared, externalSignal)
+  }
+
+  // Caller supplied an explicit timeoutMs: run independently without sharing
+  // or poisoning in-flight state, and never negative-cache caller aborts.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs)
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true })
+  }
+
+  try {
+    const result = await fetchDittoAPI(
+      `${LINK_PREVIEW_PATH}?url=${encodeURIComponent(url)}`,
+      LinkPreviewResponseSchema,
+      { signal: controller.signal }
+    )
+    if (result.err !== undefined || !result.ok) {
+      if (!externalSignal?.aborted) setCacheEntry(url, null)
+      return null
+    }
+    const clean = sanitizePreview(result.ok)
+    setCacheEntry(url, clean)
+    return clean
+  } catch {
+    if (!externalSignal?.aborted) setCacheEntry(url, null)
+    return null
+  } finally {
+    clearTimeout(timer)
+    externalSignal?.removeEventListener("abort", onExternalAbort)
+  }
 }

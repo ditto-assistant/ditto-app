@@ -36,6 +36,8 @@ describe("isPreviewableLinkUrl", () => {
       "http://10.0.0.5/admin",
       "http://192.168.1.1/",
       "http://[::1]:5173/",
+      "https://[::ffff:7f00:1]/",
+      "https://[::ffff:127.0.0.1]/",
       "https://printer.local/status",
       "https://user:pass@example.com/private",
       "ditto://artifact/123",
@@ -134,8 +136,15 @@ describe("buildCompactLinkFallback", () => {
 })
 
 describe("isSafePreviewMediaUrl", () => {
-  it("allows only public HTTPS image URLs", () => {
+  it("allows only public HTTPS image URLs on standard port 443", () => {
     expect(isSafePreviewMediaUrl("https://cdn.example.com/og.png")).toBe(true)
+    expect(isSafePreviewMediaUrl("https://cdn.example.com:443/og.png")).toBe(
+      true
+    )
+    expect(isSafePreviewMediaUrl("https://cdn.example.com:8443/og.png")).toBe(
+      false
+    )
+    expect(isSafePreviewMediaUrl("https://[::ffff:7f00:1]/og.png")).toBe(false)
     expect(isSafePreviewMediaUrl("http://cdn.example.com/og.png")).toBe(false)
     expect(isSafePreviewMediaUrl("https://localhost/og.png")).toBe(false)
     expect(isSafePreviewMediaUrl("data:image/png;base64,AAAA")).toBe(false)

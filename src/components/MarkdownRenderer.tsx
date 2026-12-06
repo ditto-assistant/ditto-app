@@ -41,7 +41,11 @@ import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
-import { isCustomLinkLabel, isPreviewableLinkUrl } from "@/lib/linkPreview"
+import {
+  buildCompactLinkFallback,
+  isCustomLinkLabel,
+  isPreviewableLinkUrl,
+} from "@/lib/linkPreview"
 import "./MarkdownRenderer.css"
 
 // Markup parsed here is never inserted as-is: elements created in this inert
@@ -787,7 +791,12 @@ marked.use({
         const labelAttr = customLabel
           ? ` data-link-preview-label="${escapeHtmlAttribute(customLabel)}"`
           : ""
-        return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}></span>`
+        const fallback = buildCompactLinkFallback(
+          href,
+          customLabel || undefined
+        )
+        const placeholderText = escapeHtml(fallback.title || fallback.domain)
+        return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
       }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
@@ -1093,6 +1102,10 @@ interface LinkPreviewSlot {
   label?: string
 }
 
+// Cap concurrently mounted preview cards per rendered message so a link-heavy
+// message cannot fan out an unbounded burst of metadata requests at once.
+const MAX_ACTIVE_LINK_PREVIEWS = 8
+
 interface MarkdownRendererBodyProps extends MarkdownRendererProps {
   viewArtifact?: (artifactID: string, agentID?: string) => void
   viewMemory?: (pairID: string) => Promise<void> | void
@@ -1160,40 +1173,91 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     LinkPreviewSlot[]
   >([])
   let previousLinkSlots = new Map<HTMLElement, LinkPreviewSlot>()
+  let linkPreviewObserver: IntersectionObserver | undefined
+  let visibleLinkHosts = new WeakSet<HTMLElement>()
+  onCleanup(() => {
+    linkPreviewObserver?.disconnect()
+    linkPreviewObserver = undefined
+  })
+
+  const syncLinkPreviewSlots = (enabled: boolean) => {
+    if (!enabled || !contentElement) {
+      linkPreviewObserver?.disconnect()
+      linkPreviewObserver = undefined
+      if (previousLinkSlots.size > 0) {
+        previousLinkSlots = new Map()
+        setLinkPreviewSlots([])
+      }
+      return
+    }
+    const nodes = Array.from(
+      contentElement.querySelectorAll<HTMLElement>("[data-link-preview-url]")
+    )
+    const canObserve = typeof IntersectionObserver === "function"
+    if (canObserve) {
+      if (!linkPreviewObserver) {
+        linkPreviewObserver = new IntersectionObserver(
+          (entries) => {
+            let changed = false
+            for (const entry of entries) {
+              if (entry.isIntersecting && entry.target instanceof HTMLElement) {
+                if (!visibleLinkHosts.has(entry.target)) {
+                  visibleLinkHosts.add(entry.target)
+                  changed = true
+                }
+                linkPreviewObserver?.unobserve(entry.target)
+              }
+            }
+            if (changed) syncLinkPreviewSlots(!!props.linkPreviews)
+          },
+          { rootMargin: "200px 0px" }
+        )
+      }
+      for (const host of nodes) {
+        if (!visibleLinkHosts.has(host)) {
+          linkPreviewObserver.observe(host)
+        }
+      }
+    }
+
+    const nextMap = new Map<HTMLElement, LinkPreviewSlot>()
+    const nextList: LinkPreviewSlot[] = []
+    for (const host of nodes) {
+      if (nextList.length >= MAX_ACTIVE_LINK_PREVIEWS) break
+      const url = host.dataset.linkPreviewUrl ?? ""
+      if (!url) continue
+      if (canObserve && !visibleLinkHosts.has(host)) continue
+      const label = host.dataset.linkPreviewLabel || undefined
+      const existing = previousLinkSlots.get(host)
+      const hasMountedCard =
+        host.querySelector('[data-testid="link-preview-card"]') !== null
+      if (
+        existing &&
+        hasMountedCard &&
+        existing.url === url &&
+        existing.label === label
+      ) {
+        nextMap.set(host, existing)
+        nextList.push(existing)
+      } else {
+        // Clear any un-mounted compact placeholder link before Portal mounts.
+        host.textContent = ""
+        const slot: LinkPreviewSlot = { host, url, label }
+        nextMap.set(host, slot)
+        nextList.push(slot)
+      }
+    }
+    previousLinkSlots = nextMap
+    setLinkPreviewSlots(nextList)
+  }
+
   createEffect(
     () => ({
       enabled: !!props.linkPreviews,
       rendered: blocks(),
     }),
     ({ enabled }) => {
-      if (!enabled || !contentElement) {
-        if (previousLinkSlots.size > 0) {
-          previousLinkSlots = new Map()
-          setLinkPreviewSlots([])
-        }
-        return
-      }
-      const nodes = contentElement.querySelectorAll<HTMLElement>(
-        "[data-link-preview-url]"
-      )
-      const nextMap = new Map<HTMLElement, LinkPreviewSlot>()
-      const nextList: LinkPreviewSlot[] = []
-      nodes.forEach((host) => {
-        const url = host.dataset.linkPreviewUrl ?? ""
-        if (!url) return
-        const label = host.dataset.linkPreviewLabel || undefined
-        const existing = previousLinkSlots.get(host)
-        if (existing && existing.url === url && existing.label === label) {
-          nextMap.set(host, existing)
-          nextList.push(existing)
-        } else {
-          const slot: LinkPreviewSlot = { host, url, label }
-          nextMap.set(host, slot)
-          nextList.push(slot)
-        }
-      })
-      previousLinkSlots = nextMap
-      setLinkPreviewSlots(nextList)
+      syncLinkPreviewSlots(enabled)
     }
   )
   const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>

@@ -136,4 +136,69 @@ describe("fetchLinkPreview", () => {
     expect(await fetchLinkPreview("http://localhost:3000/foo")).toBeNull()
     expect(fetchDittoAPIMock).not.toHaveBeenCalled()
   })
+
+  it("does not abort other waiters or negative-cache when one caller aborts", async () => {
+    let resolveFetch!: (value: unknown) => void
+    fetchDittoAPIMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve
+      })
+    )
+
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+    const p1 = fetchLinkPreview("https://example.com/shared-abort", {
+      signal: c1.signal,
+    })
+    const p2 = fetchLinkPreview("https://example.com/shared-abort", {
+      signal: c2.signal,
+    })
+
+    c1.abort()
+    expect(await p1).toBeNull()
+
+    resolveFetch({
+      ok: {
+        url: "https://example.com/shared-abort",
+        domain: "example.com",
+        title: "Still Loaded",
+        fetched: true,
+      },
+    })
+    expect((await p2)?.title).toBe("Still Loaded")
+    expect(fetchDittoAPIMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not negative-cache a caller-aborted custom-timeout request", async () => {
+    fetchDittoAPIMock.mockImplementationOnce(
+      (_url: string, _schema: unknown, opts?: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          opts?.signal?.addEventListener("abort", () =>
+            resolve({ err: new DOMException("Aborted", "AbortError") })
+          )
+        })
+    )
+
+    const controller = new AbortController()
+    const aborted = fetchLinkPreview("https://example.com/cancel-retry", {
+      timeoutMs: 2000,
+      signal: controller.signal,
+    })
+    controller.abort()
+    expect(await aborted).toBeNull()
+    expect(
+      getCachedLinkPreview("https://example.com/cancel-retry")
+    ).toBeUndefined()
+
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      ok: {
+        url: "https://example.com/cancel-retry",
+        domain: "example.com",
+        title: "Fetched After Retry",
+        fetched: true,
+      },
+    })
+    const retried = await fetchLinkPreview("https://example.com/cancel-retry")
+    expect(retried?.title).toBe("Fetched After Retry")
+  })
 })

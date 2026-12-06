@@ -349,4 +349,154 @@ describe("chat link preview cards", () => {
       )
     })
   })
+
+  it("clears stale long-press click suppression on a new touch and suppresses native context menu", async () => {
+    const url = "https://example.com/touch-card"
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      ok: { url, domain: "example.com", title: "Touch Card", fetched: true },
+    })
+
+    const { container } = render(() => <LinkPreviewCard url={url} />)
+    await waitFor(() => {
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "Touch Card"
+      )
+    })
+
+    const anchor = container.querySelector("a.link-preview-card")!
+    // Native context menu is prevented on long-press
+    const ctxEvent = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    anchor.dispatchEvent(ctxEvent)
+    expect(ctxEvent.defaultPrevented).toBe(true)
+
+    // Long press without a following click sets swallowClick, then a fresh touch
+    // clears it so the subsequent tap is NOT suppressed.
+    vi.useFakeTimers()
+    fireEvent.pointerDown(anchor, {
+      pointerType: "touch",
+      clientX: 10,
+      clientY: 10,
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    fireEvent.pointerUp(anchor, { pointerType: "touch" })
+
+    fireEvent.pointerDown(anchor, {
+      pointerType: "touch",
+      clientX: 10,
+      clientY: 10,
+    })
+    fireEvent.pointerUp(anchor, { pointerType: "touch" })
+    const tapEvent = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    })
+    anchor.dispatchEvent(tapEvent)
+    expect(tapEvent.defaultPrevented).toBe(false)
+  })
+
+  it("remounts the preview card if streaming morphs a block and clears host children", async () => {
+    const url = "https://example.com/streaming-remount"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: {
+        url,
+        domain: "example.com",
+        title: "Streaming Card",
+        fetched: true,
+      },
+    })
+
+    const [text, setText] = createSignal(`Intro ${url}`)
+    const [streaming, setStreaming] = createSignal(true)
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews streaming={streaming()}>
+        {text()}
+      </MarkdownRenderer>
+    ))
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-testid="link-preview-card"]')
+      ).toBeInTheDocument()
+    })
+
+    // Simulate a streaming update that appends text to the same paragraph
+    // (causing patchMarkdownBlocks to morph the paragraph).
+    setText(`Intro ${url} and more streamed words`)
+    setStreaming(false)
+
+    await waitFor(() => {
+      const card = container.querySelector('[data-testid="link-preview-card"]')
+      expect(card).toBeInTheDocument()
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "Streaming Card"
+      )
+    })
+  })
+
+  it("lazily mounts preview cards on viewport intersection and caps active previews per message", async () => {
+    const observed: Element[] = []
+    let observerCallback: IntersectionObserverCallback | undefined
+
+    class FakeIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        observerCallback = cb
+      }
+      observe(el: Element) {
+        observed.push(el)
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+
+    const origIO = globalThis.IntersectionObserver
+    // @ts-expect-error test stub
+    globalThis.IntersectionObserver = FakeIntersectionObserver
+    try {
+      fetchDittoAPIMock.mockImplementation((path: string) =>
+        Promise.resolve({
+          ok: {
+            url: path,
+            domain: "example.com",
+            title: "Lazy Loaded",
+            fetched: true,
+          },
+        })
+      )
+
+      const urls = Array.from(
+        { length: 10 },
+        (_, i) => `https://example.com/item-${i}`
+      )
+      render(() => (
+        <MarkdownRenderer linkPreviews>{urls.join("\n\n")}</MarkdownRenderer>
+      ))
+
+      // Before intersection, zero cards are mounted and zero fetches fire
+      expect(screen.queryByTestId("link-preview-card")).not.toBeInTheDocument()
+      expect(fetchDittoAPIMock).not.toHaveBeenCalled()
+      expect(observed.length).toBe(10)
+
+      // Admit all 10 as intersecting; cap keeps concurrently mounted cards <= 8
+      observerCallback!(
+        observed.map(
+          (target) =>
+            ({
+              isIntersecting: true,
+              target,
+            }) as IntersectionObserverEntry
+        ),
+        {} as IntersectionObserver
+      )
+
+      await waitFor(() => {
+        expect(screen.getAllByTestId("link-preview-card")).toHaveLength(8)
+      })
+      expect(fetchDittoAPIMock).toHaveBeenCalledTimes(8)
+    } finally {
+      globalThis.IntersectionObserver = origIO
+    }
+  })
 })

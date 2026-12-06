@@ -59,9 +59,7 @@ function isLocalOrPrivateHost(rawHost: string): boolean {
       lower.startsWith("fe80:") ||
       lower.startsWith("fc") ||
       lower.startsWith("fd") ||
-      lower.startsWith("::ffff:127.") ||
-      lower.startsWith("::ffff:10.") ||
-      lower.startsWith("::ffff:192.168.")
+      lower.startsWith("::ffff:")
     ) {
       return true
     }
@@ -128,6 +126,9 @@ export function isSafePreviewMediaUrl(raw: string | null | undefined): boolean {
     return false
   }
   if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+    return false
+  }
+  if (parsed.port && parsed.port !== "443") {
     return false
   }
   return !isLocalOrPrivateHost(parsed.hostname)
