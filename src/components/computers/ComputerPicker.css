@@ -177,6 +177,120 @@
   color: var(--app-studio-accent, var(--app-ink));
 }
 
+.computer-picker__default-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in oklab, var(--app-ink) 14%, var(--app-line));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--app-ink) 6%, transparent);
+  color: var(--app-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.computer-picker__footer-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.computer-picker__activity-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.computer-picker__activity-toggle:hover:not(:disabled) {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.computer-picker__activity-panel {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklab, var(--app-line) 75%, transparent);
+}
+
+.computer-picker__activity-empty {
+  margin: 0;
+  padding: 6px 2px;
+  color: var(--app-muted);
+  font-size: 11.5px;
+}
+
+.computer-picker__activity-list {
+  display: grid;
+  gap: 6px;
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.computer-picker__activity-row {
+  display: grid;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in oklab, var(--app-line) 80%, transparent);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--app-surface) 75%, transparent);
+}
+
+.computer-picker__activity-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.computer-picker__activity-computer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--app-ink) 8%, transparent);
+  color: var(--app-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.computer-picker__activity-time {
+  color: var(--app-muted);
+  font-size: 10.5px;
+}
+
+.computer-picker__activity-summary {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.computer-picker__activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--app-muted);
+  font-size: 10.5px;
+}
+
 .computer-picker__sub {
   overflow: hidden;
   color: var(--app-muted);

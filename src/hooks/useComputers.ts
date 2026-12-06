@@ -1,6 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createMemo } from "solid-js"
 import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  untrack,
+} from "solid-js"
+import {
+  buildAllComputerActionsUrl,
   buildComputerActionsUrl,
   buildComputerGrantsUrl,
   buildComputersListUrl,
@@ -12,8 +19,10 @@ import {
   type ComputersList,
   ComputersListSchema,
   createComputerGrant,
+  fetchAllComputerActions,
   revokeComputerGrant,
   selectChatComputer,
+  setPrimaryComputer,
   stopAllComputers,
 } from "@/api/computers"
 import { revokeHost, updateHostSettings } from "@/api/sessionControl"
@@ -67,6 +76,9 @@ export function useComputers(
   const selectedComputerId = createMemo<string | undefined>(
     () => data()?.selectedComputerId
   )
+  const primaryComputerId = createMemo<string | undefined>(
+    () => data()?.primaryComputerId ?? data()?.defaultComputerId
+  )
   const defaultComputerId = createMemo<string | undefined>(
     () => data()?.defaultComputerId
   )
@@ -86,6 +98,7 @@ export function useComputers(
     data,
     computers,
     selectedComputerId,
+    primaryComputerId,
     defaultComputerId,
     selectedComputer,
   }
@@ -116,13 +129,48 @@ export function useSelectChatComputer(
         },
         (prev) => {
           if (!prev) return prev
+          const nextPrimary =
+            response.primaryComputerId ??
+            prev.primaryComputerId ??
+            response.defaultComputerId
           return {
             ...prev,
             selectedComputerId: response.selectedComputerId,
+            primaryComputerId: nextPrimary,
             defaultComputerId: response.defaultComputerId,
             computers: prev.computers.map((item) => ({
               ...item,
               selected: item.id === response.selectedComputerId,
+              isPrimary: item.id === nextPrimary,
+            })),
+          }
+        }
+      )
+      await queryClient.invalidateQueries({
+        queryKey: [COMPUTERS_QUERY_KEY],
+      })
+    },
+  }))
+}
+
+export function useSetPrimaryComputer() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (computerId: string) => setPrimaryComputer(computerId),
+    onSuccess: async (response) => {
+      queryClient.setQueriesData<ComputersList>(
+        { queryKey: [COMPUTERS_QUERY_KEY] },
+        (prev) => {
+          if (!prev) return prev
+          const nextPrimary = response.primaryComputerId.startsWith("cloud:")
+            ? prev.defaultComputerId
+            : response.primaryComputerId
+          return {
+            ...prev,
+            primaryComputerId: nextPrimary,
+            computers: prev.computers.map((item) => ({
+              ...item,
+              isPrimary: item.id === nextPrimary,
             })),
           }
         }
@@ -272,4 +320,93 @@ export function useComputerActions(
     () => queryData(query)?.actions ?? []
   )
   return { query, actions }
+}
+
+/**
+ * Unified cross-computer task Activity for one thread (`GET /api/v5/computers/actions`).
+ * Returns steps across both Cloud computer and local Macs with each entry's
+ * computer name and kind (DITTO-3261).
+ */
+export function useChatComputerActions(
+  threadId: Accessor<string | null | undefined>,
+  enabled: Accessor<boolean> = () => true
+) {
+  const normalizedThread = createMemo(() => threadId()?.trim() || "main")
+  const [olderActions, setOlderActions] = createSignal<ComputerActionRecord[]>(
+    []
+  )
+  const [olderNextBefore, setOlderNextBefore] = createSignal<
+    string | undefined
+  >(undefined)
+  const [hasLoadedOlder, setHasLoadedOlder] = createSignal(false)
+  const [loadingOlder, setLoadingOlder] = createSignal(false)
+  let loadGeneration = 0
+
+  createEffect(
+    () => normalizedThread(),
+    () => {
+      loadGeneration += 1
+      setOlderActions([])
+      setOlderNextBefore(undefined)
+      setHasLoadedOlder(false)
+      setLoadingOlder(false)
+    }
+  )
+
+  const query = useDittoQuery({
+    queryKey: () => ["computerActions", "thread", normalizedThread()] as const,
+    url: () =>
+      buildAllComputerActionsUrl({
+        threadId: normalizedThread(),
+        limit: 30,
+      }),
+    schema: ComputerActionsListSchema,
+    enabled,
+    staleTime: COMPUTERS_POLL_MS,
+    retry: 1,
+  })
+
+  const actions = createMemo<ComputerActionRecord[]>(() => {
+    const firstPage = queryData(query)?.actions ?? []
+    const extra = olderActions()
+    if (extra.length === 0) return firstPage
+    const seen = new Set(firstPage.map((a) => a.id))
+    const merged = [...firstPage]
+    for (const item of extra) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id)
+        merged.push(item)
+      }
+    }
+    return merged
+  })
+
+  const nextBefore = createMemo<string | undefined>(() =>
+    hasLoadedOlder() ? olderNextBefore() : queryData(query)?.nextBefore
+  )
+
+  const loadOlder = async () => {
+    const cursor = untrack(nextBefore)
+    if (!cursor || untrack(loadingOlder)) return
+    const gen = loadGeneration
+    const currentThread = untrack(normalizedThread)
+    setLoadingOlder(true)
+    try {
+      const page = await fetchAllComputerActions({
+        threadId: currentThread,
+        before: cursor,
+        limit: 30,
+      })
+      if (gen !== loadGeneration) return
+      setOlderActions((prev) => [...prev, ...page.actions])
+      setOlderNextBefore(page.nextBefore)
+      setHasLoadedOlder(true)
+    } finally {
+      if (gen === loadGeneration) {
+        setLoadingOlder(false)
+      }
+    }
+  }
+
+  return { query, actions, nextBefore, loadingOlder, loadOlder }
 }
