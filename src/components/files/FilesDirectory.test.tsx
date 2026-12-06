@@ -4,7 +4,11 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import { getNotification } from "@/components/notifications/notificationList"
+import {
+  getNotification,
+  runNotificationAction,
+} from "@/components/notifications/notificationList"
+import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
 import { FilesDirectoryProvider, useFilesDirectory } from "./FilesDirectory"
 import {
@@ -1295,7 +1299,7 @@ describe("FilesDirectory", () => {
       flush()
 
       expect(directory.projects()).toEqual([project])
-      expect(directory.publishingProject()).toBeNull()
+      expect(directory.isProjectPublishing(project)).toBe(false)
       const notice = getNotification(`err:ref:${ref}`)
       expect(notice?.title).toBe("Couldn't publish the app")
       expect(notice?.body).toContain("Try again")
@@ -1304,6 +1308,61 @@ describe("FilesDirectory", () => {
       expect(notice?.feedback?.actions).toContainEqual(
         expect.objectContaining({ label: "Try again" })
       )
+
+      mocks.scope = () => ({
+        uid: "user-1",
+        kgID: "other-space",
+        surface: "files",
+      })
+      await runNotificationAction(`err:ref:${ref}`, "primary")
+      flush()
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+      expect(toast.error).toHaveBeenCalledWith(
+        "Workspace changed. Switch back to Main and try again."
+      )
+    })
+
+    it("allows unrelated app actions and keeps the original publish locked across workspace changes", async () => {
+      const other = {
+        ...project,
+        projectDir: "projects/second",
+        serviceURL: "https://second.run.app",
+      }
+      const pending = deferred()
+      mocks.redeployApp.mockReturnValueOnce(pending.promise)
+      const { directory } = mountDirectory()
+
+      const first = directory.publishProject(project)
+      await directory.publishProject(project)
+      flush()
+      expect(directory.isProjectPublishing(project)).toBe(true)
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+
+      directory.openAppDomains(other)
+      flush()
+      expect(directory.appDomainsProject()?.target.projectDir).toBe(
+        other.projectDir
+      )
+      const firstScope = mocks.scope
+      mocks.scope = () => ({
+        uid: "user-1",
+        kgID: "other-space",
+        surface: "files",
+      })
+      await directory.publishProject(project)
+      expect(mocks.redeployApp).toHaveBeenLastCalledWith(
+        "user-1",
+        project.projectDir,
+        "other-space"
+      )
+      mocks.scope = firstScope
+      await directory.publishProject(project)
+      expect(mocks.redeployApp).toHaveBeenCalledTimes(2)
+
+      pending.resolve(null)
+      await first
+      flush()
+      expect(directory.isProjectPublishing(project)).toBe(false)
     })
 
     it.each([

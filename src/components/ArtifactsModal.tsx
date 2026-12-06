@@ -7620,11 +7620,11 @@ ${instruction}`
         where: t(msg("Files")),
         onRetry: () => {
           if (
-            authUser()?.uid === uid &&
-            activeGraphTargetMatches(target, activeGraph())
-          ) {
-            void handleRedeployProject(projectDir)
-          }
+            authUser()?.uid !== uid ||
+            !artifactWriteTargetStillActive(target)
+          )
+            return false
+          return handleRedeployProject(projectDir)
         },
       })
     }

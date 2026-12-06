@@ -188,7 +188,7 @@ interface FilesDirectory {
   noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: ProjectSummary) => Promise<void>
   canPublishProjects: Accessor<boolean>
-  publishingProject: Accessor<string | null>
+  isProjectPublishing: (project: ProjectSummary) => boolean
   publishProject: (project: ProjectSummary) => Promise<void>
   appDomainsEnabled: Accessor<boolean>
   appDomainsProject: Accessor<{ name: string; target: AppDomainTarget } | null>
@@ -322,8 +322,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const activeGraph = useActiveGraphState()
   const canPublishProjects = () =>
     Boolean(user()?.uid && activeGraph().ready && activeGraph().canWrite)
-  const [publishingTarget, setPublishingTarget] =
-    createSignal<AppDomainTarget | null>(null)
+  // Acquire the lock synchronously, even before Solid commits the busy UI.
+  const publishingKeys = new Set<string>()
+  const [publishRevision, setPublishRevision] = createSignal(0)
   const [domainsSelection, setDomainsSelection] = createSignal<{
     name: string
     target: AppDomainTarget
@@ -332,10 +333,6 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     canPublishProjects() &&
     user()?.uid === target.userId &&
     activeGraphKgID() === target.kgID
-  const publishingProject = () => {
-    const target = publishingTarget()
-    return target && projectScopeMatches(target) ? target.projectDir : null
-  }
   const appDomainsProject = () => {
     const selection = domainsSelection()
     return selection &&
@@ -542,11 +539,24 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return { userId, kgID, projectDir: project.projectDir }
   }
 
+  const projectPublishKey = ({ userId, kgID, projectDir }: AppDomainTarget) =>
+    JSON.stringify([userId, kgID, projectDir])
+
+  const isProjectPublishing = (project: ProjectSummary): boolean => {
+    publishRevision()
+    const target = appProjectTarget(project)
+    return target !== null && publishingKeys.has(projectPublishKey(target))
+  }
+
   const publishProjectTarget = async (
     target: AppDomainTarget
   ): Promise<void> => {
-    if (!projectScopeMatches(target) || publishingProject()) return
-    setPublishingTarget(target)
+    if (!projectScopeMatches(target)) return
+    const key = projectPublishKey(target)
+    if (publishingKeys.has(key)) return
+    publishingKeys.add(key)
+    setPublishRevision((revision) => revision + 1)
+    const workspaceLabel = activeGraph().label
     try {
       await redeployAgentApp(target.userId, target.projectDir, target.kgID)
       if (!projectScopeMatches(target)) return
@@ -558,11 +568,24 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         operation: t(msg("Couldn't publish the app")),
         where: t(msg("Library")),
         onRetry: () => {
-          void publishProjectTarget(target)
+          if (user()?.uid !== target.userId) return
+          if (projectScopeMatches(target)) {
+            return publishProjectTarget(target)
+          }
+          toast.error(
+            t(
+              msg("Workspace changed. Switch back to {{label}} and try again."),
+              {
+                label: workspaceLabel,
+              }
+            )
+          )
+          return false
         },
       })
     } finally {
-      if (publishingTarget() === target) setPublishingTarget(null)
+      publishingKeys.delete(key)
+      setPublishRevision((revision) => revision + 1)
     }
   }
 
@@ -577,7 +600,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       !target ||
       !project.serviceURL ||
       !appDomainsEnabled() ||
-      publishingProject()
+      publishingKeys.has(projectPublishKey(target))
     )
       return
     setDomainsSelection({ target, name: project.name })
@@ -1613,7 +1636,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         noteOpenedArtifact,
         openProject,
         canPublishProjects,
-        publishingProject,
+        isProjectPublishing,
         publishProject,
         appDomainsEnabled,
         appDomainsProject,

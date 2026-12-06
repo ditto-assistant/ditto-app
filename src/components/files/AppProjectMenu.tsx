@@ -17,7 +17,7 @@ export default function AppProjectMenu(props: {
 }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const deploying = () => directory.publishingProject() !== null
+  const deploying = () => directory.isProjectPublishing(props.project)
   const label = () =>
     t(msg("App actions for {{name}}"), { name: props.project.name })
 
