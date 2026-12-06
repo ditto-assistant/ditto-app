@@ -57,6 +57,7 @@ let dictationPermissionErrorSignal: ReturnType<
 >
 let dictationBaseText = ""
 let dictationCommittedSegments: string[] = []
+let dictationWaveformSamples = [0, 0.25, 0.7, 0.4, 0.1]
 let capturedOnLiveText: ((text: string) => void) | undefined
 
 const mockDictation = {
@@ -70,7 +71,7 @@ const mockDictation = {
   partialText: () => dictationPartialSignal[0](),
   recordingTime: () => 4,
   levelBars: () => [20, 45, 70, 50, 25],
-  waveformSamples: () => [0, 0.25, 0.7, 0.4, 0.1],
+  waveformSamples: () => dictationWaveformSamples,
   fallbackNotice: () => dictationFallbackNoticeSignal[0](),
   truncationWarning: () => null,
   error: () => dictationErrorSignal[0](),
@@ -120,11 +121,13 @@ vi.mock("@/components/ui/button", () => ({
     children: JSX.Element
     onClick?: () => void
     "aria-label"?: string
+    "data-testid"?: string
     disabled?: boolean
   }) => (
     <button
       onClick={props.onClick}
       aria-label={props["aria-label"]}
+      data-testid={props["data-testid"]}
       disabled={props.disabled}
     >
       {props.children}
@@ -154,6 +157,7 @@ describe("InlineVoiceRecorder", () => {
     capturedOnLiveText = undefined
     dictationBaseText = ""
     dictationCommittedSegments = []
+    dictationWaveformSamples = [0, 0.25, 0.7, 0.4, 0.1]
     mockEnsureAIDataConsent.mockResolvedValue(true)
     mockOpenNativeAppSettings.mockResolvedValue(true)
     mockRecorderPhase = {
@@ -244,8 +248,10 @@ describe("InlineVoiceRecorder", () => {
     expect(waveform).toHaveAttribute("data-waveform", "true")
     expect(waveform.querySelectorAll(".dictation-waveform-bar").length).toBe(5)
     expect(screen.getByLabelText("Stop recording")).toBeInTheDocument()
-    const sendBtn = screen.getByLabelText("Send dictated message")
+    const sendBtn = screen.getByTestId("dictation-send-button")
     expect(sendBtn).toBeInTheDocument()
+    expect(sendBtn).toHaveAttribute("aria-label", "Send dictated message")
+    expect(sendBtn).toHaveTextContent("Send")
 
     fireEvent.click(sendBtn)
     await vi.waitFor(() => {
@@ -577,5 +583,42 @@ describe("InlineVoiceRecorder", () => {
       screen.getByRole("button", { name: "Try microphone again" })
     )
     expect(mockRecorder.startRecording).toHaveBeenCalledTimes(2)
+  })
+
+  it("renders a full baseline waveform before dictation audio samples arrive", () => {
+    dictationWaveformSamples = []
+
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={vi.fn()}
+        onDictationSend={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    const waveform = screen.getByTestId("dictation-level-indicator")
+    expect(waveform).toHaveAttribute("data-waveform", "true")
+    expect(waveform.querySelectorAll(".dictation-waveform-bar").length).toBe(16)
+  })
+
+  it("renders a centered recording waveform during audio message recording", () => {
+    mockRecorderPhase = { state: "recording" }
+    mockRecorderError = null
+
+    render(() => (
+      <InlineVoiceRecorder
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    const waveform = screen.getByTestId("voice-recording-waveform")
+    expect(waveform).toBeInTheDocument()
+    expect(waveform).toHaveAttribute("data-waveform", "true")
   })
 })

@@ -1,4 +1,5 @@
 import type { ChatProgressState } from "@/lib/chatProgress"
+import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
 import { FLAG_CHAT_CARD_OPEN_IN_APP } from "@/api/features"
@@ -2002,6 +2003,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               {audioProps.filename}
             </span>
           </div>
+          <AudioPlaybackWaveform
+            isPlaying={isPlaying()}
+            progressPercent={
+              duration() > 0 ? (currentTime() / duration()) * 100 : 0
+            }
+            class="mb-1"
+          />
           <div class="flex items-center gap-2">
             <span class="text-xs text-muted-foreground w-10 text-right">
               {formatMediaTime(currentTime())}

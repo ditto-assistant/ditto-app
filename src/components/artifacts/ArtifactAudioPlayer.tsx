@@ -18,6 +18,7 @@ import {
   Volume2,
 } from "lucide-solid"
 import { mintAgentArtifactStreamToken } from "@/api/agentArtifacts"
+import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { Button } from "@/components/ui/button"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { msg, T, useT } from "@/i18n"
@@ -510,7 +511,11 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
                 <RotateCw class="h-4 w-4" />
               </Button>
 
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 flex-1 space-y-1.5">
+                <AudioPlaybackWaveform
+                  isPlaying={isPlaying()}
+                  progressPercent={progressPercent()}
+                />
                 <div class="flex items-center gap-2">
                   <span
                     class="min-w-[3rem] text-right text-xs tabular-nums text-muted-foreground"
