@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve Google Messages syncing on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Handle sync delays and reconnects more smoothly",
+          "description": "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date."
+        }
+      ]
+    }
+  ]
+}
