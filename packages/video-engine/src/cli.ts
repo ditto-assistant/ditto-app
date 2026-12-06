@@ -298,16 +298,37 @@ async function needChromium() {
     throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
 }
 
+/**
+ * The package a "cannot find module" error is missing: the module specifier
+ * (Bun sets `specifier`; Node quotes it first in the message), reduced to its
+ * package name. A resolved path counts only through its node_modules folder,
+ * so a project path that merely contains "playwright" never matches.
+ */
+export function missingPackage(e: unknown): string | null {
+  const err = e as { specifier?: unknown; message?: unknown } | null
+  const msg = typeof err?.message === "string" ? err.message : String(e)
+  const spec =
+    typeof err?.specifier === "string"
+      ? err.specifier
+      : /Cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(msg)?.[1]
+  if (!spec) return null
+  const nm = spec.replace(/\\/g, "/").split("/node_modules/")
+  if (nm.length > 1) {
+    const parts = nm[nm.length - 1].split("/")
+    return parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+  }
+  if (spec.startsWith(".") || spec.startsWith("/") || /^[A-Za-z]:/.test(spec))
+    return null
+  const parts = spec.split("/")
+  return parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+}
+
 export function playwrightError(e: unknown): never {
   const msg = e instanceof Error ? e.message : String(e)
   // Only a missing playwright/playwright-core is this dependency error; any
-  // other ERR_MODULE_NOT_FOUND (a broken engine file, say) stays itself.
-  const namesPlaywright = /(^|['"/\\])playwright(-core)?(['"/\\]|$)/i.test(msg)
-  if (
-    /Cannot find (package|module) ['"]playwright(-core)?['"]/i.test(msg) ||
-    ((e as { code?: string })?.code === "ERR_MODULE_NOT_FOUND" &&
-      namesPlaywright)
-  ) {
+  // other missing module (a broken engine file, say) stays itself.
+  const pkg = missingPackage(e)
+  if (pkg === "playwright" || pkg === "playwright-core") {
     throw new EngineError(
       "video_dependency_missing",
       "The playwright package is not installed; install it with: bun add playwright && bunx playwright install chromium",
