@@ -9,7 +9,7 @@ import { lstatSync, renameSync, rmSync, writeFileSync } from "node:fs"
 export class UnsafeTargetError extends Error {}
 
 /** Test seam: the fs calls a write goes through. */
-export const atomicFs = { writeFileSync, renameSync }
+export const atomicFs = { writeFileSync, renameSync, rmSync }
 
 export function writeFileAtomic(file: string, data: string | Uint8Array) {
   let st: ReturnType<typeof lstatSync> | undefined
@@ -25,7 +25,12 @@ export function writeFileAtomic(file: string, data: string | Uint8Array) {
     atomicFs.writeFileSync(tmp, data, { flag: "wx" })
     atomicFs.renameSync(tmp, file)
   } catch (e) {
-    rmSync(tmp, { force: true })
+    // Best effort: a cleanup failure must not hide why the write failed.
+    try {
+      atomicFs.rmSync(tmp, { force: true })
+    } catch {
+      /* the original error is the one that matters */
+    }
     throw e
   }
 }

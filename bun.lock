@@ -173,6 +173,9 @@
       "bin": {
         "video-engine": "bin/video-engine",
       },
+      "dependencies": {
+        "playwright": "^1.63.0",
+      },
     },
   },
   "patchedDependencies": {

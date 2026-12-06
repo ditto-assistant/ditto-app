@@ -200,6 +200,25 @@ function createStepQueue(run) {
   }
 }
 
+// Runs one step: substitute its args, call the tool, save its results. Any
+// failure, including a throw from substitute or saveResults (a placeholder
+// with no value, a missing result field), counts against the run, so a hold
+// session's /quit exits non-zero for it too.
+function createStepRunner(call, vars, onFailure) {
+  return async (step) => {
+    try {
+      const args = substitute(step.args || {}, vars)
+      const view = await call(step, args)
+      if (view.isError !== (step.expectError === true)) onFailure()
+      saveResults(step, view, vars)
+      return view
+    } catch (error) {
+      onFailure()
+      throw error
+    }
+  }
+}
+
 async function main() {
   const opts = parseArgv(process.argv.slice(2))
   const outDir = path.resolve(
@@ -241,13 +260,11 @@ async function main() {
   }
   process.once("SIGINT", () => shutdown().then(() => process.exit(130)))
 
-  const runStep = async (step) => {
-    const args = substitute(step.args || {}, vars)
-    const view = await callTool(session, step.tool, args, outDir, ++seq)
-    if (view.isError !== (step.expectError === true)) failed++
-    saveResults(step, view, vars)
-    return view
-  }
+  const runStep = createStepRunner(
+    (step, args) => callTool(session, step.tool, args, outDir, ++seq),
+    vars,
+    () => failed++
+  )
 
   if (opts.plan) {
     // A throw mid-plan must still stop the service and any simulator it started.
@@ -326,7 +343,7 @@ async function main() {
   process.exit(failed ? 1 : 0)
 }
 
-module.exports = { createStepQueue, saveResults, substitute }
+module.exports = { createStepQueue, createStepRunner, saveResults, substitute }
 
 if (require.main === module) {
   main().catch((error) => {

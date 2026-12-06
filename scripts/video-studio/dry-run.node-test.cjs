@@ -1,7 +1,12 @@
 // node --test scripts/video-studio/dry-run.node-test.cjs
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { createStepQueue, saveResults, substitute } = require("./dry-run.cjs")
+const {
+  createStepQueue,
+  createStepRunner,
+  saveResults,
+  substitute,
+} = require("./dry-run.cjs")
 
 test("a placeholder with no value fails instead of passing through", () => {
   assert.deepEqual(substitute({ simId: "${simId}" }, { simId: "sim_1" }), {
@@ -87,4 +92,27 @@ test("hold-mode steps run one at a time and see earlier saves", async () => {
   const bad = queue({ tool: "video_x", args: { a: "${missing}" } })
   await assert.rejects(bad, /missing/)
   assert.equal((await queue({ tool: "video_y", args: {} })).isError, false)
+})
+
+test("a hold-mode step that throws in substitute or saveResults fails the run", async () => {
+  let failed = 0
+  const vars = {}
+  const run = createStepRunner(
+    async (step, args) => ({ isError: false, structured: args }),
+    vars,
+    () => failed++
+  )
+  const queue = createStepQueue(run)
+  await assert.rejects(
+    queue({ tool: "video_sim_snapshot", args: { simId: "${simId}" } }),
+    /simId/
+  )
+  assert.equal(failed, 1)
+  await assert.rejects(
+    queue({ tool: "video_sim_snapshot", args: {}, save: { shot: "nope" } }),
+    /no "nope"/
+  )
+  assert.equal(failed, 2)
+  await queue({ tool: "video_sim_snapshot", args: { a: 1 } })
+  assert.equal(failed, 2)
 })

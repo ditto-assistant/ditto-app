@@ -252,12 +252,10 @@ describe("scene-compile", () => {
       "await s.hold(800)",
       'await lib.scrollTo(page.getByText("Result").first(), "start")',
       's.ev("success")',
-      'await lib.simGoto(page, "/settings?tab=a")',
-      's.ev("url", "app.example.test/settings")',
+      'await s.goto("/settings?tab=a", "app.example.test/settings")',
       'await s.click(page.getByTestId("send").first(), 500, 200)',
       'await s.click(page.locator("#x").first())',
-      'await lib.simGoto(page, "/b")',
-      's.ev("url", lib.addressFor("/b"))',
+      'await s.goto("/b")',
       'await s.click(page.getByLabel("Name").nth(2))',
     ])
   })
@@ -339,11 +337,9 @@ describe("scene-compile", () => {
       type: async (...a: unknown[]) => calls.push(["type", ...a]),
       hold: async (ms: number) => calls.push(["hold", ms]),
       ev: (...a: unknown[]) => calls.push(["ev", ...a]),
+      goto: async (...a: unknown[]) => calls.push(["goto", ...a]),
     }
-    const lib = {
-      simGoto: async (_p: unknown, r: string) => calls.push(["goto", r]),
-      addressFor: (r: string) => `sim.test${r}`,
-    }
+    const lib = {}
     const mod = await import(file)
     await mod.default({ s, page, lib })
     expect(calls).toEqual([
@@ -351,7 +347,6 @@ describe("scene-compile", () => {
       ["type", "hi", 40, 95],
       ["ev", "send"],
       ["goto", "/x"],
-      ["ev", "url", "sim.test/x"],
     ])
     expect(mod.steps).toHaveLength(4)
   })

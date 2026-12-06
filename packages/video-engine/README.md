@@ -24,12 +24,20 @@ Requirements: Bun, `uv` (the Python stages run under `uv run --python 3.12`
 with numpy, scipy, soundfile and kokoro-onnx), `ffmpeg`, and Playwright
 Chromium. Kokoro needs its model files; see the skill's setup section.
 
+The `playwright` package is a dependency, so installing the engine installs
+it; the browser is a separate download:
+
+```
+bun add -g ./packages/video-engine   # from a ditto-app checkout
+bunx playwright install chromium
+```
+
 ## CLI
 
 ```
 video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json] [options]
-video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--json]
-video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--json]
+video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S] [--json]
+video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S] [--json]
 video-engine --version
 ```
 
@@ -49,8 +57,14 @@ video-engine --version
 | `qa`     | `python/qa.py <manifest> <work>`         |                                                   | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, pass}` |
 
 `record` also takes `--scenes a,b` (record and report only those scenes; the
-generated `record.ts` honours it) and `--sim-journal <file>` (replay simulator
-state, below).
+generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
+state, below) and `--scenario S`.
+
+`--scenario S` (on `record`, `sim-snapshot` and `sim-control`) opens every
+simulator page with `?scenario=S`, the query simulators read on load. `record`
+passes it to `record.ts` as `SIM_SCENARIO`; record-lib's `openSim`, `simGoto`
+and `openDittoChat` add it to every URL they open (`lib.simPage(route)` builds
+one by hand). Video Studio passes the scenario `video_sim_start` was given.
 
 The commands Ditto Desktop's Video Studio calls (one per `video_*` tool):
 
@@ -104,9 +118,11 @@ A target is one of `{role, name?, exact?}`, `{text, exact?}`, `{label}`,
 first match). `select` chooses an option of a native `<select>` by its label,
 and `type` with `clear` empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
 `success`, `card`, `answer`, `message`); `url` navigates inside the simulator
-and logs the address bar change (`show`, default host + path). Unknown keys,
-other origins and out-of-range numbers fail with `invalid_steps` (exit 2), and
-every string is emitted as a JSON literal.
+and logs the address bar change (`show`, default host + path). A scene also
+logs the new address (host + path) whenever the page changes path by itself,
+for example after a `click` on a link, so the chrome variant follows the page.
+Unknown keys, other origins and out-of-range numbers fail with `invalid_steps`
+(exit 2), and every string is emitted as a JSON literal.
 
 ### `manifest-patch`
 

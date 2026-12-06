@@ -879,3 +879,107 @@ test("the chrome stage forwards job progress", async (t) => {
   assert.equal(typeof chrome.ctx.onProgress, "function");
   assert.equal(chrome.ctx.onProgress, engine.calls.find((c) => c.op === "build").ctx.onProgress);
 });
+
+// ---- #4832 follow-ups (DITTO-3594) -----------------------------------------
+
+test("a second serve-only {port} simulator leaves the repo's other simulators running", async (t) => {
+  let ports = 43200;
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "serve --port {port}"\n',
+    allocatePortImpl: async () => ports++,
+  });
+  const stops = [];
+  const stopSim = svc.stopSim.bind(svc);
+  svc.stopSim = (id, reason) => {
+    stops.push([id, reason]);
+    return stopSim(id, reason);
+  };
+  const empty = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "empty" }));
+  const full = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "full" }));
+  assert.notEqual(empty.simId, full.simId);
+  assert.equal(svc.sims.has(empty.simId), true);
+  assert.equal(svc.sims.has(full.simId), true);
+  assert.deepEqual(stops, []);
+
+  // Replacing the same scenario and config stops only that simulator.
+  svc.jobsByKey.clear();
+  const again = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "full" }));
+  assert.deepEqual(stops, [[full.simId, "replaced"]]);
+  assert.equal(svc.sims.has(empty.simId), true);
+  assert.equal(svc.sims.has(again.simId), true);
+});
+
+test("the start scenario reaches snapshots, controls and recordings", async (t) => {
+  const engine = fakeEngine({
+    simSnapshot: async (options) => {
+      fs.writeFileSync(options.out, "jpg");
+      return { a11yTree: "", screenshot: options.out, inflight: [] };
+    },
+    simControl: async () => ({ ok: true }),
+    record: async () => ({ events: 1, durationSec: 1 }),
+  });
+  const { svc } = await service(t, { engine });
+  const sim = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "overdue" }));
+  assert.match(sim.url, /[?&]scenario=overdue/);
+  await svc.call("video_sim_snapshot", { simId: sim.simId, route: "/invoices" });
+  await svc.call("video_sim_control", { simId: sim.simId, op: "clock", args: {} });
+  await settle(svc, await svc.call("video_scene_record", { slug: "launch", simId: sim.simId }));
+  for (const op of ["simSnapshot", "simControl", "record"]) {
+    const call = engine.calls.find((c) => c.op === op);
+    assert.ok(call, `${op} ran`);
+    assert.equal(call.options.scenario, "overdue", op);
+  }
+  // Without a scenario, nothing is passed.
+  svc.jobsByKey.clear();
+  const plain = structured(await svc.call("video_sim_start", { repo: REPO }));
+  engine.calls.length = 0;
+  await svc.call("video_sim_control", { simId: plain.simId, op: "clock", args: {} });
+  assert.equal(engine.calls[0].options.scenario, null);
+});
+
+test("the engine argv carries --scenario only when there is one", () => {
+  const { ENGINE_ARGS } = require("../src/video-engine.cjs");
+  const base = { url: "http://127.0.0.1:3011", out: "/o.jpg", maxBytes: 1048576, journal: "/j" };
+  assert.deepEqual(ENGINE_ARGS.simSnapshot({ ...base, scenario: "overdue" }).slice(-2), ["--scenario", "overdue"]);
+  assert.equal(ENGINE_ARGS.simSnapshot({ ...base, scenario: null }).includes("--scenario"), false);
+  assert.deepEqual(
+    ENGINE_ARGS.simControl({ url: base.url, op: "clock", argsFile: "/a", journal: "/j", scenario: "s" }).slice(-2),
+    ["--scenario", "s"],
+  );
+  assert.deepEqual(
+    ENGINE_ARGS.record({ project: "/p", work: "/w", url: base.url, journal: "/j", scenario: "s" }).slice(-2),
+    ["--scenario", "s"],
+  );
+});
+
+test("music renders to the narration's length unless seconds is given", async (t) => {
+  const renders = [];
+  const engine = fakeEngine();
+  engine.omnisynthRender = async (options) => {
+    renders.push(options);
+    return { output: { lufs: -16, durationSec: options.seconds ?? 2 } };
+  };
+  const { svc } = await service(t, { engine });
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "audio", "vo"), { recursive: true });
+  fs.writeFileSync(path.join(work, "audio", "vo", "durations.json"), JSON.stringify({ a: 12.4, b: 20.3 }));
+
+  const byVo = await settle(svc, await svc.call("video_music_render", { slug: "launch", strudel: "s('bd')" }));
+  assert.equal(byVo.state, "succeeded");
+  assert.equal(renders[0].seconds, 33);
+  assert.equal((byVo.result ?? byVo).targetSec, 33);
+
+  const explicit = await settle(svc, await svc.call("video_music_render", { slug: "launch", seconds: 45.5 }));
+  assert.equal((explicit.result ?? explicit).targetSec, 45.5);
+  assert.equal(renders[1].seconds, 45.5);
+
+  const bad = await svc.call("video_music_render", { slug: "launch", seconds: -1 });
+  assert.equal(structured(bad).code, "video_invalid_arguments");
+
+  // Before any narration there is no default length.
+  fs.rmSync(path.join(work, "audio", "vo"), { recursive: true });
+  fs.writeFileSync(path.join(svc.settings.resolveRepo(REPO), ".ditto", "videos", "launch", "music.strudel"), "s('hh')");
+  const none = await settle(svc, await svc.call("video_music_render", { slug: "launch" }));
+  assert.equal((none.result ?? none).targetSec, null);
+  assert.equal(Object.hasOwn(renders[2], "seconds"), false);
+});

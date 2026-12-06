@@ -74,7 +74,10 @@ interface Spec {
 const COMMANDS = {
   tts: { flags: ["--no-cache", "--cache-only"], values: ["--key-file"] },
   chrome: { flags: [], values: [] },
-  record: { flags: [], values: ["--sim-url", "--scenes", "--sim-journal"] },
+  record: {
+    flags: [],
+    values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
+  },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
   qa: { flags: [], values: [] },
   "scene-compile": {
@@ -86,13 +89,20 @@ const COMMANDS = {
   "manifest-patch": { flags: [], values: ["--patch"], required: ["--patch"] },
   "sim-snapshot": {
     flags: [],
-    values: ["--sim-url", "--route", "--out", "--max-bytes", "--journal"],
+    values: [
+      "--sim-url",
+      "--route",
+      "--out",
+      "--max-bytes",
+      "--journal",
+      "--scenario",
+    ],
     required: ["--sim-url", "--out"],
     project: false,
   },
   "sim-control": {
     flags: [],
-    values: ["--sim-url", "--op", "--args", "--journal"],
+    values: ["--sim-url", "--op", "--args", "--journal", "--scenario"],
     required: ["--sim-url", "--op"],
     project: false,
   },
@@ -110,15 +120,17 @@ const USAGE = `usage: video-engine <command> <project-dir> [--manifest <path>] [
 commands:
   tts             voice lines -> <work>/audio/vo     [--key-file <path>] [--no-cache | --cache-only]
   chrome          browser frames -> <work>/chrome
-  record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>]
+  record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
   qa              check the cut -> <work>/build/qa.json
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
 
-  video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>]
-  video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>]
+  video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
+  video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
+
+--scenario opens every simulator page with ?scenario=S (letters, digits, - and _).
 
 --manifest defaults to <project-dir>/video.json; --work defaults to <project-dir>.
 video-engine --version prints the engine version.`
@@ -190,6 +202,16 @@ export function parseArgs(argv: string[]): Args {
     throw new EngineError(
       "usage",
       "--max-bytes must be a whole number from 1000",
+      2
+    )
+  }
+  if (
+    values["--scenario"] !== undefined &&
+    !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(values["--scenario"])
+  ) {
+    throw new EngineError(
+      "usage",
+      "--scenario must be letters, digits, - and _",
       2
     )
   }
@@ -298,16 +320,37 @@ async function needChromium() {
     throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
 }
 
+/**
+ * The package a "cannot find module" error is missing: the module specifier
+ * (Bun sets `specifier`; Node quotes it first in the message), reduced to its
+ * package name. A resolved path counts only through its node_modules folder,
+ * so a project path that merely contains "playwright" never matches.
+ */
+export function missingPackage(e: unknown): string | null {
+  const err = e as { specifier?: unknown; message?: unknown } | null
+  const msg = typeof err?.message === "string" ? err.message : String(e)
+  const spec =
+    typeof err?.specifier === "string"
+      ? err.specifier
+      : /Cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(msg)?.[1]
+  if (!spec) return null
+  const nm = spec.replace(/\\/g, "/").split("/node_modules/")
+  if (nm.length > 1) {
+    const parts = nm[nm.length - 1].split("/")
+    return parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+  }
+  if (spec.startsWith(".") || spec.startsWith("/") || /^[A-Za-z]:/.test(spec))
+    return null
+  const parts = spec.split("/")
+  return parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+}
+
 export function playwrightError(e: unknown): never {
   const msg = e instanceof Error ? e.message : String(e)
   // Only a missing playwright/playwright-core is this dependency error; any
-  // other ERR_MODULE_NOT_FOUND (a broken engine file, say) stays itself.
-  const namesPlaywright = /(^|['"/\\])playwright(-core)?(['"/\\]|$)/i.test(msg)
-  if (
-    /Cannot find (package|module) ['"]playwright(-core)?['"]/i.test(msg) ||
-    ((e as { code?: string })?.code === "ERR_MODULE_NOT_FOUND" &&
-      namesPlaywright)
-  ) {
+  // other missing module (a broken engine file, say) stays itself.
+  const pkg = missingPackage(e)
+  if (pkg === "playwright" || pkg === "playwright-core") {
     throw new EngineError(
       "video_dependency_missing",
       "The playwright package is not installed; install it with: bun add playwright && bunx playwright install chromium",
@@ -335,6 +378,7 @@ async function executeSim(a: Args): Promise<unknown> {
         out: resolve(a.values["--out"]),
         maxBytes: maxBytes(a),
         journal,
+        scenario: a.values["--scenario"],
       })
     }
     const args = a.values["--args"] ? inputJSON(a, "--args") : {}
@@ -346,6 +390,7 @@ async function executeSim(a: Args): Promise<unknown> {
       op: a.values["--op"],
       args,
       journal,
+      scenario: a.values["--scenario"],
     })
   } catch (e) {
     simFailure(e, sim.SimError)
@@ -373,13 +418,21 @@ export function simFailure(
  * VIDEO_ENGINE_CONFINE=1 (set by Ditto Desktop): the manifest's output must
  * be a bare .mp4 name and every file it names must resolve, symlinks
  * included, inside the project or work dir. Skill users keep absolute paths.
+ * Returns the violations; [] when confinement is off.
  */
-function confineManifest(a: Args, m: Manifest) {
-  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return
-  const o = m as unknown as Record<string, unknown>
-  const errors = validateManifest(o).filter(
-    (e) => e.startsWith("/output") || e.includes("relative path inside")
+export function confinementErrors(
+  a: Pick<Args, "manifest" | "work">,
+  m: unknown
+): string[] {
+  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return []
+  const errors = validateManifest(m).filter(
+    (e) =>
+      e.startsWith("/output") ||
+      e.includes("relative path inside") ||
+      e === "the manifest must be a JSON object"
   )
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
+  const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]
     .filter((d) => existsSync(d))
     .map((d) => realpathSync(d))
@@ -393,6 +446,11 @@ function confineManifest(a: Args, m: Manifest) {
         errors.push(`${at} resolves outside the project`)
     }
   }
+  return [...new Set(errors)]
+}
+
+function confineManifest(a: Args, m: Manifest) {
+  const errors = confinementErrors(a, m)
   if (errors.length)
     throw new EngineError("usage", `video.json: ${errors.join("; ")}`, 2)
 }
@@ -415,7 +473,12 @@ async function execute(a: Args): Promise<unknown> {
     }
   }
   if (a.command === "manifest-patch") {
-    return patchManifestFile(a.manifest, resolve(a.values["--patch"]))
+    // The patched manifest passes the same confinement as every other
+    // Desktop operation before it is written, so a patch cannot point
+    // music, sfx, intro/outro, stems or output outside the project.
+    return patchManifestFile(a.manifest, resolve(a.values["--patch"]), {
+      confine: (m) => confinementErrors(a, m),
+    })
   }
   if (!existsSync(a.manifest)) {
     throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
@@ -502,6 +565,9 @@ async function execute(a: Args): Promise<unknown> {
         ...(simUrl ? { SIM_URL: simUrl } : {}),
         ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
         ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
+        ...(a.values["--scenario"]
+          ? { SIM_SCENARIO: a.values["--scenario"] }
+          : {}),
       })
       let events = 0
       const recorded = (m.scenes ?? []).filter(

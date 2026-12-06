@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -159,6 +159,38 @@ describe("playwrightError", () => {
       )
     ).toThrow("playwright-helpers")
   })
+  test("a project path containing playwright is not the missing specifier", () => {
+    const missing = (message: string, specifier?: string) =>
+      Object.assign(new Error(message), {
+        code: "ERR_MODULE_NOT_FOUND",
+        ...(specifier ? { specifier } : {}),
+      })
+    for (const message of [
+      "Cannot find module './record-lib' imported from /work/playwright/engine/sim.ts",
+      "Cannot find module '/work/playwright/engine/record-lib.ts' imported from /work/playwright/engine/sim.ts",
+      "Cannot find package 'zod' imported from /home/u/playwright-core/x.ts",
+    ]) {
+      expect(() => playwrightError(missing(message))).toThrow(message)
+    }
+    expect(() =>
+      playwrightError(
+        missing(
+          "Cannot find module './x' from '/work/playwright/sim.ts'",
+          "./x"
+        )
+      )
+    ).toThrow("Cannot find module './x'")
+    expect(() =>
+      playwrightError(missing("Cannot find module 'playwright'", "playwright"))
+    ).toThrow("playwright package is not installed")
+    expect(() =>
+      playwrightError(
+        missing(
+          "Cannot find package 'playwright-core' imported from /work/playwright/sim.ts"
+        )
+      )
+    ).toThrow("playwright package is not installed")
+  })
 })
 
 describe("simFailure", () => {
@@ -180,5 +212,20 @@ describe("simFailure", () => {
   test("a SimError keeps its code", () => {
     const err = code(new SimError("sim_not_ready", "no sim", 3)) as EngineError
     expect([err.code, err.exitCode]).toEqual(["sim_not_ready", 3])
+  })
+})
+
+describe("package dependencies", () => {
+  test("declares playwright, the package the sim and record commands import", () => {
+    const read = (p: string) => JSON.parse(readFileSync(p, "utf8"))
+    const pkg = read(resolve(import.meta.dir, "../package.json"))
+    const root = read(resolve(import.meta.dir, "../../../package.json"))
+    const range =
+      pkg.dependencies?.playwright ?? pkg.peerDependencies?.playwright
+    expect(typeof range).toBe("string")
+    // The workspace resolves one copy: keep the range in step with the app's.
+    const rootRange =
+      root.dependencies?.playwright ?? root.devDependencies?.playwright
+    expect(range).toBe(rootRange)
   })
 })

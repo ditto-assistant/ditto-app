@@ -239,8 +239,7 @@ export function compileSteps(steps: unknown): string[] {
         const show =
           s.show === undefined ? null : str(s.show, `${at}.show`, 300)
         return [
-          `await lib.simGoto(page, ${lit(route)})`,
-          `s.ev("url", ${show === null ? `lib.addressFor(${lit(route)})` : lit(show)})`,
+          `await s.goto(${lit(route)}${show === null ? "" : `, ${lit(show)}`})`,
         ]
       }
     }

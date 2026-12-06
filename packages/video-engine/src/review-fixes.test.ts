@@ -21,7 +21,15 @@ import { join, resolve } from "node:path"
 import { atomicFs, UnsafeTargetError, writeFileAtomic } from "./atomic-write"
 import { framesFor, inspect, InspectError, inspectTools } from "./inspect"
 import { patchManifestFile, validateManifest } from "./manifest-patch"
-import { readSimJournal, simGoto, simReady } from "./record-lib"
+import {
+  addressFor,
+  readSimJournal,
+  Scene,
+  simGoto,
+  simPage,
+  simReady,
+  withScenario,
+} from "./record-lib"
 import { compileSceneFile } from "./scene-compile"
 import { open, simLauncher } from "./sim"
 
@@ -69,6 +77,30 @@ describe("writeFileAtomic", () => {
     expect(() => writeFileAtomic(out, Buffer.alloc(4096, 7))).toThrow("killed")
     expect(readFileSync(out).equals(first)).toBe(true)
     expect(readdirSync(dir)).toEqual(["shot.jpg"])
+  })
+
+  test("a cleanup failure does not mask the rename error", () => {
+    const dir = tmp()
+    atomicFs.renameSync = () => {
+      throw new Error("rename failed")
+    }
+    atomicFs.rmSync = () => {
+      throw new Error("rm failed")
+    }
+    expect(() => writeFileAtomic(join(dir, "video.json"), "{}")).toThrow(
+      "rename failed"
+    )
+  })
+
+  test("a cleanup failure does not mask the write error", () => {
+    const dir = tmp()
+    atomicFs.writeFileSync = (() => {
+      throw new Error("disk full")
+    }) as typeof atomicFs.writeFileSync
+    atomicFs.rmSync = () => {
+      throw new Error("rm failed")
+    }
+    expect(() => writeFileAtomic(join(dir, "a.ts"), "x")).toThrow("disk full")
   })
 
   test("sim snapshot writes its screenshot atomically", () => {
@@ -228,6 +260,90 @@ describe("simulator readiness and navigation", () => {
     await simGoto(page, "/settings")
     expect(calls.map((c) => c[0])).toEqual(["goto", "ready", "op"])
     expect(calls[2]).toEqual(["op", "scenario", { id: "busy" }])
+  })
+})
+
+describe("the start scenario reaches every page", () => {
+  test("withScenario adds ?scenario= and keeps flags such as ?demo", () => {
+    expect(withScenario("http://127.0.0.1:3011/", "busy")).toBe(
+      "http://127.0.0.1:3011/?scenario=busy"
+    )
+    expect(withScenario("http://127.0.0.1:3011/?demo", "busy")).toBe(
+      "http://127.0.0.1:3011/?demo&scenario=busy"
+    )
+    // A route that names its own scenario keeps it; no scenario, no change.
+    expect(withScenario("http://127.0.0.1:3011/?scenario=a", "busy")).toBe(
+      "http://127.0.0.1:3011/?scenario=a"
+    )
+    expect(withScenario("http://127.0.0.1:3011/x", undefined)).toBe(
+      "http://127.0.0.1:3011/x"
+    )
+    expect(simPage("/invoices/42", "http://127.0.0.1:4000", "overdue")).toBe(
+      "http://127.0.0.1:4000/invoices/42?scenario=overdue"
+    )
+  })
+
+  test("record passes --scenario to record.ts as SIM_SCENARIO", () => {
+    const dir = tmp()
+    writeFileSync(
+      join(dir, "video.json"),
+      JSON.stringify({ output: "a.mp4", scenes: [] })
+    )
+    const bad = Bun.spawnSync(
+      [BIN, "record", dir, "--scenario", "../x", "--json"],
+      { stdout: "pipe", stderr: "pipe" }
+    )
+    expect(bad.exitCode).toBe(2)
+    expect(bad.stdout.toString()).toContain("--scenario must be")
+    const cli = readFileSync(resolve(import.meta.dir, "cli.ts"), "utf8")
+    expect(cli).toContain('SIM_SCENARIO: a.values["--scenario"]')
+    const lib = readFileSync(resolve(import.meta.dir, "record-lib.ts"), "utf8")
+    expect(lib).toContain("await page.goto(simPage(route))")
+  })
+})
+
+describe("the recorded address bar follows navigation", () => {
+  function navPage(start: string) {
+    const listeners = new Map<string, (f: unknown) => void>()
+    const main = { url: () => current }
+    let current = start
+    const page = {
+      url: () => current,
+      mainFrame: () => main,
+      on: (ev: string, fn: (f: unknown) => void) => listeners.set(ev, fn),
+      off: (ev: string) => listeners.delete(ev),
+    }
+    const navigate = (url: string, frame: unknown = main) => {
+      current = url
+      listeners.get("framenavigated")?.(frame)
+    }
+    return { page, navigate, listeners }
+  }
+
+  test("a click that changes route emits a url event with the new address", () => {
+    const { page, navigate } = navPage("http://127.0.0.1:4000/invoices")
+    const s = new Scene(tmp(), "a", page as never)
+    s.followAddressBar()
+    navigate("http://127.0.0.1:4000/invoices?sort=due")
+    navigate("http://127.0.0.1:4000/invoices/42")
+    navigate("about:blank", {})
+    expect(s.events.map((e) => [e.type, e.data])).toEqual([
+      ["url", addressFor("/invoices/42", "http://127.0.0.1:4000")],
+    ])
+    expect(s.events[0].data).toBe("127.0.0.1:4000/invoices/42")
+  })
+
+  test("an explicit goto emits only its own address", async () => {
+    const { page, navigate } = navPage("http://127.0.0.1:4000/")
+    const fake = Object.assign(page, {
+      goto: async (url: string) => navigate(url),
+      waitForFunction: async () => {},
+      evaluate: async () => ({ ok: true }),
+    })
+    const s = new Scene(tmp(), "b", fake as never)
+    s.followAddressBar()
+    await s.goto("/settings", "app.example.test/settings")
+    expect(s.events.map((e) => e.data)).toEqual(["app.example.test/settings"])
   })
 })
 
@@ -391,6 +507,65 @@ describe("manifest media paths stay in the project", () => {
     )
     return { code: r.exitCode, out: JSON.parse(r.stdout.toString().trim()) }
   }
+
+  const patch = (dir: string, ops: object[]) => {
+    writeFileSync(join(dir, "patch.json"), JSON.stringify(ops))
+    const r = Bun.spawnSync(
+      [
+        BIN,
+        "manifest-patch",
+        dir,
+        "--patch",
+        join(dir, "patch.json"),
+        "--json",
+      ],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, VIDEO_ENGINE_CONFINE: "1" },
+      }
+    )
+    return JSON.parse(r.stdout.toString().trim())
+  }
+
+  test("manifest-patch under VIDEO_ENGINE_CONFINE refuses a symlinked escape", () => {
+    const dir = tmp()
+    const outside = tmp()
+    writeFileSync(join(outside, "track.wav"), "")
+    symlinkSync(outside, join(dir, "music"))
+    const before = JSON.stringify(base)
+    writeFileSync(join(dir, "video.json"), before)
+    const out = patch(dir, [
+      { op: "add", path: "/music", value: { file: "music/track.wav" } },
+    ])
+    expect(out.result.ok).toBe(false)
+    expect(out.result.errors).toContain(
+      "/music/file resolves outside the project"
+    )
+    expect(readFileSync(join(dir, "video.json"), "utf8")).toBe(before)
+  })
+
+  test("manifest-patch under VIDEO_ENGINE_CONFINE refuses absolute and escaping paths", () => {
+    const dir = tmp()
+    const before = JSON.stringify(base)
+    writeFileSync(join(dir, "video.json"), before)
+    for (const [path, value] of [
+      ["/output", "../../escape.mp4"],
+      ["/intro", "/etc/intro.mp4"],
+      ["/sfx", { kit: "../kit" }],
+    ] as const) {
+      const out = patch(dir, [{ op: "add", path, value }])
+      expect(out.result.ok).toBe(false)
+    }
+    expect(readFileSync(join(dir, "video.json"), "utf8")).toBe(before)
+    // A path inside the project still patches.
+    mkdirSync(join(dir, "music"))
+    writeFileSync(join(dir, "music", "track.wav"), "")
+    const ok = patch(dir, [
+      { op: "add", path: "/music", value: { file: "music/track.wav" } },
+    ])
+    expect(ok.result).toEqual({ ok: true, errors: [] })
+  })
 
   test("VIDEO_ENGINE_CONFINE refuses an output with folders", () => {
     const r = confined(tmp(), { ...base, output: "../../escape.mp4" })

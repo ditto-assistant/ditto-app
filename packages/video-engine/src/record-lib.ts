@@ -120,6 +120,30 @@ export async function newPage(ctx: BrowserContext, errors: string[], label: stri
 /** The simulator build to record: SIM_URL, else the skill's usual port. */
 export const SIM_URL = (process.env.SIM_URL ?? "http://127.0.0.1:3011").replace(/\/+$/, "")
 
+/**
+ * The simulator scenario to open every page in (`record --scenario`, set by
+ * Video Studio from video_sim_start). Simulators read it from `?scenario=` on
+ * load, so every navigation carries it.
+ */
+export const SIM_SCENARIO = process.env.SIM_SCENARIO || undefined
+
+/**
+ * `url` with `?scenario=<scenario>` added, unless it already names one. The
+ * query is appended as text so flags such as `?demo` keep their spelling.
+ */
+export function withScenario(url: string, scenario = SIM_SCENARIO): string {
+  if (!scenario) return url
+  const u = new URL(url)
+  if (u.searchParams.has("scenario")) return url
+  u.search = `${u.search ? `${u.search}&` : "?"}scenario=${encodeURIComponent(scenario)}`
+  return u.toString()
+}
+
+/** A simulator route as a full URL, in the run's scenario. */
+export function simPage(route = "/", base = SIM_URL, scenario = SIM_SCENARIO): string {
+  return withScenario(new URL(route, `${base}/`).toString(), scenario)
+}
+
 /** What the address bar shows for a simulator route: its host and path. */
 export function addressFor(route: string, base = SIM_URL): string {
   const u = new URL(route, `${base}/`)
@@ -252,7 +276,7 @@ export async function applySimJournal(page: Page, file = process.env.SIM_CONTROL
 
 /** Opens the simulator, waits until it is ready and replays the journal. */
 export async function openSim(page: Page, route = "/") {
-  await page.goto(new URL(route, `${SIM_URL}/`).toString())
+  await page.goto(simPage(route))
   await simReady(page)
   await applySimJournal(page)
 }
@@ -262,13 +286,13 @@ export async function openSim(page: Page, route = "/") {
  * in-page simulator state, so the journal is replayed, as in `openSim`.
  */
 export async function simGoto(page: Page, route: string) {
-  await page.goto(new URL(route, `${SIM_URL}/`).toString())
+  await page.goto(simPage(route))
   await simReady(page)
   await applySimJournal(page)
 }
 
 export async function openDittoChat(page: Page, simURL = `${SIM_URL}/?demo`) {
-  await page.goto(simURL)
+  await page.goto(withScenario(simURL))
   if (process.env.SIM_CONTROL_JOURNAL) {
     await simReady(page)
     await applySimJournal(page)
@@ -296,6 +320,16 @@ export async function scrollTo(loc: Locator, block: "start" | "center" | "end" =
   await sleep(700)
 }
 
+/** The path of an http(s) page URL; null for about:blank and the like. */
+export function pathOf(url: string): string | null {
+  try {
+    const u = new URL(url)
+    return u.protocol === "http:" || u.protocol === "https:" ? u.pathname : null
+  } catch {
+    return null
+  }
+}
+
 export class Scene {
   frames: { ts: number; file: string }[] = []
   events: { t: number; type: string; data?: unknown }[] = []
@@ -303,6 +337,9 @@ export class Scene {
   private n = 0
   private cdp: any
   private pending: Promise<unknown>[] = []
+  private lastPath: string | null = null
+  private quietNav = false
+  private onNav?: (frame: unknown) => void
   readonly dir: string
 
   constructor(workDir: string, public name: string, public page: Page) {
@@ -331,9 +368,46 @@ export class Scene {
     await sleep(150)
     this.t0 = this.frames[0]?.ts ?? Date.now() / 1000
     this.ev("url", url)
+    this.followAddressBar()
+  }
+
+  /**
+   * Keeps the address bar on the page: when the page moves to another path by
+   * itself (a click on a link, a client-side route change), emits a `url`
+   * event with the new address, so build.py picks the matching chrome.
+   */
+  followAddressBar() {
+    if (this.onNav) return
+    this.lastPath = pathOf(this.page.url())
+    this.onNav = (frame) => {
+      if (frame !== this.page.mainFrame() || this.quietNav) return
+      const url = (frame as { url(): string }).url()
+      const p = pathOf(url)
+      if (p === null || p === this.lastPath) return
+      this.lastPath = p
+      this.ev("url", addressFor(p, new URL(url).origin))
+    }
+    this.page.on("framenavigated", this.onNav)
+  }
+
+  /**
+   * Navigates within the simulator (as `simGoto`); the address bar reads
+   * `show`, else the route's address.
+   */
+  async goto(route: string, show?: string) {
+    this.quietNav = true
+    try {
+      await simGoto(this.page, route)
+    } finally {
+      this.quietNav = false
+    }
+    this.lastPath = pathOf(this.page.url())
+    this.ev("url", show ?? addressFor(route))
   }
 
   async stop() {
+    if (this.onNav) this.page.off("framenavigated", this.onNav)
+    this.onNav = undefined
     const end = Date.now() / 1000
     await this.cdp.send("Page.stopScreencast")
     await Promise.all(this.pending)
