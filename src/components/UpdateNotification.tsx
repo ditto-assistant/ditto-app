@@ -33,9 +33,12 @@ export default function UpdateNotification() {
   const { t, locale } = useAppLocale()
   const { user } = useAuth()
   const { isEnabled } = useNotificationPreferences()
-  const [updateState, setUpdateState] = createSignal<UpdateServiceState>({
-    ...getUpdateState(),
-  })
+  const [updateState, setUpdateState] = createSignal<UpdateServiceState>(
+    { ...getUpdateState() },
+    // External update events can be dispatched synchronously while a lazy
+    // error fallback is created. Keep this event-ingress write permitted.
+    { ownedWrite: true }
+  )
 
   const handleUpdate = (event: CustomEvent<UpdateServiceState>) => {
     setUpdateState({ ...event.detail })
