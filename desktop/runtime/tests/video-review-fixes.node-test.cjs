@@ -951,3 +951,35 @@ test("the engine argv carries --scenario only when there is one", () => {
     ["--scenario", "s"],
   );
 });
+
+test("music renders to the narration's length unless seconds is given", async (t) => {
+  const renders = [];
+  const engine = fakeEngine();
+  engine.omnisynthRender = async (options) => {
+    renders.push(options);
+    return { output: { lufs: -16, durationSec: options.seconds ?? 2 } };
+  };
+  const { svc } = await service(t, { engine });
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "audio", "vo"), { recursive: true });
+  fs.writeFileSync(path.join(work, "audio", "vo", "durations.json"), JSON.stringify({ a: 12.4, b: 20.3 }));
+
+  const byVo = await settle(svc, await svc.call("video_music_render", { slug: "launch", strudel: "s('bd')" }));
+  assert.equal(byVo.state, "succeeded");
+  assert.equal(renders[0].seconds, 33);
+  assert.equal((byVo.result ?? byVo).targetSec, 33);
+
+  const explicit = await settle(svc, await svc.call("video_music_render", { slug: "launch", seconds: 45.5 }));
+  assert.equal((explicit.result ?? explicit).targetSec, 45.5);
+  assert.equal(renders[1].seconds, 45.5);
+
+  const bad = await svc.call("video_music_render", { slug: "launch", seconds: -1 });
+  assert.equal(structured(bad).code, "video_invalid_arguments");
+
+  // Before any narration there is no default length.
+  fs.rmSync(path.join(work, "audio", "vo"), { recursive: true });
+  fs.writeFileSync(path.join(svc.settings.resolveRepo(REPO), ".ditto", "videos", "launch", "music.strudel"), "s('hh')");
+  const none = await settle(svc, await svc.call("video_music_render", { slug: "launch" }));
+  assert.equal((none.result ?? none).targetSec, null);
+  assert.equal(Object.hasOwn(renders[2], "seconds"), false);
+});

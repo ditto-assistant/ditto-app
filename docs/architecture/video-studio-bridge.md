@@ -43,7 +43,7 @@ the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`.
 | `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                   | act     | sync |
 | `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                    | act     | job  |
 | `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                               | act     | job  |
-| `video_music_render`    | `{slug, strudel?}` → `{file, lufs, durationSec}` (OmniSynth CLI `render --json`)         | act     | job  |
+| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)        | act     | job  |
 | `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                   | act     | job  |
 | `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                   | observe | sync |
 | `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                 | observe | sync |

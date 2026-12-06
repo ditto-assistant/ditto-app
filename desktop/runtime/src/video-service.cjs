@@ -33,6 +33,8 @@ const SIM_READY_MS = 3 * 60 * 1000;
 const QUICK_CALL_MS = 2 * 60 * 1000;
 const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_RUNNING_JOBS = 4;
+// The longest music bed video_music_render renders.
+const MAX_MUSIC_SEC = 1800;
 // Project inputs the engine reads or Video Studio writes; none may be a symlink.
 const PROJECT_INPUTS = ["video.json", "record.ts", "music.strudel", "scenes"];
 const SIM_OPS = new Set(["scenario", "setFlags", "override", "clock", "latency", "emit"]);
@@ -145,7 +147,17 @@ const TOOL_DEFS = [
     mode: "job",
     readOnly: false,
     description: "Render the music bed with the OmniSynth CLI, from music.strudel or the given Strudel code.",
-    properties: { slug: SLUG_PROP, repo: REPO_PROP, strudel: strProp("Optional Strudel code to save first.") },
+    properties: {
+      slug: SLUG_PROP,
+      repo: REPO_PROP,
+      strudel: strProp("Optional Strudel code to save first."),
+      seconds: {
+        type: "number",
+        exclusiveMinimum: 0,
+        maximum: MAX_MUSIC_SEC,
+        description: "Target length in seconds. Defaults to the narration's length (video_voice_render).",
+      },
+    },
     required: ["slug"],
   },
   {
@@ -1475,6 +1487,14 @@ class VideoService {
   async musicRender(args) {
     if (args.strudel !== undefined && (typeof args.strudel !== "string" || args.strudel.length > 60000))
       fail("video_invalid_arguments", "strudel must be Strudel code under 60 KB.");
+    if (
+      args.seconds !== undefined &&
+      (typeof args.seconds !== "number" ||
+        !Number.isFinite(args.seconds) ||
+        args.seconds <= 0 ||
+        args.seconds > MAX_MUSIC_SEC)
+    )
+      fail("video_invalid_arguments", `seconds must be a number above 0 and at most ${MAX_MUSIC_SEC}.`);
     const project = await this.project(args);
     this.requireDeps(["omnisynth"]);
     const input = path.join(project.projectDir, "music.strudel");
@@ -1483,17 +1503,24 @@ class VideoService {
       fail("video_input_missing", "The project has no music.strudel. Pass strudel to write one.");
     const audioDir = await confinedDir(project.workDir, ["audio"]);
     const out = path.join(audioDir, "music.wav");
+    // The bed covers the narration unless the agent asks for another length,
+    // so it never has to be looped by hand.
+    const seconds = args.seconds ?? (await voLengthSec(project.workDir));
     const inputs = sha256(await fsp.readFile(input));
     const job = await this.startJob(
       "video_music_render",
       `${project.repo}#${project.slug}`,
-      { inputs },
+      { inputs, seconds },
       async ({ signal }) => {
-        const result = await this.engine.omnisynthRender({ input, out }, { signal });
+        const result = await this.engine.omnisynthRender(
+          { input, out, ...(seconds !== null ? { seconds } : {}) },
+          { signal },
+        );
         return {
           file: path.relative(project.workDir, out),
           lufs: result.output?.lufs ?? null,
           durationSec: result.output?.durationSec ?? null,
+          targetSec: seconds,
         };
       },
     );
@@ -1688,6 +1715,22 @@ class VideoService {
 // The narration provider video.json asks for: tts.provider, or "kokoro"
 // without a tts block (python/tts.py). null when the manifest is unreadable;
 // the engine then reports the problem.
+// The narration's total length in whole seconds, from the tts stage's
+// <work>/audio/vo/durations.json, or null before video_voice_render ran.
+async function voLengthSec(workDir) {
+  let durations;
+  try {
+    durations = JSON.parse(await fsp.readFile(path.join(workDir, "audio", "vo", "durations.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!durations || typeof durations !== "object" || Array.isArray(durations)) return null;
+  const total = Object.values(durations)
+    .filter((d) => typeof d === "number" && Number.isFinite(d) && d > 0)
+    .reduce((sum, d) => sum + d, 0);
+  return total > 0 ? Math.min(MAX_MUSIC_SEC, Math.ceil(total)) : null;
+}
+
 async function ttsProvider(projectDir) {
   try {
     const manifest = JSON.parse(await fsp.readFile(path.join(projectDir, "video.json"), "utf8"));
