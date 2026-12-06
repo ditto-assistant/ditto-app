@@ -158,6 +158,11 @@ export const FLAG_MOBILE_EGRESS_TUNNEL = "mobile_egress_tunnel"
 // Ships OFF globally; fails closed while unresolved.
 export const FLAG_PLAID_LOCAL_FIRST = "plaid_local_first"
 
+// Chat app cards: "Open in <App>" deep-link button on connected chat app send,
+// read, and status cards with web fallback. Ships OFF globally; fails closed
+// while unresolved so the team can test first via Backroom.
+export const FLAG_CHAT_CARD_OPEN_IN_APP = "chat_card_open_in_app"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
