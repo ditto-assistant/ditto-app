@@ -7687,6 +7687,12 @@ button.search-result {
   }
 }
 
+@container file-preview (width < 760px) {
+  .preview-app-actions > span {
+    display: none;
+  }
+}
+
 @container file-preview (max-width: 1100px) {
   .preview-ribbon .preview-secondary,
   .preview-ribbon .preview-download > span {

@@ -1337,15 +1337,6 @@ body.platform-native .settings-apps-content {
     padding-inline: 12px;
   }
 
-  .artifact-filter-controls {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .artifact-filter-controls button {
-    justify-content: center;
-  }
-
   .artifact-file-column > .space-y-3 {
     padding: 12px;
   }

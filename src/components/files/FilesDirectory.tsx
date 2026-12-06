@@ -25,6 +25,8 @@ import {
   parseSpaceAppIdFromKg,
 } from "@/api/spaceMediaIngest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
+import { redeployAgentApp } from "@/api/agentJobs"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type { LibraryItem, LibrarySource } from "@/api/library"
 import { useFeature } from "@/hooks/useFeatures"
@@ -74,7 +76,8 @@ import {
   sortArtifacts,
   sortProjects,
 } from "@/components/files/filesState"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { notifyError } from "@/lib/errors"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useCreateAgentArtifact,
@@ -180,9 +183,17 @@ interface FilesDirectory {
   openArtifactById: (artifactId: string, agentId: string | null) => void
   /** The file the previewer should show, once one has been requested. */
   previewTarget: Accessor<FilePreviewTarget | null>
+  previewProject: Accessor<ProjectSummary | undefined>
   /** Records a by-id open in Recents once its detail has resolved. */
   noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: ProjectSummary) => Promise<void>
+  canPublishProjects: Accessor<boolean>
+  publishingProject: Accessor<string | null>
+  publishProject: (project: ProjectSummary) => Promise<void>
+  appDomainsEnabled: Accessor<boolean>
+  appDomainsProject: Accessor<{ name: string; target: AppDomainTarget } | null>
+  openAppDomains: (project: ProjectSummary) => void
+  closeAppDomains: () => void
   createDocument: (kind?: "spreadsheet") => Promise<void>
   openUploadPicker: () => void
   /** True while more rows exist behind the cursor. */
@@ -226,6 +237,7 @@ export interface FilePreviewTarget {
   /** `ALL_AGENT_ARTIFACTS_ID` when the caller did not know the owning agent. */
   agentId: string
   artifact: AgentArtifact | null
+  project?: Pick<ProjectSummary, "projectDir" | "agentId">
 }
 
 const FilesDirectoryContext = createContext<FilesDirectory>()
@@ -304,8 +316,35 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const appDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const canPublishProjects = () =>
+    Boolean(user()?.uid && activeGraph().ready && activeGraph().canWrite)
+  const [publishingTarget, setPublishingTarget] =
+    createSignal<AppDomainTarget | null>(null)
+  const [domainsSelection, setDomainsSelection] = createSignal<{
+    name: string
+    target: AppDomainTarget
+  } | null>(null)
+  const projectScopeMatches = (target: AppDomainTarget) =>
+    canPublishProjects() &&
+    user()?.uid === target.userId &&
+    activeGraphKgID() === target.kgID
+  const publishingProject = () => {
+    const target = publishingTarget()
+    return target && projectScopeMatches(target) ? target.projectDir : null
+  }
+  const appDomainsProject = () => {
+    const selection = domainsSelection()
+    return selection &&
+      appDomainsEnabled() &&
+      projectScopeMatches(selection.target)
+      ? selection
+      : null
+  }
+  const closeAppDomains = () => setDomainsSelection(null)
   const { handleImageClick } = useImageViewerHandler()
   const [preferences, setPreferences] = createSignal(
     readFilePreferences("", "")
@@ -487,6 +526,72 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const projectsQuery = useRecentProjects({
     enabled: () => directoryActive() && category() === "projects",
   })
+
+  const appProjectTarget = (
+    project: ProjectSummary
+  ): AppDomainTarget | null => {
+    const userId = user()?.uid
+    const kgID = activeGraphKgID()
+    if (
+      !userId ||
+      kgID === undefined ||
+      !canPublishProjects() ||
+      project.projectType !== "app"
+    )
+      return null
+    return { userId, kgID, projectDir: project.projectDir }
+  }
+
+  const publishProjectTarget = async (
+    target: AppDomainTarget
+  ): Promise<void> => {
+    if (!projectScopeMatches(target) || publishingProject()) return
+    setPublishingTarget(target)
+    try {
+      await redeployAgentApp(target.userId, target.projectDir, target.kgID)
+      if (!projectScopeMatches(target)) return
+      await projectsQuery.refetch()
+      if (projectScopeMatches(target)) toast.success(t(msg("App published")))
+    } catch (error) {
+      if (!projectScopeMatches(target)) return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't publish the app")),
+        where: t(msg("Library")),
+        onRetry: () => {
+          void publishProjectTarget(target)
+        },
+      })
+    } finally {
+      if (publishingTarget() === target) setPublishingTarget(null)
+    }
+  }
+
+  const publishProject = async (project: ProjectSummary): Promise<void> => {
+    const target = appProjectTarget(project)
+    if (target) await publishProjectTarget(target)
+  }
+
+  const openAppDomains = (project: ProjectSummary): void => {
+    const target = appProjectTarget(project)
+    if (
+      !target ||
+      !project.serviceURL ||
+      !appDomainsEnabled() ||
+      publishingProject()
+    )
+      return
+    setDomainsSelection({ target, name: project.name })
+  }
+
+  const previewProject = () => {
+    const target = previewTarget()?.project
+    if (!target) return undefined
+    return queryData(projectsQuery)?.find(
+      (project) =>
+        project.projectDir === target.projectDir &&
+        project.agentId === target.agentId
+    )
+  }
 
   const matchesQuery = (value: string): boolean => {
     const term = query().trim().toLowerCase()
@@ -1006,8 +1111,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (refresh) setRecentRevision((revision) => revision + 1)
   }
 
-  const openArtifact = (artifact: AgentArtifact): void => {
-    if (deferSurfaceLeave(() => openArtifact(artifact))) return
+  const openArtifact = (
+    artifact: AgentArtifact,
+    project?: FilePreviewTarget["project"]
+  ): void => {
+    if (deferSurfaceLeave(() => openArtifact(artifact, project))) return
     invalidateProjectOpen()
     // `fileURL` is the durable storage address with its signature stripped,
     // so private buckets answer it with 403 (DITTO-2388). Show the signed or
@@ -1056,6 +1164,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       artifactId: detached.id,
       agentId: detached.agentId,
       artifact: detached,
+      project,
     })
     setView("editor")
     surfaces.openFiles({
@@ -1105,6 +1214,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       setPreviewTarget(null)
       setSelectedArtifact(null)
       setView("list")
+      closeAppDomains()
     }
   )
 
@@ -1156,6 +1266,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     // main's useActiveGraphKgID reports undefined until the alias resolves;
     // opening a project against an unresolved workspace would read the wrong graph.
     const kgID = activeGraphKgID()
+    const target = { projectDir: project.projectDir, agentId: project.agentId }
     const stillCurrent = (): boolean =>
       revision === projectOpenRevision &&
       user()?.uid === userId &&
@@ -1173,7 +1284,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         setProjectError(`${project.name} has no files to open.`)
         return
       }
-      openArtifact(artifact)
+      openArtifact(artifact, target)
     } catch (error) {
       if (!stillCurrent()) return
       console.error("Failed to open V2 project:", error)
@@ -1498,8 +1609,16 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         openArtifact,
         openArtifactById,
         previewTarget,
+        previewProject,
         noteOpenedArtifact,
         openProject,
+        canPublishProjects,
+        publishingProject,
+        publishProject,
+        appDomainsEnabled,
+        appDomainsProject,
+        openAppDomains,
+        closeAppDomains,
         createDocument,
         openUploadPicker,
         hasMoreFiles: () => !!artifactsQuery.hasNextPage,

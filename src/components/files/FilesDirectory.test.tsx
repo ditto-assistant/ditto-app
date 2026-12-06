@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { getNotification } from "@/components/notifications/notificationList"
+import { DittoHTTPError } from "@/types/errors"
 import { FilesDirectoryProvider, useFilesDirectory } from "./FilesDirectory"
 import {
   filePreviewRequest,
@@ -82,9 +84,12 @@ const mocks = vi.hoisted(() => ({
   artifactsError: false,
   libraryError: false,
   docxEnabled: true,
+  appDomainsEnabled: true,
   encodeDocx: vi.fn(async (_file: File, _signal?: AbortSignal) => "UEsDBBQ="),
   refetchLibrary: vi.fn(),
   refetchArtifacts: vi.fn(),
+  refetchProjects: vi.fn(),
+  redeployApp: vi.fn(),
   projectRows: [] as ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
@@ -185,7 +190,13 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.docxEnabled,
+  useFeature: (key: string) => () =>
+    key === "app_custom_domains" ? mocks.appDomainsEnabled : mocks.docxEnabled,
+}))
+
+vi.mock("@/api/agentJobs", async (original) => ({
+  ...(await original<typeof import("@/api/agentJobs")>()),
+  redeployAgentApp: mocks.redeployApp,
 }))
 
 vi.mock("@/lib/docxImport", () => ({
@@ -263,6 +274,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     mocks.useProjects(...args)
     return {
       data: mocks.projectRows,
+      refetch: mocks.refetchProjects,
       isError: mocks.projectsError,
       isLoading: false,
       isPending: false,
@@ -1155,6 +1167,7 @@ describe("FilesDirectory", () => {
     mocks.projectsError = false
     mocks.artifactsError = false
     mocks.libraryError = false
+    mocks.appDomainsEnabled = true
     mocks.projectRows = []
     setFilesRouteState({
       category: "docs",
@@ -1230,6 +1243,68 @@ describe("FilesDirectory", () => {
       flush()
       return { directory, unmount: rendered.unmount }
     }
+
+    it("publishes the selected app and opens domains for that exact project", async () => {
+      const liveProject = { ...project, serviceURL: "https://pilot.run.app" }
+      mocks.projectRows = [liveProject]
+      mocks.redeployApp.mockResolvedValueOnce({
+        serviceUrl: liveProject.serviceURL,
+      })
+      mocks.loadProject.mockResolvedValueOnce(artifact)
+      const { directory } = mountDirectory()
+
+      await directory.openProject(project)
+      expect(directory.previewProject()).toEqual(liveProject)
+      await directory.publishProject(project)
+      flush()
+      expect(mocks.redeployApp).toHaveBeenCalledWith(
+        "user-1",
+        project.projectDir,
+        ""
+      )
+      expect(mocks.refetchProjects).toHaveBeenCalledOnce()
+      directory.openAppDomains(liveProject)
+      flush()
+      expect(directory.appDomainsProject()).toEqual({
+        name: project.name,
+        target: { userId: "user-1", kgID: "", projectDir: project.projectDir },
+      })
+      directory.closeAppDomains()
+      flush()
+      directory.openAppDomains(project)
+      expect(directory.appDomainsProject()).toBeNull()
+      mocks.appDomainsEnabled = false
+      directory.openAppDomains(liveProject)
+      flush()
+      expect(directory.appDomainsProject()).toBeNull()
+      await directory.publishProject({ ...project, projectType: "code" })
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+    })
+
+    it("keeps the project visible and gives a failed publish a safe reference", async () => {
+      const ref = "publish-failure-test-ref"
+      mocks.redeployApp.mockRejectedValueOnce(
+        new DittoHTTPError(500, "failed to execute agent job", {
+          referenceId: ref,
+        })
+      )
+      mocks.projectRows = [project]
+      const { directory } = mountDirectory()
+
+      await directory.publishProject(project)
+      flush()
+
+      expect(directory.projects()).toEqual([project])
+      expect(directory.publishingProject()).toBeNull()
+      const notice = getNotification(`err:ref:${ref}`)
+      expect(notice?.title).toBe("Couldn't publish the app")
+      expect(notice?.body).toContain("Try again")
+      expect(notice?.body).not.toContain("failed to execute agent job")
+      expect(notice?.error?.ref).toBe(ref)
+      expect(notice?.feedback?.actions).toContainEqual(
+        expect.objectContaining({ label: "Try again" })
+      )
+    })
 
     it.each([
       "category",
