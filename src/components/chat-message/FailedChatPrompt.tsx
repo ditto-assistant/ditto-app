@@ -20,6 +20,7 @@ import { requestSettings } from "@/hooks/useHomeScreen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
+  isOrgUsageErrorCode,
   isOutOfCreditsErrorCode,
   isSpendLimitErrorCode,
   notifyError,
@@ -89,6 +90,11 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isSpendLimitFailure = createMemo(() =>
     isSpendLimitErrorCode(props.message.code)
   )
+  // The org won't fund this member (no license, or no working funding
+  // owner). An owner or admin fixes it, so no feedback prompt.
+  const isOrgUsageFailure = createMemo(() =>
+    isOrgUsageErrorCode(props.message.code)
+  )
   const isProviderCreditFailure = createMemo(
     () => props.message.code === "provider_insufficient_credits"
   )
@@ -99,12 +105,14 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     () =>
       props.message.retryable ||
       isOutOfCreditsFailure() ||
-      isSpendLimitFailure()
+      isSpendLimitFailure() ||
+      isOrgUsageFailure()
   )
   const providerAuthFailure = createMemo(() => {
     if (
       isOutOfCreditsFailure() ||
       isSpendLimitFailure() ||
+      isOrgUsageFailure() ||
       isProviderCreditFailure()
     )
       return false
@@ -146,7 +154,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   }
   const failureTitle = createMemo(() => {
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
-    if (isSpendLimitFailure()) return failure().title
+    if (isSpendLimitFailure() || isOrgUsageFailure()) return failure().title
     if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
     if (providerAuthFailure())
       return t(msg("Provider connection needs attention"))
@@ -319,6 +327,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                 when={
                   !isOutOfCreditsFailure() &&
                   !isSpendLimitFailure() &&
+                  !isOrgUsageFailure() &&
                   !isProviderCreditFailure() &&
                   !providerAuthFailure()
                 }

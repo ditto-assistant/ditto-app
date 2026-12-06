@@ -258,6 +258,29 @@ describe("toUserFacingError", () => {
     expect(ue.referenceId).toBe("ref-cap")
   })
 
+  it("asks an org admin for a license instead of offering a retry-only card", () => {
+    const license = toUserFacingError({
+      code: "org_license_required",
+      status: 403,
+      action: "request_access",
+      retryable: true,
+      message: RAW,
+    })
+    expect(license.title).toBe("You need an organization license")
+    expect(license.message).toContain("assign you a license")
+    expect(license.message).not.toContain("billing_ledger")
+    expect(license.action).toBe("request_access")
+    expect(license.reportable).toBe(false)
+    const funding = toUserFacingError({
+      code: "org_funding_unavailable",
+      status: 402,
+      message: RAW,
+    })
+    expect(funding.title).toBe("Organization billing needs attention")
+    expect(funding.message).not.toMatch(/out of credits|add credits/i)
+    expect(funding.reportable).toBe(false)
+  })
+
   it("tells a held wallet to wait and an empty one to add credits", () => {
     const reserved = toUserFacingError({
       type: "error",
