@@ -6,6 +6,7 @@ import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { showHiddenSubjects, subjectsUnlocked } from "@/lib/subjectUnlock"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
@@ -53,7 +54,15 @@ export function useTopSubjects(): TopSubjectsResult {
   const activeKgID = useActiveGraphKgID()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid, activeKgID()],
+    // The list changes with "show hidden" and with the unlock state, so both
+    // are part of the key (and never served from another state's cache).
+    queryKey: [
+      "top-subjects",
+      user()?.uid,
+      activeKgID(),
+      showHiddenSubjects(),
+      subjectsUnlocked(),
+    ],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
         return {
@@ -70,6 +79,7 @@ export function useTopSubjects(): TopSubjectsResult {
         limit: PAGE_SIZE,
         offset: pageParam,
         kg,
+        includeHidden: showHiddenSubjects(),
       })
       const subjects = result.results ?? []
       return {
@@ -114,7 +124,13 @@ export function useTopSubjects(): TopSubjectsResult {
     if (!uid) return
 
     queryClient.setQueryData(
-      ["top-subjects", uid, activeKgID()],
+      [
+        "top-subjects",
+        uid,
+        activeKgID(),
+        showHiddenSubjects(),
+        subjectsUnlocked(),
+      ],
       (
         oldData:
           | {

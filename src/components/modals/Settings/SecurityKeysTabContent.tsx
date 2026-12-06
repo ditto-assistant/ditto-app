@@ -30,6 +30,7 @@ import {
   Trash2,
 } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
+import { LockedSubjectsSettings } from "@/components/subjects/LockedSubjectsSettings"
 import type { DesktopSecurityKeyBridgeStatus } from "@/types/desktop"
 
 const PASSKEYS_QUERY_KEY = ["v5-passkeys"] as const
@@ -607,6 +608,7 @@ export default function SecurityKeysTabContent() {
           </Show>
         </div>
       </SettingsGroup>
+      <LockedSubjectsSettings />
     </SettingsPage>
   )
 }

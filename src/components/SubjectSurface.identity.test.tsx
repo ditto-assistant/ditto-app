@@ -170,6 +170,18 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
+// No hidden or locked subjects: the privacy bar renders nothing.
+vi.mock("@/hooks/useSubjectPrivacy", () => ({
+  useSubjectPrivacy: () => ({
+    state: () => undefined,
+    lockedCount: () => 0,
+    hiddenCount: () => 0,
+    hasUnlockMethod: () => false,
+    acceptGrant: vi.fn(),
+    lockNow: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}))
 it.each([true, false])(
   "returns the selected full subject to the graph directory on V2 desktop=%s",
   async (desktop) => {
