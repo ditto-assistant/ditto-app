@@ -18,7 +18,12 @@ const api = vi.hoisted(() => ({
   grantProposal: vi.fn(),
   revoke: vi.fn(),
   requestSettings: vi.fn(),
+  multiLevelFlag: false,
   user: () => ({ uid: "user-1" }) as { uid: string } | null,
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => api.multiLevelFlag,
 }))
 
 vi.mock("@/api/standingApprovals", async (importOriginal) => {
@@ -66,6 +71,7 @@ function renderBar(
 describe("StandingApprovalBar", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
+    api.multiLevelFlag = false
   })
 
   afterEach(() => {
@@ -392,6 +398,137 @@ describe("StandingApprovalBar", () => {
         screen.getByText("Always approved · Bug report")
       ).toBeInTheDocument()
     )
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
+  })
+
+  it("relabels opaque raw machine IDs like mcp:launch:f81e12b6... into human copy", () => {
+    renderBar(
+      {
+        eligible: true,
+        active: true,
+        grantId: "grant-t3-1",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "conversation",
+        targetLabel: "mcp:launch:f81e12b6000011112222333344445555",
+      },
+      vi.fn()
+    )
+
+    expect(
+      screen.getByText("Always approved · this T3 thread")
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain("f81e12b6")
+    expect(document.body.textContent).not.toContain("mcp:launch:")
+  })
+
+  it("renders multi-level scope options and time window picker when multi_level_always_approve is enabled", async () => {
+    api.multiLevelFlag = true
+    const onGrant = vi.fn().mockResolvedValue({
+      ok: {
+        id: "grant-l3",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "t3_code__t3_thread_send@tool:*",
+        actionKey: "t3_code__t3_thread_send",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "tool",
+        targetValue: "*",
+        targetLabel: "all targets",
+        scopeLevel: "tool",
+        scopeSummary: "T3 Thread Send for all targets (expires in 7 days)",
+        expiresAt: "2026-12-13T12:00:00Z",
+        useCount: 0,
+        createdAt: "2026-12-06T12:00:00Z",
+      } satisfies StandingApprovalGrant,
+      err: undefined,
+    })
+
+    renderBar(
+      {
+        eligible: true,
+        active: false,
+        multiLevelEnabled: true,
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "conversation",
+        targetLabel: "this T3 thread",
+        allowedTtls: ["24h", "7d"],
+        options: [
+          {
+            level: "target",
+            key: "t3_code__t3_thread_send@conversation:mcp:launch:f81e12b6",
+            label: "T3 Thread Send for this T3 thread",
+            description:
+              "Only T3 Thread Send for this T3 thread, until revoked.",
+            targetKind: "conversation",
+            targetLabel: "this T3 thread",
+            defaultTtl: "always",
+            recommended: true,
+          },
+          {
+            level: "tool",
+            key: "t3_code__t3_thread_send@tool:*",
+            label: "T3 Thread Send for all targets (time-limited)",
+            description:
+              "All T3 Thread Send calls for a chosen time window, then expires automatically.",
+            targetKind: "tool",
+            targetLabel: "all targets",
+            defaultTtl: "24h",
+            requiresTtl: true,
+          },
+          {
+            level: "category",
+            key: "category:coding_workspace@agent:main",
+            label: "All Coding workspace actions for Main Ditto",
+            description:
+              "Every safe Coding workspace action for Main Ditto, until revoked.",
+            targetKind: "category",
+            targetLabel: "Coding workspace (Main Ditto)",
+            defaultTtl: "always",
+          },
+        ],
+      },
+      onGrant
+    )
+
+    // Pick Level 3 (tool-wide time window) and choose 7 days.
+    fireEvent.click(screen.getByRole("radio", { name: /all targets/i }))
+    const sevenDaysBtn = await screen.findByRole("button", { name: /7 days/i })
+    fireEvent.click(sevenDaysBtn)
+    await waitFor(() =>
+      expect(sevenDaysBtn).toHaveAttribute("aria-pressed", "true")
+    )
+    fireEvent.click(screen.getByRole("button", { name: /always approve/i }))
+
+    await waitFor(() =>
+      expect(onGrant).toHaveBeenCalledWith({
+        scopeKey: "t3_code__t3_thread_send@tool:*",
+        ttl: "7d",
+      })
+    )
+  })
+
+  it("shows a plain exclusion notice and no Always approve button for hard-excluded actions", () => {
+    api.multiLevelFlag = true
+    renderBar(
+      {
+        eligible: false,
+        active: false,
+        multiLevelEnabled: true,
+        excluded: true,
+        excludedReason:
+          "Outbound messages and posts to people or public channels always require your confirmation.",
+        actionLabel: "Send Telegram message",
+        appName: "Telegram",
+      },
+      vi.fn()
+    )
+
+    expect(
+      screen.getByText(/always require your confirmation/i)
+    ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 })
