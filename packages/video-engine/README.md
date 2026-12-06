@@ -36,8 +36,8 @@ bunx playwright install chromium
 
 ```
 video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json] [options]
-video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--json]
-video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--json]
+video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S] [--json]
+video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S] [--json]
 video-engine --version
 ```
 
@@ -57,8 +57,14 @@ video-engine --version
 | `qa`     | `python/qa.py <manifest> <work>`         |                                                   | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, pass}` |
 
 `record` also takes `--scenes a,b` (record and report only those scenes; the
-generated `record.ts` honours it) and `--sim-journal <file>` (replay simulator
-state, below).
+generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
+state, below) and `--scenario S`.
+
+`--scenario S` (on `record`, `sim-snapshot` and `sim-control`) opens every
+simulator page with `?scenario=S`, the query simulators read on load. `record`
+passes it to `record.ts` as `SIM_SCENARIO`; record-lib's `openSim`, `simGoto`
+and `openDittoChat` add it to every URL they open (`lib.simPage(route)` builds
+one by hand). Video Studio passes the scenario `video_sim_start` was given.
 
 The commands Ditto Desktop's Video Studio calls (one per `video_*` tool):
 

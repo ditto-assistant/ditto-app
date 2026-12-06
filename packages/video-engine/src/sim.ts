@@ -23,6 +23,7 @@ import {
   SIM_OPS,
   type SimOp,
   simReady,
+  withScenario,
   STATEFUL_SIM_OPS,
   VIEWPORT,
 } from "./record-lib"
@@ -130,15 +131,22 @@ export async function open(origin: string): Promise<Session> {
   }
 }
 
-/** Opens `route` (default: the URL itself), waits for ready, replays the journal. */
+/**
+ * Opens `route` (default: the URL itself) in `scenario` (`?scenario=`), waits
+ * for ready, replays the journal.
+ */
 async function withSim<T>(
   url: string,
   route: string | undefined,
   journal: string | undefined,
-  fn: (s: Session) => Promise<T>
+  fn: (s: Session) => Promise<T>,
+  scenario?: string
 ): Promise<T> {
   const origin = simOrigin(url)
-  const start = route ? simRoute(origin, route) : new URL(url).toString()
+  const start = withScenario(
+    route ? simRoute(origin, route) : new URL(url).toString(),
+    scenario
+  )
   const s = await open(origin)
   try {
     try {
@@ -217,28 +225,35 @@ export async function snapshot(opts: {
   out: string
   maxBytes: number
   journal?: string
+  scenario?: string
 }): Promise<SnapshotResult> {
-  return withSim(opts.url, opts.route, opts.journal, async (s) => {
-    await s.page
-      .waitForLoadState("networkidle", { timeout: 3000 })
-      .catch(() => {})
-    let tree = await s.page.locator("body").ariaSnapshot({ timeout: 10_000 })
-    if (tree.length > MAX_A11Y_CHARS)
-      tree = `${tree.slice(0, MAX_A11Y_CHARS)}\n# … truncated`
-    const now = Date.now()
-    const inflight = [...s.inflight.values()].map((r) => {
-      const u = new URL(r.url)
-      return {
-        method: r.method,
-        path: `${u.pathname}${u.search}`,
-        ageMs: now - r.started,
-      }
-    })
-    const png = await s.page.screenshot({ type: "png" })
-    // Atomic: a kill mid-write never leaves a partial JPEG at opts.out.
-    writeFileAtomic(opts.out, await fitJpeg(s.ctx, png, opts.maxBytes))
-    return { a11yTree: tree, screenshot: opts.out, inflight }
-  })
+  return withSim(
+    opts.url,
+    opts.route,
+    opts.journal,
+    async (s) => {
+      await s.page
+        .waitForLoadState("networkidle", { timeout: 3000 })
+        .catch(() => {})
+      let tree = await s.page.locator("body").ariaSnapshot({ timeout: 10_000 })
+      if (tree.length > MAX_A11Y_CHARS)
+        tree = `${tree.slice(0, MAX_A11Y_CHARS)}\n# … truncated`
+      const now = Date.now()
+      const inflight = [...s.inflight.values()].map((r) => {
+        const u = new URL(r.url)
+        return {
+          method: r.method,
+          path: `${u.pathname}${u.search}`,
+          ageMs: now - r.started,
+        }
+      })
+      const png = await s.page.screenshot({ type: "png" })
+      // Atomic: a kill mid-write never leaves a partial JPEG at opts.out.
+      writeFileAtomic(opts.out, await fitJpeg(s.ctx, png, opts.maxBytes))
+      return { a11yTree: tree, screenshot: opts.out, inflight }
+    },
+    opts.scenario
+  )
 }
 
 export interface ControlResult {
@@ -251,25 +266,32 @@ export async function control(opts: {
   op: string
   args: unknown
   journal?: string
+  scenario?: string
 }): Promise<ControlResult> {
   if (!isSimOp(opts.op))
     throw new SimError("usage", `--op must be one of ${SIM_OPS.join(", ")}`, 2)
   const op = opts.op
-  return withSim(opts.url, undefined, opts.journal, async (s) => {
-    const r = await runSimOp(s.page, op, opts.args)
-    if (!r.ok) {
-      throw new SimError(
-        "sim_op_unsupported",
-        `the simulator has no ${op} control`,
-        2
-      )
-    }
-    if (opts.journal && STATEFUL_SIM_OPS.includes(op)) {
-      appendFileSync(
-        opts.journal,
-        `${JSON.stringify({ op, args: opts.args })}\n`
-      )
-    }
-    return r.state === undefined ? { ok: true } : { ok: true, state: r.state }
-  })
+  return withSim(
+    opts.url,
+    undefined,
+    opts.journal,
+    async (s) => {
+      const r = await runSimOp(s.page, op, opts.args)
+      if (!r.ok) {
+        throw new SimError(
+          "sim_op_unsupported",
+          `the simulator has no ${op} control`,
+          2
+        )
+      }
+      if (opts.journal && STATEFUL_SIM_OPS.includes(op)) {
+        appendFileSync(
+          opts.journal,
+          `${JSON.stringify({ op, args: opts.args })}\n`
+        )
+      }
+      return r.state === undefined ? { ok: true } : { ok: true, state: r.state }
+    },
+    opts.scenario
+  )
 }

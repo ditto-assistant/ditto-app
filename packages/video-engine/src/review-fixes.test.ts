@@ -21,7 +21,13 @@ import { join, resolve } from "node:path"
 import { atomicFs, UnsafeTargetError, writeFileAtomic } from "./atomic-write"
 import { framesFor, inspect, InspectError, inspectTools } from "./inspect"
 import { patchManifestFile, validateManifest } from "./manifest-patch"
-import { readSimJournal, simGoto, simReady } from "./record-lib"
+import {
+  readSimJournal,
+  simGoto,
+  simPage,
+  simReady,
+  withScenario,
+} from "./record-lib"
 import { compileSceneFile } from "./scene-compile"
 import { open, simLauncher } from "./sim"
 
@@ -252,6 +258,45 @@ describe("simulator readiness and navigation", () => {
     await simGoto(page, "/settings")
     expect(calls.map((c) => c[0])).toEqual(["goto", "ready", "op"])
     expect(calls[2]).toEqual(["op", "scenario", { id: "busy" }])
+  })
+})
+
+describe("the start scenario reaches every page", () => {
+  test("withScenario adds ?scenario= and keeps flags such as ?demo", () => {
+    expect(withScenario("http://127.0.0.1:3011/", "busy")).toBe(
+      "http://127.0.0.1:3011/?scenario=busy"
+    )
+    expect(withScenario("http://127.0.0.1:3011/?demo", "busy")).toBe(
+      "http://127.0.0.1:3011/?demo&scenario=busy"
+    )
+    // A route that names its own scenario keeps it; no scenario, no change.
+    expect(withScenario("http://127.0.0.1:3011/?scenario=a", "busy")).toBe(
+      "http://127.0.0.1:3011/?scenario=a"
+    )
+    expect(withScenario("http://127.0.0.1:3011/x", undefined)).toBe(
+      "http://127.0.0.1:3011/x"
+    )
+    expect(simPage("/invoices/42", "http://127.0.0.1:4000", "overdue")).toBe(
+      "http://127.0.0.1:4000/invoices/42?scenario=overdue"
+    )
+  })
+
+  test("record passes --scenario to record.ts as SIM_SCENARIO", () => {
+    const dir = tmp()
+    writeFileSync(
+      join(dir, "video.json"),
+      JSON.stringify({ output: "a.mp4", scenes: [] })
+    )
+    const bad = Bun.spawnSync(
+      [BIN, "record", dir, "--scenario", "../x", "--json"],
+      { stdout: "pipe", stderr: "pipe" }
+    )
+    expect(bad.exitCode).toBe(2)
+    expect(bad.stdout.toString()).toContain("--scenario must be")
+    const cli = readFileSync(resolve(import.meta.dir, "cli.ts"), "utf8")
+    expect(cli).toContain('SIM_SCENARIO: a.values["--scenario"]')
+    const lib = readFileSync(resolve(import.meta.dir, "record-lib.ts"), "utf8")
+    expect(lib).toContain("await page.goto(simPage(route))")
   })
 })
 

@@ -74,7 +74,10 @@ interface Spec {
 const COMMANDS = {
   tts: { flags: ["--no-cache", "--cache-only"], values: ["--key-file"] },
   chrome: { flags: [], values: [] },
-  record: { flags: [], values: ["--sim-url", "--scenes", "--sim-journal"] },
+  record: {
+    flags: [],
+    values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
+  },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
   qa: { flags: [], values: [] },
   "scene-compile": {
@@ -86,13 +89,20 @@ const COMMANDS = {
   "manifest-patch": { flags: [], values: ["--patch"], required: ["--patch"] },
   "sim-snapshot": {
     flags: [],
-    values: ["--sim-url", "--route", "--out", "--max-bytes", "--journal"],
+    values: [
+      "--sim-url",
+      "--route",
+      "--out",
+      "--max-bytes",
+      "--journal",
+      "--scenario",
+    ],
     required: ["--sim-url", "--out"],
     project: false,
   },
   "sim-control": {
     flags: [],
-    values: ["--sim-url", "--op", "--args", "--journal"],
+    values: ["--sim-url", "--op", "--args", "--journal", "--scenario"],
     required: ["--sim-url", "--op"],
     project: false,
   },
@@ -110,15 +120,17 @@ const USAGE = `usage: video-engine <command> <project-dir> [--manifest <path>] [
 commands:
   tts             voice lines -> <work>/audio/vo     [--key-file <path>] [--no-cache | --cache-only]
   chrome          browser frames -> <work>/chrome
-  record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>]
+  record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
   qa              check the cut -> <work>/build/qa.json
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
 
-  video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>]
-  video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>]
+  video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
+  video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
+
+--scenario opens every simulator page with ?scenario=S (letters, digits, - and _).
 
 --manifest defaults to <project-dir>/video.json; --work defaults to <project-dir>.
 video-engine --version prints the engine version.`
@@ -190,6 +202,16 @@ export function parseArgs(argv: string[]): Args {
     throw new EngineError(
       "usage",
       "--max-bytes must be a whole number from 1000",
+      2
+    )
+  }
+  if (
+    values["--scenario"] !== undefined &&
+    !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(values["--scenario"])
+  ) {
+    throw new EngineError(
+      "usage",
+      "--scenario must be letters, digits, - and _",
       2
     )
   }
@@ -356,6 +378,7 @@ async function executeSim(a: Args): Promise<unknown> {
         out: resolve(a.values["--out"]),
         maxBytes: maxBytes(a),
         journal,
+        scenario: a.values["--scenario"],
       })
     }
     const args = a.values["--args"] ? inputJSON(a, "--args") : {}
@@ -367,6 +390,7 @@ async function executeSim(a: Args): Promise<unknown> {
       op: a.values["--op"],
       args,
       journal,
+      scenario: a.values["--scenario"],
     })
   } catch (e) {
     simFailure(e, sim.SimError)
@@ -541,6 +565,9 @@ async function execute(a: Args): Promise<unknown> {
         ...(simUrl ? { SIM_URL: simUrl } : {}),
         ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
         ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
+        ...(a.values["--scenario"]
+          ? { SIM_SCENARIO: a.values["--scenario"] }
+          : {}),
       })
       let events = 0
       const recorded = (m.scenes ?? []).filter(
