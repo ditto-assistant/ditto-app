@@ -336,6 +336,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "graph",
   "graphs",
   "groups",
+  "hardware-keys",
   "hermes",
   "hippius",
   "images",
@@ -362,6 +363,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "on-this-computer",
   "onboarding",
   "openclaw",
+  "passkeys",
   "passport",
   "personality",
   "preferences",
@@ -378,6 +380,8 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "router",
   "secrets",
   "security",
+  "security-key",
+  "security-keys",
   "signup",
   "skills",
   "slack",
@@ -459,7 +463,7 @@ export function redactAnalyticsUrl(raw: string): string {
 }
 
 /** A referrer reduced to its origin: which site, never which page. */
-function cleanReferrer(raw: string | null | undefined): string | null {
+export function cleanReferrer(raw: string | null | undefined): string | null {
   if (!raw) return null
   try {
     const url = new URL(raw)
@@ -486,4 +490,42 @@ export function sanitizeAnalyticsPayload(
     r: cleanReferrer(payload.r),
     ...(props ? { p: props } : {}),
   }
+}
+
+/** The first-party endpoint keeps at most 20 props per event. */
+const MAX_FIRST_PARTY_PROPS = 20
+
+/** One event as `POST /api/v5/analytics/events` receives it (DITTO-3472). */
+export interface FirstPartyAnalyticsEvent {
+  name: string
+  url: string
+  referrer?: string
+  props?: Record<string, string>
+}
+
+/**
+ * The first-party twin of `sanitizeAnalyticsPayload`: the same event-name,
+ * URL, referrer and prop rules, applied again at the transport so nothing
+ * reaches our endpoint that Plausible would not have received. Returns null
+ * when the event cannot be made safe.
+ */
+export function sanitizeFirstPartyEvent(
+  name: string,
+  rawUrl: string,
+  props?: Readonly<Record<string, unknown>> | null,
+  referrer?: string | null
+): FirstPartyAnalyticsEvent | null {
+  if (!isSafeAnalyticsEventName(name)) return null
+  const url = redactAnalyticsUrl(rawUrl)
+  if (!url) return null
+  const event: FirstPartyAnalyticsEvent = { name, url }
+  const origin = cleanReferrer(referrer)
+  if (origin) event.referrer = origin
+  const clean = sanitizeAnalyticsProps(props)
+  if (clean) {
+    event.props = Object.fromEntries(
+      Object.entries(clean).slice(0, MAX_FIRST_PARTY_PROPS)
+    )
+  }
+  return event
 }
