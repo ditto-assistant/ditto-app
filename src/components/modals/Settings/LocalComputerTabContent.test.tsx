@@ -76,9 +76,21 @@ vi.mock("@/components/desktop/DesktopEdgeNode", () => ({
   default: () => <div data-testid="panel-edge">Edge panel</div>,
 }))
 
+vi.mock("@/components/modals/Settings/LocalComputersSection", () => ({
+  LocalComputersSection: () => (
+    <div data-testid="panel-local-computers-section" />
+  ),
+}))
+
 vi.mock("@/components/desktop/DesktopBrowserImport", () => ({
   default: () => (
     <div data-testid="panel-browser-import">Browser import panel</div>
+  ),
+}))
+
+vi.mock("@/components/desktop/DesktopBrowserCompanion", () => ({
+  default: () => (
+    <div data-testid="panel-browser-companion">Browser companion panel</div>
   ),
 }))
 
@@ -432,6 +444,7 @@ describe("LocalComputerTabContent", () => {
     })
     fireEvent.click(screen.getByTestId("local-computer-open-browser"))
     await waitFor(() => {
+      expect(screen.getByTestId("panel-browser-companion")).toBeInTheDocument()
       expect(screen.getByTestId("panel-browser-import")).toBeInTheDocument()
     })
   })

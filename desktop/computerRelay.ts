@@ -29,6 +29,17 @@ export interface LiveViewPermissionLapse {
 
 interface ComputerRelayHost {
   handle(operation: unknown, ...args: unknown[]): Promise<unknown>
+  status(): unknown
+  callControlEndpoint(
+    action: "take-over" | "hand-back" | "resume",
+    params?: { reason?: string; note?: string }
+  ): Promise<{
+    ok: boolean
+    localOnly?: boolean
+    code?: string
+    error?: string
+    state?: "agent" | "human" | "paused"
+  }>
   stop(reason?: string): void
   stopForSuspend(): void
   resumeAfterSuspend(): Promise<unknown>
@@ -66,10 +77,21 @@ interface ComputerRelayOptions {
   onRevoked?: (uid: string) => void
   onPermissionLapse?: (lapse: LiveViewPermissionLapse) => void
   onLiveViewIndicator?: (indicator: LiveViewIndicatorState) => void
+  onRelayStatus?: (status: { connected: boolean; computerId: string }) => void
 }
 
 export interface ComputerRelayHandle {
   stop(reason?: string): void
+  callControlAction(
+    action: "take-over" | "hand-back" | "resume",
+    params?: { reason?: string; note?: string }
+  ): Promise<{
+    ok: boolean
+    localOnly?: boolean
+    code?: string
+    error?: string
+    state?: "agent" | "human" | "paused"
+  }>
 }
 
 // Device-bound outbound computer RPC relay for Ditto Desktop (DITTO-3257).
@@ -84,6 +106,17 @@ export function registerComputerRelay(
   // Returns how many app renderers received the event, so the host can skip
   // waiting for a token answer when no renderer is there to give one.
   const emit = (status: unknown): number => {
+    if (status && typeof status === "object") {
+      const st = status as { connected?: unknown; computerId?: unknown }
+      try {
+        options.onRelayStatus?.({
+          connected: st.connected === true,
+          computerId: typeof st.computerId === "string" ? st.computerId : "",
+        })
+      } catch (error) {
+        options.logError("Computer relay status listener failed", error)
+      }
+    }
     let delivered = 0
     for (const window of BrowserWindow.getAllWindows()) {
       if (
@@ -254,6 +287,27 @@ export function registerComputerRelay(
   return {
     stop(reason?: string) {
       host?.stop(reason)
+    },
+    async callControlAction(action, params) {
+      if (closing || !host) {
+        const svc = options.getComputerService() as {
+          localPolicy?: { status?: () => { localStopped?: boolean } }
+        } | null
+        const locallyStopped =
+          svc?.localPolicy?.status?.()?.localStopped === true
+        return {
+          ok: false,
+          localOnly: true,
+          code: "relay_disconnected",
+          error: "Computer relay is not connected.",
+          state: locallyStopped
+            ? "paused"
+            : action === "take-over"
+              ? "human"
+              : "agent",
+        }
+      }
+      return host.callControlEndpoint(action, params)
     },
   }
 }
