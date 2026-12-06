@@ -24,6 +24,14 @@ Requirements: Bun, `uv` (the Python stages run under `uv run --python 3.12`
 with numpy, scipy, soundfile and kokoro-onnx), `ffmpeg`, and Playwright
 Chromium. Kokoro needs its model files; see the skill's setup section.
 
+The `playwright` package is a dependency, so installing the engine installs
+it; the browser is a separate download:
+
+```
+bun add -g ./packages/video-engine   # from a ditto-app checkout
+bunx playwright install chromium
+```
+
 ## CLI
 
 ```

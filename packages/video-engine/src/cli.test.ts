@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -212,5 +212,20 @@ describe("simFailure", () => {
   test("a SimError keeps its code", () => {
     const err = code(new SimError("sim_not_ready", "no sim", 3)) as EngineError
     expect([err.code, err.exitCode]).toEqual(["sim_not_ready", 3])
+  })
+})
+
+describe("package dependencies", () => {
+  test("declares playwright, the package the sim and record commands import", () => {
+    const read = (p: string) => JSON.parse(readFileSync(p, "utf8"))
+    const pkg = read(resolve(import.meta.dir, "../package.json"))
+    const root = read(resolve(import.meta.dir, "../../../package.json"))
+    const range =
+      pkg.dependencies?.playwright ?? pkg.peerDependencies?.playwright
+    expect(typeof range).toBe("string")
+    // The workspace resolves one copy: keep the range in step with the app's.
+    const rootRange =
+      root.dependencies?.playwright ?? root.devDependencies?.playwright
+    expect(range).toBe(rootRange)
   })
 })
