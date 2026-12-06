@@ -75,6 +75,8 @@ describe("PlaidLocalStore", () => {
     }
     const rawDisk = diskChunks.join("\n")
     expect(rawDisk.length).toBeGreaterThan(0)
+    expect(rawDisk).not.toContain("acct-1")
+    expect(rawDisk).not.toContain("tx-1")
     expect(rawDisk).not.toContain("Fixture Everyday Checking")
     expect(rawDisk).not.toContain("Roaster Alpha")
     expect(rawDisk).not.toContain("Coffee Roasters Fixture")

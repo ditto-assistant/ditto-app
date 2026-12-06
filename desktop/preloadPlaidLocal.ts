@@ -7,6 +7,7 @@ import { ipcRenderer } from "electron"
  * item_id, or DEK ever crosses this IPC boundary.
  */
 export const plaidLocalPreload = {
+  hasLocalData: () => ipcRenderer.invoke("desktop:plaid-local:has-local-data"),
   status: (options: { flagEnabled: boolean }) =>
     ipcRenderer.invoke("desktop:plaid-local:status", {
       flagEnabled: options.flagEnabled === true,
@@ -70,8 +71,5 @@ export const plaidLocalPreload = {
       search: options.search,
       includePending: options.includePending,
     }),
-  disconnect: (options: { flagEnabled: boolean }) =>
-    ipcRenderer.invoke("desktop:plaid-local:disconnect", {
-      flagEnabled: options.flagEnabled === true,
-    }),
+  disconnect: () => ipcRenderer.invoke("desktop:plaid-local:disconnect"),
 }

@@ -58,6 +58,7 @@ function errorMessageForCode(code: string): string {
 export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
   const flagEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
   const [status, setStatus] = createSignal<PlaidLocalStatus | null>(null)
+  const [hasOrphanLocalData, setHasOrphanLocalData] = createSignal(false)
   const [loading, setLoading] = createSignal(false)
   const [connecting, setConnecting] = createSignal(false)
   const [savingByo, setSavingByo] = createSignal(false)
@@ -111,6 +112,7 @@ export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
 
   createEffect(flagEnabled, (enabled) => {
     if (enabled) {
+      setHasOrphanLocalData(false)
       void refreshStatus(true)
     } else {
       void refreshStatus(false)
@@ -118,6 +120,12 @@ export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
       setNotice(null)
       setByoClientId("")
       setByoSecret("")
+      const gen = statusRequest.current
+      void plaidLocalClient.hasLocalData().then((hasData) => {
+        if (gen === statusRequest.current && !flagEnabled()) {
+          setHasOrphanLocalData(hasData)
+        }
+      })
     }
   })
 
@@ -192,7 +200,9 @@ export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
       const res = await plaidLocalClient.sync({ flagEnabled: true })
       if (res.ok) {
         setNotice(
-          `Synced locally (${res.value.accountCount} accounts, ${res.value.transactionCount} cached transactions).`
+          res.value.hasMore
+            ? `Synced initial batch locally (${res.value.accountCount} accounts, ${res.value.transactionCount} cached transactions). Sync again to fetch older history.`
+            : `Synced locally (${res.value.accountCount} accounts, ${res.value.transactionCount} cached transactions).`
         )
         await refreshStatus(true)
       } else {
@@ -210,12 +220,11 @@ export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
   }
 
   const handleDisconnect = async () => {
-    if (!flagEnabled()) return
     setDisconnecting(true)
     setErrorMessage(null)
     setNotice(null)
     try {
-      const res = await plaidLocalClient.disconnect({ flagEnabled: true })
+      const res = await plaidLocalClient.disconnect()
       if (res.ok) {
         const outcome: PlaidLocalDisconnectOutcome = res.value
         setNotice(
@@ -223,7 +232,13 @@ export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
             ? "Disconnected bank, revoked Plaid access, and deleted all local tokens and cached transactions."
             : "Deleted all local tokens and cached transactions on this device. Plaid could not be reached to confirm remote revocation — you can also revoke access at my.plaid.com."
         )
-        await refreshStatus(true)
+        if (flagEnabled()) {
+          await refreshStatus(true)
+        } else {
+          setHasOrphanLocalData(false)
+          setStatus(null)
+          props.onStatusChange?.(null)
+        }
       } else {
         setErrorMessage(errorMessageForCode(res.code))
       }
@@ -235,7 +250,56 @@ export const PlaidLocalPanel: Component<PlaidLocalPanelProps> = (props) => {
   }
 
   return (
-    <Show when={flagEnabled()}>
+    <Show
+      when={flagEnabled()}
+      fallback={
+        <Show when={hasOrphanLocalData()}>
+          <div
+            class="space-y-3 rounded-xl border border-border p-4 text-sm"
+            data-testid="plaid-local-teardown-panel"
+          >
+            <p class="font-medium text-foreground">
+              Local Plaid data is still stored on this device
+            </p>
+            <p class="text-muted-foreground">
+              The Plaid local-first feature is currently disabled, but you can
+              still revoke your Plaid connection and delete all local tokens and
+              cached transactions.
+            </p>
+            <Show when={errorMessage()}>
+              {(msg) => (
+                <div
+                  class="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground"
+                  role="alert"
+                >
+                  <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{msg()}</span>
+                </div>
+              )}
+            </Show>
+            <Show when={notice()}>
+              {(msg) => (
+                <div
+                  class="rounded-xl border border-border bg-muted/40 p-3 text-sm text-foreground"
+                  role="status"
+                >
+                  {msg()}
+                </div>
+              )}
+            </Show>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={disconnecting()}
+              onClick={() => void handleDisconnect()}
+            >
+              <Unlink class="mr-2 h-4 w-4" />
+              Disconnect bank
+            </Button>
+          </div>
+        </Show>
+      }
+    >
       <div class="space-y-4" data-testid="plaid-local-panel">
         <div class="rounded-xl border border-border bg-muted/30 p-4">
           <div class="flex items-start gap-3">

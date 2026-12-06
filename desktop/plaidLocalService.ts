@@ -2,9 +2,11 @@
  * Device-local Plaid financial data service (Desktop main process).
  *
  * Security invariants:
- * - Strictly gated by `plaid_local_first` (OFF by default). When disabled,
- *   every operation returns `flag_disabled` without reading the vault, opening
- *   SQLite, or making any network request.
+ * - Connect, sync, and query are UI-gated behind `plaid_local_first` (OFF by
+ *   default; `flagEnabled` from the renderer is a UI gate, not an independent
+ *   main-process trust boundary). Teardown (`disconnect`, `hasLocalData`,
+ *   `clearForSignOut`) always remains available even if the flag is turned off
+ *   so an existing connection can always be revoked and wiped.
  * - Read-only financial scope ONLY (`products: ["transactions"]`). Never
  *   requests `auth` (no account/routing numbers), `transfer`, or
  *   `payment_initiation`.
@@ -65,6 +67,7 @@ const ALLOWED_PLAID_HOSTS = new Set<string>(
 
 const MAX_SYNC_PAGES = 25
 const DEFAULT_LINK_TIMEOUT_MS = 5 * 60 * 1000
+const DEFAULT_SIGN_OUT_REVOKE_TIMEOUT_MS = 3_000
 
 export type PlaidLocalErrorCode =
   | "flag_disabled"
@@ -104,6 +107,7 @@ export interface PlaidSyncSuccess {
   readonly removedCount: number
   readonly accountCount: number
   readonly transactionCount: number
+  readonly hasMore: boolean
   readonly lastSyncedAt: string
 }
 
@@ -197,6 +201,7 @@ export interface PlaidLocalServiceOptions {
     readonly signal: AbortSignal
   }) => Promise<PlaidLinkLaunchResult>
   readonly linkTimeoutMs?: number
+  readonly signOutRevokeTimeoutMs?: number
   readonly logError?: (message: string, detail?: string) => void
   readonly now?: () => number
 }
@@ -320,6 +325,7 @@ export class PlaidLocalService {
   private readonly openExternal?: (url: string) => Promise<void>
   private readonly linkLauncher?: PlaidLocalServiceOptions["linkLauncher"]
   private readonly linkTimeoutMs: number
+  private readonly signOutRevokeTimeoutMs: number
   private readonly logError?: (message: string, detail?: string) => void
   private readonly now: () => number
   private readonly inFlight = new Set<AbortController>()
@@ -338,6 +344,8 @@ export class PlaidLocalService {
     this.openExternal = options.openExternal
     this.linkLauncher = options.linkLauncher
     this.linkTimeoutMs = options.linkTimeoutMs ?? DEFAULT_LINK_TIMEOUT_MS
+    this.signOutRevokeTimeoutMs =
+      options.signOutRevokeTimeoutMs ?? DEFAULT_SIGN_OUT_REVOKE_TIMEOUT_MS
     this.logError = options.logError
     this.now = options.now ?? (() => Date.now())
   }
@@ -362,6 +370,14 @@ export class PlaidLocalService {
       controller.abort()
     }
     this.inFlight.clear()
+  }
+
+  /**
+   * Non-destructive existence check usable even when the feature flag is OFF
+   * so users with pre-existing local Plaid state can still revoke and wipe it.
+   */
+  hasLocalData(): boolean {
+    return this.vault.exists() || this.store.exists()
   }
 
   getStatus(flagEnabled: boolean): PlaidLocalResult<PlaidLocalStatus> {
@@ -473,7 +489,7 @@ export class PlaidLocalService {
         throw new PlaidServiceError("item_login_required")
       }
       throw new PlaidServiceError(
-        path === "/link/token/create"
+        path === "/link/token/create" || path === "/link/token/get"
           ? "link_failed"
           : path === "/item/public_token/exchange"
             ? "exchange_failed"
@@ -516,7 +532,7 @@ export class PlaidLocalService {
     try {
       const opaqueClientUserId = `ditto-device-${randomBytes(16).toString("hex")}`
       let completionUrl: string | undefined
-      let waitForLoopback: (() => Promise<PlaidLinkLaunchResult>) | undefined
+      let waitForLoopback: (() => Promise<void>) | undefined
       let closeLoopback: (() => void) | undefined
 
       if (!this.linkLauncher) {
@@ -566,7 +582,21 @@ export class PlaidLocalService {
           }
           assertAllowedHostedLinkUrl(linkRes.hosted_link_url)
           await this.openExternal(linkRes.hosted_link_url)
-          launchResult = await waitForLoopback!()
+          // Plaid Hosted Link does NOT append public_token to completion_redirect_uri;
+          // the redirect signals session completion, then /link/token/get retrieves the token.
+          await waitForLoopback!()
+          if (
+            generation !== this.revocationGeneration ||
+            controller.signal.aborted
+          ) {
+            return { ok: false, code: "cancelled" }
+          }
+          launchResult = await this.resolveHostedLinkPublicToken(
+            environment,
+            linkRes.link_token,
+            credentials,
+            controller.signal
+          )
         }
 
         if (
@@ -813,6 +843,7 @@ export class PlaidLocalService {
           removedCount: removedIds.length,
           accountCount: summary.accountCount,
           transactionCount: summary.transactionCount,
+          hasMore,
           lastSyncedAt: attemptIso,
         },
       }
@@ -875,14 +906,30 @@ export class PlaidLocalService {
    * One-tap disconnect: aborts in-flight syncs/links, calls Plaid
    * `/item/remove` for every connected Item, and unconditionally deletes all
    * local tokens, DEK, and encrypted SQLite files.
+   *
+   * Teardown intentionally ignores the `plaid_local_first` flag so a user who
+   * connected while the flag was ON can always revoke and wipe even if the flag
+   * is later turned OFF. When no local data exists, returns immediately with
+   * zero network calls and zero disk writes.
    */
   async disconnect(
-    flagEnabled: boolean
+    _flagEnabled = true,
+    options: { readonly timeoutMs?: number } = {}
   ): Promise<PlaidLocalResult<PlaidDisconnectOutcome>> {
-    if (!flagEnabled) return { ok: false, code: "flag_disabled" }
-
     this.revocationGeneration++
     this.abortAllInFlight()
+
+    if (!this.hasLocalData()) {
+      return {
+        ok: true,
+        value: {
+          disconnected: true,
+          revokedRemotely: false,
+          localSecretsDeleted: true,
+          localCacheDeleted: true,
+        },
+      }
+    }
 
     let revokedRemotely = false
     try {
@@ -893,6 +940,10 @@ export class PlaidLocalService {
           let allRemoved = true
           for (const conn of connections) {
             const controller = new AbortController()
+            const timer =
+              typeof options.timeoutMs === "number" && options.timeoutMs > 0
+                ? setTimeout(() => controller.abort(), options.timeoutMs)
+                : undefined
             try {
               await this.plaidPost<{ request_id?: string }>(
                 conn.environment,
@@ -907,6 +958,8 @@ export class PlaidLocalService {
                 "Plaid remote /item/remove failed during disconnect; local wipe will still proceed",
                 error
               )
+            } finally {
+              if (timer) clearTimeout(timer)
             }
           }
           revokedRemotely = allRemoved
@@ -928,12 +981,12 @@ export class PlaidLocalService {
     }
   }
 
-  /** Wipes local financial vault & cache on Ditto account sign-out / switch. */
-  clearForSignOut(): void {
-    this.revocationGeneration++
-    this.abortAllInFlight()
-    this.store.destroyAll()
-    this.vault.clear()
+  /**
+   * Bounded best-effort `/item/remove` + unconditional local wipe on Ditto
+   * account sign-out / switch so Plaid Items are not orphaned and billed.
+   */
+  async clearForSignOut(): Promise<void> {
+    await this.disconnect(true, { timeoutMs: this.signOutRevokeTimeoutMs })
   }
 
   shutdown(): void {
@@ -941,17 +994,76 @@ export class PlaidLocalService {
     this.store.close()
   }
 
+  private async resolveHostedLinkPublicToken(
+    environment: PlaidEnvironment,
+    linkToken: string,
+    credentials: PlaidByoCredentials,
+    signal: AbortSignal
+  ): Promise<PlaidLinkLaunchResult> {
+    const res = await this.plaidPost<{
+      link_sessions?: Array<{
+        finished_at?: string | null
+        results?: {
+          item_add_results?: Array<{
+            public_token?: string
+            institution?: { name?: string | null } | null
+          }>
+        } | null
+        on_success?: {
+          public_token?: string
+          metadata?: { institution?: { name?: string | null } | null } | null
+        } | null
+        exit?: unknown
+        on_exit?: unknown
+      }>
+    }>(
+      environment,
+      "/link/token/get",
+      { link_token: linkToken },
+      credentials,
+      signal
+    )
+
+    const sessions = [...(res.link_sessions ?? [])].reverse()
+    for (const session of sessions) {
+      const itemAdd = session.results?.item_add_results?.find(
+        (item) => typeof item.public_token === "string" && item.public_token
+      )
+      if (itemAdd?.public_token) {
+        return {
+          publicToken: itemAdd.public_token,
+          institutionLabel: itemAdd.institution?.name ?? undefined,
+        }
+      }
+      if (
+        typeof session.on_success?.public_token === "string" &&
+        session.on_success.public_token
+      ) {
+        return {
+          publicToken: session.on_success.public_token,
+          institutionLabel:
+            session.on_success.metadata?.institution?.name ?? undefined,
+        }
+      }
+    }
+
+    if (sessions.some((s) => Boolean(s.exit || s.on_exit))) {
+      throw new PlaidServiceError("cancelled")
+    }
+    throw new PlaidServiceError("link_failed")
+  }
+
   private startLoopbackCallbackListener(signal: AbortSignal): Promise<{
     redirectUri: string
-    wait: () => Promise<PlaidLinkLaunchResult>
+    wait: () => Promise<void>
     close: () => void
   }> {
     const state = randomBytes(24).toString("hex")
     return new Promise((resolveStart, rejectStart) => {
       let settled = false
-      let resolveWait!: (value: PlaidLinkLaunchResult) => void
+      let resolveWait!: () => void
       let rejectWait!: (err: unknown) => void
-      const waitPromise = new Promise<PlaidLinkLaunchResult>((res, rej) => {
+      const waitPromise = new Promise<void>((res, rej) => {
         resolveWait = res
         rejectWait = rej
       })
@@ -968,8 +1080,7 @@ export class PlaidLocalService {
               return
             }
             const receivedState = parsed.searchParams.get("state") ?? ""
-            const publicToken = parsed.searchParams.get("public_token") ?? ""
-            if (!safeCompare(receivedState, state) || !publicToken) {
+            if (!safeCompare(receivedState, state)) {
               res.statusCode = 400
               res.end("Invalid callback")
               return
@@ -977,11 +1088,11 @@ export class PlaidLocalService {
             res.statusCode = 200
             res.setHeader("Content-Type", "text/html; charset=utf-8")
             res.end(
-              "<!doctype html><html><body><p>Connected. You can return to Ditto.</p></body></html>"
+              "<!doctype html><html><body><p>Link complete. You can return to Ditto.</p></body></html>"
             )
             if (!settled) {
               settled = true
-              resolveWait({ publicToken })
+              resolveWait()
             }
           } catch {
             res.statusCode = 400
@@ -1062,7 +1173,7 @@ function assertAllowedHostedLinkUrl(rawUrl: string): void {
 
 export interface PlaidLocalDesktopHandle {
   readonly service: PlaidLocalService
-  clearForSignOut(): void
+  clearForSignOut(): Promise<void>
   shutdown(): void
 }
 
@@ -1226,19 +1337,26 @@ export function registerPlaidLocal(options: {
   )
 
   ipcMain.handle(
+    "desktop:plaid-local:has-local-data",
+    (
+      event
+    ):
+      | { readonly ok: true; readonly hasLocalData: boolean }
+      | { readonly ok: false } => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false }
+      }
+      return { ok: true, hasLocalData: service.hasLocalData() }
+    }
+  )
+
+  ipcMain.handle(
     "desktop:plaid-local:disconnect",
-    async (
-      event,
-      payload: unknown
-    ): Promise<PlaidLocalResult<PlaidDisconnectOutcome>> => {
+    async (event): Promise<PlaidLocalResult<PlaidDisconnectOutcome>> => {
       if (options.isQuitting() || !options.trustedSender(event)) {
         return { ok: false, code: "unavailable" }
       }
-      const flagEnabled =
-        typeof payload === "object" &&
-        payload !== null &&
-        (payload as { flagEnabled?: unknown }).flagEnabled === true
-      return service.disconnect(flagEnabled)
+      return service.disconnect(true)
     }
   )
 

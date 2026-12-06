@@ -107,9 +107,15 @@ describe("PlaidLocalService", () => {
       ok: false,
       code: "flag_disabled",
     })
+    // Teardown ignores the flag; when no local data exists it is a zero-side-effect no-op.
     expect(await service.disconnect(false)).toEqual({
-      ok: false,
-      code: "flag_disabled",
+      ok: true,
+      value: {
+        disconnected: true,
+        revokedRemotely: false,
+        localSecretsDeleted: true,
+        localCacheDeleted: true,
+      },
     })
 
     expect(fetchSpy).not.toHaveBeenCalled()
@@ -423,8 +429,9 @@ describe("PlaidLocalService", () => {
     })
   })
 
-  it("ignores invalid loopback callback probes and completes on the valid callback", async () => {
+  it("ignores invalid loopback callback probes and retrieves public_token via /link/token/get on token-less Hosted Link redirect", async () => {
     let capturedRedirect = ""
+    let linkTokenGetCalled = false
     const service = new PlaidLocalService({
       dir,
       cipher: makeFakeCipher(),
@@ -434,14 +441,11 @@ describe("PlaidLocalService", () => {
         const url = new URL(capturedRedirect)
         const badUrl = new URL(url.toString())
         badUrl.searchParams.set("state", "wrong-state")
-        badUrl.searchParams.set("public_token", "public-sandbox-bad")
         const badRes = await fetch(badUrl.toString())
         expect(badRes.status).toBe(400)
 
-        // Then send the real callback with the valid state + public_token.
-        const goodUrl = new URL(url.toString())
-        goodUrl.searchParams.set("public_token", "public-sandbox-good")
-        const goodRes = await fetch(goodUrl.toString())
+        // Real Plaid Hosted Link completion redirect carries NO public_token — only state.
+        const goodRes = await fetch(url.toString())
         expect(goodRes.status).toBe(200)
       },
       fetchImpl: async (input, init) => {
@@ -460,7 +464,33 @@ describe("PlaidLocalService", () => {
             { status: 200 }
           )
         }
+        if (url.endsWith("/link/token/get")) {
+          linkTokenGetCalled = true
+          const parsed = JSON.parse(body) as { link_token?: string }
+          expect(parsed.link_token).toBe("link-sandbox-loopback")
+          return new Response(
+            JSON.stringify({
+              link_token: "link-sandbox-loopback",
+              link_sessions: [
+                {
+                  finished_at: "2026-12-05T19:00:00.000Z",
+                  results: {
+                    item_add_results: [
+                      {
+                        public_token: "public-sandbox-from-token-get",
+                        institution: { name: "Hosted Link Fixture" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        }
         if (url.endsWith("/item/public_token/exchange")) {
+          const parsed = JSON.parse(body) as { public_token?: string }
+          expect(parsed.public_token).toBe("public-sandbox-from-token-get")
           return new Response(
             JSON.stringify({
               access_token: "access-sandbox-loopback-ok",
@@ -492,9 +522,83 @@ describe("PlaidLocalService", () => {
     const res = await service.connect(true, {
       byoCredentials: { clientId: "cid", secret: "sec" },
     })
+    expect(linkTokenGetCalled).toBe(true)
     expect(res.ok).toBe(true)
     if (res.ok) {
       expect(res.value.connected).toBe(true)
     }
+
+    // Disconnecting with flag OFF must still revoke and wipe pre-existing local data.
+    let removedOnFlagOff = false
+    const revokeSpy: PlaidFetchLike = async (input) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.endsWith("/item/remove")) removedOnFlagOff = true
+      return new Response(JSON.stringify({ request_id: "req-off" }), {
+        status: 200,
+      })
+    }
+    const teardownService = new PlaidLocalService({
+      dir,
+      cipher: makeFakeCipher(),
+      platform: "darwin",
+      fetchImpl: revokeSpy,
+    })
+    expect(teardownService.hasLocalData()).toBe(true)
+    const teardownRes = await teardownService.disconnect(false)
+    expect(teardownRes).toEqual({
+      ok: true,
+      value: {
+        disconnected: true,
+        revokedRemotely: true,
+        localSecretsDeleted: true,
+        localCacheDeleted: true,
+      },
+    })
+    expect(removedOnFlagOff).toBe(true)
+    expect(teardownService.hasLocalData()).toBe(false)
+  })
+
+  it("clearForSignOut attempts bounded best-effort /item/remove and still wipes locally on timeout", async () => {
+    let removeAttempted = false
+    const service = new PlaidLocalService({
+      dir,
+      cipher: makeFakeCipher(),
+      platform: "darwin",
+      signOutRevokeTimeoutMs: 40,
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        if (url.endsWith("/item/remove")) {
+          removeAttempted = true
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"))
+            })
+          })
+        }
+        return new Response("{}", { status: 200 })
+      },
+    })
+
+    service.vault.saveByoCredentials({ clientId: "cid", secret: "sec" })
+    const saved = service.vault.saveConnection({
+      itemId: "item-signout-1",
+      accessToken: "access-sandbox-signout-1",
+      environment: "sandbox",
+      institutionLabel: "Signout Fixture",
+    })
+    service.store.applySyncBatch({
+      connectionId: saved.connectionId,
+      accounts: [],
+      added: [],
+      modified: [],
+      removedTransactionIds: [],
+      nextCursor: "c1",
+      syncedAt: "2026-12-05T19:00:00.000Z",
+    })
+
+    await service.clearForSignOut()
+    expect(removeAttempted).toBe(true)
+    expect(existsSync(service.vault.file)).toBe(false)
+    expect(existsSync(service.store.dbPath)).toBe(false)
   })
 })

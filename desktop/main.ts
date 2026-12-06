@@ -828,9 +828,9 @@ const plaidLocalHandle = registerPlaidLocal({
   logError: logDesktopError,
 })
 
-function clearPlaidLocalForSignOut(): void {
+async function clearPlaidLocalForSignOut(): Promise<void> {
   try {
-    plaidLocalHandle.clearForSignOut()
+    await plaidLocalHandle.clearForSignOut()
   } catch (error) {
     logDesktopError("Failed to clear Plaid local state on sign-out", error)
   }
@@ -890,7 +890,7 @@ desktopIdentityHandle = registerDesktopIdentity({
         error
       )
     } finally {
-      clearPlaidLocalForSignOut()
+      await clearPlaidLocalForSignOut()
     }
   },
 })

@@ -20,7 +20,12 @@
  * - Complete local wipe: `destroyAll()` closes SQLite and unlinks the DB plus
  *   `-wal` and `-shm` sidecar files.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  randomBytes,
+} from "node:crypto"
 import { chmodSync, lstatSync, mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -134,6 +139,17 @@ function sealJson(dek: Buffer, aad: string, value: unknown): Buffer {
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
   const tag = cipher.getAuthTag()
   return Buffer.concat([iv, tag, ciphertext])
+}
+
+function deriveRowId(
+  dek: Buffer,
+  namespace: "acct" | "tx",
+  connectionId: string,
+  externalId: string
+): string {
+  return createHmac("sha256", dek)
+    .update(`${namespace}:${connectionId}:${externalId}`)
+    .digest("hex")
 }
 
 function openJson<T>(dek: Buffer, aad: string, blob: Uint8Array): T {
@@ -354,7 +370,12 @@ export class PlaidLocalStore {
       )
       for (const rawAccount of batch.accounts) {
         const account = sanitizeAccount(rawAccount)
-        const rowId = `${batch.connectionId}:${account.accountId}`
+        const rowId = deriveRowId(
+          dek,
+          "acct",
+          batch.connectionId,
+          account.accountId
+        )
         upsertAccount.run(
           rowId,
           batch.connectionId,
@@ -372,7 +393,12 @@ export class PlaidLocalStore {
       )
       for (const rawTx of [...batch.added, ...batch.modified]) {
         const tx = sanitizeTransaction(rawTx)
-        const rowId = `${batch.connectionId}:${tx.transactionId}`
+        const rowId = deriveRowId(
+          dek,
+          "tx",
+          batch.connectionId,
+          tx.transactionId
+        )
         upsertTx.run(
           rowId,
           batch.connectionId,
@@ -385,7 +411,7 @@ export class PlaidLocalStore {
         `DELETE FROM plaid_transactions WHERE row_id = ?`
       )
       for (const txId of batch.removedTransactionIds) {
-        deleteTx.run(`${batch.connectionId}:${txId}`)
+        deleteTx.run(deriveRowId(dek, "tx", batch.connectionId, txId))
       }
 
       const cursorEnc = sealJson(dek, `sync_state:${batch.connectionId}`, {

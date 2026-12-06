@@ -118,6 +118,7 @@ export interface PlaidLocalSyncSuccess {
   readonly removedCount: number
   readonly accountCount: number
   readonly transactionCount: number
+  readonly hasMore: boolean
   readonly lastSyncedAt: string
 }
 
@@ -174,7 +175,7 @@ export function describePlaidStorageBackend(
 export const PLAID_LOCAL_READ_ONLY_CAPABILITIES = [
   "Read account names, last-4 masks, and balances from your local encrypted cache",
   "Read recent transaction history stored strictly on this device",
-  "Answer financial questions locally using ZDR-only model routing without cloud storage",
+  "Keeps tokens in your OS keychain and cached transactions in AES-256-GCM local SQLite",
   "Never initiates payments, transfers, ACH pulls, or money movement",
 ] as const
 
@@ -184,6 +185,17 @@ function getDesktopPlaidBridge() {
 }
 
 export const plaidLocalClient = {
+  async hasLocalData(): Promise<boolean> {
+    const bridge = getDesktopPlaidBridge()
+    if (!bridge?.hasLocalData) return false
+    try {
+      const res = await bridge.hasLocalData()
+      return res.ok && res.hasLocalData
+    } catch {
+      return false
+    }
+  },
+
   async status(options: {
     readonly flagEnabled: boolean
   }): Promise<PlaidLocalResult<PlaidLocalStatus>> {
@@ -296,16 +308,16 @@ export const plaidLocalClient = {
     })
   },
 
-  async disconnect(options: {
-    readonly flagEnabled: boolean
-  }): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>> {
-    if (!options.flagEnabled) {
-      return { ok: false, code: "flag_disabled" }
-    }
+  /**
+   * Teardown ignores `flagEnabled` so a previously connected user can always
+   * revoke their Plaid Item and delete local secrets/cache even if the flag
+   * was later disabled.
+   */
+  async disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>> {
     const bridge = getDesktopPlaidBridge()
     if (!bridge) {
       return { ok: false, code: "unsupported_web" }
     }
-    return bridge.disconnect({ flagEnabled: true })
+    return bridge.disconnect()
   },
 }

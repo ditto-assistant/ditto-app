@@ -25,6 +25,10 @@ describe("PlaidLocalPanel", () => {
     window.dittoDesktop = {
       platform: "electron",
       plaidLocal: {
+        hasLocalData: vi.fn(async () => ({
+          ok: true as const,
+          hasLocalData: false,
+        })),
         status: statusSpy,
         configureByoCredentials: vi.fn(),
         connect: vi.fn(),
@@ -100,6 +104,10 @@ describe("PlaidLocalPanel", () => {
     window.dittoDesktop = {
       platform: "electron",
       plaidLocal: {
+        hasLocalData: vi.fn(async () => ({
+          ok: true as const,
+          hasLocalData: connected,
+        })),
         status: statusSpy,
         configureByoCredentials: vi.fn(),
         connect: vi.fn(),
@@ -176,6 +184,10 @@ describe("PlaidLocalPanel", () => {
     window.dittoDesktop = {
       platform: "electron",
       plaidLocal: {
+        hasLocalData: vi.fn(async () => ({
+          ok: true as const,
+          hasLocalData: false,
+        })),
         status: statusSpy,
         configureByoCredentials: vi.fn(),
         connect: vi.fn(async () => {

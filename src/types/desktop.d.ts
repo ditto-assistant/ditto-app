@@ -227,6 +227,10 @@ export interface DittoDesktopUpdatesAPI {
 }
 
 export interface DittoDesktopPlaidLocalAPI {
+  hasLocalData(): Promise<
+    | { readonly ok: true; readonly hasLocalData: boolean }
+    | { readonly ok: false }
+  >
   status(options: {
     flagEnabled: boolean
   }): Promise<PlaidLocalResult<PlaidLocalStatus>>
@@ -252,9 +256,7 @@ export interface DittoDesktopPlaidLocalAPI {
     search?: string
     includePending?: boolean
   }): Promise<PlaidLocalResult<PlaidLocalQueryResult>>
-  disconnect(options: {
-    flagEnabled: boolean
-  }): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
+  disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
 }
 
 export interface DittoDesktopAPI {

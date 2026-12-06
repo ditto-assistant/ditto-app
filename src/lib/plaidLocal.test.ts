@@ -13,17 +13,30 @@ describe("plaidLocalClient", () => {
   })
 
   it("does nothing when plaid_local_first flag is OFF", async () => {
+    const hasLocalDataSpy = vi.fn(async () => ({
+      ok: true as const,
+      hasLocalData: false,
+    }))
     const statusSpy = vi.fn()
     const configureByoSpy = vi.fn()
     const connectSpy = vi.fn()
     const syncSpy = vi.fn()
     const querySpy = vi.fn()
-    const disconnectSpy = vi.fn()
+    const disconnectSpy = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        disconnected: true as const,
+        revokedRemotely: false,
+        localSecretsDeleted: true as const,
+        localCacheDeleted: true as const,
+      },
+    }))
     const fetchSpy = vi.spyOn(globalThis, "fetch")
 
     window.dittoDesktop = {
       platform: "electron",
       plaidLocal: {
+        hasLocalData: hasLocalDataSpy,
         status: statusSpy,
         configureByoCredentials: configureByoSpy,
         connect: connectSpy,
@@ -62,18 +75,20 @@ describe("plaidLocalClient", () => {
         secret: "sec",
       })
     ).toEqual({ ok: false, code: "flag_disabled" })
-    expect(await plaidLocalClient.disconnect({ flagEnabled: false })).toEqual({
-      ok: false,
-      code: "flag_disabled",
-    })
 
     expect(statusSpy).not.toHaveBeenCalled()
     expect(configureByoSpy).not.toHaveBeenCalled()
     expect(connectSpy).not.toHaveBeenCalled()
     expect(syncSpy).not.toHaveBeenCalled()
     expect(querySpy).not.toHaveBeenCalled()
-    expect(disconnectSpy).not.toHaveBeenCalled()
     expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Teardown remains callable even when the feature flag is OFF.
+    expect(await plaidLocalClient.disconnect()).toMatchObject({
+      ok: true,
+      value: { disconnected: true },
+    })
+    expect(disconnectSpy).toHaveBeenCalledTimes(1)
   })
 
   it("fails closed on web browsers with zero storage or cloud fetch", async () => {
@@ -97,7 +112,7 @@ describe("plaidLocalClient", () => {
         flagEnabled: true,
       })
     ).toEqual({ ok: false, code: "unsupported_web" })
-    expect(await plaidLocalClient.disconnect({ flagEnabled: true })).toEqual({
+    expect(await plaidLocalClient.disconnect()).toEqual({
       ok: false,
       code: "unsupported_web",
     })
