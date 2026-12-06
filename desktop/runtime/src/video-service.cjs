@@ -1144,10 +1144,20 @@ class VideoService {
       { scenario: args.scenario ?? null, inputs: config.fingerprint },
       async ({ signal }) => {
         let { build, serve, url: baseUrl } = config;
-        // A rebuild in this checkout rewrites what an older simulator for the
-        // repo serves, and a fixed url would answer for this one: stop them.
-        for (const sim of [...this.sims.values()])
-          if (sim.repo === args.repo || sim.baseUrl === baseUrl) this.stopSim(sim.id, "replaced");
+        const scenario = args.scenario ?? null;
+        // Stop only what this start replaces: with a build, every simulator
+        // of the repo (the rebuild rewrites what they serve); one at the same
+        // fixed url (it would answer for this one); and one of the repo in
+        // the same scenario and config. A serve-only start on its own {port}
+        // leaves the repo's other simulators running.
+        for (const sim of [...this.sims.values()]) {
+          const sameRepo = sim.repo === args.repo;
+          const replaced =
+            (sameRepo && !!build) ||
+            (baseUrl !== null && sim.baseUrl === baseUrl) ||
+            (sameRepo && sim.scenario === scenario && sim.fingerprint === config.fingerprint);
+          if (replaced) this.stopSim(sim.id, "replaced");
+        }
         let hold = null;
         if (config.usesPort) {
           try {
@@ -1175,7 +1185,17 @@ class VideoService {
         const id = `sim_${randomUUID().replace(/-/g, "")}`;
         const url = new URL(baseUrl);
         if (args.scenario) url.searchParams.set("scenario", args.scenario);
-        const sim = { id, repo: args.repo, url: url.toString(), baseUrl, child, killTree, jobKey: null };
+        const sim = {
+          id,
+          repo: args.repo,
+          url: url.toString(),
+          baseUrl,
+          scenario,
+          fingerprint: config.fingerprint,
+          child,
+          killTree,
+          jobKey: null,
+        };
         this.sims.set(id, sim);
         child.once("close", () => this.stopSim(id, "exited"));
         try {

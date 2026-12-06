@@ -879,3 +879,32 @@ test("the chrome stage forwards job progress", async (t) => {
   assert.equal(typeof chrome.ctx.onProgress, "function");
   assert.equal(chrome.ctx.onProgress, engine.calls.find((c) => c.op === "build").ctx.onProgress);
 });
+
+// ---- #4832 follow-ups (DITTO-3594) -----------------------------------------
+
+test("a second serve-only {port} simulator leaves the repo's other simulators running", async (t) => {
+  let ports = 43200;
+  const { svc } = await service(t, {
+    config: '[simulator]\nserve = "serve --port {port}"\n',
+    allocatePortImpl: async () => ports++,
+  });
+  const stops = [];
+  const stopSim = svc.stopSim.bind(svc);
+  svc.stopSim = (id, reason) => {
+    stops.push([id, reason]);
+    return stopSim(id, reason);
+  };
+  const empty = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "empty" }));
+  const full = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "full" }));
+  assert.notEqual(empty.simId, full.simId);
+  assert.equal(svc.sims.has(empty.simId), true);
+  assert.equal(svc.sims.has(full.simId), true);
+  assert.deepEqual(stops, []);
+
+  // Replacing the same scenario and config stops only that simulator.
+  svc.jobsByKey.clear();
+  const again = structured(await svc.call("video_sim_start", { repo: REPO, scenario: "full" }));
+  assert.deepEqual(stops, [[full.simId, "replaced"]]);
+  assert.equal(svc.sims.has(empty.simId), true);
+  assert.equal(svc.sims.has(again.simId), true);
+});
