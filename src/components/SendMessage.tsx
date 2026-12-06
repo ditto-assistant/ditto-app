@@ -95,6 +95,7 @@ import {
   createComposerField,
   isComposerTextElement,
 } from "@/lib/chat/composerField"
+import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
 import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichTextDoc"
 import {
   detectComposerMentionTrigger,
@@ -121,6 +122,7 @@ import {
   FLAG_AGENT_MENTIONS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
+  FLAG_COMPOSER_SCROLL_FOLLOW,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
@@ -973,6 +975,7 @@ export default function SendMessage(props: SendMessageProps) {
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
+  const composerScrollFollowEnabled = useFeature(FLAG_COMPOSER_SCROLL_FOLLOW)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1468,6 +1471,13 @@ export default function SendMessage(props: SendMessageProps) {
       }
     },
   })
+  const composerScrollFollow = createComposerScrollFollow({
+    onScrollTopWritten: (scrollTop) => setComposerScrollTop(scrollTop),
+  })
+  createEffect(composerScrollFollowEnabled, (enabled) => {
+    if (!enabled) composerScrollFollow.reset()
+  })
+  onCleanup(() => composerScrollFollow.reset())
   // The uncontrolled field can still display the previous account's text
   // after auth changes and before the draft writer runs.
   let composerFieldAccountScope: string | null = null
@@ -2132,13 +2142,33 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
       const nextText = pending ?? text
       if (pending !== undefined) setComposerText(pending)
-      composerField.write(nextText, {
-        replace:
-          (composerFieldAccountScope !== null &&
-            composerFieldAccountScope !== scope) ||
-          (composerFieldInputKey !== null &&
-            composerFieldInputKey !== inputKey),
-      })
+      const isScopeSwitch =
+        (composerFieldAccountScope !== null &&
+          composerFieldAccountScope !== scope) ||
+        (composerFieldInputKey !== null && composerFieldInputKey !== inputKey)
+      if (isScopeSwitch || nextText === "") {
+        composerScrollFollow.reset()
+      }
+      const didChange = element.value !== nextText
+      const scrollFollowActive = untrack(composerScrollFollowEnabled)
+      if (scrollFollowActive && (didChange || isScopeSwitch)) {
+        composerScrollFollow.preserveScrollAcrossWrite(element, () => {
+          composerField.write(nextText, { replace: isScopeSwitch })
+        })
+      } else {
+        composerField.write(nextText, { replace: isScopeSwitch })
+      }
+      if (
+        scrollFollowActive &&
+        didChange &&
+        !composing &&
+        element.value === nextText &&
+        (untrack(isLiveDictating) || untrack(isDictationWrappingUp))
+      ) {
+        composerScrollFollow.onDictationText(element, {
+          allowSilenceResume: untrack(isLiveDictating),
+        })
+      }
       if (!composing && element.value === nextText) {
         composerFieldAccountScope = scope
         composerFieldInputKey = inputKey
@@ -8591,6 +8621,9 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onInput(e.currentTarget)
+    }
     // Keep the same list while every mention is still in the text: a new
     // array on each keystroke re-notifies everything that reads mentions.
     if (composerMentions().length > 0) {
@@ -9046,6 +9079,16 @@ export default function SendMessage(props: SendMessageProps) {
 
     if (prefersReducedMotion || steps.length <= 1) {
       setComposerText(finalText)
+      flush()
+      if (
+        composerScrollFollowEnabled() &&
+        !composerScrollFollow.isPausedByUser() &&
+        textAreaRef?.isConnected
+      ) {
+        composerScrollFollow.onDictationText(textAreaRef, {
+          allowSilenceResume: false,
+        })
+      }
       return
     }
 
@@ -9077,6 +9120,17 @@ export default function SendMessage(props: SendMessageProps) {
       flush()
       if (stepIndex === steps.length - 1) {
         cancelDictationWrapUp()
+        if (
+          composerScrollFollowEnabled() &&
+          !composerScrollFollow.isPausedByUser() &&
+          textAreaRef?.isConnected
+        ) {
+          if (document.activeElement === textAreaRef) {
+            const end = textAreaRef.value.length
+            if (end > 0) textAreaRef.setSelectionRange(end, end)
+          }
+          composerScrollFollow.followBottom(textAreaRef)
+        }
         return
       }
       dictationWrapUpTimer = setTimeout(tick, intervalMs)
@@ -9097,6 +9151,9 @@ export default function SendMessage(props: SendMessageProps) {
     setDictationScope(actionDraftScope())
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onDictationStart(textAreaRef)
+    }
   }
 
   // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
@@ -9145,6 +9202,15 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
     appendToComposerText(text)
+    if (composerScrollFollowEnabled()) {
+      queueMicrotask(() => {
+        if (textAreaRef?.isConnected) {
+          composerScrollFollow.onDictationText(textAreaRef, {
+            allowSilenceResume: false,
+          })
+        }
+      })
+    }
   }
 
   const handleLiveDictationText = (text: string) => {
@@ -9171,6 +9237,14 @@ export default function SendMessage(props: SendMessageProps) {
     startDictationWrapUp(displayedBeforeComplete, finalText, scope)
     if (canFocusTextareaNode(textAreaRef)) {
       textAreaRef.focus({ preventScroll: true })
+      if (
+        composerScrollFollowEnabled() &&
+        !composerScrollFollow.isPausedByUser()
+      ) {
+        const end = textAreaRef.value.length
+        if (end > 0) textAreaRef.setSelectionRange(end, end)
+        composerScrollFollow.followBottom(textAreaRef)
+      }
     }
   }
 
@@ -10745,9 +10819,12 @@ export default function SendMessage(props: SendMessageProps) {
                       : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
-                  onScroll={(event) =>
+                  onScroll={(event) => {
                     setComposerScrollTop(event.currentTarget.scrollTop)
-                  }
+                    if (composerScrollFollowEnabled()) {
+                      composerScrollFollow.onScroll(event.currentTarget)
+                    }
+                  }}
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
                     syncPromptFocus()

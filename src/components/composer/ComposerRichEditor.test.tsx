@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
 import type { ComposerTextElement } from "@/lib/chat/composerField"
+import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
 import type { ComposerContextMention } from "@/lib/contextMentions"
 
 afterEach(() => cleanup())
@@ -204,5 +205,85 @@ describe("ComposerRichEditor", () => {
     expect(fileItemPaste.defaultPrevented).toBe(true)
     expect(formPaste).toHaveBeenCalledTimes(2)
     expect(field!.value).toBe("copied label")
+  })
+
+  it("scrolls to newest dictated and end-typed text, pauses on user scroll-up, and leaves short prompts untouched", () => {
+    let field: ComposerTextElement | undefined
+    const scrollFollow = createComposerScrollFollow()
+
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+        onInput={(event) => scrollFollow.onInput(event.currentTarget)}
+        onScroll={(event) => scrollFollow.onScroll(event.currentTarget)}
+      />
+    ))
+
+    let clientHeight = 44
+    let scrollHeight = 44
+    let scrollTop = 0
+    let scrollTopWrites = 0
+
+    Object.defineProperty(field!, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    })
+    Object.defineProperty(field!, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    })
+    Object.defineProperty(field!, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (next: number) => {
+        scrollTopWrites += 1
+        const maxScroll = Math.max(0, scrollHeight - clientHeight)
+        scrollTop = Math.max(0, Math.min(maxScroll, next))
+      },
+    })
+
+    // 1. Short prompt does not write scrollTop or change layout
+    field!.value = "Short prompt"
+    scrollFollow.onDictationText(field!)
+    expect(scrollTop).toBe(0)
+    expect(scrollTopWrites).toBe(0)
+
+    // 2. Long dictated text overflows max-height and follows the last word
+    clientHeight = 200
+    scrollHeight = 420
+    scrollFollow.preserveScrollAcrossWrite(field!, () => {
+      field!.value = Array.from(
+        { length: 24 },
+        (_, i) => `Dictated sentence ${i + 1}.`
+      ).join("\n")
+    })
+    scrollFollow.onDictationText(field!, { allowSilenceResume: true })
+    expect(scrollTop).toBe(220)
+
+    // 3. Deliberate user scroll-up pauses follow across subsequent setContent writes
+    scrollTop = 24
+    field!.dispatchEvent(new Event("scroll"))
+    expect(scrollFollow.isPausedByUser()).toBe(true)
+
+    scrollHeight = 520
+    scrollFollow.preserveScrollAcrossWrite(field!, () => {
+      field!.value = `${field!.value}\nDictated sentence 25.`
+    })
+    scrollFollow.onDictationText(field!, { allowSilenceResume: true })
+    expect(scrollTop).toBe(24)
+
+    // 4. Returning to the bottom resumes follow when typing at the end
+    scrollTop = 320
+    field!.dispatchEvent(new Event("scroll"))
+    expect(scrollFollow.isPausedByUser()).toBe(false)
+
+    scrollHeight = 560
+    field!.setSelectionRange(field!.value.length, field!.value.length)
+    scrollFollow.onInput(field!)
+    expect(scrollTop).toBe(360)
+
+    scrollFollow.reset()
   })
 })

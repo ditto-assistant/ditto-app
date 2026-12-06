@@ -173,6 +173,10 @@ export const FLAG_CHAT_CARD_OPEN_IN_APP = "chat_card_open_in_app"
 // auto-approval audit log. Ships OFF globally; fails closed while unresolved.
 export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
 
+// Composer scroll-follow during live dictation and end-of-text typing with
+// user-scroll override. Ships OFF globally; fails closed while unresolved.
+export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
