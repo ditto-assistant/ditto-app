@@ -213,7 +213,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     createPacket: (service: string, id: string, accountId?: string) =>
       channelCall("packet", service, id, accountId),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
-    chatSyncPrepare: (uid: string) => syncCall("prepare", uid),
+    chatSyncPrepare: (uid: string, options?: { leasesSupported?: boolean }) =>
+      syncCall("prepare", uid, options),
+    chatSyncLeasesUpdated: (uid: string, key: string, leaseResponse: unknown) =>
+      syncCall("leases-updated", uid, key, leaseResponse),
+    chatSyncLeasesReleased: (uid: string, key: string) =>
+      syncCall("leases-released", uid, key),
     chatSyncSelect: (
       uid: string,
       service: string,
@@ -244,7 +249,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     chatSyncFailed: (
       uid: string,
       key: string,
-      detail?: { reason?: string; code?: string; status?: number }
+      detail?: {
+        reason?: string
+        code?: string
+        status?: number
+        workKind?: string
+      }
     ) => syncCall("failed", uid, key, detail),
     channelRelayLink: (uid: string, token: string, apiBase: string) =>
       relayCall("link", uid, token, apiBase),

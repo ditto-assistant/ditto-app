@@ -197,6 +197,17 @@ function getChannelRuntime() {
       home: localChannelsHome,
       binaryDir,
       allowLocal: !app.isPackaged,
+      deviceClass: "desktop",
+      getDeviceHealth: () => {
+        try {
+          if (typeof powerMonitor.isOnBatteryPower === "function") {
+            return { charging: !powerMonitor.isOnBatteryPower() }
+          }
+        } catch {
+          // Power state is optional; omit if Electron powerMonitor is unavailable.
+        }
+        return {}
+      },
       discordDeps: {
         solveCaptcha: async (
           challenge: DiscordCaptchaChallenge,

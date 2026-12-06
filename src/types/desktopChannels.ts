@@ -250,6 +250,70 @@ export interface DesktopChannelBridge {
   onChannelEvent: (listener: (event: ChannelEvent) => void) => () => void
 }
 
+export type DesktopChatDeviceClass = "desktop" | "mobile"
+export type DesktopChatPowerState =
+  | "unknown"
+  | "ac"
+  | "charging"
+  | "battery"
+  | "battery_saver"
+export type DesktopChatNetworkType =
+  | "unknown"
+  | "ethernet"
+  | "wifi"
+  | "cellular"
+  | "metered"
+export type DesktopChatTopology =
+  | "desktop_only"
+  | "mobile_only"
+  | "multi_device"
+
+export interface DesktopChatLeaseCandidate {
+  threadId: string
+  workKind?: "sync" | "backfill"
+  priority?: boolean
+}
+
+export interface DesktopChatLeaseRequest {
+  deviceClass?: DesktopChatDeviceClass
+  powerState?: DesktopChatPowerState
+  networkType?: DesktopChatNetworkType
+  leaseTtlSeconds?: number
+  maxThreads?: number
+  candidates: DesktopChatLeaseCandidate[]
+}
+
+export interface DesktopChatLeaseGrant {
+  threadId: string
+  workKind: string
+  expiresAt: string
+}
+
+export interface DesktopChatPeerSummary {
+  sourceId: string
+  deviceId: string
+  deviceClass: DesktopChatDeviceClass
+  powerState: DesktopChatPowerState
+  networkType: DesktopChatNetworkType
+  weight: number
+  lastSeenAt: string
+}
+
+export interface DesktopChatLeaseResponse {
+  sourceId: string
+  deviceClass: DesktopChatDeviceClass
+  topology: DesktopChatTopology
+  assignedThreads: DesktopChatLeaseGrant[]
+  deferredThreads: string[]
+  catalogOwner: boolean
+  allowBackfill: boolean
+  weight: number
+  totalWeight: number
+  activePeers: DesktopChatPeerSummary[]
+  leaseTtlSeconds: number
+  renewAfterSeconds: number
+}
+
 export interface SyncStatus {
   key: string
   provider: string
@@ -261,6 +325,11 @@ export interface SyncStatus {
   hasConsented?: boolean
   excludedChatIds?: string[]
   catalogCount?: number
+  topology?: DesktopChatTopology
+  catalogOwner?: boolean
+  assignedThreadCount?: number
+  deferredThreadCount?: number
+  activePeerCount?: number
   chats: { id: string; enabled: boolean; complete: boolean }[]
   error: string
   lastSynced: string
@@ -272,7 +341,7 @@ interface ReceiptValue {
   windowsWritten?: number
 }
 interface Work {
-  kind: "register" | "catalog" | "ingest" | "pause"
+  kind: "register" | "catalog" | "ingest" | "pause" | "lease"
   key: string
   provider: string
   sourceId?: string
@@ -282,7 +351,11 @@ interface Work {
     deviceId: string
     displayName: string
     consentVersion: string
+    deviceClass?: DesktopChatDeviceClass
+    powerState?: DesktopChatPowerState
+    networkType?: DesktopChatNetworkType
   }
+  request?: DesktopChatLeaseRequest
   batch?:
     | { previousCursor: string; cursor: string; messages: unknown[] }
     | {
@@ -318,7 +391,16 @@ export interface DesktopSyncBridge {
     key: string,
     catalogDigest: string
   ): Promise<void>
-  chatSyncPrepare(uid: string): Promise<Work | null>
+  chatSyncPrepare(
+    uid: string,
+    options?: { leasesSupported?: boolean }
+  ): Promise<Work | null>
+  chatSyncLeasesUpdated?(
+    uid: string,
+    key: string,
+    leaseResponse: DesktopChatLeaseResponse
+  ): Promise<void>
+  chatSyncLeasesReleased?(uid: string, key: string): Promise<void>
   chatSyncRegistered(
     uid: string,
     key: string,
@@ -329,6 +411,11 @@ export interface DesktopSyncBridge {
   chatSyncFailed(
     uid: string,
     key: string,
-    detail?: { reason?: string; code?: string; status?: number }
+    detail?: {
+      reason?: string
+      code?: string
+      status?: number
+      workKind?: string
+    }
   ): Promise<void>
 }

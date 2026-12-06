@@ -112,6 +112,11 @@ const optionalSyncFailureDetail = (value) => {
     value.status <= 599
   )
     detail.status = value.status
+  if (
+    typeof value.workKind === "string" &&
+    ["register", "catalog", "ingest", "pause", "lease"].includes(value.workKind)
+  )
+    detail.workKind = value.workKind
   return Object.keys(detail).length > 0 ? detail : undefined
 }
 const safeAttachmentFilename = (name, index) => {
@@ -281,6 +286,8 @@ class ChannelRuntime {
     slackDownloadDirs = undefined,
     localHarness = null,
     localHarnessPolicy = null,
+    deviceClass = "desktop",
+    getDeviceHealth = null,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -330,9 +337,21 @@ class ChannelRuntime {
     if (localSlack === false) {
       this.supportedServices.delete("slack")
     }
-    this.sync = new Sync(this.home, this.channels)
+    this.deviceClass = deviceClass === "mobile" ? "mobile" : "desktop"
+    this.getDeviceHealth =
+      typeof getDeviceHealth === "function" ? getDeviceHealth : null
+    this.sync = new Sync(this.home, this.channels, {
+      deviceClass: this.deviceClass,
+      getDeviceProfile: () => ({
+        deviceClass: this.deviceClass,
+        ...(this.getDeviceHealth ? this.getDeviceHealth() : {}),
+      }),
+    })
     this.relay = new Relay({
       channelRuntime: this,
+      deviceClass: this.deviceClass,
+      deviceId: () => this.sync.device,
+      getHealth: this.getDeviceHealth,
       allowLocal,
       emit: forwardEmit,
       localHarness,
@@ -1092,7 +1111,16 @@ class ChannelRuntime {
       case "status":
         return this.sync.status(uid)
       case "prepare":
-        return this.sync.prepare(uid)
+        return this.sync.prepare(
+          uid,
+          args[0] && typeof args[0] === "object"
+            ? { leasesSupported: Boolean(args[0].leasesSupported) }
+            : {}
+        )
+      case "leases-updated":
+        return this.sync.leasesUpdated(uid, args[0], args[1])
+      case "leases-released":
+        return this.sync.leasesReleased(uid, args[0])
       case "select":
         if (
           !["discord", "googlemessages"].includes(args[0]) ||

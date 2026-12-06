@@ -719,4 +719,93 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
       expect(contract.textContent).not.toMatch(/Zero message history stored/i)
     })
   })
+
+  it("claims multi-device thread leases, calls chatSyncLeasesUpdated, and releases on cleanup", async () => {
+    const sourceId = "11111111-1111-4111-8111-111111111111"
+    const leaseResponse = {
+      sourceId,
+      deviceClass: "desktop" as const,
+      topology: "multi_device" as const,
+      assignedThreads: [
+        {
+          threadId: "chat-1",
+          workKind: "sync",
+          expiresAt: "2026-12-05T14:00:00Z",
+        },
+      ],
+      deferredThreads: ["chat-2"],
+      catalogOwner: true,
+      allowBackfill: true,
+      weight: 100,
+      totalWeight: 135,
+      activePeers: [
+        {
+          sourceId,
+          deviceId: "mac-1",
+          deviceClass: "desktop" as const,
+          powerState: "ac" as const,
+          networkType: "wifi" as const,
+          weight: 100,
+          lastSeenAt: "2026-12-05T13:55:00Z",
+        },
+      ],
+      leaseTtlSeconds: 300,
+      renewAfterSeconds: 150,
+    }
+    fetchDittoAPIOrThrowMock
+      .mockResolvedValueOnce(leaseResponse)
+      .mockResolvedValueOnce({ released: true })
+
+    const chatSyncLeasesUpdated = vi.fn().mockResolvedValue(undefined)
+    const chatSyncLeasesReleased = vi.fn().mockResolvedValue(undefined)
+    const bridge = installMockSyncBridge({
+      chatSyncPrepare: vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: "lease",
+          key: "k-lease",
+          provider: "googlemessages",
+          sourceId,
+          request: {
+            deviceClass: "desktop",
+            powerState: "ac",
+            leaseTtlSeconds: 300,
+            candidates: [{ threadId: "chat-1" }, { threadId: "chat-2" }],
+          },
+        })
+        .mockResolvedValue(null),
+      chatSyncLeasesUpdated,
+      chatSyncLeasesReleased,
+    })
+
+    const { unmount } = render(() => (
+      <DesktopChatSync user={() => mockUser.current} />
+    ))
+
+    await waitFor(() => {
+      expect(chatSyncLeasesUpdated).toHaveBeenCalledWith(
+        "owner-1",
+        "k-lease",
+        leaseResponse
+      )
+    })
+    expect(bridge.chatSyncPrepare).toHaveBeenCalledWith("owner-1", {
+      leasesSupported: true,
+    })
+    expect(fetchDittoAPIOrThrowMock).toHaveBeenCalledWith(
+      `/api/v5/users/owner-1/desktop-chats/googlemessages/sources/${sourceId}/leases`,
+      expect.anything(),
+      expect.objectContaining({ method: "POST" })
+    )
+
+    unmount()
+    await waitFor(() => {
+      expect(fetchDittoAPIOrThrowMock).toHaveBeenCalledWith(
+        `/api/v5/users/owner-1/desktop-chats/googlemessages/sources/${sourceId}/leases`,
+        expect.anything(),
+        expect.objectContaining({ method: "DELETE" })
+      )
+      expect(chatSyncLeasesReleased).toHaveBeenCalledWith("owner-1", "k-lease")
+    })
+  })
 })

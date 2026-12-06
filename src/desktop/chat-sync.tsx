@@ -16,6 +16,8 @@ import {
 import type {
   ChannelEvent,
   DesktopChannelBridge,
+  DesktopChatLeaseRequest,
+  DesktopChatLeaseResponse,
   DesktopSyncBridge,
   SyncStatus,
 } from "@/types/desktopChannels"
@@ -25,6 +27,7 @@ interface SyncFailureDetail {
   reason?: string
   code?: string
   status?: number
+  workKind?: string
 }
 
 const Receipt = z.object({
@@ -38,8 +41,89 @@ const CatalogReceipt = z.object({
   syncedThreads: z.number().optional(),
 })
 
+export const LeaseResponseSchema = z.object({
+  sourceId: z.string().uuid(),
+  deviceClass: z.enum(["desktop", "mobile"]),
+  topology: z.enum(["desktop_only", "mobile_only", "multi_device"]),
+  assignedThreads: z.array(
+    z.object({
+      threadId: z.string(),
+      workKind: z.string(),
+      expiresAt: z.string(),
+    })
+  ),
+  deferredThreads: z.array(z.string()),
+  catalogOwner: z.boolean(),
+  allowBackfill: z.boolean(),
+  weight: z.number(),
+  totalWeight: z.number(),
+  activePeers: z.array(
+    z.object({
+      sourceId: z.string(),
+      deviceId: z.string(),
+      deviceClass: z.enum(["desktop", "mobile"]),
+      powerState: z.enum([
+        "unknown",
+        "ac",
+        "charging",
+        "battery",
+        "battery_saver",
+      ]),
+      networkType: z.enum([
+        "unknown",
+        "ethernet",
+        "wifi",
+        "cellular",
+        "metered",
+      ]),
+      weight: z.number(),
+      lastSeenAt: z.string(),
+    })
+  ),
+  leaseTtlSeconds: z.number(),
+  renewAfterSeconds: z.number(),
+})
+
+/**
+ * Shared client helper for claiming multi-device thread leases on both
+ * Ditto Desktop and Ditto Android (Capacitor/Kotlin bridge).
+ */
+export async function claimDesktopChatLeases(
+  user: User,
+  provider: AccountSyncProvider,
+  sourceId: string,
+  request: DesktopChatLeaseRequest,
+  signal?: AbortSignal
+): Promise<DesktopChatLeaseResponse> {
+  const path = `/api/v5/users/${encodeURIComponent(user.uid)}/desktop-chats/${provider}/sources/${encodeURIComponent(sourceId)}/leases`
+  return fetchDittoAPIOrThrow(path, LeaseResponseSchema, {
+    user,
+    signal,
+    method: "POST",
+    body: request,
+  })
+}
+
+/**
+ * Best-effort graceful lease release so a peer device (e.g., Android when
+ * Desktop sleeps or signs out) can take over syncing immediately.
+ */
+export async function releaseDesktopChatLeases(
+  user: User,
+  provider: AccountSyncProvider,
+  sourceId: string,
+  signal?: AbortSignal
+): Promise<{ released: boolean }> {
+  const path = `/api/v5/users/${encodeURIComponent(user.uid)}/desktop-chats/${provider}/sources/${encodeURIComponent(sourceId)}/leases`
+  return fetchDittoAPIOrThrow(path, z.object({ released: z.boolean() }), {
+    user,
+    signal,
+    method: "DELETE",
+  })
+}
+
 interface Work {
-  kind: "register" | "catalog" | "ingest" | "pause"
+  kind: "register" | "catalog" | "ingest" | "pause" | "lease"
   key: string
   provider: string
   sourceId?: string
@@ -49,7 +133,11 @@ interface Work {
     deviceId: string
     displayName: string
     consentVersion: string
+    deviceClass?: "desktop" | "mobile"
+    powerState?: "unknown" | "ac" | "charging" | "battery" | "battery_saver"
+    networkType?: "unknown" | "ethernet" | "wifi" | "cellular" | "metered"
   }
+  request?: DesktopChatLeaseRequest
   batch?:
     | { previousCursor: string; cursor: string; messages: unknown[] }
     | {
@@ -363,6 +451,10 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       string,
       { provider: AccountSyncProvider; channelId: string; accountId?: string }
     >()
+    const activeLeaseSources = new Map<
+      string,
+      { provider: AccountSyncProvider; sourceId: string; key: string }
+    >()
     const current = () => !stopped && user()?.uid === uid
     const refresh = async () => {
       const api = bridge()
@@ -400,7 +492,10 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       let failed = false
       let cancelled = false
       try {
-        work = await api.chatSyncPrepare(uid)
+        const leasesSupported = typeof api.chatSyncLeasesUpdated === "function"
+        work = leasesSupported
+          ? await api.chatSyncPrepare(uid, { leasesSupported: true })
+          : await api.chatSyncPrepare(uid)
         if (!current()) return
         if (generation !== consentGeneration) {
           cancelled = true
@@ -416,6 +511,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
               z.object({ paused: z.boolean() }),
               { ...options, method: "DELETE" }
             )
+            activeLeaseSources.delete(work.key)
             if (current()) await api.chatSyncPaused(uid, work.key)
           } else if (work.kind === "register") {
             const receipt = await fetchDittoAPIOrThrow(path, Receipt, {
@@ -424,6 +520,29 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
               body: work.registration,
             })
             if (current()) await api.chatSyncRegistered(uid, work.key, receipt)
+          } else if (work.kind === "lease" && work.sourceId && work.request) {
+            const leaseResponse = await fetchDittoAPIOrThrow(
+              `${path}/${work.sourceId}/leases`,
+              LeaseResponseSchema,
+              {
+                ...options,
+                method: "POST",
+                body: work.request,
+              }
+            )
+            if (
+              work.provider === "discord" ||
+              work.provider === "googlemessages"
+            ) {
+              activeLeaseSources.set(work.key, {
+                provider: work.provider,
+                sourceId: work.sourceId,
+                key: work.key,
+              })
+            }
+            if (current()) {
+              await api.chatSyncLeasesUpdated?.(uid, work.key, leaseResponse)
+            }
           } else if (work.kind === "catalog") {
             await fetchDittoAPIOrThrow(
               `${path}/${work.sourceId}/catalog`,
@@ -464,12 +583,24 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         } else {
           failed = true
           const detail = describeSyncFailure(failure)
-          console.warn("[desktop-chat-sync] sync step failed", {
-            kind: work?.kind ?? "prepare",
-            provider: work?.provider ?? "unknown",
-            status: detail.status,
-            code: detail.code,
-          })
+          if (work?.kind === "lease") {
+            detail.workKind = "lease"
+          }
+          const isUnsupportedLeaseEndpoint =
+            work?.kind === "lease" &&
+            (detail.status === 404 ||
+              detail.status === 405 ||
+              detail.status === 501)
+          if (isUnsupportedLeaseEndpoint) {
+            failed = false
+          } else {
+            console.warn("[desktop-chat-sync] sync step failed", {
+              kind: work?.kind ?? "prepare",
+              provider: work?.provider ?? "unknown",
+              status: detail.status,
+              code: detail.code,
+            })
+          }
           if (current() && work) {
             setLoopError("")
             try {
@@ -578,10 +709,29 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
             }
           })
         : undefined
+    const releaseAllActiveLeases = () => {
+      const toRelease = Array.from(activeLeaseSources.values())
+      activeLeaseSources.clear()
+      const currentApi = bridge()
+      for (const item of toRelease) {
+        void releaseDesktopChatLeases(
+          principal,
+          item.provider,
+          item.sourceId
+        ).catch(() => {})
+        void currentApi
+          ?.chatSyncLeasesReleased?.(uid, item.key)
+          ?.catch(() => {})
+      }
+    }
     const onOnline = () => {
       if (current()) trigger()
     }
+    const onPageHide = () => {
+      releaseAllActiveLeases()
+    }
     window.addEventListener("online", onOnline)
+    window.addEventListener("pagehide", onPageHide)
     kick = trigger
     cancelCurrent = () => {
       ++consentGeneration
@@ -595,9 +745,11 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       clearTimeout(timer)
       clearTimeout(eventKickTimer)
       window.removeEventListener("online", onOnline)
+      window.removeEventListener("pagehide", onPageHide)
       pendingTouches.clear()
       unsubscribeEvents?.()
       request?.abort()
+      releaseAllActiveLeases()
       if (kick === trigger) {
         kick = undefined
         cancelCurrent = undefined
