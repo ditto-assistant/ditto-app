@@ -568,19 +568,41 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         operation: t(msg("Couldn't publish the app")),
         where: t(msg("Library")),
         onRetry: () => {
-          if (user()?.uid !== target.userId) return
-          if (projectScopeMatches(target)) {
-            return publishProjectTarget(target)
+          if (user()?.uid !== target.userId) {
+            toast.error(t(msg("Account changed. Switch back and try again.")))
+            return false
           }
-          toast.error(
-            t(
-              msg("Workspace changed. Switch back to {{label}} and try again."),
-              {
-                label: workspaceLabel,
-              }
+          const graph = activeGraph()
+          if (!graph.ready) {
+            toast.error(
+              graph.status === "missing"
+                ? t(
+                    msg(
+                      "This workspace is unavailable. Choose another workspace."
+                    )
+                  )
+                : t(msg("Wait for the workspace to load, then try again."))
             )
-          )
-          return false
+            return false
+          }
+          if (graph.kgID !== target.kgID) {
+            toast.error(
+              t(
+                msg(
+                  "Workspace changed. Switch back to {{label}} and try again."
+                ),
+                {
+                  label: workspaceLabel,
+                }
+              )
+            )
+            return false
+          }
+          if (!graph.canWrite) {
+            toast.error(t(msg("This workspace is read-only.")))
+            return false
+          }
+          return publishProjectTarget(target)
         },
       })
     } finally {

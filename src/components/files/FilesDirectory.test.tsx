@@ -1320,6 +1320,21 @@ describe("FilesDirectory", () => {
       expect(toast.error).toHaveBeenCalledWith(
         "Workspace changed. Switch back to Main and try again."
       )
+
+      mocks.scope = () => ({ uid: "user-1", kgID: undefined, surface: "files" })
+      await runNotificationAction(`err:ref:${ref}`, "primary")
+      flush()
+      expect(toast.error).toHaveBeenCalledWith(
+        "Wait for the workspace to load, then try again."
+      )
+
+      mocks.scope = () => ({ uid: "user-2", kgID: "", surface: "files" })
+      await runNotificationAction(`err:ref:${ref}`, "primary")
+      flush()
+      expect(toast.error).toHaveBeenCalledWith(
+        "Account changed. Switch back and try again."
+      )
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
     })
 
     it("allows unrelated app actions and keeps the original publish locked across workspace changes", async () => {

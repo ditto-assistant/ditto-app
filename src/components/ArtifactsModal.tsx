@@ -7619,8 +7619,12 @@ ${instruction}`
         operation: t(msg("Couldn't publish the app")),
         where: t(msg("Files")),
         onRetry: () => {
+          if (authUser()?.uid !== uid) {
+            toast.error(t(msg("Account changed. Switch back and try again.")))
+            return false
+          }
           if (
-            authUser()?.uid !== uid ||
+            !captureArtifactWriteTarget() ||
             !artifactWriteTargetStillActive(target)
           )
             return false
