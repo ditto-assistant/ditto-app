@@ -10,6 +10,7 @@ import { useAppRecommendations } from "@/hooks/useAppRecommendations"
 import { useFeature } from "@/hooks/useFeatures"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import { isBuiltInNativeApp, nativeAppConnectAccess } from "@/api/nativeApps"
+import { internalNativeAppIdFromSlug } from "@/lib/appPageRoutes"
 import {
   completeNativeAppCallback,
   useConnectNativeApp,
@@ -1260,12 +1261,18 @@ export const AppCatalog: Component<{
 
   // Hydrate owned native or Composio catalog app detail dialogs from
   // `/settings/apps/:appId` (or `/apps/:appId`) when FLAG_APP_PAGE_URLS is on.
+  // Built-in apps handled directly by AppsTabContent (GitHub, Google Workspace,
+  // legacy Google, Obsidian, Plaid Local) are deferred to AppsTabContent so
+  // Composio catalog lookups never race or invalidate them while loading.
   const routeAppSlug = () => normalizeConnectSlug(props.routeAppId ?? "")
+  const isBuiltInRouteApp = () =>
+    internalNativeAppIdFromSlug(props.routeAppId ?? "") !== null
   const routeAppLookup = useComposioApps(() => ({
     slugs: [...new Set([routeAppSlug(), routeAppSlug().replace(/-/g, "_")])],
     limit: 2,
     enabled:
       !!routeAppSlug() &&
+      !isBuiltInRouteApp() &&
       !props.openNativeAppId &&
       !rawConnectRequest() &&
       !isComposioCallbackPage(),
@@ -1274,6 +1281,7 @@ export const AppCatalog: Component<{
     () => ({
       routeAppId: props.routeAppId,
       routeSlug: routeAppSlug(),
+      isBuiltInRoute: isBuiltInRouteApp(),
       openNative: props.openNativeAppId,
       hasConnectRequest: Boolean(rawConnectRequest()),
       nativePending: Boolean(props.nativePending),
@@ -1289,6 +1297,7 @@ export const AppCatalog: Component<{
     ({
       routeAppId,
       routeSlug,
+      isBuiltInRoute,
       openNative,
       hasConnectRequest,
       nativePending,
@@ -1308,7 +1317,7 @@ export const AppCatalog: Component<{
         }
         return
       }
-      if (openNative) return
+      if (openNative || isBuiltInRoute) return
       if (!routeSlug) {
         props.onInvalidRouteApp?.()
         return

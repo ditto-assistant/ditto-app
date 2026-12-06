@@ -387,12 +387,37 @@ describe("app-detail and messaging-app view routes", () => {
   it.each([
     "/apps",
     "/apps/slack",
-    "/settings/apps/slack",
     "/messages/googlemessages",
     "/messages/googlemessages/conv-1",
-  ])("recognizes %s as a known view path", (path) => {
-    expect(isKnownViewPath(path)).toBe(true)
+  ])("gates %s behind FLAG_APP_PAGE_URLS", (path) => {
+    expect(isKnownViewPath(path)).toBe(false)
+    expect(isKnownViewPath(path, { appPageUrls: true })).toBe(true)
     expect(isAppOrMessagingUrl(path)).toBe(true)
+  })
+
+  it("ignores app-detail, messaging, and sidebar URL parsing when appPageUrls is off", () => {
+    expect(parsePathToView("/apps/slack", "?sidebar=closed")).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+    })
+    expect(
+      parsePathToView("/messages/slack/sess-1", "?source=cloud&sidebar=closed")
+    ).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+    })
+    expect(
+      parsePathToView("/settings/apps/slack", "?connection=c1&sidebar=closed")
+    ).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+    })
   })
 
   it("round-trips an app-detail page URL with connection and sidebar state", () => {
@@ -406,7 +431,11 @@ describe("app-detail and messaging-app view routes", () => {
     })
     expect(built).toBe("/settings/apps/github?connection=conn-1&sidebar=closed")
     const parsedUrl = new URL(built, "https://app.test")
-    expect(parsePathToView(parsedUrl.pathname, parsedUrl.search)).toEqual({
+    expect(
+      parsePathToView(parsedUrl.pathname, parsedUrl.search, {
+        appPageUrls: true,
+      })
+    ).toEqual({
       surface: "settings",
       threadId: null,
       settingsTab: "apps",
@@ -417,7 +446,9 @@ describe("app-detail and messaging-app view routes", () => {
   })
 
   it("supports /apps/:appId alias while keeping reserved /apps/invite safe", () => {
-    expect(parsePathToView("/apps/notion", "?sidebar=open")).toEqual({
+    expect(
+      parsePathToView("/apps/notion", "?sidebar=open", { appPageUrls: true })
+    ).toEqual({
       surface: "settings",
       threadId: null,
       settingsTab: "apps",
@@ -425,7 +456,7 @@ describe("app-detail and messaging-app view routes", () => {
       appDetail: { appId: "notion", connectionId: null },
       sidebarState: "open",
     })
-    expect(parsePathToView("/apps/invite")).toEqual({
+    expect(parsePathToView("/apps/invite", "", { appPageUrls: true })).toEqual({
       surface: "settings",
       threadId: null,
       settingsTab: "apps",
@@ -433,7 +464,7 @@ describe("app-detail and messaging-app view routes", () => {
     })
   })
 
-  it("round-trips a messaging-app selected chat URL with connection, source, and sidebar state", () => {
+  it("round-trips a local messaging-app selected chat URL with connection, source, and sidebar state", () => {
     const built = buildViewUrl({
       surface: "new-chat",
       threadId: null,
@@ -451,7 +482,11 @@ describe("app-detail and messaging-app view routes", () => {
       "/messages/googlemessages/conv-101?connection=acct-gm-1&source=local&sidebar=open"
     )
     const parsedUrl = new URL(built, "https://app.test")
-    expect(parsePathToView(parsedUrl.pathname, parsedUrl.search)).toEqual({
+    expect(
+      parsePathToView(parsedUrl.pathname, parsedUrl.search, {
+        appPageUrls: true,
+      })
+    ).toEqual({
       surface: "chat",
       threadId: null,
       settingsTab: null,
@@ -466,8 +501,49 @@ describe("app-detail and messaging-app view routes", () => {
     })
   })
 
+  it("preserves source=cloud when round-tripping a cloud messaging-app chat URL", () => {
+    const built = buildViewUrl({
+      surface: "chat",
+      threadId: "sess-slack-1",
+      settingsTab: "general",
+      memoriesTab: "map",
+      messagingApp: {
+        provider: "slack",
+        conversationId: "sess-slack-1",
+        connectionId: "conn-slack-1",
+        source: "cloud",
+      },
+      sidebarState: "closed",
+    })
+    expect(built).toBe(
+      "/messages/slack/sess-slack-1?connection=conn-slack-1&source=cloud&sidebar=closed"
+    )
+    const parsedUrl = new URL(built, "https://app.test")
+    expect(
+      parsePathToView(parsedUrl.pathname, parsedUrl.search, {
+        appPageUrls: true,
+      })
+    ).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+      messagingApp: {
+        provider: "slack",
+        conversationId: "sess-slack-1",
+        connectionId: "conn-slack-1",
+        source: "cloud",
+      },
+      sidebarState: "closed",
+    })
+  })
+
   it("normalizes provider aliases and marks unknown messaging providers for fallback", () => {
-    expect(parsePathToView("/messages/google-messages/conv-7")).toMatchObject({
+    expect(
+      parsePathToView("/messages/google-messages/conv-7", "", {
+        appPageUrls: true,
+      })
+    ).toMatchObject({
       surface: "chat",
       messagingApp: {
         provider: "googlemessages",
@@ -476,7 +552,9 @@ describe("app-detail and messaging-app view routes", () => {
         source: null,
       },
     })
-    expect(parsePathToView("/messages/not-real/conv-7")).toEqual({
+    expect(
+      parsePathToView("/messages/not-real/conv-7", "", { appPageUrls: true })
+    ).toEqual({
       surface: "chat",
       threadId: null,
       settingsTab: null,

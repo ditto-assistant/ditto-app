@@ -40,6 +40,7 @@ import {
 } from "@/lib/liveDestinations"
 import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
+import { useAppPageUrlsEnabled } from "@/lib/appPageRoutes"
 import { buildViewPath, parsePathToView } from "@/lib/viewRoutes"
 
 /**
@@ -117,6 +118,7 @@ export default function LiveActionBridge() {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const live = useOptionalLiveMode()
+  const appPageUrlsEnabled = useAppPageUrlsEnabled()
   // Warm the roster when either Live surface starts, but not on every idle
   // account switch. Unknown-agent actions can still explicitly refresh it.
   const chatAgents = useChatAgents({
@@ -353,7 +355,13 @@ export default function LiveActionBridge() {
         // once the route's leave guard (if any) lets it go.
         navigationCommand(() => navigate(path))()
       } else {
-        surfaces.applyView(parsePathToView(path), { announce: true })
+        const [pathname, rawSearch = ""] = path.split("?")
+        surfaces.applyView(
+          parsePathToView(pathname, rawSearch ? `?${rawSearch}` : "", {
+            appPageUrls: appPageUrlsEnabled(),
+          }),
+          { announce: true }
+        )
       }
       await settle()
       return true

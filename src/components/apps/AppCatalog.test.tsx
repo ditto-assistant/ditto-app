@@ -3357,4 +3357,19 @@ describe("AppCatalog", () => {
       "true"
     )
   })
+
+  it("defers built-in app routes to AppsTabContent without clearing them on empty catalog lookup", () => {
+    mocks.lookupApps = []
+    const onInvalidRouteApp = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        routeAppId="github"
+        nativePending={false}
+        onInvalidRouteApp={onInvalidRouteApp}
+      />
+    ))
+    flush()
+    expect(onInvalidRouteApp).not.toHaveBeenCalled()
+  })
 })

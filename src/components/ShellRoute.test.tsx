@@ -1,6 +1,7 @@
 import { createSignal, flush, onCleanup } from "solid-js"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags } from "@/test/featureFlags"
 import ShellRoute from "./ShellRoute"
 
 const mocks = vi.hoisted(() => ({
@@ -43,6 +44,10 @@ vi.mock("@/lib/errors/ErrorActionHost", () => ({
     return null
   },
 }))
+vi.mock("@/hooks/useFeatures", async () => {
+  const { featuresMock } = await import("@/test/featureFlags")
+  return featuresMock
+})
 vi.mock("@/components/ui/Layout", () => ({
   default: (props: { children: unknown }) => (
     <div>{props.children as never}</div>
@@ -51,6 +56,7 @@ vi.mock("@/components/ui/Layout", () => ({
 
 afterEach(() => {
   cleanup()
+  setTestFlags({})
   mocks.homeMounts = 0
   mocks.homeUnmounts = 0
   mocks.urlSyncMounts = 0
@@ -117,4 +123,27 @@ describe("ShellRoute (DITTO-1771)", () => {
     expect(mocks.homeMounts).toBe(1)
     expect(mocks.homeUnmounts).toBe(0)
   })
+
+  it.each(["/apps/slack", "/messages/googlemessages"])(
+    "shows not-found for %s when FLAG_APP_PAGE_URLS is off and mounts the shell when on",
+    (path) => {
+      setTestFlags({})
+      setPathname(path)
+      flush()
+      render(() => <ShellRoute />)
+      flush()
+      expect(
+        screen.getByRole("heading", { name: "Page not found" })
+      ).toBeTruthy()
+      expect(mocks.urlSyncMounts).toBe(0)
+
+      setTestFlags({ app_page_urls: true })
+      flush()
+      expect(screen.getByTestId("home")).toBeTruthy()
+      expect(
+        screen.queryByRole("heading", { name: "Page not found" })
+      ).toBeNull()
+      expect(mocks.urlSyncMounts).toBe(1)
+    }
+  )
 })

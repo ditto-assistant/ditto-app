@@ -92,6 +92,7 @@ const INTERNAL_TO_CANONICAL_APP_SLUG: Readonly<Record<string, string>> = {
   __github: "github",
   __google_workspace: "google-workspace",
   __google: "google",
+  __plaid_local: "plaid-local",
 }
 
 const CANONICAL_APP_SLUG_TO_INTERNAL: Readonly<Record<string, string>> = {
@@ -103,6 +104,9 @@ const CANONICAL_APP_SLUG_TO_INTERNAL: Readonly<Record<string, string>> = {
   google: "__google",
   __google: "__google",
   obsidian: "obsidian",
+  "plaid-local": "__plaid_local",
+  plaid_local: "__plaid_local",
+  __plaid_local: "__plaid_local",
 }
 
 /** Convert an internal AppsTabContent id into a clean, stable URL slug. */
@@ -236,9 +240,10 @@ export function useAppPageUrlsEnabled(): Accessor<boolean> {
  * cold reload instead of overwriting it before the flag arrives.
  */
 export function useAppPageUrlsPending(): Accessor<boolean> {
-  const { user: authUser } = useAuth()
+  let authUser: ReturnType<typeof useAuth>["user"]
   let client: ReturnType<typeof useQueryClient> | undefined
   try {
+    authUser = useAuth().user
     client = useQueryClient()
   } catch {
     return () => false

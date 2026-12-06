@@ -289,9 +289,10 @@ export function useFeature(key: string): Accessor<boolean> {
  * `QueryClientProvider` (returns `false` when no provider or cache entry exists).
  */
 export function useCachedFeature(key: string): Accessor<boolean> {
-  const { user: authUser } = useAuth()
+  let authUser: ReturnType<typeof useAuth>["user"]
   let client: ReturnType<typeof useQueryClient> | undefined
   try {
+    authUser = useAuth().user
     client = useQueryClient()
   } catch {
     return () => false

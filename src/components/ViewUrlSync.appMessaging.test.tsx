@@ -90,9 +90,7 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: threadId,
     sidebarAgents: () => [],
     sessions: sessionsSignal,
-    get isPending() {
-      return threadsPending()
-    },
+    isPending: threadsPending,
     registerThreadMetadata: vi.fn(),
     setActiveThreadId: (id: string | null) => {
       setThreadId(id)
@@ -397,9 +395,133 @@ describe("ViewUrlSync app-detail and messaging-app URLs", () => {
     expect(new URLSearchParams(window.location.search).get("connection")).toBe(
       "conn-slack-1"
     )
+    expect(new URLSearchParams(window.location.search).get("source")).toBe(
+      "cloud"
+    )
     expect(new URLSearchParams(window.location.search).get("sidebar")).toBe(
       "open"
     )
+  })
+
+  it("falls back to the provider list when a cloud messaging chat id is missing after threads settle", () => {
+    setTestFlags({ app_page_urls: true })
+    setThreadsPending(true)
+    reportScopedProviderLane("slack", {
+      sessions: [sampleSlackSession],
+      pending: false,
+    })
+    setLocationUrl(
+      "/messages/slack/stale-cloud-999?connection=conn-slack-1&source=cloud&sidebar=open"
+    )
+
+    render(() => <ViewUrlSync />)
+    flush()
+
+    // Still waiting while threads.isPending() is true.
+    expect(pendingMessagingRoute()?.conversationId).toBe("stale-cloud-999")
+
+    // Once threads finish loading, stale cloud id falls back to the provider list.
+    setThreadsPending(false)
+    flush()
+
+    expect(pendingMessagingRoute()).toBeNull()
+    expect(sidebarDrill()).toEqual({ kind: "app", provider: "slack" })
+    expect(window.location.pathname).toBe("/messages/slack")
+    expect(new URLSearchParams(window.location.search).get("sidebar")).toBe(
+      "open"
+    )
+  })
+
+  it("preserves /chat/:threadId when opening a non-messaging thread while a messaging sidebar drill is active", () => {
+    setTestFlags({ app_page_urls: true })
+    reportScopedProviderLane("slack", {
+      sessions: [sampleSlackSession],
+      pending: false,
+    })
+    setLocationUrl(
+      "/messages/slack/sess-slack-1?connection=conn-slack-1&source=cloud&sidebar=open"
+    )
+
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      return <ViewUrlSync />
+    })
+    flush()
+    expect(window.location.pathname).toBe("/messages/slack/sess-slack-1")
+
+    // Opening a normal chat thread must not be overwritten back to /messages/slack.
+    surfaces.openThread("regular-chat-7")
+    flush()
+
+    expect(threadId()).toBe("regular-chat-7")
+    expect(window.location.pathname).toBe("/chat/regular-chat-7")
+  })
+
+  it("does not match an unscoped local row when a scoped connection does not match the resolved account", async () => {
+    setTestFlags({ app_page_urls: true })
+    const unscopedRow: LocalConversation = {
+      id: "conv-unscoped",
+      title: "Shared Channel",
+      kind: "channel",
+      latestMessageAt: "2026-12-05T15:00:00Z",
+    }
+    const bridge = {
+      channelStatus: vi.fn(async () => ({
+        connected: true,
+        accounts: [
+          { accountId: "acct-1", connected: true },
+          { accountId: "acct-2", connected: true },
+        ],
+      })),
+      channelConversations: vi.fn(async () => [unscopedRow]),
+      onChannelEvent: vi.fn(() => () => {}),
+    }
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { channels: bridge },
+    })
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            { accountId: "acct-1", connected: true },
+            { accountId: "acct-2", connected: true },
+          ],
+        },
+        rows: [unscopedRow],
+        loading: false,
+      },
+    })
+
+    setLocationUrl(
+      "/messages/googlemessages/conv-unscoped?connection=acct-2&source=local&sidebar=open"
+    )
+
+    render(() => <ViewUrlSync />)
+    flush()
+
+    await waitFor(() => {
+      expect(pendingMessagingRoute()).toBeNull()
+    })
+
+    expect(localSelection()).toBeNull()
+    expect(window.location.pathname).toBe("/messages/googlemessages")
+  })
+
+  it("ignores /apps/:appId and /settings/apps/:appId hydration when FLAG_APP_PAGE_URLS is off", () => {
+    setTestFlags({})
+    setDesktopSidebarCollapsedState(false, { persist: false })
+    setLocationUrl("/settings/apps/slack?connection=c1&sidebar=closed")
+
+    render(() => <ViewUrlSync />)
+    flush()
+
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe("apps")
+    expect(appDetailRouteState()).toBeNull()
+    expect(desktopSidebarCollapsedState()).toBe(false)
   })
 
   it("falls back to the messaging list view with no crash when a conversation id is unknown or stale", async () => {

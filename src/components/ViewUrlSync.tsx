@@ -270,6 +270,9 @@ export default function ViewUrlSync() {
             source: "cloud",
           }
         }
+        // Active thread does not belong to this messaging provider: preserve
+        // `/chat/:threadId` instead of letting a stale sidebar drill override it.
+        return null
       }
       const connectionId =
         provider === "discord" && discordAccountFilter() !== "all"
@@ -389,7 +392,9 @@ export default function ViewUrlSync() {
 
         if (simulatorDrivesSurfaces()) {
           if (firstHydration && !new URLSearchParams(search).has("snapshot")) {
-            surfaces.applyView(parsePathToView(pathname, search))
+            surfaces.applyView(
+              parsePathToView(pathname, search, { appPageUrls: appUrlsOn })
+            )
           }
           setHydrated(true)
           return
@@ -434,20 +439,13 @@ export default function ViewUrlSync() {
           return
         }
 
-        const parsed = parsePathToView(pathname, search)
+        const parsed = parsePathToView(pathname, search, {
+          appPageUrls: appUrlsOn,
+        })
 
         if (!appUrlsOn) {
           setPendingMessagingRoute(null)
           setAppDetailRouteState(null)
-          if (parsed.messagingApp || parsed.messagingAppInvalid) {
-            surfaces.applyView({
-              surface: "chat",
-              threadId: null,
-              settingsTab: null,
-              memoriesTab: null,
-            })
-            return
-          }
           surfaces.applyView(parsed)
           return
         }
@@ -473,8 +471,7 @@ export default function ViewUrlSync() {
         if (parsed.messagingApp) {
           const route = parsed.messagingApp
           setAppDetailRouteState(null)
-          const drill = drillForMessagingProvider(route.provider)
-          if (drill) setSidebarDrill(drill)
+          setSidebarDrill(drillForMessagingProvider(route.provider))
           if (route.provider === "discord" && route.connectionId) {
             setDiscordAccountFilter(route.connectionId)
           }
@@ -522,6 +519,11 @@ export default function ViewUrlSync() {
         }
 
         setPendingMessagingRoute(null)
+        clearLocalSelection()
+        const currentDrill = untrack(sidebarDrill)
+        if (currentDrill?.kind === "app" || currentDrill?.kind === "local") {
+          setSidebarDrill(null)
+        }
         if (parsed.surface === "settings" && parsed.settingsTab === "apps") {
           setAppDetailRouteState(parsed.appDetail ?? null)
           surfaces.applyView(parsed)
@@ -556,7 +558,10 @@ export default function ViewUrlSync() {
         hasLocalBridge,
         localState,
         sessions: threads.sessions(),
-        threadsPending: Boolean(threads.isPending),
+        threadsPending:
+          typeof threads.isPending === "function"
+            ? Boolean(threads.isPending())
+            : Boolean(threads.isPending),
         scopedLane,
       }
     },
@@ -578,13 +583,14 @@ export default function ViewUrlSync() {
       const provider = pending.provider
 
       if (pending.source !== "cloud" && hasLocalBridge) {
-        const match = (localState?.rows ?? []).find(
-          (row) =>
-            row.id === conversationId &&
-            (!pending.connectionId ||
-              !row.accountId ||
-              row.accountId === pending.connectionId)
-        )
+        const match = (localState?.rows ?? []).find((row) => {
+          if (row.id !== conversationId) return false
+          if (!pending.connectionId) return true
+          const resolvedAccountId =
+            row.accountId ||
+            resolveConversationAccountId(provider as LocalService, row)
+          return resolvedAccountId === pending.connectionId
+        })
         if (match) {
           surfaces.applyView({
             surface: "new-chat",
@@ -650,8 +656,15 @@ export default function ViewUrlSync() {
             connected.some((acct) => acct.accountId === pending.connectionId)
           if (!validFilter) setDiscordAccountFilter("all")
         }
-        const drill = drillForMessagingProvider(provider)
-        if (drill) setSidebarDrill(drill)
+        setSidebarDrill(drillForMessagingProvider(provider))
+        if (untrack(surfaces.activeThreadId) !== null) {
+          surfaces.applyView({
+            surface: "new-chat",
+            threadId: null,
+            settingsTab: null,
+            memoriesTab: null,
+          })
+        }
       }
     }
   )

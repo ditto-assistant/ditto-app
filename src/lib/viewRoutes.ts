@@ -144,6 +144,16 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Path heads owned exclusively by `FLAG_APP_PAGE_URLS`. Kept in
+ * `VIEW_PATH_HEADS` so analytics redaction always recognizes them, while
+ * `isKnownViewPath` and `parsePathToView` gate them behind `{ appPageUrls }`.
+ */
+export const APP_PAGE_URL_PATH_HEADS: ReadonlySet<string> = new Set([
+  "apps",
+  "messages",
+])
+
+/**
  * Whether a URL carries an app-detail, messaging-app, or explicit sidebar
  * state that belongs to `FLAG_APP_PAGE_URLS`.
  */
@@ -167,30 +177,52 @@ export function isAppOrMessagingUrl(pathname: string, search = ""): boolean {
  * mistyped link and shows a not-found page instead of quietly opening home.
  * Unknown subtabs of a known surface still normalize to its default tab.
  */
-export function isKnownViewPath(pathname: string): boolean {
+export function isKnownViewPath(
+  pathname: string,
+  options?: { appPageUrls?: boolean }
+): boolean {
   const head = pathname.replace(/^\/+|\/+$/g, "").split("/")[0] ?? ""
+  if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
+    return false
+  }
   return VIEW_PATH_HEADS.has(head)
 }
 
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
-export function parsePathToView(pathname: string, search = ""): ParsedView {
+export function parsePathToView(
+  pathname: string,
+  search = "",
+  options?: { appPageUrls?: boolean }
+): ParsedView {
   const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
   const head = segments[0] ?? ""
   const sub = segments[1] ?? ""
   const third = segments[2] ?? ""
+  const appPageUrls = Boolean(options?.appPageUrls)
   const params = search ? new URLSearchParams(search) : null
-  const rawSidebar = params?.get("sidebar")
+  const rawSidebar = appPageUrls ? params?.get("sidebar") : null
   const sidebarState: SidebarUrlState | null =
     rawSidebar === "open" || rawSidebar === "closed" ? rawSidebar : null
   const sidebarExtra = sidebarState ? { sidebarState } : {}
-  const connectionId =
-    params?.get("connection")?.trim() || params?.get("account")?.trim() || null
-  const rawSource = params?.get("source")
+  const connectionId = appPageUrls
+    ? params?.get("connection")?.trim() ||
+      params?.get("account")?.trim() ||
+      null
+    : null
+  const rawSource = appPageUrls ? params?.get("source") : null
   const source: "local" | "cloud" | null =
     rawSource === "local" || rawSource === "cloud" ? rawSource : null
 
   switch (head) {
     case "messages": {
+      if (!appPageUrls) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      }
       const rawProvider = sub ? safeDecodeRouteSegment(sub) : null
       const provider = normalizeMessagingRouteProvider(rawProvider)
       if (!provider) {
@@ -223,6 +255,14 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
       }
     }
     case "apps": {
+      if (!appPageUrls) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      }
       const rawApp = sub ? safeDecodeRouteSegment(sub) : null
       const trimmedApp = rawApp?.trim() ?? ""
       const appId =
@@ -386,7 +426,9 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           ...sidebarExtra,
         }
       const rawApp =
-        tab === "apps" && third ? safeDecodeRouteSegment(third) : null
+        appPageUrls && tab === "apps" && third
+          ? safeDecodeRouteSegment(third)
+          : null
       const appId =
         rawApp && rawApp.trim() ? canonicalAppDetailSlug(rawApp.trim()) : ""
       return {
@@ -556,8 +598,8 @@ export function buildViewUrl(args: {
       query.delete("connection")
     }
     query.delete("account")
-    if (args.messagingApp.source === "local") {
-      query.set("source", "local")
+    if (args.messagingApp.source) {
+      query.set("source", args.messagingApp.source)
     } else {
       query.delete("source")
     }

@@ -142,12 +142,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // first-party integrations get reserved ids that no connector can collide
   // with (the catalog never advertises a bare "github"/"google" connector).
   const [openAppId, setOpenAppIdRaw] = createSignal<string | null>(null)
-  const setOpenAppId = (next: string | null) => {
-    setOpenAppIdRaw(next)
+  const setOpenAppId = (
+    next: string | null | ((current: string | null) => string | null)
+  ) => {
+    const resolved = typeof next === "function" ? next(openAppId()) : next
+    setOpenAppIdRaw(resolved)
     if (appPageUrlsEnabled()) {
       setAppDetailRouteState(
-        next
-          ? { appId: canonicalAppDetailSlug(next), connectionId: null }
+        resolved
+          ? { appId: canonicalAppDetailSlug(resolved), connectionId: null }
           : null
       )
     }
@@ -216,6 +219,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const [plaidLocalLoadError, setPlaidLocalLoadError] = createSignal(false)
   const [plaidHasOrphanLocalData, setPlaidHasOrphanLocalData] =
     createSignal(false)
+  const [plaidOrphanChecked, setPlaidOrphanChecked] = createSignal(false)
   let plaidFetchGeneration = 0
   const refreshPlaidLocalStatus = async () => {
     const gen = ++plaidFetchGeneration
@@ -244,14 +248,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   createEffect(plaidLocalEnabled, (enabled) => {
     if (enabled) {
       setPlaidHasOrphanLocalData(false)
+      setPlaidOrphanChecked(true)
       void refreshPlaidLocalStatus()
     } else {
       const gen = ++plaidFetchGeneration
       setPlaidLocalStatus(null)
       setPlaidLocalLoadError(false)
+      setPlaidOrphanChecked(false)
       void plaidLocalClient.hasLocalData().then((hasData) => {
         if (gen !== plaidFetchGeneration || plaidLocalEnabled()) return
         setPlaidHasOrphanLocalData(hasData)
+        setPlaidOrphanChecked(true)
         if (!hasData) {
           setOpenAppId((current) =>
             current === PLAID_LOCAL_APP_ID ? null : current
@@ -593,23 +600,32 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     () => ({
       enabled: appPageUrlsEnabled(),
       route: appDetailRouteState(),
+      featuresPending: features.isPending,
       chatEnabled: chatAppsEnabled(),
       chatApps: chat.apps(),
-      githubReady: githubStatusData() !== undefined,
+      githubReady: githubStatusData() !== undefined || githubStatus.isError,
       workspacePending: workspace.isPending(),
       googleReady: googleAccounts().length > 0 || googleStatus.isError,
+      googleSettled:
+        !googleStatus.isPending && googleStatusData() !== undefined,
       obsidianOn: obsidianEnabled(),
+      plaidAvailable: plaidLocalEnabled() || plaidHasOrphanLocalData(),
+      plaidSettled: plaidLocalEnabled() || plaidOrphanChecked(),
       branded: officialMcp.catalog(),
     }),
     ({
       enabled,
       route,
+      featuresPending,
       chatEnabled,
       chatApps,
       githubReady,
       workspacePending,
       googleReady,
+      googleSettled,
       obsidianOn,
+      plaidAvailable,
+      plaidSettled,
       branded,
     }) => {
       if (!enabled) return
@@ -632,11 +648,30 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         return
       }
       if (builtIn === GOOGLE_APP_ID) {
-        if (googleReady) setOpenAppIdRaw(GOOGLE_APP_ID)
+        if (googleReady) {
+          setOpenAppIdRaw(GOOGLE_APP_ID)
+        } else if (googleSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
         return
       }
       if (builtIn === "obsidian") {
-        if (obsidianOn) setOpenAppIdRaw("obsidian")
+        if (obsidianOn) {
+          setOpenAppIdRaw("obsidian")
+        } else if (!featuresPending) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === PLAID_LOCAL_APP_ID) {
+        if (plaidAvailable) {
+          setOpenAppIdRaw(PLAID_LOCAL_APP_ID)
+        } else if (!featuresPending && plaidSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
         return
       }
       if (chatEnabled) {

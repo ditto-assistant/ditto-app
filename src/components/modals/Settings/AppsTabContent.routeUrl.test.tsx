@@ -11,6 +11,32 @@ import {
 import { setTestFlags } from "@/test/featureFlags"
 
 const mockState = vi.hoisted(() => ({
+  githubStatus: {
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    data: {
+      connected: true,
+      reauthorizationRequired: false,
+      connection: {
+        id: "gh1",
+        githubLogin: "test-dev",
+        avatarUrl: "",
+        createdAt: "2026-01-01",
+      },
+    } as
+      | undefined
+      | {
+          connected: boolean
+          reauthorizationRequired: boolean
+          connection: {
+            id: string
+            githubLogin: string
+            avatarUrl: string
+            createdAt: string
+          }
+        },
+  },
   lastCatalogProps: null as null | {
     routeAppId?: string
     openNativeAppId?: string
@@ -111,20 +137,19 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
     refetch: vi.fn(),
-    isSuccess: true,
-    data: {
-      connected: true,
-      reauthorizationRequired: false,
-      connection: {
-        id: "gh1",
-        githubLogin: "test-dev",
-        avatarUrl: "",
-        createdAt: "2026-01-01",
-      },
+    get isSuccess() {
+      return mockState.githubStatus.isSuccess
+    },
+    get data() {
+      return mockState.githubStatus.data
     },
     error: null,
-    isPending: false,
-    isError: false,
+    get isPending() {
+      return mockState.githubStatus.isPending
+    },
+    get isError() {
+      return mockState.githubStatus.isError
+    },
   }),
   useGitHubRepos: () => ({
     isSuccess: true,
@@ -200,6 +225,21 @@ function renderAppsTab() {
 
 beforeEach(() => {
   mockState.lastCatalogProps = null
+  mockState.githubStatus = {
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    data: {
+      connected: true,
+      reauthorizationRequired: false,
+      connection: {
+        id: "gh1",
+        githubLogin: "test-dev",
+        avatarUrl: "",
+        createdAt: "2026-01-01",
+      },
+    },
+  }
   resetAppPageRouteState()
   setTestFlags({ chat_connectors: true, app_page_urls: true })
 })
@@ -255,5 +295,35 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     flush()
 
     expect(appDetailRouteState()).toBeNull()
+  })
+
+  it("hydrates the GitHub route even when initial githubStatus fails with isError", () => {
+    mockState.githubStatus = {
+      isSuccess: false,
+      isPending: false,
+      isError: true,
+      data: undefined,
+    }
+    setAppDetailRouteState({ appId: "github", connectionId: null })
+    renderAppsTab()
+    flush()
+
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe(
+      "__github"
+    )
+  })
+
+  it("clears a permanently unavailable built-in route once features settle", () => {
+    setTestFlags({
+      chat_connectors: true,
+      app_page_urls: true,
+      obsidian: false,
+    })
+    setAppDetailRouteState({ appId: "obsidian", connectionId: null })
+    renderAppsTab()
+    flush()
+
+    expect(appDetailRouteState()).toBeNull()
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
   })
 })
