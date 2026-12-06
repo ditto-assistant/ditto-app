@@ -14532,6 +14532,37 @@ describe("SendMessage", () => {
       ])
     })
 
+    it("refreshes finalized messages so attachment artifact IDs are hydrated", async () => {
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([createTestFile("notes.md", "", 128)]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+      mockRefetchConversationHistory.mockClear()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockRefetchConversationHistory).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it("does not refresh finalized messages after a send without Markdown or CSV", async () => {
+      mockMessage[1]("plain text")
+      renderSendMessage()
+      mockRefetchConversationHistory.mockClear()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockRefetchConversationHistory).not.toHaveBeenCalled()
+    })
+
     // End-to-end guard on the exact prod failure (turn 5f06657b, 2026-08-28):
     // a PNG picked from the document input reached the backend as
     // `application/pdf`, which base64s the PNG bytes into a corrupt PDF part
