@@ -274,7 +274,28 @@ describe("ComputerPickerSection", () => {
           return Promise.resolve(list)
         }
         if (url.startsWith("/api/v5/computers/actions?")) {
+          if (url.includes("before=cursor-page-2")) {
+            return Promise.resolve({
+              actions: [
+                {
+                  id: "act-older-1",
+                  computerId: cloudId,
+                  computerName: "Cloud computer",
+                  computerKind: "cloud",
+                  chatId: "thread-alpha",
+                  toolName: "computer_run",
+                  actionClass: "act",
+                  summary: "Earlier research step on Cloud computer",
+                  decision: "lifecycle",
+                  outcome: "succeeded",
+                  startedAt: "2026-12-05T17:55:00Z",
+                  createdAt: "2026-12-05T17:55:00Z",
+                },
+              ],
+            })
+          }
           return Promise.resolve({
+            nextBefore: "cursor-page-2",
             actions: [
               {
                 id: "act-cloud-1",
@@ -285,7 +306,7 @@ describe("ComputerPickerSection", () => {
                 toolName: "computer_browser",
                 actionClass: "observe",
                 summary: "Read page in Cloud computer",
-                decision: "granted",
+                decision: "lifecycle",
                 outcome: "succeeded",
                 startedAt: "2026-12-05T18:00:00Z",
                 createdAt: "2026-12-05T18:00:00Z",
@@ -330,10 +351,19 @@ describe("ComputerPickerSection", () => {
       )
     ).toBeVisible()
 
-    // Expand multi-computer Task activity
+    // Expand multi-computer Task activity and load older page via nextBefore cursor
     await fireEvent.click(screen.getByTestId("computer-task-activity-toggle"))
     expect(await screen.findByText("Read page in Cloud computer")).toBeVisible()
     expect(screen.getByText("Fill form on MacBook Pro")).toBeVisible()
+
+    const loadOlderBtn = await screen.findByTestId(
+      "computer-task-activity-load-older"
+    )
+    await fireEvent.click(loadOlderBtn)
+    expect(
+      await screen.findByText("Earlier research step on Cloud computer")
+    ).toBeVisible()
+    expect(screen.getByText("Read page in Cloud computer")).toBeVisible()
 
     // Reset default back to Cloud computer
     await fireEvent.click(screen.getByTestId("computer-reset-cloud-primary"))

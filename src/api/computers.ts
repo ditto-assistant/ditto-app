@@ -313,6 +313,18 @@ export function buildAllComputerActionsUrl(options?: {
   return `/api/v5/computers/actions${qs ? `?${qs}` : ""}`
 }
 
+export async function fetchAllComputerActions(options?: {
+  threadId?: string
+  computerId?: string
+  before?: string
+  limit?: number
+}): Promise<ComputerActionsList> {
+  return fetchDittoAPIOrThrow(
+    buildAllComputerActionsUrl(options),
+    ComputerActionsListSchema
+  )
+}
+
 export async function createComputerGrant(
   computerId: string,
   params: {

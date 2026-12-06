@@ -87,8 +87,24 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
   >(null)
   const [activityOpen, setActivityOpen] = createSignal(false)
 
-  const { query: taskActionsQuery, actions: taskActions } =
-    useChatComputerActions(threadId, () => activityOpen())
+  const {
+    query: taskActionsQuery,
+    actions: taskActions,
+    nextBefore: taskActionsNextBefore,
+    loadingOlder: taskActionsLoadingOlder,
+    loadOlder: loadOlderTaskActions,
+  } = useChatComputerActions(threadId, () => activityOpen())
+
+  const handleLoadOlderActions = async () => {
+    try {
+      await loadOlderTaskActions()
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't load older activity")),
+        where: "Chat details › Computers",
+      })
+    }
+  }
 
   const isPrimaryCloud = createMemo(() => {
     const primary = primaryComputerId()
@@ -504,6 +520,23 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                     }}
                   </For>
                 </ul>
+                <Show when={taskActionsNextBefore()}>
+                  <div class="mt-2 flex justify-center">
+                    <button
+                      type="button"
+                      class="computer-picker__action"
+                      disabled={taskActionsLoadingOlder()}
+                      onClick={() => void handleLoadOlderActions()}
+                      data-testid="computer-task-activity-load-older"
+                    >
+                      {taskActionsLoadingOlder() ? (
+                        <T>Loading…</T>
+                      ) : (
+                        <T>Load older</T>
+                      )}
+                    </button>
+                  </div>
+                </Show>
               </Show>
             </div>
           </Show>

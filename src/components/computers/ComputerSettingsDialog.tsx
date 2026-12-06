@@ -543,7 +543,12 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                                 computer().id === props.primaryComputerId)
                             }
                             onChange={handleTogglePrimary}
-                            disabled={busy()}
+                            disabled={
+                              busy() ||
+                              (!computer().enabled &&
+                                !computer().isPrimary &&
+                                computer().id !== props.primaryComputerId)
+                            }
                             aria-label={t(msg("Default computer"))}
                             data-testid="computer-primary-switch"
                           />
