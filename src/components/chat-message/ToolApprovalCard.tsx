@@ -1192,7 +1192,11 @@ export const ToolApprovalCard: Component<{
   const standingBar = () => (
     <StandingApprovalBar
       standing={() => row()?.standingApproval ?? undefined}
-      onGrant={() => grantToolStandingApproval(approvalId())}
+      onGrant={(opts) =>
+        opts
+          ? grantToolStandingApproval(approvalId(), opts)
+          : grantToolStandingApproval(approvalId())
+      }
       onChanged={refreshAfterStandingChange}
     />
   )

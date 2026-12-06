@@ -1,8 +1,14 @@
-import { createSignal, For, Show } from "solid-js"
+import { type Accessor, createSignal, For, Show } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { FLAG_MULTI_LEVEL_ALWAYS_APPROVE } from "@/api/features"
 import {
+  formatStandingExpiry,
+  formatStandingTargetLabel,
+  isOpaqueRawTargetId,
+  listStandingApprovalAudit,
   listStandingApprovals,
   revokeStandingApproval,
+  standingApprovalAuditQueryKey,
   type StandingApprovalGrant,
   standingApprovalsQueryKey,
   standingTargetKindLabel,
@@ -17,10 +23,19 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { Loader2, ShieldCheck, Trash2 } from "@/components/shell/AppIcons"
+
+function tryUseMultiLevelFeature(): Accessor<boolean> {
+  try {
+    return useCachedFeature(FLAG_MULTI_LEVEL_ALWAYS_APPROVE)
+  } catch {
+    return () => false
+  }
+}
 
 function formatGrantDate(iso?: string | null): string {
   if (!iso) return ""
@@ -33,10 +48,23 @@ function formatGrantDate(iso?: string | null): string {
   })
 }
 
+function formatAuditTime(iso?: string | null): string {
+  if (!iso) return ""
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })
+}
+
 export default function StandingApprovalsTabContent() {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
+  const multiLevelEnabled = tryUseMultiLevelFeature()
   const [revokingId, setRevokingId] = createSignal<string | null>(null)
   const [actionError, setActionError] = createSignal("")
 
@@ -51,7 +79,19 @@ export default function StandingApprovalsTabContent() {
     },
   }))
 
+  const auditQuery = useQuery(() => ({
+    queryKey: standingApprovalAuditQueryKey(auth.user()?.uid),
+    enabled: Boolean(auth.user()?.uid && multiLevelEnabled()),
+    staleTime: 0,
+    queryFn: async () => {
+      const res = await listStandingApprovalAudit(50)
+      if (res.err) throw res.err
+      return res.ok
+    },
+  }))
+
   const grants = () => queryData(grantsQuery) ?? []
+  const auditEntries = () => queryData(auditQuery) ?? []
 
   const handleRevoke = async (grant: StandingApprovalGrant) => {
     if (revokingId()) return
@@ -176,19 +216,35 @@ export default function StandingApprovalsTabContent() {
               <For each={grants()}>
                 {(grant) => {
                   const targetDisplay = () => {
-                    const label =
+                    const summary = grant.scopeSummary?.trim() || ""
+                    if (
+                      summary &&
+                      !isOpaqueRawTargetId(summary) &&
+                      (grant.scopeLevel === "tool" ||
+                        grant.scopeLevel === "category")
+                    ) {
+                      return summary
+                    }
+                    const raw =
                       grant.targetLabel?.trim() ||
                       grant.targetValue?.trim() ||
                       ""
-                    if (!label) return ""
-                    return `${standingTargetKindLabel(grant.targetKind)}: ${label}`
+                    if (!raw) return ""
+                    const human = formatStandingTargetLabel({
+                      targetKind: grant.targetKind,
+                      targetLabel: raw,
+                      appName: grant.appName,
+                      actionKey: grant.actionKey,
+                    })
+                    return `${standingTargetKindLabel(grant.targetKind)}: ${human}`
                   }
                   const metaLine = () => {
                     const parts: string[] = []
                     const created = formatGrantDate(grant.createdAt)
                     if (created) {
-                      parts.push(t(msg("Granted {{date}}"), { date: created }))
+                      parts.push(t(msg("Created {{date}}"), { date: created }))
                     }
+                    parts.push(formatStandingExpiry(grant.expiresAt))
                     if (grant.useCount > 0) {
                       parts.push(
                         grant.useCount === 1
@@ -279,6 +335,76 @@ export default function StandingApprovalsTabContent() {
           </Show>
         </Show>
       </SettingsGroup>
+
+      <Show when={multiLevelEnabled()}>
+        <SettingsGroup title={<T>Recent auto-approved actions</T>}>
+          <Show
+            when={!auditQuery.isPending}
+            fallback={
+              <div class="space-y-2 p-4" data-testid="standing-audit-loading">
+                <Skeleton class="h-10 w-full" />
+              </div>
+            }
+          >
+            <Show when={auditQuery.isError}>
+              <div
+                class="flex items-center justify-between gap-3 p-4"
+                data-testid="standing-audit-error"
+              >
+                <p class="text-sm text-muted-foreground">
+                  <T>Couldn't load recent auto-approved actions.</T>
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void auditQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Show>
+            <Show
+              when={auditEntries().length > 0}
+              fallback={
+                <Show when={!auditQuery.isError}>
+                  <p
+                    class="p-4 text-sm text-muted-foreground"
+                    data-testid="standing-audit-empty"
+                  >
+                    <T>
+                      No actions have been auto-approved yet. When a rule runs
+                      an action automatically, it appears here with the tool,
+                      target, rule ID, and time.
+                    </T>
+                  </p>
+                </Show>
+              }
+            >
+              <For each={auditEntries()}>
+                {(entry) => (
+                  <SettingsRow
+                    data-standing-audit-id={entry.id}
+                    title={
+                      <span>{entry.actionLabel?.trim() || entry.tool}</span>
+                    }
+                    description={
+                      <span class="block text-xs text-muted-foreground">
+                        {[
+                          entry.target,
+                          formatAuditTime(entry.time),
+                          `Rule ${entry.ruleId.slice(0, 8)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    }
+                  />
+                )}
+              </For>
+            </Show>
+          </Show>
+        </SettingsGroup>
+      </Show>
     </SettingsPage>
   )
 }

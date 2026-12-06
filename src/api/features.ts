@@ -163,6 +163,11 @@ export const FLAG_PLAID_LOCAL_FIRST = "plaid_local_first"
 // while unresolved so the team can test first via Backroom.
 export const FLAG_CHAT_CARD_OPEN_IN_APP = "chat_card_open_in_app"
 
+// Multi-level "Always approve" standing rules (tool+target, timed tool-wide
+// window, agent-scoped category), strict hard exclusions, and user-facing
+// auto-approval audit log. Ships OFF globally; fails closed while unresolved.
+export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
