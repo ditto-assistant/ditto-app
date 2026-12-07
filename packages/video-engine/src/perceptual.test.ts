@@ -41,6 +41,21 @@ describe("dhash", () => {
 })
 
 describe("perceptualDiff", () => {
+  test("refuses a timeline row that starts past the new cut", () => {
+    expect(() =>
+      perceptualDiff({
+        oldMp4: "old",
+        newMp4: "new",
+        timeline: [
+          { scene: "open", start: 0, dur: 5 },
+          { scene: "stale", start: 12, dur: 3 },
+        ],
+        hash: () => 0n,
+        durations: { old: 10, new: 10 },
+      })
+    ).toThrow(/stale starts at 12 s/)
+  })
+
   test("maps samples proportionally into the old cut and flags changed scenes", () => {
     const calls: [string, number][] = []
     const hash = (mp4: string, t: number) => {
