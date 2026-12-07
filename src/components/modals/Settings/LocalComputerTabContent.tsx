@@ -11,6 +11,7 @@ import {
   Switch,
 } from "solid-js"
 import {
+  Clapperboard,
   ExternalLink,
   FolderOpen,
   Globe,
@@ -21,7 +22,12 @@ import {
   FLAG_DITTO_EDGE,
   FLAG_LOCAL_COMPUTERS,
   FLAG_OBSIDIAN,
+  FLAG_VIDEO_STUDIO,
 } from "@/api/features"
+import {
+  createVideoStudioStatus,
+  videoStudioBridge,
+} from "@/components/desktop/videoStudio/videoStudioStatus"
 import { LocalComputersSection } from "@/components/modals/Settings/LocalComputersSection"
 import {
   SettingsEmpty,
@@ -106,6 +112,9 @@ const DesktopComputerSafety = lazy(
 const DesktopBrowserImport = lazy(
   () => import("@/components/desktop/DesktopBrowserImport")
 )
+const VideoStudioSetupPanel = lazy(
+  () => import("@/components/desktop/videoStudio/VideoStudioSetupPanel")
+)
 const DesktopBrowserCompanion = lazy(
   () => import("@/components/desktop/DesktopBrowserCompanion")
 )
@@ -118,6 +127,7 @@ type LocalComputerDrawer =
   | "devices"
   | "bridges"
   | "network"
+  | "video-setup"
 
 /**
  * Desktop-only "On this computer" Settings cockpit.
@@ -138,6 +148,8 @@ const LocalComputerTabContent: Component = () => {
   const obsidianFlag = useFeature(FLAG_OBSIDIAN)
   const edgeFlag = useFeature(FLAG_DITTO_EDGE)
   const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
+  const videoStudioFlag = useFeature(FLAG_VIDEO_STUDIO)
+  const videoStudio = createVideoStudioStatus()
 
   const [openDrawer, setOpenDrawer] = createSignal<LocalComputerDrawer | null>(
     null
@@ -554,8 +566,52 @@ const LocalComputerTabContent: Component = () => {
     return parts.join(" · ")
   })
 
+  // Tools get installed in Terminal while Settings is open: read again
+  // whenever the setup drawer opens.
+  createEffect(openDrawer, (drawer) => {
+    if (drawer === "video-setup") void videoStudio.refresh()
+  })
+
+  // Kept visible while it is on so revoking the flag never strands jobs.
+  const showVideoStudio = createMemo(
+    () =>
+      Boolean(videoStudioBridge()) &&
+      (videoStudioFlag() || videoStudio.status()?.enabled === true)
+  )
+
+  const videoStudioSummary = createMemo(() => {
+    const current = videoStudio.status()
+    if (!current) {
+      return t(
+        msg("Make narrated demo videos of your apps, recorded on this Mac.")
+      )
+    }
+    const parts = [
+      current.enabled ? t(msg("On")) : t(msg("Off")),
+      t(msg("{{count}} checkouts"), { count: current.repos.length }),
+    ]
+    const missing =
+      current.dependencies?.filter((dep) => !dep.installed).length ?? 0
+    if (missing > 0)
+      parts.push(t(msg("{{count}} tools to install"), { count: missing }))
+    if (current.runningJobs > 0)
+      parts.push(
+        t(msg("{{count}} jobs running"), { count: current.runningJobs })
+      )
+    return parts.join(" · ")
+  })
+
   const drawerMeta = createMemo(() => {
     switch (openDrawer()) {
+      case "video-setup":
+        return {
+          title: t(msg("Video Studio setup")),
+          description: t(
+            msg(
+              "Turn Video Studio on, choose the checkouts agents may record from, and install the local tools it needs."
+            )
+          ),
+        }
       case "browser":
         return {
           title: t(msg("Local browser")),
@@ -771,6 +827,26 @@ const LocalComputerTabContent: Component = () => {
             </SettingsGroup>
           </Show>
 
+          <Show when={showVideoStudio()}>
+            <SettingsGroup title={t(msg("Video Studio"))}>
+              <SettingsRow
+                icon={<Clapperboard class="h-4 w-4" />}
+                title={t(msg("Video Studio"))}
+                description={videoStudioSummary()}
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-testid="local-computer-open-video-setup"
+                    onClick={() => setOpenDrawer("video-setup")}
+                  >
+                    <T>Set up</T>
+                  </Button>
+                }
+              />
+            </SettingsGroup>
+          </Show>
+
           <Show when={showDevicesOrNetwork()}>
             <SettingsGroup title={t(msg("Devices, bridges & network"))}>
               <Show when={identityApi()}>
@@ -925,6 +1001,11 @@ const LocalComputerTabContent: Component = () => {
                           if (account) void refreshCapabilities(account)
                         }}
                       />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "video-setup"}>
+                    <Show when={showVideoStudio()}>
+                      <VideoStudioSetupPanel studio={videoStudio} />
                     </Show>
                   </Match>
                   <Match when={openDrawer() === "network"}>
