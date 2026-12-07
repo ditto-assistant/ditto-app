@@ -39,8 +39,7 @@ Thursday night to Monday morning. Everything below is walkable from the casita u
 
 ## Sunday: slow day
 
-- Tlacolula market, then black clay mugs for Theo's sister.
-- Rooftop dinner, then pack.
+Tlacolula market in the morning and black clay mugs for Theo's sister. Rooftop dinner, then pack.
 
 ## Packing
 
