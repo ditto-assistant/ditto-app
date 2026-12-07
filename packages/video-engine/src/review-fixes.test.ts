@@ -234,6 +234,34 @@ function fakePage(opts: { apiAppears?: boolean } = {}) {
   return { page: page as never, calls }
 }
 
+describe("runSimOp", () => {
+  test("spreads args.params into a __dittoSim op", async () => {
+    const seen: unknown[][] = []
+    const g = globalThis as { window?: unknown }
+    g.window = {
+      __dittoSim: {
+        override: (...a: unknown[]) => {
+          seen.push(a)
+        },
+      },
+    }
+    try {
+      const page = {
+        evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+      }
+      const r = await runSimOp(page as never, "override", {
+        params: ["/api/v5/companies", { status: 200, body: { companies: [] } }],
+      })
+      expect(r).toMatchObject({ ok: true, api: "__dittoSim" })
+      expect(seen).toEqual([
+        ["/api/v5/companies", { status: 200, body: { companies: [] } }],
+      ])
+    } finally {
+      delete g.window
+    }
+  })
+})
+
 describe("simulator readiness and navigation", () => {
   test("simReady fails when no control API appears", async () => {
     const { page } = fakePage({ apiAppears: false })
