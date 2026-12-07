@@ -344,11 +344,11 @@ function runNow(automation: Automation): AutomationRun {
       userId: SIMULATOR_USER_ID,
       toolName: gated,
       args: {
-        to: "priya@northstarlabs.ai",
+        to: "priya@northstar.example",
         subject: `${automation.name}: this week`,
         body: "Hi Priya, here is this week's summary. Three updates, no blockers.",
       },
-      summary: "Email this run's summary to priya@northstarlabs.ai",
+      summary: "Email this run's summary to priya@northstar.example",
       status: "pending",
       createdAt: at,
       resolvedAt: null,

@@ -214,7 +214,7 @@ const exportPayload = (job: PassportJob) =>
       job_id: job.id,
       graph: job.kg ?? "main",
       exported_at: job.created_at,
-      owner: { name: "Maya Rivera", email: "maya@northstarlabs.ai" },
+      owner: { name: "Maya Rivera", email: "maya@northstar.example" },
       counts: {
         memories: EXPORT_COUNTS.memories,
         subjects: EXPORT_COUNTS.subjects,
