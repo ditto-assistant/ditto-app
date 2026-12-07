@@ -333,9 +333,19 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
   } finally {
     await sim?.stop()
   }
+  // A video whose diff failed still gets a line, so the PR body never
+  // silently omits a re-cut.
   const diffs = reports
-    .map((r) => r.perceptualDiff?.markdown)
-    .filter((m): m is string => !!m)
+    .filter(
+      (r) => r.updated.length || r.perceptualDiff || r.perceptualDiffError
+    )
+    .map(
+      (r) =>
+        r.perceptualDiff?.markdown ??
+        `**${r.slug}**: re-cut; no perceptual diff (${(
+          r.perceptualDiffError ?? "no committed cut to compare"
+        ).replace(/[\r\n|`]/g, " ")})`
+    )
   return {
     simUrl,
     dryRun: !!o.dryRun,

@@ -140,9 +140,34 @@ export function readTimeline(work: string): TimelineRow[] {
       "result_missing",
       "no build/timeline.json; run a full build first"
     )
-  return (JSON.parse(readFileSync(f, "utf8")) as TimelineRow[]).filter(
-    (r) => typeof r.scene === "string" && r.dur > 0
-  )
+  let rows: unknown
+  try {
+    rows = JSON.parse(readFileSync(f, "utf8"))
+  } catch {
+    throw new PerceptualError(
+      "result_missing",
+      "build/timeline.json is not JSON"
+    )
+  }
+  // A row without a finite start or a positive length would sample nowhere
+  // and silently drop its scene from the diff: refuse the timeline instead.
+  const valid = (r: unknown): r is TimelineRow => {
+    const x = r as Partial<TimelineRow> | null
+    return (
+      !!x &&
+      typeof x.scene === "string" &&
+      Number.isFinite(x.start) &&
+      (x.start as number) >= 0 &&
+      Number.isFinite(x.dur) &&
+      (x.dur as number) > 0
+    )
+  }
+  if (!Array.isArray(rows) || !rows.length || !rows.every(valid))
+    throw new PerceptualError(
+      "result_missing",
+      "build/timeline.json has no scenes, or a scene without a start and length; run a full build"
+    )
+  return rows
 }
 
 /** Compares two cuts scene by scene. `hash` is injectable for tests. */

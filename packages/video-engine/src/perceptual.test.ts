@@ -70,6 +70,20 @@ describe("perceptualDiff", () => {
     expect(d.markdown).toContain("1 of 2 scene(s) changed")
   })
 
+  test("refuses an empty or malformed timeline", () => {
+    for (const rows of [
+      [],
+      [{ scene: "a", dur: 2 }],
+      [{ scene: "a", start: 0, dur: 0 }],
+      {},
+    ]) {
+      const dir = mkdtempSync(join(tmpdir(), "perceptual-tl-"))
+      mkdirSync(join(dir, "build"))
+      writeFileSync(join(dir, "build/timeline.json"), JSON.stringify(rows))
+      expect(() => readTimeline(dir)).toThrow("build/timeline.json")
+    }
+  })
+
   test("markdown cells cannot break the table", () => {
     const md = diffMarkdown(
       {

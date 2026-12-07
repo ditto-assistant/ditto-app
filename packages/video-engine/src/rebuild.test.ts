@@ -320,6 +320,34 @@ describe("rebuild", () => {
     expect(readFileSync(join(dir, "clip.mp4"), "utf8")).toBe("new-mp4")
   })
 
+  test("a failed diff still gets a line in the PR markdown", async () => {
+    const repo = repoWith(["clip"])
+    const dir = join(repo, ".ditto/videos/clip")
+    writeFileSync(join(dir, "clip.mp4"), "old")
+    const out = mkdtempSync(join(tmpdir(), "rebuild-out-"))
+    writeFileSync(join(out, "clip.mp4"), "new")
+    const res = await rebuild({
+      repo,
+      updateCommitted: true,
+      simUrl: "http://127.0.0.1:9",
+      work: join(repo, "work"),
+      diff: () => {
+        throw new Error("ffprobe could not\nread it")
+      },
+      runStage: async (command) =>
+        command === "build"
+          ? ok({ mp4: join(out, "clip.mp4") })
+          : command === "qa"
+            ? ok({ pass: true })
+            : ok(),
+      log: () => {},
+    })
+    expect(res.ok).toBe(true)
+    expect(res.markdown).toBe(
+      "**clip**: re-cut; no perceptual diff (ffprobe could not read it)"
+    )
+  })
+
   test("a cut that fails QA is not committed", async () => {
     const repo = repoWith(["clip"])
     const res = await rebuild({
