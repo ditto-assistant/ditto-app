@@ -83,8 +83,9 @@ their envelope has no `project`, `manifest` or `work`.
 
 Writes `<project-dir>/scenes/<scene>.ts`, a module that drives the
 `record-lib.ts` Scene API, and a generated `record.ts` that opens the
-simulator (`SIM_URL`), waits for it, and records every compiled scene in the
-manifest's scene order. A hand-written `record.ts` (one without the
+simulator (`SIM_URL`) at the manifest's `startRoute` (default `/`; an app
+path such as `/?demo`, loaded before recording starts), waits for it, and
+records every compiled scene in the manifest's scene order. A hand-written `record.ts` (one without the
 `@generated` header) is never overwritten; it can import `scenes/*.ts` itself.
 Generated files hold no machine paths: `record` passes record-lib's location
 in `VIDEO_ENGINE_RECORD_LIB`.

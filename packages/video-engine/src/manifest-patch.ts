@@ -284,6 +284,18 @@ export function validateManifest(
       }
   }
   if (
+    o.startRoute !== undefined &&
+    (typeof o.startRoute !== "string" ||
+      !o.startRoute.startsWith("/") ||
+      o.startRoute.startsWith("//") ||
+      /[\s\\]/.test(o.startRoute) ||
+      o.startRoute.length > 2000)
+  ) {
+    errors.push(
+      "/startRoute must be an app path starting with /, such as /?demo"
+    )
+  }
+  if (
     o.captions !== undefined &&
     (!isContainer(o.captions) || Array.isArray(o.captions))
   ) {
