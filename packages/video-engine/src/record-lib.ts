@@ -16,6 +16,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Scene.upload allocates the file whole; scene-compile keeps the same cap. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 const CURSOR_INIT = () => {
   if (window.top !== window) return
@@ -505,6 +507,47 @@ export class Scene {
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
     await target.selectOption({ label: option })
+  }
+
+  /**
+   * Picks a file the way a person does: the cursor moves to `target` (the
+   * control that opens the file chooser) and clicks it, and the chooser is
+   * answered with a generated file. Headless Chromium draws no chooser. The
+   * file is `sizeBytes` zero bytes (default 0, at most 50 MiB) under `name`; no path is read,
+   * so a scene cannot pull a file off the Mac.
+   */
+  async upload(
+    target: Locator,
+    file: { name: string; mimeType?: string; sizeBytes?: number },
+    ms = 650,
+    pause = 140,
+  ) {
+    // The buffer is allocated whole; scene-compile caps it the same way, this
+    // covers a hand-written scene.
+    const size = file.sizeBytes ?? 0
+    if (!Number.isInteger(size) || size < 0 || size > MAX_UPLOAD_BYTES)
+      throw new Error(`upload: sizeBytes must be a whole number from 0 to ${MAX_UPLOAD_BYTES} (50 MiB)`)
+    await this.moveTo(target, ms)
+    await sleep(pause)
+    await this.page.evaluate(() => (window as any).__cur.press())
+    this.ev("click")
+    // A click that opens no file chooser fails the step in 10 s with a clear
+    // message instead of hanging until the job's time limit.
+    const [chooser] = await Promise.all([
+      this.page.waitForEvent("filechooser", { timeout: 10_000 }).catch((e: unknown) => {
+        // Only a timeout means "no chooser"; a closed page or browser keeps
+        // its own error.
+        if (e instanceof Error && e.name === "TimeoutError")
+          throw new Error("upload: the click did not open a file chooser within 10 s")
+        throw e
+      }),
+      target.click(),
+    ])
+    await chooser.setFiles({
+      name: file.name,
+      mimeType: file.mimeType ?? "application/octet-stream",
+      buffer: Buffer.alloc(size),
+    })
   }
 
   /** Real keystrokes with human jitter; each one is a key sound. */

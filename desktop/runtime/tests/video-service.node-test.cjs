@@ -117,6 +117,7 @@ async function service(t, options = {}) {
     killImpl: options.killImpl || (() => {}),
     fetchImpl: options.fetchImpl,
     simReadyMs: options.simReadyMs,
+    ...(options.maxRunningJobs ? { maxRunningJobs: options.maxRunningJobs } : {}),
   });
   t.after(() => svc.close());
   return { svc, repo, root, settings, policy };
@@ -263,6 +264,147 @@ test("new simulator state or a new recording starts a new job", async (t) => {
   const rebuilt = await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch" })));
   assert.notEqual(rebuilt.jobId, built.jobId);
   assert.equal(engine.calls.filter((c) => c.op === "build").length, 2);
+});
+
+test("a new recording, narration, music or sfx file starts a new build", async (t) => {
+  const engine = fakeEngine({
+    chrome: async () => ({}),
+    build: async ({ work }) => {
+      fs.mkdirSync(path.join(work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(work, "out", "a.mp4"), "x");
+      fs.writeFileSync(path.join(work, "out", "a.srt"), "x");
+      return { mp4: "out/a.mp4", srt: "out/a.srt" };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const first = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(first.state, "succeeded");
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, first.jobId);
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  let previous = first.jobId;
+  for (const file of ["rec/s1/frames.json", "audio/vo/s1.wav", "music/track.wav", "sfx/chime_1.wav"]) {
+    fs.mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
+    fs.writeFileSync(path.join(work, file), file);
+    const next = structured(await svc.call("video_cut_build", { slug: "launch" }));
+    assert.notEqual(next.jobId, previous, `${file} did not start a new build`);
+    previous = next.jobId;
+  }
+  // Build outputs are not inputs.
+  fs.writeFileSync(path.join(work, "out", "a.mp4"), "xy");
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, previous);
+});
+
+test("a build on changed inputs replaces the one still running; it never runs twice at once", async (t) => {
+  let active = 0;
+  let most = 0;
+  const engine = fakeEngine({
+    build: (_options, ctx) => {
+      active += 1;
+      most = Math.max(most, active);
+      return new Promise((_resolve, reject) =>
+        ctx.signal.addEventListener("abort", () => {
+          active -= 1;
+          reject(new Error("aborted"));
+        }),
+      );
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const first = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(first.state, "running");
+  // The same inputs attach to the running build.
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, first.jobId);
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "rec", "s1"), { recursive: true });
+  fs.writeFileSync(path.join(work, "rec", "s1", "frames.json"), "[]");
+  const second = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.notEqual(second.jobId, first.jobId);
+  const old = structured(await svc.call("video_job_status", { jobId: first.jobId }));
+  assert.equal(old.state, "cancelled");
+  assert.equal(old.error.code, "video_job_superseded");
+  assert.equal(structured(await svc.call("video_job_status", { jobId: second.jobId })).state, "running");
+  assert.equal(most, 1);
+  svc.cancelAll("test_done");
+});
+
+test("full and audio-only builds queue in one lane; a newer build replaces only its own mode", async (t) => {
+  let active = 0;
+  let most = 0;
+  const engine = fakeEngine({
+    build: (_options, ctx) => {
+      active += 1;
+      most = Math.max(most, active);
+      return new Promise((_resolve, reject) => {
+        // Stop asynchronously, so a queued build really waits.
+        const stop = () =>
+          setTimeout(() => {
+            active -= 1;
+            reject(new Error("aborted"));
+          }, 5);
+        if (ctx.signal.aborted) stop();
+        else ctx.signal.addEventListener("abort", stop);
+      });
+    },
+  });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const status = async (jobId) => structured(await svc.call("video_job_status", { jobId })).state;
+  const { svc } = await service(t, { engine });
+  const full = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(full.state, "running");
+  // An audio-only build is queued behind the running full build: the call
+  // returns at once, the full build is not cancelled, and only one runs.
+  const audio = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true }));
+  assert.notEqual(audio.jobId, full.jobId);
+  assert.equal(audio.state, "running");
+  assert.equal(await status(full.jobId), "running");
+  await sleep(20);
+  assert.equal(engine.calls.filter((c) => c.op === "build").length, 1);
+  // New inputs: concurrent full and audio-only builds each replace their own
+  // mode and queue in order, so builds never overlap.
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "rec", "s1"), { recursive: true });
+  fs.writeFileSync(path.join(work, "rec", "s1", "frames.json"), "[]");
+  const [a, b] = await Promise.all([
+    svc.call("video_cut_build", { slug: "launch" }),
+    svc.call("video_cut_build", { slug: "launch", audioOnly: true }),
+  ]);
+  assert.equal(await status(full.jobId), "cancelled");
+  assert.equal(await status(audio.jobId), "cancelled");
+  assert.equal(await status(structured(a).jobId), "running");
+  assert.equal(await status(structured(b).jobId), "running");
+  await sleep(50);
+  assert.equal(active, 1);
+  assert.equal(most, 1);
+  svc.cancelAll("test_done");
+});
+
+test("a queued build takes no running slot, and its time limit starts when it runs", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({
+    build: async (options) => {
+      await gate.promise;
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "a.mp4"), "x");
+      fs.writeFileSync(path.join(options.work, "out", "a.srt"), "x");
+      return { mp4: "out/a.mp4", srt: "out/a.srt" };
+    },
+  });
+  // Two running slots and a 60 ms job limit.
+  const { svc } = await service(t, { engine, jobLimitMs: 60, maxRunningJobs: 2 });
+  const status = async (jobId) => structured(await svc.call("video_job_status", { jobId }));
+  const full = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  const audio = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true }));
+  assert.equal(audio.state, "running");
+  // The queued audio-only build leaves the second slot free.
+  const other = structured(await svc.call("video_music_render", { slug: "launch", strudel: "s('bd')" }));
+  assert.notEqual(other.error?.code, "video_job_busy");
+  // The full build hits its own limit; the queued one only starts afterwards
+  // and gets a fresh limit, so it is still going right after its start.
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal((await status(full.jobId)).state, "cancelled");
+  assert.equal((await status(audio.jobId)).state, "running");
+  gate.resolve();
+  svc.cancelAll("test_done");
 });
 
 test("video_job_status long-polls up to 60 s and returns on the terminal state", async (t) => {

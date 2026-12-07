@@ -29,6 +29,7 @@ import {
 import {
   compileSteps,
   GENERATED,
+  MAX_UPLOAD_BYTES,
   RECORD_TS,
   sceneModule,
   StepError,
@@ -375,6 +376,89 @@ describe("scene-compile", () => {
       'await page.getByLabel("Quantity 2").first().fill("")',
       'await s.type("12", 40, 95)',
     ])
+  })
+
+  test("upload answers the file chooser with a generated file, never a path", () => {
+    expect(
+      compileSteps([
+        {
+          upload: { role: "button", name: "choose a file" },
+          file: {
+            name: "chatgpt-export.zip",
+            mimeType: "application/zip",
+            sizeBytes: 1024,
+          },
+        },
+        {
+          upload: { testId: "drop" },
+          file: { name: "notes.md" },
+          ms: 500,
+          pause: 90,
+        },
+      ])
+    ).toEqual([
+      'await s.upload(page.getByRole("button", {"name":"choose a file"}).first(), {"name":"chatgpt-export.zip","mimeType":"application/zip","sizeBytes":1024})',
+      'await s.upload(page.getByTestId("drop").first(), {"name":"notes.md"}, 500, 90)',
+    ])
+    const bad: [unknown, string][] = [
+      [[{ upload: { testId: "x" } }], "must be {name"],
+      [
+        [{ upload: { testId: "x" }, file: { name: "../../etc/passwd" } }],
+        "plain file name",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "/etc/passwd" } }],
+        "plain file name",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: ".env" } }],
+        "plain file name",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "a.zip", path: "/x" } }],
+        "path is not allowed",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "a.zip", sizeBytes: -1 } }],
+        "whole number",
+      ],
+      [
+        [
+          {
+            upload: { testId: "x" },
+            file: { name: "a.zip", sizeBytes: 2 ** 40 },
+          },
+        ],
+        "whole number",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "a.zip", mimeType: "zip" } }],
+        "media type",
+      ],
+      [
+        [
+          {
+            upload: { testId: "x" },
+            file: { name: "a.zip", sizeBytes: MAX_UPLOAD_BYTES + 1 },
+          },
+        ],
+        "whole number",
+      ],
+    ]
+    for (const [steps, msg] of bad)
+      expect(() => compileSteps(steps)).toThrow(msg)
+    // Media types are case-insensitive and compile lowercased.
+    expect(
+      compileSteps([
+        {
+          upload: { testId: "x" },
+          file: { name: "a.png", mimeType: "image/PNG" },
+        },
+      ])
+    ).toEqual([
+      'await s.upload(page.getByTestId("x").first(), {"name":"a.png","mimeType":"image/png"})',
+    ])
+    expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024)
   })
 
   test("strings are literals, never code", () => {
