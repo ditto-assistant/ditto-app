@@ -26,6 +26,7 @@
     "packages/video-engine/src/render-chrome.ts",
     ".ditto/videos/*/record.ts",
     ".ditto/videos/*/scenes/**",
+    ".ditto/videos/*/video.json",
     "scripts/tests/fixtures/documents/commonmark-0.31.2.json",
     "public/assets/brand-kit/fonts/verification.json",
     "**/*.generated.json",
