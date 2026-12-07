@@ -649,10 +649,23 @@ describe.skipIf(!hasChromium())(
       )
       expect(ev1.map((e: { type: string }) => e.type)).toEqual([
         "url",
+        "cursor",
         "click",
         "success",
       ])
       expect(ev1[0].data).toBe("app.example.test")
+      // The cursor event carries where it went and what it pointed at, for reframe.
+      expect(ev1[1].data).toMatchObject({
+        x: expect.any(Number),
+        y: expect.any(Number),
+        ms: expect.any(Number),
+        box: {
+          x: expect.any(Number),
+          y: expect.any(Number),
+          w: expect.any(Number),
+          h: expect.any(Number),
+        },
+      })
       const ev2 = JSON.parse(
         readFileSync(join(dir, "rec/s2/events.json"), "utf8")
       )

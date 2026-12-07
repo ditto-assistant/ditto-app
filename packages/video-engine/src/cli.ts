@@ -29,6 +29,13 @@ import {
   relativeFile,
   validateManifest,
 } from "./manifest-patch"
+import {
+  ASPECTS,
+  type Aspect,
+  ReframeError,
+  reframe,
+  thumbnail,
+} from "./reframe"
 import { compileSceneFile, StepError } from "./scene-compile"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -113,6 +120,8 @@ const COMMANDS = {
     values: ["--at", "--out", "--max-bytes"],
     required: ["--at", "--out"],
   },
+  reframe: { flags: [], values: ["--aspect"], required: ["--aspect"] },
+  thumbnail: { flags: [], values: ["--at"] },
   voices: {
     flags: [],
     values: ["--provider", "--language", "--key-file"],
@@ -133,6 +142,8 @@ commands:
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
+  reframe         narrow cut following the cursor    --aspect <9:16|1:1>  -> <work>/out/<output>-9x16.mp4 + .srt
+  thumbnail       1280x720 and 720x1280 cover JPEGs  [--at <seconds>]    (default: the longest scene's midpoint)
 
   video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
   video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
@@ -234,6 +245,19 @@ export function parseArgs(argv: string[]): Args {
       "--scenario must be letters, digits, - and _",
       2
     )
+  }
+  if (
+    values["--aspect"] !== undefined &&
+    !Object.hasOwn(ASPECTS, values["--aspect"])
+  ) {
+    throw new EngineError("usage", "--aspect must be 9:16 or 1:1", 2)
+  }
+  if (
+    command === "thumbnail" &&
+    values["--at"] !== undefined &&
+    !/^\d+(\.\d+)?$/.test(values["--at"])
+  ) {
+    throw new EngineError("usage", "--at must be a number of seconds", 2)
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
     throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
@@ -720,6 +744,30 @@ async function execute(a: Args): Promise<unknown> {
         })
       } catch (e) {
         if (e instanceof InspectError)
+          throw new EngineError(e.code, e.message, e.exitCode)
+        throw e
+      }
+    }
+    case "reframe":
+    case "thumbnail": {
+      need("ffmpeg", "ffprobe")
+      try {
+        return a.command === "reframe"
+          ? reframe({
+              work: a.work,
+              manifest: m,
+              aspect: a.values["--aspect"] as Aspect,
+            })
+          : thumbnail({
+              work: a.work,
+              manifest: m,
+              at:
+                a.values["--at"] === undefined
+                  ? undefined
+                  : Number(a.values["--at"]),
+            })
+      } catch (e) {
+        if (e instanceof ReframeError)
           throw new EngineError(e.code, e.message, e.exitCode)
         throw e
       }
