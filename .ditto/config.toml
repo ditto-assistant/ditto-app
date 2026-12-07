@@ -20,6 +20,7 @@ scenarios = [
   "workflow-from-chat",
   "workflow-recommendations",
   "notifications",
+  "publish-a-link",
 ]
 
 [simulator.policy]

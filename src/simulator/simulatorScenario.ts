@@ -71,6 +71,10 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * with Sam, and Sam subscribing to it and asking his own Ditto
  * (see scenarios/shareMemory.ts).
  *
+ * `?scenario=publish-a-link` is Maya's account with a handful of everyday
+ * documents in Files in place of the QA corpus, the newest a trip plan she
+ * publishes to a public link (see scenarios/publishALink.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -95,6 +99,7 @@ export type SimulatorScenario =
   | "wide-csv"
   | "share-memory"
   | "share-memory-friend"
+  | "publish-a-link"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -116,6 +121,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "wide-csv",
   "share-memory",
   "share-memory-friend",
+  "publish-a-link",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
@@ -213,4 +219,9 @@ export function isWorkflowsDocsScenario(): boolean {
 export function resetSimulatorScenarioCache(): void {
   cached = null
   demoCached = null
+}
+
+/** Maya's Files hold a short everyday set; see scenarios/publishALink.ts. */
+export function isPublishALinkScenario(): boolean {
+  return simulatorScenario() === "publish-a-link"
 }

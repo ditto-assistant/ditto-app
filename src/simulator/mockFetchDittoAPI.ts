@@ -73,6 +73,10 @@ import {
 } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
+  publishALinkFiles,
+  publishALinkTimestamp,
+} from "./scenarios/publishALink"
+import {
   beginSimulatorRequest,
   decodeSimulatorBody,
   discardSimulatorRequest,
@@ -142,6 +146,7 @@ import { getSimulatorGoogleStatus } from "./mockGoogleState"
 import {
   isEmptyAccountScenario,
   isNewUserScenario,
+  isPublishALinkScenario,
   simulatorScenario,
   simulatorTermsState,
 } from "./simulatorScenario"
@@ -356,230 +361,246 @@ const makeArtifact = (
   ...overrides,
 })
 
-let simulatorArtifacts = [
-  makeArtifact(
-    "sim-artifact-markdown",
-    "reports/google-drive-access-rollout.md",
-    "Google Drive Access Rollout Memo",
-    simulatorArtifactContent
-  ),
-  makeArtifact(
-    "sim-artifact-short",
-    "plans/launch-partner-checklist.md",
-    "Launch Partner Checklist",
-    "# Launch Partner Checklist\n\n- Confirm the exact workspace-memory workflow.\n- Capture screenshots for the verification packet.\n- Assign one owner for compliance follow-up.\n- Decide whether the ask belongs in the investor update.",
-    { agentId: "sim-history-long" }
-  ),
-  makeArtifact(
-    "sim-bookmark-1",
-    "bookmarks/sim-pair-1-drive-scope-decision.bookmark",
-    "Drive scope decision",
-    "",
-    {
-      artifactType: "bookmark",
-      fileType: "bookmark",
-      contentType: "application/vnd.ditto.bookmark+json",
-      editable: false,
-      totalLines: 0,
-      sizeBytes: 0,
-      metadata: {
-        conversationId: "sim-pair-1",
-        userMessage: "Drive scope decision",
-        assistantMessage:
-          "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
-        source: "simulator",
-      },
-    }
-  ),
-  makeArtifact(
-    "sim-image-1",
-    "uploads/memory-map-sketch.png",
-    "Memory map sketch",
-    "",
-    {
-      artifactType: "attachment",
-      fileType: "png",
-      contentType: "image/png",
-      editable: false,
-      totalLines: 0,
-      sizeBytes: 0,
-      downloadURL: "/assets/simulator/memory-map-sketch.png",
-      fileURL: "/assets/simulator/memory-map-sketch.png",
-      previewURL: "/assets/simulator/memory-map-sketch.png",
-      originalFilename: "memory-map-sketch.png",
-      messageRole: "input",
-      metadata: { source: "simulator", kind: "image" },
-    }
-  ),
-  makeArtifact(
-    "sim-telegram-brief",
-    "telegram/shared/launch-brief.md",
-    "Launch brief from Telegram",
-    "# Launch brief\n\nShared by the connected Telegram agent.",
-    {
-      agentId: SIM_TELEGRAM_AGENT_ID,
-      createdAt: simulatorOlderArtifactTimestamp,
-      updatedAt: simulatorOlderArtifactTimestamp,
-      metadata: { source: "telegram", kind: "shared" },
-    }
-  ),
-  makeArtifact(
-    "sim-telegram-image",
-    "telegram/generated/memory-map.png",
-    "Telegram memory map",
-    "",
-    {
-      agentId: SIM_TELEGRAM_AGENT_ID,
-      createdAt: simulatorOlderArtifactTimestamp,
-      updatedAt: simulatorOlderArtifactTimestamp,
-      artifactType: "image_generation",
-      fileType: "png",
-      contentType: "image/png",
-      editable: false,
-      totalLines: 0,
-      sizeBytes: 0,
-      downloadURL: "/assets/simulator/memory-map-sketch.png",
-      fileURL: "/assets/simulator/memory-map-sketch.png",
-      previewURL: "/assets/simulator/memory-map-sketch.png",
-      originalFilename: "memory-map.png",
-      metadata: { source: "telegram", kind: "generated" },
-    }
-  ),
-  makeArtifact(
-    "78de8810-a4a9-4022-b6fc-2a27f88635bc",
-    "uploads/attachment-preview.png",
-    "Attachment preview image",
-    "",
-    {
-      artifactType: "attachment",
-      fileType: "png",
-      contentType: "image/png",
-      editable: false,
-      originalFilename: "attachment-preview.png",
-      fileURL: "/assets/simulator/memory-map-sketch.png",
-      previewURL: "/assets/simulator/memory-map-sketch.png",
-    }
-  ),
-  makeArtifact(
-    "1126babb-9f20-4128-95d3-3fa464c94b28",
-    "notes/attachment-preview.md",
-    "Attachment preview note",
-    "# Attachment preview\n\nThis note verifies that file mentions open the original artifact."
-  ),
-  // A DittoCode app project (mirrors real runner output: .md-wrapped files
-  // sharing metadata.projectDir), so the Files → Projects grid and the
-  // open-project flow are exercisable in the simulator.
-  ...[
-    [
-      "index.html",
-      "<!doctype html><html><body><h1>Sim Chat Agent</h1></body></html>",
-    ],
-    ["app.js", "console.log('sim chat agent')"],
-    ["server.py", "print('sim chat agent')"],
-    ["requirements.txt", "flask"],
-    ["start.sh", "python server.py"],
-    ["README.md", "# Sim Chat Agent"],
-  ].map(([file, content]) =>
+// ?scenario=publish-a-link: only a few everyday documents, newest first.
+const publishALinkArtifacts = () =>
+  publishALinkFiles.map((file) =>
+    makeArtifact(file.id, file.path, file.title, file.content, {
+      createdAt: publishALinkTimestamp(file.ageMinutes),
+      updatedAt: publishALinkTimestamp(file.ageMinutes),
+      sourcePairID: `${file.id}-pair`,
+    })
+  )
+
+let simulatorArtifacts = isPublishALinkScenario()
+  ? publishALinkArtifacts()
+  : defaultSimulatorArtifacts()
+
+function defaultSimulatorArtifacts(): SimulatorArtifact[] {
+  return [
     makeArtifact(
-      `sim-project-${file.replace(/[^a-z0-9]+/gi, "-")}`,
-      file === "README.md"
-        ? `sim-chat-agent/${file}`
-        : `sim-chat-agent/${file}.md`,
-      `sim-chat-agent/${file}`,
-      content,
+      "sim-artifact-markdown",
+      "reports/google-drive-access-rollout.md",
+      "Google Drive Access Rollout Memo",
+      simulatorArtifactContent
+    ),
+    makeArtifact(
+      "sim-artifact-short",
+      "plans/launch-partner-checklist.md",
+      "Launch Partner Checklist",
+      "# Launch Partner Checklist\n\n- Confirm the exact workspace-memory workflow.\n- Capture screenshots for the verification packet.\n- Assign one owner for compliance follow-up.\n- Decide whether the ask belongs in the investor update.",
+      { agentId: "sim-history-long" }
+    ),
+    makeArtifact(
+      "sim-bookmark-1",
+      "bookmarks/sim-pair-1-drive-scope-decision.bookmark",
+      "Drive scope decision",
+      "",
       {
+        artifactType: "bookmark",
+        fileType: "bookmark",
+        contentType: "application/vnd.ditto.bookmark+json",
+        editable: false,
+        totalLines: 0,
+        sizeBytes: 0,
         metadata: {
+          conversationId: "sim-pair-1",
+          userMessage: "Drive scope decision",
+          assistantMessage:
+            "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
           source: "simulator",
-          project: "Sim Chat Agent",
-          projectDescription: "Simulator seed for the Projects grid",
-          projectDir: "sim-chat-agent",
-          projectType: "app",
-          entrypoint: "index.html",
-          // Unpublish reads the service name off the URL the way it reads a
-          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal), and
-          // the Live App view only accepts a Cloud Run-shaped URL
-          // (deployedAppFrameURL), so keep this one real-shaped.
-          serviceUrl: "https://ditto-app-5c1a9e27d04b-uc.a.run.app",
         },
       }
-    )
-  ),
-  // Agent-written docs nest several levels deep, so the Docs tree needs real
-  // depth to browse: sibling subfolders under one root plus a single-child
-  // chain that collapses into one row.
-  ...[
-    ["notes/ditto-app/AGENTS.md", "# Agents\n\nHouse rules for this repo."],
-    ["notes/ditto-app/README.md", "# Ditto App\n\nStart here."],
-    ["notes/ditto-app/cmd/worker/queue.md", "# Queue\n\nDrains agent jobs."],
-    ["notes/ditto-app/cmd/worker/retries.md", "# Retries\n\nBackoff policy."],
-    ["notes/ditto-app/cmd/share/links.md", "# Links\n\nShare link format."],
-    ["notes/ditto-app/cmd/share/scopes.md", "# Scopes\n\nWho can read what."],
-    [
-      "notes/ditto-app/skills/impeccable/checklist.md",
-      "# Checklist\n\n- Hierarchy\n- Contrast\n- Motion",
-    ],
-    [
-      "notes/ditto-app/skills/impeccable/review.md",
-      "# Review\n\nWhat to look at first.",
-    ],
-  ].map(([path, content]) =>
+    ),
     makeArtifact(
-      `sim-nested-${path.replace(/[^a-z0-9]+/gi, "-")}`,
-      path,
-      path.slice(path.lastIndexOf("/") + 1),
-      content
-    )
-  ),
-  // Files the user made by talking to Ditto inside a Slack thread. Aged with
-  // the Telegram pair above so they land on page TWO of the Files feed.
-  ...[
-    ["slack/launch-week/standup-notes.md", "Standup notes"],
-    ["slack/launch-week/rollback-plan.md", "Rollback plan"],
-  ].map(([path, title]) =>
-    makeArtifact(
-      `sim-slack-${path.replace(/[^a-z0-9]+/gi, "-")}`,
-      path,
-      title,
-      `# ${title}\n\nWritten with Ditto inside #launch-week.`,
+      "sim-image-1",
+      "uploads/memory-map-sketch.png",
+      "Memory map sketch",
+      "",
       {
-        agentId: SIM_SLACK_AGENT_ID,
+        artifactType: "attachment",
+        fileType: "png",
+        contentType: "image/png",
+        editable: false,
+        totalLines: 0,
+        sizeBytes: 0,
+        downloadURL: "/assets/simulator/memory-map-sketch.png",
+        fileURL: "/assets/simulator/memory-map-sketch.png",
+        previewURL: "/assets/simulator/memory-map-sketch.png",
+        originalFilename: "memory-map-sketch.png",
+        messageRole: "input",
+        metadata: { source: "simulator", kind: "image" },
+      }
+    ),
+    makeArtifact(
+      "sim-telegram-brief",
+      "telegram/shared/launch-brief.md",
+      "Launch brief from Telegram",
+      "# Launch brief\n\nShared by the connected Telegram agent.",
+      {
+        agentId: SIM_TELEGRAM_AGENT_ID,
         createdAt: simulatorOlderArtifactTimestamp,
         updatedAt: simulatorOlderArtifactTimestamp,
-        metadata: { source: "slack" },
+        metadata: { source: "telegram", kind: "shared" },
       }
-    )
-  ),
-  // ?scenario=wide-csv: a CSV far wider than any viewport (ditto-app#2104).
-  ...(simulatorScenario() === "wide-csv"
-    ? [
-        makeArtifact(
-          WIDE_CSV_ARTIFACT_ID,
-          WIDE_CSV_PATH,
-          "Launch night cue sheet",
-          wideCsvContent(),
-          {
-            artifactType: "csv",
-            fileType: "csv",
-            contentType: "text/csv; charset=utf-8",
-            originalFilename: "launch-night-cue-sheet.csv",
-          }
-        ),
-      ]
-    : []),
-  // One full keyset page of Main Agent docs. Without these every agent's files
-  // fit on page one, and no simulator scenario can reach the state real
-  // accounts are permanently in: a filter judging the whole corpus from the
-  // first 100 rows. Kept deliberately tiny — these exist for their COUNT.
-  ...Array.from({ length: 120 }, (_, index) => {
-    const number = String(index + 1).padStart(3, "0")
-    return makeArtifact(
-      `sim-archive-note-${number}`,
-      `archive/decision-log-${number}.md`,
-      `Decision log ${number}`,
-      `# Decision log ${number}\n\nArchived Main Agent note.`
-    )
-  }),
-]
+    ),
+    makeArtifact(
+      "sim-telegram-image",
+      "telegram/generated/memory-map.png",
+      "Telegram memory map",
+      "",
+      {
+        agentId: SIM_TELEGRAM_AGENT_ID,
+        createdAt: simulatorOlderArtifactTimestamp,
+        updatedAt: simulatorOlderArtifactTimestamp,
+        artifactType: "image_generation",
+        fileType: "png",
+        contentType: "image/png",
+        editable: false,
+        totalLines: 0,
+        sizeBytes: 0,
+        downloadURL: "/assets/simulator/memory-map-sketch.png",
+        fileURL: "/assets/simulator/memory-map-sketch.png",
+        previewURL: "/assets/simulator/memory-map-sketch.png",
+        originalFilename: "memory-map.png",
+        metadata: { source: "telegram", kind: "generated" },
+      }
+    ),
+    makeArtifact(
+      "78de8810-a4a9-4022-b6fc-2a27f88635bc",
+      "uploads/attachment-preview.png",
+      "Attachment preview image",
+      "",
+      {
+        artifactType: "attachment",
+        fileType: "png",
+        contentType: "image/png",
+        editable: false,
+        originalFilename: "attachment-preview.png",
+        fileURL: "/assets/simulator/memory-map-sketch.png",
+        previewURL: "/assets/simulator/memory-map-sketch.png",
+      }
+    ),
+    makeArtifact(
+      "1126babb-9f20-4128-95d3-3fa464c94b28",
+      "notes/attachment-preview.md",
+      "Attachment preview note",
+      "# Attachment preview\n\nThis note verifies that file mentions open the original artifact."
+    ),
+    // A DittoCode app project (mirrors real runner output: .md-wrapped files
+    // sharing metadata.projectDir), so the Files → Projects grid and the
+    // open-project flow are exercisable in the simulator.
+    ...[
+      [
+        "index.html",
+        "<!doctype html><html><body><h1>Sim Chat Agent</h1></body></html>",
+      ],
+      ["app.js", "console.log('sim chat agent')"],
+      ["server.py", "print('sim chat agent')"],
+      ["requirements.txt", "flask"],
+      ["start.sh", "python server.py"],
+      ["README.md", "# Sim Chat Agent"],
+    ].map(([file, content]) =>
+      makeArtifact(
+        `sim-project-${file.replace(/[^a-z0-9]+/gi, "-")}`,
+        file === "README.md"
+          ? `sim-chat-agent/${file}`
+          : `sim-chat-agent/${file}.md`,
+        `sim-chat-agent/${file}`,
+        content,
+        {
+          metadata: {
+            source: "simulator",
+            project: "Sim Chat Agent",
+            projectDescription: "Simulator seed for the Projects grid",
+            projectDir: "sim-chat-agent",
+            projectType: "app",
+            entrypoint: "index.html",
+            // Unpublish reads the service name off the URL the way it reads a
+            // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal), and
+            // the Live App view only accepts a Cloud Run-shaped URL
+            // (deployedAppFrameURL), so keep this one real-shaped.
+            serviceUrl: "https://ditto-app-5c1a9e27d04b-uc.a.run.app",
+          },
+        }
+      )
+    ),
+    // Agent-written docs nest several levels deep, so the Docs tree needs real
+    // depth to browse: sibling subfolders under one root plus a single-child
+    // chain that collapses into one row.
+    ...[
+      ["notes/ditto-app/AGENTS.md", "# Agents\n\nHouse rules for this repo."],
+      ["notes/ditto-app/README.md", "# Ditto App\n\nStart here."],
+      ["notes/ditto-app/cmd/worker/queue.md", "# Queue\n\nDrains agent jobs."],
+      ["notes/ditto-app/cmd/worker/retries.md", "# Retries\n\nBackoff policy."],
+      ["notes/ditto-app/cmd/share/links.md", "# Links\n\nShare link format."],
+      ["notes/ditto-app/cmd/share/scopes.md", "# Scopes\n\nWho can read what."],
+      [
+        "notes/ditto-app/skills/impeccable/checklist.md",
+        "# Checklist\n\n- Hierarchy\n- Contrast\n- Motion",
+      ],
+      [
+        "notes/ditto-app/skills/impeccable/review.md",
+        "# Review\n\nWhat to look at first.",
+      ],
+    ].map(([path, content]) =>
+      makeArtifact(
+        `sim-nested-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+        path,
+        path.slice(path.lastIndexOf("/") + 1),
+        content
+      )
+    ),
+    // Files the user made by talking to Ditto inside a Slack thread. Aged with
+    // the Telegram pair above so they land on page TWO of the Files feed.
+    ...[
+      ["slack/launch-week/standup-notes.md", "Standup notes"],
+      ["slack/launch-week/rollback-plan.md", "Rollback plan"],
+    ].map(([path, title]) =>
+      makeArtifact(
+        `sim-slack-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+        path,
+        title,
+        `# ${title}\n\nWritten with Ditto inside #launch-week.`,
+        {
+          agentId: SIM_SLACK_AGENT_ID,
+          createdAt: simulatorOlderArtifactTimestamp,
+          updatedAt: simulatorOlderArtifactTimestamp,
+          metadata: { source: "slack" },
+        }
+      )
+    ),
+    // ?scenario=wide-csv: a CSV far wider than any viewport (ditto-app#2104).
+    ...(simulatorScenario() === "wide-csv"
+      ? [
+          makeArtifact(
+            WIDE_CSV_ARTIFACT_ID,
+            WIDE_CSV_PATH,
+            "Launch night cue sheet",
+            wideCsvContent(),
+            {
+              artifactType: "csv",
+              fileType: "csv",
+              contentType: "text/csv; charset=utf-8",
+              originalFilename: "launch-night-cue-sheet.csv",
+            }
+          ),
+        ]
+      : []),
+    // One full keyset page of Main Agent docs. Without these every agent's files
+    // fit on page one, and no simulator scenario can reach the state real
+    // accounts are permanently in: a filter judging the whole corpus from the
+    // first 100 rows. Kept deliberately tiny — these exist for their COUNT.
+    ...Array.from({ length: 120 }, (_, index) => {
+      const number = String(index + 1).padStart(3, "0")
+      return makeArtifact(
+        `sim-archive-note-${number}`,
+        `archive/decision-log-${number}.md`,
+        `Decision log ${number}`,
+        `# Decision log ${number}\n\nArchived Main Agent note.`
+      )
+    }),
+  ]
+}
 
 /** Artifact state shared with src/simulator/routes (bytes, project writes). */
 export const simulatorArtifactsSnapshot = (): readonly SimulatorArtifact[] =>
