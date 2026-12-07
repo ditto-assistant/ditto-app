@@ -18,7 +18,7 @@ casita on Calle Reforma unless it says otherwise.
 
 ## At a glance
 
-| | |
+| What | Plan |
 | --- | --- |
 | Dates | Thu Mar 12 to Mon Mar 16 |
 | Stay | Casita off Calle Reforma, 2 rooms, check-in after 3 pm |

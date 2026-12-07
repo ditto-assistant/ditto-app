@@ -1,6 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isPublishALinkScenario } from "./simulatorScenario"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
@@ -208,7 +209,10 @@ function scopedSessions(
   status: SidebarStatus = "active"
 ) {
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === status
+    (session) =>
+      session.status === status &&
+      // publish-a-link films a personal account with no chat apps connected.
+      (!isPublishALinkScenario() || providerFor(session) === "ditto")
   )
 }
 
