@@ -454,9 +454,75 @@ describe("LocalComputerTabContent", () => {
     })
     fireEvent.click(screen.getByTestId("local-computer-open-browser"))
     await waitFor(() => {
+      expect(
+        screen.getByTestId("local-browser-dock-setting")
+      ).toBeInTheDocument()
       expect(screen.getByTestId("panel-browser-companion")).toBeInTheDocument()
       expect(screen.getByTestId("panel-browser-import")).toBeInTheDocument()
     })
+  })
+
+  it("toggles 'Dock browser inside Ditto' (default ON) and launches docked or standalone accordingly", async () => {
+    installDesktopMock()
+    const launch = vi.fn().mockResolvedValue({
+      ok: true,
+      value: { browserName: "Google Chrome", running: true },
+    })
+    const setDockEnabled = vi.fn().mockResolvedValue({
+      ok: true,
+      value: { dockEnabled: false, mode: "undocked", docked: false },
+    })
+    const dockOpen = vi.fn().mockResolvedValue({
+      ok: true,
+      value: { dockEnabled: true, mode: "docked", docked: true },
+    })
+    window.dittoDesktop!.localBrowser = {
+      status: vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          browserName: "Google Chrome",
+          running: false,
+          dockEnabled: true,
+        },
+      }),
+      dockStatus: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { dockEnabled: true, mode: "idle", docked: false },
+      }),
+      setDockEnabled,
+      dockOpen,
+      launch,
+      close: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: false },
+      }),
+      onStatus: vi.fn(() => () => {}),
+      onDockStatus: vi.fn(() => () => {}),
+    } as unknown as NonNullable<Window["dittoDesktop"]>["localBrowser"]
+
+    mocks.features = { obsidian: true, ditto_edge: true, local_computers: true }
+    render(() => <LocalComputerTabContent />)
+    flush()
+
+    fireEvent.click(await screen.findByTestId("local-computer-open-browser"))
+    const toggle = await screen.findByRole("switch", {
+      name: "Dock browser inside Ditto",
+    })
+    expect(toggle).toBeChecked()
+
+    // Turning the setting off persists dockEnabled=false via IPC.
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(setDockEnabled).toHaveBeenCalledWith(false)
+      expect(toggle).not.toBeChecked()
+      expect(
+        screen.getByTestId("local-browser-drawer-launch")
+      ).not.toBeDisabled()
+    })
+
+    // Launching while undocked calls standalone launch({ appMode: false }).
+    fireEvent.click(screen.getByTestId("local-browser-drawer-launch"))
+    await waitFor(() => expect(launch).toHaveBeenCalledWith({ appMode: false }))
   })
 
   it("shows Video Studio only with the video_studio flag and the Desktop bridge", async () => {

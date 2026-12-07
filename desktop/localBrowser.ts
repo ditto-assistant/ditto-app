@@ -1,4 +1,10 @@
-import { app, BrowserWindow, ipcMain } from "electron"
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  screen,
+  systemPreferences,
+} from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -9,6 +15,8 @@ export const LOCAL_BROWSER_IMPORT_PROGRESS_CHANNEL =
   "desktop:local-browser-import-progress"
 export const LOCAL_BROWSER_COMPANION_EVENT_CHANNEL =
   "desktop:local-browser-companion-event"
+export const LOCAL_BROWSER_DOCK_EVENT_CHANNEL =
+  "desktop:local-browser-dock-event"
 
 export type BrowserWindowState = "normal" | "minimized" | "fullscreen"
 
@@ -101,6 +109,45 @@ export interface BrowserCompanionBridgeLike {
   close(): Promise<void>
 }
 
+export interface DockControllerLike {
+  getPreference(): { dockEnabled: boolean }
+  setDockEnabled(enabled: boolean): Promise<unknown>
+  status(): { docked?: boolean; dockEnabled?: boolean; [key: string]: unknown }
+  attachHostWindow(hostWindow: BrowserWindow, screenAdapter: unknown): void
+  handleRuntimeStatusChange(rtStatus: unknown): void
+  handleSpaceChange(): void
+  setInputFocusSuppressed(suppressed: boolean): void
+  updateContentRect(rect: {
+    x: number
+    y: number
+    width: number
+    height: number
+    zoomFactor?: number
+  }): unknown
+  dock(options?: {
+    initialUrl?: string
+    contentRect?: {
+      x: number
+      y: number
+      width: number
+      height: number
+      zoomFactor?: number
+    }
+    binaryPath?: string
+  }): Promise<unknown>
+  undock(options?: { persistPreference?: boolean }): Promise<unknown>
+  closeDocked(): Promise<unknown>
+  refreshTabs(): Promise<unknown>
+  newTab(url?: string): Promise<unknown>
+  activateTab(targetId: string): Promise<unknown>
+  closeTab(targetId?: string): Promise<unknown>
+  navigate(url: string, targetId?: string): Promise<unknown>
+  goBack(targetId?: string): Promise<unknown>
+  goForward(targetId?: string): Promise<unknown>
+  reload(targetId?: string): Promise<unknown>
+  dispose(): void
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
@@ -144,6 +191,8 @@ export function registerLocalBrowser(
   let driver: LocalBrowserDriverLike | undefined
   let importer: BrowserProfileImporterLike | undefined
   let companion: BrowserCompanionBridgeLike | undefined
+  let dock: DockControllerLike | undefined
+  let spaceSubscriptionId: number | null = null
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
   let activeImportOp: Promise<unknown> | null = null
@@ -177,6 +226,45 @@ export function registerLocalBrowser(
     }
   }
 
+  const emitDockStatus = (status: unknown) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
+        win.webContents.send(LOCAL_BROWSER_DOCK_EVENT_CHANNEL, status)
+      }
+    }
+  }
+
+  const unsubscribeSpaceChanges = () => {
+    if (
+      spaceSubscriptionId !== null &&
+      process.platform === "darwin" &&
+      typeof systemPreferences?.unsubscribeWorkspaceNotification === "function"
+    ) {
+      try {
+        systemPreferences.unsubscribeWorkspaceNotification(spaceSubscriptionId)
+      } catch {
+        // Ignore teardown failures.
+      }
+    }
+    spaceSubscriptionId = null
+  }
+
+  const attachHostWindowFromEvent = (
+    event: IpcMainInvokeEvent,
+    dockCtrl: DockControllerLike
+  ) => {
+    const senderWin = BrowserWindow.fromWebContents(event.sender)
+    const targetWin =
+      senderWin && !senderWin.isDestroyed()
+        ? senderWin
+        : BrowserWindow.getAllWindows().find(
+            (w) => !w.isDestroyed() && options.isAppContents(w.webContents)
+          )
+    if (targetWin && !targetWin.isDestroyed()) {
+      dockCtrl.attachHostWindow(targetWin, screen)
+    }
+  }
+
   const runtimeModulePath = (name: string) =>
     app.isPackaged
       ? join(app.getAppPath(), `desktop/runtime/src/${name}`)
@@ -196,6 +284,7 @@ export function registerLocalBrowser(
         onChange: (next: unknown) => {
           emitStatus(next)
           companion?.updateRuntimeStatus()
+          dock?.handleRuntimeStatusChange(next)
         },
         logError: options.logError,
       })
@@ -264,7 +353,40 @@ export function registerLocalBrowser(
         companion.updateRelayStatus(lastRelayStatus)
       }
     }
-    return { runtime, driver, importer, companion }
+    if (!dock) {
+      const { DockController } = options.nativeRequire(
+        runtimeModulePath("browser-dock-controller.cjs")
+      ) as {
+        DockController: new (
+          opts: Record<string, unknown>
+        ) => DockControllerLike
+      }
+      dock = new DockController({
+        runtime,
+        userDataDir: app.getPath("userData"),
+        platform: process.platform,
+        onChange: (next: unknown) => emitDockStatus(next),
+        logError: options.logError,
+      })
+      if (
+        spaceSubscriptionId === null &&
+        process.platform === "darwin" &&
+        typeof systemPreferences?.subscribeWorkspaceNotification === "function"
+      ) {
+        try {
+          spaceSubscriptionId =
+            systemPreferences.subscribeWorkspaceNotification(
+              "NSWorkspaceActiveSpaceDidChangeNotification",
+              () => {
+                dock?.handleSpaceChange()
+              }
+            )
+        } catch {
+          spaceSubscriptionId = null
+        }
+      }
+    }
+    return { runtime, driver, importer, companion, dock }
   }
 
   // If this Mac was revoked earlier (or crashed mid-wipe), complete profile wipe on boot.
@@ -335,6 +457,9 @@ export function registerLocalBrowser(
       )
       return
     }
+    unsubscribeSpaceChanges()
+    dock?.dispose()
+    dock = undefined
     // Wait for any in-flight import/clear operation to settle before wiping the
     // profile so revocation cannot race active writes or leave recreated files.
     const waitForImport = activeImportOp
@@ -428,6 +553,7 @@ export function registerLocalBrowser(
           driver: drv,
           importer: imp,
           companion: comp,
+          dock: dk,
         } = ensureInstances()
         switch (operation) {
           case "status": {
@@ -435,12 +561,15 @@ export function registerLocalBrowser(
             const policy = options.getLocalPolicy() as {
               status?: () => { browserControlEnabled?: boolean }
             }
+            const dockSnap = dk.status()
             return {
               ok: true,
               value: {
                 ...base,
                 browserControlEnabled:
                   policy?.status?.()?.browserControlEnabled === true,
+                dockEnabled: dk.getPreference().dockEnabled,
+                docked: dockSnap.docked === true,
               },
             }
           }
@@ -484,8 +613,13 @@ export function registerLocalBrowser(
             await drv.stopAutomation(reason)
             return { ok: true, value: rt.status() }
           }
-          case "close":
+          case "close": {
+            if (dk.status().docked) {
+              await dk.closeDocked()
+              return { ok: true, value: rt.status() }
+            }
             return { ok: true, value: await rt.close("user_closed") }
+          }
           case "wipe-profile": {
             if (revoking) {
               return {
@@ -530,6 +664,141 @@ export function registerLocalBrowser(
               ok: true,
               value: await rt.setWindowState(state, targetId),
             }
+          }
+          case "dock-status": {
+            attachHostWindowFromEvent(event, dk)
+            return { ok: true, value: dk.status() }
+          }
+          case "dock-set-enabled": {
+            attachHostWindowFromEvent(event, dk)
+            return {
+              ok: true,
+              value: await dk.setDockEnabled(Boolean(args[0])),
+            }
+          }
+          case "dock-open": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot open the docked browser while this device is being revoked.",
+              }
+            }
+            attachHostWindowFromEvent(event, dk)
+            const raw =
+              args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            const sanitizedBinary = raw.binaryPath
+              ? sanitizeRendererLaunchOptions(rt, {
+                  binaryPath: raw.binaryPath,
+                })
+              : ({ ok: true, value: {} as BrowserLaunchOptions } as const)
+            if (!sanitizedBinary.ok) return sanitizedBinary
+            const rawRect =
+              raw.contentRect &&
+              typeof raw.contentRect === "object" &&
+              !Array.isArray(raw.contentRect)
+                ? (raw.contentRect as Record<string, unknown>)
+                : null
+            const contentRect =
+              rawRect &&
+              typeof rawRect.x === "number" &&
+              typeof rawRect.y === "number" &&
+              typeof rawRect.width === "number" &&
+              typeof rawRect.height === "number"
+                ? {
+                    x: rawRect.x,
+                    y: rawRect.y,
+                    width: rawRect.width,
+                    height: rawRect.height,
+                    ...(typeof rawRect.zoomFactor === "number"
+                      ? { zoomFactor: rawRect.zoomFactor }
+                      : {}),
+                  }
+                : undefined
+            return {
+              ok: true,
+              value: await dk.dock({
+                initialUrl:
+                  typeof raw.initialUrl === "string" ? raw.initialUrl : "",
+                contentRect,
+                binaryPath: sanitizedBinary.value.binaryPath,
+              }),
+            }
+          }
+          case "dock-undock": {
+            attachHostWindowFromEvent(event, dk)
+            const raw =
+              args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            return {
+              ok: true,
+              value: await dk.undock({
+                persistPreference: raw.persistPreference === true,
+              }),
+            }
+          }
+          case "dock-close": {
+            return { ok: true, value: await dk.closeDocked() }
+          }
+          case "dock-set-rect": {
+            attachHostWindowFromEvent(event, dk)
+            const raw =
+              args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            return {
+              ok: true,
+              value: dk.updateContentRect({
+                x: Number(raw.x),
+                y: Number(raw.y),
+                width: Number(raw.width),
+                height: Number(raw.height),
+                ...(typeof raw.zoomFactor === "number"
+                  ? { zoomFactor: raw.zoomFactor }
+                  : {}),
+              }),
+            }
+          }
+          case "dock-set-input-focus": {
+            const suppressed = Boolean(args[0])
+            dk.setInputFocusSuppressed(suppressed)
+            return { ok: true, value: { suppressed } }
+          }
+          case "dock-tabs": {
+            return { ok: true, value: await dk.refreshTabs() }
+          }
+          case "dock-tab-new": {
+            const url = typeof args[0] === "string" ? args[0] : ""
+            return { ok: true, value: await dk.newTab(url) }
+          }
+          case "dock-tab-activate": {
+            const targetId = typeof args[0] === "string" ? args[0] : ""
+            return { ok: true, value: await dk.activateTab(targetId) }
+          }
+          case "dock-tab-close": {
+            const targetId = typeof args[0] === "string" ? args[0] : ""
+            return { ok: true, value: await dk.closeTab(targetId) }
+          }
+          case "dock-navigate": {
+            const url = typeof args[0] === "string" ? args[0] : ""
+            const targetId = typeof args[1] === "string" ? args[1] : ""
+            return { ok: true, value: await dk.navigate(url, targetId) }
+          }
+          case "dock-back": {
+            const targetId = typeof args[0] === "string" ? args[0] : ""
+            return { ok: true, value: await dk.goBack(targetId) }
+          }
+          case "dock-forward": {
+            const targetId = typeof args[0] === "string" ? args[0] : ""
+            return { ok: true, value: await dk.goForward(targetId) }
+          }
+          case "dock-reload": {
+            const targetId = typeof args[0] === "string" ? args[0] : ""
+            return { ok: true, value: await dk.reload(targetId) }
           }
           case "import-discover":
             return { ok: true, value: imp.discoverProfiles() }
@@ -744,6 +1013,10 @@ export function registerLocalBrowser(
   const close = (): Promise<void> => {
     if (closePromise) return closePromise
     closed = true
+    unsubscribeSpaceChanges()
+    const currentDock = dock
+    dock = undefined
+    currentDock?.dispose()
     const currentDriver = driver
     const currentRuntime = runtime
     const currentCompanion = companion
@@ -768,7 +1041,7 @@ export function registerLocalBrowser(
   }
 
   app.on("before-quit", (event) => {
-    if (allowQuit || (!driver && !runtime && !companion)) return
+    if (allowQuit || (!driver && !runtime && !companion && !dock)) return
     event.preventDefault()
     if (quitDrainScheduled) return
     quitDrainScheduled = true
@@ -795,6 +1068,7 @@ export function registerLocalBrowser(
         // already guards concurrency in this closure and retains the in-flight instance.
         importer = undefined
         companion = undefined
+        dock = undefined
       }, 0)
       timer.unref?.()
     })

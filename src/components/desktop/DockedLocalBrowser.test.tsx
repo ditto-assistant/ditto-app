@@ -1,0 +1,336 @@
+import { flush } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeDockedBrowser, openDockedBrowser } from "@/lib/dockedBrowserState"
+import type { DesktopLocalBrowserDockStatus } from "@/types/desktop"
+import DockedLocalBrowser from "./DockedLocalBrowser"
+
+const mocks = vi.hoisted(() => ({
+  localComputersEnabled: false,
+  toastError: vi.fn(),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "local_computers" ? mocks.localComputersEnabled : false,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    error: (...args: unknown[]) => mocks.toastError(...args),
+    success: vi.fn(),
+  },
+}))
+
+function makeDockStatus(
+  overrides: Partial<DesktopLocalBrowserDockStatus> = {}
+): DesktopLocalBrowserDockStatus {
+  return {
+    dockEnabled: true,
+    mode: "docked",
+    docked: true,
+    chromeWindowId: 11,
+    contentRect: { x: 500, y: 84, width: 620, height: 700 },
+    lastAppliedBounds: {
+      left: 600,
+      top: 164,
+      width: 620,
+      height: 700,
+      windowState: "normal",
+    },
+    hostMinimized: false,
+    hostFullScreen: false,
+    hostFocused: true,
+    displayId: 1,
+    scaleFactor: 2,
+    platform: "darwin",
+    tabs: [
+      {
+        targetId: "tab-1",
+        url: "https://example.com/",
+        title: "Example",
+        active: true,
+      },
+      {
+        targetId: "tab-2",
+        url: "https://github.com/ditto-assistant",
+        title: "Ditto GitHub",
+        active: false,
+      },
+    ],
+    activeTargetId: "tab-1",
+    canGoBack: true,
+    canGoForward: false,
+    userClosedAt: null,
+    error: "",
+    ...overrides,
+  }
+}
+
+function installLocalBrowserMock(initialStatus = makeDockStatus()) {
+  let dockListener: ((status: DesktopLocalBrowserDockStatus) => void) | null =
+    null
+  const dockOpen = vi.fn().mockResolvedValue({ ok: true, value: initialStatus })
+  const dockUndock = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({ mode: "undocked", docked: false }),
+  })
+  const dockClose = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({ mode: "idle", docked: false, tabs: [] }),
+  })
+  const dockSetRect = vi
+    .fn()
+    .mockResolvedValue({ ok: true, value: initialStatus })
+  const dockSetInputFocus = vi
+    .fn()
+    .mockResolvedValue({ ok: true, value: { suppressed: true } })
+  const dockNewTab = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({
+      tabs: [
+        ...initialStatus.tabs,
+        { targetId: "tab-3", url: "about:blank", title: "", active: true },
+      ],
+      activeTargetId: "tab-3",
+    }),
+  })
+  const dockActivateTab = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({
+      activeTargetId: "tab-2",
+      tabs: initialStatus.tabs.map((t) => ({
+        ...t,
+        active: t.targetId === "tab-2",
+      })),
+    }),
+  })
+  const dockCloseTab = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({
+      tabs: [initialStatus.tabs[0]],
+      activeTargetId: "tab-1",
+    }),
+  })
+  const dockNavigate = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({
+      tabs: [
+        {
+          targetId: "tab-1",
+          url: "https://heyditto.ai/",
+          title: "HeyDitto",
+          active: true,
+        },
+        initialStatus.tabs[1],
+      ],
+      activeTargetId: "tab-1",
+    }),
+  })
+  const dockBack = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({ canGoBack: false, canGoForward: true }),
+  })
+  const dockForward = vi.fn().mockResolvedValue({
+    ok: true,
+    value: makeDockStatus({ canGoBack: true, canGoForward: false }),
+  })
+  const dockReload = vi
+    .fn()
+    .mockResolvedValue({ ok: true, value: initialStatus })
+
+  window.dittoDesktop = {
+    platform: "electron",
+    localBrowser: {
+      dockOpen,
+      dockUndock,
+      dockClose,
+      dockSetRect,
+      dockSetInputFocus,
+      dockNewTab,
+      dockActivateTab,
+      dockCloseTab,
+      dockNavigate,
+      dockBack,
+      dockForward,
+      dockReload,
+      onDockStatus: vi.fn((cb) => {
+        dockListener = cb
+        return () => {
+          dockListener = null
+        }
+      }),
+    },
+  } as unknown as Window["dittoDesktop"]
+
+  return {
+    dockOpen,
+    dockUndock,
+    dockClose,
+    dockSetRect,
+    dockSetInputFocus,
+    dockNewTab,
+    dockActivateTab,
+    dockCloseTab,
+    dockNavigate,
+    dockBack,
+    dockForward,
+    dockReload,
+    emitDockStatus: (next: DesktopLocalBrowserDockStatus) =>
+      dockListener?.(next),
+  }
+}
+
+beforeEach(() => {
+  mocks.localComputersEnabled = false
+  mocks.toastError.mockReset()
+  closeDockedBrowser()
+  delete window.dittoDesktop
+})
+
+afterEach(() => {
+  cleanup()
+  closeDockedBrowser()
+  delete window.dittoDesktop
+})
+
+describe("DockedLocalBrowser", () => {
+  it("stays hidden when local_computers feature flag is OFF", () => {
+    installLocalBrowserMock()
+    openDockedBrowser()
+    render(() => <DockedLocalBrowser />)
+    flush()
+    expect(screen.queryByTestId("docked-local-browser")).toBeNull()
+  })
+
+  it("renders tab strip and toolbar wired to CDP when local_computers is ON", async () => {
+    mocks.localComputersEnabled = true
+    const api = installLocalBrowserMock()
+    openDockedBrowser("https://example.com")
+    render(() => <DockedLocalBrowser />)
+    flush()
+
+    await waitFor(() => {
+      expect(api.dockOpen).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId("docked-tab-tab-1")).toBeInTheDocument()
+      expect(screen.getByTestId("docked-tab-tab-2")).toBeInTheDocument()
+    })
+
+    const urlInput = screen.getByTestId(
+      "docked-browser-url-input"
+    ) as HTMLInputElement
+    expect(urlInput.value).toBe("https://example.com/")
+
+    // Focus/blur suppresses Chrome focus stealing while typing.
+    fireEvent.focus(urlInput)
+    flush()
+    expect(api.dockSetInputFocus).toHaveBeenCalledWith(true)
+    fireEvent.input(urlInput, { target: { value: "heyditto.ai" } })
+    flush()
+    fireEvent.submit(urlInput.closest("form")!)
+    await waitFor(() => {
+      expect(api.dockNavigate).toHaveBeenCalledWith("heyditto.ai", "tab-1")
+    })
+    fireEvent.blur(urlInput)
+    flush()
+    expect(api.dockSetInputFocus).toHaveBeenCalledWith(false)
+    await waitFor(() =>
+      expect(screen.getByTestId("docked-browser-back")).not.toBeDisabled()
+    )
+
+    // Back enabled, Forward disabled initially.
+    const backBtn = screen.getByTestId("docked-browser-back")
+    const forwardBtn = screen.getByTestId("docked-browser-forward")
+    expect(backBtn).not.toBeDisabled()
+    expect(forwardBtn).toBeDisabled()
+    fireEvent.click(backBtn)
+    await waitFor(() => expect(api.dockBack).toHaveBeenCalledWith("tab-1"))
+    await waitFor(() => expect(forwardBtn).not.toBeDisabled())
+    fireEvent.click(forwardBtn)
+    await waitFor(() => expect(api.dockForward).toHaveBeenCalledWith("tab-1"))
+    await waitFor(() =>
+      expect(screen.getByTestId("docked-browser-reload")).not.toBeDisabled()
+    )
+
+    // Reload, switch tab, new tab, close tab.
+    fireEvent.click(screen.getByTestId("docked-browser-reload"))
+    await waitFor(() => expect(api.dockReload).toHaveBeenCalledWith("tab-1"))
+    await waitFor(() =>
+      expect(screen.getByTestId("docked-browser-reload")).not.toBeDisabled()
+    )
+
+    fireEvent.click(screen.getByTestId("docked-tab-tab-2"))
+    await waitFor(() =>
+      expect(api.dockActivateTab).toHaveBeenCalledWith("tab-2")
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("docked-browser-new-tab")).not.toBeDisabled()
+    )
+
+    fireEvent.click(screen.getByTestId("docked-browser-new-tab"))
+    await waitFor(() => expect(api.dockNewTab).toHaveBeenCalledWith(""))
+    await waitFor(() =>
+      expect(screen.getByTestId("docked-browser-new-tab")).not.toBeDisabled()
+    )
+
+    fireEvent.click(screen.getByTestId("docked-tab-close-tab-2"))
+    await waitFor(() => expect(api.dockCloseTab).toHaveBeenCalledWith("tab-2"))
+  })
+
+  it("supports undock fallback and user-closed recovery + macOS fullscreen notice", async () => {
+    mocks.localComputersEnabled = true
+    const api = installLocalBrowserMock()
+    openDockedBrowser()
+    render(() => <DockedLocalBrowser />)
+    flush()
+
+    await waitFor(() => expect(api.dockOpen).toHaveBeenCalledTimes(1))
+
+    // macOS fullscreen Space notice appears when hostFullScreen is true on darwin.
+    api.emitDockStatus(
+      makeDockStatus({ hostFullScreen: true, platform: "darwin" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("docked-browser-fullscreen-notice")
+      ).toBeInTheDocument()
+    )
+
+    // When Chrome window is closed by user, show recovery card and allow reopening.
+    api.emitDockStatus(
+      makeDockStatus({
+        mode: "closed_by_user",
+        docked: false,
+        tabs: [],
+        userClosedAt: Date.now(),
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("docked-browser-closed-card")
+      ).toBeInTheDocument()
+    )
+
+    fireEvent.click(screen.getByTestId("docked-browser-reopen"))
+    await waitFor(() => {
+      expect(api.dockOpen).toHaveBeenCalledTimes(2)
+      expect(screen.queryByTestId("docked-browser-closed-card")).toBeNull()
+      expect(screen.getByTestId("docked-browser-undock")).not.toBeDisabled()
+    })
+
+    // Undock pops Chrome out into a standalone window and closes the docked pane.
+    fireEvent.click(screen.getByTestId("docked-browser-undock"))
+    await waitFor(() =>
+      expect(api.dockUndock).toHaveBeenCalledWith({ persistPreference: false })
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId("docked-local-browser")).toBeNull()
+    )
+  })
+})

@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-solid"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import { FLAG_FOLD_THREADS, FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
@@ -169,6 +170,9 @@ const DesktopChatSync = lazy(() =>
     default: module.DesktopChatSync,
   }))
 )
+const DockedLocalBrowser = lazy(
+  () => import("@/components/desktop/DockedLocalBrowser")
+)
 
 interface ShellProps {
   /**
@@ -184,6 +188,12 @@ export default function Shell(props: ShellProps) {
   const { isPWA } = getPlatformInfo()
   const t = useT()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
+  const showDockedLocalBrowser = () =>
+    localComputersEnabled() &&
+    isDesktop() &&
+    Boolean(window.dittoDesktop?.localBrowser?.dockOpen) &&
+    dockedBrowserOpen()
   const initialDesktopSidebarCollapsed = (() => {
     const urlState = untrack(sidebarUrlOverride)
     if (urlState === "open") return false
@@ -1220,6 +1230,11 @@ export default function Shell(props: ShellProps) {
 
         <div
           class="shell-stage"
+          style={
+            showDockedLocalBrowser()
+              ? { "padding-right": `${dockedBrowserWidth()}px` }
+              : undefined
+          }
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -1273,6 +1288,11 @@ export default function Shell(props: ShellProps) {
       </Show>
       <Show when={moveAgentTarget()}>
         <MoveAgentModalHost />
+      </Show>
+      <Show when={showDockedLocalBrowser()}>
+        <Loading fallback={null}>
+          <DockedLocalBrowser />
+        </Loading>
       </Show>
     </ShellNavigationContext>
   )

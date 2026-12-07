@@ -950,10 +950,62 @@ export interface DesktopLocalBrowserStatus {
   appMode: boolean
   automationPaused: boolean
   browserControlEnabled?: boolean
+  dockEnabled?: boolean
+  docked?: boolean
   syncDisclosure: string
   lastExitCode: number | null
   lastExitSignal: string | null
   error: string
+}
+
+export type DesktopLocalBrowserDockMode =
+  | "idle"
+  | "docking"
+  | "docked"
+  | "undocked"
+  | "closed_by_user"
+  | "error"
+
+export interface DesktopLocalBrowserDockTab {
+  targetId: string
+  url: string
+  title: string
+  active: boolean
+}
+
+export interface DesktopLocalBrowserDockRect {
+  x: number
+  y: number
+  width: number
+  height: number
+  zoomFactor?: number
+}
+
+export interface DesktopLocalBrowserDockStatus {
+  dockEnabled: boolean
+  mode: DesktopLocalBrowserDockMode
+  docked: boolean
+  chromeWindowId: number | null
+  contentRect: DesktopLocalBrowserDockRect | null
+  lastAppliedBounds: DesktopLocalBrowserWindowBounds | null
+  hostMinimized: boolean
+  hostFullScreen: boolean
+  hostFocused: boolean
+  displayId: number | string | null
+  scaleFactor: number
+  platform: string
+  tabs: DesktopLocalBrowserDockTab[]
+  activeTargetId: string
+  canGoBack: boolean
+  canGoForward: boolean
+  userClosedAt: number | null
+  error: string
+}
+
+export interface DesktopLocalBrowserDockOpenOptions {
+  initialUrl?: string
+  contentRect?: DesktopLocalBrowserDockRect
+  binaryPath?: string
 }
 
 export interface DesktopBrowserImportCategories {
@@ -1145,6 +1197,52 @@ export interface DittoDesktopLocalBrowserAPI {
     state: DesktopLocalBrowserWindowState,
     targetId?: string
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  dockStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
+  >
+  setDockEnabled?(
+    enabled: boolean
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockOpen?(
+    options?: DesktopLocalBrowserDockOpenOptions
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockUndock?(options?: {
+    persistPreference?: boolean
+  }): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockClose?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
+  >
+  dockSetRect?(
+    rect: DesktopLocalBrowserDockRect
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockSetInputFocus?(
+    suppressed: boolean
+  ): Promise<DesktopLocalBrowserResult<{ suppressed: boolean }>>
+  dockListTabs?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
+  >
+  dockNewTab?(
+    url?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockActivateTab?(
+    targetId: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockCloseTab?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockNavigate?(
+    url: string,
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockBack?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockForward?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockReload?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
   discoverImportProfiles?(): Promise<
     DesktopLocalBrowserResult<DesktopBrowserImportDiscovery>
   >
@@ -1196,6 +1294,9 @@ export interface DittoDesktopLocalBrowserAPI {
   ): () => void
   onCompanionStatus?(
     callback: (status: DesktopLocalBrowserCompanionStatus) => void
+  ): () => void
+  onDockStatus?(
+    callback: (status: DesktopLocalBrowserDockStatus) => void
   ): () => void
 }
 
