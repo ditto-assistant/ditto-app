@@ -44,6 +44,11 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * scheduled run's question. The "Workflows that stop and ask you" demo video
  * is recorded from it (see scenarios/workflowQuestions.ts).
  *
+ * `?scenario=personality-read` is Maya's account before Ditto has read her
+ * personality: Insights → Personality starts empty, and Start Analysis runs a
+ * short job that completes with Big Five, DISC and MBTI results (see
+ * scenarios/personalityRead.ts).
+ *
  * `?scenario=large-account` is Maya's account plus 300 agents and 2,000
  * chats, 60 of them from today, for measuring the agent pane on a heavy
  * account (see scenarios/largeAccount.ts). Pair it with `?simLatency=300`.
@@ -95,6 +100,7 @@ export type SimulatorScenario =
   | "wide-csv"
   | "share-memory"
   | "share-memory-friend"
+  | "personality-read"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -116,6 +122,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "wide-csv",
   "share-memory",
   "share-memory-friend",
+  "personality-read",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

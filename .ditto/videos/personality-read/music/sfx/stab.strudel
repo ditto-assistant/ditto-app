@@ -1,0 +1,3 @@
+// success/card/answer: a rock-organ stab, chord CHORD in E minor.
+setcpm(60)
+chord("CHORD").anchor("ANCHOR").voicing().s("gm_rock_organ").decay(0.5).sustain(0).release(0.4).lpf(3200).room(0.3).gain(0.55)

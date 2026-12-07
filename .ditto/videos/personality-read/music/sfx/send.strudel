@@ -1,0 +1,7 @@
+// @samples vcsl
+// send: a short cymbal swell (soft-mallet roll faded in) with a low tom landing.
+setcpm(60)
+stack(
+  s("sus_cymbal2:VAR").attack(0.45).release(0.15).hpf(1500).lpf(4500).gain(0.8),
+  s("tom2_mallet:2").late(0.5).lpf(2500).gain(0.7)
+)

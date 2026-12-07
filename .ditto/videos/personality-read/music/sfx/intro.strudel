@@ -1,0 +1,8 @@
+// @samples vcsl
+// intro: an organ Em9 swelling with a cymbal roll, landing at 1.6 s.
+setcpm(60)
+stack(
+  chord("Em9").anchor("b4").voicing().s("gm_drawbar_organ").attack(1.2).release(1.6).lpf(2400).room(0.5).gain(0.5),
+  s("sus_cymbal2:3").attack(1.5).release(0.6).hpf(1200).gain(0.6),
+  s("tom2_mallet:1").late(1.6).lpf(2000).gain(0.6)
+)

@@ -83,6 +83,14 @@ import {
   simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
+import {
+  isPersonalityReadScenario,
+  PERSONALITY_READ_CONVERSATIONS,
+  personalityReadAssessments,
+  personalityReadJobStatus,
+  personalityReadRateLimit,
+  withPersonalityReadExtension,
+} from "@/simulator/scenarios/personalityRead"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -6587,7 +6595,9 @@ const handleSimulatorRequest = (
       }
       instructionViews.set(agentId, view)
     }
-    return { handled: true, status: 200, body: view }
+    // ?scenario=personality-read: the backend's live personality adapter.
+    const body = agentId ? view : withPersonalityReadExtension(view)
+    return { handled: true, status: 200, body }
   }
 
   if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
@@ -6871,7 +6881,9 @@ const handleSimulatorRequest = (
           ? largeSpaceMemoryCount(
               LARGE_SPACE_SPECS[benchmarkSpaceForPath(path)!]
             )
-          : 0,
+          : isPersonalityReadScenario()
+            ? PERSONALITY_READ_CONVERSATIONS
+            : 0,
       },
     }
   }
@@ -7197,6 +7209,12 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    if (isPersonalityReadScenario())
+      return {
+        handled: true,
+        status: 200,
+        body: { results: personalityReadAssessments() },
+      }
     const results = isEmptyAccountScenario()
       ? []
       : [
@@ -7329,6 +7347,12 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/job-status/.test(path)) {
+    if (isPersonalityReadScenario())
+      return {
+        handled: true,
+        status: 200,
+        body: personalityReadJobStatus(SIMULATOR_USER_ID),
+      }
     return {
       handled: true,
       status: 200,
@@ -7345,6 +7369,8 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/rate-limit/.test(path)) {
+    if (isPersonalityReadScenario())
+      return { handled: true, status: 200, body: personalityReadRateLimit() }
     return {
       handled: true,
       status: 200,

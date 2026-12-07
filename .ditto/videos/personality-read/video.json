@@ -1,0 +1,224 @@
+{
+  "slug": "personality-read",
+  "output": "Ditto-An-Assistant-That-Adapts-To-You.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "vo": {
+    "s1_need": "Most assistants answer everyone the same way. Maya wants one that works the way she does: short, direct, and no padding.",
+    "s2_insights": "In Ditto, her Personality page shows how well it knows her. She hasn't run it yet.",
+    "s3_take": "She starts the analysis. Ditto takes three real assessments, the Big Five, disk, and Myers-Briggs, and answers every question from what it has learned in her chats.",
+    "s5_bigfive": "Each trait is scored out of five. Conscientiousness, four point seven five. Agreeableness, two.",
+    "s6_answers": "And Ditto shows its work: each question, its answer, and the evidence from her own conversations.",
+    "s7_style": "The profile goes straight into her instructions, so it shapes every reply. She can edit it, or switch it off, any time.",
+    "s8_chat": "So when she asks for a gut check on a launch plan, she gets the verdict first, three bullets, and one deadline.",
+    "s9_outro": "Ditto. An assistant that adapts to how you actually work.",
+    "s4_reveal": "Seconds later, the read is in. Very conscientious, low on agreeableness, a careful, direct communicator, and an I, S, T, J."
+  },
+  "captions": {
+    "s3_take": "She starts the analysis. Ditto takes three real assessments, the Big Five, DISC, and Myers-Briggs, and answers every question from what it has learned in her chats.",
+    "s5_bigfive": "Each trait is scored out of five. Conscientiousness, 4.75. Agreeableness, 2.",
+    "s4_reveal": "Seconds later, the read is in. Very conscientious, low on agreeableness, a careful, direct communicator, and an ISTJ."
+  },
+  "outroVo": "s9_outro",
+  "outroVoOffset": 1.4,
+  "chrome": {
+    "chat": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "insights": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/files/insights"
+    },
+    "library": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/files"
+    },
+    "settings": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/instructions"
+    }
+  },
+  "tts": {
+    "provider": "kokoro",
+    "voiceId": "WQP7cQUF5aAS6Axh5yaa",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity": 0.75,
+    "style": 0,
+    "speed": 1,
+    "kokoroVoice": "af_heart",
+    "kokoroSpeed": 1
+  },
+  "bpm": 126,
+  "music": {
+    "file": "audio/music.wav",
+    "gainDb": -13,
+    "duckDb": -9,
+    "voiceEq": true,
+    "fadeIn": 1,
+    "fadeOut": 3,
+    "alignBar": {
+      "bpm": 252,
+      "beatsPerBar": 7,
+      "bar": 17,
+      "at": {
+        "scene": "s4_reveal",
+        "event": "reveal"
+      }
+    },
+    "cues": [
+      {
+        "scene": "s4_reveal",
+        "event": "reveal",
+        "gainDb": 2,
+        "ramp": 0.2
+      },
+      {
+        "at": "s5_bigfive",
+        "gainDb": 0,
+        "ramp": 1.5
+      },
+      {
+        "scene": "s8_chat",
+        "event": "answer",
+        "gainDb": 2,
+        "ramp": 0.4
+      },
+      {
+        "at": "end",
+        "offset": -6,
+        "gainDb": 0,
+        "ramp": 2
+      }
+    ]
+  },
+  "sfx": {
+    "kit": "sfx/",
+    "normalize": "per-file",
+    "gainDb": -6,
+    "seed": 7,
+    "intro": "kit",
+    "types": {
+      "key": {
+        "gainDb": -17,
+        "every": 2
+      },
+      "click": {
+        "gainDb": -7
+      },
+      "success": {
+        "gainDb": -8
+      },
+      "card": {
+        "gainDb": -8
+      },
+      "answer": {
+        "gainDb": -5
+      },
+      "tab": {
+        "enabled": false
+      },
+      "send": {
+        "gainDb": -12
+      }
+    }
+  },
+  "mix": {
+    "limiter": true
+  },
+  "scenes": [
+    {
+      "name": "s1_need",
+      "vo": "s1_need",
+      "voOffset": 0.4,
+      "chrome": "chat",
+      "route": "/?demo"
+    },
+    {
+      "name": "s2_insights",
+      "vo": "s2_insights",
+      "voOffset": 0.3,
+      "chrome": "insights",
+      "route": "/files/insights"
+    },
+    {
+      "name": "s3_take",
+      "vo": "s3_take",
+      "voOffset": 0.3,
+      "chrome": "insights"
+    },
+    {
+      "name": "s4_reveal",
+      "vo": "s4_reveal",
+      "chrome": "insights",
+      "voOffset": 2
+    },
+    {
+      "name": "s5_bigfive",
+      "vo": "s5_bigfive",
+      "voOffset": 0.3,
+      "chrome": "insights"
+    },
+    {
+      "name": "s6_answers",
+      "vo": "s6_answers",
+      "voOffset": 0.3,
+      "chrome": "insights"
+    },
+    {
+      "name": "s7_style",
+      "vo": "s7_style",
+      "voOffset": 0.3,
+      "chrome": [
+        {
+          "match": "/files/insights",
+          "variant": "insights"
+        },
+        {
+          "match": "/settings",
+          "variant": "settings"
+        },
+        {
+          "match": "/files",
+          "variant": "library"
+        },
+        {
+          "match": "",
+          "variant": "chat"
+        }
+      ]
+    },
+    {
+      "name": "s8_chat",
+      "vo": "s8_chat",
+      "voOffset": 0.3,
+      "chrome": "chat",
+      "route": "/?demo"
+    }
+  ]
+}

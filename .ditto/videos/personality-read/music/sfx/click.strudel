@@ -1,0 +1,4 @@
+// @samples vcsl
+// click: a soft tom stick tap. VAR picks the sample.
+setcpm(60)
+s("tom_stick:VAR").hpf(300).lpf(6000).decay(0.12).sustain(0).gain(0.9)

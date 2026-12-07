@@ -33,6 +33,7 @@ import { guideTurn, runGuideTurn } from "./guideInChat"
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
+import { personalityReadTurn } from "@/simulator/scenarios/personalityRead"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
 
 export type PromptOptions = Parameters<typeof prompt>[0]
@@ -200,6 +201,15 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       simulatorKGSubscriptions.some((g) => g.graphUsername === username)
   )
   if (shared !== undefined) return shared
+
+  // ?scenario=personality-read: a brief, direct answer for a profile that is
+  // high in conscientiousness and low in agreeableness.
+  const personality = await personalityReadTurn(
+    opts,
+    inputText,
+    recordSimulatorTurn
+  )
+  if (personality !== undefined) return personality
 
   // `?demo` "what do you know about me?": a short answer grounded in the
   // demo persona's memories that still exist, with the ones it recalled as

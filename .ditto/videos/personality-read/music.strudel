@@ -1,0 +1,90 @@
+// @samples vcsl
+// @meter 7/8
+// "Seven Readings": score for "An assistant that adapts to how you work"
+// (personality-read). Moody prog rock in E minor, 7/8 grouped 2+2+3, 126
+// quarter-note bpm. One cycle = one bar of 7/8 = 3.5 quarter notes = 1.667 s.
+// Acoustic kit from VCSL (CC0), a drawbar/rock organ, fretless bass, Mellotron-style string
+// ensemble and choir, a clean picked electric guitar and a picked bass.
+// Rendered by video_music_render from this file (music.strudel).
+// The lift lands on bar 17, aligned to the results reveal (video.json alignBar).
+setcpm(126 / 3.5)
+
+// ------------------------------------------------------------------ harmony
+const moody = "<Em9 C^7 Am9 B7sus>"
+const lift = "<Em9 C^7 G6 D6>"
+const home = "<C^7 D6 Em9 Em9>"
+
+// ------------------------------------------------------------------ guitar: the picked figure
+// Seven eighths, 2+2+3: low-high, low-high, low-high-high.
+const pick = (prog, g = 0.32, anchor = "e4") =>
+  n("0 3 1 4 0 2 5").chord(prog).anchor(anchor).voicing()
+    .s("gm_electric_guitar_clean").decay(0.5).sustain(0.2).hpf(260).lpf(3800)
+    .delay(0.18).delaytime(0.357).delayfeedback(0.3).room(0.3).pan(0.36).gain(g).orbit(3)
+
+// ------------------------------------------------------------------ keys
+const organ = (prog, g = 0.17) =>
+  chord(prog).anchor("b3").voicing().s("gm_drawbar_organ").hpf(180)
+    .attack(0.4).release(0.8).lpf(1300).room(0.35).gain(g).orbit(2)
+const stabs = (prog, g = 0.3) =>
+  chord(prog).anchor("e4").voicing().s("gm_rock_organ")
+    .struct("x ~ ~ ~ x ~ ~").decay(0.3).sustain(0.1).lpf(2100).room(0.25).gain(g).orbit(2)
+const tron = (prog, g = 0.24) =>
+  chord(prog).anchor("d5").voicing().s("gm_string_ensemble_1")
+    .attack(0.5).release(1.2).hpf(500).lpf(2600).pan(sine.range(0.35, 0.65).slow(8)).room(0.45).gain(g).orbit(4)
+const choir = (prog, g = 0.14) =>
+  chord(prog).anchor("b4").voicing().s("gm_choir_aahs").hpf(400)
+    .attack(0.8).release(1.4).lpf(2000).room(0.5).gain(g).orbit(4)
+const melody = note("<[b4 ~ ~ ~ a4 ~ g4] [g4 ~ ~ ~ ~ ~ e4] [d5 ~ ~ ~ b4 ~ a4] [a4 ~ ~ ~ ~ ~ ~]>")
+  .s("gm_string_ensemble_1").attack(0.15).release(0.9).lpf(3000).room(0.45).gain(0.3).orbit(4)
+
+// ------------------------------------------------------------------ bass
+const bassLine = (roots, g = 0.7) =>
+  note(roots).struct("x ~ x ~ x x ~").s("gm_fretless_bass")
+    .lpf(1200).hpf(55).shape(0.25).decay(0.3).sustain(0.4).legato(0.6).gain(g * 0.6).orbit(5)
+const moodyRoots = "<e2 c2 a1 b1>"
+const liftRoots = "<e2 c2 g1 d2>"
+const homeRoots = "<c2 d2 e2 e2>"
+
+// ------------------------------------------------------------------ drums (VCSL acoustic kit)
+// Saturated, plus a short noise tick for the beater so the kick reads on phone
+// speakers. The tick sits 20 ms late (0.012 cycles), where the sample's attack
+// is, so the two don't flam.
+const beat = (p, g) => stack(p.gain(g).shape(0.4),
+  p.s("white").decay(0.014).sustain(0).hpf(1800).lpf(6000).gain(g * 0.08).late(0.012))
+const kickSoft = beat(s("bassdrum1 ~ ~ ~ bassdrum1 ~ ~").lpf(3000), 2.08).orbit(1)
+const kick = beat(s("bassdrum1 ~ ~ ~ bassdrum1 ~ [~ bassdrum1]"), 3.04).orbit(1)
+const snare = s("~ ~ snare_modern ~ ~ ~ snare_modern").gain(2.40).orbit(1)
+const ghosts = s("~ snare_low ~ ~ ~ snare_low ~").gain(0.72).degradeBy(0.4).orbit(1)
+const hats = s("hihat*7").gain("1.44 0.67 1.20 0.67 1.28 0.67 0.88").hpf(5500).pan(0.64).orbit(1)
+const hatsLo = s("hihat ~ hihat ~ hihat ~ hihat").gain(0.88).hpf(6000).pan(0.64).orbit(1)
+const toms = s("~ ~ ~ ~ tom_stick tom2_stick [tom2_stick tom2_stick]").gain(2.24).orbit(1)
+const ride = s("sus_cymbal:3 ~ ~ ~ ~ ~ ~").gain(0.72).hpf(3000).orbit(1)
+// A cymbal swell: a soft-mallet roll faded in across the bar.
+const swell = s("sus_cymbal2:4").attack(1.4).release(0.4).hpf(1200).gain(1.76).orbit(1)
+const crash = s("sus_cymbal:0").gain(1.44).hpf(800).orbit(1)
+
+arrange(
+  // bars 1-4: organ and the picked figure alone (title, the need)
+  [4, stack(organ(moody, 0.2), pick(moody, 0.32))],
+  // bars 5-12: kick and light hats join, the bass enters (Insights, start)
+  [8, stack(organ(moody), pick(moody), bassLine(moodyRoots, 0.55), kickSoft, hatsLo)],
+  // bars 13-15: Ditto is learning: toms and ghosts build
+  [3, stack(organ(moody), pick(moody), bassLine(moodyRoots), kickSoft, hats, ghosts, toms.mask("<0 1 1>"))],
+  // bar 16: the swell into the reveal
+  [1, stack(organ("B7sus", 0.26), pick("B7sus"), bassLine("b1"), swell, toms, hats)],
+  // bars 17-22: the lift, the results reveal: full kit, Mellotron melody
+  [6, stack(stabs(lift), tron(lift), melody, pick(lift, 0.34, "e5"), bassLine(liftRoots, 0.8),
+            kick, snare, hats, ghosts, crash.mask("<1 0 0 0 1 0>"))],
+  // bars 23-36: the detail pages and instructions: thinner, moody
+  [14, stack(organ(moody, 0.13), pick(moody, 0.3), choir(moody), bassLine(moodyRoots, 0.6),
+             kickSoft, hatsLo, ride.mask("<0 0 0 0 1 1 1 1 0 0 0 0 1 1>"))],
+  // bars 37-42: back to chat, typing: building again
+  [6, stack(organ(moody), pick(moody), bassLine(moodyRoots), kickSoft, hats, ghosts,
+            toms.mask("<0 0 0 1 1 1>"), swell.mask("<0 0 0 0 0 1>"))],
+  // bars 43-50: the answer: the payoff, home progression
+  [8, stack(stabs(home), tron(home), choir(home, 0.12), pick(home, 0.34, "e5"), bassLine(homeRoots, 0.8),
+            kick, snare, hats, ghosts, crash.mask("<1 0 0 0 0 0 0 0>"))],
+  // bars 51-63: the outro: organ and the figure ring out
+  [13, stack(organ("Em9", 0.2), pick("Em9", 0.28).mask("<1 1 1 1 1 1 0 0 0 0 0 0 0>"),
+             bassLine("e2", 0.5).mask("<1 1 1 0 0 0 0 0 0 0 0 0 0>"), kickSoft.mask("<1 1 0 0 0 0 0 0 0 0 0 0 0>"))]
+)
