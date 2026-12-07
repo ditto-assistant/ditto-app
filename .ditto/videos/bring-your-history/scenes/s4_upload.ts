@@ -26,7 +26,17 @@ export const steps = [
     "ms": 800
   },
   {
-    "hold": 2600
+    "hold": 1500
+  },
+  {
+    "click": {
+      "role": "button",
+      "name": "Dismiss: Import preview ready"
+    },
+    "ms": 700
+  },
+  {
+    "hold": 400
   }
 ]
 
@@ -35,5 +45,7 @@ export default async function scene({ s, page, lib }: { s: any; page: any; lib: 
   await s.upload(page.getByRole("button", {"name":"choose a file"}).first(), {"name":"chatgpt-export.zip","mimeType":"application/zip","sizeBytes":12582912}, 900)
   await s.hold(1700)
   await s.click(page.getByRole("button", {"name":"Upload & preview"}).first(), 800)
-  await s.hold(2600)
+  await s.hold(1500)
+  await s.click(page.getByRole("button", {"name":"Dismiss: Import preview ready"}).first(), 700)
+  await s.hold(400)
 }

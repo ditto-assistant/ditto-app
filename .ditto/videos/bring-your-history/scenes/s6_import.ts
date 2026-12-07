@@ -27,7 +27,17 @@ export const steps = [
     "ev": "success"
   },
   {
-    "hold": 2000
+    "hold": 300
+  },
+  {
+    "click": {
+      "role": "button",
+      "name": "Dismiss: Memory import finished"
+    },
+    "ms": 700
+  },
+  {
+    "hold": 900
   }
 ]
 
@@ -38,5 +48,7 @@ export default async function scene({ s, page, lib }: { s: any; page: any; lib: 
   await s.click(page.locator("[role=dialog] button:has-text(\"Import 842 memories\")").first(), 800)
   await s.hold(1300)
   s.ev("success")
-  await s.hold(2000)
+  await s.hold(300)
+  await s.click(page.getByRole("button", {"name":"Dismiss: Memory import finished"}).first(), 700)
+  await s.hold(900)
 }
