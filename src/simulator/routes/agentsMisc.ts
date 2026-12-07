@@ -53,7 +53,7 @@ function composioProposal(proposalId: string): ComposioProposal {
     actionName: "Send email",
     account: SIMULATOR_EMAIL,
     arguments: {
-      recipient_email: "priya@northstarlabs.ai",
+      recipient_email: "priya@northstar.example",
       subject: "Launch checklist for Thursday",
       body: "Hi Priya, the checklist is attached. The only open item is the rollback owner. Can you confirm by Wednesday?",
     },

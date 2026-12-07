@@ -46,7 +46,7 @@ const SIM_PEOPLE = [
   {
     uid: "sim-user-priya",
     username: "priya",
-    email: "priya@northstarlabs.ai",
+    email: "priya@northstar.example",
     name: "Priya Shah",
   },
   {

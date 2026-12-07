@@ -231,12 +231,12 @@ describe("simulator companies", () => {
     const base = "/api/v5/companies/sim-company"
     const invited = await ok(`${base}/members`, AddMemberResultSchema, {
       method: "POST",
-      body: { email: "sam@northstarlabs.ai", role: "member" },
+      body: { email: "sam@northstar.example", role: "member" },
     })
     expect(invited.acceptURL).toContain("/companies/join/")
     let invites = await ok(`${base}/invites`, CompanyInvitesListSchema)
     const invite = invites.invites.find(
-      (i) => i.email === "sam@northstarlabs.ai"
+      (i) => i.email === "sam@northstar.example"
     )
     expect(invite).toBeDefined()
     await ok(`${base}/invites/${invite!.id}`, z.unknown(), { method: "DELETE" })
@@ -258,18 +258,18 @@ describe("simulator companies", () => {
 
     const domain = await ok(`${base}/domains`, CompanyDomainSchema, {
       method: "POST",
-      body: { domain: "NorthstarLabs.ai" },
+      body: { domain: "Northstar.Example" },
     })
-    expect(domain.domain).toBe("northstarlabs.ai")
+    expect(domain.domain).toBe("northstar.example")
     await ok(`${base}/domains/sim-domain-1`, z.unknown(), { method: "DELETE" })
     const domains = await ok(`${base}/domains`, CompanyDomainsListSchema)
-    expect(domains.domains.map((d) => d.domain)).toEqual(["northstarlabs.ai"])
+    expect(domains.domains.map((d) => d.domain)).toEqual(["northstar.example"])
 
     const link = await ok(`${base}/invite-links`, CompanyInviteLinkSchema, {
       method: "POST",
       body: {
         audience: "domains",
-        allowedDomains: ["northstarlabs.ai"],
+        allowedDomains: ["northstar.example"],
         role: "member",
       },
     })
