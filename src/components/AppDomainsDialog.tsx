@@ -72,6 +72,16 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   >(null)
   const [pendingFocusCheck, setPendingFocusCheck] = createSignal(false)
 
+  const resetOnClose = () => {
+    setUserPickedMode(false)
+    setPendingFocusCheck(false)
+    setPendingConnectDomainId(null)
+    setPlatformInput("")
+    setCustomInput("")
+    setCfFormOpenFor(null)
+    setCfToken("")
+  }
+
   createEffect(
     () => ({
       open: props.open,
@@ -146,7 +156,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     ({ open, key, ready, hasPlatform, picked }) => {
       if (!open) {
         initializedFor = ""
-        setUserPickedMode(false)
+        resetOnClose()
         return
       }
       if (!key || !ready || initializedFor === key) return
@@ -317,6 +327,14 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                 )
               )
             )
+          } else if (result.appliedRecords === 0) {
+            toast.success(
+              t(
+                msg(
+                  "Cloudflare DNS records are already in place. Click Check again in a moment once DNS propagates."
+                )
+              )
+            )
           } else {
             toast.success(
               t(
@@ -361,16 +379,6 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
         t(msg("Couldn't copy. Select the text and copy it manually."))
       )
     }
-  }
-
-  const resetOnClose = () => {
-    setUserPickedMode(false)
-    setPendingFocusCheck(false)
-    setPendingConnectDomainId(null)
-    setPlatformInput("")
-    setCustomInput("")
-    setCfFormOpenFor(null)
-    setCfToken("")
   }
 
   return (
@@ -674,9 +682,14 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                         <StatusBadge status={domain().status} />
                         <Show when={domain().isPaidExtra}>
                           <Badge variant="outline">
-                            <T>
-                              <Var>{extraPriceLabel()}</Var>/mo
-                            </T>
+                            <Show
+                              when={allowance()}
+                              fallback={<T>Extra domain</T>}
+                            >
+                              <T>
+                                <Var>{extraPriceLabel()}</Var>/mo
+                              </T>
+                            </Show>
                           </Badge>
                         </Show>
                       </div>
