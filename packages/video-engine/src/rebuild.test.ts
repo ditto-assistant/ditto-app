@@ -146,7 +146,15 @@ describe("credentials", () => {
 
   test("outside a runner, tts keeps the caller's environment", () => {
     const local = { ELEVENLABS_API_KEY: "mine", PATH: "/bin" }
-    expect(ttsEnv(local)).toEqual(local)
+    expect(ttsEnv(local)).toEqual({ ...local, OPENBLAS_NUM_THREADS: "1" })
+  })
+
+  test("stages run numpy single-threaded unless the caller chose", () => {
+    expect(stageEnv({}).OPENBLAS_NUM_THREADS).toBe("1")
+    expect(ttsEnv(runner).OPENBLAS_NUM_THREADS).toBe("1")
+    expect(stageEnv({ OPENBLAS_NUM_THREADS: "4" }).OPENBLAS_NUM_THREADS).toBe(
+      "4"
+    )
   })
 })
 

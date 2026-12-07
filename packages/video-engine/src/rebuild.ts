@@ -155,9 +155,19 @@ export function inRunner(env: Env): boolean {
   return !!env.AGENT_MCP_TOKEN?.startsWith("ditto_agent_")
 }
 
+/**
+ * Thread limits every stage runs with unless the caller set them. numpy's
+ * OpenBLAS, multithreaded, stalls on the mix's long moving averages in a
+ * Linux container (minutes of spinning threads for a 7 s cut); one thread
+ * runs them in well under a second and keeps the result deterministic.
+ */
+export function withThreadLimits(env: Env): Env {
+  return { OPENBLAS_NUM_THREADS: "1", ...env }
+}
+
 /** The environment of every stage but `tts`, and of the simulator. */
 export function stageEnv(env: Env): Env {
-  const out: Env = { ...env }
+  const out: Env = withThreadLimits(env)
   for (const k of [...DITTO_SECRETS, "DITTO_API_BASE"]) delete out[k]
   if (inRunner(env)) for (const k of PROVIDER_KEYS) delete out[k]
   return out
@@ -170,7 +180,7 @@ export function stageEnv(env: Env): Env {
  * environment, as `video-engine tts` alone would see it.
  */
 export function ttsEnv(env: Env): Env {
-  if (!inRunner(env)) return { ...env }
+  if (!inRunner(env)) return withThreadLimits(env)
   const out = stageEnv(env)
   out.DITTO_TOKEN = env.AGENT_MCP_TOKEN
   let base = env.DITTO_API_BASE
