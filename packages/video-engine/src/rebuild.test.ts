@@ -311,6 +311,27 @@ describe("rebuild", () => {
   })
 })
 
+describe("runner/rebuild-videos.sh", () => {
+  test("dependency installs run without the job's credentials", () => {
+    const sh = readFileSync(
+      join(import.meta.dir, "../runner/rebuild-videos.sh"),
+      "utf8"
+    )
+    const install = sh.slice(sh.indexOf('if [ "$install" -eq 1 ]'))
+    const unset = install.indexOf("unset ")
+    expect(unset).toBeGreaterThan(-1)
+    expect(unset).toBeLessThan(install.indexOf("pnpm install"))
+    for (const k of [
+      "AGENT_MCP_TOKEN",
+      "DITTO_TOKEN",
+      "GITHUB_TOKEN",
+      "GH_TOKEN",
+      "ELEVENLABS_API_KEY",
+    ])
+      expect(install.slice(unset, install.indexOf('cd "$repo"'))).toContain(k)
+  })
+})
+
 describe("recorder hooks", () => {
   test("actionTimeout reads a bounded VIDEO_ENGINE_ACTION_TIMEOUT_MS", () => {
     expect(actionTimeout({ VIDEO_ENGINE_ACTION_TIMEOUT_MS: "8000" })).toBe(8000)

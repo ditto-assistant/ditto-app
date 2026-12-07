@@ -480,7 +480,7 @@ export async function startSimulator(
 /** Runs `bun cli.ts <command> ... --json` and parses its one stdout line. */
 export function cliStageRunner(cli: string): StageRunner {
   return (command, args, env) =>
-    new Promise((done, fail) => {
+    new Promise((done) => {
       const child = spawn(process.execPath, [cli, command, ...args, "--json"], {
         env: env as NodeJS.ProcessEnv,
         stdio: ["ignore", "pipe", 2],
@@ -488,7 +488,17 @@ export function cliStageRunner(cli: string): StageRunner {
       let out = ""
       child.stdout?.setEncoding("utf8")
       child.stdout?.on("data", (d: string) => (out += d))
-      child.on("error", fail)
+      // A stage that cannot start fails that video, never the whole rebuild.
+      child.on("error", (error) =>
+        done({
+          ok: false,
+          error: {
+            code: "step_failed",
+            message: `${command} could not start: ${error.message}`,
+            exitCode: 1,
+          },
+        })
+      )
       child.on("close", (code) => {
         const line = out.trim().split("\n").pop() ?? ""
         try {

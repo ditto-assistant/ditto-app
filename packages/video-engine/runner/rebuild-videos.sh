@@ -56,6 +56,11 @@ done
 
 if [ "$install" -eq 1 ]; then
   (
+    # Dependency lifecycle scripts are repository code: they get none of the
+    # job's credentials (the same names rebuild's stageEnv drops).
+    unset AGENT_MCP_TOKEN DITTO_TOKEN DITTO_API_KEY DITTO_API_BASE \
+      AGENT_LLM_API_KEY DITTO_INFERENCE_API_KEY GITHUB_TOKEN GH_TOKEN \
+      ELEVENLABS_API_KEY GOOGLE_TTS_ACCESS_TOKEN
     cd "$repo"
     if [ -f pnpm-lock.yaml ]; then
       corepack enable >/dev/null 2>&1 || npm install -g pnpm >/dev/null
