@@ -48,22 +48,15 @@ function runFaircopyNotes(
 
 describe("required Faircopy CLI gate", () => {
   let directory: string
-  let releaseTools: string
+  let bad: ReturnType<typeof runFaircopyNotes>
+  let good: ReturnType<typeof runFaircopyNotes>
 
-  beforeAll(() => {
-    directory = mkdtempSync(join(tmpdir(), "faircopy-notes-test-"))
-    releaseTools = findReleaseTools(directory)
-  }, processTimeout + 5_000)
-
-  afterAll(() => {
-    if (directory) rmSync(directory, { recursive: true, force: true })
-  })
-
-  it(
-    "inspects every title and description and rejects a known writing defect",
+  beforeAll(
     () => {
+      directory = mkdtempSync(join(tmpdir(), "faircopy-notes-test-"))
+      const releaseTools = findReleaseTools(directory)
       const file = join(directory, "notes.json")
-      const write = (description: string) =>
+      const run = (description: string) => {
         writeFileSync(
           file,
           JSON.stringify({
@@ -75,17 +68,24 @@ describe("required Faircopy CLI gate", () => {
             ],
           })
         )
-      write("Your draft is safe — actually, it really is.")
-      const bad = runFaircopyNotes(releaseTools, [file])
-      expect(bad.status).toBe(1)
-      expect(bad.output).toContain("no-em-dash")
-      expect(bad.output).toContain("inspected=1 segments=3")
-      write("Your draft survives a page reload.")
-      const good = runFaircopyNotes(releaseTools, [file])
-      expect(good.status).toBe(0)
-      expect(good.output).toContain("inspected=1 segments=3")
-      expect(() => repoFaircopyNotes([])).toThrow("No release notes")
+        return runFaircopyNotes(releaseTools, [file])
+      }
+      bad = run("Your draft is safe — actually, it really is.")
+      good = run("Your draft survives a page reload.")
     },
-    2 * processTimeout + 5_000
+    3 * processTimeout + 5_000
   )
+
+  afterAll(() => {
+    if (directory) rmSync(directory, { recursive: true, force: true })
+  })
+
+  it("inspects every title and description and rejects a known writing defect", () => {
+    expect(bad.status).toBe(1)
+    expect(bad.output).toContain("no-em-dash")
+    expect(bad.output).toContain("inspected=1 segments=3")
+    expect(good.status).toBe(0)
+    expect(good.output).toContain("inspected=1 segments=3")
+    expect(() => repoFaircopyNotes([])).toThrow("No release notes")
+  })
 })
