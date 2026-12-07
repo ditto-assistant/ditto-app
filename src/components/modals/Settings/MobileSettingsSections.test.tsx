@@ -123,7 +123,10 @@ describe("mobile Settings section picker", () => {
         .filter((row) => row.getAttribute("aria-checked") === "true")
     ).toEqual([general])
     // One row per page, not per tab.
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(13)
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(14)
+    expect(
+      screen.getByRole("menuitemradio", { name: "On this computer" })
+    ).toBeVisible()
     expect(screen.queryByRole("menuitemradio", { name: "Keyboard" })).toBeNull()
     // Choosing the page the active tab already sits on does not navigate.
     await waitFor(() => expect(general).toHaveFocus())

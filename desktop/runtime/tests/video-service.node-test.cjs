@@ -615,6 +615,7 @@ test("the catalog lists every contract tool with observe/act hints", () => {
       "video_manifest_update",
       "video_scene_record",
       "video_voice_render",
+      "video_voice_list",
       "video_music_render",
       "video_cut_build",
       "video_cut_inspect",
@@ -624,7 +625,36 @@ test("the catalog lists every contract tool with observe/act hints", () => {
     ],
   );
   const observe = CATALOG.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name);
-  assert.deepEqual(observe, ["video_sim_snapshot", "video_cut_inspect", "video_cut_qa", "video_job_status"]);
+  assert.deepEqual(observe, [
+    "video_sim_snapshot",
+    "video_voice_list",
+    "video_cut_inspect",
+    "video_cut_qa",
+    "video_job_status",
+  ]);
+});
+
+test("video_voice_list lists voices through the engine without the user's token", async (t) => {
+  const providers = [{ id: "kokoro", where: "local", available: true, voices: [{ id: "af_heart" }] }];
+  const engine = fakeEngine({ voices: async () => ({ providers }) });
+  const { svc } = await service(t, { engine });
+  const listed = structured(await svc.call("video_voice_list", { provider: "kokoro", language: "en-US" }));
+  assert.deepEqual(listed, { providers });
+  const call = engine.calls.find((c) => c.op === "voices");
+  assert.deepEqual(call.options, { provider: "kokoro", language: "en-US" });
+  assert.equal(call.ctx.extraEnv, undefined);
+  assert.equal(call.ctx.secrets, undefined);
+  for (const bad of [{ provider: "openai" }, { language: "en US" }])
+    assert.equal(structured(await svc.call("video_voice_list", bad)).code, "video_invalid_arguments");
+  const { ENGINE_ARGS } = require("../src/video-engine.cjs");
+  assert.deepEqual(ENGINE_ARGS.voices({ provider: "google", language: "en-US" }), [
+    "voices",
+    "--provider",
+    "google",
+    "--language",
+    "en-US",
+  ]);
+  assert.deepEqual(ENGINE_ARGS.voices({}), ["voices"]);
 });
 
 // A job's result: inline when it finished quickly, else from video_job_status.
@@ -945,4 +975,110 @@ test("a failed stage's last stderr lines reach the error, scrubbed", async () =>
     assert.equal(e.message.includes("progress"), false);
     return true;
   });
+});
+
+test("details report each checkout's [simulator] table and the missing tools", async (t) => {
+  const engine = fakeEngine({
+    missing: (names) => (names.includes("ffmpeg") ? { dependency: "ffmpeg", install: "brew install ffmpeg" } : null),
+  });
+  const withSim = await service(t, { engine, config: '[simulator]\nserve = "bun run sim"\n' });
+  const details = await withSim.svc.details();
+  assert.deepEqual(details.repos, [
+    { key: "example-org/demo-app", path: withSim.repo, available: true, hasSimulator: true },
+  ]);
+  assert.deepEqual(
+    details.dependencies.map((dep) => [dep.name, dep.installed]),
+    [
+      ["video-engine", true],
+      ["uv", true],
+      ["ffmpeg", false],
+      ["chromium", true],
+      ["omnisynth", true],
+    ],
+  );
+  assert.equal(details.dependencies.find((dep) => dep.name === "ffmpeg").install, "brew install ffmpeg");
+  assert.equal(details.dependencies.find((dep) => dep.name === "uv").install, "brew install uv");
+
+  const bare = await service(t, { config: "[other]\nserve = 'x'\n" });
+  assert.equal((await bare.svc.details()).repos[0].hasSimulator, false);
+  fs.rmSync(bare.repo, { recursive: true, force: true });
+  assert.deepEqual((await bare.svc.details()).repos[0], {
+    key: "example-org/demo-app",
+    path: bare.repo,
+    available: false,
+    hasSimulator: false,
+  });
+});
+
+test("addRepo refusals carry a code Settings can explain", async (t) => {
+  const root = tmp(t);
+  const settings = new VideoStudioSettings({ userDataDir: path.join(root, "userData") });
+  const plain = path.join(root, "plain");
+  fs.mkdirSync(plain);
+  await assert.rejects(settings.addRepo(plain), { code: "video-repo-not-checkout" });
+  const noOrigin = path.join(root, "no-origin");
+  fs.mkdirSync(noOrigin);
+  git(noOrigin, "init", "-q");
+  await assert.rejects(settings.addRepo(noOrigin), { code: "video-repo-no-origin" });
+});
+
+test("status lists recent jobs without paths or messages; projects and readCut serve the review player", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({
+    build: async (options, ctx) => {
+      ctx.onProgress?.(0.4);
+      await gate.promise;
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "launch.mp4"), "mp4-bytes");
+      fs.writeFileSync(path.join(options.work, "out", "launch.srt"), "1\n00:00:00,000 --> 00:00:01,000\nHi\n");
+      fs.mkdirSync(path.join(options.work, "build"), { recursive: true });
+      fs.writeFileSync(
+        path.join(options.work, "build", "result.json"),
+        JSON.stringify({ mp4: "out/launch.mp4", srt: "out/launch.srt", durationSec: 61.5, lufs: -16.1 }),
+      );
+      return { mp4: "out/launch.mp4", srt: "out/launch.srt", durationSec: 61.5, lufs: -16.1 };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  assert.deepEqual(await svc.projects(), []);
+  const { jobId } = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  const running = svc.status().jobs.find((job) => job.jobId === jobId);
+  assert.deepEqual(
+    { ...running, startedAt: typeof running.startedAt },
+    {
+      jobId,
+      tool: "video_cut_build",
+      repo: "example-org/demo-app",
+      slug: "launch",
+      state: "running",
+      progress: 0.4,
+      startedAt: "number",
+      finishedAt: null,
+    },
+  );
+  gate.resolve();
+  await svc.call("video_job_status", { jobId, waitSec: 5 });
+  assert.equal(svc.status().jobs.find((job) => job.jobId === jobId).state, "succeeded");
+  assert.equal(JSON.stringify(svc.status().jobs).includes("out/launch.mp4"), false);
+
+  const projects = await svc.projects();
+  assert.equal(projects.length, 1);
+  assert.deepEqual(
+    { ...projects[0], updatedAt: typeof projects[0].updatedAt },
+    {
+      repo: "example-org/demo-app",
+      slug: "launch",
+      sizeBytes: 9,
+      updatedAt: "number",
+      durationSec: 61.5,
+      lufs: -16.1,
+    },
+  );
+  const cut = await svc.readCut("example-org/demo-app", "launch");
+  assert.equal(Buffer.from(cut.mp4).toString(), "mp4-bytes");
+  assert.match(cut.captions, /Hi/);
+  await assert.rejects(svc.readCut("example-org/demo-app", "../x"), { code: "video_invalid_slug" });
+  await assert.rejects(svc.readCut("someone/else", "launch"), { code: "video_repo_not_registered" });
+  svc.setEnabled(false);
+  await assert.rejects(svc.readCut("example-org/demo-app", "launch"), { code: "video_studio_disabled" });
 });

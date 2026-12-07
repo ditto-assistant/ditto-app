@@ -353,7 +353,11 @@ export class Scene {
     this.dir = `${workDir}/rec/${name}`
   }
 
-  /** Cue for build.py: click | key | paste | send | success | card | answer | message | url */
+  /**
+   * Cue for build.py: click | key | paste | send | success | card | answer |
+   * message | url. `cursor` ({x, y, ms, box?}) and `focus` ({box}) carry
+   * viewport positions for `video-engine reframe`.
+   */
   ev(type: string, data?: unknown) {
     this.events.push({ t: Date.now() / 1000 - this.t0, type, data })
   }
@@ -426,6 +430,7 @@ export class Scene {
 
   async moveTo(target: Locator | { x: number; y: number }, ms = 650) {
     let x: number, y: number
+    let box: { x: number; y: number; w: number; h: number } | undefined
     if ("x" in target) ({ x, y } = target)
     else {
       await target.scrollIntoViewIfNeeded()
@@ -433,7 +438,11 @@ export class Scene {
       if (!b) throw new Error(`moveTo: ${target} has no box (hidden or detached)`)
       x = b.x + b.width / 2
       y = b.y + b.height / 2
+      box = { x: b.x, y: b.y, w: b.width, h: b.height }
     }
+    // Where the cursor is going and what it points at, in viewport pixels:
+    // `video-engine reframe` keeps both in a narrow crop.
+    this.ev("cursor", { x, y, ms, ...(box ? { box } : {}) })
     await this.page.evaluate(([x, y, ms]) => (window as any).__cur.move(x, y, ms), [x, y, ms] as const)
   }
 
@@ -489,6 +498,13 @@ export class Scene {
 
   /** Real keystrokes with human jitter; each one is a key sound. */
   async type(text: string, min = 40, max = 95) {
+    const box = await this.page.evaluate(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const r = el.getBoundingClientRect()
+      return r.width && r.height ? { x: r.x, y: r.y, w: r.width, h: r.height } : null
+    })
+    if (box) this.ev("focus", { box })
     for (const ch of text) {
       await this.page.keyboard.type(ch)
       this.ev("key", ch)

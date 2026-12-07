@@ -72,14 +72,34 @@ const VIDEO_STUDIO_METHODS = new Set([
   "videoStudio.set-enabled",
   "videoStudio.choose-repo",
   "videoStudio.remove-repo",
+  "videoStudio.projects",
+  "videoStudio.read-cut",
+  "videoStudio.qa",
+  "videoStudio.deliver",
 ])
+
+// Video tool error codes the Studio view explains in its own words.
+const videoErrorCode = (value: unknown): string =>
+  typeof value === "string" && /^(video|local)_[a-z_]{1,64}$/.test(value)
+    ? value
+    : "local-operation-failed"
 
 export interface VideoServiceLike {
   readonly enabled: boolean
   status(): unknown
+  details?(): Promise<unknown>
   setEnabled(enabled: boolean): unknown
   addRepo(dir: string): Promise<unknown>
   removeRepo(key: string): unknown
+  projects?(): Promise<unknown>
+  readCut?(repo: string, slug: string): Promise<unknown>
+  call?(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{
+    isError?: boolean
+    structuredContent?: Record<string, unknown>
+  }>
   cancelAll(reason?: string): void
   close(): Promise<void>
 }
@@ -212,20 +232,83 @@ export function registerDesktopCapabilities(options: Registration): void {
           if (!video) return { ok: false, code: "invalid-operation" }
           switch (method) {
             case "videoStudio.status":
-              return { ok: true, value: video.status() }
+              return {
+                ok: true,
+                value: video.details ? await video.details() : video.status(),
+              }
             case "videoStudio.set-enabled":
               return { ok: true, value: video.setEnabled(args[0] === true) }
             case "videoStudio.choose-repo": {
               const folder = await choose("Choose a repository checkout")
-              return {
-                ok: true,
-                value: folder ? await video.addRepo(folder) : null,
+              if (!folder) return { ok: true, value: null }
+              try {
+                return { ok: true, value: await video.addRepo(folder) }
+              } catch (error) {
+                // Known refusals keep their code so Settings can say what to
+                // fix; the message stays in the main process.
+                const code = (error as { code?: unknown } | null)?.code
+                if (
+                  code === "video-repo-not-checkout" ||
+                  code === "video-repo-no-origin"
+                )
+                  return { ok: false, code }
+                throw error
               }
             }
             case "videoStudio.remove-repo":
               if (typeof args[0] !== "string")
                 return { ok: false, code: "invalid-operation" }
               return { ok: true, value: video.removeRepo(args[0]) }
+            case "videoStudio.projects":
+              if (!video.projects)
+                return { ok: false, code: "invalid-operation" }
+              return { ok: true, value: await video.projects() }
+            case "videoStudio.read-cut":
+              if (
+                !video.readCut ||
+                typeof args[0] !== "string" ||
+                typeof args[1] !== "string"
+              )
+                return { ok: false, code: "invalid-operation" }
+              try {
+                return {
+                  ok: true,
+                  value: await video.readCut(args[0], args[1]),
+                }
+              } catch (error) {
+                const code = (error as { code?: unknown } | null)?.code
+                if (typeof code === "string" && code.startsWith("video_"))
+                  return { ok: false, code: videoErrorCode(code) }
+                throw error
+              }
+            case "videoStudio.qa":
+            case "videoStudio.deliver": {
+              // The same tool calls agents make, so local STOP, the on/off
+              // switch and the action log apply to the Studio view too.
+              if (
+                !video.call ||
+                typeof args[0] !== "string" ||
+                typeof args[1] !== "string"
+              )
+                return { ok: false, code: "invalid-operation" }
+              const input: Record<string, unknown> = {
+                repo: args[0],
+                slug: args[1],
+              }
+              if (method === "videoStudio.deliver") {
+                if (typeof args[2] !== "string")
+                  return { ok: false, code: "invalid-operation" }
+                input.title = args[2]
+              }
+              const result = await video.call(
+                method === "videoStudio.qa" ? "video_cut_qa" : "video_deliver",
+                input
+              )
+              const structured = result.structuredContent ?? {}
+              if (result.isError)
+                return { ok: false, code: videoErrorCode(structured.code) }
+              return { ok: true, value: structured }
+            }
           }
         }
         const local = getRuntime()

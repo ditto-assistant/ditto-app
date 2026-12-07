@@ -13,6 +13,7 @@ import {
   visibleSettingsNavItems,
   visibleSettingsTabItems,
 } from "./settingsNav"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 
@@ -179,6 +180,7 @@ describe("settingsNavItems", () => {
         "agents",
         "workflows",
         "ditto-code",
+        "local-computer",
         "models",
         "mcp",
         "ditto-mcp",
@@ -204,15 +206,24 @@ describe("settingsNavItems", () => {
 
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
-    // On web/mobile, `local-computer` is omitted; Teleport is its own tab under Data controls.
-    expect(items.map((item) => item.id)).toHaveLength(33)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 33)
+    // The registry includes gated destinations and keeps their IDs unique.
+    expect(items).toHaveLength(34)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 34)
   })
 
-  it("includes On this computer only when running inside Ditto Desktop", () => {
-    expect(settingsNavItems().map((item) => item.id)).not.toContain(
-      "local-computer"
-    )
+  it("exposes On this computer in Ditto Desktop or with local computers enabled", () => {
+    const localPage = (enabled: boolean) =>
+      visibleSettingsTabItems(
+        featureOn({ [FLAG_LOCAL_COMPUTERS]: enabled })
+      ).find((item) => item.id === "local-computer")
+
+    expect(localPage(false)).toBeUndefined()
+    expect(localPage(true)).toMatchObject({
+      label: "On this computer",
+      tabs: ["local-computer"],
+      section: "Ditto",
+    })
+
     window.dittoDesktop = { local: {} } as unknown as Window["dittoDesktop"]
     const items = settingsNavItems()
     const localItem = items.find((item) => item.id === "local-computer")
@@ -222,11 +233,7 @@ describe("settingsNavItems", () => {
       section: "Ditto",
     })
     expect(items).toHaveLength(34)
-    expect(
-      visibleSettingsTabItems(() => true).find(
-        (item) => item.label === "On this computer"
-      )
-    ).toMatchObject({
+    expect(localPage(false)).toMatchObject({
       id: "local-computer",
       tabs: ["local-computer"],
       section: "Ditto",
@@ -634,6 +641,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ["Instructions & style", "Ditto", ["instructions"]],
     ["Skills", "Ditto", ["skills"]],
     ["Models", "Ditto", ["models", "ditto-code"]],
+    ["On this computer", "Ditto", ["local-computer"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Workflows", "Ditto", ["workflows"]],
     ["Connectors", "Ditto", ["apps", "ditto-mcp", "mcp"]],
@@ -686,7 +694,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ).toEqual(["Account", "Connectors"])
   })
 
-  it("lists the thirteen pages in order under Personal, Assistant and More", () => {
+  it("lists the pages in order under Personal, Assistant and More", () => {
     const items = visibleSettingsTabItems(() => true)
     expect(items.map((item) => [item.label, item.section, item.tabs])).toEqual(
       PAGES

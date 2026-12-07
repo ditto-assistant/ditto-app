@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
-const { ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video-engine.cjs");
+const { DEPENDENCIES, ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video-engine.cjs");
 
 // Video Studio: video_* tools that cloud agents call over the Local Computers
 // relay (docs/architecture/video-studio-bridge.md). The cloud never sends a
@@ -52,7 +52,15 @@ const LOCKFILES = [
 ];
 
 const SETTINGS_FILE = "video-studio.json";
+// Local tools Settings lists with their install commands, in the order a new
+// Mac usually installs them.
+// The most recent jobs Settings shows (running and finished).
+const STATUS_JOBS = 20;
+const SETUP_DEPENDENCIES = ["video-engine", "uv", "ffmpeg", "chromium", "omnisynth"];
 
+// The engine's voice provider registry (packages/video-engine/python/tts.py REGISTRY).
+const VOICE_PROVIDERS = Object.freeze(["elevenlabs", "ditto", "google", "kokoro"]);
+const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const strProp = (description, extra = {}) => ({ type: "string", description, ...extra });
 const SLUG_PROP = strProp("Video project slug: lowercase letters, digits and dashes.", {
   pattern: SLUG.source,
@@ -141,6 +149,18 @@ const TOOL_DEFS = [
     description: "Render the narration with Ditto TTS. Bills the user's credits.",
     properties: { slug: SLUG_PROP, repo: REPO_PROP },
     required: ["slug"],
+  },
+  {
+    name: "video_voice_list",
+    mode: "sync",
+    readOnly: true,
+    description:
+      "Voices per narration provider (the manifest's tts.provider and tts.voiceId), with each provider's models and capabilities. Providers that need the user's own key report it as unavailable.",
+    properties: {
+      provider: { type: "string", enum: [...VOICE_PROVIDERS], description: "Only this provider." },
+      language: strProp("Optional BCP-47 language filter, e.g. en-US.", { pattern: LANGUAGE.source }),
+    },
+    required: [],
   },
   {
     name: "video_music_render",
@@ -411,13 +431,16 @@ class VideoStudioSettings {
   // Registers a checkout chosen in a native folder dialog. Its key comes from
   // the checkout's own origin remote, never from the caller.
   async addRepo(dir) {
-    if (typeof dir !== "string" || !path.isAbsolute(dir)) throw new Error("Choose a repository folder.");
+    // Each refusal carries a code so Settings can say what to fix without
+    // showing the message itself.
+    const refuse = (code, message) => Object.assign(new Error(message), { code });
+    if (typeof dir !== "string" || !path.isAbsolute(dir)) throw refuse("video-repo-not-checkout", "Choose a repository folder.");
     const real = await fsp.realpath(dir);
-    const top = (await this.git(real, ["rev-parse", "--show-toplevel"])).trim();
+    const top = (await this.git(real, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
     if (!top || (await fsp.realpath(top)) !== real)
-      throw new Error("Choose the top folder of a git checkout.");
+      throw refuse("video-repo-not-checkout", "Choose the top folder of a git checkout.");
     const key = repoKeyFromRemote(await this.git(real, ["remote", "get-url", "origin"]).catch(() => ""));
-    if (!key) throw new Error("The checkout needs an origin remote named owner/name.");
+    if (!key) throw refuse("video-repo-no-origin", "The checkout needs an origin remote named owner/name.");
     this.state.repos[key] = real;
     this.persist();
     return { key, path: real };
@@ -638,8 +661,97 @@ class VideoService {
       ...this.settings.status(),
       active: this.enabled,
       runningJobs: [...this.jobs.values()].filter((job) => job.state === "running").length,
+      jobs: [...this.jobs.values()].slice(-STATUS_JOBS).map((job) => this.jobSummary(job)),
       sims: [...this.sims.values()].map((sim) => ({ simId: sim.id, repo: sim.repo, url: sim.url })),
     };
+  }
+
+  // What Settings shows: the status, each checkout's committed [simulator]
+  // table and the local tools the pipeline needs. Paths stay on this Mac's
+  // own renderer; nothing here reaches the relay.
+  async details() {
+    const status = this.status();
+    const repos = await Promise.all(
+      status.repos.map(async (entry) => {
+        const dir = this.settings.resolveRepo(entry.key);
+        return { ...entry, available: !!dir, hasSimulator: dir ? await this.hasSimulator(dir) : false };
+      }),
+    );
+    return { ...status, repos, dependencies: this.dependencyStatus() };
+  }
+
+  // Video projects with a finished cut, newest first, across the registered
+  // checkouts. Read from the work dir only; nothing is built here.
+  async projects() {
+    const out = [];
+    for (const { key } of this.settings.status().repos) {
+      const [owner, name] = key.split("/");
+      const repoWork = path.join(this.workRoot, owner, name);
+      let slugs = [];
+      try {
+        slugs = (await fsp.readdir(repoWork, { withFileTypes: true }))
+          .filter((entry) => entry.isDirectory() && SLUG.test(entry.name))
+          .map((entry) => entry.name);
+      } catch {
+        continue;
+      }
+      for (const slug of slugs) {
+        const workDir = path.join(repoWork, slug);
+        const { mp4, srt } = builtCut({ slug, workDir });
+        if (!mp4 || !srt) continue;
+        const stat = await fsp.stat(mp4).catch(() => null);
+        if (!stat) continue;
+        let built = null;
+        try {
+          built = JSON.parse(await fsp.readFile(path.join(workDir, "build", "result.json"), "utf8"));
+        } catch {
+          /* fallback cut */
+        }
+        out.push({
+          repo: key,
+          slug,
+          sizeBytes: stat.size,
+          updatedAt: Math.floor(stat.mtimeMs),
+          durationSec: Number.isFinite(built?.durationSec) ? built.durationSec : null,
+          lufs: Number.isFinite(built?.lufs) ? built.lufs : null,
+        });
+      }
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  // The finished cut's bytes and captions for the review player on this Mac.
+  async readCut(repo, slug) {
+    if (!this.enabled) fail("video_studio_disabled", "Video Studio is off on this Mac.");
+    const project = await this.project({ repo, slug }, { create: false });
+    const { mp4, srt } = builtCut(project);
+    if (!mp4 || !srt) fail("video_input_missing", "This video has no finished cut yet.");
+    const stat = await fsp.stat(mp4);
+    if (stat.size > MAX_UPLOAD_BYTES) fail("video_too_large", "The cut is larger than 25 MiB.");
+    const [video, captions] = await Promise.all([fsp.readFile(mp4), fsp.readFile(srt, "utf8")]);
+    return { mp4: new Uint8Array(video.buffer, video.byteOffset, video.byteLength), captions };
+  }
+
+  async hasSimulator(repoDir) {
+    try {
+      const text = await this.git(repoDir, ["show", "HEAD:.ditto/config.toml"]);
+      const serve = readTomlTable(text, "simulator").serve;
+      return typeof serve === "string" && serve.trim().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  dependencyStatus() {
+    return SETUP_DEPENDENCIES.map((name) => {
+      let missing = null;
+      try {
+        missing = this.engine.missing([name]);
+      } catch {
+        missing = { dependency: name, install: DEPENDENCIES[name]?.install };
+      }
+      return { name, installed: !missing, install: missing?.install || DEPENDENCIES[name]?.install || "" };
+    });
   }
 
   setEnabled(enabled) {
@@ -832,6 +944,8 @@ class VideoService {
         return this.sceneRecord(args);
       case "video_voice_render":
         return this.voiceRender(args);
+      case "video_voice_list":
+        return textResult(await this.voiceList(args));
       case "video_music_render":
         return this.musicRender(args);
       case "video_cut_build":
@@ -957,6 +1071,7 @@ class VideoService {
         lane,
         mode,
         tool,
+        scope,
         state: "running",
         progress: undefined,
         result: undefined,
@@ -1040,6 +1155,24 @@ class VideoService {
       this.jobs.delete(job.id);
       if (this.jobsByKey.get(job.key) === job.id) this.jobsByKey.delete(job.key);
     }
+  }
+
+  // A job as the Studio view sees it: no results with paths, no messages.
+  jobSummary(job) {
+    const [repo, slug] = String(job.scope || "").split("#");
+    return {
+      jobId: job.id,
+      tool: job.tool,
+      repo: repo || null,
+      slug: slug || null,
+      state: job.state,
+      progress: typeof job.progress === "number" ? job.progress : null,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt ?? null,
+      ...(job.error
+        ? { error: { code: job.error.code, ...(job.error.install ? { install: job.error.install } : {}) } }
+        : {}),
+    };
   }
 
   jobView(job) {
@@ -1545,6 +1678,19 @@ class VideoService {
       },
     );
     return this.jobResult(job);
+  }
+
+  // Lists voices without a project and without the user's token: the engine
+  // sees no credentials (childEnv), so only local and proxy providers list
+  // voices; BYOK providers come back unavailable with what they need.
+  async voiceList(args) {
+    if (args.provider !== undefined && !VOICE_PROVIDERS.includes(args.provider))
+      fail("video_invalid_arguments", `provider must be one of: ${VOICE_PROVIDERS.join(", ")}.`);
+    if (args.language !== undefined && (typeof args.language !== "string" || !LANGUAGE.test(args.language)))
+      fail("video_invalid_arguments", "language must be a BCP-47 code such as en-US.");
+    this.requireDeps(["video-engine", "uv"]);
+    const result = await this.quickEngine("voices", { provider: args.provider, language: args.language });
+    return { providers: Array.isArray(result.providers) ? result.providers : [] };
   }
 
   async musicRender(args) {

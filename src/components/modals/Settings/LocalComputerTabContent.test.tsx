@@ -82,6 +82,16 @@ vi.mock("@/components/modals/Settings/LocalComputersSection", () => ({
   ),
 }))
 
+vi.mock("@/components/desktop/videoStudio/VideoStudioPanel", () => ({
+  default: () => <div data-testid="panel-video-studio">Studio panel</div>,
+}))
+
+vi.mock("@/components/desktop/videoStudio/VideoStudioSetupPanel", () => ({
+  default: () => (
+    <div data-testid="panel-video-studio-setup">Video Studio setup panel</div>
+  ),
+}))
+
 vi.mock("@/components/desktop/DesktopBrowserImport", () => ({
   default: () => (
     <div data-testid="panel-browser-import">Browser import panel</div>
@@ -447,5 +457,72 @@ describe("LocalComputerTabContent", () => {
       expect(screen.getByTestId("panel-browser-companion")).toBeInTheDocument()
       expect(screen.getByTestId("panel-browser-import")).toBeInTheDocument()
     })
+  })
+
+  it("shows Video Studio only with the video_studio flag and the Desktop bridge", async () => {
+    installDesktopMock()
+    const videoStudioStatus = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        enabled: true,
+        active: true,
+        runningJobs: 1,
+        sims: [],
+        repos: [{ key: "example-org/ledgerly", path: "/w/l" }],
+        dependencies: [
+          { name: "ffmpeg", installed: false, install: "brew install ffmpeg" },
+        ],
+      },
+    })
+    Object.assign(window.dittoDesktop!.capabilities!, { videoStudioStatus })
+
+    // Flag off and Video Studio off on this Mac: no row.
+    videoStudioStatus.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        enabled: false,
+        active: false,
+        runningJobs: 0,
+        sims: [],
+        repos: [],
+      },
+    })
+    render(() => <LocalComputerTabContent />)
+    flush()
+    await waitFor(() => expect(videoStudioStatus).toHaveBeenCalled())
+    expect(screen.queryByTestId("local-computer-open-video-setup")).toBeNull()
+    cleanup()
+
+    mocks.features = { obsidian: true, ditto_edge: true, video_studio: true }
+    render(() => <LocalComputerTabContent />)
+    flush()
+    const open = await screen.findByTestId("local-computer-open-video-setup")
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "On · 1 checkouts · 1 tools to install · 1 jobs running"
+        )
+      ).toBeInTheDocument()
+    )
+    fireEvent.click(open)
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-video-studio-setup")).toBeInTheDocument()
+    )
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
+    await waitFor(() =>
+      expect(screen.queryByTestId("panel-video-studio-setup")).toBeNull()
+    )
+    fireEvent.click(screen.getByTestId("local-computer-open-video-studio"))
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-video-studio")).toBeInTheDocument()
+    )
+  })
+
+  it("hides Video Studio on web, where the bridge is absent", () => {
+    mocks.features = { video_studio: true }
+    render(() => <LocalComputerTabContent />)
+    expect(screen.queryByTestId("local-computer-open-video-setup")).toBeNull()
   })
 })

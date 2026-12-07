@@ -31,24 +31,26 @@ The cloud-facing names are `video_*`. The same names go over the wire in
 `call` frames (`params.name`). Every tool takes the standard optional
 `computer` parameter (`host:<uuid>` or Mac name; it defaults to the chat's
 selected computer). Every tool also takes `slug`, the video project, except
-the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`.
+the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`,
+and `video_voice_list`, which needs no project.
 
-| Tool                    | Input → output                                                                           | Class   | Mode |
-| ----------------------- | ---------------------------------------------------------------------------------------- | ------- | ---- |
-| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                  | act     | job  |
-| `video_sim_stop`        | `{simId}` → `{ok}`                                                                       | act     | sync |
-| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                    | observe | sync |
-| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}` | act     | sync |
-| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                      | act     | sync |
-| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                   | act     | sync |
-| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                    | act     | job  |
-| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                               | act     | job  |
-| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)        | act     | job  |
-| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                   | act     | job  |
-| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                   | observe | sync |
-| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                 | observe | sync |
-| `video_deliver`         | `{slug, title}` → `{mp4ArtifactId, srtArtifactId}`                                       | act     | job  |
-| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                         | observe | sync |
+| Tool                    | Input → output                                                                                     | Class   | Mode |
+| ----------------------- | -------------------------------------------------------------------------------------------------- | ------- | ---- |
+| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                            | act     | job  |
+| `video_sim_stop`        | `{simId}` → `{ok}`                                                                                 | act     | sync |
+| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                              | observe | sync |
+| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}`           | act     | sync |
+| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                                | act     | sync |
+| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                             | act     | sync |
+| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                              | act     | job  |
+| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                                         | act     | job  |
+| `video_voice_list`      | `{provider?, language?}` → `{providers:[{id, where, capabilities, models?, available, voices[]}]}` | observe | sync |
+| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                  | act     | job  |
+| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                             | act     | job  |
+| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                             | observe | sync |
+| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                           | observe | sync |
+| `video_deliver`         | `{slug, title}` → `{mp4ArtifactId, srtArtifactId}`                                                 | act     | job  |
+| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                                   | observe | sync |
 
 `video_deliver` uploads only the finished MP4 and SRT of that slug, and only
 to the user's own Library (§4). It is never a third-party publish, so it is

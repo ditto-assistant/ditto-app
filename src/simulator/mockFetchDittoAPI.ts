@@ -826,6 +826,9 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Desktop Video Studio (Settings → On this computer). Only Desktop builds
+  // render it; the simulator answers the flag so a fake Desktop bridge can.
+  "video_studio",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =

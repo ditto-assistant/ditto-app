@@ -270,13 +270,15 @@ describe("DesktopBrowserImport", () => {
     ).toHaveTextContent("Chrome Safe Storage")
 
     // Switch to Brave -> explainer updates to Brave Safe Storage, then back to Chrome.
-    fireEvent.click(
+    await fireEvent.click(
       screen.getByTestId("browser-import-profile-brave:Profile 1")
     )
     expect(
       screen.getByTestId("browser-import-keychain-explainer")
     ).toHaveTextContent("Brave Safe Storage")
-    fireEvent.click(screen.getByTestId("browser-import-profile-chrome:Default"))
+    await fireEvent.click(
+      screen.getByTestId("browser-import-profile-chrome:Default")
+    )
     expect(
       screen.getByTestId("browser-import-keychain-explainer")
     ).toHaveTextContent("Chrome Safe Storage")
@@ -286,11 +288,11 @@ describe("DesktopBrowserImport", () => {
     expect(startBtn).toBeDisabled()
 
     // Toggling a category after checking consent resets consent so the user must re-confirm.
-    fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
+    await fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
     expect(startBtn).not.toBeDisabled()
-    fireEvent.click(screen.getByTestId("browser-import-cat-passwords"))
+    await fireEvent.click(screen.getByTestId("browser-import-cat-passwords"))
     expect(startBtn).toBeDisabled()
-    fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
+    await fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
     expect(startBtn).not.toBeDisabled()
 
     mockApi.importStatus.mockResolvedValueOnce({
@@ -329,7 +331,7 @@ describe("DesktopBrowserImport", () => {
       },
     })
 
-    fireEvent.click(startBtn)
+    await fireEvent.click(startBtn)
 
     await waitFor(() => {
       expect(mockApi.runImport).toHaveBeenCalledWith({
@@ -353,7 +355,7 @@ describe("DesktopBrowserImport", () => {
     })
 
     // One-click extension install opens CWS page inside Ditto Browser.
-    fireEvent.click(
+    await fireEvent.click(
       screen.getByTestId(
         "browser-import-install-ext-aeblfdkhhhdcdjpifhhbdiojplfjncoa"
       )
@@ -365,7 +367,7 @@ describe("DesktopBrowserImport", () => {
     })
 
     // Clear imported data prompts confirmation and runs undo.
-    fireEvent.click(screen.getByTestId("browser-import-clear"))
+    await fireEvent.click(screen.getByTestId("browser-import-clear"))
     expect(mocks.confirmOptions?.title).toBe("Clear imported browser data?")
     mocks.confirmOptions?.onConfirm()
 
