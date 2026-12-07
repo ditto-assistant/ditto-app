@@ -36,6 +36,8 @@ import { connect, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 
+import { type PerceptualDiff, perceptualDiff, readTimeline } from "./perceptual"
+
 /** Whether path is a directory; an entry removed or broken meanwhile is not. */
 function isDir(path: string): boolean {
   try {
@@ -241,8 +243,22 @@ export interface VideoReport {
   qa?: Record<string, unknown>
   /** Committed files this run replaced (--update-committed). */
   updated: string[]
+  /**
+   * Old committed cut against the new one, dHash per scene
+   * (--update-committed, when a cut was committed before).
+   */
+  perceptualDiff?: PerceptualDiff
+  perceptualDiffError?: string
   work: string
 }
+
+/** Compares the committed cut with the new one; injectable for tests. */
+export type PerceptualDiffer = (o: {
+  oldMp4: string
+  newMp4: string
+  work: string
+  title: string
+}) => PerceptualDiff
 
 export interface RebuildOptions {
   repo: string
@@ -261,6 +277,7 @@ export interface RebuildOptions {
     env: Env
   ) => Promise<{ url: string; stop: () => Promise<void> }>
   log?: (line: string) => void
+  diff?: PerceptualDiffer
 }
 
 export interface RebuildResult {
@@ -268,7 +285,15 @@ export interface RebuildResult {
   dryRun: boolean
   videos: VideoReport[]
   ok: boolean
+  /**
+   * With --update-committed: every re-cut video's perceptual diff as one
+   * markdown block, for a maintenance PR's body.
+   */
+  markdown?: string
 }
+
+const defaultDiff: PerceptualDiffer = ({ oldMp4, newMp4, work, title }) =>
+  perceptualDiff({ oldMp4, newMp4, timeline: readTimeline(work), title })
 
 /** Rebuilds every selected video; one failing video never stops the rest. */
 export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
@@ -308,11 +333,17 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
   } finally {
     await sim?.stop()
   }
+  const diffs = reports
+    .map((r) => r.perceptualDiff?.markdown)
+    .filter((m): m is string => !!m)
   return {
     simUrl,
     dryRun: !!o.dryRun,
     videos: reports,
     ok: reports.every((r) => r.ok),
+    ...(o.updateCommitted && diffs.length
+      ? { markdown: diffs.join("\n\n") }
+      : {}),
   }
 }
 
@@ -379,7 +410,24 @@ async function rebuildOne(
     report.error = "the cut does not meet the delivery spec"
     return report
   }
-  if (o.updateCommitted) report.updated = updateCommitted(v.dir, build.result)
+  if (o.updateCommitted) {
+    const newMp4 = build.result?.mp4
+    const committed =
+      typeof newMp4 === "string" ? join(v.dir, basename(newMp4)) : ""
+    if (committed && existsSync(committed)) {
+      try {
+        report.perceptualDiff = (o.diff ?? defaultDiff)({
+          oldMp4: committed,
+          newMp4: newMp4 as string,
+          work,
+          title: v.slug,
+        })
+      } catch (e) {
+        report.perceptualDiffError = e instanceof Error ? e.message : String(e)
+      }
+    }
+    report.updated = updateCommitted(v.dir, build.result)
+  }
   report.ok = true
   return report
 }

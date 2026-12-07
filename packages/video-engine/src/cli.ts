@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url"
 
 import { UnsafeTargetError } from "./atomic-write"
 import { chromiumInstalled } from "./chromium"
-import { inspect, InspectError } from "./inspect"
+import { builtMp4, inspect, InspectError } from "./inspect"
 import {
   mediaPaths,
   patchManifestFile,
@@ -36,6 +36,7 @@ import {
   reframe,
   thumbnail,
 } from "./reframe"
+import { perceptualDiff, PerceptualError, readTimeline } from "./perceptual"
 import { LOCATOR_FAILURE_FILE } from "./record-lib"
 import {
   clearLocatorFailures,
@@ -135,6 +136,7 @@ const COMMANDS = {
     required: ["--at", "--out"],
   },
   reframe: { flags: [], values: ["--aspect"], required: ["--aspect"] },
+  diff: { flags: [], values: ["--old"], required: ["--old"] },
   thumbnail: { flags: [], values: ["--at"] },
   voices: {
     flags: [],
@@ -160,6 +162,7 @@ commands:
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
   reframe         narrow cut following the cursor    --aspect <9:16|1:1>  -> <work>/out/<output>-9x16.mp4 + .srt
+  diff            old cut vs the built one, dHash per scene   --old <file.mp4>   -> {scenes, changed, markdown}
   thumbnail       1280x720 and 720x1280 cover JPEGs  [--at <seconds>]    (default: the longest scene's midpoint)
 
   video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
@@ -427,6 +430,7 @@ function readJSON<T>(path: string): T {
 
 interface Manifest {
   output: string
+  slug?: string
   scenes?: { name: string }[]
   chrome?: Record<string, unknown>
 }
@@ -877,6 +881,24 @@ async function execute(a: Args): Promise<unknown> {
         })
       } catch (e) {
         if (e instanceof InspectError)
+          throw new EngineError(e.code, e.message, e.exitCode)
+        throw e
+      }
+    }
+    case "diff": {
+      need("ffmpeg", "ffprobe")
+      const old = resolve(a.values["--old"])
+      if (!existsSync(old))
+        throw new EngineError("usage", `no file at ${old}`, 2)
+      try {
+        return perceptualDiff({
+          oldMp4: old,
+          newMp4: builtMp4(a.work, m),
+          timeline: readTimeline(a.work),
+          title: m.slug ?? basename(a.project),
+        })
+      } catch (e) {
+        if (e instanceof PerceptualError || e instanceof InspectError)
           throw new EngineError(e.code, e.message, e.exitCode)
         throw e
       }
