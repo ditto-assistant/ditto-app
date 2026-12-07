@@ -5,6 +5,7 @@ import {
   addAppDomain,
   type AppDomainsResponse,
   applyCloudflareDomainDNS,
+  checkAppDomain,
   listAppDomains,
 } from "@/api/appDomains"
 import AppDomainsDialog from "./AppDomainsDialog"
@@ -13,6 +14,7 @@ vi.mock("@/api/appDomains", async (original) => ({
   ...(await original<typeof import("@/api/appDomains")>()),
   listAppDomains: vi.fn(),
   addAppDomain: vi.fn(),
+  checkAppDomain: vi.fn(),
   applyCloudflareDomainDNS: vi.fn(),
 }))
 
@@ -234,9 +236,13 @@ describe("AppDomainsDialog", () => {
     })
 
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    vi.mocked(checkAppDomain).mockResolvedValue({
+      ...response.domains[0]!,
+      status: "provisioning",
+    })
     renderDialog("Pilot")
 
-    // 1. Domain Connect true 1-click button
+    // 1. Domain Connect true 1-click button + automatic re-check on window focus
     const oneClickBtn = await screen.findByRole("button", {
       name: /One-click verify in Cloudflare/i,
     })
@@ -248,9 +254,20 @@ describe("AppDomainsDialog", () => {
     )
     openSpy.mockRestore()
 
+    await waitFor(() => {
+      window.dispatchEvent(new Event("focus"))
+      expect(checkAppDomain).toHaveBeenCalledWith(
+        { userId: "owner", kgID: "", projectDir: "pilot" },
+        "dc-1"
+      )
+    })
+
     // 2. Cloudflare quick-setup token fallback
     const verifyBtn = screen.getByRole("button", {
       name: /^Verify in Cloudflare$/i,
+    })
+    await waitFor(() => {
+      expect(verifyBtn).toBeEnabled()
     })
     fireEvent.click(verifyBtn)
 

@@ -78,10 +78,11 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     ({ open, domainId }) => {
       if (!open || !domainId) return
       const onFocus = () => {
+        if (busy() !== null) return
         setPendingConnectDomainId(null)
         checkById(domainId)
       }
-      window.addEventListener("focus", onFocus, { once: true })
+      window.addEventListener("focus", onFocus)
       return () => window.removeEventListener("focus", onFocus)
     }
   )
@@ -351,14 +352,13 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
         </DialogHeader>
 
         <div
-          role="tablist"
+          role="group"
           aria-label={t(msg("Domain type"))}
           class="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1"
         >
           <button
             type="button"
-            role="tab"
-            aria-selected={mode() === "platform" ? "true" : "false"}
+            aria-pressed={mode() === "platform" ? "true" : "false"}
             class={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               mode() === "platform"
                 ? "bg-background text-foreground shadow-xs"
@@ -372,8 +372,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={mode() === "custom" ? "true" : "false"}
+            aria-pressed={mode() === "custom" ? "true" : "false"}
             class={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               mode() === "custom"
                 ? "bg-background text-foreground shadow-xs"
