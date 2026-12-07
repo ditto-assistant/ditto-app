@@ -2111,7 +2111,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       return makeSimulatorMemory(
         `sim-long-${n}`,
         `Follow-up ${n}: what should go into the partner launch tracker?`,
-        `For partner ${n}, keep the note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
+        `Keep the partner note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
         `2026-04-29T18:${String(n).padStart(2, "0")}:00.000Z`
       )
     }).reverse(),

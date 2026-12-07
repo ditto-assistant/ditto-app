@@ -136,6 +136,25 @@ export const capabilitiesBridge = {
   videoStudioChooseRepo: (uid: string) => call("videoStudio.choose-repo", uid),
   videoStudioRemoveRepo: (uid: string, key: string) =>
     call("videoStudio.remove-repo", uid, key),
+  videoStudioProjects: (uid: string) => call("videoStudio.projects", uid),
+  videoStudioReadCut: (uid: string, repo: string, slug: string) =>
+    call("videoStudio.read-cut", uid, repo, slug),
+  videoStudioQa: (uid: string, repo: string, slug: string) =>
+    call("videoStudio.qa", uid, repo, slug),
+  videoStudioDeliver: (
+    uid: string,
+    repo: string,
+    slug: string,
+    title: string
+  ) => call("videoStudio.deliver", uid, repo, slug, title),
+  videoStudioAgentStatus: (uid: string) =>
+    call("videoStudio.agent-status", uid),
+  videoStudioSetAgentSettings: (uid: string, patch: Record<string, unknown>) =>
+    call("videoStudio.set-agent-settings", uid, patch),
+  videoStudioRunLocal: (uid: string, storyboard: unknown) =>
+    call("videoStudio.run-local", uid, storyboard),
+  videoStudioCancelLocal: (uid: string, episodeId: string) =>
+    call("videoStudio.cancel-local", uid, episodeId),
   t3Status: (uid: string) => call("t3.status", uid),
   t3ListThreads: (uid: string) => call("t3.threads", uid),
   t3StartThread: (

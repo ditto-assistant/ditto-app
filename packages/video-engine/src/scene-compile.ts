@@ -12,6 +12,12 @@
  *                                               with `clear`), then keystrokes
  *   {"select": T, "option": "Label", "ms"?: 650} move to a native <select> T, press,
  *                                               and choose the option with that label
+ *   {"upload": T, "file": {"name": "export.zip", "mimeType"?: "application/zip",
+ *              "sizeBytes"?: 0}, "ms"?: 650, "pause"?: 140}
+ *                                               click T (the control that opens the file
+ *                                               chooser) and answer the chooser with a
+ *                                               generated file of that name and size; no
+ *                                               path is ever read
  *   {"hold": 800}                               wait, in ms
  *   {"scroll": T, "block"?: "center"}           smooth-scroll T into view
  *   {"ev": "success", "data"?: any}             a sound cue for build.py
@@ -26,6 +32,10 @@
  * A target T is one of {role, name?, exact?} | {text, exact?} | {label} |
  * {placeholder} | {testId} | {css}, with an optional `nth`. Every string is
  * emitted as a JSON literal, so steps cannot inject code.
+ *
+ * A manifest scene may also name a `route` ("/files/insights"): the generated
+ * record.ts opens it before that scene starts recording, so the page load
+ * stays off camera. A `url` step navigates mid-scene and records the reload.
  *
  * Generated files carry no machine paths: the engine passes record-lib's
  * location to record.ts at run time (VIDEO_ENGINE_RECORD_LIB).
@@ -44,6 +54,7 @@ const ACTIONS = [
   "click",
   "type",
   "select",
+  "upload",
   "hold",
   "scroll",
   "ev",
@@ -62,12 +73,58 @@ const OPTIONAL: Record<Action, string[]> = {
   click: ["ms", "pause"],
   type: ["into", "clear", "min", "max"],
   select: ["option", "ms"],
+  upload: ["file", "ms", "pause"],
   hold: [],
   scroll: ["block"],
   ev: ["data"],
   url: ["show"],
 }
 const EVENTS = /^[a-z][a-z_-]{0,31}$/
+// A file name, not a path: no separators, no leading dot.
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}$/
+const MIME = /^[a-z]+\/[a-z0-9.+-]{1,100}$/
+// The chooser gets a real zero-filled buffer of this size, so keep it small
+// enough to hold in memory; a simulator mock only reads the size.
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+function uploadFile(v: unknown, at: string): string {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new StepError(`${at} must be {name, mimeType?, sizeBytes?}`)
+  }
+  const f = v as Record<string, unknown>
+  for (const k of Object.keys(f))
+    if (!["name", "mimeType", "sizeBytes"].includes(k))
+      throw new StepError(`${at}.${k} is not allowed here`)
+  const name = str(f.name, `${at}.name`, 128)
+  if (!FILE_NAME.test(name))
+    throw new StepError(
+      `${at}.name must be a plain file name such as export.zip`
+    )
+  const out: Record<string, unknown> = { name }
+  if (f.mimeType !== undefined) {
+    // Media types are case-insensitive: image/PNG is image/png.
+    const mime = str(f.mimeType, `${at}.mimeType`, 120).toLowerCase()
+    if (!MIME.test(mime))
+      throw new StepError(
+        `${at}.mimeType must be a media type such as application/zip`
+      )
+    out.mimeType = mime
+  }
+  if (f.sizeBytes !== undefined) {
+    const n = f.sizeBytes
+    if (
+      typeof n !== "number" ||
+      !Number.isInteger(n) ||
+      n < 0 ||
+      n > MAX_UPLOAD_BYTES
+    )
+      throw new StepError(
+        `${at}.sizeBytes must be a whole number from 0 to ${MAX_UPLOAD_BYTES}`
+      )
+    out.sizeBytes = n
+  }
+  return lit(out)
+}
 
 export class StepError extends Error {}
 
@@ -210,6 +267,19 @@ export function compileSteps(steps: unknown): string[] {
         if (s.ms !== undefined) args.push(String(ms(s.ms, `${at}.ms`, 10_000)))
         return [`await s.select(${args.join(", ")})`]
       }
+      case "upload": {
+        const args = [
+          target(s.upload, `${at}.upload`),
+          uploadFile(s.file, `${at}.file`),
+        ]
+        if (s.ms !== undefined || s.pause !== undefined)
+          args.push(
+            String(s.ms === undefined ? 650 : ms(s.ms, `${at}.ms`, 10_000))
+          )
+        if (s.pause !== undefined)
+          args.push(String(ms(s.pause, `${at}.pause`, 10_000)))
+        return [`await s.upload(${args.join(", ")})`]
+      }
       case "hold":
         return [`await s.hold(${ms(s.hold, `${at}.hold`)})`]
       case "scroll": {
@@ -282,27 +352,37 @@ const compiled = new Set(
 const wanted = process.env.VIDEO_SCENES
   ? new Set(process.env.VIDEO_SCENES.split(",").map((n) => n.trim()).filter(Boolean))
   : null
-const order: { name: string; chrome?: unknown }[] = (manifest.scenes ?? []).filter(
+const order: { name: string; chrome?: unknown; route?: string }[] = (manifest.scenes ?? []).filter(
   (sc: { name: string }) => compiled.has(sc.name) && (!wanted || wanted.has(sc.name)),
 )
-const address = (sc: { chrome?: unknown }) =>
-  (typeof sc.chrome === "string" && manifest.chrome?.[sc.chrome]?.url) || lib.addressFor("/")
+// The address bar a scene starts on: its named chrome's url, else its route.
+const address = (sc: { chrome?: unknown; route?: string }) =>
+  (typeof sc.chrome === "string" && manifest.chrome?.[sc.chrome]?.url) ||
+  lib.addressFor(typeof sc.route === "string" ? sc.route : "/")
+
+// manifest.simRoute opens the simulator there before the first scene records,
+// e.g. "/?demo" for the demo persona; a scene's route opens before that scene
+// records. A hand-edited video.json skips manifest-patch, so check both here
+// too, before anything records: app paths only, never an absolute or
+// protocol-relative URL (manifest-patch SIM_ROUTE).
+const APP_PATH = /^\\/(?!\\/)[^\\s\\\\]{0,2000}$/
+const simRoute = manifest.simRoute
+if (simRoute !== undefined && (typeof simRoute !== "string" || !APP_PATH.test(simRoute)))
+  throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
+for (const sc of order)
+  if (sc.route !== undefined && (typeof sc.route !== "string" || !APP_PATH.test(sc.route)))
+    throw new Error(\`video.json scene \${sc.name}: route must be an app path starting with /\`)
 
 const { browser, ctx, errors } = await lib.launch()
 try {
   const page = await lib.newPage(ctx, errors, "sim")
-  // manifest.simRoute opens the simulator there before the first scene
-  // records, e.g. "/?demo" for the demo persona. A hand-edited video.json
-  // skips manifest-patch, so check it here too: an app path only, never an
-  // absolute or protocol-relative URL.
-  const simRoute = manifest.simRoute
-  if (simRoute !== undefined && (typeof simRoute !== "string" || !/^\\/(?!\\/)[^\\s\\\\]{0,2000}$/.test(simRoute)))
-    throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
   await lib.openSim(page, simRoute ?? "/")
   for (const sc of order) {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue
     const mod = await import(pathToFileURL(file).href)
+    // A scene's route loads before its recording starts, off camera.
+    if (sc.route !== undefined) await lib.simGoto(page, sc.route)
     const s = new lib.Scene(W, sc.name, page)
     await s.start(address(sc))
     await mod.default({ s, page, lib })

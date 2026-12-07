@@ -50,13 +50,13 @@ video-engine --version
 - `--work` is where recordings, audio and the cut go. It defaults to the
   project dir.
 
-| Command  | Runs                                     | Options                                           | `result` with `--json`                                                           |
-| -------- | ---------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                      |
-| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                      |
-| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                   |
-| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                           |
-| `qa`     | `python/qa.py <manifest> <work>`         |                                                   | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, pass}` |
+| Command  | Runs                                     | Options                                           | `result` with `--json`                                                                                                              |
+| -------- | ---------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                                                         |
+| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                                                         |
+| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                                                                      |
+| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                                                              |
+| `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, renders, brandReview, needsHumanReview, pass}` |
 
 `record` also takes `--scenes a,b` (record and report only those scenes; the
 generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
@@ -174,8 +174,9 @@ under 2 MiB.
 
 Writes `<project-dir>/scenes/<scene>.ts`, a module that drives the
 `record-lib.ts` Scene API, and a generated `record.ts` that opens the
-simulator (`SIM_URL`), waits for it, and records every compiled scene in the
-manifest's scene order. A hand-written `record.ts` (one without the
+simulator (`SIM_URL`) at the manifest's `simRoute` (default `/`; an app
+path such as `/?demo`, loaded before recording starts), waits for it, and
+records every compiled scene in the manifest's scene order. A hand-written `record.ts` (one without the
 `@generated` header) is never overwritten; it can import `scenes/*.ts` itself.
 Generated files hold no machine paths: `record` passes record-lib's location
 in `VIDEO_ENGINE_RECORD_LIB`.
@@ -197,6 +198,14 @@ Each step has exactly one action:
   },
   { "type": "12", "into": { "label": "Quantity" }, "clear": true },
   { "select": { "label": "Client" }, "option": "Tidewater Ceramics" },
+  {
+    "upload": { "role": "button", "name": "choose a file" },
+    "file": {
+      "name": "export.zip",
+      "mimeType": "application/zip",
+      "sizeBytes": 41943040
+    }
+  },
   { "hold": 800 },
   { "scroll": { "text": "Result" }, "block": "center" },
   { "ev": "success" },
@@ -207,7 +216,12 @@ Each step has exactly one action:
 A target is one of `{role, name?, exact?}`, `{text, exact?}`, `{label}`,
 `{placeholder}`, `{testId}` or `{css}`, with an optional `nth` (default: the
 first match). `select` chooses an option of a native `<select>` by its label,
-and `type` with `clear` empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
+`upload` clicks the control that opens a file chooser and answers the
+chooser with a generated file (`name`, optional `mimeType` and `sizeBytes`
+of zero bytes, at most 50 MiB; the media type is case-insensitive); it never reads a path, so the file name is a
+plain name and the content is filler. Use it when the app under test only
+reads the file's name and size, as a simulator mock does. `type` with `clear`
+empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
 `success`, `card`, `answer`, `message`); `url` navigates inside the simulator
 and logs the address bar change (`show`, default host + path). A scene also
 logs the new address (host + path) whenever the page changes path by itself,
@@ -250,6 +264,16 @@ the journal on their fresh page before doing anything else. Ditto Desktop
 keeps one journal per running simulator and deletes it when the simulator
 stops. No browser stays open between calls.
 
+### Third-party renders and brand review
+
+A scene that navigates to a simulator render (`/__ditto_sim/render/<kind>`,
+from `@heyditto/sim-renders`) gets a `render` event (`{kind, brandAssets}`)
+in `rec/<scene>/events.json`. `qa` lists them under `renders`, lists those
+with `brandAssets: "official"` (real, legally reviewed brand marks) under
+`brandReview`, and sets `needsHumanReview` when there is any, printing a
+`NEEDS HUMAN REVIEW` line per render. It does not change `pass`: the cut can
+be in spec and still need a person to approve its brand use before it ships.
+
 `source` is `cached`, `elevenlabs`, `ditto` or `kokoro`. `aligned` means the
 line has per-character timing (`<key>.align.json`). `build` and `qa` also
 write their results to `<work>/build/result.json` and `<work>/build/qa.json`.
@@ -282,14 +306,92 @@ The process exit code equals `error.exitCode`. Error codes:
 - `simulator_failed`: `rebuild` could not build or serve the simulator.
 - `internal`: anything else.
 
+### Feature-flag truthfulness
+
+A public video must not show a feature the audience cannot use without saying
+so. Three manifest fields and one `qa` report cover it:
+
+```json
+{
+  "visibility": "public",
+  "flags": {
+    "used": ["revenue-dashboard"],
+    "registry": {
+      "source": "growthbook",
+      "file": "apps/web/flags/features.json"
+    },
+    "overrides": [
+      {
+        "key": "revenue-dashboard",
+        "reason": "GA on launch day, with this video",
+        "by": "owner"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "s3_dashboard",
+      "lowerThird": {
+        "text": "Revenue dashboard is in beta",
+        "flags": ["revenue-dashboard"]
+      }
+    }
+  ]
+}
+```
+
+- `flags`: the flag keys the cut depends on (`["a", "b"]` is shorthand for
+  `{used: [...]}`). `registry.source` is `ditto` (default), `growthbook` (with
+  `file`, relative to the repository root) or `launchdarkly` (interface stub
+  only). `overrides` records a human decision to publish anyway, with a reason.
+- `visibility`: `private` (default), `library` or `public`. Ditto Desktop's
+  `video_deliver` refuses a `public` cut whose flag audit fails.
+- `scenes[].lowerThird`: `{text?, flags?}` burns a "Beta" pill into that whole
+  scene (`chrome` renders it, `build` overlays it). Without `flags` it covers
+  every flag shown on the scene.
+
+`record` writes a `flags` event at the start of each scene's `events.json`
+with the simulator's flag state (`__dittoSim.state()`: `flags`, the flags set
+by hand, and `flagsEffective`). `qa` then fetches a registry snapshot for the
+flags (into `<work>/build/flag-registry.json`, unless `--flag-registry` names
+one) and reports `flagAudit`:
+
+```
+{pass, declared, registry: {source, fetchedAt, error?}, captured: [scene],
+ flags: [{key, shownIn, inRegistry, enabled, rolloutPct, ga, status, lowerThirdIn?, override?}], issues: []}
+```
+
+A flag is checked when the manifest lists it, the snapshot reports it, or a
+scene turned it on by hand. It is shown when it is on in at least one
+recorded scene (a scene with no capture counts as on). Each shown flag needs
+one of: `ga` from the registry; a lower-third in the **built** cut
+(`build/timeline.json`) on a scene where it is on; or an override with a
+reason. A flag missing from the registry, or a registry that could not be
+read, fails the audit. `flagAudit.pass` is separate from the report's `pass`:
+it gates public delivery, not the delivery spec.
+
+`video-engine flag-registry <project> --out <file> [--source S] [--file F]`
+writes the snapshot alone (`{source, fetchedAt, flags: [{key, known, enabled,
+rolloutPct, ga}]}`). The adapters are in `src/flag-registry.ts`:
+
+- `ditto`: `GET /api/v5/features/rollout?keys=` with `DITTO_TOKEN` and
+  `DITTO_API_BASE`. It reports each flag's global reach only, never an
+  override or any user's data, and needs `video_studio` on for the caller.
+- `growthbook`: the repository's committed features JSON (an SDK payload or
+  the bare features map). Rules run in order. A feature is GA only when every
+  user gets a truthy value.
+- `launchdarkly`: `launchDarklyRegistry` documents the REST mapping and throws
+  until it is implemented with a read-only API key.
+
 ### Secrets
 
 Keys and tokens pass through the environment or `--key-file`, never as
 arguments or in the manifest, and are never printed or written.
 
 - `ELEVENLABS_API_KEY` for `"provider": "elevenlabs"` (or `auto`).
-- `DITTO_TOKEN`, the signed-in user's token, for `"provider": "ditto"`, with
-  `DITTO_API_BASE` (default `https://api.heyditto.ai`).
+- `DITTO_TOKEN`, the signed-in user's token, for `"provider": "ditto"` and
+  the `ditto` flag registry, with `DITTO_API_BASE` (default
+  `https://api.heyditto.ai`).
 - `GOOGLE_TTS_ACCESS_TOKEN`, an OAuth access token, for `"provider": "google"`.
 
 `VIDEO_ENGINE_KOKORO_DIR` points Kokoro at its model files (default

@@ -72,6 +72,9 @@ if [ "$install" -eq 1 ]; then
       yarn install --immutable
     elif [ -f package-lock.json ]; then
       npm ci
+    elif [ -f package.json ]; then
+      echo "rebuild-videos: $repo has a package.json but no lockfile; pass --no-install to skip installing" >&2
+      exit 2
     fi
   ) >&2
 fi

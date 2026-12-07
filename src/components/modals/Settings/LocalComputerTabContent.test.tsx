@@ -82,6 +82,10 @@ vi.mock("@/components/modals/Settings/LocalComputersSection", () => ({
   ),
 }))
 
+vi.mock("@/components/desktop/videoStudio/VideoStudioPanel", () => ({
+  default: () => <div data-testid="panel-video-studio">Studio panel</div>,
+}))
+
 vi.mock("@/components/desktop/videoStudio/VideoStudioSetupPanel", () => ({
   default: () => (
     <div data-testid="panel-video-studio-setup">Video Studio setup panel</div>
@@ -503,6 +507,16 @@ describe("LocalComputerTabContent", () => {
     fireEvent.click(open)
     await waitFor(() =>
       expect(screen.getByTestId("panel-video-studio-setup")).toBeInTheDocument()
+    )
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
+    await waitFor(() =>
+      expect(screen.queryByTestId("panel-video-studio-setup")).toBeNull()
+    )
+    fireEvent.click(screen.getByTestId("local-computer-open-video-studio"))
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-video-studio")).toBeInTheDocument()
     )
   })
 

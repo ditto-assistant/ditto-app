@@ -17,7 +17,7 @@ const PLAYS_SHARE_MEMORY_FRIEND = (() => {
 
 export const SIMULATOR_EMAIL = PLAYS_SHARE_MEMORY_FRIEND
   ? "sam@example.com"
-  : "maya@northstarlabs.ai"
+  : "maya@northstar.example"
 export const SIMULATOR_DISPLAY_NAME = PLAYS_SHARE_MEMORY_FRIEND
   ? "Sam Patel"
   : "Maya Rivera"
