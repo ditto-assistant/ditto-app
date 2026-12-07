@@ -3,6 +3,7 @@
 # can run (setup.sh), installs the repository's dependencies from its
 # lockfile, then runs `video-engine rebuild` on the repository.
 #
+#   rebuild-videos.sh --check
 #   rebuild-videos.sh <repo-dir> [--slug a,b] [--dry-run] [--update-committed]
 #                     [--work <dir>] [--no-install] [--scenario S]
 #                     [--action-timeout <ms>]
@@ -12,8 +13,21 @@
 # --dry-run, recorded) cleanly. See README.md next to this file.
 set -euo pipefail
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve symlinks (the runner image links this file into /usr/local/bin).
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  [[ "$src" != /* ]] && src="$dir/$src"
+done
+here="$(cd -P "$(dirname "$src")" && pwd)"
 engine="$(cd "$here/.." && pwd)"
+
+# `rebuild-videos --check`: the toolchain check alone (the image build runs
+# it through the /usr/local/bin link).
+if [ "${1:-}" = "--check" ]; then
+  exec "$here/setup.sh" --check
+fi
 
 if [ $# -lt 1 ] || [ "${1#-}" != "$1" ]; then
   echo "usage: rebuild-videos.sh <repo-dir> [--slug a,b] [--dry-run] [--update-committed] [--work <dir>] [--no-install] [--scenario S] [--action-timeout <ms>]" >&2
