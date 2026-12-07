@@ -454,6 +454,31 @@ export class Scene {
     await target.selectOption({ label: option })
   }
 
+  /**
+   * Picks a file the way a person does: the cursor moves to `target` (the
+   * control that opens the file chooser) and clicks it, and the chooser is
+   * answered with a generated file. Headless Chromium draws no chooser. The
+   * file is `sizeBytes` zero bytes (default 0) under `name`; no path is read,
+   * so a scene cannot pull a file off the Mac.
+   */
+  async upload(
+    target: Locator,
+    file: { name: string; mimeType?: string; sizeBytes?: number },
+    ms = 650,
+    pause = 140,
+  ) {
+    await this.moveTo(target, ms)
+    await sleep(pause)
+    await this.page.evaluate(() => (window as any).__cur.press())
+    this.ev("click")
+    const [chooser] = await Promise.all([this.page.waitForEvent("filechooser"), target.click()])
+    await chooser.setFiles({
+      name: file.name,
+      mimeType: file.mimeType ?? "application/octet-stream",
+      buffer: Buffer.alloc(file.sizeBytes ?? 0),
+    })
+  }
+
   /** Real keystrokes with human jitter; each one is a key sound. */
   async type(text: string, min = 40, max = 95) {
     for (const ch of text) {
