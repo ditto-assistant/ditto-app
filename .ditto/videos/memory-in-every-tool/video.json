@@ -95,8 +95,6 @@
   ],
   "music": {
     "file": "audio/music.wav",
-    "duckDb": -9,
-    "voiceEq": true,
     "fadeIn": 1,
     "fadeOut": 3,
     "alignBar": {
@@ -127,18 +125,28 @@
         "ramp": 1.5
       }
     ],
-    "gainDb": -15
+    "voiceEq": {
+      "bands": [
+        {
+          "f": 250,
+          "q": 0.9,
+          "gainDb": -4
+        },
+        {
+          "f": 3200,
+          "q": 0.8,
+          "gainDb": -6
+        }
+      ],
+      "attack": 0.08,
+      "release": 0.6
+    },
+    "duckDb": -10,
+    "gainDb": -16
   },
   "sfx": {
     "gainDb": -5,
     "normalize": "per-file",
-    "intro": {
-      "notes": [
-        "D5",
-        "A5"
-      ],
-      "shimmer": true
-    },
     "types": {
       "key": {
         "gainDb": -5,
@@ -154,6 +162,14 @@
         "gainDb": -2
       }
     },
-    "kit": "sfxkit/"
+    "kit": "sfxkit/",
+    "intro": {
+      "notes": [
+        "D4",
+        "A4"
+      ],
+      "shimmer": false,
+      "gainDb": -4
+    }
   }
 }
