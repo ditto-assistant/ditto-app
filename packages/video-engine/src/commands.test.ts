@@ -43,9 +43,14 @@ const EXAMPLES = resolve(
 )
 
 function cli(...args: string[]) {
+  return cliEnv({}, ...args)
+}
+
+function cliEnv(env: Record<string, string>, ...args: string[]) {
   const r = Bun.spawnSync([BIN, ...args, "--json"], {
     stdout: "pipe",
     stderr: "pipe",
+    env: { ...process.env, ...env },
   })
   const lines = r.stdout.toString().trim().split("\n")
   expect(lines).toHaveLength(1)
@@ -876,6 +881,46 @@ describe.skipIf(!hasChromium())(
       expect(
         only.out.result.scenes.map((s: { name: string }) => s.name)
       ).toEqual(["s2"])
+    })
+
+    test("record names a target that no longer acts (locator_failed)", () => {
+      const dir = tmp()
+      writeFileSync(
+        join(dir, "video.json"),
+        JSON.stringify({ ...MANIFEST, scenes: [MANIFEST.scenes[0]] })
+      )
+      const steps = json(dir, "steps.json", [
+        { hold: 100 },
+        { click: { role: "button", name: "Gone", exact: true }, ms: 100 },
+      ])
+      expect(
+        cli("scene-compile", dir, "--scene", "s1", "--steps", steps).code
+      ).toBe(0)
+      const fast = { VIDEO_ENGINE_ACTION_TIMEOUT_MS: "1500" }
+      {
+        const r = cliEnv(fast, "record", dir, "--sim-url", url)
+        expect(r.code).not.toBe(0)
+        expect(r.out.error.code).toBe("locator_failed")
+        expect(r.out.error.details.locatorFailures).toEqual([
+          {
+            scene: "s1",
+            action: "moveTo",
+            locator: expect.stringContaining("Gone"),
+            message: expect.stringContaining("1500ms"),
+          },
+        ])
+        // A clean run afterwards reports none, from no stale file.
+        writeFileSync(
+          steps,
+          JSON.stringify([{ click: { role: "button", name: "Go" }, ms: 100 }])
+        )
+        expect(
+          cli("scene-compile", dir, "--scene", "s1", "--steps", steps).code
+        ).toBe(0)
+        const again = cliEnv(fast, "record", dir, "--sim-url", url)
+        expect(again.code).toBe(0)
+        expect(again.out.result.locatorFailures).toEqual([])
+      }
     })
   }
 )

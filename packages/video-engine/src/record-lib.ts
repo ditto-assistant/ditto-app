@@ -11,10 +11,35 @@
  * places it 1:1 inside a browser window on a 1920x1080 canvas.
  */
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
+
+/**
+ * VIDEO_ENGINE_ACTION_TIMEOUT_MS bounds every Playwright action and wait in a
+ * recording (Playwright's default is 30 s). A drift dry run sets it low, so a
+ * locator that no longer matches fails fast instead of stalling the job.
+ */
+export function actionTimeout(env: Record<string, string | undefined> = process.env): number | undefined {
+  const n = Number(env.VIDEO_ENGINE_ACTION_TIMEOUT_MS)
+  return Number.isInteger(n) && n > 0 && n <= 600_000 ? n : undefined
+}
+
+/** The file a scene writes when one of its targets cannot be acted on. */
+export const LOCATOR_FAILURE_FILE = "locator-failure.json"
+
+/**
+ * What `video-engine record` reports for a target that failed: the scene,
+ * the Scene action, the locator as Playwright prints it and the first line of
+ * the error.
+ */
+export interface LocatorFailure {
+  scene: string
+  action: string
+  locator: string
+  message: string
+}
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Scene.upload allocates the file whole; scene-compile keeps the same cap. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -101,6 +126,8 @@ export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext;
  */
 export async function newContext(browser: Browser): Promise<BrowserContext> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: "dark" })
+  const timeout = actionTimeout()
+  if (timeout) ctx.setDefaultTimeout(timeout)
   // Local only. Fonts are the one exception, for the third-party renders.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost|fonts\.(googleapis|gstatic)\.com)/, (r) => r.abort())
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
@@ -506,7 +533,35 @@ export class Scene {
     console.log(`${this.name}: ${this.frames.length} frames, ${(end - this.t0).toFixed(2)}s`)
   }
 
+  /**
+   * Runs one action on a locator. When it throws (the target is gone,
+   * hidden or renamed), the scene writes rec/<scene>/locator-failure.json
+   * before the error ends the recording, so `video-engine record` can name
+   * the locator that rotted.
+   */
+  private async acting<T>(action: string, target: Locator, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (e) {
+      const failure: LocatorFailure = {
+        scene: this.name,
+        action,
+        locator: String(target),
+        message: (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 300),
+      }
+      try {
+        writeFileSync(`${this.dir}/${LOCATOR_FAILURE_FILE}`, JSON.stringify(failure))
+      } catch {}
+      throw e
+    }
+  }
+
   async moveTo(target: Locator | { x: number; y: number }, ms = 650) {
+    if (!("x" in target)) return this.acting("moveTo", target, () => this.moveToXY(target, ms))
+    return this.moveToXY(target, ms)
+  }
+
+  private async moveToXY(target: Locator | { x: number; y: number }, ms: number) {
     let x: number, y: number
     let box: { x: number; y: number; w: number; h: number } | undefined
     if ("x" in target) ({ x, y } = target)
@@ -529,7 +584,7 @@ export class Scene {
     await sleep(pause)
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
-    await target.click()
+    await this.acting("click", target, () => target.click())
   }
 
   /**
@@ -541,7 +596,7 @@ export class Scene {
     await sleep(pause)
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
-    await target.selectOption({ label: option })
+    await this.acting("select", target, () => target.selectOption({ label: option }))
   }
 
   /**

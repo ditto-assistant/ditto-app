@@ -65,8 +65,14 @@ def rel(p):
     return p if Path(p).is_absolute() else str(W / p)
 
 
-def chrome_for(scene, url):
-    c = scene["chrome"]
+def chrome_for(scene, url, manifest=None):
+    """The chrome variant for a url in a scene. A scene without `chrome` uses
+    the manifest's first variant, or `default` (render-chrome's app title bar)
+    when the manifest has none."""
+    c = scene.get("chrome")
+    if not c:
+        variants = (manifest if manifest is not None else M).get("chrome") or {}
+        return next(iter(variants), "default")
     if isinstance(c, str):
         return c
     for rule in c:

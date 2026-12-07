@@ -520,7 +520,9 @@ def google_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: Http
 # ------------------------------------------------------------------ Kokoro
 
 
-KOKORO_DIR = Path.home() / ".cache/ditto-demo-video"
+# VIDEO_ENGINE_KOKORO_DIR points at model files baked into an image (the Ditto
+# Code runner keeps them outside any user's home directory).
+KOKORO_DIR = Path(os.environ.get("VIDEO_ENGINE_KOKORO_DIR") or Path.home() / ".cache/ditto-demo-video")
 # Kokoro v1.0 voices, listed when the voices file is not downloaded yet.
 KOKORO_VOICES = ("af_heart", "af_alloy", "af_aoede", "af_bella", "af_jessica", "af_kore", "af_nicole", "af_nova",
                  "af_river", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam",
