@@ -348,10 +348,14 @@ const order: { name: string; chrome?: unknown }[] = (manifest.scenes ?? []).filt
 const address = (sc: { chrome?: unknown }) =>
   (typeof sc.chrome === "string" && manifest.chrome?.[sc.chrome]?.url) || lib.addressFor("/")
 
+// The manifest's startRoute (default "/") is where the page opens before the
+// first scene records, e.g. "/?demo"; loading it is never on camera.
+const startRoute = typeof manifest.startRoute === "string" ? manifest.startRoute : "/"
+
 const { browser, ctx, errors } = await lib.launch()
 try {
   const page = await lib.newPage(ctx, errors, "sim")
-  await lib.openSim(page)
+  await lib.openSim(page, startRoute)
   for (const sc of order) {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue

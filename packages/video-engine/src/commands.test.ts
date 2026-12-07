@@ -24,6 +24,7 @@ import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
 import {
   compileSteps,
   GENERATED,
+  RECORD_TS,
   sceneModule,
   StepError,
 } from "./scene-compile"
@@ -160,6 +161,26 @@ describe("manifest-patch", () => {
       "/scenes/1/name s1 is a duplicate",
       "/scenes/2/name must be letters, digits, - and _",
     ])
+  })
+
+  test("the generated record.ts opens the manifest's startRoute", () => {
+    expect(RECORD_TS).toContain("await lib.openSim(page, startRoute)")
+    expect(RECORD_TS).toContain('manifest.startRoute : "/"')
+  })
+
+  test("startRoute is an app path", () => {
+    const base = { output: "a.mp4", scenes: [] }
+    expect(validateManifest({ ...base, startRoute: "/?demo" })).toEqual([])
+    for (const startRoute of [
+      "https://evil.example",
+      "//evil.example",
+      "?demo",
+      "/a b",
+      7,
+    ])
+      expect(validateManifest({ ...base, startRoute })).toEqual([
+        "/startRoute must be an app path starting with /, such as /?demo",
+      ])
   })
 
   test("CLI: a valid patch is written, an invalid one changes nothing", () => {
