@@ -34,13 +34,12 @@ Thursday night to Monday morning. Everything below is walkable from the casita u
 
 - **7:30 am:** Driver picks us up. Theo, bring a hat and two litres of water.
 - **Morning:** Monte Albán before the crowds. Allow two hours.
-- **Afternoon:** Hierve el Agua. Swimsuits under clothes; the trail down is short but steep.
+- **Afternoon:** Hierve el Agua. Swimsuits under clothes.
 - **Dinner:** Mole negro, our one fancy meal (8:30 pm, under Maya).
 
 ## Sunday: slow day
 
-- Tlacolula Sunday market in the morning, the biggest of the week.
-- Pick up the black clay mugs for Theo's sister.
+- Tlacolula market, then black clay mugs for Theo's sister.
 - Rooftop dinner, then pack.
 
 ## Packing
