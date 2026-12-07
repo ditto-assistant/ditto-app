@@ -34,6 +34,10 @@ import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
+import {
+  runXRepostDemoTurn,
+  xRepostDemoTurnFor,
+} from "@/simulator/scenarios/xRepostDemo"
 
 export type PromptOptions = Parameters<typeof prompt>[0]
 
@@ -59,6 +63,11 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // "sim:<name>" prompt). They open the stream themselves: some fail first.
   const script = scriptedStreamFor(inputText)
   if (script) return runScriptedStream(opts, script, recordSimulatorTurn)
+  // ?scenario=x-repost-demo: write and post an X post, then share it to the
+  // connected chats, each through its real approval card.
+  const xRepostTurn = opts.a2uiAction ? null : xRepostDemoTurnFor(inputText)
+  if (xRepostTurn)
+    return runXRepostDemoTurn(opts, xRepostTurn, recordSimulatorTurn)
   opts.onOpen?.()
   // A card response (an a2ui submit) answers fast, like the other
   // fixtures. The default stream below is ~150 setTimeout ticks for
