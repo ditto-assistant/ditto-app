@@ -154,8 +154,9 @@ export function addressFor(route: string, base = SIM_URL): string {
  * The simulator control ops (docs/architecture/video-studio-bridge.md). A
  * generated simulator exposes them on `window.__dittoSim`; Ditto's own
  * simulator has `window.__dittoSimulator`, whose methods are called by name
- * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame), with
- * `args.params` spread positionally when it is an array.
+ * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame). On both,
+ * `args.params` is spread positionally when it is an array, so a two-argument
+ * op such as `override(matcher, response)` can be called.
  */
 export const SIM_OPS = ["scenario", "setFlags", "override", "clock", "latency", "emit"] as const
 export type SimOp = (typeof SIM_OPS)[number]
@@ -206,9 +207,12 @@ export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<Si
         }
       }
       const w = window as any
+      // `args.params` (an array) is spread as positional arguments, e.g.
+      // override(matcher, response); any other args is the one argument.
+      const params = args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
       const sim = w.__dittoSim
       if (sim && typeof sim[op] === "function") {
-        const r = await sim[op](args)
+        const r = await sim[op](...params)
         const state = r !== undefined ? r : typeof sim.state === "function" ? await sim.state() : undefined
         return { ok: true, api: "__dittoSim" as const, state: plain(state) }
       }
@@ -216,7 +220,6 @@ export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<Si
       const alias: Record<string, string> = { override: "setEndpointOverride", emit: "emitChatFrame" }
       const name = legacy && typeof legacy[op] === "function" ? op : alias[op]
       if (legacy && name && typeof legacy[name] === "function") {
-        const params = args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
         return { ok: true, api: "__dittoSimulator" as const, state: plain(await legacy[name](...params)) }
       }
       return { ok: false, api: null }
