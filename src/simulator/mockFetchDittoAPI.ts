@@ -1594,7 +1594,7 @@ const simulatorOpenRouterModels = [
   ...Array.from({ length: 32 }, (_, index) => ({
     id: `simulator/catalog-${index + 1}`,
     canonicalSlug: `simulator/catalog-${index + 1}`,
-    name: `Simulator Catalog ${index + 1}`,
+    name: `Open Model ${index + 1}`,
     created: 1760000000 - index,
     description: "Catalog-sized simulator entry for scroll stability coverage.",
     contextLength: 128000,
@@ -2378,8 +2378,8 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
       {
         id: "sim-connection-slack",
         provider: "slack",
-        name: "omniaura",
-        displayName: "Omni Aura",
+        name: "riverastudio",
+        displayName: "Rivera Studio",
         // Seeded in the NEEDS-ATTENTION state so the notification path has
         // something to render; Settings -> Apps shows the matching label.
         status: "error",
@@ -5669,6 +5669,41 @@ const handleSimulatorRequest = (
   }
 
   if (path.startsWith("/api/v5/key-storage")) {
+    // Saving a key stores it for the rest of the page, so the provider card
+    // reads as connected afterwards. The key itself is never kept, only a
+    // hint, as the backend does.
+    if (method === "PUT") {
+      const { keys = [] } = (options.body ?? {}) as {
+        keys?: Array<{
+          provider: string
+          label?: string
+          key: string
+          enabled?: boolean
+          keyType?: string
+        }>
+      }
+      for (const key of keys) {
+        const hint =
+          key.key.length > 10
+            ? `${key.key.slice(0, 6)}...${key.key.slice(-4)}`
+            : "..."
+        const entry = {
+          configured: true,
+          provider: key.provider,
+          label: key.label ?? "",
+          enabled: key.enabled ?? true,
+          keyHint: hint,
+          keyType: key.keyType ?? "bearer",
+        }
+        const at = simulatorKeyStorage.findIndex(
+          (stored) =>
+            stored.provider === key.provider &&
+            ("label" in stored ? stored.label : "") === (key.label ?? "")
+        )
+        if (at >= 0) simulatorKeyStorage.splice(at, 1, entry)
+        else simulatorKeyStorage.push(entry)
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -6947,9 +6982,9 @@ const handleSimulatorRequest = (
           {
             id: "sim-gmail",
             status: "ACTIVE",
-            alias: "peyton@example.com",
+            alias: "maya@example.com",
             label: "Personal",
-            identity: { email: "peyton@example.com", name: "Peyton" },
+            identity: { email: "maya@example.com", name: "Maya Rivera" },
           },
         ],
         connectionStatus: "connected",

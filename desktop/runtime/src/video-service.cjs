@@ -503,6 +503,24 @@ async function fingerprintDir(dir, limit = 2000) {
   return sha256(entries.join("\n"));
 }
 
+// What a build reads from the work dir: each recorded scene's frames.json
+// and events.json (rewritten by every recording) and the rendered audio. A
+// new recording or voice/music render must start a new build, not attach to
+// the last one.
+async function fingerprintWork(workDir) {
+  const entries = [];
+  const recDir = path.join(workDir, "rec");
+  const scenes = await fsp.readdir(recDir, { withFileTypes: true }).catch(() => []);
+  for (const scene of scenes.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const name of ["frames.json", "events.json"]) {
+      const stat = await fsp.stat(path.join(recDir, scene.name, name)).catch(() => null);
+      if (stat) entries.push(`rec/${scene.name}/${name}:${stat.size}:${Math.floor(stat.mtimeMs)}`);
+    }
+  }
+  entries.push(`audio:${await fingerprintDir(path.join(workDir, "audio"))}`);
+  return sha256(entries.join("\n"));
+}
+
 // A committed symlink at a project input would let the engine read, or Video
 // Studio write, a file outside the project. Refuse it.
 async function refuseLinkedInputs(projectDir) {
@@ -1410,10 +1428,14 @@ class VideoService {
     this.requireDeps(["video-engine", "chromium"]);
     const { journal } = await this.simScratch(sim);
     const inputs = await fingerprintDir(project.projectDir);
+    // The journal is the simulator state the recording replays (flags,
+    // overrides, …). A control call after a finished recording must record
+    // again, not attach to the old job.
+    const simState = fs.existsSync(journal) ? sha256(await fsp.readFile(journal)) : null;
     const job = await this.startJob(
       "video_scene_record",
       `${project.repo}#${project.slug}`,
-      { simId: sim.id, scenes: args.scenes ?? null, inputs },
+      { simId: sim.id, scenes: args.scenes ?? null, inputs, simState },
       async ({ signal, progress }) => {
         // A cancel that landed before this callback ran has no event left to
         // fire, so check first.
@@ -1543,10 +1565,11 @@ class VideoService {
     // the picture it already has.
     this.requireDeps(audioOnly ? ["video-engine", "uv", "ffmpeg"] : ["video-engine", "uv", "ffmpeg", "chromium"]);
     const inputs = await fingerprintDir(project.projectDir);
+    const work = await fingerprintWork(project.workDir);
     const job = await this.startJob(
       "video_cut_build",
       `${project.repo}#${project.slug}`,
-      { audioOnly, inputs },
+      { audioOnly, inputs, work },
       async ({ signal, progress }) => {
         if (!audioOnly)
           await this.engine.engine(
