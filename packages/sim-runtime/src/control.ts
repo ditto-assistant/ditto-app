@@ -209,6 +209,10 @@ export function installSimControl<X extends object = object>(
       clock: { now: clock.now(), rate: clock.currentRate() },
       latencyMs: simulatorLatencyMs(),
       flags: options.flags?.overrides() ?? {},
+      // Effective flags (registry keys with their state; unlisted flags are
+      // on). The video recorder captures this per scene for the flag audit.
+      flagsEffective: options.flags?.effective() ?? {},
+      flagsDefault: true,
       overrides: options.overrides?.list() ?? [],
       inFlight: simulatorInFlightRequests().length,
       ...(options.state?.() ?? {}),

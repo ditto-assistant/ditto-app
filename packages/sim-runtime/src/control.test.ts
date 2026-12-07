@@ -54,6 +54,11 @@ describe("installSimControl", () => {
     expect(setFlags).toHaveBeenCalledWith({ beta: false })
     expect(flags.isOn("beta")).toBe(false)
     expect(() => flags.set({ nope: true })).toThrow(/unknown flag/)
+    expect(sim.state()).toMatchObject({
+      flags: { beta: false },
+      flagsEffective: { beta: false },
+      flagsDefault: true,
+    })
     sim.override("/api/x", { status: 404 })
     expect(overrides.match("/api/x", "GET")?.status).toBe(404)
     sim.clearOverrides()

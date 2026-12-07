@@ -50,13 +50,13 @@ video-engine --version
 - `--work` is where recordings, audio and the cut go. It defaults to the
   project dir.
 
-| Command  | Runs                                     | Options                                           | `result` with `--json`                                                           |
-| -------- | ---------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                      |
-| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                      |
-| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                   |
-| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                           |
-| `qa`     | `python/qa.py <manifest> <work>`         |                                                   | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, pass}` |
+| Command  | Runs                                     | Options                                           | `result` with `--json`                                                                      |
+| -------- | ---------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                 |
+| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                 |
+| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                              |
+| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                      |
+| `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, pass}` |
 
 `record` also takes `--scenes a,b` (record and report only those scenes; the
 generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
@@ -210,14 +210,92 @@ The process exit code equals `error.exitCode`. Error codes:
 - `result_missing`: the stage succeeded but did not write its result file.
 - `internal`: anything else.
 
+### Feature-flag truthfulness
+
+A public video must not show a feature the audience cannot use without saying
+so. Three manifest fields and one `qa` report cover it:
+
+```json
+{
+  "visibility": "public",
+  "flags": {
+    "used": ["revenue-dashboard"],
+    "registry": {
+      "source": "growthbook",
+      "file": "apps/web/flags/features.json"
+    },
+    "overrides": [
+      {
+        "key": "revenue-dashboard",
+        "reason": "GA on launch day, with this video",
+        "by": "owner"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "s3_dashboard",
+      "lowerThird": {
+        "text": "Revenue dashboard is in beta",
+        "flags": ["revenue-dashboard"]
+      }
+    }
+  ]
+}
+```
+
+- `flags`: the flag keys the cut depends on (`["a", "b"]` is shorthand for
+  `{used: [...]}`). `registry.source` is `ditto` (default), `growthbook` (with
+  `file`, relative to the repository root) or `launchdarkly` (interface stub
+  only). `overrides` records a human decision to publish anyway, with a reason.
+- `visibility`: `private` (default), `library` or `public`. Ditto Desktop's
+  `video_deliver` refuses a `public` cut whose flag audit fails.
+- `scenes[].lowerThird`: `{text?, flags?}` burns a "Beta" pill into that whole
+  scene (`chrome` renders it, `build` overlays it). Without `flags` it covers
+  every flag shown on the scene.
+
+`record` writes a `flags` event at the start of each scene's `events.json`
+with the simulator's flag state (`__dittoSim.state()`: `flags`, the flags set
+by hand, and `flagsEffective`). `qa` then fetches a registry snapshot for the
+flags (into `<work>/build/flag-registry.json`, unless `--flag-registry` names
+one) and reports `flagAudit`:
+
+```
+{pass, declared, registry: {source, fetchedAt, error?}, captured: [scene],
+ flags: [{key, shownIn, inRegistry, enabled, rolloutPct, ga, status, lowerThirdIn?, override?}], issues: []}
+```
+
+A flag is checked when the manifest lists it, the snapshot reports it, or a
+scene turned it on by hand. It is shown when it is on in at least one
+recorded scene (a scene with no capture counts as on). Each shown flag needs
+one of: `ga` from the registry; a lower-third in the **built** cut
+(`build/timeline.json`) on a scene where it is on; or an override with a
+reason. A flag missing from the registry, or a registry that could not be
+read, fails the audit. `flagAudit.pass` is separate from the report's `pass`:
+it gates public delivery, not the delivery spec.
+
+`video-engine flag-registry <project> --out <file> [--source S] [--file F]`
+writes the snapshot alone (`{source, fetchedAt, flags: [{key, known, enabled,
+rolloutPct, ga}]}`). The adapters are in `src/flag-registry.ts`:
+
+- `ditto`: `GET /api/v5/features/rollout?keys=` with `DITTO_TOKEN` and
+  `DITTO_API_BASE`. It reports each flag's global reach only, never an
+  override or any user's data, and needs `video_studio` on for the caller.
+- `growthbook`: the repository's committed features JSON (an SDK payload or
+  the bare features map). Rules run in order. A feature is GA only when every
+  user gets a truthy value.
+- `launchdarkly`: `launchDarklyRegistry` documents the REST mapping and throws
+  until it is implemented with a read-only API key.
+
 ### Secrets
 
 Keys and tokens pass through the environment or `--key-file`, never as
 arguments or in the manifest, and are never printed or written.
 
 - `ELEVENLABS_API_KEY` for `"provider": "elevenlabs"` (or `auto`).
-- `DITTO_TOKEN`, the signed-in user's token, for `"provider": "ditto"`, with
-  `DITTO_API_BASE` (default `https://api.heyditto.ai`).
+- `DITTO_TOKEN`, the signed-in user's token, for `"provider": "ditto"` and
+  the `ditto` flag registry, with `DITTO_API_BASE` (default
+  `https://api.heyditto.ai`).
 - `GOOGLE_TTS_ACCESS_TOKEN`, an OAuth access token, for `"provider": "google"`.
 
 ## Ditto TTS provider

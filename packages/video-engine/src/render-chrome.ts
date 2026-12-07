@@ -30,5 +30,11 @@ await shot("mode=mask", "mask_full.png", false)
 for (const [name, v] of Object.entries(manifest.chrome)) {
   await shot(new URLSearchParams({ mode: "chrome", v: JSON.stringify(v), dittoFav }).toString(), `chrome-${name}.png`)
 }
+// A scene's beta lower-third (scenes[].lowerThird), overlaid by build.py.
+for (const sc of manifest.scenes ?? []) {
+  if (!sc?.lowerThird || typeof sc.name !== "string") continue
+  const text = typeof sc.lowerThird.text === "string" && sc.lowerThird.text.trim() ? sc.lowerThird.text.trim() : "Beta"
+  await shot(new URLSearchParams({ mode: "lowerthird", text }).toString(), `lower-third-${sc.name}.png`)
+}
 await b.close()
 console.log("chrome:", Object.keys(manifest.chrome).join(", "))
