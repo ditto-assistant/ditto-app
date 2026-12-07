@@ -302,6 +302,57 @@ test("a build on changed inputs replaces the one still running; it never runs tw
   svc.cancelAll("test_done");
 });
 
+test("full and audio-only builds queue in one lane; a newer build replaces only its own mode", async (t) => {
+  let active = 0;
+  let most = 0;
+  const engine = fakeEngine({
+    build: (_options, ctx) => {
+      active += 1;
+      most = Math.max(most, active);
+      return new Promise((_resolve, reject) => {
+        // Stop asynchronously, so a queued build really waits.
+        const stop = () =>
+          setTimeout(() => {
+            active -= 1;
+            reject(new Error("aborted"));
+          }, 5);
+        if (ctx.signal.aborted) stop();
+        else ctx.signal.addEventListener("abort", stop);
+      });
+    },
+  });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const status = async (jobId) => structured(await svc.call("video_job_status", { jobId })).state;
+  const { svc } = await service(t, { engine });
+  const full = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(full.state, "running");
+  // An audio-only build is queued behind the running full build: the call
+  // returns at once, the full build is not cancelled, and only one runs.
+  const audio = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true }));
+  assert.notEqual(audio.jobId, full.jobId);
+  assert.equal(audio.state, "running");
+  assert.equal(await status(full.jobId), "running");
+  await sleep(20);
+  assert.equal(engine.calls.filter((c) => c.op === "build").length, 1);
+  // New inputs: concurrent full and audio-only builds each replace their own
+  // mode and queue in order, so builds never overlap.
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "rec", "s1"), { recursive: true });
+  fs.writeFileSync(path.join(work, "rec", "s1", "frames.json"), "[]");
+  const [a, b] = await Promise.all([
+    svc.call("video_cut_build", { slug: "launch" }),
+    svc.call("video_cut_build", { slug: "launch", audioOnly: true }),
+  ]);
+  assert.equal(await status(full.jobId), "cancelled");
+  assert.equal(await status(audio.jobId), "cancelled");
+  assert.equal(await status(structured(a).jobId), "running");
+  assert.equal(await status(structured(b).jobId), "running");
+  await sleep(50);
+  assert.equal(active, 1);
+  assert.equal(most, 1);
+  svc.cancelAll("test_done");
+});
+
 test("video_job_status long-polls up to 60 s and returns on the terminal state", async (t) => {
   const gate = deferred();
   const engine = fakeEngine({

@@ -921,24 +921,27 @@ class VideoService {
 
   // ---- jobs ----------------------------------------------------------------
 
-  async startJob(tool, scope, keyMaterial, run, { supersede } = {}) {
+  async startJob(tool, scope, keyMaterial, run, { supersede, mode } = {}) {
     const key = `${tool}:${scope}:${sha256(stableStringify(keyMaterial))}`;
     const existingId = this.jobsByKey.get(key);
     const existing = existingId && this.jobs.get(existingId);
     let job = existing && (existing.state === "running" || existing.state === "succeeded") ? existing : null;
-    // `supersede` names the run's arguments without its inputs. A job with
-    // the same arguments still running on older inputs is cancelled, and the
-    // new one waits for it to stop before it starts, so the two never write
-    // the same work dir at once.
+    // `supersede` names a lane of jobs that write the same place (for builds,
+    // a project's work dir), so they must never run at the same time. A new
+    // job in the lane is registered at once and waits for every earlier job
+    // in the lane that has not settled (a cancelled job keeps writing until
+    // its run stops). A job of the same `mode` on older inputs is cancelled
+    // first, since its output is about to be replaced; a job of another mode
+    // (a full build before an audio-only one) is waited for, not cancelled.
+    // The scan and the registration below have no await between them, so
+    // concurrent calls queue up in order instead of racing.
     const lane = supersede === undefined ? undefined : `${tool}:${scope}:${supersede}`;
+    let prior = [];
     if (!job && lane) {
-      const stale = [...this.jobs.values()].filter((candidate) => candidate.state === "running" && candidate.lane === lane);
-      for (const old of stale)
-        this.cancelJob(old, "video_job_superseded", "A newer run with changed inputs replaced this job.");
-      await Promise.all(stale.map((old) => old.done));
-      // Another call may have started the same job while this one waited.
-      const raced = this.jobs.get(this.jobsByKey.get(key));
-      if (raced && (raced.state === "running" || raced.state === "succeeded")) job = raced;
+      prior = [...this.jobs.values()].filter((candidate) => candidate.lane === lane && !candidate.settled);
+      for (const old of prior)
+        if (old.state === "running" && old.mode === mode)
+          this.cancelJob(old, "video_job_superseded", "A newer run with changed inputs replaced this job.");
     }
     if (!job) {
       const running = [...this.jobs.values()].filter((candidate) => candidate.state === "running").length;
@@ -952,6 +955,7 @@ class VideoService {
         id: `job_${randomUUID().replace(/-/g, "")}`,
         key,
         lane,
+        mode,
         tool,
         state: "running",
         progress: undefined,
@@ -970,7 +974,12 @@ class VideoService {
       );
       timer.unref?.();
       job.done = Promise.resolve()
-        .then(() => run({ signal: controller.signal, progress: (value) => (job.progress = value) }))
+        .then(() => Promise.all(prior.map((old) => old.done)))
+        .then(() => {
+          if (controller.signal.aborted)
+            throw new VideoToolError("video_job_cancelled", String(controller.signal.reason || "cancelled"));
+          return run({ signal: controller.signal, progress: (value) => (job.progress = value) });
+        })
         .then(
           (result) => this.finishJob(job, "succeeded", { result }),
           (error) => {
@@ -984,7 +993,10 @@ class VideoService {
             this.finishJob(job, "failed", { error: { code, message, ...extra } });
           },
         )
-        .finally(() => clearTimeout(timer));
+        .finally(() => {
+          clearTimeout(timer);
+          job.settled = true;
+        });
       this.pruneJobs();
     }
     await this.waitJob(job, this.inlineWaitMs);
@@ -1615,8 +1627,10 @@ class VideoService {
           lufs: result.lufs ?? null,
         };
       },
-      // A build on new inputs replaces one still running on the old ones.
-      { supersede: audioOnly ? "audio" : "full" },
+      // Full and audio-only builds write the same work dir, so they share one
+      // lane and never run at once; a newer build of the same mode replaces
+      // one still running on older inputs.
+      { supersede: "build", mode: audioOnly ? "audio" : "full" },
     );
     return this.jobResult(job);
   }
