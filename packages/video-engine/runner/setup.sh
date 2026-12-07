@@ -95,7 +95,7 @@ if ! have ffmpeg || ! have ffprobe; then
   apt_install ffmpeg
 fi
 
-if ! have curl || ! have unzip; then
+if { ! have bun || ! have uv; } && { ! have curl || ! have unzip; }; then
   apt_install curl ca-certificates unzip
 fi
 
