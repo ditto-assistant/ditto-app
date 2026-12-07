@@ -9,14 +9,20 @@ build/timeline.json, then writes build/qa.json and prints a summary:
   master is -16 LUFS integrated and at most -1 dBTP);
 - captionIssues: cues longer than two lines of 42 characters, empty cues,
   cues that end before they start, overlap the next cue, or run past the end;
-- overlaps: voice lines that start before the previous line has finished.
+- overlaps: voice lines that start before the previous line has finished;
+- renders: the third-party renders (`/__ditto_sim/render/<kind>`) each scene
+  showed, from the recorder's `render` events, and brandReview: those that
+  used real brand marks (`brandAssets: "official"`). needsHumanReview is true
+  when brandReview is not empty: a person must check the cut's brand use
+  before it ships.
 
 - flagAudit: every feature flag the cut shows that is not GA, and whether a
   beta lower-third in the cut or a recorded manifest override covers it
   (flag_audit below). It has its own `pass`; it gates public delivery, not
   this report's `pass`.
 
-`pass` is true when the master is in spec and both lists are empty. Exit code
+`pass` is true when the master is in spec and the caption and overlap lists
+are empty. Brand review does not fail `pass`; it is a separate flag. Exit code
 0 when the checks ran (whether or not they pass), 2 when the cut is missing.
 """
 from __future__ import annotations
@@ -84,6 +90,26 @@ def voice_overlaps(timeline: list[dict], durations: dict) -> list[dict]:
                    for r in timeline if r.get("vo"))
     return [{"line": b[2], "after": a[2], "bySec": round(a[1] - b[0], 2)}
             for a, b in zip(spans, spans[1:]) if a[1] > b[0] + 1e-3]
+
+
+def scene_renders(work: Path, timeline: list[dict] | None) -> list[dict]:
+    """Every `render` event in the cut's scenes (or every recorded scene)."""
+    rec = work / "rec"
+    if timeline is not None:
+        scenes = list(dict.fromkeys(r["scene"] for r in timeline if r.get("scene")))
+    else:
+        scenes = sorted(p.name for p in rec.iterdir() if p.is_dir()) if rec.is_dir() else []
+    out = []
+    for scene in scenes:
+        f = rec / scene / "events.json"
+        if not f.exists():
+            continue
+        for e in json.loads(f.read_text()):
+            if e.get("type") == "render" and isinstance(e.get("data"), dict):
+                d = e["data"]
+                out.append({"scene": scene, "t": round(float(e.get("t", 0.0)), 2), "kind": str(d.get("kind", "")),
+                            "brandAssets": "official" if d.get("brandAssets") == "official" else "none"})
+    return out
 
 
 def manifest_flags(M: dict) -> dict:
@@ -234,6 +260,8 @@ def main(argv: list[str]) -> int:
     captions = caption_issues(cues, dur) if srt.exists() else [{"cue": 0, "issue": "no .srt beside the MP4"}]
     tl_f, d_f = work / "build/timeline.json", work / "audio/vo/durations.json"
     timeline = json.loads(tl_f.read_text()) if tl_f.exists() else None
+    renders = scene_renders(work, timeline)
+    brand_review = [r for r in renders if r["brandAssets"] == "official"]
     if tl_f.exists() and d_f.exists():
         overlaps = voice_overlaps(timeline, json.loads(d_f.read_text()))
     else:  # an unchecked overlap is not a pass
@@ -247,6 +275,7 @@ def main(argv: list[str]) -> int:
     report = {"mp4": str(mp4), "srt": str(srt), "durationSec": round(dur, 3), "lufs": facts["lufs"],
               "truePeakDb": facts["truePeakDb"], "loudnessIssues": facts["issues"], "cues": len(cues),
               "captionIssues": captions, "overlaps": overlaps,
+              "renders": renders, "brandReview": brand_review, "needsHumanReview": bool(brand_review),
               "flagAudit": flag_audit(M, work, registry, timeline),
               "pass": bool(in_spec and not captions and not overlaps)}
     (work / "build").mkdir(exist_ok=True)
@@ -254,6 +283,8 @@ def main(argv: list[str]) -> int:
     print(f"qa: {dur:.2f}s, {report['lufs']} LUFS, true peak {report['truePeakDb']} dBTP, {len(cues)} cues, "
           f"{len(captions)} caption issue(s), {len(overlaps)} voice overlap(s) -> {'pass' if report['pass'] else 'FAIL'}; "
           f"flag audit {'pass' if report['flagAudit']['pass'] else 'FAIL'}")
+    for r in brand_review:
+        print(f"qa: NEEDS HUMAN REVIEW: scene {r['scene']} shows the {r['kind']} render with official brand assets at {r['t']}s")
     return 0
 
 

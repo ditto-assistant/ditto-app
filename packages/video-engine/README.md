@@ -50,13 +50,13 @@ video-engine --version
 - `--work` is where recordings, audio and the cut go. It defaults to the
   project dir.
 
-| Command  | Runs                                     | Options                                           | `result` with `--json`                                                                      |
-| -------- | ---------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                 |
-| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                 |
-| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                              |
-| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                      |
-| `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, pass}` |
+| Command  | Runs                                     | Options                                           | `result` with `--json`                                                                                                              |
+| -------- | ---------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                                                         |
+| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                                                         |
+| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                                                                      |
+| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                                                              |
+| `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, renders, brandReview, needsHumanReview, pass}` |
 
 `record` also takes `--scenes a,b` (record and report only those scenes; the
 generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
@@ -196,6 +196,16 @@ as a JSON line, and `sim-snapshot --journal` and `record --sim-journal` replay
 the journal on their fresh page before doing anything else. Ditto Desktop
 keeps one journal per running simulator and deletes it when the simulator
 stops. No browser stays open between calls.
+
+### Third-party renders and brand review
+
+A scene that navigates to a simulator render (`/__ditto_sim/render/<kind>`,
+from `@heyditto/sim-renders`) gets a `render` event (`{kind, brandAssets}`)
+in `rec/<scene>/events.json`. `qa` lists them under `renders`, lists those
+with `brandAssets: "official"` (real, legally reviewed brand marks) under
+`brandReview`, and sets `needsHumanReview` when there is any, printing a
+`NEEDS HUMAN REVIEW` line per render. It does not change `pass`: the cut can
+be in spec and still need a person to approve its brand use before it ships.
 
 `source` is `cached`, `elevenlabs`, `ditto` or `kokoro`. `aligned` means the
 line has per-character timing (`<key>.align.json`). `build` and `qa` also

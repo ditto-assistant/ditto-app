@@ -20,6 +20,7 @@ own seams, routes, fixtures and scenarios.
 | `@heyditto/sim-runtime/rng`         | page          | Seeded `Math.random` / `crypto.randomUUID` (`createRng`)         |
 | `@heyditto/sim-runtime/determinism` | page          | `installDeterminism({ seed, clock })` in one call                |
 | `@heyditto/sim-runtime/events`      | page          | Event bus behind `emit` and SSE routes                           |
+| `@heyditto/sim-runtime/render`      | page / server | Third-party render routes (`renderRoute`, `renderResponse`)      |
 | `@heyditto/sim-runtime/seams`       | config        | Seam map parsing and `simulatorAliases`                          |
 | `@heyditto/sim-runtime/vite`        | config (Node) | Vite plugin `simRuntime()`                                       |
 | `@heyditto/sim-runtime/next`        | config (Node) | Next.js helper `withSimRuntime()` (webpack + Turbopack)          |
@@ -223,6 +224,45 @@ installDeterminism(determinismFromURL())
 - Timers (`setTimeout`, `requestAnimationFrame`) stay on real time. Time zone
   and locale come from the browser context (set them in the recorder).
 
+## Third-party renders
+
+When a flow leaves the app (a hosted checkout, a team-chat message, a pull
+request, an email), the simulator serves a static, fictional-data render at
+`/__ditto_sim/render/<kind>` and the recorder navigates to it like any page.
+The templates live in `@heyditto/sim-renders`; this module builds the route
+and serves whatever `RenderHandler` (`(kind, query) => html | undefined`) it
+is given, so the runtime stays dependency-free.
+
+```ts
+import {
+  renderMiddleware,
+  renderResponse,
+  renderRoute,
+} from "@heyditto/sim-runtime/render"
+import { handleRender } from "@heyditto/sim-renders"
+
+renderRoute("stripe-checkout", { amount: "$1,280.00", state: "success" })
+// "/__ditto_sim/render/stripe-checkout?amount=%241%2C280.00&state=success"
+
+renderResponse(handleRender, request) // Response, or null for other paths
+server.use(renderMiddleware(handleRender)) // connect-style (Express, Vite)
+```
+
+- In the query, a string, number or boolean is its own key; an array or
+  object is JSON; `undefined` and `null` are left out.
+- Responses carry `cache-control: no-store`, a
+  `default-src 'none'` Content-Security-Policy and `x-ditto-sim-render`.
+  An unknown kind is a 404; a handler that throws (bad parameters) is a 400.
+- The Vite plugin's `renders` option mounts the middleware on the dev and
+  preview servers in simulator mode only:
+  `simRuntime({ seams, renders: handleRender })`.
+- Next.js ignores `_`-prefixed app folders, so serve renders from the
+  simulator's own `/__ditto_sim/*` handler (its proxy or control routes) with
+  `renderResponse`.
+
+See `packages/sim-renders/README.md` for the renders, their brand rules and
+the pattern for generated simulators.
+
 ## Bundler seams
 
 A seam map lists the modules to swap in simulator mode, and the `noop` seams
@@ -264,12 +304,13 @@ export default defineConfig({
 })
 ```
 
-| Option    | Default                                           | Meaning                                                     |
-| --------- | ------------------------------------------------- | ----------------------------------------------------------- |
-| `seams`   | `[]`                                              | Array of `{ find, replacement }`, or a path to `seams.json` |
-| `noop`    | `[]`                                              | Extra seams for non-simulator builds                        |
-| `enabled` | `VITE_SIMULATOR === "true"` or `--mode simulator` | Boolean, or `({ mode, command }) => boolean`                |
-| `root`    | Vite `root`, else `cwd`                           | Base for relative replacement paths                         |
+| Option    | Default                                           | Meaning                                                      |
+| --------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `seams`   | `[]`                                              | Array of `{ find, replacement }`, or a path to `seams.json`  |
+| `noop`    | `[]`                                              | Extra seams for non-simulator builds                         |
+| `enabled` | `VITE_SIMULATOR === "true"` or `--mode simulator` | Boolean, or `({ mode, command }) => boolean`                 |
+| `root`    | Vite `root`, else `cwd`                           | Base for relative replacement paths                          |
+| `renders` | —                                                 | `RenderHandler` served at `/__ditto_sim/render/*` (sim only) |
 
 The plugin's aliases are placed ahead of the app's own, so they win over a
 broad `@` alias. It also defines `import.meta.env.VITE_DITTO_SIM` (`"true"` or

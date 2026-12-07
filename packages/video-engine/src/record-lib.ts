@@ -378,6 +378,27 @@ export async function captureSimFlags(page: Page): Promise<SimFlagCapture> {
   }
 }
 
+/** Where a simulator serves third-party renders (`@heyditto/sim-runtime/render`). */
+export const RENDER_ROUTE_PREFIX = "/__ditto_sim/render/"
+
+/**
+ * The third-party render a URL shows, or null. `brandAssets` is "official"
+ * only when the URL asked for real brand marks; `qa` flags those cuts for
+ * human review.
+ */
+export function renderOf(url: string): { kind: string; brandAssets: "none" | "official" } | null {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  if (!u.pathname.startsWith(RENDER_ROUTE_PREFIX)) return null
+  const kind = u.pathname.slice(RENDER_ROUTE_PREFIX.length).replace(/\/$/, "")
+  if (!kind) return null
+  return { kind, brandAssets: u.searchParams.get("brandAssets") === "official" ? "official" : "none" }
+}
+
 export class Scene {
   frames: { ts: number; file: string }[] = []
   events: { t: number; type: string; data?: unknown }[] = []
@@ -386,6 +407,7 @@ export class Scene {
   private cdp: any
   private pending: Promise<unknown>[] = []
   private lastPath: string | null = null
+  private lastRender: string | null = null
   private quietNav = false
   private onNav?: (frame: unknown) => void
   readonly dir: string
@@ -397,7 +419,8 @@ export class Scene {
   /**
    * Cue for build.py: click | key | paste | send | success | card | answer |
    * message | url. `cursor` ({x, y, ms, box?}) and `focus` ({box}) carry
-   * viewport positions for `video-engine reframe`.
+   * viewport positions for `video-engine reframe`. `render` ({kind,
+   * brandAssets}) marks a third-party render on screen, for `qa`.
    */
   ev(type: string, data?: unknown) {
     this.events.push({ t: Date.now() / 1000 - this.t0, type, data })
@@ -422,7 +445,17 @@ export class Scene {
     // The flag state this scene was recorded with, for qa's flagAudit.
     this.events.push({ t: 0, type: "flags", data: await captureSimFlags(this.page) })
     this.ev("url", url)
+    this.noteRender(this.page.url())
     this.followAddressBar()
+  }
+
+  /** Logs a `render` event when the page moves onto (another) render. */
+  private noteRender(url: string) {
+    const r = renderOf(url)
+    const key = r ? `${r.kind}:${r.brandAssets}` : null
+    if (key === this.lastRender) return
+    this.lastRender = key
+    if (r) this.ev("render", r)
   }
 
   /**
@@ -436,6 +469,7 @@ export class Scene {
     this.onNav = (frame) => {
       if (frame !== this.page.mainFrame() || this.quietNav) return
       const url = (frame as { url(): string }).url()
+      this.noteRender(url)
       const p = pathOf(url)
       if (p === null || p === this.lastPath) return
       this.lastPath = p
@@ -457,6 +491,7 @@ export class Scene {
     }
     this.lastPath = pathOf(this.page.url())
     this.ev("url", show ?? addressFor(route))
+    this.noteRender(this.page.url())
   }
 
   async stop() {
