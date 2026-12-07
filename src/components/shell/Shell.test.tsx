@@ -93,6 +93,7 @@ import {
 import {
   rightSidebarOpen,
   setRightPaneTab,
+  setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
@@ -2197,6 +2198,7 @@ describe("Shell desktop sidebar", () => {
       artifact: null,
     }
     render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    setRightSidebarDirectPreview(true)
     setRightSidebarOpen(true)
     setRightSidebarFullscreen(true)
     flush()

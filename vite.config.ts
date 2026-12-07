@@ -7,7 +7,7 @@ import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
-import { defineConfig } from "vitest/config"
+import { configDefaults, defineConfig } from "vitest/config"
 import { simulatorAliases } from "@heyditto/sim-runtime/seams"
 
 import i18nConfig from "./solid-translate.config.json"
@@ -183,7 +183,15 @@ export default defineConfig(({ mode }) => ({
       "src/**/*.test.{ts,tsx}",
       "apps/auth/src/**/*.test.{ts,tsx}",
       "packages/*/src/**/*.test.ts",
+      "packages/video-engine/test/cli.test.ts",
       "scripts/release/**/*.test.ts",
+    ],
+    exclude: [
+      ...configDefaults.exclude,
+      // The bridge above runs these integration tests in their Bun runtime.
+      "packages/video-engine/src/cli.test.ts",
+      "packages/video-engine/src/commands.test.ts",
+      "packages/video-engine/src/review-fixes.test.ts",
     ],
     // Ensure solid-js uses browser build
     deps: {

@@ -826,6 +826,9 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Desktop Video Studio (Settings → On this computer). Only Desktop builds
+  // render it; the simulator answers the flag so a fake Desktop bridge can.
+  "video_studio",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -1594,7 +1597,7 @@ const simulatorOpenRouterModels = [
   ...Array.from({ length: 32 }, (_, index) => ({
     id: `simulator/catalog-${index + 1}`,
     canonicalSlug: `simulator/catalog-${index + 1}`,
-    name: `Simulator Catalog ${index + 1}`,
+    name: `Open Model ${index + 1}`,
     created: 1760000000 - index,
     description: "Catalog-sized simulator entry for scroll stability coverage.",
     contextLength: 128000,
@@ -2378,8 +2381,8 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
       {
         id: "sim-connection-slack",
         provider: "slack",
-        name: "omniaura",
-        displayName: "Omni Aura",
+        name: "riverastudio",
+        displayName: "Rivera Studio",
         // Seeded in the NEEDS-ATTENTION state so the notification path has
         // something to render; Settings -> Apps shows the matching label.
         status: "error",
@@ -5669,6 +5672,64 @@ const handleSimulatorRequest = (
   }
 
   if (path.startsWith("/api/v5/key-storage")) {
+    // Saving, updating and deleting keys change the stored list for the rest
+    // of the page, so provider cards read what the UI just did. The key itself
+    // is never kept, only a hint, as the backend does.
+    const indexOf = (provider: string, label?: string) =>
+      simulatorKeyStorage.findIndex(
+        (stored) =>
+          stored.provider === provider &&
+          ("label" in stored ? stored.label : "") === (label ?? "")
+      )
+    const body = (options.body ?? {}) as {
+      keys?: Array<{
+        provider: string
+        label?: string
+        key?: string
+        enabled?: boolean
+        keyType?: string
+      }>
+      providers?: string[]
+    }
+    if (method === "PUT") {
+      for (const key of body.keys ?? []) {
+        // An empty key is not a key: the backend rejects it, so never report
+        // it as configured.
+        if (!key.key?.trim()) continue
+        const at = indexOf(key.provider, key.label)
+        const previous = at >= 0 ? simulatorKeyStorage[at] : undefined
+        const entry = {
+          configured: true,
+          provider: key.provider,
+          label: key.label ?? "",
+          enabled: key.enabled ?? true,
+          keyHint:
+            key.key.length > 10
+              ? `${key.key.slice(0, 6)}...${key.key.slice(-4)}`
+              : "...",
+          keyType: key.keyType ?? previous?.keyType ?? "bearer",
+        }
+        if (at >= 0) simulatorKeyStorage.splice(at, 1, entry)
+        else simulatorKeyStorage.push(entry)
+      }
+    } else if (method === "PATCH") {
+      for (const key of body.keys ?? []) {
+        const at = indexOf(key.provider, key.label)
+        if (at < 0) continue
+        const stored = simulatorKeyStorage[at]
+        if (key.enabled !== undefined) stored.enabled = key.enabled
+        if (key.keyType !== undefined) stored.keyType = key.keyType
+      }
+    } else if (method === "DELETE") {
+      const refs = [
+        ...(body.providers ?? []).map((provider) => ({ provider })),
+        ...(body.keys ?? []),
+      ] as Array<{ provider: string; label?: string }>
+      for (const ref of refs) {
+        const at = indexOf(ref.provider, ref.label)
+        if (at >= 0) simulatorKeyStorage.splice(at, 1)
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -6947,9 +7008,9 @@ const handleSimulatorRequest = (
           {
             id: "sim-gmail",
             status: "ACTIVE",
-            alias: "peyton@example.com",
+            alias: "maya@example.com",
             label: "Personal",
-            identity: { email: "peyton@example.com", name: "Peyton" },
+            identity: { email: "maya@example.com", name: "Maya Rivera" },
           },
         ],
         connectionStatus: "connected",

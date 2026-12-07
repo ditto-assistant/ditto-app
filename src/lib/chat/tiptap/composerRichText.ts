@@ -29,8 +29,8 @@ function sameMarks(
   )
 }
 
-// Brackets, quotes, commas, and Markdown delimiters end a URL or path token; a lone `~` does not.
-const PATH_TOKEN = /(?:[\p{L}\p{N}_/.:@%+=&?#-]|(?<!~)~(?!~))+/gu
+// Consume Markdown tilde runs separately so a lone `~` can stay in a URL or path.
+const PATH_TOKEN = /~{2,}|((?:[\p{L}\p{N}_/.:@%+=&?#-]|~(?!~))+)/gu
 const FILE_EXTENSION = /^\.[a-z][a-z0-9]*(?::\d+){0,2}$/i
 // `_yes_/_no_`: each side of a slash is its own emphasis span, so the word is not a path.
 const EMPHASIS_ALTERNATIVES = /^_[^/]+_(?:\/_[^/]+_)+$/
@@ -46,7 +46,8 @@ function literalUnderscoreRuns(text: string): Set<number> {
   const literal = new Set<number>()
   if (!text.includes("_")) return literal
   for (const match of text.matchAll(PATH_TOKEN)) {
-    const token = match[0]
+    const token = match[1]
+    if (!token) continue
     let bodyEnd = token.length
     while (bodyEnd > 0 && ".:?".includes(token[bodyEnd - 1]!)) bodyEnd -= 1
     if (EMPHASIS_ALTERNATIVES.test(token.slice(0, bodyEnd))) continue

@@ -31,7 +31,8 @@ The cloud-facing names are `video_*`. The same names go over the wire in
 `call` frames (`params.name`). Every tool takes the standard optional
 `computer` parameter (`host:<uuid>` or Mac name; it defaults to the chat's
 selected computer). Every tool also takes `slug`, the video project, except
-the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`.
+the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`,
+and `video_voice_list`, which needs no project.
 
 | Tool                    | Input → output                                                                                                                         | Class   | Mode |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- |
@@ -43,6 +44,7 @@ the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`.
 | `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                                                                 | act     | sync |
 | `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                                                                  | act     | job  |
 | `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                                                                             | act     | job  |
+| `video_voice_list`      | `{provider?, language?}` → `{providers:[{id, where, capabilities, models?, available, voices[]}]}`                                     | observe | sync |
 | `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                                                      | act     | job  |
 | `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                                                                 | act     | job  |
 | `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                                                                 | observe | sync |

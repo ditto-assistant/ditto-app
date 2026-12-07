@@ -200,12 +200,30 @@ export interface DesktopT3ThreadSummary {
 }
 
 /** Video Studio on this Mac (off by default). */
+export interface DesktopVideoStudioRepo {
+  /** owner/name, derived from the checkout's origin remote. */
+  key: string
+  path: string
+  /** False when the folder moved or is gone since it was registered. */
+  available?: boolean
+  /** The committed .ditto/config.toml has a [simulator] serve command. */
+  hasSimulator?: boolean
+}
+
+export interface DesktopVideoStudioDependency {
+  name: "video-engine" | "uv" | "ffmpeg" | "chromium" | "omnisynth"
+  installed: boolean
+  install: string
+}
+
 export interface DesktopVideoStudioStatus {
   enabled: boolean
   active: boolean
-  repos: { key: string; path: string }[]
+  repos: DesktopVideoStudioRepo[]
   runningJobs: number
   sims: { simId: string; repo: string; url: string }[]
+  /** Absent from Desktop builds that predate the setup checks. */
+  dependencies?: DesktopVideoStudioDependency[]
 }
 
 type Call<T> = Promise<DesktopCapabilityResult<T>>
