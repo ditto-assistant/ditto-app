@@ -4,6 +4,7 @@ import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
+import { simulatorFlagOn } from "./simulatorFlags"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -208,9 +209,19 @@ function scopedSessions(
   kgID: string,
   status: SidebarStatus = "active"
 ) {
+  // With chat_connectors off nobody could have connected a messaging app, so
+  // the seeded Discord, Slack and Telegram threads (and their sidebar app
+  // tiles and unread counts) are not part of the account.
+  const connectorsOn = simulatorFlagOn("chat_connectors")
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === status
+    (session) =>
+      session.status === status &&
+      (connectorsOn || !isMessagingConnectorSession(session))
   )
+}
+
+function isMessagingConnectorSession(session: Session): boolean {
+  return MESSAGING_CONNECTOR_PROVIDERS.has(providerFor(session))
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
@@ -622,8 +633,15 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     if (threads) threads.push(session)
     else threadsByAgent.set(id, [session])
   }
+  const connectorsOn = simulatorFlagOn("chat_connectors")
   const rows = simulatorChatAgentRows.filter(
-    (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
+    (row) =>
+      (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID) &&
+      (connectorsOn ||
+        (row.kind !== "connector" &&
+          !MESSAGING_CONNECTOR_PROVIDERS.has(
+            String(row.metadata?.provider ?? "").toLowerCase()
+          )))
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
   const savedCustomizations = readSimulatorAgentCustomizations()

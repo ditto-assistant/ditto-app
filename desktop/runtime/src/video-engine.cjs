@@ -368,6 +368,11 @@ const ENGINE_ARGS = {
   // Video Studio's voice is the engine's tts stage with the ditto provider;
   // the token and API base travel in env (voiceEnv), never argv.
   voice: ({ project, work }) => ["tts", project, "--work", work],
+  voices: ({ provider, language }) => [
+    "voices",
+    ...(provider ? ["--provider", provider] : []),
+    ...(language ? ["--language", language] : []),
+  ],
   chrome: ({ project, work }) => ["chrome", project, "--work", work],
   build: ({ project, work, audioOnly }) => ["build", project, "--work", work, ...(audioOnly ? ["--audio-only"] : [])],
   inspect: ({ project, work, at, out, maxBytes }) => [
