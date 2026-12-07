@@ -26,7 +26,6 @@ import {
   readSimJournal,
   runSimOp,
   Scene,
-  runSimOp,
   simGoto,
   simPage,
   simReady,
