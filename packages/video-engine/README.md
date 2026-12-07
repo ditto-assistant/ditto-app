@@ -14,6 +14,7 @@ src/scene-compile.ts  Video Studio step DSL -> scenes/<name>.ts + a generated re
 src/manifest-patch.ts RFC 6902 patches on video.json, with validation
 src/sim.ts            one-shot simulator snapshot and control (Playwright)
 src/inspect.ts        contact sheets from the built cut (ffmpeg)
+src/reframe.ts        9:16 and 1:1 cuts that follow the cursor, and cover frames (ffmpeg)
 python/tts.py         voice lines -> <work>/audio/vo
 python/build.py       cut, soundtrack (python/audio.py) and captions (python/captions.py)
 python/qa.py          checks a finished cut against the delivery spec
@@ -68,16 +69,38 @@ one by hand). Video Studio passes the scenario `video_sim_start` was given.
 
 The commands Ditto Desktop's Video Studio calls (one per `video_*` tool):
 
-| Command          | Options                                                                      | `result` with `--json`                                      |
-| ---------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `scene-compile`  | `--scene <name> --steps <file.json>`                                         | `{file, record}` (`record`: `generated` or `kept`)          |
-| `manifest-patch` | `--patch <file.json>`                                                        | `{ok, errors[]}`                                            |
-| `inspect`        | `--at <1.5,3 \| scenes> --out <file.jpg> [--max-bytes N]`                    | `{contactSheet, frames: [{t, scene?, cell}]}`               |
-| `sim-snapshot`   | `--sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal F]` | `{a11yTree, screenshot, inflight: [{method, path, ageMs}]}` |
-| `sim-control`    | `--sim-url <url> --op <op> [--args <file.json>] [--journal F]`               | `{ok, state?}`                                              |
+| Command          | Options                                                                      | `result` with `--json`                                            |
+| ---------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `scene-compile`  | `--scene <name> --steps <file.json>`                                         | `{file, record}` (`record`: `generated` or `kept`)                |
+| `manifest-patch` | `--patch <file.json>`                                                        | `{ok, errors[]}`                                                  |
+| `inspect`        | `--at <1.5,3 \| scenes> --out <file.jpg> [--max-bytes N]`                    | `{contactSheet, frames: [{t, scene?, cell}]}`                     |
+| `reframe`        | `--aspect <9:16 \| 1:1>`                                                     | `{aspect, mp4, srt, width, height, durationSec, moves, warnings}` |
+| `thumbnail`      | `[--at <seconds>]`                                                           | `{t, scene, landscape, portrait}`                                 |
+| `sim-snapshot`   | `--sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal F]` | `{a11yTree, screenshot, inflight: [{method, path, ageMs}]}`       |
+| `sim-control`    | `--sim-url <url> --op <op> [--args <file.json>] [--journal F]`               | `{ok, state?}`                                                    |
 
 `--max-bytes` defaults to 1 MiB. The sim commands take no project dir, and
 their envelope has no `project`, `manifest` or `work`.
+
+### `reframe` and `thumbnail`
+
+`reframe` crops the built 16:9 cut to `out/<output>-9x16.mp4` (1080x1920) or
+`out/<output>-1x1.mp4` (1080x1080). The crop is full height and pans sideways
+to keep the cursor and the element it points at or types into in frame: the
+recorder writes `cursor` events (`{x, y, ms, box?}`, viewport pixels) from
+`moveTo`, `click` and `select`, and `focus` events (`{box}`) when `type`
+starts. Pans ease in and out; a target already in view does not move the
+crop; each scene opens framed on its first target; the intro and outro stay
+centered. An element wider than the crop cannot fit, so the crop keeps the
+cursor and the element's start, and the result lists it under `warnings`.
+Captions are re-wrapped for the narrow frame (24 characters a line for 9:16,
+32 for 1:1, two lines a cue) into `<output>-9x16.srt` and muxed as a soft
+track. Recordings made before these events existed reframe centered.
+
+`thumbnail` writes `out/<output>-thumb.jpg` (1280x720) and
+`out/<output>-thumb-9x16.jpg` (720x1280, framed like the 9:16 cut) from one
+frame: `--at` seconds, else the midpoint of the longest scene. Each stays
+under 2 MiB.
 
 ### `scene-compile` and the step DSL
 
