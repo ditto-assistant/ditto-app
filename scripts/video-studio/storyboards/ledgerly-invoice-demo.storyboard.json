@@ -1,0 +1,186 @@
+{
+  "title": "Ledgerly: send an invoice",
+  "repo": "ditto-assistant/ledgerly",
+  "slug": "invoice-demo",
+  "scenario": "default",
+  "manifest": {
+    "slug": "invoice-demo",
+    "output": "ledgerly-invoice-demo.mp4",
+    "bpm": 90,
+    "tts": {
+      "provider": "kokoro",
+      "kokoroVoice": "af_heart",
+      "kokoroSpeed": 1
+    },
+    "vo": {
+      "s1_list": "This is Ledgerly. Every invoice you have sent sits on one page, with what is outstanding and what is overdue at the top.",
+      "s2_client": "To bill a client, choose New invoice. Pick the client and the payment terms, and the due date follows.",
+      "s3_lines": "Add a line for the work, with a quantity and a price. Add another line if you need one. The total updates as you type.",
+      "s4_send": "Add a short note, then choose Create and send. The invoice is numbered and emailed to the client.",
+      "s5_sent": "Back on the list, it is marked Sent, and counts toward what you are owed."
+    },
+    "chrome": {
+      "ledgerly": {
+        "tabs": [
+          {
+            "icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23166534'/%3E%3Ctext x='8' y='12' font-size='11' text-anchor='middle' fill='white' font-family='sans-serif'%3EL%3C/text%3E%3C/svg%3E",
+            "title": "Invoices - Ledgerly"
+          }
+        ],
+        "active": 0,
+        "url": "ledgerly.example.com/invoices"
+      }
+    },
+    "music": {
+      "file": "audio/music.wav",
+      "gainDb": -20,
+      "loop": true,
+      "loopBars": {
+        "bpm": 90,
+        "beatsPerBar": 4
+      },
+      "fadeIn": 1.5,
+      "fadeOut": 3
+    },
+    "scenes": [
+      {
+        "name": "s1_list",
+        "vo": "s1_list",
+        "voOffset": 0.4,
+        "chrome": "ledgerly"
+      },
+      {
+        "name": "s2_client",
+        "vo": "s2_client",
+        "voOffset": 0.3,
+        "chrome": "ledgerly"
+      },
+      {
+        "name": "s3_lines",
+        "vo": "s3_lines",
+        "voOffset": 0.3,
+        "chrome": "ledgerly"
+      },
+      {
+        "name": "s4_send",
+        "vo": "s4_send",
+        "voOffset": 0.3,
+        "chrome": "ledgerly"
+      },
+      {
+        "name": "s5_sent",
+        "vo": "s5_sent",
+        "voOffset": 0.3,
+        "chrome": "ledgerly"
+      }
+    ]
+  },
+  "strudel": "setcpm(90/4)\nstack(\n  note(\"<[c3,e3,g3,b3] [a2,c3,e3,g3] [f2,a2,c3,e3] [g2,b2,d3,f3]>\").s(\"triangle\").lpf(1400).attack(0.3).release(1.5).gain(0.22),\n  note(\"<c2 a1 f1 g1>\").s(\"sine\").gain(0.4),\n  note(\"[c5 g4 e5 g4]*2\").s(\"sine\").gain(0.06).delay(0.25)\n)",
+  "scenes": [
+    {
+      "name": "s1_list",
+      "route": "/invoices",
+      "action": "Open the invoice list. Linger on the Totals region, scroll back up to the Invoices heading, then click the New invoice link."
+    },
+    {
+      "name": "s2_client",
+      "action": "On the new invoice form, choose the client Tidewater Ceramics and the payment terms Net 14."
+    },
+    {
+      "name": "s3_lines",
+      "action": "Type a first line 'Glaze studio photography, half day' at unit price 1200. Click + Add line and add 'Image retouching', quantity 12, unit price 45."
+    },
+    {
+      "name": "s4_send",
+      "action": "Type the note 'Thanks for having us in the studio.' and click Create and send."
+    },
+    {
+      "name": "s5_sent",
+      "action": "Click the Invoices link (exact name) to return to the list, where the invoice shows as Sent."
+    }
+  ],
+  "world": {
+    "routes": {
+      "/invoices": [
+        {
+          "role": "region",
+          "name": "Totals"
+        },
+        {
+          "role": "heading",
+          "name": "Invoices"
+        },
+        {
+          "role": "link",
+          "name": "New invoice"
+        },
+        {
+          "role": "button",
+          "name": "Filter"
+        },
+        {
+          "role": "link",
+          "name": "Clients"
+        },
+        {
+          "role": "link",
+          "name": "Settings"
+        }
+      ],
+      "/invoices/new": [
+        {
+          "role": "combobox",
+          "name": "Client"
+        },
+        {
+          "role": "combobox",
+          "name": "Payment terms"
+        },
+        {
+          "role": "textbox",
+          "name": "Description 1"
+        },
+        {
+          "role": "textbox",
+          "name": "Unit price 1"
+        },
+        {
+          "role": "button",
+          "name": "+ Add line"
+        },
+        {
+          "role": "textbox",
+          "name": "Description 2"
+        },
+        {
+          "role": "textbox",
+          "name": "Quantity 2"
+        },
+        {
+          "role": "textbox",
+          "name": "Unit price 2"
+        },
+        {
+          "role": "textbox",
+          "name": "Notes (optional)"
+        },
+        {
+          "role": "button",
+          "name": "Create and send"
+        },
+        {
+          "role": "link",
+          "name": "Invoices"
+        },
+        {
+          "role": "button",
+          "name": "Save draft"
+        },
+        {
+          "role": "button",
+          "name": "Cancel"
+        }
+      ]
+    }
+  }
+}

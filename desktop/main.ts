@@ -17,6 +17,7 @@ import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
 import {
   registerDesktopCapabilities,
+  type VideoAgentLike,
   type VideoServiceLike,
 } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
@@ -457,6 +458,7 @@ const gammaTransport = registerGammaWallet({
 registerDesktopCapabilities({
   gamma: gammaTransport,
   getVideoService: getSharedVideoService,
+  getVideoAgent: getSharedVideoAgent,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -613,6 +615,32 @@ function getSharedVideoService(): VideoServiceLike {
   return sharedVideoService
 }
 
+// The local video agent drives the same VideoService (so a local STOP and
+// path confinement apply) with a model on this Mac, Ditto Router as fallback.
+let sharedVideoAgent: VideoAgentLike | undefined
+function getSharedVideoAgent(): VideoAgentLike {
+  if (!sharedVideoAgent) {
+    const { VideoAgentRunner, VideoAgentSettings } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/video-agent.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/src/video-agent.cjs")
+    ) as {
+      VideoAgentRunner: new (opts: {
+        videoService: VideoServiceLike
+        settings: unknown
+      }) => VideoAgentLike
+      VideoAgentSettings: new (opts: { userDataDir: string }) => unknown
+    }
+    sharedVideoAgent = new VideoAgentRunner({
+      videoService: getSharedVideoService(),
+      settings: new VideoAgentSettings({
+        userDataDir: app.getPath("userData"),
+      }),
+    })
+  }
+  return sharedVideoAgent
+}
+
 let updateIdentityComputerUseCapabilities:
   | ((snapshot: ComputerUseCapabilitiesSnapshot | null) => void)
   | undefined
@@ -687,6 +715,7 @@ const computerKillSwitch = registerComputerKillSwitch({
         : "Local computer control is stopped on this Mac."
     )
     sharedVideoService?.cancelAll("local_stop")
+    sharedVideoAgent?.cancelAll("local_stop")
     await Promise.race([
       localBrowserHandle.stopAutomation(reason || "local_stop").catch(() => {}),
       new Promise<void>((resolveTimer) => {
@@ -929,6 +958,8 @@ app.on("before-quit", (event) => {
   const chats = channelRuntime
   const computer = sharedComputerService
   const video = sharedVideoService
+  sharedVideoAgent?.cancelAll("quit")
+  sharedVideoAgent = undefined
   localRuntime = undefined
   channelRuntime = undefined
   sharedComputerService = undefined

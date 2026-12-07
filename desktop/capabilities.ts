@@ -78,6 +78,16 @@ const VIDEO_STUDIO_METHODS = new Set([
   "videoStudio.deliver",
 ])
 
+// The local video agent (desktop/runtime/src/video-agent.cjs): runs an
+// approved storyboard's tool loop on a local OpenAI-compatible model through
+// the same VideoService session the relay uses.
+const VIDEO_AGENT_METHODS = new Set([
+  "videoStudio.agent-status",
+  "videoStudio.set-agent-settings",
+  "videoStudio.run-local",
+  "videoStudio.cancel-local",
+])
+
 // Video tool error codes the Studio view explains in its own words.
 const videoErrorCode = (value: unknown): string =>
   typeof value === "string" && /^(video|local)_[a-z_]{1,64}$/.test(value)
@@ -104,6 +114,14 @@ export interface VideoServiceLike {
   close(): Promise<void>
 }
 
+export interface VideoAgentLike {
+  status(): unknown
+  setSettings(patch: Record<string, unknown>): unknown
+  start(storyboard: unknown): unknown
+  cancel(episodeId: string, reason?: string): boolean
+  cancelAll(reason?: string): void
+}
+
 interface CapabilityRuntime {
   call(method: string, uid: unknown, ...args: unknown[]): Promise<unknown>
   close(): Promise<void>
@@ -128,6 +146,7 @@ interface Registration {
   logError(message: string, error?: unknown): void
   busy?: () => boolean
   getVideoService?: () => VideoServiceLike
+  getVideoAgent?: () => VideoAgentLike
   getChannelRuntime?: () => unknown
   approveChannelAction?: (
     details: {
@@ -227,6 +246,35 @@ export function registerDesktopCapabilities(options: Registration): void {
       )
         return { ok: false, code: "unauthorized" }
       try {
+        if (VIDEO_AGENT_METHODS.has(method)) {
+          const agent = options.getVideoAgent?.()
+          if (!agent) return { ok: false, code: "invalid-operation" }
+          try {
+            switch (method) {
+              case "videoStudio.agent-status":
+                return { ok: true, value: agent.status() }
+              case "videoStudio.set-agent-settings":
+                if (!args[0] || typeof args[0] !== "object")
+                  return { ok: false, code: "invalid-operation" }
+                return {
+                  ok: true,
+                  value: agent.setSettings(args[0] as Record<string, unknown>),
+                }
+              case "videoStudio.run-local":
+                return { ok: true, value: agent.start(args[0]) }
+              case "videoStudio.cancel-local":
+                if (typeof args[0] !== "string")
+                  return { ok: false, code: "invalid-operation" }
+                return { ok: true, value: agent.cancel(args[0], "user") }
+            }
+          } catch (error) {
+            // Storyboard, settings and busy refusals keep their code.
+            const code = (error as { code?: unknown } | null)?.code
+            if (typeof code === "string" && code.startsWith("video_"))
+              return { ok: false, code: videoErrorCode(code) }
+            throw error
+          }
+        }
         if (VIDEO_STUDIO_METHODS.has(method)) {
           const video = options.getVideoService?.()
           if (!video) return { ok: false, code: "invalid-operation" }
