@@ -431,6 +431,10 @@ export function confinementErrors(
       e.includes("relative path inside") ||
       e === "the manifest must be a JSON object"
   )
+  // record.ts opens a scene's route in the browser, so an off-app route never
+  // reaches a Desktop recording.
+  for (const e of validateManifest(m))
+    if (/^\/scenes\/\d+\/route /.test(e)) errors.push(e)
   if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
   const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]

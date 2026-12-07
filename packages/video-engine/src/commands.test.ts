@@ -20,7 +20,12 @@ import { join, resolve } from "node:path"
 
 import { chromiumInstalled } from "./chromium"
 import { parseAt } from "./inspect"
-import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
+import {
+  applyPatch,
+  PatchError,
+  SIM_ROUTE,
+  validateManifest,
+} from "./manifest-patch"
 import {
   compileSteps,
   GENERATED,
@@ -152,10 +157,79 @@ describe("manifest-patch", () => {
       ).toEqual(["/scenes/0/route must be an app path starting with /"])
   })
 
-  test("the generated record.ts opens a scene's route off camera", () => {
-    const route = RECORD_TS.indexOf("lib.simGoto(page, sc.route)")
-    expect(route).toBeGreaterThan(-1)
-    expect(route).toBeLessThan(RECORD_TS.indexOf("await s.start("))
+  // Runs the generated record.ts against a fake record-lib that logs calls.
+  const runRecord = (manifest: unknown) => {
+    const dir = tmp()
+    mkdirSync(join(dir, "scenes"))
+    writeFileSync(join(dir, "record.ts"), RECORD_TS)
+    writeFileSync(
+      join(dir, "scenes", "s1.ts"),
+      "export default async () => {}\n"
+    )
+    json(dir, "video.json", manifest)
+    const log = join(dir, "calls.jsonl")
+    const lib = join(dir, "fake-lib.mjs")
+    writeFileSync(
+      lib,
+      `import { appendFileSync } from "node:fs"
+const call = (...a) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n")
+export const addressFor = (route) => "app.example.com" + route.split("?")[0]
+export const launch = async () => { call("launch"); return { browser: { close: async () => {} }, ctx: {}, errors: [] } }
+export const newPage = async () => ({})
+export const openSim = async (_p, route) => call("openSim", route)
+export const simGoto = async (_p, route) => call("simGoto", route)
+export class Scene {
+  async start(address) { call("start", address) }
+  async stop() {}
+}
+`
+    )
+    const r = spawnSync("bun", [join(dir, "record.ts"), dir], {
+      env: { ...process.env, VIDEO_ENGINE_RECORD_LIB: lib },
+      encoding: "utf8",
+    })
+    const calls = existsSync(log)
+      ? readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l))
+      : []
+    return { code: r.status, stderr: r.stderr, calls }
+  }
+
+  test("the generated record.ts opens a scene's route off camera and shows it", () => {
+    const r = runRecord({
+      output: "x.mp4",
+      simRoute: "/?demo",
+      scenes: [{ name: "s1", route: "/files/insights?x=1" }],
+    })
+    expect(r.code).toBe(0)
+    // simRoute first, then the scene's route, both before recording starts;
+    // the address bar's first url event is the scene's route.
+    expect(r.calls).toEqual([
+      ["launch"],
+      ["openSim", "/?demo"],
+      ["simGoto", "/files/insights?x=1"],
+      ["start", "app.example.com/files/insights"],
+    ])
+  })
+
+  test("the generated record.ts refuses a scene route that is not an app path", () => {
+    for (const route of [
+      "files",
+      "//evil.example/",
+      "https://evil.example/",
+      3,
+    ]) {
+      const r = runRecord({
+        output: "x.mp4",
+        scenes: [{ name: "s1", route }],
+      })
+      expect(r.code).not.toBe(0)
+      expect(r.stderr).toContain("route must be an app path")
+      // Nothing launched, so nothing navigated or recorded.
+      expect(r.calls).toEqual([])
+    }
   })
 
   test("validation catches what the build would trip on", () => {
@@ -339,8 +413,11 @@ describe("scene-compile", () => {
     expect(RECORD_TS).toContain('lib.openSim(page, simRoute ?? "/")')
     // A hand-edited video.json skips manifest-patch, so the generated
     // record.ts checks simRoute itself before navigating.
-    const check = RECORD_TS.match(/!\/(\^.*\$)\/\.test\(simRoute\)/)
+    expect(RECORD_TS).toContain("!APP_PATH.test(simRoute)")
+    const check = RECORD_TS.match(/const APP_PATH = \/(\^.*\$)\//)
     expect(check).not.toBeNull()
+    // The same rule manifest-patch applies to simRoute and scene routes.
+    expect(check![1]).toBe(SIM_ROUTE.source)
     const re = new RegExp(check![1])
     expect(re.test("/?demo")).toBe(true)
     for (const bad of ["//evil.example/", "https://evil.example/", "/\\evil"])

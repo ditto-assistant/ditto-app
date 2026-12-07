@@ -352,11 +352,7 @@ export function validateManifest(
     // the page load stays off camera (a `url` step records the reload).
     if (
       sc.route !== undefined &&
-      (typeof sc.route !== "string" ||
-        !sc.route.startsWith("/") ||
-        sc.route.startsWith("//") ||
-        /[\s\\]/.test(sc.route) ||
-        sc.route.length > 2000)
+      (typeof sc.route !== "string" || !SIM_ROUTE.test(sc.route))
     ) {
       errors.push(`${at}/route must be an app path starting with /`)
     }
