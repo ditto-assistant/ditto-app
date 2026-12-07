@@ -143,10 +143,13 @@ origin. Each waits for `window.__dittoSim.ready()` when the simulator has it.
 
 `sim-control` calls `window.__dittoSim[op](args)` for `scenario`, `setFlags`,
 `override`, `clock`, `latency` or `emit`, and returns the op's result (or
-`__dittoSim.state()`) as `state`. Without `__dittoSim` it falls back to Ditto's
-own `window.__dittoSimulator` (same name, or `override` -> `setEndpointOverride`,
-`emit` -> `emitChatFrame`; `args.params`, when an array, is spread). An op no
-API offers fails with `sim_op_unsupported`.
+`__dittoSim.state()`) as `state`. Ops with more than one parameter take them
+as an array in `args.params`, which is spread: `override` is
+`{"params": ["/github/status", {"status": 200, "body": {…}}]}` and `emit` is
+`{"params": ["<event>", <payload>]}`. Without `__dittoSim` it falls back to
+Ditto's own `window.__dittoSimulator` (same name, or `override` ->
+`setEndpointOverride`, `emit` -> `emitChatFrame`, with the same `params`
+spreading). An op no API offers fails with `sim_op_unsupported`.
 
 Every call is one process with a fresh page, and simulator state lives in the
 page. So the **caller owns the state as a journal**: with `--journal <file>`,
