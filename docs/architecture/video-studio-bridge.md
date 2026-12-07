@@ -82,9 +82,21 @@ a beta lower-third burned into the cut, or an override with a reason in
 status, any overrides and the issues, to both Library artifacts' metadata
 with the manifest's `visibility`. A cut whose `visibility` is `public` is
 refused with `video_flag_audit_failed` in three cases: the audit fails, it
-cannot run, or the manifest declares no `flags`. `private` (the default) and
-`library` cuts deliver either way, with the audit attached. The qa child gets
-the user's token, by env only, when the audit reads the Ditto registry.
+cannot run (the refusal keeps the underlying code, such as
+`video_tool_timeout`, and any install hint), or the manifest declares no
+`flags`. `private` (the default) and `library` cuts deliver either way, with
+the audit attached; an audit that could not run says `ran: false` and
+`declared: null`. The qa child gets the user's token, by env only, when the
+audit reads the Ditto registry: the manifest declares `flags` or a recorded
+scene turned a flag on, and `flags.registry.source` is `ditto`, missing or
+unrecognized.
+
+`video_deliver` reads `video.json` once. QA audits a private copy of that
+snapshot, and visibility, credentials and the reuse key all come from it, so
+an edit on disk during delivery cannot change what is gated. While a delivery
+runs, `video_manifest_update` and `video_scene_write` for that video return
+`video_project_busy`. A retry reuses earlier uploads only when the new audit
+matches the one they carry.
 
 ### 2.1 Long-running work
 

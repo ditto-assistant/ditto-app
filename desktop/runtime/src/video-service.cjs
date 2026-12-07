@@ -698,6 +698,8 @@ class VideoService {
     this.allocatePort = allocatePortImpl;
     this.quickCalls = new Set(); // AbortControllers of in-flight quick engine calls
     this.delivered = new Map(); // delivery key -> Map(Library path -> artifact id), kept until the delivery finishes
+    this.deliveringScopes = new Map(); // repo#slug -> running deliveries; edits wait for them
+    this.editingScopes = new Map(); // repo#slug -> running scene/manifest edits; deliveries wait for them
     this.refreshCredentials = null;
     this.jobs = new Map();
     this.jobsByKey = new Map();
@@ -1148,7 +1150,12 @@ class VideoService {
               error instanceof VideoToolError || error instanceof ToolRunError
                 ? error.message
                 : "The video job failed on this Mac.";
-            const extra = error instanceof ToolRunError && error.install ? { install: error.install } : {};
+            const extra =
+              error instanceof ToolRunError && error.install
+                ? { install: error.install }
+                : error instanceof VideoToolError
+                  ? { ...error.extra }
+                  : {};
             this.finishJob(job, "failed", { error: { code, message, ...extra } });
           },
         )
@@ -1598,14 +1605,19 @@ class VideoService {
       fail("video_invalid_arguments", "steps must be a non-empty array of at most 500 steps.");
     this.requireDeps(["video-engine"]);
     const project = await this.project(args);
-    const stepsFile = await this.writeScratch(project, "steps", JSON.stringify(args.steps));
+    const release = this.holdEdit(project);
     try {
-      const result = await this.quickEngine("sceneCompile", { project: project.projectDir, scene, stepsFile });
-      const real = insideRoots(result.file, [project.projectDir]);
-      if (!real) fail("video_path_refused", "The engine wrote outside the video project.");
-      return { file: path.relative(project.repoDir, real) };
+      const stepsFile = await this.writeScratch(project, "steps", JSON.stringify(args.steps));
+      try {
+        const result = await this.quickEngine("sceneCompile", { project: project.projectDir, scene, stepsFile });
+        const real = insideRoots(result.file, [project.projectDir]);
+        if (!real) fail("video_path_refused", "The engine wrote outside the video project.");
+        return { file: path.relative(project.repoDir, real) };
+      } finally {
+        await fsp.rm(stepsFile, { force: true });
+      }
     } finally {
-      await fsp.rm(stepsFile, { force: true });
+      release();
     }
   }
 
@@ -1614,13 +1626,38 @@ class VideoService {
       fail("video_invalid_arguments", "jsonPatch must be a non-empty RFC 6902 array.");
     this.requireDeps(["video-engine"]);
     const project = await this.project(args);
-    const patchFile = await this.writeScratch(project, "patch", JSON.stringify(args.jsonPatch));
+    const release = this.holdEdit(project);
     try {
-      const result = await this.quickEngine("manifestPatch", { project: project.projectDir, patchFile });
-      return { ok: result.ok === true, errors: Array.isArray(result.errors) ? result.errors : [] };
+      const patchFile = await this.writeScratch(project, "patch", JSON.stringify(args.jsonPatch));
+      try {
+        const result = await this.quickEngine("manifestPatch", { project: project.projectDir, patchFile });
+        return { ok: result.ok === true, errors: Array.isArray(result.errors) ? result.errors : [] };
+      } finally {
+        await fsp.rm(patchFile, { force: true });
+      }
     } finally {
-      await fsp.rm(patchFile, { force: true });
+      release();
     }
+  }
+
+  // A delivery reads video.json once and audits that snapshot, so while one
+  // runs its video takes no scene or manifest edits, and a delivery does not
+  // start while an edit is still writing. Each returns its release.
+  holdEdit(project) {
+    const scope = `${project.repo}#${project.slug}`;
+    if (this.deliveringScopes.has(scope))
+      fail(
+        "video_project_busy",
+        "This video is being delivered. Edit it once video_deliver finishes (video_job_status).",
+      );
+    return holdScope(this.editingScopes, scope);
+  }
+
+  holdDelivery(project) {
+    const scope = `${project.repo}#${project.slug}`;
+    if (this.editingScopes.has(scope))
+      fail("video_project_busy", "A scene or video.json edit of this video is still running. Deliver once it finishes.");
+    return holdScope(this.deliveringScopes, scope);
   }
 
   async sceneRecord(args) {
@@ -1841,25 +1878,50 @@ class VideoService {
     return { content: [{ type: "text", text: JSON.stringify(structured) }, image], structuredContent: structured };
   }
 
-  // The env for a qa run: the signed-in token only when the manifest's flag
-  // audit reads the Ditto registry (the engine's flag-registry ditto adapter).
-  async flagAuditEnv(project) {
-    const flags = await manifestFlagsInfo(project.projectDir);
-    if (!flags.needsDittoToken || !this.credentials) return {};
-    const credentials = await this.freshCredentials();
+  // The env for a qa run of a manifest snapshot: the signed-in token only
+  // when its flag audit reads the Ditto registry. Signed out, or signed out
+  // while the token refreshes, qa runs without it and the audit says why.
+  async flagAuditEnv(snapshot) {
+    if (!snapshot.needsDittoToken || !this.credentials) return {};
+    let credentials;
+    try {
+      credentials = await this.freshCredentials();
+    } catch {
+      return {};
+    }
     return { extraEnv: voiceEnv(credentials), secrets: [credentials.token] };
+  }
+
+  // Runs fn with the path of a private copy of the snapshot's video.json,
+  // next to the original so its relative paths resolve the same, and removes
+  // it after. With no manifest, fn gets undefined and the engine reports it.
+  async withManifestSnapshot(project, snapshot, fn) {
+    if (snapshot.text === null) return fn(undefined);
+    const file = path.join(project.projectDir, `.video.json.snapshot-${randomUUID()}.json`);
+    await fsp.writeFile(file, snapshot.text, { mode: 0o600, flag: "wx" });
+    try {
+      return await fn(file);
+    } finally {
+      await fsp.rm(file, { force: true });
+    }
   }
 
   async cutQa(args) {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "ffmpeg", "uv"]);
-    const result = await this.quickEngine(
-      "qa",
-      { project: project.projectDir, work: project.workDir },
-      await this.flagAuditEnv(project),
+    // One read of video.json: qa, its credentials and the reported visibility
+    // all come from the same manifest.
+    const snapshot = await readManifestSnapshot(project);
+    const env = await this.flagAuditEnv(snapshot);
+    const result = await this.withManifestSnapshot(project, snapshot, (manifest) =>
+      this.quickEngine(
+        "qa",
+        { project: project.projectDir, work: project.workDir, ...(manifest ? { manifest } : {}) },
+        env,
+      ),
     );
     return {
-      visibility: (await manifestFlagsInfo(project.projectDir)).visibility,
+      visibility: snapshot.visibility,
       lufs: result.lufs ?? null,
       overlaps: Array.isArray(result.overlaps) ? result.overlaps : [],
       captionIssues: Array.isArray(result.captionIssues) ? result.captionIssues : [],
@@ -1871,26 +1933,46 @@ class VideoService {
 
   // ---- delivery ------------------------------------------------------------
 
-  // Runs qa for delivery and returns the trimmed flag audit. A public cut is
-  // refused when the audit cannot run, fails, or the manifest declares no
-  // flags; private and Library delivery keep going with what there is.
-  async deliveryFlagAudit(project, visibility, signal) {
+  // Runs qa on the delivery's manifest snapshot and returns the trimmed flag
+  // audit. A public cut is refused when the audit cannot run, fails, or the
+  // manifest declares no flags; private and Library delivery keep going with
+  // what there is. The qa call is bounded like a quick engine call.
+  async deliveryFlagAudit(project, snapshot, signal) {
+    const { visibility } = snapshot;
     let audit = null;
-    let error = null;
+    let auditError = null;
+    const timeout = AbortSignal.timeout(this.quickCallMs);
     try {
-      const env = await this.flagAuditEnv(project);
-      const result = await this.engine.engine(
-        "qa",
-        { project: project.projectDir, work: project.workDir },
-        { signal, ...(env.extraEnv ? env : {}) },
+      const env = await this.flagAuditEnv(snapshot);
+      const result = await this.withManifestSnapshot(project, snapshot, (manifest) =>
+        this.engine.engine(
+          "qa",
+          { project: project.projectDir, work: project.workDir, ...(manifest ? { manifest } : {}) },
+          { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(env.extraEnv ? env : {}) },
+        ),
       );
       audit = deliveryAuditSummary(result?.flagAudit);
     } catch (e) {
       if (signal?.aborted) fail("video_job_cancelled", "Cancelled.");
-      error = e?.message || "The flag audit could not run.";
+      auditError = timeout.aborted
+        ? new VideoToolError(
+            "video_tool_timeout",
+            `The flag audit took longer than ${Math.round(this.quickCallMs / 1000)} s.`,
+          )
+        : e;
     }
-    if (visibility !== "public") return audit ?? { pass: false, declared: false, flags: [], issues: [error ?? "no flag audit"] };
-    if (!audit) fail("video_flag_audit_failed", `A public cut needs a flag audit, and it could not run: ${error}`);
+    const error = auditError ? auditError.message || "The flag audit could not run." : "qa reported no flag audit";
+    // An audit that did not run says so: what the manifest declares is unknown.
+    if (visibility !== "public")
+      return audit ?? { pass: false, ran: false, declared: null, registry: null, flags: [], issues: [error] };
+    if (!audit) {
+      const install = auditError?.install ?? auditError?.extra?.install;
+      fail(
+        auditError?.code || "video_flag_audit_failed",
+        `A public cut needs a flag audit, and it could not run: ${error}`,
+        install ? { install } : undefined,
+      );
+    }
     if (!audit.declared)
       fail(
         "video_flag_audit_failed",
@@ -2009,7 +2091,20 @@ class VideoService {
     const { mp4, srt } = builtCut(project);
     if (!mp4 || !srt) fail("video_input_missing", "Build the cut with video_cut_build before delivering it.");
     if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop to deliver to your Library.");
-    const { visibility } = await manifestFlagsInfo(project.projectDir);
+    // Held until the job starts (the job holds its own while it runs), so no
+    // scene or manifest edit lands between this read of video.json and the
+    // upload. The audit, visibility and credentials all use this snapshot.
+    const release = this.holdDelivery(project);
+    try {
+      return await this.deliverHeld(args, project, { mp4, srt, aspects, thumbnail });
+    } finally {
+      release();
+    }
+  }
+
+  async deliverHeld(args, project, { mp4, srt, aspects, thumbnail }) {
+    const snapshot = await readManifestSnapshot(project);
+    const { visibility } = snapshot;
     // A public cut is audited before anything uploads, so qa's tools must be here.
     if (visibility === "public") this.requireDeps(["video-engine", "ffmpeg", "uv"]);
     else if (aspects.length || thumbnail) this.requireDeps(["video-engine", "ffmpeg"]);
@@ -2025,7 +2120,6 @@ class VideoService {
         fail("video_input_invalid", "out/post-copy.json is not valid post copy. Save it again with video_post_copy.");
       }
     }
-    const manifestStat = await fsp.stat(path.join(project.projectDir, "video.json")).catch(() => null);
     const inputs = [
       `${mp4Stat.size}:${Math.floor(mp4Stat.mtimeMs)}:${srtStat.size}:${Math.floor(srtStat.mtimeMs)}`,
       aspects.join(","),
@@ -2033,7 +2127,7 @@ class VideoService {
       copy ? sha256(stableStringify(copy)) : "nocopy",
       // The flag audit's inputs: a changed visibility or manifest is a new
       // delivery, so its artifacts are not reused with a stale audit.
-      `${visibility}:${manifestStat ? Math.floor(manifestStat.mtimeMs) : 0}`,
+      `${visibility}:${snapshot.text === null ? "nomanifest" : sha256(snapshot.text)}`,
     ].join("|");
     // A retry of the same delivery reuses the artifacts it already made.
     const deliveryKey = `${project.repo}#${project.slug}:${sha256(`${args.title}\n${inputs}`)}`;
@@ -2042,170 +2136,248 @@ class VideoService {
       `${project.repo}#${project.slug}`,
       { title: args.title, inputs },
       async ({ signal, progress }) => {
-        // The flag audit of this cut, run now so it matches what uploads and
-        // before anything reframes or uploads. Private and Library delivery
-        // attach it whatever it says; a public cut is refused unless it passes
-        // (and the manifest declares flags).
-        const flagAudit = await this.deliveryFlagAudit(project, visibility, signal);
-        const folder = `videos/${project.slug}`;
-        const base = `${folder}/${project.slug}`;
-        // Every artifact of the delivery carries the audit and visibility.
-        const metadata = { source: "video_studio", slug: project.slug, visibility, flagAudit };
-        if (!this.delivered.has(deliveryKey)) this.delivered.set(deliveryKey, new Map());
-        const done = this.delivered.get(deliveryKey);
-        const engineCtx = { signal, onProgress: progress };
-        const where = { project: project.projectDir, work: project.workDir };
-
-        const mp4ArtifactId = await this.uploadOnce(
-          done,
-          {
-            path: `${base}.mp4`,
-            title: args.title,
-            contentBase64: (await fsp.readFile(mp4)).toString("base64"),
-            contentType: "video/mp4",
-            originalFilename: `${project.slug}.mp4`,
-            metadata,
-          },
-          signal,
-          "the MP4",
-        );
-        const srtArtifactId = await this.uploadCaptions(
-          done,
-          {
-            file: srt,
-            libraryPath: `${base}.srt`,
-            title: `${args.title} (captions)`,
-            filename: `${project.slug}.srt`,
-            metadata,
-          },
-          signal,
-        );
-
-        const cuts = [];
-        for (const aspect of aspects) {
-          const tag = ASPECT_SLUG[aspect];
-          const cutPath = `${base}-${tag}.mp4`;
-          const known = done.get(cutPath);
-          let warnings = [];
-          let cutMp4Id = known;
-          let cutSrtId = done.get(`${base}-${tag}.srt`) ?? done.get(`${base}-${tag}.srt.md`) ?? null;
-          if (!known || !cutSrtId) {
-            const result = await this.engine.engine("reframe", { ...where, aspect }, engineCtx);
-            warnings = Array.isArray(result.warnings) ? result.warnings : [];
-            const cutFile = insideRoots(result.mp4, [project.workDir]);
-            if (!cutFile) fail("video_tool_failed", `The engine did not write the ${aspect} cut in the work dir.`);
-            if ((await fsp.stat(cutFile)).size > MAX_UPLOAD_BYTES)
-              fail("video_too_large", `The ${aspect} cut is larger than the 25 MiB Library upload limit.`);
-            cutMp4Id = await this.uploadOnce(
-              done,
-              {
-                path: cutPath,
-                title: `${args.title} (${aspect})`,
-                contentBase64: (await fsp.readFile(cutFile)).toString("base64"),
-                contentType: "video/mp4",
-                originalFilename: `${project.slug}-${tag}.mp4`,
-                metadata: { ...metadata, aspect },
-              },
-              signal,
-              `the ${aspect} cut`,
-            );
-            const cutSrt = result.srt ? insideRoots(result.srt, [project.workDir]) : null;
-            cutSrtId = cutSrt
-              ? await this.uploadCaptions(
-                  done,
-                  {
-                    file: cutSrt,
-                    libraryPath: `${base}-${tag}.srt`,
-                    title: `${args.title} (${aspect} captions)`,
-                    filename: `${project.slug}-${tag}.srt`,
-                    metadata: { ...metadata, aspect },
-                  },
-                  signal,
-                )
-              : null;
-          }
-          cuts.push({ aspect, mp4ArtifactId: cutMp4Id, srtArtifactId: cutSrtId, warnings });
+        const releaseJob = holdScope(this.deliveringScopes, `${project.repo}#${project.slug}`);
+        try {
+          return await this.deliverJob(args, project, { mp4, srt, aspects, thumbnail, copy, snapshot, deliveryKey }, { signal, progress });
+        } finally {
+          releaseJob();
         }
-
-        let thumbnails = null;
-        if (thumbnail) {
-          const thumbs = [
-            { key: "landscape", libraryPath: `${base}-thumb.jpg`, label: "cover" },
-            { key: "portrait", libraryPath: `${base}-thumb-9x16.jpg`, label: "9:16 cover" },
-          ];
-          if (thumbs.some((x) => !done.has(x.libraryPath))) {
-            const result = await this.engine.engine(
-              "thumbnail",
-              { ...where, at: args.thumbnailAt },
-              engineCtx,
-            );
-            for (const x of thumbs) {
-              const file = insideRoots(result[x.key], [project.workDir]);
-              if (!file) fail("video_tool_failed", "The engine did not write the thumbnails in the work dir.");
-              await this.uploadOnce(
-                done,
-                {
-                  path: x.libraryPath,
-                  title: `${args.title} (${x.label})`,
-                  contentBase64: (await fsp.readFile(file)).toString("base64"),
-                  contentType: "image/jpeg",
-                  originalFilename: path.basename(x.libraryPath),
-                  metadata: { ...metadata, thumbnail: x.key },
-                },
-                signal,
-                `the ${x.label}`,
-              );
-            }
-          }
-          thumbnails = Object.fromEntries(thumbs.map((x) => [x.key, done.get(x.libraryPath)]));
-        }
-
-        const postCopyArtifactId = copy
-          ? await this.uploadOnce(
-              done,
-              {
-                path: `${folder}/post-copy.md`,
-                title: `${args.title} (post copy)`,
-                content: postCopyMarkdown(copy),
-                metadata: { ...metadata, format: "post-copy", postCopy: copy },
-              },
-              signal,
-              "the post copy",
-            )
-          : null;
-
-        this.delivered.delete(deliveryKey);
-        return {
-          folder: `${folder}/`,
-          mp4ArtifactId,
-          srtArtifactId,
-          ...(aspects.length ? { cuts } : {}),
-          ...(thumbnails ? { thumbnails } : {}),
-          postCopyArtifactId,
-          visibility,
-          flagAudit,
-        };
       },
     );
     return this.jobResult(job);
   }
+
+  async deliverJob(args, project, { mp4, srt, aspects, thumbnail, copy, snapshot, deliveryKey }, { signal, progress }) {
+    const { visibility } = snapshot;
+    // The flag audit of this cut, run now so it matches what uploads and
+    // before anything reframes or uploads. Private and Library delivery
+    // attach it whatever it says; a public cut is refused unless it passes
+    // (and the manifest declares flags).
+    const flagAudit = await this.deliveryFlagAudit(project, snapshot, signal);
+    const folder = `videos/${project.slug}`;
+    const base = `${folder}/${project.slug}`;
+    // Every artifact of the delivery carries the audit and visibility.
+    const metadata = { source: "video_studio", slug: project.slug, visibility, flagAudit };
+    // A retry reuses what an earlier attempt uploaded only when its audit
+    // matches, so the MP4 and SRT of one delivery never carry different
+    // audits; a changed audit uploads everything again.
+    const doneKey = `${deliveryKey}:${sha256(stableStringify(auditIdentity(flagAudit)))}`;
+    if (!this.delivered.has(doneKey)) this.delivered.set(doneKey, new Map());
+    const done = this.delivered.get(doneKey);
+    const engineCtx = { signal, onProgress: progress };
+    const where = { project: project.projectDir, work: project.workDir };
+
+    const mp4ArtifactId = await this.uploadOnce(
+      done,
+      {
+        path: `${base}.mp4`,
+        title: args.title,
+        contentBase64: (await fsp.readFile(mp4)).toString("base64"),
+        contentType: "video/mp4",
+        originalFilename: `${project.slug}.mp4`,
+        metadata,
+      },
+      signal,
+      "the MP4",
+    );
+    const srtArtifactId = await this.uploadCaptions(
+      done,
+      {
+        file: srt,
+        libraryPath: `${base}.srt`,
+        title: `${args.title} (captions)`,
+        filename: `${project.slug}.srt`,
+        metadata,
+      },
+      signal,
+    );
+
+    const cuts = [];
+    for (const aspect of aspects) {
+      const tag = ASPECT_SLUG[aspect];
+      const cutPath = `${base}-${tag}.mp4`;
+      const known = done.get(cutPath);
+      let warnings = [];
+      let cutMp4Id = known;
+      let cutSrtId = done.get(`${base}-${tag}.srt`) ?? done.get(`${base}-${tag}.srt.md`) ?? null;
+      if (!known || !cutSrtId) {
+        const result = await this.engine.engine("reframe", { ...where, aspect }, engineCtx);
+        warnings = Array.isArray(result.warnings) ? result.warnings : [];
+        const cutFile = insideRoots(result.mp4, [project.workDir]);
+        if (!cutFile) fail("video_tool_failed", `The engine did not write the ${aspect} cut in the work dir.`);
+        if ((await fsp.stat(cutFile)).size > MAX_UPLOAD_BYTES)
+          fail("video_too_large", `The ${aspect} cut is larger than the 25 MiB Library upload limit.`);
+        cutMp4Id = await this.uploadOnce(
+          done,
+          {
+            path: cutPath,
+            title: `${args.title} (${aspect})`,
+            contentBase64: (await fsp.readFile(cutFile)).toString("base64"),
+            contentType: "video/mp4",
+            originalFilename: `${project.slug}-${tag}.mp4`,
+            metadata: { ...metadata, aspect },
+          },
+          signal,
+          `the ${aspect} cut`,
+        );
+        const cutSrt = result.srt ? insideRoots(result.srt, [project.workDir]) : null;
+        cutSrtId = cutSrt
+          ? await this.uploadCaptions(
+              done,
+              {
+                file: cutSrt,
+                libraryPath: `${base}-${tag}.srt`,
+                title: `${args.title} (${aspect} captions)`,
+                filename: `${project.slug}-${tag}.srt`,
+                metadata: { ...metadata, aspect },
+              },
+              signal,
+            )
+          : null;
+      }
+      cuts.push({ aspect, mp4ArtifactId: cutMp4Id, srtArtifactId: cutSrtId, warnings });
+    }
+
+    let thumbnails = null;
+    if (thumbnail) {
+      const thumbs = [
+        { key: "landscape", libraryPath: `${base}-thumb.jpg`, label: "cover" },
+        { key: "portrait", libraryPath: `${base}-thumb-9x16.jpg`, label: "9:16 cover" },
+      ];
+      if (thumbs.some((x) => !done.has(x.libraryPath))) {
+        const result = await this.engine.engine(
+          "thumbnail",
+          { ...where, at: args.thumbnailAt },
+          engineCtx,
+        );
+        for (const x of thumbs) {
+          const file = insideRoots(result[x.key], [project.workDir]);
+          if (!file) fail("video_tool_failed", "The engine did not write the thumbnails in the work dir.");
+          await this.uploadOnce(
+            done,
+            {
+              path: x.libraryPath,
+              title: `${args.title} (${x.label})`,
+              contentBase64: (await fsp.readFile(file)).toString("base64"),
+              contentType: "image/jpeg",
+              originalFilename: path.basename(x.libraryPath),
+              metadata: { ...metadata, thumbnail: x.key },
+            },
+            signal,
+            `the ${x.label}`,
+          );
+        }
+      }
+      thumbnails = Object.fromEntries(thumbs.map((x) => [x.key, done.get(x.libraryPath)]));
+    }
+
+    const postCopyArtifactId = copy
+      ? await this.uploadOnce(
+          done,
+          {
+            path: `${folder}/post-copy.md`,
+            title: `${args.title} (post copy)`,
+            content: postCopyMarkdown(copy),
+            metadata: { ...metadata, format: "post-copy", postCopy: copy },
+          },
+          signal,
+          "the post copy",
+        )
+      : null;
+
+    this.delivered.delete(doneKey);
+    return {
+      folder: `${folder}/`,
+      mp4ArtifactId,
+      srtArtifactId,
+      ...(aspects.length ? { cuts } : {}),
+      ...(thumbnails ? { thumbnails } : {}),
+      postCopyArtifactId,
+      visibility,
+      flagAudit,
+    };
+  }
 }
 
-// What video.json says about delivery and the flag audit: its visibility
+// One more holder of scope in map; returns its idempotent release.
+function holdScope(map, scope) {
+  map.set(scope, (map.get(scope) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (map.get(scope) ?? 1) - 1;
+    if (left > 0) map.set(scope, left);
+    else map.delete(scope);
+  };
+}
+
+// video.json read once: its text (null when missing) and what delivery and
+// the flag audit need from it.
+async function readManifestSnapshot(project) {
+  let text = null;
+  try {
+    text = await fsp.readFile(path.join(project.projectDir, "video.json"), "utf8");
+  } catch {
+    /* missing: the engine reports it */
+  }
+  let manifest = null;
+  if (text !== null) {
+    try {
+      manifest = JSON.parse(text);
+    } catch {
+      /* unreadable: private */
+    }
+  }
+  return { text, ...manifestFlagsInfo(manifest, project.workDir) };
+}
+
+const FLAG_SOURCES = ["ditto", "growthbook", "launchdarkly"];
+
+// What a manifest says about delivery and the flag audit: its visibility
 // (private unless it says library or public; an unreadable manifest cannot
 // ask for public) and whether the audit reads the Ditto registry, which needs
-// the signed-in token.
-async function manifestFlagsInfo(projectDir) {
-  let manifest = null;
-  try {
-    manifest = JSON.parse(await fsp.readFile(path.join(projectDir, "video.json"), "utf8"));
-  } catch {
-    /* unreadable: private */
-  }
+// the signed-in token. That follows the engine's qa: it reads the registry
+// when the manifest declares flags or a recorded scene turned one on, and an
+// unknown or missing flags.registry.source means ditto.
+function manifestFlagsInfo(manifest, workDir) {
+  const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const visibility = ["library", "public"].includes(manifest?.visibility) ? manifest.visibility : "private";
-  const flags = manifest?.flags;
-  const source = flags && !Array.isArray(flags) && typeof flags === "object" ? flags.registry?.source : undefined;
-  return { visibility, needsDittoToken: flags !== undefined && (source === undefined || source === "ditto") };
+  const flags = isObject(manifest) ? manifest.flags : undefined;
+  const declared = Array.isArray(flags) || isObject(flags);
+  const registry = isObject(flags) && isObject(flags.registry) ? flags.registry : {};
+  const source = FLAG_SOURCES.includes(registry.source) ? registry.source : "ditto";
+  const readsRegistry = declared || recordedFlagsOn(workDir, manifest);
+  return { visibility, needsDittoToken: readsRegistry && source === "ditto" };
+}
+
+// Whether a recorded scene turned a flag on (record-lib's flags event), as
+// the engine's flagsSetByHand reads it.
+function recordedFlagsOn(workDir, manifest) {
+  const scenes = Array.isArray(manifest?.scenes) ? manifest.scenes : [];
+  for (const scene of scenes) {
+    const name = scene?.name;
+    if (typeof name !== "string" || !SCENE_NAME.test(name)) continue;
+    let events;
+    try {
+      events = JSON.parse(fs.readFileSync(path.join(workDir, "rec", name, "events.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(events)) continue;
+    for (const e of events)
+      if (e?.type === "flags" && e.data?.flags && typeof e.data.flags === "object")
+        if (Object.values(e.data.flags).some((v) => v === true)) return true;
+  }
+  return false;
+}
+
+// What makes two audits the same for reusing a retry's uploads: everything
+// but when the registry was read.
+function auditIdentity(audit) {
+  if (!audit?.registry) return audit;
+  const { fetchedAt: _fetchedAt, ...registry } = audit.registry;
+  return { ...audit, registry };
 }
 
 // The audit attached to a delivery: what the engine's flagAudit reports,
@@ -2215,6 +2387,7 @@ function deliveryAuditSummary(audit) {
   const flags = Array.isArray(audit.flags) ? audit.flags : [];
   return {
     pass: audit.pass === true,
+    ran: true,
     declared: audit.declared === true,
     registry: audit.registry && typeof audit.registry === "object" ? audit.registry : null,
     flags: flags.slice(0, 100).map((flag) => ({
