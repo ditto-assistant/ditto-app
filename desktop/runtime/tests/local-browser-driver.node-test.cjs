@@ -649,3 +649,475 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   );
   assert.equal(launchedCount, 0, "inspectTarget must never auto-launch Chrome before approval");
 });
+
+test("LocalBrowserDriver rechecks humanControlActive before each agent CDP side effect inside multi-event handlers while preserving human_input (DITTO-3622)", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-takeover-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+
+  const dispatched = [];
+  let attachGate = null;
+  let onCdpSend = null;
+  const tab = { targetId: "tab-1", type: "page", url: "https://docs.example.com/app", title: "App" };
+
+  const mockRuntime = {
+    isRunning: () => true,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome" } }),
+    ensureRunning: async () => ({ running: true }),
+    stopAutomation: async () => ({ running: false }),
+    onCdpEvent: () => () => {},
+    sendCdp: async (method, params = {}, opts = {}) => {
+      if (onCdpSend) {
+        onCdpSend(method, params, opts);
+      }
+      switch (method) {
+        case "Target.getTargets":
+          return { targetInfos: [{ ...tab }] };
+        case "Target.getTargetInfo":
+          return { targetInfo: { ...tab } };
+        case "Target.attachToTarget":
+          if (attachGate) {
+            const gate = attachGate;
+            attachGate = null;
+            await gate.promise;
+          }
+          return { sessionId: `sess-${params.targetId}` };
+        case "Page.enable":
+        case "Runtime.enable":
+          return {};
+        case "Page.navigate":
+          dispatched.push({ method, params });
+          return { frameId: "f-1" };
+        case "Input.dispatchMouseEvent":
+        case "Input.dispatchKeyEvent":
+        case "Input.insertText":
+          dispatched.push({ method, params });
+          return {};
+        case "Runtime.evaluate": {
+          const expr = String(params.expression || "");
+          if (expr.includes("sensitivePageKind")) {
+            return {
+              result: {
+                value: {
+                  title: tab.title,
+                  elementLabel: "Submit",
+                  elementRole: "button",
+                  isSecureField: false,
+                  sensitivePageKind: "",
+                },
+              },
+            };
+          }
+          if (expr.includes("scrollIntoView")) {
+            dispatched.push({ method: "Runtime.evaluate:scrollIntoView" });
+            return { result: { value: { x: 100, y: 120, tag: "input", isSecureField: false } } };
+          }
+          if (expr.includes("HTMLInputElement.prototype")) {
+            dispatched.push({ method: "Runtime.evaluate:clear" });
+            return { result: { value: null } };
+          }
+          if (expr.includes("window.scrollTo")) {
+            dispatched.push({ method: "Runtime.evaluate:scrollTo" });
+            return { result: { value: null } };
+          }
+          if (expr === "document.readyState") {
+            return { result: { value: "complete" } };
+          }
+          return { result: { value: null } };
+        }
+        default:
+          return {};
+      }
+    },
+  };
+
+  const driver = new LocalBrowserDriver({ runtime: mockRuntime, localPolicy: policy });
+
+  // 1. Deferred-session regression across _handleClick, _handleType, _handlePress, _handleScroll, _handleNavigate:
+  //    Human takeover arrives AFTER inspectTarget/session-check while Target.attachToTarget is pending.
+  const deferredCases = [
+    { name: "_handleClick", args: { action: "click", x: 50, y: 60 } },
+    { name: "_handleType", args: { action: "type", x: 50, y: 60, text: "hello", submit: true } },
+    { name: "_handlePress", args: { action: "press", key: "Enter" } },
+    { name: "_handleScroll", args: { action: "scroll", direction: "down", amount: 300 } },
+    { name: "_handleNavigate", args: { action: "open", url: "https://docs.example.com/next" } },
+  ];
+
+  for (const tc of deferredCases) {
+    driver.setHumanControl(false);
+    driver.sessions.clear();
+    dispatched.length = 0;
+
+    // Defer ONLY the handler's Target.attachToTarget (second attach call after inspectTarget).
+    let attachCount = 0;
+    const gate = Promise.withResolvers();
+    const enteredHandlerAttach = Promise.withResolvers();
+    onCdpSend = (method) => {
+      if (method === "Runtime.enable" && attachCount === 1) {
+        // Clear cached session after inspectTarget's _ensureSession finishes caching it
+        // so the action handler must await Target.attachToTarget again.
+        driver.sessions.clear();
+      } else if (method === "Target.attachToTarget") {
+        attachCount += 1;
+        if (attachCount === 2) {
+          attachGate = gate;
+          enteredHandlerAttach.resolve();
+        }
+      }
+    };
+
+    const callPromise = driver.call("computer_browser", tc.args);
+    await enteredHandlerAttach.promise;
+    driver.setHumanControl(true);
+    gate.resolve();
+
+    const res = await callPromise;
+    onCdpSend = null;
+    assert.equal(res.isError, true, `${tc.name}: expected refusal when takeover arrives during deferred session`);
+    assert.equal(res.structuredContent?.code, "human_control_active", `${tc.name}: expected human_control_active code`);
+    assert.equal(
+      dispatched.length,
+      0,
+      `${tc.name}: must dispatch zero CDP side effects after takeover, saw ${JSON.stringify(dispatched)}`,
+    );
+  }
+
+  // 2. Mid-handler takeover between multi-event CDP calls in _handleClick (after mouseMoved) and _handleType (after click):
+  driver.setHumanControl(false);
+  dispatched.length = 0;
+  onCdpSend = (method, params) => {
+    if (method === "Input.dispatchMouseEvent" && params.type === "mouseMoved") {
+      driver.setHumanControl(true);
+    }
+  };
+  const midClickRes = await driver.call("computer_browser", { action: "click", x: 10, y: 20 });
+  onCdpSend = null;
+  assert.equal(midClickRes.isError, true);
+  assert.equal(midClickRes.structuredContent?.code, "human_control_active");
+  assert.equal(
+    dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.type === "mousePressed"),
+    false,
+    "mousePressed must not dispatch after takeover during mouseMoved",
+  );
+
+  driver.setHumanControl(false);
+  dispatched.length = 0;
+  onCdpSend = (method, params) => {
+    if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
+      driver.setHumanControl(true);
+    }
+  };
+  const midTypeRes = await driver.call("computer_browser", {
+    action: "type",
+    x: 10,
+    y: 20,
+    text: "never-type-this",
+    submit: true,
+  });
+  onCdpSend = null;
+  assert.equal(midTypeRes.isError, true);
+  assert.equal(midTypeRes.structuredContent?.code, "human_control_active");
+  assert.equal(
+    dispatched.some((d) => d.method === "Runtime.evaluate:clear" || d.method === "Input.insertText" || d.method === "Input.dispatchKeyEvent"),
+    false,
+    "clear, insertText, and submit must not dispatch after takeover mid-_handleType",
+  );
+
+  // 3. Preserve human_input while humanControlActive === true (click, scroll, type_text, press_key).
+  driver.setHumanControl(true);
+  dispatched.length = 0;
+  const hiClick = await driver.call("computer_browser_human_input", { action: "click", x: 30, y: 40 });
+  assert.equal(hiClick.isError, false, hiClick.content?.[0]?.text);
+  const hiScroll = await driver.call("computer_browser_human_input", { action: "scroll", direction: "down", amount: 200 });
+  assert.equal(hiScroll.isError, false, hiScroll.content?.[0]?.text);
+  const hiType = await driver.call("computer_browser_human_input", { action: "type_text", text: "ok" });
+  assert.equal(hiType.isError, false, hiType.content?.[0]?.text);
+  const hiPress = await driver.call("computer_browser_human_input", { action: "press_key", key: "Enter" });
+  assert.equal(hiPress.isError, false, hiPress.content?.[0]?.text);
+  assert.ok(dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.type === "mouseReleased"));
+  assert.ok(dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.type === "mouseWheel"));
+  assert.ok(dispatched.some((d) => d.method === "Input.insertText" && d.params.text === "ok"));
+  assert.ok(dispatched.some((d) => d.method === "Input.dispatchKeyEvent" && d.params.type === "keyUp"));
+});
+
+test("LocalBrowserDriver redacts query strings, fragments, and userinfo in model-visible tab lists (DITTO-3589)", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-redact-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+
+  const tabs = [
+    {
+      targetId: "tab-oauth",
+      type: "page",
+      url: "https://accounts.example.com/callback?code=SECRET_OAUTH_123&state=s1#access_token=SECRET_JWT_456",
+      title: "Sign in",
+    },
+    {
+      targetId: "tab-userinfo",
+      type: "page",
+      url: "https://alice:TopSecretPass@portal.example.com/home?session=SECRET_SESS_789",
+      title: "",
+    },
+    {
+      targetId: "tab-clean",
+      type: "page",
+      url: "https://docs.example.com/guide",
+      title: "Docs",
+    },
+  ];
+
+  const mockRuntime = {
+    isRunning: () => true,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome" } }),
+    ensureRunning: async () => ({ running: true }),
+    stopAutomation: async () => ({ running: false }),
+    onCdpEvent: () => () => {},
+    sendCdp: async (method, params = {}) => {
+      switch (method) {
+        case "Target.getTargets":
+          return { targetInfos: tabs.map((x) => ({ ...x })) };
+        case "Target.getTargetInfo": {
+          const found = tabs.find((x) => x.targetId === params.targetId) || tabs[0];
+          return { targetInfo: { ...found } };
+        }
+        case "Target.attachToTarget":
+          return { sessionId: `sess-${params.targetId}` };
+        case "Target.closeTarget": {
+          const idx = tabs.findIndex((x) => x.targetId === params.targetId);
+          if (idx >= 0) tabs.splice(idx, 1);
+          return { success: true };
+        }
+        case "Runtime.evaluate": {
+          const expr = String(params.expression || "");
+          if (expr.includes("text_total_chars")) {
+            return {
+              result: {
+                value: {
+                  url: tabs[0].url,
+                  title: tabs[0].title,
+                  text: "ok",
+                  text_total_chars: 2,
+                  text_truncated: false,
+                  elements: [],
+                },
+              },
+            };
+          }
+          return { result: { value: null } };
+        }
+        default:
+          return {};
+      }
+    },
+  };
+
+  const driver = new LocalBrowserDriver({ runtime: mockRuntime, localPolicy: policy });
+
+  const listRes = await driver.call("computer_browser", { action: "tabs", tab_action: "list" });
+  assert.equal(listRes.isError, false);
+  const serializedList = JSON.stringify(listRes);
+  assert.equal(serializedList.includes("SECRET_OAUTH_123"), false, "query string must be redacted in tab list");
+  assert.equal(serializedList.includes("SECRET_JWT_456"), false, "URL fragment must be redacted in tab list");
+  assert.equal(serializedList.includes("TopSecretPass"), false, "userinfo password must be redacted in tab list");
+  assert.equal(serializedList.includes("SECRET_SESS_789"), false, "second tab query string must be redacted");
+  assert.equal(listRes.structuredContent.tabs[0].url, "https://accounts.example.com/callback");
+  assert.equal(listRes.structuredContent.tabs[0].origin, "https://accounts.example.com");
+  assert.equal(listRes.structuredContent.tabs[1].url, "https://portal.example.com/home");
+  assert.equal(listRes.structuredContent.tabs[2].url, "https://docs.example.com/guide");
+
+  const switchRes = await driver.call("computer_browser", { action: "tabs", tab_action: "switch", tab_index: 1 });
+  assert.equal(switchRes.isError, false);
+  const serializedSwitch = JSON.stringify(switchRes);
+  assert.equal(serializedSwitch.includes("TopSecretPass"), false);
+  assert.equal(serializedSwitch.includes("SECRET_SESS_789"), false);
+  assert.equal(switchRes.structuredContent.url, "https://portal.example.com/home");
+
+  const closeRes = await driver.call("computer_browser", { action: "tabs", tab_action: "close", tab_index: 0 });
+  assert.equal(closeRes.isError, false);
+  assert.equal(JSON.stringify(closeRes).includes("SECRET_OAUTH_123"), false);
+});
+
+test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process & OOPIF) and coordinates for sensitive fields (DITTO-3589)", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-iframe-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+
+  const detachedSessions = [];
+  let mode = "same-process-payment";
+
+  const mockRuntime = {
+    isRunning: () => true,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome" } }),
+    ensureRunning: async () => ({ running: true }),
+    stopAutomation: async () => ({ running: false }),
+    onCdpEvent: () => () => {},
+    sendCdp: async (method, params = {}, opts = {}) => {
+      switch (method) {
+        case "Target.getTargets": {
+          const base = [
+            { targetId: "tab-checkout", type: "page", url: "https://shop.example.com/checkout", title: "Checkout" },
+          ];
+          if (mode === "oopif-2fa") {
+            base.push({
+              targetId: "frame-oopif-otp",
+              type: "iframe",
+              url: "https://auth.idp.example.net/challenge/otp",
+              title: "2FA",
+            });
+          }
+          return { targetInfos: base };
+        }
+        case "Target.getTargetInfo":
+          return {
+            targetInfo: {
+              targetId: "tab-checkout",
+              type: "page",
+              url: "https://shop.example.com/checkout",
+              title: "Checkout",
+            },
+          };
+        case "Target.attachToTarget":
+          return { sessionId: `sess-${params.targetId}` };
+        case "Target.detachFromTarget":
+          detachedSessions.push(params.sessionId);
+          return {};
+        case "Page.getFrameTree":
+          if (opts.sessionId === "sess-frame-oopif-otp") {
+            return {
+              frameTree: {
+                frame: { id: "frame-oopif-otp", url: "https://auth.idp.example.net/challenge/otp" },
+                childFrames: [],
+              },
+            };
+          }
+          return {
+            frameTree: {
+              frame: { id: "frame-main", url: "https://shop.example.com/checkout" },
+              childFrames:
+                mode === "same-process-payment"
+                  ? [
+                      {
+                        frame: {
+                          id: "frame-stripe-card",
+                          url: "https://js.stripe.com/v3/elements-inner-card.html",
+                        },
+                        childFrames: [],
+                      },
+                    ]
+                  : mode === "oopif-2fa"
+                    ? [
+                        {
+                          frame: {
+                            id: "frame-oopif-otp",
+                            url: "https://auth.idp.example.net/challenge/otp",
+                          },
+                          childFrames: [],
+                        },
+                      ]
+                    : [],
+            },
+          };
+        case "Page.createIsolatedWorld":
+          if (params.frameId === "frame-main") return { executionContextId: 10 };
+          if (params.frameId === "frame-stripe-card") return { executionContextId: 20 };
+          if (params.frameId === "frame-oopif-otp" && opts.sessionId === "sess-tab-checkout") {
+            throw new Error("No frame for given id found");
+          }
+          if (params.frameId === "frame-oopif-otp" && opts.sessionId === "sess-frame-oopif-otp") {
+            return { executionContextId: 30 };
+          }
+          throw new Error(`Unexpected frameId ${params.frameId}`);
+        case "Runtime.evaluate": {
+          const expr = String(params.expression || "");
+          if (params.contextId === 10) {
+            if (mode === "coord-password") {
+              assert.match(expr, /elementFromPoint/, "main-frame probe must support coordinate elementFromPoint");
+              return {
+                result: {
+                  value: {
+                    title: "Checkout",
+                    elementLabel: "Password",
+                    elementRole: "input",
+                    isSecureField: true,
+                    sensitivePageKind: "login",
+                  },
+                },
+              };
+            }
+            return {
+              result: {
+                value: {
+                  title: "Checkout",
+                  elementLabel: "Card frame",
+                  elementRole: "iframe",
+                  isSecureField: false,
+                  sensitivePageKind: "",
+                  targetedIframe:
+                    mode === "same-process-payment"
+                      ? { src: "https://js.stripe.com/v3/elements-inner-card.html", left: 100, top: 200 }
+                      : null,
+                },
+              },
+            };
+          }
+          if (params.contextId === 20) {
+            return {
+              result: {
+                value: {
+                  elementLabel: "Card number",
+                  elementRole: "input",
+                  isSecureField: true,
+                  sensitivePageKind: "payment",
+                },
+              },
+            };
+          }
+          if (params.contextId === 30) {
+            return {
+              result: {
+                value: {
+                  elementLabel: "Verification code",
+                  elementRole: "input",
+                  isSecureField: true,
+                  sensitivePageKind: "2fa",
+                },
+              },
+            };
+          }
+          return { result: { value: null } };
+        }
+        default:
+          return {};
+      }
+    },
+  };
+
+  const driver = new LocalBrowserDriver({ runtime: mockRuntime, localPolicy: policy });
+
+  // 1. Same-process cross-origin payment iframe probe.
+  mode = "same-process-payment";
+  const paymentProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 140, y: 220 });
+  assert.equal(paymentProbe.origin, "https://shop.example.com", "top-level CDP origin must never be overwritten");
+  assert.equal(paymentProbe.sensitivePageKind, "payment");
+  assert.equal(paymentProbe.isSecureField, true);
+
+  // 2. OOPIF cross-origin 2FA iframe probe attaches to iframe target and detaches afterwards.
+  mode = "oopif-2fa";
+  const oopifProbe = await driver.inspectTarget("computer_browser", { action: "type", text: "123456" });
+  assert.equal(oopifProbe.origin, "https://shop.example.com");
+  assert.equal(oopifProbe.sensitivePageKind, "2fa");
+  assert.equal(oopifProbe.isSecureField, true);
+  assert.ok(detachedSessions.includes("sess-frame-oopif-otp"), "OOPIF probe must detach temporary iframe session");
+
+  // 3. Coordinate-based element-at-point probing in main frame.
+  mode = "coord-password";
+  const coordProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 180, y: 260 });
+  assert.equal(coordProbe.isSecureField, true);
+  assert.equal(coordProbe.sensitivePageKind, "login");
+});

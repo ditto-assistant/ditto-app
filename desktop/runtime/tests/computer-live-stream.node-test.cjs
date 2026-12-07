@@ -175,3 +175,86 @@ test("ComputerLiveStreamManager supports pluggable browser source for P4 (DITTO-
   assert.equal(frame.source, "browser")
   assert.equal(frame.mimeType, "image/webp")
 })
+
+test("ComputerLiveStreamManager detects local takeover during and after long or unapplied synthetic calls (DITTO-3577)", () => {
+  // 1. Long pending synthetic call: after the bounded synthetic window expires,
+  //    local physical input must NOT be absorbed into lastIdleSeconds and must pause immediately.
+  const sentLong = []
+  let nowMs = 10_000
+  let idleSec = 8
+  const mgrLong = new ComputerLiveStreamManager({
+    hostId: "55555555-5555-4555-8555-555555555555",
+    send: (msg) => sentLong.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrLong.lastIdleSeconds = 8
+
+  mgrLong.beginSyntheticInput()
+  // Within the initial synthetic window, the synthetic click's own idle reset is suppressed.
+  nowMs += 300
+  idleSec = 0
+  mgrLong.pollLocalInput()
+  assert.equal(sentLong.length, 0)
+
+  // Call stays pending for a long time (> 3s): idle climbs, then user physically moves mouse.
+  nowMs += 2600
+  idleSec = 3
+  mgrLong.pollLocalInput()
+  assert.equal(sentLong.length, 0)
+
+  nowMs += 400
+  idleSec = 0
+  mgrLong.pollLocalInput()
+  assert.equal(sentLong.length, 1, "local input during a long pending call must trigger takeover")
+  assert.equal(sentLong[0].type, "control.local_input")
+  assert.equal(mgrLong.controlState, "paused")
+  mgrLong.endSyntheticInput()
+
+  // 2. After a long synthetic call completes, endSyntheticInput must NOT open a fresh suppression
+  //    window that swallows immediate post-call local input.
+  const sentAfter = []
+  nowMs = 20_000
+  idleSec = 5
+  const mgrAfter = new ComputerLiveStreamManager({
+    hostId: "66666666-6666-4666-8666-666666666666",
+    send: (msg) => sentAfter.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrAfter.lastIdleSeconds = 5
+
+  mgrAfter.beginSyntheticInput()
+  nowMs += 3500
+  idleSec = 8
+  mgrAfter.pollLocalInput()
+  mgrAfter.endSyntheticInput()
+
+  nowMs += 200
+  idleSec = 0
+  mgrAfter.pollLocalInput()
+  assert.equal(sentAfter.length, 1, "local input immediately after a long call must trigger takeover")
+  assert.equal(mgrAfter.controlState, "paused")
+
+  // 3. Unapplied/failed synthetic call (applied: false) must NOT open a post-call blind spot.
+  const sentFailed = []
+  nowMs = 30_000
+  idleSec = 6
+  const mgrFailed = new ComputerLiveStreamManager({
+    hostId: "77777777-7777-4777-8777-777777777777",
+    send: (msg) => sentFailed.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrFailed.lastIdleSeconds = 6
+
+  mgrFailed.beginSyntheticInput()
+  nowMs += 100
+  mgrFailed.endSyntheticInput({ applied: false })
+
+  nowMs += 200
+  idleSec = 0
+  mgrFailed.pollLocalInput()
+  assert.equal(sentFailed.length, 1, "local input after a refused/failed synthetic call must trigger takeover")
+  assert.equal(mgrFailed.controlState, "paused")
+})

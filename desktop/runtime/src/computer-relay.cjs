@@ -604,11 +604,18 @@ class ComputerRelay {
           if (isSyntheticInput) {
             this.liveStream?.beginSyntheticInput?.();
           }
+          let appliedSyntheticInput = false;
           try {
             result = await session.call(toolName, frame.params?.arguments);
+            appliedSyntheticInput = !(
+              result &&
+              typeof result === "object" &&
+              result.isError === true &&
+              result.structuredContent?.decision === "refused_locally"
+            );
           } finally {
             if (isSyntheticInput) {
-              this.liveStream?.endSyntheticInput?.();
+              this.liveStream?.endSyntheticInput?.({ applied: appliedSyntheticInput });
             }
           }
         }

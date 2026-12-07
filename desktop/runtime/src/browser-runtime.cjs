@@ -9,7 +9,9 @@ const { CdpPipeClient } = require("./cdp-pipe.cjs");
 const { discoverChromiumBrowsers } = require("./chromium-discovery.cjs");
 
 const DEFAULT_PROFILE_DIRNAME = "browser-profile";
+const DEFAULT_DOWNLOADS_DIRNAME = "downloads";
 const ALLOWED_WINDOW_STATES = Object.freeze(["normal", "minimized", "fullscreen"]);
+const ALLOWED_DOWNLOAD_BEHAVIORS = Object.freeze(["allow", "allowAndName", "deny"]);
 const SHUTDOWN_CDP_GRACE_MS = 1_500;
 const SHUTDOWN_SIGTERM_GRACE_MS = 2_000;
 const SHUTDOWN_SIGKILL_GRACE_MS = 1_000;
@@ -230,6 +232,8 @@ function signalSpawnedTree(child, signal, detached) {
 class SystemChromeCdpRuntime {
   constructor({
     profileDir = "",
+    downloadsDir = "",
+    downloadBehavior = "allow",
     userDataDir = "",
     platform = process.platform,
     homeDir = os.homedir(),
@@ -244,6 +248,18 @@ class SystemChromeCdpRuntime {
     this.homeDir = homeDir;
     this.userDataDir = userDataDir;
     this.profileDir = profileDir || defaultDittoProfileDir(platform, homeDir, userDataDir);
+    const cleanBehavior =
+      typeof downloadBehavior === "string" ? downloadBehavior.trim() : "allow";
+    if (!ALLOWED_DOWNLOAD_BEHAVIORS.includes(cleanBehavior)) {
+      throw new Error(
+        `Invalid downloadBehavior "${downloadBehavior}". Must be one of: ${ALLOWED_DOWNLOAD_BEHAVIORS.join(", ")}.`,
+      );
+    }
+    this.downloadBehavior = cleanBehavior;
+    this.downloadsDir =
+      typeof downloadsDir === "string" && downloadsDir.trim()
+        ? downloadsDir.trim()
+        : path.join(this.profileDir, DEFAULT_DOWNLOADS_DIRNAME);
     this.discover = typeof discover === "function" ? discover : discoverChromiumBrowsers;
     this.spawnProcess = typeof spawnProcess === "function" ? spawnProcess : null;
     this.createCdpClient =
@@ -273,6 +289,10 @@ class SystemChromeCdpRuntime {
 
   getProfileDir() {
     return this.profileDir;
+  }
+
+  getDownloadsDir() {
+    return this.downloadsDir;
   }
 
   getCompanionExtensionSeam() {
@@ -315,6 +335,8 @@ class SystemChromeCdpRuntime {
       })),
       installPrompt: discovery.installPrompt,
       profileDir: this.profileDir,
+      downloadsDir: this.downloadsDir,
+      downloadBehavior: this.downloadBehavior,
       appMode: this.appMode,
       automationPaused: this.automationPaused,
       syncDisclosure: SYNC_DISCLOSURE,
@@ -448,6 +470,13 @@ class SystemChromeCdpRuntime {
     if (gen !== this.generation) {
       throw new Error("Browser launch cancelled.");
     }
+    let safeDownloadsDir = "";
+    if (this.downloadBehavior !== "deny") {
+      safeDownloadsDir = await ensureSafeProfileDir(this.downloadsDir);
+      if (gen !== this.generation) {
+        throw new Error("Browser launch cancelled.");
+      }
+    }
 
     const args = buildSystemChromeArgs(safeProfileDir, options);
     this.state = "starting";
@@ -547,6 +576,19 @@ class SystemChromeCdpRuntime {
     try {
       // Prove CDP pipe is responsive and wait for at least one browser version handshake.
       await cdp.send("Browser.getVersion", {}, { timeoutMs: this.readyTimeoutMs });
+      if (gen !== this.generation || this.cdp !== cdp) {
+        throw new Error("Browser launch cancelled.");
+      }
+      // Enforce Ditto-owned download directory or deny policy before any page action runs (DITTO-3589).
+      const downloadParams =
+        this.downloadBehavior === "deny"
+          ? { behavior: "deny" }
+          : { behavior: this.downloadBehavior, downloadPath: safeDownloadsDir };
+      await cdp
+        .send("Browser.setDownloadBehavior", downloadParams, { timeoutMs: this.readyTimeoutMs })
+        .catch((err) => {
+          this.logError("Failed to apply Browser.setDownloadBehavior", err);
+        });
       if (gen !== this.generation || this.cdp !== cdp) {
         throw new Error("Browser launch cancelled.");
       }
@@ -785,7 +827,9 @@ class SystemChromeCdpRuntime {
 }
 
 module.exports = {
+  ALLOWED_DOWNLOAD_BEHAVIORS,
   ALLOWED_WINDOW_STATES,
+  DEFAULT_DOWNLOADS_DIRNAME,
   DEFAULT_PROFILE_DIRNAME,
   SYNC_DISCLOSURE,
   SystemChromeCdpRuntime,
