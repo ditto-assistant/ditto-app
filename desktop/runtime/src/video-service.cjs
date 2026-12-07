@@ -35,6 +35,34 @@ const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_RUNNING_JOBS = 4;
 // The longest music bed video_music_render renders.
 const MAX_MUSIC_SEC = 1800;
+const ASPECTS = ["9:16", "1:1"];
+const ASPECT_SLUG = { "9:16": "9x16", "1:1": "1x1" };
+const POST_COPY_FILE = "post-copy.json";
+const POST_COPY_LIMITS = { title: 100, short: 280, long: 2000, hashtags: 8 };
+const HASHTAG = /^#?([A-Za-z][A-Za-z0-9_]{0,39})$/;
+// Post copy stays plain. These read as hype in product copy, inflections
+// included ("unleashed", "seamlessly"); the agent is told the same in its
+// guidance, and a rejection names what to change.
+const HYPE = [
+  "revolutionary",
+  "revolutionize",
+  "game-changing",
+  "game changer",
+  "game-changer",
+  "groundbreaking",
+  "cutting-edge",
+  "next-level",
+  "supercharge",
+  "unleash",
+  "blazing",
+  "mind-blowing",
+  "insanely",
+  "magical",
+  "seamless",
+  "effortless",
+  "world-class",
+  "best-in-class",
+];
 // Project inputs the engine reads or Video Studio writes; none may be a symlink.
 const PROJECT_INPUTS = ["video.json", "record.ts", "music.strudel", "scenes"];
 const SIM_OPS = new Set(["scenario", "setFlags", "override", "clock", "latency", "emit"]);
@@ -189,11 +217,48 @@ const TOOL_DEFS = [
     required: ["slug"],
   },
   {
+    name: "video_post_copy",
+    mode: "sync",
+    readOnly: false,
+    description:
+      "Save the video's post copy (title, short and long descriptions, hashtags) for video_deliver. Plain words: no em-dashes, no hype.",
+    properties: {
+      slug: SLUG_PROP,
+      repo: REPO_PROP,
+      title: strProp("Post title.", { maxLength: POST_COPY_LIMITS.title }),
+      short: strProp("Short description, e.g. for X.", { maxLength: POST_COPY_LIMITS.short }),
+      long: strProp("Optional long description, e.g. for LinkedIn or YouTube.", { maxLength: POST_COPY_LIMITS.long }),
+      hashtags: {
+        type: "array",
+        maxItems: POST_COPY_LIMITS.hashtags,
+        items: { type: "string", pattern: HASHTAG.source },
+      },
+    },
+    required: ["slug", "title", "short"],
+  },
+  {
     name: "video_deliver",
     mode: "job",
     readOnly: false,
-    description: "Upload the slug's finished MP4 and SRT to the user's own Ditto Library.",
-    properties: { slug: SLUG_PROP, repo: REPO_PROP, title: strProp("Library title.") },
+    description:
+      "Upload the slug's finished MP4 and SRT to the user's own Ditto Library, in one folder per video, with optional 9:16 and 1:1 cuts (reframed to follow the cursor), cover thumbnails and the saved post copy.",
+    properties: {
+      slug: SLUG_PROP,
+      repo: REPO_PROP,
+      title: strProp("Library title."),
+      aspects: {
+        type: "array",
+        items: { type: "string", enum: ASPECTS },
+        maxItems: ASPECTS.length,
+        description: "Narrow cuts to make and upload too.",
+      },
+      thumbnail: { type: "boolean", description: "Upload 1280x720 and 720x1280 cover JPEGs. Default true." },
+      thumbnailAt: {
+        type: "number",
+        minimum: 0,
+        description: "Second of the cut to use for the cover. Default: the middle of the longest scene.",
+      },
+    },
     required: ["slug", "title"],
   },
   {
@@ -590,7 +655,7 @@ class VideoService {
     this.maxRunningJobs = maxRunningJobs;
     this.allocatePort = allocatePortImpl;
     this.quickCalls = new Set(); // AbortControllers of in-flight quick engine calls
-    this.deliveredMp4 = new Map(); // delivery key -> MP4 artifact id, kept until the SRT lands
+    this.delivered = new Map(); // delivery key -> Map(Library path -> artifact id), kept until the delivery finishes
     this.refreshCredentials = null;
     this.jobs = new Map();
     this.jobsByKey = new Map();
@@ -648,9 +713,9 @@ class VideoService {
       credentials && typeof credentials.token === "string" && typeof credentials.apiBase === "string"
         ? { token: credentials.token, apiBase: credentials.apiBase }
         : null;
-    // A cached MP4 artifact id belongs to the account that uploaded it:
-    // revoked credentials or another API (another account's Library) drop it.
-    if (!next || next.apiBase !== this.credentials?.apiBase) this.deliveredMp4.clear();
+    // Cached artifact ids belong to the account that uploaded them: revoked
+    // credentials or another API (another account's Library) drop them.
+    if (!next || next.apiBase !== this.credentials?.apiBase) this.delivered.clear();
     this.credentials = next;
   }
 
@@ -658,11 +723,11 @@ class VideoService {
   // and simulators belong to the account that started them: when the account
   // changes (or signs out), they are cancelled, so another account's relay
   // never receives their results and narration or Library delivery never
-  // runs with the new account's token. Cached MP4 artifact ids are dropped.
+  // runs with the new account's token. Cached artifact ids are dropped.
   setAccount(uid) {
     const next = typeof uid === "string" && uid ? uid : null;
     if (next !== this.accountUid) {
-      this.deliveredMp4.clear();
+      this.delivered.clear();
       if (this.accountUid) this.cancelAll("account_changed");
     }
     this.accountUid = next;
@@ -819,6 +884,8 @@ class VideoService {
         return this.cutInspect(args);
       case "video_cut_qa":
         return textResult(await this.cutQa(args));
+      case "video_post_copy":
+        return textResult(await this.postCopy(args));
       case "video_deliver":
         return this.deliver(args);
       default:
@@ -1640,82 +1707,298 @@ class VideoService {
     return { status: response.status, ok: response.ok, id: typeof parsed?.id === "string" ? parsed.id : null };
   }
 
+  // One Library upload per path, reusing the id when an earlier attempt of
+  // the same delivery already stored it.
+  async uploadOnce(done, body, signal, what) {
+    const cached = done.get(body.path);
+    if (cached) return cached;
+    const upload = await this.uploadArtifact(body, signal);
+    if (!upload.ok || !upload.id)
+      fail(
+        upload.status === 401 ? "video_auth_required" : "video_deliver_failed",
+        `The Library refused ${what} (HTTP ${upload.status}). Retrying reuses what was already uploaded.`,
+      );
+    done.set(body.path, upload.id);
+    return upload.id;
+  }
+
+  // Captions as a real .srt. Backends that do not admit application/x-subrip
+  // yet (HTTP 400) keep them as a text artifact, <name>.srt.md.
+  async uploadCaptions(done, { file, libraryPath, title, filename, metadata }, signal) {
+    for (const p of [libraryPath, `${libraryPath}.md`]) if (done.has(p)) return done.get(p);
+    const captions = await fsp.readFile(file);
+    const upload = await this.uploadArtifact(
+      {
+        path: libraryPath,
+        title,
+        contentBase64: captions.toString("base64"),
+        contentType: "application/x-subrip",
+        originalFilename: filename,
+        metadata,
+      },
+      signal,
+    );
+    if (upload.ok && upload.id) {
+      done.set(libraryPath, upload.id);
+      return upload.id;
+    }
+    if (upload.status !== 400)
+      fail(
+        upload.status === 401 ? "video_auth_required" : "video_deliver_failed",
+        `The Library refused the SRT (HTTP ${upload.status}). Retrying reuses what was already uploaded.`,
+      );
+    return this.uploadOnce(
+      done,
+      { path: `${libraryPath}.md`, title, content: captions.toString("utf8"), metadata: { ...metadata, format: "srt" } },
+      signal,
+      "the SRT",
+    );
+  }
+
+  async postCopy(args) {
+    const copy = postCopyOf(args);
+    const project = await this.project(args);
+    const out = await confinedDir(project.workDir, ["out"]);
+    await writeRegularFile(path.join(out, POST_COPY_FILE), `${JSON.stringify(copy, null, 2)}\n`);
+    return { file: path.join("out", POST_COPY_FILE), ...copy };
+  }
+
   async deliver(args) {
     if (typeof args.title !== "string" || !args.title.trim() || args.title.length > 200)
       fail("video_invalid_arguments", "title must be 1 to 200 characters.");
+    const aspects = args.aspects ?? [];
+    if (
+      !Array.isArray(aspects) ||
+      aspects.some((a) => !ASPECTS.includes(a)) ||
+      new Set(aspects).size !== aspects.length
+    )
+      fail("video_invalid_arguments", `aspects must list distinct values from ${ASPECTS.join(", ")}.`);
+    if (args.thumbnail !== undefined && typeof args.thumbnail !== "boolean")
+      fail("video_invalid_arguments", "thumbnail must be true or false.");
+    const thumbnail = args.thumbnail !== false;
+    if (args.thumbnailAt !== undefined && !(Number.isFinite(args.thumbnailAt) && args.thumbnailAt >= 0))
+      fail("video_invalid_arguments", "thumbnailAt must be a non-negative number of seconds.");
     const project = await this.project(args, { create: false });
     const { mp4, srt } = builtCut(project);
     if (!mp4 || !srt) fail("video_input_missing", "Build the cut with video_cut_build before delivering it.");
     if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop to deliver to your Library.");
+    if (aspects.length || thumbnail) this.requireDeps(["video-engine", "ffmpeg"]);
     const [mp4Stat, srtStat] = await Promise.all([fsp.stat(mp4), fsp.stat(srt)]);
     if (mp4Stat.size > MAX_UPLOAD_BYTES)
       fail("video_too_large", "The MP4 is larger than the 25 MiB Library upload limit.");
-    const inputs = `${mp4Stat.size}:${Math.floor(mp4Stat.mtimeMs)}:${srtStat.size}:${Math.floor(srtStat.mtimeMs)}`;
-    // A retry after a failed SRT upload reuses the MP4 artifact it already made.
+    const copyFile = insideRoots(path.join("out", POST_COPY_FILE), [project.workDir]);
+    let copy = null;
+    if (copyFile && fs.existsSync(copyFile)) {
+      try {
+        copy = postCopyOf(JSON.parse(await fsp.readFile(copyFile, "utf8")));
+      } catch {
+        fail("video_input_invalid", "out/post-copy.json is not valid post copy. Save it again with video_post_copy.");
+      }
+    }
+    const inputs = [
+      `${mp4Stat.size}:${Math.floor(mp4Stat.mtimeMs)}:${srtStat.size}:${Math.floor(srtStat.mtimeMs)}`,
+      aspects.join(","),
+      thumbnail ? `thumb@${args.thumbnailAt ?? "auto"}` : "nothumb",
+      copy ? sha256(stableStringify(copy)) : "nocopy",
+    ].join("|");
+    // A retry of the same delivery reuses the artifacts it already made.
     const deliveryKey = `${project.repo}#${project.slug}:${sha256(`${args.title}\n${inputs}`)}`;
     const job = await this.startJob(
       "video_deliver",
       `${project.repo}#${project.slug}`,
       { title: args.title, inputs },
-      async ({ signal }) => {
-        const base = `videos/${project.slug}/${project.slug}`;
-        let mp4ArtifactId = this.deliveredMp4.get(deliveryKey);
-        if (!mp4ArtifactId) {
-          const video = await fsp.readFile(mp4);
-          const mp4Upload = await this.uploadArtifact(
-            {
-              path: `${base}.mp4`,
-              title: args.title,
-              contentBase64: video.toString("base64"),
-              contentType: "video/mp4",
-              originalFilename: `${project.slug}.mp4`,
-              metadata: { source: "video_studio", slug: project.slug },
-            },
-            signal,
-          );
-          if (!mp4Upload.ok || !mp4Upload.id)
-            fail(
-              mp4Upload.status === 401 ? "video_auth_required" : "video_deliver_failed",
-              `The Library refused the MP4 (HTTP ${mp4Upload.status}).`,
-            );
-          mp4ArtifactId = mp4Upload.id;
-          this.deliveredMp4.set(deliveryKey, mp4ArtifactId);
-        }
-        const captions = await fsp.readFile(srt);
-        let srtUpload = await this.uploadArtifact(
+      async ({ signal, progress }) => {
+        const folder = `videos/${project.slug}`;
+        const base = `${folder}/${project.slug}`;
+        const metadata = { source: "video_studio", slug: project.slug };
+        if (!this.delivered.has(deliveryKey)) this.delivered.set(deliveryKey, new Map());
+        const done = this.delivered.get(deliveryKey);
+        const engineCtx = { signal, onProgress: progress };
+        const where = { project: project.projectDir, work: project.workDir };
+
+        const mp4ArtifactId = await this.uploadOnce(
+          done,
           {
-            path: `${base}.srt`,
+            path: `${base}.mp4`,
+            title: args.title,
+            contentBase64: (await fsp.readFile(mp4)).toString("base64"),
+            contentType: "video/mp4",
+            originalFilename: `${project.slug}.mp4`,
+            metadata,
+          },
+          signal,
+          "the MP4",
+        );
+        const srtArtifactId = await this.uploadCaptions(
+          done,
+          {
+            file: srt,
+            libraryPath: `${base}.srt`,
             title: `${args.title} (captions)`,
-            contentBase64: captions.toString("base64"),
-            contentType: "application/x-subrip",
-            originalFilename: `${project.slug}.srt`,
-            metadata: { source: "video_studio", slug: project.slug },
+            filename: `${project.slug}.srt`,
+            metadata,
           },
           signal,
         );
-        // Backends that do not admit SRT as a binary attachment yet keep the
-        // captions as a text artifact.
-        if (srtUpload.status === 400)
-          srtUpload = await this.uploadArtifact(
-            {
-              path: `${base}.srt.md`,
-              title: `${args.title} (captions)`,
-              content: captions.toString("utf8"),
-              metadata: { source: "video_studio", slug: project.slug, format: "srt" },
-            },
-            signal,
-          );
-        if (!srtUpload.ok || !srtUpload.id)
-          fail(
-            srtUpload.status === 401 ? "video_auth_required" : "video_deliver_failed",
-            `The Library refused the SRT (HTTP ${srtUpload.status}). Retrying reuses the uploaded MP4.`,
-          );
-        this.deliveredMp4.delete(deliveryKey);
-        return { mp4ArtifactId, srtArtifactId: srtUpload.id };
+
+        const cuts = [];
+        for (const aspect of aspects) {
+          const tag = ASPECT_SLUG[aspect];
+          const cutPath = `${base}-${tag}.mp4`;
+          const known = done.get(cutPath);
+          let warnings = [];
+          let cutMp4Id = known;
+          let cutSrtId = done.get(`${base}-${tag}.srt`) ?? done.get(`${base}-${tag}.srt.md`) ?? null;
+          if (!known || !cutSrtId) {
+            const result = await this.engine.engine("reframe", { ...where, aspect }, engineCtx);
+            warnings = Array.isArray(result.warnings) ? result.warnings : [];
+            const cutFile = insideRoots(result.mp4, [project.workDir]);
+            if (!cutFile) fail("video_tool_failed", `The engine did not write the ${aspect} cut in the work dir.`);
+            if ((await fsp.stat(cutFile)).size > MAX_UPLOAD_BYTES)
+              fail("video_too_large", `The ${aspect} cut is larger than the 25 MiB Library upload limit.`);
+            cutMp4Id = await this.uploadOnce(
+              done,
+              {
+                path: cutPath,
+                title: `${args.title} (${aspect})`,
+                contentBase64: (await fsp.readFile(cutFile)).toString("base64"),
+                contentType: "video/mp4",
+                originalFilename: `${project.slug}-${tag}.mp4`,
+                metadata: { ...metadata, aspect },
+              },
+              signal,
+              `the ${aspect} cut`,
+            );
+            const cutSrt = result.srt ? insideRoots(result.srt, [project.workDir]) : null;
+            cutSrtId = cutSrt
+              ? await this.uploadCaptions(
+                  done,
+                  {
+                    file: cutSrt,
+                    libraryPath: `${base}-${tag}.srt`,
+                    title: `${args.title} (${aspect} captions)`,
+                    filename: `${project.slug}-${tag}.srt`,
+                    metadata: { ...metadata, aspect },
+                  },
+                  signal,
+                )
+              : null;
+          }
+          cuts.push({ aspect, mp4ArtifactId: cutMp4Id, srtArtifactId: cutSrtId, warnings });
+        }
+
+        let thumbnails = null;
+        if (thumbnail) {
+          const thumbs = [
+            { key: "landscape", libraryPath: `${base}-thumb.jpg`, label: "cover" },
+            { key: "portrait", libraryPath: `${base}-thumb-9x16.jpg`, label: "9:16 cover" },
+          ];
+          if (thumbs.some((x) => !done.has(x.libraryPath))) {
+            const result = await this.engine.engine(
+              "thumbnail",
+              { ...where, at: args.thumbnailAt },
+              engineCtx,
+            );
+            for (const x of thumbs) {
+              const file = insideRoots(result[x.key], [project.workDir]);
+              if (!file) fail("video_tool_failed", "The engine did not write the thumbnails in the work dir.");
+              await this.uploadOnce(
+                done,
+                {
+                  path: x.libraryPath,
+                  title: `${args.title} (${x.label})`,
+                  contentBase64: (await fsp.readFile(file)).toString("base64"),
+                  contentType: "image/jpeg",
+                  originalFilename: path.basename(x.libraryPath),
+                  metadata: { ...metadata, thumbnail: x.key },
+                },
+                signal,
+                `the ${x.label}`,
+              );
+            }
+          }
+          thumbnails = Object.fromEntries(thumbs.map((x) => [x.key, done.get(x.libraryPath)]));
+        }
+
+        const postCopyArtifactId = copy
+          ? await this.uploadOnce(
+              done,
+              {
+                path: `${folder}/post-copy.md`,
+                title: `${args.title} (post copy)`,
+                content: postCopyMarkdown(copy),
+                metadata: { ...metadata, format: "post-copy", postCopy: copy },
+              },
+              signal,
+              "the post copy",
+            )
+          : null;
+
+        this.delivered.delete(deliveryKey);
+        return {
+          folder: `${folder}/`,
+          mp4ArtifactId,
+          srtArtifactId,
+          ...(aspects.length ? { cuts } : {}),
+          ...(thumbnails ? { thumbnails } : {}),
+          postCopyArtifactId,
+        };
       },
     );
     return this.jobResult(job);
   }
+}
+
+// Validated post copy from video_post_copy's arguments or a stored
+// post-copy.json: trimmed text, hashtags with one leading #, no em-dashes
+// and no hype words.
+function postCopyOf(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    fail("video_invalid_arguments", "Post copy must be an object.");
+  const text = (key, required) => {
+    const value = input[key];
+    if (value === undefined && !required) return undefined;
+    if (typeof value !== "string" || !value.trim())
+      fail("video_invalid_arguments", `${key} must be non-empty text.`);
+    const trimmed = value.trim();
+    if (trimmed.length > POST_COPY_LIMITS[key])
+      fail("video_invalid_arguments", `${key} must be at most ${POST_COPY_LIMITS[key]} characters.`);
+    if (/[\u2014\u2015]/.test(trimmed) || /\s--\s/.test(trimmed))
+      fail("video_post_copy_style", `${key} has an em-dash. Use a comma, a colon or a full stop.`);
+    const lower = trimmed.toLowerCase();
+    const hype = HYPE.filter((word) => new RegExp(`(^|[^a-z])${word.replace(/[-\s]/g, "[-\\s]")}`).test(lower));
+    if (hype.length)
+      fail("video_post_copy_style", `${key} reads as hype (${hype.join(", ")}). Say what the feature does instead.`);
+    if (/!{2,}/.test(trimmed)) fail("video_post_copy_style", `${key} has repeated exclamation marks.`);
+    return trimmed;
+  };
+  const tags = input.hashtags ?? [];
+  if (!Array.isArray(tags) || tags.length > POST_COPY_LIMITS.hashtags)
+    fail("video_invalid_arguments", `hashtags must be a list of at most ${POST_COPY_LIMITS.hashtags}.`);
+  const hashtags = [];
+  for (const tag of tags) {
+    const m = typeof tag === "string" ? HASHTAG.exec(tag.trim()) : null;
+    if (!m) fail("video_invalid_arguments", "Each hashtag is a letter then letters, digits or _, at most 40.");
+    if (!hashtags.some((h) => h.toLowerCase() === `#${m[1]}`.toLowerCase())) hashtags.push(`#${m[1]}`);
+  }
+  const copy = { title: text("title", true), short: text("short", true) };
+  const long = text("long", false);
+  if (long) copy.long = long;
+  copy.hashtags = hashtags;
+  return copy;
+}
+
+function postCopyMarkdown(copy) {
+  return [
+    `# ${copy.title}`,
+    "",
+    "## Short",
+    "",
+    copy.short,
+    ...(copy.long ? ["", "## Long", "", copy.long] : []),
+    ...(copy.hashtags.length ? ["", "## Hashtags", "", copy.hashtags.join(" ")] : []),
+    "",
+  ].join("\n");
 }
 
 // The narration provider video.json asks for: tts.provider, or "kokoro"
