@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs"
@@ -19,6 +20,7 @@ import { headlessShellDir } from "./chromium"
 import { actionTimeout } from "./record-lib"
 import {
   committedVideos,
+  failedLocators,
   parseSimulatorConfig,
   readLocatorFailures,
   rebuild,
@@ -367,6 +369,69 @@ describe("recorder hooks", () => {
   })
 })
 
+describe("review fixes", () => {
+  test("a scene that recovered and finished does not label the failure", () => {
+    const work = mkdtempSync(join(tmpdir(), "rebuild-work-"))
+    for (const s of ["a", "b"])
+      mkdirSync(join(work, "rec", s), { recursive: true })
+    const f = (scene: string) =>
+      JSON.stringify({
+        scene,
+        action: "click",
+        locator: `getByText('${scene}')`,
+        message: "m",
+      })
+    writeFileSync(join(work, "rec/a/locator-failure.json"), f("a"))
+    writeFileSync(join(work, "rec/a/frames.json"), "{}") // a finished
+    writeFileSync(join(work, "rec/b/locator-failure.json"), f("b"))
+    expect(
+      failedLocators(work, ["a", "b"], "locator-failure.json").map(
+        (x) => x.scene
+      )
+    ).toEqual(["b"])
+  })
+
+  test("--action-timeout is capped at the recorder's 600000 ms", () => {
+    const r = Bun.spawnSync(
+      [
+        process.execPath,
+        join(import.meta.dir, "cli.ts"),
+        "rebuild",
+        tmpdir(),
+        "--action-timeout",
+        "700000",
+        "--json",
+      ],
+      { stdout: "pipe", stderr: "pipe" }
+    )
+    expect(r.exitCode).toBe(2)
+    expect(JSON.parse(r.stdout.toString()).error.message).toContain("600000")
+  })
+
+  test("without --work each rebuild gets its own work root; copies leave no temp file", async () => {
+    const roots: string[] = []
+    for (let i = 0; i < 2; i++) {
+      const repo = repoWith(["clip"])
+      const out = mkdtempSync(join(tmpdir(), "rebuild-out-"))
+      writeFileSync(join(out, "clip.mp4"), "x")
+      const res = await rebuild({
+        repo,
+        updateCommitted: true,
+        simUrl: "http://127.0.0.1:9",
+        runStage: async (command) =>
+          command === "build"
+            ? { ok: true, result: { mp4: join(out, "clip.mp4") } }
+            : { ok: true, result: { pass: true } },
+        log: () => {},
+      })
+      roots.push(res.videos[0].work)
+      const dir = join(repo, ".ditto/videos/clip")
+      expect(readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([])
+    }
+    expect(roots[0]).not.toBe(roots[1])
+  })
+})
+
 describe("chromium", () => {
   test("a headless-shell-only install counts", () => {
     const root = mkdtempSync(join(tmpdir(), "pw-browsers-"))
@@ -374,6 +439,12 @@ describe("chromium", () => {
       recursive: true,
     })
     const full = join(root, "chromium-1243/chrome-linux/chrome")
+    // An interrupted download (no INSTALLATION_COMPLETE) does not count.
+    expect(headlessShellDir(full)).toBeNull()
+    writeFileSync(
+      join(root, "chromium_headless_shell-1243/INSTALLATION_COMPLETE"),
+      ""
+    )
     expect(headlessShellDir(full)).toBe(
       join(root, "chromium_headless_shell-1243")
     )

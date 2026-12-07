@@ -25,14 +25,25 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
 } from "node:fs"
-import { createServer } from "node:net"
+import { connect, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
+
+/** Whether path is a directory; an entry removed or broken meanwhile is not. */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
 
 /** A video's slug: its directory under .ditto/videos/. */
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -43,6 +54,9 @@ export const VIDEOS_DIR = ".ditto/videos"
 
 /** A drift dry run's default bound on each Playwright action. */
 export const DRY_RUN_ACTION_TIMEOUT_MS = 8000
+
+/** How long the simulator's build command may run. */
+const BUILD_TIMEOUT_MS = 20 * 60_000
 
 /** How long the simulator may take to answer `ready` once served. */
 const READY_TIMEOUT_MS = 180_000
@@ -131,7 +145,7 @@ export function committedVideos(
         .map((slug) => ({ slug, dir: join(root, slug) }))
         .filter(
           (v) =>
-            statSync(v.dir).isDirectory() &&
+            isDir(v.dir) &&
             existsSync(join(v.dir, "video.json")) &&
             existsSync(join(v.dir, "record.ts"))
         )
@@ -267,7 +281,11 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
       `no committed videos under ${VIDEOS_DIR}/ in ${o.repo}`,
       2
     )
-  const workRoot = resolve(o.work ?? join(tmpdir(), "video-engine-rebuild"))
+  // Without --work each rebuild gets its own directory, so two rebuilds
+  // never share (or delete) each other's recordings.
+  const workRoot = resolve(
+    o.work ?? mkdtempSync(join(tmpdir(), "video-engine-rebuild-"))
+  )
   let sim: { url: string; stop: () => Promise<void> } | undefined
   if (!o.simUrl) {
     const cfgPath = resolve(o.repo, CONFIG_PATH)
@@ -387,10 +405,36 @@ export function updateCommitted(
     if (typeof from !== "string" || !existsSync(from)) continue
     const name = basename(from)
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(mp4|srt)$/.test(name)) continue
-    copyFileSync(from, join(dir, name))
+    // Through a temporary file and a rename, so an interrupted copy never
+    // leaves a truncated committed cut.
+    const tmp = join(dir, `.${name}.${process.pid}.tmp`)
+    try {
+      copyFileSync(from, tmp)
+      renameSync(tmp, join(dir, name))
+    } catch (e) {
+      rmSync(tmp, { force: true })
+      throw e
+    }
     updated.push(join(dir, name))
   }
   return updated
+}
+
+/** Whether something already accepts connections on 127.0.0.1:port. */
+export function portAnswers(port: number): Promise<boolean> {
+  return new Promise((done) => {
+    const sock = connect({ host: "127.0.0.1", port })
+    sock.setTimeout(500)
+    sock.once("connect", () => {
+      sock.destroy()
+      done(true)
+    })
+    sock.once("timeout", () => {
+      sock.destroy()
+      done(false)
+    })
+    sock.once("error", () => done(false))
+  })
 }
 
 /** A free TCP port on 127.0.0.1. */
@@ -425,17 +469,41 @@ export async function startSimulator(
   cfg: SimulatorConfig,
   env: Env
 ): Promise<{ url: string; stop: () => Promise<void> }> {
-  const code = await new Promise<number>((done, fail) => {
-    const child = shell(cfg.build, repo, env)
-    child.on("error", fail)
-    child.on("close", (c) => done(c ?? 1))
+  const code = await new Promise<number | "timeout">((done, fail) => {
+    const child = shell(cfg.build, repo, env, true)
+    // A hung build is ended, process group and all, instead of blocking the
+    // job until its own deadline.
+    const timer = setTimeout(() => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL")
+      } catch {}
+      done("timeout")
+    }, BUILD_TIMEOUT_MS)
+    child.on("error", (e) => {
+      clearTimeout(timer)
+      fail(e)
+    })
+    child.on("close", (c) => {
+      clearTimeout(timer)
+      done(c ?? 1)
+    })
   })
+  if (code === "timeout")
+    throw new RebuildError(
+      "simulator_failed",
+      `the simulator build did not finish within ${BUILD_TIMEOUT_MS / 60_000} min`
+    )
   if (code !== 0)
     throw new RebuildError(
       "simulator_failed",
       `the simulator build exited with code ${code}`
     )
-  const port = await freePort()
+  // The probe socket closes before the server starts, so another process
+  // could take the port meanwhile: a port that already answers is skipped,
+  // and readiness counts only while our server is still running.
+  let port = await freePort()
+  for (let i = 0; i < 5 && (await portAnswers(port)); i++)
+    port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const child = shell(
     cfg.serve.replaceAll("{port}", String(port)),
@@ -466,7 +534,7 @@ export async function startSimulator(
       const r = await fetch(url + cfg.ready, {
         signal: AbortSignal.timeout(5000),
       })
-      if (r.ok) return { url, stop }
+      if (r.ok && exited === null) return { url, stop }
     } catch {}
     await new Promise((r) => setTimeout(r, 1000))
   }
@@ -546,4 +614,19 @@ export function readLocatorFailures(
     } catch {}
   }
   return out
+}
+
+/**
+ * The locator failures that ended a recording: those of scenes that did not
+ * finish. A scene that caught a failed action and went on wrote frames.json,
+ * so its stale failure never labels a later, unrelated error.
+ */
+export function failedLocators(
+  work: string,
+  scenes: string[],
+  file: string
+): LocatorFailure[] {
+  return readLocatorFailures(work, scenes, file).filter(
+    (f) => !existsSync(join(work, "rec", f.scene, "frames.json"))
+  )
 }

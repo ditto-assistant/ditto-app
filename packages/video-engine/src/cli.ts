@@ -40,7 +40,7 @@ import { LOCATOR_FAILURE_FILE } from "./record-lib"
 import {
   clearLocatorFailures,
   cliStageRunner,
-  readLocatorFailures,
+  failedLocators,
   rebuild,
   RebuildError,
   SLUG,
@@ -460,7 +460,7 @@ async function stepWithLocators(
   try {
     await step(a, cmd, env)
   } catch (e) {
-    const failures = readLocatorFailures(a.work, scenes, LOCATOR_FAILURE_FILE)
+    const failures = failedLocators(a.work, scenes, LOCATOR_FAILURE_FILE)
     if (!(e instanceof EngineError) || !failures.length) throw e
     const list = failures
       .map((f) => `${f.scene}: ${f.action} ${f.locator}`)
@@ -487,10 +487,13 @@ async function executeRebuild(a: Args): Promise<unknown> {
       2
     )
   const timeout = a.values["--action-timeout"]
-  if (timeout !== undefined && !/^[1-9][0-9]{2,5}$/.test(timeout))
+  if (
+    timeout !== undefined &&
+    (!/^[1-9][0-9]{2,5}$/.test(timeout) || Number(timeout) > 600_000)
+  )
     throw new EngineError(
       "usage",
-      "--action-timeout must be milliseconds from 100 to 999999",
+      "--action-timeout must be milliseconds from 100 to 600000",
       2
     )
   if (a.flags.includes("--dry-run") && a.flags.includes("--update-committed"))

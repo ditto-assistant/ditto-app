@@ -23,7 +23,12 @@ export function headlessShellDir(executable: string): string | null {
       const root = dirname(dir)
       const shell = `chromium_headless_shell-${m[1]}`
       try {
-        return readdirSync(root).includes(shell) ? `${root}/${shell}` : null
+        // Playwright writes INSTALLATION_COMPLETE last: a directory without
+        // it is an interrupted download, which setup.sh must reinstall.
+        return readdirSync(root).includes(shell) &&
+          existsSync(`${root}/${shell}/INSTALLATION_COMPLETE`)
+          ? `${root}/${shell}`
+          : null
       } catch {
         return null
       }
