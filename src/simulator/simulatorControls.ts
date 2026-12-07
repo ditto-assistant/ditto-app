@@ -82,6 +82,8 @@ import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "./scenarios/workflowFromChat"
+// Seeds the x-repost-demo connected chats when that scenario is open.
+import "./scenarios/xRepostDemo"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,

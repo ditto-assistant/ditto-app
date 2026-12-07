@@ -18,6 +18,7 @@ import {
   connectedSendReviewResponse,
 } from "./connectedSendReviewRequests"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { xRepostDemoResponse } from "./scenarios/xRepostDemo"
 
 export type ReviewQuestionMode = "fields" | "validation" | "pending" | "failure"
 type ReviewResponse = {
@@ -119,6 +120,8 @@ export async function feedbackReviewResponse(
   if (groupMe) return groupMe
   const send = await connectedSendReviewResponse(path, method, body)
   if (send) return send
+  const xRepost = await xRepostDemoResponse(path, method, body)
+  if (xRepost) return xRepost
   const match = path.match(
     /\/recipe-runs\/(review-question-[^/?]+)(\/answer)?(?:\?|$)/
   )
