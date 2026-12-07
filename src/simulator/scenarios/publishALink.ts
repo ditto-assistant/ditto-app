@@ -36,11 +36,10 @@ Thursday night to Monday morning. Everything below is walkable from the casita u
 - **Morning:** Monte Albán before the crowds. Allow two hours.
 - **Afternoon:** Hierve el Agua. Swimsuits under clothes.
 - **Dinner:** Mole negro, our one fancy meal (8:30 pm, under Maya).
-- **After:** Early night. Sunday starts slow.
 
-## Sunday: slow day
+## Sunday and Monday
 
-Tlacolula market in the morning and black clay mugs for Theo's sister. Rooftop dinner, then pack.
+**Sunday** is slow: Tlacolula market in the morning and black clay mugs for Theo's sister. Rooftop dinner, then pack. **Monday** we fly out at 11.
 
 ## Packing
 
