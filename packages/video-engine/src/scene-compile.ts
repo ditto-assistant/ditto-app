@@ -17,7 +17,11 @@
  *   {"ev": "success", "data"?: any}             a sound cue for build.py
  *   {"url": "/route", "show"?: "app.example.com/route"}
  *                                               navigate within the simulator; `show`
- *                                               is what the address bar reads
+ *                                               is what the address bar reads. The page
+ *                                               reloads on camera, so to start every
+ *                                               scene on a route set the manifest's
+ *                                               `simRoute` instead (opened before the
+ *                                               first scene records)
  *
  * A target T is one of {role, name?, exact?} | {text, exact?} | {label} |
  * {placeholder} | {testId} | {css}, with an optional `nth`. Every string is
@@ -287,7 +291,14 @@ const address = (sc: { chrome?: unknown }) =>
 const { browser, ctx, errors } = await lib.launch()
 try {
   const page = await lib.newPage(ctx, errors, "sim")
-  await lib.openSim(page)
+  // manifest.simRoute opens the simulator there before the first scene
+  // records, e.g. "/?demo" for the demo persona. A hand-edited video.json
+  // skips manifest-patch, so check it here too: an app path only, never an
+  // absolute or protocol-relative URL.
+  const simRoute = manifest.simRoute
+  if (simRoute !== undefined && (typeof simRoute !== "string" || !/^\\/(?!\\/)[^\\s\\\\]{0,2000}$/.test(simRoute)))
+    throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
+  await lib.openSim(page, simRoute ?? "/")
   for (const sc of order) {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue

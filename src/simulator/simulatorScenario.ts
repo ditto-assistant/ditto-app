@@ -71,6 +71,12 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * with Sam, and Sam subscribing to it and asking his own Ditto
  * (see scenarios/shareMemory.ts).
  *
+ * `?scenario=x-repost-demo` is Maya's account for the "post once, share
+ * everywhere" demo: Ditto writes an X post and posts it through the
+ * connected-app approval card, then shares it to her Discord, Telegram,
+ * Google Messages and WhatsApp chats, one send approval card per chat
+ * (see scenarios/xRepostDemo.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -95,6 +101,7 @@ export type SimulatorScenario =
   | "wide-csv"
   | "share-memory"
   | "share-memory-friend"
+  | "x-repost-demo"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -116,6 +123,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "wide-csv",
   "share-memory",
   "share-memory-friend",
+  "x-repost-demo",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

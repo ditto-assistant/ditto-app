@@ -154,8 +154,9 @@ export function addressFor(route: string, base = SIM_URL): string {
  * The simulator control ops (docs/architecture/video-studio-bridge.md). A
  * generated simulator exposes them on `window.__dittoSim`; Ditto's own
  * simulator has `window.__dittoSimulator`, whose methods are called by name
- * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame), with
- * `args.params` spread positionally when it is an array.
+ * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame). On both,
+ * `args.params` is spread positionally when it is an array, so a two-argument
+ * op such as `override(matcher, response)` can be called.
  */
 export const SIM_OPS = ["scenario", "setFlags", "override", "clock", "latency", "emit"] as const
 export type SimOp = (typeof SIM_OPS)[number]
