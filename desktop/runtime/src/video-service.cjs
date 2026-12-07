@@ -1431,7 +1431,12 @@ class VideoService {
     // The journal is the simulator state the recording replays (flags,
     // overrides, …). A control call after a finished recording must record
     // again, not attach to the old job.
-    const simState = fs.existsSync(journal) ? sha256(await fsp.readFile(journal)) : null;
+    // A sim stop can remove the journal between any check and the read, so
+    // a missing file is simply "no state", read in one step.
+    const simState = await fsp.readFile(journal).then(sha256, (e) => {
+      if (e && e.code === "ENOENT") return null;
+      throw e;
+    });
     const job = await this.startJob(
       "video_scene_record",
       `${project.repo}#${project.slug}`,

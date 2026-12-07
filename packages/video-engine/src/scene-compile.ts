@@ -291,9 +291,14 @@ const address = (sc: { chrome?: unknown }) =>
 const { browser, ctx, errors } = await lib.launch()
 try {
   const page = await lib.newPage(ctx, errors, "sim")
-  // manifest.simRoute (validated as an app path) opens the simulator there
-  // before the first scene records, e.g. "/?demo" for the demo persona.
-  await lib.openSim(page, typeof manifest.simRoute === "string" ? manifest.simRoute : "/")
+  // manifest.simRoute opens the simulator there before the first scene
+  // records, e.g. "/?demo" for the demo persona. A hand-edited video.json
+  // skips manifest-patch, so check it here too: an app path only, never an
+  // absolute or protocol-relative URL.
+  const simRoute = manifest.simRoute
+  if (simRoute !== undefined && (typeof simRoute !== "string" || !/^\\/(?!\\/)[^\\s\\\\]{0,2000}$/.test(simRoute)))
+    throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
+  await lib.openSim(page, simRoute ?? "/")
   for (const sc of order) {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue

@@ -316,9 +316,15 @@ describe("scene-compile", () => {
   })
 
   test("the generated record.ts opens the manifest's simRoute", () => {
-    expect(RECORD_TS).toContain(
-      'lib.openSim(page, typeof manifest.simRoute === "string" ? manifest.simRoute : "/")'
-    )
+    expect(RECORD_TS).toContain('lib.openSim(page, simRoute ?? "/")')
+    // A hand-edited video.json skips manifest-patch, so the generated
+    // record.ts checks simRoute itself before navigating.
+    const check = RECORD_TS.match(/!\/(\^.*\$)\/\.test\(simRoute\)/)
+    expect(check).not.toBeNull()
+    const re = new RegExp(check![1])
+    expect(re.test("/?demo")).toBe(true)
+    for (const bad of ["//evil.example/", "https://evil.example/", "/\\evil"])
+      expect(re.test(bad)).toBe(false)
   })
 
   test("the generated module runs against the Scene API", async () => {

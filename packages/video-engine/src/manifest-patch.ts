@@ -310,7 +310,10 @@ export function validateManifest(
   ) {
     errors.push("/outroVo must name a /vo line")
   }
-  if (o.simRoute !== undefined && !SIM_ROUTE.test(String(o.simRoute))) {
+  if (
+    o.simRoute !== undefined &&
+    (typeof o.simRoute !== "string" || !SIM_ROUTE.test(o.simRoute))
+  ) {
     errors.push("/simRoute must be an app path starting with /, such as /?demo")
   }
   if (!Array.isArray(o.scenes)) {

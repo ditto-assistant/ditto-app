@@ -5669,39 +5669,62 @@ const handleSimulatorRequest = (
   }
 
   if (path.startsWith("/api/v5/key-storage")) {
-    // Saving a key stores it for the rest of the page, so the provider card
-    // reads as connected afterwards. The key itself is never kept, only a
-    // hint, as the backend does.
+    // Saving, updating and deleting keys change the stored list for the rest
+    // of the page, so provider cards read what the UI just did. The key itself
+    // is never kept, only a hint, as the backend does.
+    const indexOf = (provider: string, label?: string) =>
+      simulatorKeyStorage.findIndex(
+        (stored) =>
+          stored.provider === provider &&
+          ("label" in stored ? stored.label : "") === (label ?? "")
+      )
+    const body = (options.body ?? {}) as {
+      keys?: Array<{
+        provider: string
+        label?: string
+        key?: string
+        enabled?: boolean
+        keyType?: string
+      }>
+      providers?: string[]
+    }
     if (method === "PUT") {
-      const { keys = [] } = (options.body ?? {}) as {
-        keys?: Array<{
-          provider: string
-          label?: string
-          key: string
-          enabled?: boolean
-          keyType?: string
-        }>
-      }
-      for (const key of keys) {
-        const hint =
-          key.key.length > 10
-            ? `${key.key.slice(0, 6)}...${key.key.slice(-4)}`
-            : "..."
+      for (const key of body.keys ?? []) {
+        // An empty key is not a key: the backend rejects it, so never report
+        // it as configured.
+        if (!key.key?.trim()) continue
+        const at = indexOf(key.provider, key.label)
+        const previous = at >= 0 ? simulatorKeyStorage[at] : undefined
         const entry = {
           configured: true,
           provider: key.provider,
           label: key.label ?? "",
           enabled: key.enabled ?? true,
-          keyHint: hint,
-          keyType: key.keyType ?? "bearer",
+          keyHint:
+            key.key.length > 10
+              ? `${key.key.slice(0, 6)}...${key.key.slice(-4)}`
+              : "...",
+          keyType: key.keyType ?? previous?.keyType ?? "bearer",
         }
-        const at = simulatorKeyStorage.findIndex(
-          (stored) =>
-            stored.provider === key.provider &&
-            ("label" in stored ? stored.label : "") === (key.label ?? "")
-        )
         if (at >= 0) simulatorKeyStorage.splice(at, 1, entry)
         else simulatorKeyStorage.push(entry)
+      }
+    } else if (method === "PATCH") {
+      for (const key of body.keys ?? []) {
+        const at = indexOf(key.provider, key.label)
+        if (at < 0) continue
+        const stored = simulatorKeyStorage[at]
+        if (key.enabled !== undefined) stored.enabled = key.enabled
+        if (key.keyType !== undefined) stored.keyType = key.keyType
+      }
+    } else if (method === "DELETE") {
+      const refs = [
+        ...(body.providers ?? []).map((provider) => ({ provider })),
+        ...(body.keys ?? []),
+      ] as Array<{ provider: string; label?: string }>
+      for (const ref of refs) {
+        const at = indexOf(ref.provider, ref.label)
+        if (at >= 0) simulatorKeyStorage.splice(at, 1)
       }
     }
     return {
