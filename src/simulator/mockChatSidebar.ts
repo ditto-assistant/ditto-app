@@ -1,9 +1,17 @@
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+  FLAG_TELEGRAM,
+  FLAG_WHATSAPP,
+} from "@/api/features"
+import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
-import { simulatorFlagOn } from "./simulatorFlags"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -208,19 +216,39 @@ function scopedSessions(
   kgID: string,
   status: SidebarStatus = "active"
 ) {
-  // With chat_connectors off nobody could have connected a messaging app, so
-  // the seeded Discord, Slack and Telegram threads (and their sidebar app
-  // tiles and unread counts) are not part of the account.
-  const connectorsOn = simulatorFlagOn("chat_connectors")
+  // Every sidebar endpoint (list, counts, unread, read and read-all) scopes
+  // through here, so a chat app whose flags are off has no threads anywhere:
+  // with chat_connectors off nobody could have connected a messaging app, and
+  // an app's own flag (telegram, slack, ...) hides just that app, as the app's
+  // gate does.
   return simulatorSessionsForGraph(kgID).filter(
-    (session) =>
-      session.status === status &&
-      (connectorsOn || !isMessagingConnectorSession(session))
+    (session) => session.status === status && chatAppEnabled(session)
   )
 }
 
 function isMessagingConnectorSession(session: Session): boolean {
   return MESSAGING_CONNECTOR_PROVIDERS.has(providerFor(session))
+}
+
+/**
+ * A chat app's threads show exactly when the app's own gate shows the app
+ * (src/components/apps/nativeAppVisibility.ts), so the simulator can't drift
+ * from it: an app with no gate entry (Google Messages) is always visible.
+ */
+const CHAT_APP_GATE_FLAGS = [
+  FLAG_CHAT_CONNECTORS,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+  FLAG_TELEGRAM,
+  FLAG_WHATSAPP,
+] as const
+
+function chatAppEnabled(session: Session): boolean {
+  if (!isMessagingConnectorSession(session)) return true
+  const features = Object.fromEntries(
+    CHAT_APP_GATE_FLAGS.map((flag) => [flag, simulatorFlagOn(flag)])
+  )
+  return isNativeAppVisible(providerFor(session), features)
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {

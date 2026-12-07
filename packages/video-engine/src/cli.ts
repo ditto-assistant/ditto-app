@@ -15,13 +15,29 @@
  * never as arguments.
  */
 import { spawn } from "node:child_process"
-import { existsSync, readFileSync, realpathSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { constants as osConstants } from "node:os"
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { UnsafeTargetError } from "./atomic-write"
 import { chromiumInstalled } from "./chromium"
+import {
+  dittoRegistry,
+  FLAG_SOURCES,
+  FlagRegistryError,
+  type FlagRegistrySnapshot,
+  type FlagSource,
+  growthBookRegistry,
+  launchDarklyRegistry,
+  manifestFlags,
+} from "./flag-registry"
 import { inspect, InspectError } from "./inspect"
 import {
   mediaPaths,
@@ -97,11 +113,16 @@ const COMMANDS = {
     values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
   },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
-  qa: { flags: [], values: [] },
+  qa: { flags: [], values: ["--flag-registry"] },
   rebuild: {
     flags: ["--dry-run", "--update-committed"],
     values: ["--slug", "--sim-url", "--scenario", "--action-timeout"],
     manifest: false,
+  },
+  "flag-registry": {
+    flags: [],
+    values: ["--source", "--file", "--out"],
+    required: ["--out"],
   },
   "scene-compile": {
     flags: [],
@@ -152,10 +173,11 @@ commands:
   chrome          browser frames -> <work>/chrome
   record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
-  qa              check the cut -> <work>/build/qa.json
+  qa              check the cut -> <work>/build/qa.json   [--flag-registry <snapshot.json>]
   rebuild         <repo-dir>: record, tts, chrome, build and qa every committed .ditto/videos/<slug>/
                   against the repo's own [simulator]   [--slug a,b] [--dry-run] [--update-committed]
                   [--sim-url <url>] [--scenario S] [--action-timeout <ms>]   (--work: the work root)
+  flag-registry   flag rollout snapshot for the audit    --out <file.json> [--source ditto|growthbook|launchdarkly] [--file <features.json>]
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
@@ -165,6 +187,9 @@ commands:
   video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
   video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
   video-engine voices       [--provider <id>] [--language <code>] [--key-file <path>]   voices per provider
+
+qa without --flag-registry fetches the snapshot from the manifest's flags.registry
+(ditto reads DITTO_TOKEN and DITTO_API_BASE) into <work>/build/flag-registry.json.
 
 --scenario opens every simulator page with ?scenario=S (letters, digits, - and _).
 
@@ -429,6 +454,121 @@ interface Manifest {
   output: string
   scenes?: { name: string }[]
   chrome?: Record<string, unknown>
+  flags?: unknown
+}
+
+/** The checkout a project lives in: the nearest parent with .git, else the project. */
+export function repoRootOf(project: string): string {
+  let dir = project
+  for (;;) {
+    if (existsSync(resolve(dir, ".git"))) return dir
+    const up = dirname(dir)
+    if (up === dir) return project
+    dir = up
+  }
+}
+
+/** Flags a recorded scene turned on by hand (record-lib's `flags` event). */
+function flagsSetByHand(work: string, m: Manifest): string[] {
+  const out = new Set<string>()
+  for (const { name } of m.scenes ?? []) {
+    const f = resolve(work, "rec", name, "events.json")
+    if (!existsSync(f)) continue
+    try {
+      const events = JSON.parse(readFileSync(f, "utf8")) as {
+        type?: string
+        data?: { flags?: Record<string, unknown> }
+      }[]
+      for (const e of events)
+        if (e?.type === "flags")
+          for (const [k, v] of Object.entries(e.data?.flags ?? {}))
+            if (v === true) out.add(k)
+    } catch {
+      // An unreadable event log is qa's to report.
+    }
+  }
+  return [...out]
+}
+
+/**
+ * The registry snapshot for the manifest's flags, from `source` (default: the
+ * manifest's flags.registry, else ditto). Throws FlagRegistryError.
+ */
+export async function flagRegistrySnapshot(
+  a: Args,
+  m: Manifest,
+  { source, file }: { source?: string; file?: string } = {},
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl?: typeof fetch
+): Promise<FlagRegistrySnapshot> {
+  const mf = manifestFlags(m)
+  const keys = [
+    ...new Set([
+      ...mf.used,
+      ...mf.overrides.map((o) => o.key),
+      ...flagsSetByHand(a.work, m),
+    ]),
+  ]
+  const src = (source ?? mf.registry.source) as FlagSource
+  if (!FLAG_SOURCES.includes(src))
+    throw new EngineError(
+      "usage",
+      `--source must be one of ${FLAG_SOURCES.join(", ")}`,
+      2
+    )
+  switch (src) {
+    case "ditto": {
+      const token = env.DITTO_TOKEN
+      if (!token)
+        throw new FlagRegistryError(
+          "the Ditto flag registry needs a signed-in token (DITTO_TOKEN)"
+        )
+      if (!keys.length)
+        return {
+          source: "ditto",
+          fetchedAt: new Date().toISOString(),
+          flags: [],
+        }
+      return dittoRegistry(keys, {
+        apiBase: env.DITTO_API_BASE || "https://api.heyditto.ai",
+        token,
+        fetchImpl,
+      })
+    }
+    case "growthbook": {
+      const root = repoRootOf(a.project)
+      const target = file
+        ? resolve(file)
+        : mf.registry.file
+          ? resolve(root, mf.registry.file)
+          : undefined
+      if (!target)
+        throw new FlagRegistryError(
+          "the GrowthBook registry needs flags.registry.file (or --file)"
+        )
+      // A manifest-named file stays inside the checkout.
+      if (!file && !insideDir(target, root))
+        throw new FlagRegistryError(
+          "flags.registry.file must stay inside the repository"
+        )
+      return growthBookRegistry(target, keys)
+    }
+    case "launchdarkly":
+      return launchDarklyRegistry(keys, {
+        project: mf.registry.project ?? "",
+        environment: mf.registry.environment ?? "production",
+      })
+  }
+}
+
+function insideDir(file: string, dir: string): boolean {
+  let real: string
+  try {
+    real = realpathSync(file)
+  } catch {
+    return resolve(file).startsWith(`${resolve(dir)}${sep}`)
+  }
+  return real.startsWith(`${realpathSync(dir)}${sep}`)
 }
 
 async function step(
@@ -684,6 +824,11 @@ export function confinementErrors(
       e.includes("relative path inside") ||
       e === "the manifest must be a JSON object"
   )
+  // record.ts opens simRoute and each scene's route in the browser, so an
+  // off-app route is refused here, before any Chromium preflight, and never
+  // reaches a Desktop recording.
+  for (const e of validateManifest(m))
+    if (/^\/(simRoute|scenes\/\d+\/route) /.test(e)) errors.push(e)
   if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
   const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]
@@ -862,8 +1007,57 @@ async function execute(a: Args): Promise<unknown> {
     }
     case "qa": {
       need("uv", "ffmpeg", "ffprobe")
-      await step(a, py("qa.py"))
+      let registry = a.values["--flag-registry"]
+        ? resolve(a.values["--flag-registry"])
+        : undefined
+      if (
+        !registry &&
+        (manifestFlags(m).declared || flagsSetByHand(a.work, m).length)
+      ) {
+        // A registry that cannot be read is an audit issue, not a crash:
+        // the snapshot records why, and the audit fails.
+        let snapshot:
+          | FlagRegistrySnapshot
+          | { source: string; error: string; flags: [] }
+        try {
+          snapshot = await flagRegistrySnapshot(a, m)
+        } catch (e) {
+          if (!(e instanceof FlagRegistryError)) throw e
+          snapshot = {
+            source: manifestFlags(m).registry.source,
+            error: e.message,
+            flags: [],
+          }
+        }
+        mkdirSync(resolve(a.work, "build"), { recursive: true })
+        registry = resolve(a.work, "build/flag-registry.json")
+        writeFileSync(registry, `${JSON.stringify(snapshot, null, 1)}\n`)
+      }
+      await step(
+        a,
+        py("qa.py", ...(registry ? ["--flag-registry", registry] : []))
+      )
       return readJSON(resolve(a.work, "build/qa.json"))
+    }
+    case "flag-registry": {
+      let snapshot: FlagRegistrySnapshot
+      try {
+        snapshot = await flagRegistrySnapshot(a, m, {
+          source: a.values["--source"],
+          file: a.values["--file"],
+        })
+      } catch (e) {
+        if (e instanceof FlagRegistryError)
+          throw new EngineError("flag_registry_unavailable", e.message, 1)
+        throw e
+      }
+      const out = resolve(a.values["--out"])
+      writeFileSync(out, `${JSON.stringify(snapshot, null, 1)}\n`)
+      return {
+        file: out,
+        source: snapshot.source,
+        flags: snapshot.flags.length,
+      }
     }
     case "inspect": {
       need("ffmpeg", "ffprobe")

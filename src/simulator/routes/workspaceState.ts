@@ -498,7 +498,7 @@ const seedIncomingTransfers = (): SimIncomingTransfer[] => [
     appID: "sim-launch-retro",
     graphName: "Launch retro",
     fromUsername: "priya",
-    fromEmail: "priya@northstarlabs.ai",
+    fromEmail: "priya@northstar.example",
     targetType: "user",
     companyName: "",
     createdAt: "2026-09-25T15:30:00.000Z",

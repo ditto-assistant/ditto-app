@@ -51,6 +51,7 @@ import { msg, T, useT } from "@/i18n"
 import { desktopIdentity, unwrapIdentity } from "@/lib/desktopIdentity"
 import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import type {
   DesktopEdgeNodeStatus,
   DesktopEgressTunnelStatus,
@@ -112,6 +113,9 @@ const DesktopComputerSafety = lazy(
 const DesktopBrowserImport = lazy(
   () => import("@/components/desktop/DesktopBrowserImport")
 )
+const VideoStudioPanel = lazy(
+  () => import("@/components/desktop/videoStudio/VideoStudioPanel")
+)
 const VideoStudioSetupPanel = lazy(
   () => import("@/components/desktop/videoStudio/VideoStudioSetupPanel")
 )
@@ -128,6 +132,7 @@ type LocalComputerDrawer =
   | "bridges"
   | "network"
   | "video-setup"
+  | "video-studio"
 
 /**
  * Desktop-only "On this computer" Settings cockpit.
@@ -569,7 +574,8 @@ const LocalComputerTabContent: Component = () => {
   // Tools get installed in Terminal while Settings is open: read again
   // whenever the setup drawer opens.
   createEffect(openDrawer, (drawer) => {
-    if (drawer === "video-setup") void videoStudio.refresh()
+    if (drawer === "video-setup" || drawer === "video-studio")
+      void videoStudio.refresh()
   })
 
   // Kept visible while it is on so revoking the flag never strands jobs.
@@ -603,6 +609,15 @@ const LocalComputerTabContent: Component = () => {
 
   const drawerMeta = createMemo(() => {
     switch (openDrawer()) {
+      case "video-studio":
+        return {
+          title: t(msg("Studio")),
+          description: t(
+            msg(
+              "Brief Ditto on a video, follow the work on this Mac, then review the cut and deliver it."
+            )
+          ),
+        }
       case "video-setup":
         return {
           title: t(msg("Video Studio setup")),
@@ -834,14 +849,24 @@ const LocalComputerTabContent: Component = () => {
                 title={t(msg("Video Studio"))}
                 description={videoStudioSummary()}
                 action={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    data-testid="local-computer-open-video-setup"
-                    onClick={() => setOpenDrawer("video-setup")}
-                  >
-                    <T>Set up</T>
-                  </Button>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-testid="local-computer-open-video-setup"
+                      onClick={() => setOpenDrawer("video-setup")}
+                    >
+                      <T>Set up</T>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="local-computer-open-video-studio"
+                      onClick={() => setOpenDrawer("video-studio")}
+                    >
+                      <T>Open Studio</T>
+                    </Button>
+                  </div>
                 }
               />
             </SettingsGroup>
@@ -924,7 +949,11 @@ const LocalComputerTabContent: Component = () => {
           }}
         >
           <DialogContent
-            class="fixed inset-y-0 left-auto right-0 top-0 flex h-full max-h-none w-full max-w-xl translate-x-0 translate-y-0 flex-col gap-4 overflow-y-auto rounded-none border-l border-border p-6 sm:rounded-l-xl"
+            class={cn(
+              "fixed inset-y-0 left-auto right-0 top-0 flex h-full max-h-none w-full translate-x-0 translate-y-0 flex-col gap-4 overflow-y-auto rounded-none border-l border-border p-6 sm:rounded-l-xl",
+              // The review player needs room for a 16:9 cut.
+              openDrawer() === "video-studio" ? "max-w-2xl" : "max-w-xl"
+            )}
             data-testid="local-computer-drawer"
           >
             <DialogHeader>
@@ -1000,6 +1029,14 @@ const LocalComputerTabContent: Component = () => {
                           const account = uid()
                           if (account) void refreshCapabilities(account)
                         }}
+                      />
+                    </Show>
+                  </Match>
+                  <Match when={openDrawer() === "video-studio"}>
+                    <Show when={showVideoStudio()}>
+                      <VideoStudioPanel
+                        studio={videoStudio}
+                        onOpenSetup={() => setOpenDrawer("video-setup")}
                       />
                     </Show>
                   </Match>

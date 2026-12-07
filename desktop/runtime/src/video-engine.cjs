@@ -27,8 +27,10 @@ const { spawn } = require("node:child_process");
 //   video-engine build   <project> --work W [--audio-only]
 //                                                 -> {mp4, srt, durationSec, lufs, truePeakDb, audioOnly}
 //   video-engine inspect <project> --work W --at 1.5,3|scenes --out F --max-bytes N
+//   video-engine reframe <project> --work W --aspect 9:16|1:1
+//   video-engine thumbnail <project> --work W [--at S]
 //                                                 -> {contactSheet, frames[]}
-//   video-engine qa      <project> --work W       -> {mp4, srt, durationSec, lufs, truePeakDb,
+//   video-engine qa      <project> --work W [--manifest M] -> {mp4, srt, durationSec, lufs, truePeakDb,
 //                                                     cues, captionIssues[], overlaps[], pass}
 //
 // Simulator state lives in the page and every engine call opens a fresh one,
@@ -387,7 +389,22 @@ const ENGINE_ARGS = {
     "--max-bytes",
     String(maxBytes),
   ],
-  qa: ({ project, work }) => ["qa", project, "--work", work],
+  // manifest: a snapshot of video.json to audit instead of the live file.
+  qa: ({ project, work, manifest }) => [
+    "qa",
+    project,
+    "--work",
+    work,
+    ...(manifest ? ["--manifest", manifest] : []),
+  ],
+  reframe: ({ project, work, aspect }) => ["reframe", project, "--work", work, "--aspect", aspect],
+  thumbnail: ({ project, work, at }) => [
+    "thumbnail",
+    project,
+    "--work",
+    work,
+    ...(Number.isFinite(at) ? ["--at", String(at)] : []),
+  ],
 };
 
 // The env the tts stage reads for the ditto provider.

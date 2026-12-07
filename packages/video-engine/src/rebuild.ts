@@ -501,9 +501,16 @@ export async function startSimulator(
   // The probe socket closes before the server starts, so another process
   // could take the port meanwhile: a port that already answers is skipped,
   // and readiness counts only while our server is still running.
-  let port = await freePort()
-  for (let i = 0; i < 5 && (await portAnswers(port)); i++)
-    port = await freePort()
+  let port = 0
+  for (let i = 0; i < 6 && port === 0; i++) {
+    const candidate = await freePort()
+    if (!(await portAnswers(candidate))) port = candidate
+  }
+  if (port === 0)
+    throw new RebuildError(
+      "simulator_failed",
+      "no free local port for the simulator after 6 tries"
+    )
   const url = `http://127.0.0.1:${port}`
   const child = shell(
     cfg.serve.replaceAll("{port}", String(port)),

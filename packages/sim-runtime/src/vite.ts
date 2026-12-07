@@ -9,6 +9,7 @@
 
 import { readFileSync } from "node:fs"
 import { isAbsolute, resolve } from "node:path"
+import { type RenderHandler, renderMiddleware } from "./render"
 import {
   parseSeams,
   type Seam,
@@ -28,6 +29,17 @@ export interface SimRuntimeViteOptions {
   enabled?: boolean | ((env: { mode: string; command: string }) => boolean)
   /** Base for relative paths. Defaults to the Vite root, else `cwd`. */
   root?: string
+  /**
+   * Serves third-party surface renders at `/__ditto_sim/render/<kind>` on the
+   * dev and preview servers, in simulator mode only. Pass `handleRender`
+   * from `@heyditto/sim-renders`.
+   */
+  renders?: RenderHandler
+}
+
+/** The connect stack a Vite dev or preview server exposes. */
+interface MiddlewareServer {
+  middlewares: { use(fn: ReturnType<typeof renderMiddleware>): unknown }
 }
 
 /** The subset of Vite's Plugin this needs, so Vite is not a dependency. */
@@ -38,6 +50,8 @@ export interface SimRuntimeVitePlugin {
     config: { root?: string },
     env: { mode: string; command: string }
   ): { resolve: { alias: Seam[] }; define: Record<string, string> }
+  configureServer(server: MiddlewareServer): void
+  configurePreviewServer(server: MiddlewareServer): void
 }
 
 export function isSimulatorBuild(
@@ -77,15 +91,24 @@ export function exactViteAlias(seam: Seam): Seam {
 export function simRuntime(
   options: SimRuntimeViteOptions = {}
 ): SimRuntimeVitePlugin {
+  let enabledBuild = false
+  const mountRenders = (server: MiddlewareServer) => {
+    if (enabledBuild && options.renders) {
+      server.middlewares.use(renderMiddleware(options.renders))
+    }
+  }
   return {
     name: "ditto-sim-runtime",
     enforce: "pre",
+    configureServer: mountRenders,
+    configurePreviewServer: mountRenders,
     config(config, env) {
       const root = options.root ?? config.root ?? process.cwd()
       const enabled =
         typeof options.enabled === "function"
           ? options.enabled(env)
           : (options.enabled ?? isSimulatorBuild(env.mode))
+      enabledBuild = enabled
       const seamConfig = loadSeamConfig(options.seams, options.noop, root)
       // Vite puts a plugin's aliases ahead of the user's, so these win over a
       // broad `@` alias in the app's own config.

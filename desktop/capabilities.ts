@@ -72,7 +72,27 @@ const VIDEO_STUDIO_METHODS = new Set([
   "videoStudio.set-enabled",
   "videoStudio.choose-repo",
   "videoStudio.remove-repo",
+  "videoStudio.projects",
+  "videoStudio.read-cut",
+  "videoStudio.qa",
+  "videoStudio.deliver",
 ])
+
+// The local video agent (desktop/runtime/src/video-agent.cjs): runs an
+// approved storyboard's tool loop on a local OpenAI-compatible model through
+// the same VideoService session the relay uses.
+const VIDEO_AGENT_METHODS = new Set([
+  "videoStudio.agent-status",
+  "videoStudio.set-agent-settings",
+  "videoStudio.run-local",
+  "videoStudio.cancel-local",
+])
+
+// Video tool error codes the Studio view explains in its own words.
+const videoErrorCode = (value: unknown): string =>
+  typeof value === "string" && /^(video|local)_[a-z_]{1,64}$/.test(value)
+    ? value
+    : "local-operation-failed"
 
 export interface VideoServiceLike {
   readonly enabled: boolean
@@ -81,8 +101,25 @@ export interface VideoServiceLike {
   setEnabled(enabled: boolean): unknown
   addRepo(dir: string): Promise<unknown>
   removeRepo(key: string): unknown
+  projects?(): Promise<unknown>
+  readCut?(repo: string, slug: string): Promise<unknown>
+  call?(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{
+    isError?: boolean
+    structuredContent?: Record<string, unknown>
+  }>
   cancelAll(reason?: string): void
   close(): Promise<void>
+}
+
+export interface VideoAgentLike {
+  status(): unknown
+  setSettings(patch: Record<string, unknown>): unknown
+  start(storyboard: unknown): unknown
+  cancel(episodeId: string, reason?: string): boolean
+  cancelAll(reason?: string): void
 }
 
 interface CapabilityRuntime {
@@ -109,6 +146,7 @@ interface Registration {
   logError(message: string, error?: unknown): void
   busy?: () => boolean
   getVideoService?: () => VideoServiceLike
+  getVideoAgent?: () => VideoAgentLike
   getChannelRuntime?: () => unknown
   approveChannelAction?: (
     details: {
@@ -208,6 +246,35 @@ export function registerDesktopCapabilities(options: Registration): void {
       )
         return { ok: false, code: "unauthorized" }
       try {
+        if (VIDEO_AGENT_METHODS.has(method)) {
+          const agent = options.getVideoAgent?.()
+          if (!agent) return { ok: false, code: "invalid-operation" }
+          try {
+            switch (method) {
+              case "videoStudio.agent-status":
+                return { ok: true, value: agent.status() }
+              case "videoStudio.set-agent-settings":
+                if (!args[0] || typeof args[0] !== "object")
+                  return { ok: false, code: "invalid-operation" }
+                return {
+                  ok: true,
+                  value: agent.setSettings(args[0] as Record<string, unknown>),
+                }
+              case "videoStudio.run-local":
+                return { ok: true, value: agent.start(args[0]) }
+              case "videoStudio.cancel-local":
+                if (typeof args[0] !== "string")
+                  return { ok: false, code: "invalid-operation" }
+                return { ok: true, value: agent.cancel(args[0], "user") }
+            }
+          } catch (error) {
+            // Storyboard, settings and busy refusals keep their code.
+            const code = (error as { code?: unknown } | null)?.code
+            if (typeof code === "string" && code.startsWith("video_"))
+              return { ok: false, code: videoErrorCode(code) }
+            throw error
+          }
+        }
         if (VIDEO_STUDIO_METHODS.has(method)) {
           const video = options.getVideoService?.()
           if (!video) return { ok: false, code: "invalid-operation" }
@@ -240,6 +307,56 @@ export function registerDesktopCapabilities(options: Registration): void {
               if (typeof args[0] !== "string")
                 return { ok: false, code: "invalid-operation" }
               return { ok: true, value: video.removeRepo(args[0]) }
+            case "videoStudio.projects":
+              if (!video.projects)
+                return { ok: false, code: "invalid-operation" }
+              return { ok: true, value: await video.projects() }
+            case "videoStudio.read-cut":
+              if (
+                !video.readCut ||
+                typeof args[0] !== "string" ||
+                typeof args[1] !== "string"
+              )
+                return { ok: false, code: "invalid-operation" }
+              try {
+                return {
+                  ok: true,
+                  value: await video.readCut(args[0], args[1]),
+                }
+              } catch (error) {
+                const code = (error as { code?: unknown } | null)?.code
+                if (typeof code === "string" && code.startsWith("video_"))
+                  return { ok: false, code: videoErrorCode(code) }
+                throw error
+              }
+            case "videoStudio.qa":
+            case "videoStudio.deliver": {
+              // The same tool calls agents make, so local STOP, the on/off
+              // switch and the action log apply to the Studio view too.
+              if (
+                !video.call ||
+                typeof args[0] !== "string" ||
+                typeof args[1] !== "string"
+              )
+                return { ok: false, code: "invalid-operation" }
+              const input: Record<string, unknown> = {
+                repo: args[0],
+                slug: args[1],
+              }
+              if (method === "videoStudio.deliver") {
+                if (typeof args[2] !== "string")
+                  return { ok: false, code: "invalid-operation" }
+                input.title = args[2]
+              }
+              const result = await video.call(
+                method === "videoStudio.qa" ? "video_cut_qa" : "video_deliver",
+                input
+              )
+              const structured = result.structuredContent ?? {}
+              if (result.isError)
+                return { ok: false, code: videoErrorCode(structured.code) }
+              return { ok: true, value: structured }
+            }
           }
         }
         const local = getRuntime()

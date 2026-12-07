@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs"
 
 import { UnsafeTargetError, writeFileAtomic } from "./atomic-write"
+import { FLAG_KEY, flagsErrors } from "./flag-registry"
 
 export type PatchOp =
   | { op: "add" | "replace" | "test"; path: string; value: unknown }
@@ -316,6 +317,13 @@ export function validateManifest(
   ) {
     errors.push("/simRoute must be an app path starting with /, such as /?demo")
   }
+  errors.push(...flagsErrors(o.flags))
+  if (
+    o.visibility !== undefined &&
+    !VISIBILITIES.includes(o.visibility as string)
+  ) {
+    errors.push(`/visibility must be one of ${VISIBILITIES.join(", ")}`)
+  }
   if (!Array.isArray(o.scenes)) {
     errors.push("/scenes must be an array")
     return errors
@@ -348,6 +356,15 @@ export function validateManifest(
         errors.push(`${at}/${k} must be a number`)
       }
     }
+    // An app route the recorder opens before the scene starts recording, so
+    // the page load stays off camera (a `url` step records the reload).
+    if (
+      sc.route !== undefined &&
+      (typeof sc.route !== "string" || !SIM_ROUTE.test(sc.route))
+    ) {
+      errors.push(`${at}/route must be an app path starting with /`)
+    }
+    errors.push(...lowerThirdErrors(sc.lowerThird, `${at}/lowerThird`))
     const c = sc.chrome
     if (c === undefined) return
     const names =
@@ -369,6 +386,41 @@ export function validateManifest(
       for (const n of names)
         if (!variants.has(n)) errors.push(`${at}/chrome ${n} is not in /chrome`)
   })
+  return errors
+}
+
+/**
+ * Where a cut may go: `private` (the default) and `library` stay in the
+ * user's own account; `public` is gated on the feature-flag audit.
+ */
+export const VISIBILITIES = ["private", "library", "public"]
+
+/** A scene's `lowerThird`: `{text?, flags?}`, burned in for the whole scene. */
+export const LOWER_THIRD_MAX = 40
+
+export function lowerThirdErrors(v: unknown, at: string): string[] {
+  if (v === undefined) return []
+  if (!isObject(v)) return [`${at} must be {text?, flags?}`]
+  const errors: string[] = []
+  if (
+    v.text !== undefined &&
+    (typeof v.text !== "string" ||
+      !v.text.trim() ||
+      v.text.length > LOWER_THIRD_MAX)
+  )
+    errors.push(`${at}/text must be 1 to ${LOWER_THIRD_MAX} characters`)
+  if (v.flags !== undefined) {
+    if (!Array.isArray(v.flags))
+      errors.push(`${at}/flags must be an array of flag keys`)
+    else
+      v.flags.forEach((k, i) => {
+        if (typeof k !== "string" || !FLAG_KEY.test(k))
+          errors.push(`${at}/flags/${i} must be a flag key`)
+      })
+  }
+  for (const k of Object.keys(v))
+    if (k !== "text" && k !== "flags")
+      errors.push(`${at}/${k} is not a lowerThird field`)
   return errors
 }
 

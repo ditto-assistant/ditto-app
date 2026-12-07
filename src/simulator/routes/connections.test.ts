@@ -277,7 +277,7 @@ describe("simulator app connections", () => {
     expect(callback.status).toBe(200)
     const linked = GoogleStatusSchema.parse(getSimulatorGoogleStatus())
     const account = linked.accounts.find(
-      (candidate) => candidate.email === "maya@northstarlabs.ai"
+      (candidate) => candidate.email === "maya@northstar.example"
     )
     expect(account).toBeDefined()
 
@@ -506,13 +506,13 @@ describe("simulator secrets vault", () => {
         body: {
           passphrase: "x",
           name: "useberry",
-          username: "maya@northstarlabs.ai",
+          username: "maya@northstar.example",
           password: "demo-password",
           domains: ["app.useberry.com"],
         },
       }
     )
-    expect(saved.ok?.usernameHint).toBe("ma***@northstarlabs.ai")
+    expect(saved.ok?.usernameHint).toBe("ma***@northstar.example")
     const list = await fetchDittoAPI("/api/v5/secrets/logins", Logins)
     expect(list.ok?.logins.map((login) => login.name)).toContain("useberry")
     const forPage = await fetchDittoAPI(
