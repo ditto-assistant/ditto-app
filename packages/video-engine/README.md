@@ -75,6 +75,22 @@ bar: `chrome` renders one variant, `default`, titled with the manifest's
 `title` (else its `slug`), and a scene without `chrome` uses the manifest's
 first variant (or `default`).
 
+### `diff`: what a re-cut changed
+
+```
+video-engine diff <project-dir> --old <file.mp4> [--work <dir>] [--json]
+```
+
+Compares an earlier cut with the one built in `--work`, scene by scene, so a
+reviewer sees what a re-cut changed without opening either file. Each scene
+of the new cut (`build/timeline.json`) is sampled at 25%, 50% and 75% of its
+length, and the old cut at the same fraction of its own duration. Each sample
+is a 64-bit difference hash (dHash) of a 9x8 grayscale frame; a scene's
+distance is the mean Hamming distance of its samples: up to 5 is `same`, up to
+14 `minor` (text, a moved control), above that `changed`. `result` is
+`{oldDurationSec, newDurationSec, scenes: [{scene, start, dur, distance,
+maxDistance, verdict}], changed, markdown}`.
+
 ### `rebuild`: committed videos, headless
 
 ```
@@ -95,7 +111,10 @@ directory per slug; default under the system temp dir).
   unless `--action-timeout` says otherwise. It is the drift check: a video
   whose targets rotted fails with its `locatorFailures`.
 - `--update-committed` copies each cut that passed `qa` (its MP4 and SRT)
-  over the committed files next to `video.json`.
+  over the committed files next to `video.json`. Before it replaces a
+  committed MP4 it compares the two cuts (`video-engine diff`, below): the
+  video's report gets `perceptualDiff`, and `result.markdown` joins every
+  video's table, ready for a maintenance PR's body.
 
 `result` is `{simUrl, dryRun, ok, videos: [{slug, ok, failedStage?, error?,
 locatorFailures, record?, tts?, build?, qa?, updated, work}]}`. When any video

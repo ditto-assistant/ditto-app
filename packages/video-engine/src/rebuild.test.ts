@@ -279,6 +279,75 @@ describe("rebuild", () => {
     expect(res.videos[0].updated).toHaveLength(2)
   })
 
+  test("--update-committed diffs the committed cut against the new one first", async () => {
+    const repo = repoWith(["clip"])
+    const dir = join(repo, ".ditto/videos/clip")
+    writeFileSync(join(dir, "clip.mp4"), "old-mp4")
+    const out = mkdtempSync(join(tmpdir(), "rebuild-out-"))
+    writeFileSync(join(out, "clip.mp4"), "new-mp4")
+    const seen: string[] = []
+    const res = await rebuild({
+      repo,
+      updateCommitted: true,
+      simUrl: "http://127.0.0.1:9",
+      work: join(repo, "work"),
+      diff: ({ oldMp4, newMp4, title }) => {
+        // The committed file is read before it is replaced.
+        seen.push(
+          readFileSync(oldMp4, "utf8"),
+          readFileSync(newMp4, "utf8"),
+          title
+        )
+        return {
+          oldDurationSec: 4,
+          newDurationSec: 5,
+          scenes: [],
+          changed: ["send_draft"],
+          markdown: "**clip**: table",
+        }
+      },
+      runStage: async (command) =>
+        command === "build"
+          ? ok({ mp4: join(out, "clip.mp4") })
+          : command === "qa"
+            ? ok({ pass: true })
+            : ok(),
+      log: () => {},
+    })
+    expect(seen).toEqual(["old-mp4", "new-mp4", "clip"])
+    expect(res.videos[0].perceptualDiff?.changed).toEqual(["send_draft"])
+    expect(res.markdown).toBe("**clip**: table")
+    expect(readFileSync(join(dir, "clip.mp4"), "utf8")).toBe("new-mp4")
+  })
+
+  test("a failed diff still gets a line in the PR markdown", async () => {
+    const repo = repoWith(["clip"])
+    const dir = join(repo, ".ditto/videos/clip")
+    writeFileSync(join(dir, "clip.mp4"), "old")
+    const out = mkdtempSync(join(tmpdir(), "rebuild-out-"))
+    writeFileSync(join(out, "clip.mp4"), "new")
+    const res = await rebuild({
+      repo,
+      updateCommitted: true,
+      simUrl: "http://127.0.0.1:9",
+      work: join(repo, "work"),
+      diff: () => {
+        throw new Error("ffprobe could not\nread it")
+      },
+      runStage: async (command) =>
+        command === "build"
+          ? ok({ mp4: join(out, "clip.mp4") })
+          : command === "qa"
+            ? ok({ pass: true })
+            : ok(),
+      log: () => {},
+    })
+    expect(res.ok).toBe(true)
+    expect(res.markdown).toBe(
+      "**clip**: re-cut; no perceptual diff (ffprobe could not read it)"
+    )
+  })
+
   test("a cut that fails QA is not committed", async () => {
     const repo = repoWith(["clip"])
     const res = await rebuild({
