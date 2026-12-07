@@ -58,10 +58,10 @@ import {
 import {
   isInvalidReplyTargetError,
   type MessageReplyRef,
-  type ResolvedMessageReply,
   replyDraftKey,
   replyDraftToRef,
   replyDraftToResolved,
+  type ResolvedMessageReply,
 } from "@/lib/messageReply"
 import {
   createEffect,
@@ -133,11 +133,11 @@ import {
 } from "@/api/sessions"
 import {
   CHAT_COMMAND_CAPABILITY,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   CHAT_PROGRESS_CAPABILITY,
+  chatSocketCapabilities,
   type ChatSocketClient,
   type ChatSocketEvent,
-  CHAT_DRAFT_EMOTE_CAPABILITY,
-  chatSocketCapabilities,
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,

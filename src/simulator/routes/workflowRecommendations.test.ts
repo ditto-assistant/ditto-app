@@ -31,8 +31,8 @@ import {
 } from "../mockChatState"
 import * as simulatorFetchDittoAPI from "../mockFetchDittoAPI"
 import {
-  INVESTOR_UPDATE_RECOMMENDATION_ID as INVESTOR,
   PR_DIGEST_RECOMMENDATION_ID as DIGEST,
+  INVESTOR_UPDATE_RECOMMENDATION_ID as INVESTOR,
   resetSimulatorRecommendations,
   seedWorkflowRecommendationsScenario,
 } from "../scenarios/workflowRecommendations"

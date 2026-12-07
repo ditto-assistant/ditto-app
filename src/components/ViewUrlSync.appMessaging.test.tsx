@@ -15,8 +15,8 @@ import { setSidebarDrill, sidebarDrill } from "@/components/shell/agentPane"
 import {
   channels,
   clearLocalSelection,
-  discordAccountFilter,
   DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   localSelection,
   openLocalConversation,
   setChannels,

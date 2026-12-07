@@ -3,7 +3,7 @@
 // Server VAD only: the web client's ONNX VAD is too heavy to ship here, so no
 // activity_start/activity_end frames are sent.
 
-import { OUTPUT_SAMPLE_RATE, base64ToInt16, int16ToBase64, int16ToFloat32 } from "./pcm.js";
+import { base64ToInt16, int16ToBase64, int16ToFloat32, OUTPUT_SAMPLE_RATE } from "./pcm.js";
 
 const MIC_CONSTRAINTS = {
   audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },

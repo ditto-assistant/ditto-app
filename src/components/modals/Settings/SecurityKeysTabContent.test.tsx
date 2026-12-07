@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest"
-import { render, fireEvent, waitFor } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import SecurityKeysTabContent from "./SecurityKeysTabContent"
 import type {

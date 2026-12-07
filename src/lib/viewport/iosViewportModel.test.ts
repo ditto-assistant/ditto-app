@@ -4,8 +4,8 @@ import {
   describe,
   expect,
   it,
-  vi,
   type MockInstance,
+  vi,
 } from "vitest"
 
 import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"

@@ -77,20 +77,20 @@ type ConsentState =
   | "linkIncomplete"
 
 import {
-  CONSENT_DURATION,
+  buildConsentRequest,
   connectionLastsUntilRevoked,
-  skipsConsent,
-  urlClientHosts,
-  oauthClientDisplayName,
+  CONSENT_DURATION,
+  consentCanLinkAccounts,
   consentScopeLine,
   grantedConsentScopes,
-  orgScopeNarrowedTo,
-  isAccountAgentID,
-  usesAgentConnection,
-  MAX_LINKED_ACCOUNTS,
-  consentCanLinkAccounts,
   hasMemoryReadWriteScopes,
-  buildConsentRequest,
+  isAccountAgentID,
+  MAX_LINKED_ACCOUNTS,
+  oauthClientDisplayName,
+  orgScopeNarrowedTo,
+  skipsConsent,
+  urlClientHosts,
+  usesAgentConnection,
 } from "@/lib/oauthConsent"
 export {
   CONSENT_DURATION,

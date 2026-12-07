@@ -176,12 +176,12 @@ import {
   useAgentArtifactsInfinite,
   useAgentProjects,
   useCreateAgentArtifact,
-  useUploadSpaceAudioArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
   useRenameAgentArtifact,
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
+  useUploadSpaceAudioArtifact,
 } from "@/hooks/useAgentArtifacts"
 import {
   useAdoptHippiusStorageObject,
@@ -307,6 +307,7 @@ import {
   artifactDisplayKind,
   artifactViewerCapabilities,
   deployedAppFrameURL,
+  getArtifactKindLabel,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -317,7 +318,6 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
-  getArtifactKindLabel,
   legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {

@@ -14,10 +14,10 @@
 import { strict as assert } from "node:assert"
 import { mkdirSync } from "node:fs"
 import {
-  chromium,
   type Browser,
   type BrowserContext,
   type CDPSession,
+  chromium,
   type Page,
 } from "playwright"
 

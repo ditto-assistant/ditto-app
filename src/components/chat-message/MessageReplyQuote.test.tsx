@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { render, fireEvent } from "@solidjs/testing-library"
+import { fireEvent, render } from "@solidjs/testing-library"
 import MessageReplyQuote from "./MessageReplyQuote"
 
 describe("MessageReplyQuote", () => {

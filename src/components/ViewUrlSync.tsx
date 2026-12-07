@@ -50,8 +50,8 @@ import {
 import {
   channels,
   clearLocalSelection,
-  discordAccountFilter,
   DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   initializeLocalChannels,
   localSelection,
   openLocalConversation,

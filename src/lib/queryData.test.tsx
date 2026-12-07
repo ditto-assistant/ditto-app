@@ -6,7 +6,7 @@ import {
 import { render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush, Loading } from "solid-js"
 import { describe, expect, it } from "vitest"
-import { queryData, latestQueryData } from "./queryData"
+import { latestQueryData, queryData } from "./queryData"
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 

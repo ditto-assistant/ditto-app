@@ -38,9 +38,9 @@ import {
   getKGGraph,
   getKGGraphCluster,
   getKGGraphUnclustered,
-  searchSubjects,
   type GraphNode,
   type KGGraph,
+  searchSubjects,
 } from "@/api/kg"
 import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"

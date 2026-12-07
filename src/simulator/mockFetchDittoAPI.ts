@@ -40,9 +40,9 @@ import {
   getSimulatorComputerControl,
   getSimulatorComputersList,
   handBackSimulatorComputer,
+  listSimulatorAllComputerActions,
   listSimulatorComputerActions,
   listSimulatorComputerGrants,
-  listSimulatorAllComputerActions,
   mintSimulatorComputerLiveViewToken,
   resumeSimulatorComputerControl,
   revokeSimulatorComputerGrant,
@@ -73,12 +73,12 @@ import {
 } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
+  awaitSimulatorLatency,
   beginSimulatorRequest,
   decodeSimulatorBody,
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
-  awaitSimulatorLatency,
   parseSimulatorResponseText,
   simulatorLatencyWaitedMs,
 } from "./simulatorLatency"

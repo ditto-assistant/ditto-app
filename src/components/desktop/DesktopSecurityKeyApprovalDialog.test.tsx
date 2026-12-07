@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { flush } from "solid-js"
-import { render, fireEvent, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, waitFor } from "@solidjs/testing-library"
 import DesktopSecurityKeyApprovalDialog from "./DesktopSecurityKeyApprovalDialog"
 import type { DesktopSecurityKeyPendingRequest } from "@/types/desktop"
 

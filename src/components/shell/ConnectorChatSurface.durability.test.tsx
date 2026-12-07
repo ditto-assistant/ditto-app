@@ -198,10 +198,10 @@ import Surface from "./ConnectorChatSurface"
 import { DittoBackendError } from "@/types/errors"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import {
-  readLocalDraft,
-  clearAllLocalDrafts,
   cancelDraftWrites,
+  clearAllLocalDrafts,
   flushDraftWrites,
+  readLocalDraft,
 } from "@/lib/composerDrafts"
 const scope = {
   accountVersion: 1,

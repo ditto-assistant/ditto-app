@@ -7,11 +7,11 @@ import {
 import { createOverrideRegistry } from "./overrides"
 import {
   createRouter,
+  type FetchFn,
   installFetchRouter,
   type SimStreamChunk,
   SimUnhandledRequestError,
   sse,
-  type FetchFn,
 } from "./router"
 
 type World = { items: Array<{ id: string; name: string }> }

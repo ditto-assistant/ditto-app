@@ -1,7 +1,7 @@
 import {
+  isLocalSessionID,
   bridge as localBridge,
   channels as localChannels,
-  isLocalSessionID,
   localConnection,
   localSelection,
   resolveConversationAccountId,

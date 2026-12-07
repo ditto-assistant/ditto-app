@@ -1,7 +1,7 @@
 import {
+  createDefaultCompanionState,
   NATIVE_HOST_NAME,
   PROTOCOL_VERSION,
-  createDefaultCompanionState,
   sanitizeInboundMessage,
   sanitizeOutboundMessage,
 } from "./protocol.js"

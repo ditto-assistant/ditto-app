@@ -1,8 +1,8 @@
 import type { ChatEmoteMood, ChatEmoteMotion } from "@/lib/chatEmote"
 import type { PixelShape } from "@/components/shell/PixelAvatar"
 import {
-  COMPANION_HEAD_SHAPES as RAW_HEAD_SHAPES,
   computePixelRenderVals as computeRawPixelRenderVals,
+  COMPANION_HEAD_SHAPES as RAW_HEAD_SHAPES,
   liveMoodForState as rawLiveMoodForState,
 } from "../../../desktop/runtime/src/live/client/pixel-engine.js"
 

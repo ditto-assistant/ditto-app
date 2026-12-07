@@ -6,8 +6,8 @@ import {
 } from "@/api/agentPublish"
 import {
   earningDirection,
-  PeerEarningsResponseSchema,
   PeerEarningEntrySchema,
+  PeerEarningsResponseSchema,
 } from "@/api/peerEarnings"
 import { DittoBackendError } from "@/types/errors"
 

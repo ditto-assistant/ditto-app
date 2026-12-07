@@ -1,12 +1,12 @@
 /// <reference lib="dom" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  type EngagementEvent,
   EngagementTracker,
   FLUSH_INTERVAL_MS,
   IDLE_MS,
   MIN_FLUSH_SPACING_MS,
   PAUSE_MS,
-  type EngagementEvent,
 } from "./engagement"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 

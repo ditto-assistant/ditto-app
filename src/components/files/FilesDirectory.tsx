@@ -81,9 +81,9 @@ import { notifyError } from "@/lib/errors"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useCreateAgentArtifact,
-  useUploadSpaceAudioArtifact,
   useRecentArtifactsInfinite,
   useRecentProjects,
+  useUploadSpaceAudioArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"

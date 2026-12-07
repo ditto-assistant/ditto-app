@@ -46,9 +46,9 @@ import {
 import {
   type CodeTaskFilter,
   type CodeTaskGroup,
+  codeTaskNeedsAttention,
   type CodeTaskPrefs,
   type CodeTaskSort,
-  codeTaskNeedsAttention,
   codeTaskTitle,
   type CodeTaskView,
   filterCodeTasks,

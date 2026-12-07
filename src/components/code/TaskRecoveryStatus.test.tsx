@@ -28,8 +28,8 @@ vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import {
   clearCodeTask,
-  selectedCodeTask,
   selectCodeTask,
+  selectedCodeTask,
 } from "./codeModeState"
 
 const job = {

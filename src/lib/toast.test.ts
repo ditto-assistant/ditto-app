@@ -7,16 +7,16 @@ import {
   getNotification,
   isNotificationActionPending as isNotificationActionPendingSignal,
   markNotificationSeen,
+  notificationList as notificationListSignal,
+  notificationPeekQueue as notificationPeekQueueSignal,
+  notificationPeek as notificationPeekSignal,
   replaceServerNotifications,
   resetNotificationsForTest,
   runNotificationAction,
   setNotificationPeekPaused,
   setNotificationScope,
-  upsertNotification,
-  notificationPeek as notificationPeekSignal,
-  notificationPeekQueue as notificationPeekQueueSignal,
-  notificationList as notificationListSignal,
   unreadNotificationCount as unreadNotificationCountSignal,
+  upsertNotification,
 } from "@/components/notifications/notificationList"
 
 // The store commits on Solid's schedule (it cannot flush from inside a

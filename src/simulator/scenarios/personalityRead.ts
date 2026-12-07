@@ -364,8 +364,7 @@ const MBTI_ANSWERS: Answer[] = [
   {
     id: 2,
     value: 2,
-    justification:
-      "Your questions are about this quarter's roadmap, not the long arc of things.",
+    justification: "Your questions stay on this quarter's roadmap.",
   },
   {
     id: 3,

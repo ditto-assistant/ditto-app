@@ -16,9 +16,9 @@ import {
   PEER_TALK_POLL_CAP_MS,
   peerMessageBytes,
   peerTalkFailure,
-  peerUsername,
   type PeerTalkFailure,
   type PeerTalkMessage,
+  peerUsername,
 } from "@/api/peerTalk"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"

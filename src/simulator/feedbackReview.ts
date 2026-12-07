@@ -62,6 +62,10 @@ import {
   dismissNotificationPeek,
   getNotification,
   getNotificationIds,
+  type Notification,
+  notificationList,
+  notificationPeek,
+  notificationPeekQueue,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -69,10 +73,6 @@ import {
   setNotificationRuntime,
   toggleNotificationsPopover,
   upsertNotification,
-  notificationPeek,
-  notificationPeekQueue,
-  notificationList,
-  type Notification,
 } from "@/components/notifications/notificationList"
 import { toast, type ToastId, toastNotificationId } from "@/lib/toast"
 import {

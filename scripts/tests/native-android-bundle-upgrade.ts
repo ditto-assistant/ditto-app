@@ -14,7 +14,7 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { extname, join, resolve, sep } from "node:path"
-import { chromium, type BrowserContext, type Page } from "playwright"
+import { type BrowserContext, chromium, type Page } from "playwright"
 
 const [oldBuild, nativeBuild, version] = process.argv.slice(2)
 assert.ok(

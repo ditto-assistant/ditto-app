@@ -1,7 +1,7 @@
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
-import { localServices, localServiceName } from "@/desktop/local-chat-state"
+import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
 import {
   createEffect,

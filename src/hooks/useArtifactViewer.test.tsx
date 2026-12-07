@@ -28,15 +28,15 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 import {
+  rightPaneTab,
   rightSidebarOpen,
   selectedArtifactViewerAgentId,
   selectedArtifactViewerId,
-  setRightSidebarOpen,
-  rightPaneTab,
   setRightPaneTab,
+  setRightSidebarOpen,
   useArtifactViewer,
 } from "./useArtifactViewer"
-import { resetFilePreviewRequests, filePreviewRequest } from "@/lib/filePreview"
+import { filePreviewRequest, resetFilePreviewRequests } from "@/lib/filePreview"
 
 describe("useArtifactViewer", () => {
   beforeEach(() => {

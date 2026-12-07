@@ -313,7 +313,7 @@ vi.mock("@/lib/vendor-utils", () => ({
 }))
 
 import { ModelSwitchModal } from "./ModelSwitchModal"
-import type { JSX, ComponentProps } from "@solidjs/web"
+import type { ComponentProps, JSX } from "@solidjs/web"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { setSettingsHeld } from "@/lib/settingsHold"
 

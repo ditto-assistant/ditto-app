@@ -55,8 +55,8 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 }))
 
 import {
-  ArchiveSpaceCard,
   ArchivedSpacesPanel,
+  ArchiveSpaceCard,
 } from "@/components/modals/Settings/SpaceArchivePanels"
 
 const space = (over: Partial<ArchivedSpace>): ArchivedSpace => ({

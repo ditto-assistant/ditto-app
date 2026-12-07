@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   calendarDaysBetween,
-  compactChatTime,
   chatTimeDistance,
+  compactChatTime,
   formatChatDayLabel,
   formatChatTimeDistance,
   localDayKey,

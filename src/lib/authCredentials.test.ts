@@ -163,17 +163,17 @@ vi.mock("@/lib/bittensorWallet", async (importOriginal) => ({
 
 import {
   ActiveAccountChangedError,
+  canUnlinkSignInProvider,
   changeEmail,
   changePassword,
   createPassword,
   describeProviders,
   isCancelledCredentialError,
-  canUnlinkSignInProvider,
   mapCredentialError,
   ReauthCancelledError,
   sendPasswordResetToSelf,
-  withReauth,
   unlinkSignInProvider,
+  withReauth,
 } from "./authCredentials"
 
 function codedError(code: string) {

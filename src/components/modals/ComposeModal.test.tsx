@@ -75,7 +75,7 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 import ComposeModal from "./ComposeModal"
-import type { JSX, ComponentProps } from "@solidjs/web"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 const flushEffects = () => Promise.resolve()
 

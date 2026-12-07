@@ -12,15 +12,15 @@ vi.mock("@/lib/fetch", () => ({
 }))
 
 import {
-  agentProjectDeletePath,
-  agentArtifactCreatePath,
   agentArtifactContentPath,
+  agentArtifactCreatePath,
   agentArtifactReadPath,
   AgentArtifactSchema,
+  agentProjectDeletePath,
   createAgentArtifact,
-  fetchAgentArtifactContent,
   deleteAgentProject,
   DeleteAgentProjectResponseSchema,
+  fetchAgentArtifactContent,
   listAgentArtifactsPage,
   readAgentArtifactDetail,
   updateAgentArtifactBinary,

@@ -1,7 +1,7 @@
 import {
+  createDefaultCompanionState,
   FULL_APP_URL,
   SIDEPANEL_APP_URL,
-  createDefaultCompanionState,
 } from "./protocol.js"
 
 // Security invariant: sidepanel.js NEVER registers a window "message" listener
