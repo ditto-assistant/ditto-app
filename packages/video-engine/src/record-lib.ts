@@ -491,8 +491,12 @@ export class Scene {
     // A click that opens no file chooser fails the step in 10 s with a clear
     // message instead of hanging until the job's time limit.
     const [chooser] = await Promise.all([
-      this.page.waitForEvent("filechooser", { timeout: 10_000 }).catch(() => {
-        throw new Error("upload: the click did not open a file chooser within 10 s")
+      this.page.waitForEvent("filechooser", { timeout: 10_000 }).catch((e: unknown) => {
+        // Only a timeout means "no chooser"; a closed page or browser keeps
+        // its own error.
+        if (e instanceof Error && e.name === "TimeoutError")
+          throw new Error("upload: the click did not open a file chooser within 10 s")
+        throw e
       }),
       target.click(),
     ])
