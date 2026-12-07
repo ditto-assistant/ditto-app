@@ -23,6 +23,7 @@ scenarios = [
   "workflow-questions",
   "workflow-from-chat",
   "workflow-recommendations",
+  "x-repost-demo",
 ]
 
 [simulator.policy]

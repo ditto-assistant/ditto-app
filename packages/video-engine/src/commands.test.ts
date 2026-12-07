@@ -164,6 +164,7 @@ describe("manifest-patch", () => {
       intro: "/etc/intro.mp4",
       vo: { s1: "" },
       outroVo: "missing",
+      simRoute: "//evil.example/",
       chrome: { app: {} },
       scenes: [
         { name: "s1", vo: "s9", chrome: "web" },
@@ -176,6 +177,7 @@ describe("manifest-patch", () => {
       "/intro must be a relative path inside the project",
       "/vo/s1 must be non-empty text",
       "/outroVo must name a /vo line",
+      "/simRoute must be an app path starting with /, such as /?demo",
       "/scenes/0/vo must name a /vo line",
       "/scenes/0/chrome web is not in /chrome",
       "/scenes/1/name s1 is a duplicate",
@@ -331,6 +333,18 @@ describe("scene-compile", () => {
     for (const [steps, msg] of bad)
       expect(() => compileSteps(steps)).toThrow(msg)
     expect(() => compileSteps([{ hold: "1" }])).toThrow(StepError)
+  })
+
+  test("the generated record.ts opens the manifest's simRoute", () => {
+    expect(RECORD_TS).toContain('lib.openSim(page, simRoute ?? "/")')
+    // A hand-edited video.json skips manifest-patch, so the generated
+    // record.ts checks simRoute itself before navigating.
+    const check = RECORD_TS.match(/!\/(\^.*\$)\/\.test\(simRoute\)/)
+    expect(check).not.toBeNull()
+    const re = new RegExp(check![1])
+    expect(re.test("/?demo")).toBe(true)
+    for (const bad of ["//evil.example/", "https://evil.example/", "/\\evil"])
+      expect(re.test(bad)).toBe(false)
   })
 
   test("the generated module runs against the Scene API", async () => {

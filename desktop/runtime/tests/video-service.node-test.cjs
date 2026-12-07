@@ -205,6 +205,42 @@ test("a changed project input starts a new job; a failed job can be retried", as
   assert.notEqual(changed.jobId, ok.jobId);
 });
 
+test("new simulator state or a new recording starts a new job", async (t) => {
+  const engine = fakeEngine({
+    // The real engine appends each stateful op to the simulator's journal.
+    simControl: async (options) => {
+      fs.appendFileSync(options.journal, `${JSON.stringify({ op: options.op, args: {} })}\n`);
+      return { ok: true };
+    },
+    record: async (options) => {
+      const dir = path.join(options.work, "rec", "s1");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "frames.json"), JSON.stringify({ at: Date.now(), n: Math.random() }));
+      fs.writeFileSync(path.join(dir, "events.json"), "[]");
+      return { events: 0, durationSec: 1, locatorFailures: [] };
+    },
+    build: async () => ({ mp4: "out/launch.mp4", srt: "out/launch.srt" }),
+  });
+  const { svc } = await service(t, {
+    engine,
+    spawnImpl: () => fakeChild(),
+    fetchImpl: async () => ({ ok: true, status: 200 }),
+    config: '[simulator]\nserve = "bun run serve"\n',
+  });
+  const { simId } = structured(await svc.call("video_sim_start", { repo: "example-org/demo-app" }));
+  const first = await jobOutcome(svc, structured(await svc.call("video_scene_record", { slug: "launch", simId })));
+  const built = await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch" })));
+  // Turning a flag off after a recording must record again with it.
+  await svc.call("video_sim_control", { simId, op: "setFlags", args: { beta: false } });
+  const second = await jobOutcome(svc, structured(await svc.call("video_scene_record", { slug: "launch", simId })));
+  assert.notEqual(second.jobId, first.jobId);
+  assert.equal(engine.calls.filter((c) => c.op === "record").length, 2);
+  // The build after that new recording is a new build too.
+  const rebuilt = await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch" })));
+  assert.notEqual(rebuilt.jobId, built.jobId);
+  assert.equal(engine.calls.filter((c) => c.op === "build").length, 2);
+});
+
 test("video_job_status long-polls up to 60 s and returns on the terminal state", async (t) => {
   const gate = deferred();
   const engine = fakeEngine({
