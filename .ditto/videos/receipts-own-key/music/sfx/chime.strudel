@@ -1,0 +1,3 @@
+// Rhodes chord-tone chime (success, card). NOTE is replaced per variant.
+setcpm(60)
+note("[NOTE, NOTE2]").s("gm_epiano1").attack(0.005).decay(0.9).sustain(0).release(0.5).hpf(300).lpf(4200).room(0.35).gain(0.8)

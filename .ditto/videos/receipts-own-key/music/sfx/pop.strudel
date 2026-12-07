@@ -1,0 +1,3 @@
+// A single soft Rhodes note (answer, message, pop).
+setcpm(60)
+note("NOTE").s("gm_epiano1").attack(0.004).decay(0.35).sustain(0).release(0.2).hpf(350).lpf(3500).gain(0.7)

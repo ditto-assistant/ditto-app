@@ -1,0 +1,3 @@
+// Wood tick (click, key): a woodblock pitched to the score's key, short and dry.
+setcpm(60)
+note("NOTE").s("gm_woodblock").attack(0.001).decay(0.06).sustain(0).hpf(900).lpf(6000).gain(0.7)

@@ -1,0 +1,4 @@
+// @samples vcsl
+// Brush-like swish (send, tab, whoosh): the score's shaker, slowed and filtered.
+setcpm(60)
+s("shaker_large:SEED").speed(0.55).hpf(1800).lpf(7000).room(0.2).gain(0.7)

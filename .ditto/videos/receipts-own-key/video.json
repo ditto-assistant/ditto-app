@@ -1,0 +1,162 @@
+{
+  "slug": "receipts-own-key",
+  "output": "Ditto-Receipts-Your-Own-Key.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "simRoute": "/?demo",
+  "bpm": 84,
+  "vo": {
+    "s1_need": "Maya brings her own OpenAI key to Ditto. Now she wants to know what every AI call actually costs, and who paid for it.",
+    "s2_keys": "In Settings, under Models, she opens her model provider keys. Anything that runs on her own key is free in Ditto. No credits, no markup.",
+    "s3_save": "She picks OpenAI, adds her key, and saves. It's stored, and shows as enabled.",
+    "s4_receipts": "Now, the receipts. Under Billing, every call on her account is listed, newest first: when it ran, which model, who billed it, and what it cost.",
+    "s5_filter": "One tap splits her own-key calls from the ones Ditto billed. Fifty-eight calls on her own keys, and not one Ditto charge.",
+    "s6_paging": "It's been a busy month, so receipts page through twenty-five at a time.",
+    "s7_payoff": "And the call she just made? G P T five point five, on her own key. Zero Ditto credits spent.",
+    "s8_outro": "Every AI call, accounted for. That's Ditto."
+  },
+  "captions": {
+    "s7_payoff": "And the call she just made? GPT-5.5, on her own key. Zero Ditto credits spent."
+  },
+  "outroVo": "s8_outro",
+  "outroVoOffset": 1.4,
+  "chrome": {
+    "app": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_need",
+      "vo": "s1_need",
+      "voOffset": 0.4,
+      "chrome": "app"
+    },
+    {
+      "name": "s2_keys",
+      "vo": "s2_keys",
+      "voOffset": 0.2,
+      "chrome": "app"
+    },
+    {
+      "name": "s3_save",
+      "vo": "s3_save",
+      "voOffset": 0.2,
+      "chrome": "app"
+    },
+    {
+      "name": "s4_receipts",
+      "vo": "s4_receipts",
+      "voOffset": 0.2,
+      "chrome": "app"
+    },
+    {
+      "name": "s5_filter",
+      "vo": "s5_filter",
+      "voOffset": 0.2,
+      "chrome": "app"
+    },
+    {
+      "name": "s6_paging",
+      "vo": "s6_paging",
+      "voOffset": 0.2,
+      "chrome": "app"
+    },
+    {
+      "name": "s7_payoff",
+      "vo": "s7_payoff",
+      "voOffset": 0.3,
+      "chrome": "app"
+    }
+  ],
+  "tts": {
+    "provider": "auto",
+    "voiceId": "AaOhDHYJ1XLZk74lXhdE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity": 0.75,
+    "style": 0,
+    "speed": 1,
+    "kokoroVoice": "am_michael",
+    "kokoroSpeed": 1
+  },
+  "music": {
+    "file": "audio/music.wav",
+    "fadeIn": 1,
+    "fadeOut": 3,
+    "voiceEq": true,
+    "alignBar": {
+      "bpm": 84,
+      "beatsPerBar": 3.5,
+      "bar": 24,
+      "at": "s7_payoff"
+    },
+    "cues": [
+      {
+        "at": 0,
+        "gainDb": -2,
+        "ramp": 0.01
+      },
+      {
+        "at": "s1_need",
+        "gainDb": 0,
+        "ramp": 1.5
+      },
+      {
+        "at": "s4_receipts",
+        "gainDb": 1,
+        "ramp": 1
+      },
+      {
+        "scene": "s7_payoff",
+        "event": "success",
+        "gainDb": 3,
+        "ramp": 0.8
+      },
+      {
+        "at": "end",
+        "gainDb": 0,
+        "ramp": 0.5
+      }
+    ],
+    "gainDb": -14,
+    "duckDb": -11
+  },
+  "sfx": {
+    "kit": "sfx/",
+    "gainDb": -5,
+    "normalize": "per-type",
+    "intro": {
+      "notes": ["C5", "G5"],
+      "shimmer": true
+    },
+    "types": {
+      "key": {
+        "gainDb": -5,
+        "maxRate": 14
+      },
+      "click": {
+        "gainDb": -3
+      },
+      "tab": {
+        "gainDb": -6
+      },
+      "success": {
+        "gainDb": -1
+      },
+      "card": {
+        "gainDb": -4
+      }
+    }
+  },
+  "mix": {
+    "limiter": true
+  }
+}

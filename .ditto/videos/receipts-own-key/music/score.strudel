@@ -1,0 +1,87 @@
+// @samples dirt vcsl tidal-drum-machines
+// @meter 7/8
+// "Ledger in Seven": score for "What did my AI actually cost?" (receipts-own-key).
+// Moody jazz fusion in 7/8 (2+2+3), 84 quarter-note bpm, C dorian.
+// One cycle = one bar of 7/8 = 3.5 quarters = 2.5 s, so bar N (from 1)
+// starts at (N-1) * 2.5 s of the final video (the logo intro starts at 0 s).
+// Rhodes, fretless bass, a real jazz kit (Dirt "jazz") with brushed snare
+// swishes (VCSL snare_low + shaker) and a soft mallet ride (VCSL sus_cymbal).
+setcpm(84 / 3.5)
+
+// Bars: 1-2 intro, 3-13 groove (setup and key), 14-23 receipts,
+// 24-27 payoff lift, 28-36 coda under the outro.
+const BARS = 36
+const on = (from, to) =>
+  '<' + Array.from({ length: BARS }, (_, i) => (i + 1 >= from && i + 1 <= to ? 1 : 0)).join(' ') + '>'
+const groove = on(3, 27)
+const receipts = on(14, 27)
+const lift = on(24, 27)
+const coda = on(28, 36)
+
+// ------------------------------------------------------------------ harmony
+const progA = "<Cm11 Cm11 Ab^7#11 G7b9>"
+const progB = "<Cm11 Fm9 Ab^7#11 G7b9>"
+const progLift = "<Eb^9 Ab^7#11 Fm9 G7sus>"
+const progCoda = "<Cm9 Ab^9 Eb^9 Cm9>"
+
+// Rhodes comp on the 2+2+3 accents, voiced mid so it stays under the voice.
+const comp = (prog, mask, g) => chord(prog).anchor("g4").voicing()
+  .struct("x ~ x ~ ~ x ~").s("gm_epiano1")
+  .attack(0.01).decay(0.5).sustain(0.2).release(0.5)
+  .hpf(360).lpf(3800).room(0.35).gain(g).mask(mask).orbit(3)
+
+// Held Rhodes for the intro and coda.
+const pad = (prog, mask, g) => chord(prog).anchor("f4").voicing()
+  .s("gm_epiano1").attack(0.05).release(1.6).hpf(320).lpf(3200).room(0.5).gain(g).mask(mask).orbit(3)
+
+// ------------------------------------------------------------------ fretless bass
+// 7 eighths per bar, grouped 2+2+3, with slides between roots.
+const bassLineA = "<[c2 ~ g2 ~ bb2 ~ g2] [c2 ~ eb2 ~ f2 g2 bb2] [ab1 ~ eb2 ~ g2 ~ eb2] [g1 ~ d2 ~ f2 ab2 b1]>"
+const bassLineB = "<[c2 ~ g2 ~ bb2 ~ g2] [f1 ~ c2 ~ eb2 f2 ab2] [ab1 ~ eb2 ~ g2 ~ c3] [g1 ~ d2 ~ f2 ab2 b1]>"
+const bassLineLift = "<[eb2 ~ bb2 ~ d3 ~ bb2] [ab1 ~ eb2 ~ g2 ~ c3] [f1 ~ c2 ~ eb2 f2 ab2] [g1 ~ d2 ~ g2 f2 d2]>"
+const bassLineCoda = "<[c2 ~ ~ ~ g2 ~ ~] [ab1 ~ ~ ~ eb2 ~ ~] [eb2 ~ ~ ~ bb2 ~ ~] [c2 ~ ~ ~ ~ ~ ~]>"
+const fretless = (line, mask, g) => note(line).s("gm_fretless_bass")
+  .attack(0.02).release(0.25).legato(0.8).lpf(750).shape(0.18).gain(g).mask(mask).orbit(2)
+// Phone speakers lose the fundamental; a quiet octave-up sine keeps the line audible.
+const bassEdge = (line, mask, g) => note(line).add(note(12)).s("sine")
+  .decay(0.2).sustain(0.15).hpf(300).lpf(1400).gain(g).mask(mask).orbit(2)
+
+// ------------------------------------------------------------------ kit
+// Kick on 1 and the "3" group, real jazz kit samples, saturated a little
+// so its upper harmonics still read on a phone speaker. (A separate beater
+// tick flammed against the sample's own attack, so it is not layered.)
+const kick = s("jazz:0 ~ ~ ~ jazz:0 ~ ~").lpf(4000).shape(0.3).gain(0.48)
+  .mask(groove).orbit(1)
+// Brushed snare: a soft snare_low on the backbeat of each group (from the
+// receipts on), plus a shaker swish every eighth standing in for the sweep.
+const brush = s("~ ~ snare_low:1 ~ ~ ~ snare_low:1").hpf(900).lpf(6500)
+  .gain(0.42).room(0.2).mask(receipts).orbit(1)
+const sweep = s("shaker_small*7").gain("0.3 0.12 0.22 0.12 0.24 0.12 0.16")
+  .hpf(3000).lpf(10000).mask(groove).orbit(1)
+// Mallet ride enters with the receipts.
+const ride = s("sus_cymbal:2 ~ sus_cymbal:2 ~ sus_cymbal:2 ~ ~").speed(1.6)
+  .hpf(3000).lpf(12000).decay(0.4).gain(0.16).mask(receipts).orbit(1)
+// One soft crash on the payoff bar.
+const crash = s("sus_cymbal:8").hpf(1500).gain(0.12).room(0.4).mask(on(24, 24)).orbit(1)
+
+// ------------------------------------------------------------------ vibes motif
+// A short vibraphone figure answers the voice at the end of every other bar.
+const vibes = note("<~ [~ ~ ~ ~ g4 bb4 c5] ~ [~ ~ ~ ~ eb5 d5 bb4]>").s("gm_vibraphone")
+  .decay(0.8).sustain(0).hpf(500).lpf(4000).room(0.45).delay(0.18).delaytime(0.357)
+  .gain(0.2).mask(receipts).orbit(4)
+
+stack(
+  pad("<Cm9 Cm9>", on(1, 2), 0.36),
+  comp(progA, on(3, 13), 0.3),
+  comp(progB, on(14, 23), 0.3),
+  comp(progLift, lift, 0.33),
+  pad(progCoda, coda, 0.32),
+  fretless(bassLineA, on(2, 13), 0.62),
+  fretless(bassLineB, on(14, 23), 0.62),
+  fretless(bassLineLift, lift, 0.64),
+  fretless(bassLineCoda, coda, 0.56),
+  bassEdge(bassLineA, on(2, 13), 0.06),
+  bassEdge(bassLineB, on(14, 23), 0.06),
+  bassEdge(bassLineLift, lift, 0.07),
+  kick, brush, sweep, ride, crash, vibes,
+)
