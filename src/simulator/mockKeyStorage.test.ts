@@ -5,7 +5,10 @@ import { fetchDittoAPI } from "./mockFetchDittoAPI"
 // Joined at run time so no token-shaped literal sits in the source.
 const fakeKey = ["sk", "test", "0000", "1111", "2222"].join("-")
 
-async function keys(method: string, body?: unknown) {
+async function keys(
+  method: "GET" | "PUT" | "PATCH" | "DELETE",
+  body?: unknown
+) {
   const r = await fetchDittoAPI(
     "/api/v5/key-storage",
     KeyStorageListResponseSchema,
