@@ -4,6 +4,7 @@ import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
 import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { resetSimulatorFlags, setSimulatorFlags } from "./simulatorFlags"
 import {
   handleMockChatSidebar,
   resetMockChatSidebarState,
@@ -620,6 +621,35 @@ describe("mock chat sidebar handler", () => {
       expect(pinned.pinned.items).toHaveLength(50)
     } finally {
       for (const item of previous) item.session.pinned = item.pinned
+    }
+  })
+
+  it("drops chat apps whose flags are off from the counts", () => {
+    const providers = () =>
+      (
+        handleMockChatSidebar(`${base}/counts`)?.body as {
+          providers: Array<{ provider: string }>
+        }
+      ).providers.map((row) => row.provider)
+    expect(providers()).toContain("telegram")
+    try {
+      setSimulatorFlags({ telegram: false })
+      expect(providers()).not.toContain("telegram")
+      expect(providers()).toContain("ditto")
+      setSimulatorFlags({ telegram: true, chat_connectors: false })
+      expect(
+        providers().filter((p) =>
+          [
+            "telegram",
+            "whatsapp",
+            "slack",
+            "discord",
+            "googlemessages",
+          ].includes(p)
+        )
+      ).toEqual([])
+    } finally {
+      resetSimulatorFlags()
     }
   })
 
