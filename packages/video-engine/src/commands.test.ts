@@ -24,6 +24,7 @@ import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
 import {
   compileSteps,
   GENERATED,
+  RECORD_TS,
   sceneModule,
   StepError,
 } from "./scene-compile"
@@ -135,6 +136,26 @@ describe("manifest-patch", () => {
       )
       expect({ dir, errors: validateManifest(m) }).toEqual({ dir, errors: [] })
     }
+  })
+
+  test("a scene route must be an app path", () => {
+    const base = { output: "x.mp4", vo: {}, scenes: [] as unknown[] }
+    expect(
+      validateManifest({
+        ...base,
+        scenes: [{ name: "s1", route: "/files/insights?x=1" }],
+      })
+    ).toEqual([])
+    for (const route of ["files", "//evil.example", "/a b", "/a\\b", 3])
+      expect(
+        validateManifest({ ...base, scenes: [{ name: "s1", route }] })
+      ).toEqual(["/scenes/0/route must be an app path starting with /"])
+  })
+
+  test("the generated record.ts opens a scene's route off camera", () => {
+    const route = RECORD_TS.indexOf("lib.simGoto(page, sc.route)")
+    expect(route).toBeGreaterThan(-1)
+    expect(route).toBeLessThan(RECORD_TS.indexOf("await s.start("))
   })
 
   test("validation catches what the build would trip on", () => {

@@ -23,6 +23,10 @@
  * {placeholder} | {testId} | {css}, with an optional `nth`. Every string is
  * emitted as a JSON literal, so steps cannot inject code.
  *
+ * A manifest scene may also name a `route` ("/files/insights"): the generated
+ * record.ts opens it before that scene starts recording, so the page load
+ * stays off camera. A `url` step navigates mid-scene and records the reload.
+ *
  * Generated files carry no machine paths: the engine passes record-lib's
  * location to record.ts at run time (VIDEO_ENGINE_RECORD_LIB).
  */
@@ -278,7 +282,7 @@ const compiled = new Set(
 const wanted = process.env.VIDEO_SCENES
   ? new Set(process.env.VIDEO_SCENES.split(",").map((n) => n.trim()).filter(Boolean))
   : null
-const order: { name: string; chrome?: unknown }[] = (manifest.scenes ?? []).filter(
+const order: { name: string; chrome?: unknown; route?: string }[] = (manifest.scenes ?? []).filter(
   (sc: { name: string }) => compiled.has(sc.name) && (!wanted || wanted.has(sc.name)),
 )
 const address = (sc: { chrome?: unknown }) =>
@@ -292,6 +296,8 @@ try {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue
     const mod = await import(pathToFileURL(file).href)
+    // A scene's route loads before its recording starts, off camera.
+    if (typeof sc.route === "string") await lib.simGoto(page, sc.route)
     const s = new lib.Scene(W, sc.name, page)
     await s.start(address(sc))
     await mod.default({ s, page, lib })
