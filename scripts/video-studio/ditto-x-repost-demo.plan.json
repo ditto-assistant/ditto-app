@@ -143,7 +143,7 @@
           "show": "app.heyditto.ai"
         },
         {
-          "hold": 2000
+          "hold": 1400
         },
         {
           "click": {
@@ -168,8 +168,8 @@
             "role": "textbox",
             "name": "Message Ditto"
           },
-          "min": 30,
-          "max": 70
+          "min": 18,
+          "max": 42
         },
         {
           "hold": 500
@@ -198,13 +198,13 @@
       "scene": "s2_draft",
       "steps": [
         {
-          "hold": 4200
+          "hold": 3600
         },
         {
           "ev": "card"
         },
         {
-          "hold": 5200
+          "hold": 3400
         }
       ]
     }
@@ -230,7 +230,7 @@
           "ev": "success"
         },
         {
-          "hold": 3000
+          "hold": 2200
         }
       ]
     }
@@ -248,8 +248,8 @@
             "role": "textbox",
             "name": "Message Ditto"
           },
-          "min": 30,
-          "max": 70
+          "min": 18,
+          "max": 42
         },
         {
           "hold": 400
@@ -265,7 +265,7 @@
           "ev": "send"
         },
         {
-          "hold": 2500
+          "hold": 1800
         }
       ]
     }
@@ -278,7 +278,7 @@
       "scene": "s5_review",
       "steps": [
         {
-          "hold": 3500
+          "hold": 2600
         },
         {
           "scroll": {
@@ -288,7 +288,7 @@
           "block": "center"
         },
         {
-          "hold": 2400
+          "hold": 1500
         },
         {
           "scroll": {
@@ -298,7 +298,7 @@
           "block": "center"
         },
         {
-          "hold": 2400
+          "hold": 1500
         },
         {
           "scroll": {
@@ -308,7 +308,7 @@
           "block": "center"
         },
         {
-          "hold": 2400
+          "hold": 1500
         },
         {
           "scroll": {
@@ -344,29 +344,10 @@
             "name": "Send",
             "exact": true
           },
-          "ms": 550
+          "ms": 450
         },
         {
-          "hold": 900
-        },
-        {
-          "scroll": {
-            "role": "button",
-            "name": "Send",
-            "exact": true
-          },
-          "block": "center"
-        },
-        {
-          "click": {
-            "role": "button",
-            "name": "Send",
-            "exact": true
-          },
-          "ms": 550
-        },
-        {
-          "hold": 900
+          "hold": 350
         },
         {
           "scroll": {
@@ -382,29 +363,10 @@
             "name": "Send",
             "exact": true
           },
-          "ms": 550
+          "ms": 450
         },
         {
-          "hold": 900
-        },
-        {
-          "scroll": {
-            "role": "button",
-            "name": "Send",
-            "exact": true
-          },
-          "block": "center"
-        },
-        {
-          "click": {
-            "role": "button",
-            "name": "Send",
-            "exact": true
-          },
-          "ms": 550
-        },
-        {
-          "hold": 900
+          "hold": 350
         },
         {
           "scroll": {
@@ -420,29 +382,10 @@
             "name": "Send",
             "exact": true
           },
-          "ms": 550
+          "ms": 450
         },
         {
-          "hold": 900
-        },
-        {
-          "scroll": {
-            "role": "button",
-            "name": "Send",
-            "exact": true
-          },
-          "block": "center"
-        },
-        {
-          "click": {
-            "role": "button",
-            "name": "Send",
-            "exact": true
-          },
-          "ms": 550
-        },
-        {
-          "hold": 900
+          "hold": 350
         },
         {
           "scroll": {
@@ -458,10 +401,67 @@
             "name": "Send",
             "exact": true
           },
-          "ms": 550
+          "ms": 450
         },
         {
-          "hold": 900
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
         },
         {
           "ev": "success"
@@ -473,7 +473,7 @@
           "block": "end"
         },
         {
-          "hold": 3500
+          "hold": 2500
         }
       ]
     }
