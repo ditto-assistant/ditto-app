@@ -1,0 +1,4 @@
+// @samples dirt
+// send / whoosh / tab: filtered pink noise swell, low-passed like old tape
+setcpm(84/4)
+s("pink").attack(0.12).decay(0.25).sustain(0).release(0.1).lpf(sine.range(600, 2600).slow(0.5)).hpf(300).gain(0.35)

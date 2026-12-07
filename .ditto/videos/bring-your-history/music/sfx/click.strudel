@@ -1,0 +1,7 @@
+// @samples dirt
+// click: a dusty vinyl-style tick (rim through a narrow band) with a crackle grain
+setcpm(84/4)
+stack(
+  s("click:VAR").speed(SPEED).hpf(1400).lpf(4200).decay(0.05).sustain(0).gain(0.55),
+  s("crackle").density(0.9).hpf(2000).lpf(6000).decay(0.03).sustain(0).gain(0.25)
+)

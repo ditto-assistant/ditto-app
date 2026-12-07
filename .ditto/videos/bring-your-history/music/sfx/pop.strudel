@@ -1,0 +1,4 @@
+// @samples dirt
+// answer / message / pop: one soft muted vibraphone note
+setcpm(84/4)
+note("NOTE").s("gm_vibraphone").decay(0.25).sustain(0).release(0.15).lpf(2800).velocity(0.7).gain(0.85)

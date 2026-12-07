@@ -1,0 +1,4 @@
+// @samples dirt
+// success / chime: a muted vibraphone dyad on C minor chord tones (NOTE + a third above)
+setcpm(84/4)
+note("[NOTE, NOTE2]").s("gm_vibraphone").decay(0.7).sustain(0).release(0.5).lpf(3800).velocity(0.8).room(0.25).size(0.5).gain(0.9)

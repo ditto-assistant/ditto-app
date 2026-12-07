@@ -1,0 +1,171 @@
+{
+  "slug": "bring-your-history",
+  "output": "Ditto-Bring-Your-History.mp4",
+  "startRoute": "/?demo",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "bpm": 84,
+  "tts": {
+    "provider": "kokoro",
+    "kokoroVoice": "af_heart",
+    "kokoroSpeed": 1
+  },
+  "vo": {
+    "s1_need": "Two years of ChatGPT chats. Every project, every preference you ever explained. Switching assistants shouldn't mean starting from zero.",
+    "s2_open": "In Ditto, open Settings, then Data controls, and choose Import.",
+    "s3_source": "Pick where your history lives: ChatGPT, Claude, Gemini, Grok, and more.",
+    "s4_upload": "Add the export zip that ChatGPT emails you. Ditto reads it before it saves a thing.",
+    "s5_preview": "First, you see what it found. Eight hundred forty-two memories from a hundred ninety-six conversations, with samples to check.",
+    "s6_import": "Import, and confirm. It all lands in your personal Space, tagged with where it came from.",
+    "s7_map": "Ditto even maps how your ChatGPT work connects to what it already knew.",
+    "s8_ask": "Now start a new chat, and ask what it knows.",
+    "s9_answer": "It answers from your imported history, and shows the memories it used. Day one, and it already knows you.",
+    "s10_outro": "Bring your history. Ditto takes it from there."
+  },
+  "captions": {
+    "s5_preview": "First, you see what it found. 842 memories from 196 conversations, with samples to check."
+  },
+  "outroVo": "s10_outro",
+  "outroVoOffset": 1.4,
+  "chrome": {
+    "app": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_need",
+      "vo": "s1_need",
+      "voOffset": 0.6,
+      "chrome": "app"
+    },
+    {
+      "name": "s2_open",
+      "vo": "s2_open",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s3_source",
+      "vo": "s3_source",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s4_upload",
+      "vo": "s4_upload",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s5_preview",
+      "vo": "s5_preview",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s6_import",
+      "vo": "s6_import",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s7_map",
+      "vo": "s7_map",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s8_ask",
+      "vo": "s8_ask",
+      "voOffset": 0.3,
+      "chrome": "app"
+    },
+    {
+      "name": "s9_answer",
+      "vo": "s9_answer",
+      "voOffset": 0.3,
+      "chrome": "app"
+    }
+  ],
+  "music": {
+    "file": "music/track.master.wav",
+    "gainDb": -13,
+    "duckDb": -9,
+    "voiceEq": true,
+    "fadeIn": 0.8,
+    "fadeOut": 3,
+    "alignBar": {
+      "bpm": 84,
+      "beatsPerBar": 4,
+      "bar": 6,
+      "at": "s2_open"
+    },
+    "cues": [
+      {
+        "at": 0,
+        "gainDb": -1,
+        "ramp": 0.01
+      },
+      {
+        "at": "s2_open",
+        "gainDb": 0,
+        "ramp": 1
+      },
+      {
+        "scene": "s6_import",
+        "event": "success",
+        "offset": -0.05,
+        "gainDb": 2,
+        "ramp": 0.3
+      },
+      {
+        "at": "s8_ask",
+        "gainDb": -1,
+        "ramp": 1
+      },
+      {
+        "scene": "s9_answer",
+        "event": "answer",
+        "offset": -0.1,
+        "gainDb": 2,
+        "ramp": 0.8
+      },
+      {
+        "at": "end",
+        "offset": -8,
+        "gainDb": 0,
+        "ramp": 2
+      }
+    ]
+  },
+  "sfx": {
+    "kit": "sfx/",
+    "palette": "soft",
+    "gainDb": -4,
+    "types": {
+      "key": {
+        "every": 2,
+        "gainDb": -4
+      },
+      "click": {
+        "gainDb": -2
+      }
+    },
+    "intro": {
+      "notes": [
+        "Eb5",
+        "G5"
+      ],
+      "shimmer": true,
+      "gainDb": -5
+    }
+  }
+}

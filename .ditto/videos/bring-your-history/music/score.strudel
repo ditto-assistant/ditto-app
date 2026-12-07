@@ -1,0 +1,87 @@
+// @samples dirt
+// "Bring your history" score: dusty trip hop, C minor, 84 bpm, 4/4.
+// One cycle = one bar = 2.857 s. The breakbeat is Dirt's breaks125 fitted to
+// the bar, so it plays ~7 semitones down: heavy, slow, vinyl-grey.
+// A sparse 5-step muted vibraphone cell (three notes, two rests) loops over
+// the 4/4: 5/8 against the bar.
+//
+// Sync (music.alignBar): bar 6 (index 5) lands on s2_open, the first click
+// into Settings, so bar index b sits at video ~0.14 + 2.857*b s.
+//   0-4   logo + "starting from zero": Rhodes, upright bass, vinyl, no drums
+//   5     break enters on Settings
+//   11,15 the break ducks behind a low-pass for a bar (variation)
+//   18    lift to the relative major on the memory map (s7_map)
+//   21-23 breakdown under "ask what it knows": break out, hats and bass stay
+//   24    payoff on the answer: break back, warm pad
+//   23    a one-beat break fill out of the breakdown (bar 4: pickup into the entrance)
+//   28-   outro: Rhodes alone, Eb major 9 rings out
+/* @mix {
+  "orbits": {
+    "1": { "saturate": 0.25 },
+    "2": { "exciter": { "from": 40, "to": 150, "amount": 0.6, "mix": 0.7 }, "monoBelow": 150 }
+  }
+} */
+setcpm(84/4)
+
+const NB = 40
+const bars = (spec, d = 0) => {
+  const a = Array(NB).fill(d)
+  for (const [f, t, v] of spec) for (let i = f; i < t; i++) a[i] = v
+  return '<' + a.join(' ') + '>'
+}
+
+const CH = '<' + [
+  'Cm9','Cm9','Ab^7','Ab^7','Fm9','G7b9',            // 0-5
+  'Cm9','Cm9','Ab^7','Ab^7','Fm9','Fm9','G7b9',      // 6-12
+  'Cm9','Cm9','Ab^7','Fm9','G7sus',                  // 13-17
+  'Eb^9','Ab^9','Eb^9',                              // 18-20 lift
+  'Fm9','Ab^7','G7sus',                              // 21-23 breakdown
+  'Eb^9','Ab^9','Fm9','Bb13',                        // 24-27 payoff
+  'Eb^9','Ab^9','Eb^9','Eb^9','Eb^9','Eb^9',         // 28-33 outro
+  'Eb^9','Eb^9','Eb^9','Eb^9','Eb^9','Eb^9'          // 34-39 (silent tail)
+].join(' ') + '>'
+const ROOT = '<c2 c2 ab1 ab1 f1 g1 c2 c2 ab1 ab1 f1 f1 g1 c2 c2 ab1 f1 g1 eb2 ab1 eb2 f1 ab1 g1 eb2 ab1 f1 bb1 eb2 ab1 eb2 eb2 eb2 eb2 eb2 eb2 eb2 eb2 eb2 eb2>'
+
+// ---------------------------------------------------------------- drums
+const brk = s("breaks125:0")
+  .fit()
+  .hpf(95).lpf(bars([[5, 6, 1500], [6, 18, 2000], [11, 12, 800], [15, 16, 800], [18, 21, 2300], [24, 28, 2300]], 2000))
+  .gain(bars([[5, 21, 0.18], [24, 28, 0.2]])).room(0.12).size(0.4).orbit(1)
+// the break's last beat alone: a pickup into the entrance and a fill out of the breakdown
+const fill = s("breaks125:0").splice(4, "~ ~ ~ 3").hpf(95).lpf(2300)
+  .gain(bars([[4, 5, 0.2], [23, 24, 0.25]])).room(0.12).size(0.4).orbit(1)
+// hats only in the breakdown, where the break (which has its own) drops out
+const hats = s("hh:2*8").velocity("[1 0.5]*4")
+  .gain(bars([[21, 24, 0.34]]))
+  .hpf(6000).lpf(10000).pan(0.62).orbit(1)
+const vinyl = s("crackle*4").density(0.2).gain(0.12).hpf(400).lpf(3500).orbit(4)
+
+// ---------------------------------------------------------------- bass
+// upright: root on 1, a ghosted pickup before 2, root on 3, a slide note into the next bar
+const upright = note(ROOT).struct("x ~ ~ ~ x ~ ~ [~ x]")
+  .superimpose((x) => x.add(note(12)).gain(0.5).hpf(400))
+  .s("gm_acoustic_bass").hpf(40).lpf(1000).decay(0.45).sustain(0.2).release(0.15)
+  .velocity("0.95 0.8 0.65").gain(bars([[1, 28, 0.85]])).pan(0.48).orbit(2)
+// pizzicato an octave up doubles the line quietly, so it still reads on a phone
+const pizz = note(ROOT).add(note(12)).struct("x ~ ~ ~ x ~ ~ [~ x]")
+  .s("gm_pizzicato_strings").hpf(350).lpf(2400).decay(0.2).sustain(0)
+  .gain(bars([[1, 28, 0.22]])).pan(0.52).orbit(2)
+
+// ---------------------------------------------------------------- keys
+const rhodes = chord(CH).anchor("g4").voicing().struct("[x ~] ~ [~ x@3] ~")
+  .s("gm_epiano1").hpf(240).legato(0.7).lpf(bars([[0, 5, 3000], [5, 18, 3800], [18, 28, 4400]], 3600))
+  .room(0.35).size(0.6).velocity("0.7 0.55").gain(bars([[0, 32, 1.2]])).pan(0.3)
+  .late("[0 0.008]").orbit(3)
+
+// the 5-note vibes cell: chord tones, muted, cycling across the bar line
+const vibes = n("0 ~ 4 ~ 1").chord(CH).anchor("g4").voicing().slow(5 / 8)
+  .s("gm_vibraphone").decay(0.18).sustain(0).release(0.12)
+  .lpf(2000).hpf(400).delay(0.28).delaytime(0.536).delayfeedback(0.32)
+  .gain(bars([[6, 18, 0.45], [18, 21, 0.5], [24, 28, 0.5]])).pan(0.74).orbit(3)
+
+// warm pad: only the lift and the payoff, under the Rhodes
+const pad = chord(CH).anchor("eb4").voicing()
+  .s("gm_pad_warm").attack(1.2).release(2).hpf(350).lpf(2200)
+  .gain(bars([[18, 21, 0.32], [24, 28, 0.36]])).room(0.6).size(0.85).pan(0.58).orbit(5)
+
+stack(brk, fill, hats, vinyl, upright, pizz, rhodes, vibes, pad)

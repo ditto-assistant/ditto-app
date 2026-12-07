@@ -1,0 +1,4 @@
+// @samples dirt
+// key: a muted, low dusty tick
+setcpm(84/4)
+s("hh:VAR").speed(SPEED).hpf(1800).lpf(3600).decay(0.025).sustain(0).gain(0.35)
