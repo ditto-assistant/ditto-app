@@ -204,7 +204,8 @@ const TOOL_DEFS = [
     name: "video_cut_qa",
     mode: "sync",
     readOnly: true,
-    description: "Loudness, overlaps, caption issues and the feature-flag audit of the built cut.",
+    description:
+      "Loudness, overlaps, caption issues and the feature-flag audit of the built cut. flagAudit must pass before a cut with visibility public in video.json can be delivered.",
     properties: { slug: SLUG_PROP, repo: REPO_PROP },
     required: ["slug"],
   },
@@ -212,7 +213,8 @@ const TOOL_DEFS = [
     name: "video_deliver",
     mode: "job",
     readOnly: false,
-    description: "Upload the slug's finished MP4 and SRT to the user's own Ditto Library.",
+    description:
+      "Upload the slug's finished MP4 and SRT to the user's own Ditto Library, with the feature-flag audit attached. A cut whose video.json visibility is public is refused while its flag audit fails: cover each non-GA flag with a scene lowerThird, or record an override with a reason in flags.overrides.",
     properties: { slug: SLUG_PROP, repo: REPO_PROP, title: strProp("Library title.") },
     required: ["slug", "title"],
   },
@@ -829,7 +831,7 @@ class VideoService {
 
   // A quick engine call: aborted by cancelAll (STOP, quit) and bounded, so a
   // hung engine (headless Chromium) cannot keep the relay call open.
-  async quickEngine(operation, options, { sim } = {}) {
+  async quickEngine(operation, options, { sim, extraEnv, secrets } = {}) {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -840,7 +842,10 @@ class VideoService {
     this.quickCalls.add(controller);
     const untrack = sim ? this.trackSimCall(sim, controller) : null;
     try {
-      return await this.engine.engine(operation, options, { signal: controller.signal });
+      return await this.engine.engine(operation, options, {
+        signal: controller.signal,
+        ...(extraEnv ? { extraEnv, secrets: secrets ?? [] } : {}),
+      });
     } catch (error) {
       if (timedOut)
         fail("video_tool_timeout", `The video engine took longer than ${Math.round(this.quickCallMs / 1000)} s.`);
@@ -1770,11 +1775,25 @@ class VideoService {
     return { content: [{ type: "text", text: JSON.stringify(structured) }, image], structuredContent: structured };
   }
 
+  // The env for a qa run: the signed-in token only when the manifest's flag
+  // audit reads the Ditto registry (the engine's flag-registry ditto adapter).
+  async flagAuditEnv(project) {
+    const flags = await manifestFlagsInfo(project.projectDir);
+    if (!flags.needsDittoToken || !this.credentials) return {};
+    const credentials = await this.freshCredentials();
+    return { extraEnv: voiceEnv(credentials), secrets: [credentials.token] };
+  }
+
   async cutQa(args) {
     const project = await this.project(args);
     this.requireDeps(["video-engine", "ffmpeg", "uv"]);
-    const result = await this.quickEngine("qa", { project: project.projectDir, work: project.workDir });
+    const result = await this.quickEngine(
+      "qa",
+      { project: project.projectDir, work: project.workDir },
+      await this.flagAuditEnv(project),
+    );
     return {
+      visibility: (await manifestFlagsInfo(project.projectDir)).visibility,
       lufs: result.lufs ?? null,
       overlaps: Array.isArray(result.overlaps) ? result.overlaps : [],
       captionIssues: Array.isArray(result.captionIssues) ? result.captionIssues : [],
@@ -1785,6 +1804,41 @@ class VideoService {
   }
 
   // ---- delivery ------------------------------------------------------------
+
+  // Runs qa for delivery and returns the trimmed flag audit. A public cut is
+  // refused when the audit cannot run, fails, or the manifest declares no
+  // flags; private and Library delivery keep going with what there is.
+  async deliveryFlagAudit(project, visibility, signal) {
+    let audit = null;
+    let error = null;
+    try {
+      const env = await this.flagAuditEnv(project);
+      const result = await this.engine.engine(
+        "qa",
+        { project: project.projectDir, work: project.workDir },
+        { signal, ...(env.extraEnv ? env : {}) },
+      );
+      audit = deliveryAuditSummary(result?.flagAudit);
+    } catch (e) {
+      if (signal?.aborted) fail("video_job_cancelled", "Cancelled.");
+      error = e?.message || "The flag audit could not run.";
+    }
+    if (visibility !== "public") return audit ?? { pass: false, declared: false, flags: [], issues: [error ?? "no flag audit"] };
+    if (!audit) fail("video_flag_audit_failed", `A public cut needs a flag audit, and it could not run: ${error}`);
+    if (!audit.declared)
+      fail(
+        "video_flag_audit_failed",
+        'A public cut must declare the flags it shows: set "flags" in video.json ([] when it shows none).',
+        { flagAudit: audit },
+      );
+    if (!audit.pass)
+      fail(
+        "video_flag_audit_failed",
+        `This cut shows features that are not generally available: ${audit.issues.join("; ")}. Add a scene lowerThird, record an override with a reason in flags.overrides, or deliver it as private.`,
+        { flagAudit: audit },
+      );
+    return audit;
+  }
 
   // One Library upload, with a token fetched just before it. Cancelling the
   // job aborts it, and a stalled upload ends after uploadTimeoutMs.
@@ -1821,10 +1875,14 @@ class VideoService {
     const { mp4, srt } = builtCut(project);
     if (!mp4 || !srt) fail("video_input_missing", "Build the cut with video_cut_build before delivering it.");
     if (!this.credentials) fail("video_auth_required", "Sign in to Ditto Desktop to deliver to your Library.");
+    const { visibility } = await manifestFlagsInfo(project.projectDir);
+    // A public cut is audited before anything uploads, so qa's tools must be here.
+    if (visibility === "public") this.requireDeps(["video-engine", "ffmpeg", "uv"]);
     const [mp4Stat, srtStat] = await Promise.all([fsp.stat(mp4), fsp.stat(srt)]);
     if (mp4Stat.size > MAX_UPLOAD_BYTES)
       fail("video_too_large", "The MP4 is larger than the 25 MiB Library upload limit.");
-    const inputs = `${mp4Stat.size}:${Math.floor(mp4Stat.mtimeMs)}:${srtStat.size}:${Math.floor(srtStat.mtimeMs)}`;
+    const manifestStat = await fsp.stat(path.join(project.projectDir, "video.json")).catch(() => null);
+    const inputs = `${mp4Stat.size}:${Math.floor(mp4Stat.mtimeMs)}:${srtStat.size}:${Math.floor(srtStat.mtimeMs)}:${visibility}:${manifestStat ? Math.floor(manifestStat.mtimeMs) : 0}`;
     // A retry after a failed SRT upload reuses the MP4 artifact it already made.
     const deliveryKey = `${project.repo}#${project.slug}:${sha256(`${args.title}\n${inputs}`)}`;
     const job = await this.startJob(
@@ -1832,6 +1890,11 @@ class VideoService {
       `${project.repo}#${project.slug}`,
       { title: args.title, inputs },
       async ({ signal }) => {
+        // The flag audit of this cut, run now so it matches what uploads.
+        // Private and Library delivery attach it whatever it says; a public
+        // cut is refused unless it passes (and the manifest declares flags).
+        const flagAudit = await this.deliveryFlagAudit(project, visibility, signal);
+        const delivery = { source: "video_studio", slug: project.slug, visibility, flagAudit };
         const base = `videos/${project.slug}/${project.slug}`;
         let mp4ArtifactId = this.deliveredMp4.get(deliveryKey);
         if (!mp4ArtifactId) {
@@ -1843,7 +1906,7 @@ class VideoService {
               contentBase64: video.toString("base64"),
               contentType: "video/mp4",
               originalFilename: `${project.slug}.mp4`,
-              metadata: { source: "video_studio", slug: project.slug },
+              metadata: delivery,
             },
             signal,
           );
@@ -1863,7 +1926,7 @@ class VideoService {
             contentBase64: captions.toString("base64"),
             contentType: "application/x-subrip",
             originalFilename: `${project.slug}.srt`,
-            metadata: { source: "video_studio", slug: project.slug },
+            metadata: delivery,
           },
           signal,
         );
@@ -1875,7 +1938,7 @@ class VideoService {
               path: `${base}.srt.md`,
               title: `${args.title} (captions)`,
               content: captions.toString("utf8"),
-              metadata: { source: "video_studio", slug: project.slug, format: "srt" },
+              metadata: { ...delivery, format: "srt" },
             },
             signal,
           );
@@ -1885,11 +1948,46 @@ class VideoService {
             `The Library refused the SRT (HTTP ${srtUpload.status}). Retrying reuses the uploaded MP4.`,
           );
         this.deliveredMp4.delete(deliveryKey);
-        return { mp4ArtifactId, srtArtifactId: srtUpload.id };
+        return { mp4ArtifactId, srtArtifactId: srtUpload.id, visibility, flagAudit };
       },
     );
     return this.jobResult(job);
   }
+}
+
+// What video.json says about delivery and the flag audit: its visibility
+// (private unless it says library or public; an unreadable manifest cannot
+// ask for public) and whether the audit reads the Ditto registry, which needs
+// the signed-in token.
+async function manifestFlagsInfo(projectDir) {
+  let manifest = null;
+  try {
+    manifest = JSON.parse(await fsp.readFile(path.join(projectDir, "video.json"), "utf8"));
+  } catch {
+    /* unreadable: private */
+  }
+  const visibility = ["library", "public"].includes(manifest?.visibility) ? manifest.visibility : "private";
+  const flags = manifest?.flags;
+  const source = flags && !Array.isArray(flags) && typeof flags === "object" ? flags.registry?.source : undefined;
+  return { visibility, needsDittoToken: flags !== undefined && (source === undefined || source === "ditto") };
+}
+
+// The audit attached to a delivery: what the engine's flagAudit reports,
+// trimmed to what a reviewer needs (statuses, overrides and issues).
+function deliveryAuditSummary(audit) {
+  if (!audit || typeof audit !== "object") return null;
+  const flags = Array.isArray(audit.flags) ? audit.flags : [];
+  return {
+    pass: audit.pass === true,
+    declared: audit.declared === true,
+    registry: audit.registry && typeof audit.registry === "object" ? audit.registry : null,
+    flags: flags.slice(0, 100).map((flag) => ({
+      key: String(flag?.key ?? ""),
+      status: String(flag?.status ?? ""),
+      ...(flag?.override && typeof flag.override === "object" ? { override: flag.override } : {}),
+    })),
+    issues: (Array.isArray(audit.issues) ? audit.issues : []).slice(0, 50).map(String),
+  };
 }
 
 // The narration provider video.json asks for: tts.provider, or "kokoro"

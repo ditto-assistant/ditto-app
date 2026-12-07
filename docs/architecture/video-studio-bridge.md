@@ -48,14 +48,32 @@ and `video_voice_list`, which needs no project.
 | `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                  | act     | job  |
 | `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                             | act     | job  |
 | `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                             | observe | sync |
-| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                           | observe | sync |
-| `video_deliver`         | `{slug, title}` → `{mp4ArtifactId, srtArtifactId}`                                                 | act     | job  |
+| `video_cut_qa`          | `{slug}` → `{visibility, lufs, overlaps[], captionIssues[], flagAudit, durationSec}`               | observe | sync |
+| `video_deliver`         | `{slug, title}` → `{mp4ArtifactId, srtArtifactId, visibility, flagAudit}`                          | act     | job  |
 | `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                                   | observe | sync |
 
 `video_deliver` uploads only the finished MP4 and SRT of that slug, and only
 to the user's own Library (§4). It is never a third-party publish, so it is
 `act`, not `sensitive`. Anything that would post outside the user's account
 (Drive share, socials) is not a P0 tool.
+
+### 2.0 Feature-flag publish gate
+
+A video must not show a feature its audience cannot use without saying so
+(DITTO-3648). The recorder captures the simulator's flag state at the start
+of every scene. `video_cut_qa` reports `flagAudit`, which lists every shown
+flag that is not GA in the registry snapshot (Ditto, GrowthBook, or a stub
+for LaunchDarkly; see `packages/video-engine/README.md`) and what covers it:
+a beta lower-third burned into the cut, or an override with a reason in
+`video.json`.
+
+`video_deliver` re-runs the audit and attaches it, trimmed to each flag's
+status, any overrides and the issues, to both Library artifacts' metadata
+with the manifest's `visibility`. A cut whose `visibility` is `public` is
+refused with `video_flag_audit_failed` in three cases: the audit fails, it
+cannot run, or the manifest declares no `flags`. `private` (the default) and
+`library` cuts deliver either way, with the audit attached. The qa child gets
+the user's token, by env only, when the audit reads the Ditto registry.
 
 ### 2.1 Long-running work
 
@@ -123,12 +141,13 @@ returns the tools that are actually available.
 The Mac calls the API over HTTPS with the signed-in user's token, the same
 token the relay uses. It opens no new socket.
 
-| Need                 | Endpoint                                                                                          | Notes                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Narration            | `POST /api/v5/media/tts` (DITTO-3583)                                                             | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio` |
-| Library delivery     | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text) | The result names the artifact IDs. The cloud agent links them in chat                                                       |
-| Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584)                                               | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls                |
-| Music composition    | OmniSynth `compose` on Ditto Router                                                               | Unchanged. `render` is local and free                                                                                       |
+| Need                 | Endpoint                                                                                          | Notes                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Narration            | `POST /api/v5/media/tts` (DITTO-3583)                                                             | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio`   |
+| Flag registry        | `GET /api/v5/features/rollout?keys=` (DITTO-3648)                                                 | Each flag's global reach (`enabled`, `rolloutPct`, `planGated`, `ga`). No overrides and no user data. Gated on `video_studio` |
+| Library delivery     | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text) | The result names the artifact IDs. The cloud agent links them in chat                                                         |
+| Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584)                                               | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls                  |
+| Music composition    | OmniSynth `compose` on Ditto Router                                                               | Unchanged. `render` is local and free                                                                                         |
 
 ## 5. Threat model
 

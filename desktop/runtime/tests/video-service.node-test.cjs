@@ -970,3 +970,122 @@ test("status lists recent jobs without paths or messages; projects and readCut s
   svc.setEnabled(false);
   await assert.rejects(svc.readCut("example-org/demo-app", "launch"), { code: "video_studio_disabled" });
 });
+
+// A video project with the given video.json in the registered checkout.
+function writeManifest(svc, manifest, slug = "launch") {
+  const dir = path.join(svc.settings.resolveRepo("example-org/demo-app"), ".ditto", "videos", slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "video.json"), JSON.stringify(manifest));
+}
+
+function libraryFetch(requests) {
+  return async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    return { ok: true, status: 201, json: async () => ({ id: body.path.endsWith(".mp4") ? "art-mp4" : "art-srt" }) };
+  };
+}
+
+async function settle(svc, result) {
+  const s = structured(result);
+  return s.jobId && s.state === "running"
+    ? structured(await svc.call("video_job_status", { jobId: s.jobId, waitSec: 5 }))
+    : s;
+}
+
+const FAILING_AUDIT = {
+  pass: false,
+  declared: true,
+  registry: { source: "ditto", fetchedAt: "2026-12-07T00:00:00Z" },
+  flags: [{ key: "beta_flag", status: "uncovered", shownIn: ["s1"] }],
+  issues: ["beta_flag is not GA and is shown in s1 without a beta lower-third or a recorded override"],
+};
+const PASSING_AUDIT = {
+  pass: true,
+  declared: true,
+  registry: { source: "ditto" },
+  flags: [{ key: "beta_flag", status: "override", override: { reason: "Launch day" } }],
+  issues: [],
+};
+
+test("video_deliver refuses a public cut while its flag audit fails", async (t) => {
+  const requests = [];
+  let audit = FAILING_AUDIT;
+  const engine = fakeEngine({ qa: async () => ({ pass: true, flagAudit: audit }) });
+  const { svc } = await service(t, { engine, fetchImpl: libraryFetch(requests) });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  writeManifest(svc, { output: "launch.mp4", visibility: "public", flags: ["beta_flag"], scenes: [] });
+  seedCut(svc);
+
+  const refused = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(refused.code ?? refused.error?.code, "video_flag_audit_failed");
+  assert.match(JSON.stringify(refused), /beta_flag is not GA/);
+  assert.equal(requests.length, 0, "nothing uploads");
+  // The audit reads the Ditto registry, so qa got the token by env only.
+  const qaCall = engine.calls.find((c) => c.op === "qa");
+  assert.equal(qaCall.ctx.extraEnv.DITTO_TOKEN, TOKEN);
+  assert.deepEqual(qaCall.ctx.secrets, [TOKEN]);
+
+  // With an override recorded the same cut delivers, audit attached.
+  audit = PASSING_AUDIT;
+  writeManifest(svc, {
+    output: "launch.mp4",
+    visibility: "public",
+    flags: { used: ["beta_flag"], overrides: [{ key: "beta_flag", reason: "Launch day" }] },
+    scenes: [],
+  });
+  const done = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(done.state, "succeeded");
+  assert.equal(done.visibility, "public");
+  assert.equal(done.flagAudit.pass, true);
+  assert.deepEqual(requests[0].metadata.flagAudit.flags, [{ key: "beta_flag", status: "override", override: { reason: "Launch day" } }]);
+  assert.equal(requests[0].metadata.visibility, "public");
+});
+
+test("a public cut must declare its flags; private and Library delivery attach a failing audit", async (t) => {
+  const requests = [];
+  const engine = fakeEngine({ qa: async () => ({ flagAudit: { ...PASSING_AUDIT, declared: false, flags: [] } }) });
+  const { svc } = await service(t, { engine, fetchImpl: libraryFetch(requests) });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  writeManifest(svc, { output: "launch.mp4", visibility: "public", scenes: [] });
+  seedCut(svc);
+  const undeclared = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(undeclared.code ?? undeclared.error?.code, "video_flag_audit_failed");
+  assert.match(JSON.stringify(undeclared), /declare the flags/);
+  // No flags block: the audit reads no registry, so qa never sees the token.
+  assert.equal(engine.calls.find((c) => c.op === "qa").ctx.extraEnv, undefined);
+
+  for (const visibility of ["library", undefined]) {
+    const failing = fakeEngine({ qa: async () => ({ flagAudit: FAILING_AUDIT }) });
+    const run = await service(t, { engine: failing, fetchImpl: libraryFetch(requests) });
+    run.svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+    writeManifest(run.svc, { output: "launch.mp4", ...(visibility ? { visibility } : {}), flags: ["beta_flag"], scenes: [] });
+    seedCut(run.svc);
+    const done = await settle(run.svc, await run.svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+    assert.equal(done.state, "succeeded", JSON.stringify(done));
+    assert.equal(done.visibility, visibility ?? "private");
+    assert.equal(done.flagAudit.pass, false);
+    assert.equal(requests.at(-1).metadata.flagAudit.issues.length, 1);
+  }
+
+  // A private cut whose audit cannot run still delivers, saying why.
+  const broken = fakeEngine({ qa: async () => Promise.reject(new Error("uv is not installed")) });
+  const run = await service(t, { engine: broken, fetchImpl: libraryFetch(requests) });
+  run.svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  seedCut(run.svc);
+  const done = await settle(run.svc, await run.svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(done.state, "succeeded");
+  assert.deepEqual(done.flagAudit.issues, ["uv is not installed"]);
+});
+
+test("video_cut_qa reports visibility and the flag audit", async (t) => {
+  const engine = fakeEngine({ qa: async () => ({ lufs: -16, flagAudit: FAILING_AUDIT, pass: true }) });
+  const { svc } = await service(t, { engine });
+  writeManifest(svc, { output: "launch.mp4", visibility: "public", flags: { used: ["x"], registry: { source: "growthbook", file: "f.json" } }, scenes: [] });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  const r = structured(await svc.call("video_cut_qa", { slug: "launch" }));
+  assert.equal(r.visibility, "public");
+  assert.equal(r.flagAudit.pass, false);
+  // GrowthBook reads a committed file: no token.
+  assert.equal(engine.calls.find((c) => c.op === "qa").ctx.extraEnv, undefined);
+});
