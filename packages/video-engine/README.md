@@ -106,6 +106,14 @@ Each step has exactly one action:
   },
   { "type": "12", "into": { "label": "Quantity" }, "clear": true },
   { "select": { "label": "Client" }, "option": "Tidewater Ceramics" },
+  {
+    "upload": { "role": "button", "name": "choose a file" },
+    "file": {
+      "name": "export.zip",
+      "mimeType": "application/zip",
+      "sizeBytes": 41943040
+    }
+  },
   { "hold": 800 },
   { "scroll": { "text": "Result" }, "block": "center" },
   { "ev": "success" },
@@ -116,7 +124,12 @@ Each step has exactly one action:
 A target is one of `{role, name?, exact?}`, `{text, exact?}`, `{label}`,
 `{placeholder}`, `{testId}` or `{css}`, with an optional `nth` (default: the
 first match). `select` chooses an option of a native `<select>` by its label,
-and `type` with `clear` empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
+`upload` clicks the control that opens a file chooser and answers the
+chooser with a generated file (`name`, optional `mimeType` and `sizeBytes`
+of zero bytes, at most 256 MiB); it never reads a path, so the file name is a
+plain name and the content is filler. Use it when the app under test only
+reads the file's name and size, as a simulator mock does. `type` with `clear`
+empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,
 `success`, `card`, `answer`, `message`); `url` navigates inside the simulator
 and logs the address bar change (`show`, default host + path). A scene also
 logs the new address (host + path) whenever the page changes path by itself,
