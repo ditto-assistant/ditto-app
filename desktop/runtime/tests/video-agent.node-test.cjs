@@ -221,7 +221,8 @@ test("records short scenes and locator failures in the metrics", async () => {
     ]),
   );
   try {
-    const m = (await runnerFor(world, { local }).run(STORYBOARD)).metrics;
+    const m = (await runnerFor(world, { local, settings: { mode: "local" } }).run(STORYBOARD)).metrics;
+    assert.equal(m.nudges, 2);
     assert.equal(m.outcome, "finished");
     assert.equal(m.success, false);
     assert.equal(m.cutQaPass, false);
@@ -329,6 +330,24 @@ test("falls back when the local model does not converge within its turn budget",
     assert.equal(m.fallback.reason, "local_no_progress");
     assert.equal(m.localTurns, 4);
     assert.equal(m.success, true);
+  } finally {
+    await local.close();
+    await frontier.close();
+  }
+});
+
+test("an unverified finish is sent back, then falls back in auto mode", async () => {
+  const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
+  // Claims success without ever building or running QA.
+  const local = await fakeModel(() => ({ role: "assistant", content: "All done, QA passed." }));
+  const frontier = await fakeModel(scripted(GOOD_SCRIPT));
+  try {
+    const result = await runnerFor(world, { local, frontier }).run(STORYBOARD);
+    const m = result.metrics;
+    assert.equal(m.fallback.reason, "local_unverified_finish");
+    assert.equal(m.localTurns, 2);
+    assert.equal(m.success, true);
+    assert.ok(result.transcript.some((msg) => msg.role === "user" && /^Not done yet/.test(msg.content)));
   } finally {
     await local.close();
     await frontier.close();

@@ -52,7 +52,12 @@ the local endpoint:
 - misses the per-call timeout (`local_timeout`);
 - emits `maxParseFailures` unusable tool calls (`local_tool_parse`);
 - repeats the same failing call three times (`local_stuck`);
-- has no QA-passing cut after `localTurnBudget` turns (`local_no_progress`).
+- has no QA-passing cut after `localTurnBudget` turns (`local_no_progress`);
+- claims to be done a second time without a passing `cut_qa` on the current
+  cut and full narration coverage (`local_unverified_finish`).
+
+The runner never accepts an unverified finish: it sends the model back with
+what is missing, up to twice, whichever model is running.
 
 The transcript carries over, minus the malformed turn. Quality is the same;
 only cost differs. Mode `local` disables fallback (for eval), and mode

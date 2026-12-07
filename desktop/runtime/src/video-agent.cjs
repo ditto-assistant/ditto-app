@@ -46,6 +46,17 @@ const MAX_ESCALATION_CONTEXT = 12000;
 const MAX_STORYBOARD_BYTES = 64 * 1024;
 const MAX_EPISODES_KEPT = 20;
 const STUCK_REPEATS = 3;
+// Times the runner sends a model back to work after an unverified finish.
+const MAX_NUDGES = 2;
+const MUTATING_TOOLS = new Set([
+  "manifest_update",
+  "scene_write",
+  "scene_record",
+  "voice_render",
+  "music_render",
+  "cut_build",
+  "sim_control",
+]);
 const TARGET_LUFS = -16;
 const LUFS_TOLERANCE = 0.5;
 const DEFAULT_VO_OFFSET = 0.5;
@@ -713,6 +724,7 @@ class Episode {
     this.lastLocatorFailures = null;
     this.lastQa = null;
     this.qaRuns = 0;
+    this.nudges = 0;
     this.usage = { local: { prompt: 0, completion: 0 }, frontier: { prompt: 0, completion: 0 } };
     this.error = null;
     this.result = null;
@@ -781,7 +793,15 @@ class Episode {
         if (calls.length === 0 && failures.length === 0) {
           finalText = typeof message.content === "string" ? message.content : "";
           messages.push({ role: "assistant", content: finalText });
-          break;
+          // A finish is accepted only when the current cut passed cut_qa
+          // and every scene covers its narration.
+          const unmet = this.unmetGoal();
+          if (!unmet || this.nudges >= MAX_NUDGES) break;
+          this.nudges += 1;
+          if (this.engine === "local" && this.settings.mode === "auto" && this.nudges > 1)
+            this.failOver("local_unverified_finish", unmet);
+          messages.push({ role: "user", content: `Not done yet: ${unmet} Continue with the tools.` });
+          continue;
         }
         messages.push(assistantRecord(message, calls, failures));
         for (const failure of failures)
@@ -928,6 +948,16 @@ class Episode {
     }
   }
 
+  // Why the episode is not done, or null when it is.
+  unmetGoal() {
+    if (!this.lastQa) return "run cut_build and cut_qa on the current inputs.";
+    if (!qaPassed(this.lastQa)) return "cut_qa does not pass; fix what it reports, rebuild and run cut_qa again.";
+    const short = timingReport(this.project).filter((row) => row.ok !== true);
+    if (short.length)
+      return `scenes ${short.map((row) => row.scene).join(", ")} do not cover their narration (actionSec < voSec); add holds, record, rebuild and QA.`;
+    return null;
+  }
+
   failOver(reason, detail) {
     this.engine = "frontier";
     this.fallback = { reason, detail, atTurn: this.turns };
@@ -1009,6 +1039,9 @@ class Episode {
       if (spec.name === "cut_qa") {
         this.qaRuns += 1;
         this.lastQa = structured;
+      } else if (MUTATING_TOOLS.has(spec.name)) {
+        // The last QA no longer describes the cut.
+        this.lastQa = null;
       }
       if (spec.name === "scene_record" || spec.name === "voice_render" || spec.name === "cut_build")
         extra.timing = timingReport(this.project);
@@ -1086,6 +1119,7 @@ class Episode {
       frontierTurns: this.frontierTurns,
       toolCalls: this.toolCalls,
       parseFailures: this.parseFailures,
+      nudges: this.nudges,
       recoveredToolCalls: this.recoveredCalls,
       tokens: this.usage,
       wallSec: round2((this.runner.now() - this.startedAt) / 1000),
