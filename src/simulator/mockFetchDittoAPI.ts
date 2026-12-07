@@ -142,6 +142,7 @@ import { getSimulatorGoogleStatus } from "./mockGoogleState"
 import {
   isEmptyAccountScenario,
   isNewUserScenario,
+  simulatorDemoMode,
   simulatorScenario,
   simulatorTermsState,
 } from "./simulatorScenario"
@@ -183,6 +184,10 @@ import {
   demoPersonaGraph,
   isDemoPersonaPair,
 } from "./demoMemoryPersona"
+import {
+  demoChatGPTImported,
+  demoChatGPTImportInsight,
+} from "./demoChatGPTImport"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -7590,7 +7595,11 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: simulatorInsightReport,
+      // `?demo` after a ChatGPT import: the persona's own report.
+      body:
+        simulatorDemoMode() && demoChatGPTImported()
+          ? demoChatGPTImportInsight(simulatorTimestamp)
+          : simulatorInsightReport,
     }
   }
 

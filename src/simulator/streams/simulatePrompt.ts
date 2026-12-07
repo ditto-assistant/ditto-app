@@ -17,6 +17,10 @@ import {
   demoPersonaAboutMeReply,
   demoPersonaSeedMemories,
 } from "@/simulator/demoMemoryPersona"
+import {
+  demoChatGPTImported,
+  demoChatGPTSeedMemories,
+} from "@/simulator/demoChatGPTImport"
 import { isSimulatorPairDeleted } from "@/simulator/routes/memoryFixtures"
 import {
   isWorkflowFromChatPrompt,
@@ -205,10 +209,15 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // demo persona's memories that still exist, with the ones it recalled as
   // the backend's `seed.memories`, so deleting a memory changes the answer.
   const aboutMe = demoMemoryPersonaActive()
-    ? demoPersonaAboutMeReply(inputText, isSimulatorPairDeleted)
+    ? demoPersonaAboutMeReply(inputText, isSimulatorPairDeleted, {
+        chatGPTImported: demoChatGPTImported(),
+      })
     : null
   if (aboutMe) {
-    const seedMemories = demoPersonaSeedMemories(aboutMe.recalled)
+    const seedMemories = [
+      ...demoChatGPTSeedMemories(aboutMe.recalled),
+      ...demoPersonaSeedMemories(aboutMe.recalled),
+    ]
     opts.onChatEmote?.({
       mood: "thinking",
       phase: "prompt",

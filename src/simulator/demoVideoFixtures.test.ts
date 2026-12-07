@@ -13,6 +13,11 @@ import {
   isDemoPersonaPair,
 } from "./demoMemoryPersona"
 import {
+  DEMO_CHATGPT_IMPORTED_PAIRS,
+  demoChatGPTImported,
+  demoChatGPTSeedMemories,
+} from "./demoChatGPTImport"
+import {
   isShareMemoryFriendScenario,
   isShareMemoryScenario,
   shareMemoryTurn,
@@ -88,6 +93,53 @@ describe("demo memory persona", () => {
     expect(deleted?.text).not.toContain("Austin")
     expect(deleted?.recalled).not.toContain(DEMO_AUSTIN_PAIR)
     expect(demoPersonaAboutMeReply("hello", () => false)).toBeNull()
+  })
+})
+
+describe("?demo ChatGPT import", () => {
+  it("answers from the imported history once the import is in", () => {
+    const ask = "What do you know about me?"
+    const before = demoPersonaAboutMeReply(ask, () => false)
+    const after = demoPersonaAboutMeReply(ask, () => false, {
+      chatGPTImported: true,
+    })
+    expect(before?.text).not.toContain("ChatGPT")
+    expect(after?.text).toContain("ChatGPT history")
+    expect(after?.text).toContain("Fernway")
+    expect(after?.recalled.slice(0, 3)).toEqual(
+      DEMO_CHATGPT_IMPORTED_PAIRS.map((pair) => pair.id)
+    )
+    expect(demoChatGPTSeedMemories(after?.recalled ?? [])).toHaveLength(3)
+  })
+
+  it("previews and commits two years of chats only in ?demo", async () => {
+    const { passportRoutes, resetSimulatorPassportJobs } =
+      await import("./routes/connectionsPassport")
+    const { createRouter } = await import("./routes/router")
+    const run = async (search: string) => {
+      setSearch(search)
+      resetSimulatorPassportJobs()
+      const call = createRouter(passportRoutes)
+      const form = new FormData()
+      form.set("file", new Blob(["{}"]), "export.zip")
+      const job = call("/api/v5/passport/import?vendor=chatgpt", "POST", form)
+        ?.body as { id: string }
+      const preview = call(`/api/v5/passport/jobs/${job.id}`, "GET", null)
+        ?.body as { counts: { memories: number }; sample: { title: string }[] }
+      call(`/api/v5/passport/jobs/${job.id}/commit`, "POST", {})
+      const done = call(`/api/v5/passport/jobs/${job.id}`, "GET", null)
+        ?.body as { status: string; skipped: number }
+      return { preview, done, imported: demoChatGPTImported() }
+    }
+    const demo = await run("?demo")
+    expect(demo.preview.counts.memories).toBe(842)
+    expect(demo.preview.sample[0]?.title).toBe("Fernway onboarding critique")
+    expect(demo.done).toMatchObject({ status: "done", skipped: 0 })
+    expect(demo.imported).toBe(true)
+    const plain = await run("")
+    expect(plain.preview.counts.memories).toBe(128)
+    expect(plain.done.skipped).toBe(4)
+    expect(plain.imported).toBe(false)
   })
 })
 
