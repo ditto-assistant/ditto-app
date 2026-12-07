@@ -53,6 +53,9 @@ const LOCKFILES = [
 
 const SETTINGS_FILE = "video-studio.json";
 
+// The engine's voice provider registry (packages/video-engine/python/tts.py REGISTRY).
+const VOICE_PROVIDERS = Object.freeze(["elevenlabs", "ditto", "google", "kokoro"]);
+const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const strProp = (description, extra = {}) => ({ type: "string", description, ...extra });
 const SLUG_PROP = strProp("Video project slug: lowercase letters, digits and dashes.", {
   pattern: SLUG.source,
@@ -141,6 +144,18 @@ const TOOL_DEFS = [
     description: "Render the narration with Ditto TTS. Bills the user's credits.",
     properties: { slug: SLUG_PROP, repo: REPO_PROP },
     required: ["slug"],
+  },
+  {
+    name: "video_voice_list",
+    mode: "sync",
+    readOnly: true,
+    description:
+      "Voices per narration provider (the manifest's tts.provider and tts.voiceId), with each provider's models and capabilities. Providers that need the user's own key report it as unavailable.",
+    properties: {
+      provider: { type: "string", enum: [...VOICE_PROVIDERS], description: "Only this provider." },
+      language: strProp("Optional BCP-47 language filter, e.g. en-US.", { pattern: LANGUAGE.source }),
+    },
+    required: [],
   },
   {
     name: "video_music_render",
@@ -503,6 +518,24 @@ async function fingerprintDir(dir, limit = 2000) {
   return sha256(entries.join("\n"));
 }
 
+// What a build reads from the work dir: each recorded scene's frames.json
+// and events.json (rewritten by every recording) and the rendered audio. A
+// new recording or voice/music render must start a new build, not attach to
+// the last one.
+async function fingerprintWork(workDir) {
+  const entries = [];
+  const recDir = path.join(workDir, "rec");
+  const scenes = await fsp.readdir(recDir, { withFileTypes: true }).catch(() => []);
+  for (const scene of scenes.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const name of ["frames.json", "events.json"]) {
+      const stat = await fsp.stat(path.join(recDir, scene.name, name)).catch(() => null);
+      if (stat) entries.push(`rec/${scene.name}/${name}:${stat.size}:${Math.floor(stat.mtimeMs)}`);
+    }
+  }
+  entries.push(`audio:${await fingerprintDir(path.join(workDir, "audio"))}`);
+  return sha256(entries.join("\n"));
+}
+
 // A committed symlink at a project input would let the engine read, or Video
 // Studio write, a file outside the project. Refuse it.
 async function refuseLinkedInputs(projectDir) {
@@ -811,6 +844,8 @@ class VideoService {
         return this.sceneRecord(args);
       case "video_voice_render":
         return this.voiceRender(args);
+      case "video_voice_list":
+        return textResult(await this.voiceList(args));
       case "video_music_render":
         return this.musicRender(args);
       case "video_cut_build":
@@ -1410,10 +1445,19 @@ class VideoService {
     this.requireDeps(["video-engine", "chromium"]);
     const { journal } = await this.simScratch(sim);
     const inputs = await fingerprintDir(project.projectDir);
+    // The journal is the simulator state the recording replays (flags,
+    // overrides, …). A control call after a finished recording must record
+    // again, not attach to the old job.
+    // A sim stop can remove the journal between any check and the read, so
+    // a missing file is simply "no state", read in one step.
+    const simState = await fsp.readFile(journal).then(sha256, (e) => {
+      if (e && e.code === "ENOENT") return null;
+      throw e;
+    });
     const job = await this.startJob(
       "video_scene_record",
       `${project.repo}#${project.slug}`,
-      { simId: sim.id, scenes: args.scenes ?? null, inputs },
+      { simId: sim.id, scenes: args.scenes ?? null, inputs, simState },
       async ({ signal, progress }) => {
         // A cancel that landed before this callback ran has no event left to
         // fire, so check first.
@@ -1490,6 +1534,19 @@ class VideoService {
     return this.jobResult(job);
   }
 
+  // Lists voices without a project and without the user's token: the engine
+  // sees no credentials (childEnv), so only local and proxy providers list
+  // voices; BYOK providers come back unavailable with what they need.
+  async voiceList(args) {
+    if (args.provider !== undefined && !VOICE_PROVIDERS.includes(args.provider))
+      fail("video_invalid_arguments", `provider must be one of: ${VOICE_PROVIDERS.join(", ")}.`);
+    if (args.language !== undefined && (typeof args.language !== "string" || !LANGUAGE.test(args.language)))
+      fail("video_invalid_arguments", "language must be a BCP-47 code such as en-US.");
+    this.requireDeps(["video-engine", "uv"]);
+    const result = await this.quickEngine("voices", { provider: args.provider, language: args.language });
+    return { providers: Array.isArray(result.providers) ? result.providers : [] };
+  }
+
   async musicRender(args) {
     if (args.strudel !== undefined && (typeof args.strudel !== "string" || args.strudel.length > 60000))
       fail("video_invalid_arguments", "strudel must be Strudel code under 60 KB.");
@@ -1543,10 +1600,11 @@ class VideoService {
     // the picture it already has.
     this.requireDeps(audioOnly ? ["video-engine", "uv", "ffmpeg"] : ["video-engine", "uv", "ffmpeg", "chromium"]);
     const inputs = await fingerprintDir(project.projectDir);
+    const work = await fingerprintWork(project.workDir);
     const job = await this.startJob(
       "video_cut_build",
       `${project.repo}#${project.slug}`,
-      { audioOnly, inputs },
+      { audioOnly, inputs, work },
       async ({ signal, progress }) => {
         if (!audioOnly)
           await this.engine.engine(

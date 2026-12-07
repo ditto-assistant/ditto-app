@@ -5,12 +5,14 @@
  *   video-engine <command> <project-dir> [--manifest <path>] [--work <dir>]
  *                [--json] [command options]
  *   video-engine sim-snapshot|sim-control --sim-url <url> [--json] [options]
+ *   video-engine voices [--provider <id>] [--language <code>] [--key-file <path>] [--json]
  *
  * With --json, every child's output goes to stderr and stdout carries exactly
  * one JSON line: {ok: true, command, engineVersion, project, manifest, work,
  * result} or {ok: false, command, engineVersion, error: {code, message,
- * exitCode}}. Secrets (DITTO_TOKEN, ELEVENLABS_API_KEY) pass through the
- * environment only, never as arguments.
+ * exitCode}}. Secrets (DITTO_TOKEN, ELEVENLABS_API_KEY,
+ * GOOGLE_TTS_ACCESS_TOKEN) pass through the environment or --key-file only,
+ * never as arguments.
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
@@ -120,6 +122,11 @@ const COMMANDS = {
   },
   reframe: { flags: [], values: ["--aspect"], required: ["--aspect"] },
   thumbnail: { flags: [], values: ["--at"] },
+  voices: {
+    flags: [],
+    values: ["--provider", "--language", "--key-file"],
+    project: false,
+  },
 } as const satisfies Record<string, Spec>
 type Command = keyof typeof COMMANDS
 const spec = (c: Command): Spec => COMMANDS[c]
@@ -140,6 +147,7 @@ commands:
 
   video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
   video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
+  video-engine voices       [--provider <id>] [--language <code>] [--key-file <path>]   voices per provider
 
 --scenario opens every simulator page with ?scenario=S (letters, digits, - and _).
 
@@ -217,6 +225,18 @@ export function parseArgs(argv: string[]): Args {
     )
   }
   if (
+    values["--provider"] !== undefined &&
+    !/^[a-z][a-z0-9_-]{0,31}$/.test(values["--provider"])
+  ) {
+    throw new EngineError("usage", "--provider must be a provider id", 2)
+  }
+  if (
+    values["--language"] !== undefined &&
+    !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(values["--language"])
+  ) {
+    throw new EngineError("usage", "--language must be a BCP-47 code", 2)
+  }
+  if (
     values["--scenario"] !== undefined &&
     !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(values["--scenario"])
   ) {
@@ -289,6 +309,91 @@ function run(
       done(code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1))
     )
   })
+}
+
+/** Runs cmd and returns its stdout; stderr goes where run() sends it. */
+function capture(
+  cmd: string[],
+  json: boolean
+): Promise<{ code: number; stdout: string }> {
+  return new Promise((done, fail) => {
+    const child = spawn(cmd[0], cmd.slice(1), {
+      stdio: ["ignore", "pipe", json ? 2 : "inherit"],
+      env: process.env,
+    })
+    let stdout = ""
+    child.stdout?.setEncoding("utf8")
+    child.stdout?.on("data", (d: string) => (stdout += d))
+    child.on("error", fail)
+    child.on("close", (code, signal) =>
+      done({
+        code: code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1),
+        stdout,
+      })
+    )
+  })
+}
+
+export interface VoiceList {
+  providers: {
+    id: string
+    name: string
+    where: "local" | "proxy" | "byok"
+    available: boolean
+    voices: { id: string; name: string }[]
+    error?: string
+  }[]
+}
+
+/** voices without --json: one block per provider. */
+export function formatVoices(list: VoiceList): string {
+  return list.providers
+    .map((p) => {
+      const head = `${p.id} (${p.name}, ${p.where})`
+      if (!p.available) return `${head}: ${p.error ?? "unavailable"}`
+      const rows = p.voices.map((v) =>
+        v.name && v.name !== v.id ? `  ${v.id}  ${v.name}` : `  ${v.id}`
+      )
+      return [`${head}: ${p.voices.length} voice(s)`, ...rows].join("\n")
+    })
+    .join("\n\n")
+}
+
+async function executeVoices(a: Args): Promise<VoiceList> {
+  need("uv")
+  const opt = (flag: string) =>
+    a.values[flag] ? [flag, a.values[flag]] : ([] as string[])
+  const { code, stdout } = await capture(
+    [
+      ...PYTHON,
+      resolve(PY_DIR, "tts.py"),
+      "voices",
+      ...opt("--provider"),
+      ...opt("--language"),
+      ...opt("--key-file"),
+    ],
+    a.json
+  )
+  const line = stdout.trim().split("\n").pop() ?? ""
+  let list: VoiceList | null = null
+  try {
+    list = JSON.parse(line) as VoiceList
+  } catch {
+    list = null
+  }
+  if (code !== 0) {
+    const why = list?.providers?.find((p) => p.error)?.error
+    throw new EngineError(
+      code === 2 && why ? "voices_unavailable" : "step_failed",
+      why ?? `voices exited with code ${code}`,
+      code
+    )
+  }
+  if (!list || !Array.isArray(list.providers)) {
+    throw new EngineError("result_missing", "voices printed no voice list")
+  }
+  if (!a.json) console.log(formatVoices(list))
+  return list
 }
 
 function readJSON<T>(path: string): T {
@@ -480,6 +585,7 @@ function confineManifest(a: Args, m: Manifest) {
 }
 
 async function execute(a: Args): Promise<unknown> {
+  if (a.command === "voices") return executeVoices(a)
   if (spec(a.command).project === false) return executeSim(a)
   if (a.command === "scene-compile") {
     try {

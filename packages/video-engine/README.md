@@ -1,7 +1,7 @@
 # @heyditto/video-engine
 
 The engine behind narrated product demo videos: a Playwright recorder, voice
-(ElevenLabs, Ditto or Kokoro), browser-frame rendering, and a numpy mix and
+(a registry of providers: ElevenLabs, Ditto, Google Cloud TTS or Kokoro), browser-frame rendering, and a numpy mix and
 ffmpeg build to a mastered MP4 with an SRT. The `demo-video` agent skill
 (`.agents/skills/demo-video/SKILL.md`) is the how-to; this package is the code.
 Ditto Desktop runs the same CLI for Video Studio.
@@ -39,6 +39,7 @@ bunx playwright install chromium
 video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json] [options]
 video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S] [--json]
 video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S] [--json]
+video-engine voices [--provider <id>] [--language <code>] [--key-file <path>] [--json]
 video-engine --version
 ```
 
@@ -217,6 +218,7 @@ arguments or in the manifest, and are never printed or written.
 - `ELEVENLABS_API_KEY` for `"provider": "elevenlabs"` (or `auto`).
 - `DITTO_TOKEN`, the signed-in user's token, for `"provider": "ditto"`, with
   `DITTO_API_BASE` (default `https://api.heyditto.ai`).
+- `GOOGLE_TTS_ACCESS_TOKEN`, an OAuth access token, for `"provider": "google"`.
 
 ## Ditto TTS provider
 
@@ -233,13 +235,64 @@ Authorization: Bearer $DITTO_TOKEN
      "alignment": {"characters": [], "characterStartTimesSeconds": [], "characterEndTimesSeconds": []}}
 ```
 
-`modelId` and `settings` are sent only when the manifest sets them. The
+`modelId` is always sent: the manifest's `model`, or `eleven_multilingual_v2`
+(the backend's default). The endpoint prices and accepts only
+`eleven_multilingual_v2`, `eleven_v4`, `eleven_v4_turbo`, `eleven_v3`,
+`eleven_v3_conversational` and `eleven_flash_v2_5`, so any other `model`
+(including in `lines`) stops the run before any call, and a 400
+`tts_model_unsupported` says which models to use. A manifest without `model`
+keeps the cache key it had before, so its cached takes still hit. `settings`
+is sent only when the manifest sets one. The
 manifest's `stability`, `similarity`, `style`, `speed` and `speakerBoost` map
 to the `settings` keys above. Takes are cached in `<work>/audio/tts-cache/`
 like ElevenLabs takes. The provider is part of the cache key, so a Ditto
 manifest never reuses an ElevenLabs take. `--cache-only`, `fallback` and the
 rule that a cut never mixes voices work as they do for ElevenLabs. Failures show
 only the error body's `code` and `ref`, never its message.
+
+## Voice providers
+
+`tts.py` holds a provider registry (`REGISTRY`). Each provider has an `id`,
+`where` (`local`, `proxy` or `byok`), `capabilities` (`alignment`, `ssml`,
+`cloning`, `languages`, `cached`), `list_voices` and `synthesize`, which
+returns the audio and, when the provider has it, per-character alignment.
+
+| `id`         | where | Credential                                                | Cached | Alignment |
+| ------------ | ----- | --------------------------------------------------------- | ------ | --------- |
+| `elevenlabs` | byok  | `ELEVENLABS_API_KEY` (`ELEVENLABS_BASE_URL`)              | yes    | yes       |
+| `ditto`      | proxy | `DITTO_TOKEN` (`DITTO_API_BASE`), billed to Ditto credits | yes    | yes       |
+| `google`     | byok  | `GOOGLE_TTS_ACCESS_TOKEN` (`GOOGLE_TTS_BASE_URL`)         | yes    | no        |
+| `kokoro`     | local | none                                                      | no     | no        |
+
+- **Swapping providers is a manifest change.** Set `tts.provider` and a
+  `voiceId` (and `model`) the new provider knows; nothing else changes.
+- **A cut never mixes voices.** The provider is chosen once (a line-level
+  `provider` is refused). `fallback` must name a local provider (`kokoro`),
+  and it replaces every line or the run fails. It never replaces cached takes.
+- **Cache keys** hash the provider, text, voice, model, settings and format.
+  ElevenLabs and Ditto keys are the same as before the registry.
+- **Keys** travel only in request headers and are redacted from every message.
+
+`video-engine voices` prints each provider's voices (`--json`:
+`{providers: [{id, name, where, capabilities, credential, models?, note?,
+available, voices: [{id, name, …}], error?}]}`). A provider without its
+credential is listed as unavailable with what it needs; with `--provider`,
+that is an error (`voices_unavailable`, exit 2). Ditto Desktop's
+`video_voice_list` runs it without any credentials.
+
+### Google Cloud Text-to-Speech
+
+`"tts": {"provider": "google", "voiceId": "en-US-Chirp3-HD-Charon"}` calls
+`POST https://texttospeech.googleapis.com/v1/text:synthesize` with LINEAR16
+output (WAV). `voiceId` is a Google voice name, and `languageCode` defaults to
+its locale. `model` maps to `voice.modelName`, `speed` to `speakingRate`
+(0.25 to 2.0), and `pitch`, `volumeGainDb` and `sampleRate` to `audioConfig`.
+`"ssml": true` sends the line as SSML. The token is an OAuth access token, for
+example from `gcloud auth print-access-token`, sent as `Authorization:
+Bearer`. `GOOGLE_CLOUD_QUOTA_PROJECT` is sent as `x-goog-user-project` when
+set. Google was chosen over OpenAI TTS because OpenAI's `/v1/audio/speech`
+models (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) are scheduled to shut down on
+2027-01-06. v1 returns no timings, so captions pause-snap.
 
 ## Tests
 
@@ -252,7 +305,7 @@ The Desktop-command tests drive a stand-in simulator (`src/fixtures/fake-sim.ts`
 with real Chromium and build a contact sheet from an ffmpeg test clip; they
 skip only when Chromium or ffmpeg is missing.
 
-The Python suite covers TTS cache keys and key hygiene for both cloud
-providers, the mix, mastering, stems, captions, `--audio-only` guards, QA
+The Python suite covers the voice provider registry, TTS cache keys
+(pinned for ElevenLabs and Ditto) and key hygiene for every cloud provider, the mix, mastering, stems, captions, `--audio-only` guards, QA
 checks, and an exact match with the original mix when the newer manifest
 blocks are absent.
