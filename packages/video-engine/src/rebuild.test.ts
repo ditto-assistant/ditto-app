@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { headlessShellDir } from "./chromium"
 import { actionTimeout } from "./record-lib"
 import {
   committedVideos,
@@ -334,5 +335,22 @@ describe("recorder hooks", () => {
       { scene: "a", action: "click", locator: "getByText('x')", message: "m" },
     ])
     expect(readLocatorFailures(work, ["b"], "locator-failure.json")).toEqual([])
+  })
+})
+
+describe("chromium", () => {
+  test("a headless-shell-only install counts", () => {
+    const root = mkdtempSync(join(tmpdir(), "pw-browsers-"))
+    mkdirSync(join(root, "chromium_headless_shell-1243/chrome-linux"), {
+      recursive: true,
+    })
+    const full = join(root, "chromium-1243/chrome-linux/chrome")
+    expect(headlessShellDir(full)).toBe(
+      join(root, "chromium_headless_shell-1243")
+    )
+    expect(
+      headlessShellDir(join(root, "chromium-999/chrome-linux/chrome"))
+    ).toBeNull()
+    expect(headlessShellDir("/usr/bin/chromium")).toBeNull()
   })
 })

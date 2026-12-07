@@ -40,7 +40,7 @@ playwright_cli() {
 chromium_ok() {
   have bun || return 1
   [ -n "$(playwright_cli)" ] || return 1
-  (cd "$engine" && bun --no-install -e 'const {chromium}=await import("playwright");const p=chromium.executablePath();process.exit(p&&require("node:fs").existsSync(p)?0:1)') >/dev/null 2>&1
+  (cd "$engine" && bun --no-install -e 'const {chromiumInstalled}=await import("./src/chromium.ts");process.exit((await chromiumInstalled())?0:1)') >/dev/null 2>&1
 }
 
 python_ok() {
@@ -119,8 +119,9 @@ fi
 
 if ! chromium_ok; then
   need_root "Chromium's system libraries"
-  log "Playwright Chromium and its system libraries"
-  node "$(playwright_cli)" install --with-deps chromium >/dev/null
+  # The engine only launches headless, so the headless shell is enough.
+  log "Playwright Chromium (headless shell) and its system libraries"
+  node "$(playwright_cli)" install --with-deps --only-shell chromium >/dev/null
 fi
 
 if ! python_ok; then
