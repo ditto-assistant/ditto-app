@@ -51,7 +51,8 @@ the local endpoint:
 - is unreachable or answers an HTTP error (`local_unreachable`);
 - misses the per-call timeout (`local_timeout`);
 - emits `maxParseFailures` unusable tool calls (`local_tool_parse`);
-- repeats the same failing call three times (`local_stuck`).
+- repeats the same failing call three times (`local_stuck`);
+- has no QA-passing cut after `localTurnBudget` turns (`local_no_progress`).
 
 The transcript carries over, minus the malformed turn. Quality is the same;
 only cost differs. Mode `local` disables fallback (for eval), and mode
@@ -61,13 +62,13 @@ only cost differs. Mode `local` disables fallback (for eval), and mode
 
 A Desktop setting in `userData/video-agent.json`:
 
-| Field                                            | Default                                                       |
-| ------------------------------------------------ | ------------------------------------------------------------- |
-| `baseUrl`                                        | `http://127.0.0.1:11434/v1` (Ollama). Loopback `http://` only |
-| `model`                                          | empty: the endpoint's first listed chat model                 |
-| `frontierModel`                                  | `anthropic/claude-sonnet-5.5`                                 |
-| `mode`                                           | `auto` (local with fallback), `local`, `frontier`             |
-| `callTimeoutSec`, `maxParseFailures`, `maxTurns` | 180, 3, 80                                                    |
+| Field                                                               | Default                                                       |
+| ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `baseUrl`                                                           | `http://127.0.0.1:11434/v1` (Ollama). Loopback `http://` only |
+| `model`                                                             | empty: the endpoint's first listed chat model                 |
+| `frontierModel`                                                     | `anthropic/claude-sonnet-5.5`                                 |
+| `mode`                                                              | `auto` (local with fallback), `local`, `frontier`             |
+| `callTimeoutSec`, `maxParseFailures`, `maxTurns`, `localTurnBudget` | 180, 3, 80, 40                                                |
 
 Capability IPC (`desktop/capabilities.ts`): `videoStudio.agent-status`,
 `videoStudio.set-agent-settings`, `videoStudio.run-local` (an approved

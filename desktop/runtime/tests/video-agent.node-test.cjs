@@ -319,6 +319,22 @@ test("falls back when the local model repeats the same failing call", async () =
   }
 });
 
+test("falls back when the local model does not converge within its turn budget", async () => {
+  const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
+  // Valid calls that never finish the cut.
+  const local = await fakeModel(() => calls(call("sim_snapshot", { route: "/invoices" })));
+  const frontier = await fakeModel(scripted(GOOD_SCRIPT));
+  try {
+    const m = (await runnerFor(world, { local, frontier, settings: { localTurnBudget: 4 } }).run(STORYBOARD)).metrics;
+    assert.equal(m.fallback.reason, "local_no_progress");
+    assert.equal(m.localTurns, 4);
+    assert.equal(m.success, true);
+  } finally {
+    await local.close();
+    await frontier.close();
+  }
+});
+
 test("ask_frontier escalates to Ditto Router without tools and is counted", async () => {
   const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
   const local = await fakeModel(

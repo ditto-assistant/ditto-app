@@ -25,6 +25,7 @@
 //   --frontier-base <url> default https://router.heyditto.ai/v1
 //   --frontier-model <m>  default anthropic/claude-sonnet-5.5
 //   --max-turns <n>       default 60
+//   --local-turn-budget <n> auto: local turns before fallback (default 40)
 //   --call-timeout <sec>  per local call (default 180)
 //   --out <dir>           report.json and episodes.jsonl (default: temp dir)
 //
@@ -54,6 +55,7 @@ function parseArgv(argv) {
     frontierBase: "https://router.heyditto.ai/v1",
     frontierModel: "anthropic/claude-sonnet-5.5",
     maxTurns: 60,
+    localTurnBudget: 40,
     callTimeout: 180,
     out: null,
   }
@@ -76,6 +78,7 @@ function parseArgv(argv) {
     else if (a === "--frontier-base") opts.frontierBase = next()
     else if (a === "--frontier-model") opts.frontierModel = next()
     else if (a === "--max-turns") opts.maxTurns = Number(next())
+    else if (a === "--local-turn-budget") opts.localTurnBudget = Number(next())
     else if (a === "--call-timeout") opts.callTimeout = Number(next())
     else if (a === "--out") opts.out = next()
     else throw new Error(`unknown argument ${a}`)
@@ -226,6 +229,7 @@ async function main() {
           frontierModel: opts.frontierModel,
           mode: engine,
           maxTurns: opts.maxTurns,
+          localTurnBudget: opts.localTurnBudget,
           callTimeoutSec: opts.callTimeout,
         })
         const runner = new VideoAgentRunner({

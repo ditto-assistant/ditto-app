@@ -32,6 +32,10 @@ const DEFAULT_FRONTIER_MODEL = "anthropic/claude-sonnet-5.5";
 const DEFAULT_CALL_TIMEOUT_SEC = 180;
 const DEFAULT_MAX_PARSE_FAILURES = 3;
 const DEFAULT_MAX_TURNS = 80;
+// Local turns before an episode with no QA-passing cut moves to the frontier
+// model (auto mode): a local model that writes valid calls but does not
+// converge would otherwise spend the whole turn budget.
+const DEFAULT_LOCAL_TURN_BUDGET = 40;
 const DEFAULT_EPISODE_LIMIT_MS = 90 * 60 * 1000;
 const FRONTIER_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_TOOL_RESULT_CHARS = 2400;
@@ -312,6 +316,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   callTimeoutSec: DEFAULT_CALL_TIMEOUT_SEC,
   maxParseFailures: DEFAULT_MAX_PARSE_FAILURES,
   maxTurns: DEFAULT_MAX_TURNS,
+  localTurnBudget: DEFAULT_LOCAL_TURN_BUDGET,
 });
 
 function normalizeSettings(input = {}, base = DEFAULT_SETTINGS) {
@@ -335,6 +340,8 @@ function normalizeSettings(input = {}, base = DEFAULT_SETTINGS) {
     next.maxParseFailures = Math.round(clampNumber(input.maxParseFailures, DEFAULT_MAX_PARSE_FAILURES, 1, 20));
   if (input.maxTurns !== undefined)
     next.maxTurns = Math.round(clampNumber(input.maxTurns, DEFAULT_MAX_TURNS, 4, 400));
+  if (input.localTurnBudget !== undefined)
+    next.localTurnBudget = Math.round(clampNumber(input.localTurnBudget, DEFAULT_LOCAL_TURN_BUDGET, 1, 400));
   return next;
 }
 
@@ -833,6 +840,8 @@ class Episode {
 
   // One model turn, on the local endpoint until it fails over.
   async nextTurn(messages) {
+    if (this.engine === "local" && this.settings.mode === "auto" && this.localTurns >= this.settings.localTurnBudget)
+      this.failOver("local_no_progress", `no QA-passing cut after ${this.localTurns} local turns`);
     if (this.engine === "local") {
       try {
         const { message, usage } = await chatCompletion({

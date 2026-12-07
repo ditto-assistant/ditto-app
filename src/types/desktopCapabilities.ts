@@ -287,6 +287,8 @@ export interface DesktopVideoAgentSettings {
   callTimeoutSec: number
   maxParseFailures: number
   maxTurns: number
+  /** auto mode: local turns before moving to the frontier model. */
+  localTurnBudget: number
 }
 
 export interface DesktopVideoAgentEpisode {
