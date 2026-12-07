@@ -13,7 +13,7 @@ build = "VITE_SIMULATOR_API_URL=https://api.heyditto.ai bun run build:simulator"
 serve = "bunx vite preview --mode simulator --host 127.0.0.1 --port {port} --strictPort --outDir build"
 ready = "/"
 viewport = { width = 1600, height = 900 }
-scenarios = [
+scenarios = ["default", "new-user", "empty", "share-memory", "share-memory-friend", "workflow-questions", "workflow-from-chat", "workflow-recommendations"]
   "default",
   "share-memory",
   "workflow-questions",
