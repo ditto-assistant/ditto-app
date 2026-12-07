@@ -1058,7 +1058,11 @@ class VideoService {
           this.cancelJob(old, "video_job_superseded", "A newer run with changed inputs replaced this job.");
     }
     if (!job) {
-      const running = [...this.jobs.values()].filter((candidate) => candidate.state === "running").length;
+      // A job queued behind its lane is not running yet, so it does not take
+      // one of the running slots.
+      const running = [...this.jobs.values()].filter(
+        (candidate) => candidate.state === "running" && !candidate.queued,
+      ).length;
       if (running >= this.maxRunningJobs)
         fail(
           "video_job_busy",
@@ -1080,19 +1084,24 @@ class VideoService {
         finishedAt: undefined,
         controller,
         waiters: new Set(),
+        queued: prior.length > 0,
       };
       this.jobs.set(job.id, job);
       this.jobsByKey.set(key, job.id);
-      const timer = setTimeout(
-        () => this.cancelJob(job, "video_job_timeout", "The job hit its 30 minute limit."),
-        this.jobLimitMs,
-      );
-      timer.unref?.();
+      // The 30-minute limit counts from when the run starts, not from when the
+      // job was queued behind its lane.
+      let timer;
       job.done = Promise.resolve()
         .then(() => Promise.all(prior.map((old) => old.done)))
         .then(() => {
+          job.queued = false;
           if (controller.signal.aborted)
             throw new VideoToolError("video_job_cancelled", String(controller.signal.reason || "cancelled"));
+          timer = setTimeout(
+            () => this.cancelJob(job, "video_job_timeout", "The job hit its 30 minute limit."),
+            this.jobLimitMs,
+          );
+          timer.unref?.();
           return run({ signal: controller.signal, progress: (value) => (job.progress = value) });
         })
         .then(

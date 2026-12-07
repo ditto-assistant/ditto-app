@@ -93,6 +93,7 @@ async function service(t, options = {}) {
     killImpl: options.killImpl || (() => {}),
     fetchImpl: options.fetchImpl,
     simReadyMs: options.simReadyMs,
+    ...(options.maxRunningJobs ? { maxRunningJobs: options.maxRunningJobs } : {}),
   });
   t.after(() => svc.close());
   return { svc, repo, root, settings, policy };
@@ -350,6 +351,35 @@ test("full and audio-only builds queue in one lane; a newer build replaces only 
   await sleep(50);
   assert.equal(active, 1);
   assert.equal(most, 1);
+  svc.cancelAll("test_done");
+});
+
+test("a queued build takes no running slot, and its time limit starts when it runs", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({
+    build: async (options) => {
+      await gate.promise;
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "a.mp4"), "x");
+      fs.writeFileSync(path.join(options.work, "out", "a.srt"), "x");
+      return { mp4: "out/a.mp4", srt: "out/a.srt" };
+    },
+  });
+  // Two running slots and a 60 ms job limit.
+  const { svc } = await service(t, { engine, jobLimitMs: 60, maxRunningJobs: 2 });
+  const status = async (jobId) => structured(await svc.call("video_job_status", { jobId }));
+  const full = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  const audio = structured(await svc.call("video_cut_build", { slug: "launch", audioOnly: true }));
+  assert.equal(audio.state, "running");
+  // The queued audio-only build leaves the second slot free.
+  const other = structured(await svc.call("video_music_render", { slug: "launch", strudel: "s('bd')" }));
+  assert.notEqual(other.error?.code, "video_job_busy");
+  // The full build hits its own limit; the queued one only starts afterwards
+  // and gets a fresh limit, so it is still going right after its start.
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal((await status(full.jobId)).state, "cancelled");
+  assert.equal((await status(audio.jobId)).state, "running");
+  gate.resolve();
   svc.cancelAll("test_done");
 });
 

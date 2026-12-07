@@ -557,9 +557,6 @@ export function confinementErrors(
   const errors = validateManifest(m).filter(
     (e) =>
       e.startsWith("/output") ||
-      // record.ts opens simRoute in the browser, so an off-app route never
-      // reaches a Desktop recording.
-      e.startsWith("/simRoute") ||
       e.includes("relative path inside") ||
       e === "the manifest must be a JSON object"
   )
