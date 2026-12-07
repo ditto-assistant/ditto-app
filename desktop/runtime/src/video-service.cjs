@@ -1058,10 +1058,11 @@ class VideoService {
           this.cancelJob(old, "video_job_superseded", "A newer run with changed inputs replaced this job.");
     }
     if (!job) {
-      // A job queued behind its lane is not running yet, so it does not take
-      // one of the running slots.
+      // A slot is held from when a job's run starts until the run settles:
+      // a job queued behind its lane holds none yet, and a cancelled job keeps
+      // its slot until its engine process has actually stopped.
       const running = [...this.jobs.values()].filter(
-        (candidate) => candidate.state === "running" && !candidate.queued,
+        (candidate) => !candidate.settled && !candidate.queued,
       ).length;
       if (running >= this.maxRunningJobs)
         fail(

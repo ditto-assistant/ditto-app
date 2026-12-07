@@ -488,7 +488,14 @@ export class Scene {
     await sleep(pause)
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
-    const [chooser] = await Promise.all([this.page.waitForEvent("filechooser"), target.click()])
+    // A click that opens no file chooser fails the step in 10 s with a clear
+    // message instead of hanging until the job's time limit.
+    const [chooser] = await Promise.all([
+      this.page.waitForEvent("filechooser", { timeout: 10_000 }).catch(() => {
+        throw new Error("upload: the click did not open a file chooser within 10 s")
+      }),
+      target.click(),
+    ])
     await chooser.setFiles({
       name: file.name,
       mimeType: file.mimeType ?? "application/octet-stream",
