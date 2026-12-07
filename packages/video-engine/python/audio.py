@@ -1152,6 +1152,16 @@ def scene_length(dur: float, vo: str | None, off: float, vo_d: dict) -> tuple[fl
     return dur + pad, pad
 
 
+def lower_third(sc: dict) -> dict | None:
+    """A scene's beta lower-third as the built timeline records it, or None."""
+    lt = sc.get("lowerThird")
+    if not isinstance(lt, dict):
+        return None
+    text = lt.get("text") if isinstance(lt.get("text"), str) and lt.get("text").strip() else "Beta"
+    flags = lt.get("flags") if isinstance(lt.get("flags"), list) else None
+    return {"text": text.strip(), "flags": flags}
+
+
 def implied_timeline(M: dict, rec: Path, vo_d: dict, has_intro: bool, intro_len: float, xf: float) -> list[dict]:
     """The timeline a full build would produce now, from the manifest, the
     recordings and the current voice durations, without rendering anything."""
@@ -1162,7 +1172,8 @@ def implied_timeline(M: dict, rec: Path, vo_d: dict, has_intro: bool, intro_len:
         if vo and vo not in vo_d:
             raise ValueError(f"scene {name!r}: voice line {vo!r} is not in audio/vo/durations.json; run tts.py")
         total, _ = scene_length(meta["end"] - meta["t0"], vo, off, vo_d)
-        rows.append({"scene": name, "start": t, "dur": total, "vo": vo, "vo_off": off})
+        lt = lower_third(sc)
+        rows.append({"scene": name, "start": t, "dur": total, "vo": vo, "vo_off": off, **({"lowerThird": lt} if lt else {})})
         t += total
     return rows
 
@@ -1179,6 +1190,8 @@ def audio_only_problems(built: list[dict], implied: list[dict], total: float, pi
     for b, i in zip(built, implied):
         if (b.get("vo"), b.get("vo_off")) != (i["vo"], i["vo_off"]):
             out.append(f"scene {i['scene']!r}: voice line or voOffset changed ({b.get('vo')}@{b.get('vo_off')} -> {i['vo']}@{i['vo_off']})")
+        elif b.get("lowerThird") != i.get("lowerThird"):
+            out.append(f"scene {i['scene']!r}: lowerThird changed; the picture must be rebuilt")
         elif abs(b["dur"] - i["dur"]) > 1e-3 or abs(b["start"] - i["start"]) > 1e-3:
             out.append(f"scene {i['scene']!r}: now {i['dur']:.2f}s from {i['start']:.2f}s, built {b['dur']:.2f}s from {b['start']:.2f}s "
                        "(a longer voice line, or a changed intro)")

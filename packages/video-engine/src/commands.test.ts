@@ -729,7 +729,7 @@ describe.skipIf(!hasChromium())(
       const journal = join(dir, "j")
       writeFileSync(
         journal,
-        `${JSON.stringify({ op: "scenario", args: { name: "recorded" } })}\n`
+        `${JSON.stringify({ op: "scenario", args: { name: "recorded" } })}\n${JSON.stringify({ op: "setFlags", args: { beta: true } })}\n`
       )
       const r = cli("record", dir, "--sim-url", url, "--sim-journal", journal)
       expect({
@@ -745,14 +745,27 @@ describe.skipIf(!hasChromium())(
         readFileSync(join(dir, "rec/s1/events.json"), "utf8")
       )
       expect(ev1.map((e: { type: string }) => e.type)).toEqual([
+        "flags",
         "url",
         "cursor",
         "click",
         "success",
       ])
-      expect(ev1[0].data).toBe("app.example.test")
+      // Each scene starts with the simulator's flag state (qa's flagAudit).
+      expect(ev1[0]).toEqual({
+        t: 0,
+        type: "flags",
+        data: {
+          api: "__dittoSim",
+          flags: { beta: true },
+          effective: null,
+          defaultOn: true,
+        },
+      })
+      expect(ev1[1].data).toBe("app.example.test")
+
       // The cursor event carries where it went and what it pointed at, for reframe.
-      expect(ev1[1].data).toMatchObject({
+      expect(ev1[2].data).toMatchObject({
         x: expect.any(Number),
         y: expect.any(Number),
         ms: expect.any(Number),
@@ -767,7 +780,9 @@ describe.skipIf(!hasChromium())(
         readFileSync(join(dir, "rec/s2/events.json"), "utf8")
       )
       expect(
-        ev2.map((e: { type: string; data?: string }) => [e.type, e.data])
+        ev2
+          .filter((e: { type: string }) => e.type !== "flags")
+          .map((e: { type: string; data?: string }) => [e.type, e.data])
       ).toEqual([
         ["url", "app.example.test"],
         ["url", `127.0.0.1:${port()}/next`],

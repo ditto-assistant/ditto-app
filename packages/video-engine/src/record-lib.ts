@@ -335,6 +335,47 @@ export function pathOf(url: string): string | null {
   }
 }
 
+/**
+ * What a scene's `flags` event records: the simulator's flag state when the
+ * scene started. `flags` are the flags set by hand (`__dittoSim.state().flags`),
+ * `effective` the full effective map when the simulator knows its registry,
+ * and `defaultOn` what an unlisted flag reads as (sim-runtime: on). `api` is
+ * null when the page has no control API, so nothing was captured.
+ */
+export interface SimFlagCapture {
+  api: "__dittoSim" | "__dittoSimulator" | null
+  flags: Record<string, boolean> | null
+  effective: Record<string, boolean> | null
+  defaultOn: boolean
+}
+
+export async function captureSimFlags(page: Page): Promise<SimFlagCapture> {
+  try {
+    return await page.evaluate(async () => {
+      const bools = (v: unknown): Record<string, boolean> | null => {
+        if (!v || typeof v !== "object" || Array.isArray(v)) return null
+        const out: Record<string, boolean> = {}
+        for (const [k, b] of Object.entries(v)) if (typeof b === "boolean") out[k] = b
+        return out
+      }
+      const w = window as any
+      const sim = w.__dittoSim
+      if (sim && typeof sim.state === "function") {
+        const st = await sim.state()
+        return {
+          api: "__dittoSim" as const,
+          flags: bools(st?.flags),
+          effective: bools(st?.flagsEffective),
+          defaultOn: st?.flagsDefault !== false,
+        }
+      }
+      return { api: w.__dittoSimulator ? ("__dittoSimulator" as const) : null, flags: null, effective: null, defaultOn: true }
+    })
+  } catch {
+    return { api: null, flags: null, effective: null, defaultOn: true }
+  }
+}
+
 /** Where a simulator serves third-party renders (`@heyditto/sim-runtime/render`). */
 export const RENDER_ROUTE_PREFIX = "/__ditto_sim/render/"
 
@@ -399,6 +440,8 @@ export class Scene {
     await this.page.evaluate(() => (window as any).__cur?.install())
     await sleep(150)
     this.t0 = this.frames[0]?.ts ?? Date.now() / 1000
+    // The flag state this scene was recorded with, for qa's flagAudit.
+    this.events.push({ t: 0, type: "flags", data: await captureSimFlags(this.page) })
     this.ev("url", url)
     this.noteRender(this.page.url())
     this.followAddressBar()

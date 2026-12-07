@@ -29,6 +29,11 @@ export interface SimFlagStore {
   overrides(): Readonly<Record<string, boolean>>
   /** A flag as the simulated backend sees it: on unless turned off. */
   isOn(key: string): boolean
+  /**
+   * Every flag's effective state: each registry key with `isOn`, or (without
+   * a registry) the overrides alone, since unlisted flags are on.
+   */
+  effective(): Readonly<Record<string, boolean>>
 }
 
 export const DEFAULT_FLAGS_STORAGE_KEY = "ditto-simulator-flags"
@@ -83,5 +88,12 @@ export function createFlagStore(
     },
     overrides: () => load(),
     isOn: (flag) => load()[flag] !== false,
+    effective: () => {
+      const current = load()
+      if (!registry) return { ...current }
+      return Object.fromEntries(
+        [...registry].map((flag) => [flag, current[flag] !== false])
+      )
+    },
   }
 }
