@@ -4,7 +4,6 @@ import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
-import { simulatorFlagOn } from "./simulatorFlags"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -209,19 +208,39 @@ function scopedSessions(
   kgID: string,
   status: SidebarStatus = "active"
 ) {
-  // With chat_connectors off nobody could have connected a messaging app, so
-  // the seeded Discord, Slack and Telegram threads (and their sidebar app
-  // tiles and unread counts) are not part of the account.
-  const connectorsOn = simulatorFlagOn("chat_connectors")
+  // Every sidebar endpoint (list, counts, unread, read and read-all) scopes
+  // through here, so a chat app whose flags are off has no threads anywhere:
+  // with chat_connectors off nobody could have connected a messaging app, and
+  // an app's own flag (telegram, slack, ...) hides just that app, as the app's
+  // gate does.
   return simulatorSessionsForGraph(kgID).filter(
-    (session) =>
-      session.status === status &&
-      (connectorsOn || !isMessagingConnectorSession(session))
+    (session) => session.status === status && chatAppEnabled(session)
   )
 }
 
 function isMessagingConnectorSession(session: Session): boolean {
   return MESSAGING_CONNECTOR_PROVIDERS.has(providerFor(session))
+}
+
+/**
+ * The per-app flags a chat app's threads need besides chat_connectors, as in
+ * the app's own gate (src/components/apps/nativeAppVisibility.ts).
+ */
+const CHAT_APP_FLAGS: Partial<Record<string, string>> = {
+  telegram: "telegram",
+  whatsapp: "whatsapp",
+  slack: "slack",
+  discord: "discord",
+  googlemessages: "google_messages",
+}
+
+function chatAppEnabled(session: Session): boolean {
+  if (!isMessagingConnectorSession(session)) return true
+  const appFlag = CHAT_APP_FLAGS[providerFor(session)]
+  return (
+    simulatorFlagOn("chat_connectors") &&
+    (appFlag === undefined || simulatorFlagOn(appFlag))
+  )
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
@@ -367,27 +386,8 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   }
 }
 
-/**
- * The flags a chat app's threads need, as in the app's own gate
- * (src/components/apps/nativeAppVisibility.ts). An account with one of them
- * off has no threads from that app, so its counts row and sidebar tile stay
- * hidden: `setFlags({ chat_connectors: false })` clears the Chat apps row.
- */
-const CHAT_APP_FLAGS: Partial<Record<string, readonly string[]>> = {
-  telegram: ["chat_connectors", "telegram"],
-  whatsapp: ["chat_connectors", "whatsapp"],
-  slack: ["chat_connectors", "slack"],
-  discord: ["chat_connectors", "discord"],
-  googlemessages: ["chat_connectors", "google_messages"],
-}
-
-const chatAppEnabled = (provider: string) =>
-  (CHAT_APP_FLAGS[provider] ?? []).every(simulatorFlagOn)
-
 function sidebarCounts(userId: string, kgID: string) {
-  const sessions = scopedSessions(userId, kgID).filter((session) =>
-    chatAppEnabled(providerFor(session))
-  )
+  const sessions = scopedSessions(userId, kgID)
   const providerMap = new Map<
     string,
     {

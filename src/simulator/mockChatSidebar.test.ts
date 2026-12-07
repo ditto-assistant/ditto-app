@@ -627,7 +627,7 @@ describe("mock chat sidebar handler", () => {
   it("drops chat apps whose flags are off from the counts", () => {
     const providers = () =>
       (
-        handleMockChatSidebar(`${base}/counts`)?.body as {
+        handleMockChatSidebar(`${base}/counts`)!.body as {
           providers: Array<{ provider: string }>
         }
       ).providers.map((row) => row.provider)
@@ -651,6 +651,39 @@ describe("mock chat sidebar handler", () => {
     } finally {
       resetSimulatorFlags()
     }
+  })
+
+  it("hides a flagged-off chat app from list, unread, item and read too", () => {
+    type Rows = { items: Array<{ id: string; provider: string }> }
+    const providersIn = (path: string) =>
+      (handleMockChatSidebar(path)!.body as Rows).items.map(
+        (item) => item.provider
+      )
+    const telegramId = (
+      handleMockChatSidebar(`${base}?provider=telegram&limit=1`)!.body as Rows
+    ).items[0]?.id
+    expect(telegramId).toBeTruthy()
+    const itemPath = `${base}/items/${encodeURIComponent(telegramId!)}`
+    try {
+      setSimulatorFlags({ telegram: false })
+      expect(providersIn(`${base}?limit=100`)).not.toContain("telegram")
+      expect(providersIn(`${base}/unread?limit=100`)).not.toContain("telegram")
+      expect(handleMockChatSidebar(itemPath)?.status).toBe(404)
+      expect(
+        handleMockChatSidebar(`${itemPath}/read`, {
+          method: "POST",
+          body: JSON.stringify({ readToken: "x" }),
+        })?.status
+      ).toBe(404)
+      // Other chat apps are unaffected by one app's flag.
+      expect(providersIn(`${base}?limit=100`)).toContain("slack")
+      setSimulatorFlags({ telegram: true, chat_connectors: false })
+      expect(providersIn(`${base}?limit=100`)).not.toContain("slack")
+      expect(providersIn(`${base}?limit=100`)).not.toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+    expect(handleMockChatSidebar(itemPath)?.status).toBe(200)
   })
 
   it("normalizes providers to backend provider names", () => {

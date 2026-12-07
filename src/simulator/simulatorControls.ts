@@ -1670,9 +1670,6 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({
         predicate: (query) => query.queryKey[0] !== "features",
       })
-      // The sidebar's chat-app rows follow the chat-app flags
-      // (mockChatSidebar's counts), so a flag set after boot clears them.
-      await queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     setDisconnectedApps: async (apps) => {
       setSimulatorDisconnectedApps(apps)
