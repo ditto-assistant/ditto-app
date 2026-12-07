@@ -17,6 +17,10 @@ export const identityBridge = {
   devicesStatus: () => call("devices.status"),
   startDevices: () => call("devices.start"),
   stopDevices: () => call("devices.stop"),
+  deviceKeyStatus: () => call("devices.key-status"),
+  startDeviceEnrollment: () => call("devices.enroll-start"),
+  pollDeviceEnrollment: (enrollmentId: string) =>
+    call("devices.enroll-status", enrollmentId),
   listDevices: () => call("devices.list"),
   devicePairCode: () => call("devices.pair-code"),
   claimDevice: (code: string) => call("devices.claim", code),

@@ -39,6 +39,11 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * chat, guides and skill import are captured from it (see
  * scenarios/workflowsDocs.ts).
  *
+ * `?scenario=workflow-questions` is the `workflows-docs` account plus two
+ * ready-made workflows that stop and ask questions, one of them waiting on its
+ * scheduled run's question. The "Workflows that stop and ask you" demo video
+ * is recorded from it (see scenarios/workflowQuestions.ts).
+ *
  * `?scenario=large-account` is Maya's account plus 300 agents and 2,000
  * chats, 60 of them from today, for measuring the agent pane on a heavy
  * account (see scenarios/largeAccount.ts). Pair it with `?simLatency=300`.
@@ -61,6 +66,11 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * for measuring horizontal scrolling in the CSV preview
  * (see scenarios/wideCsv.ts and scripts/tests/simulator-wide-csv-layout.ts).
  *
+ * `?scenario=share-memory` and `?scenario=share-memory-friend` are the two
+ * sides of sharing a Space with one friend: Maya sharing her Personal Space
+ * with Sam, and Sam subscribing to it and asking his own Ditto
+ * (see scenarios/shareMemory.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -73,6 +83,7 @@ export type SimulatorScenario =
   | "workflow-recommendations"
   | "workflows-docs"
   | "workflows-docs-interactive"
+  | "workflow-questions"
   | "prompt-autocomplete"
   | "large-account"
   | "heavy-account"
@@ -82,6 +93,8 @@ export type SimulatorScenario =
   | "large-space-20k"
   | "large-space-50k"
   | "wide-csv"
+  | "share-memory"
+  | "share-memory-friend"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -91,6 +104,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflow-recommendations",
   "workflows-docs",
   "workflows-docs-interactive",
+  "workflow-questions",
   "prompt-autocomplete",
   "large-account",
   "heavy-account",
@@ -100,6 +114,8 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "large-space-20k",
   "large-space-50k",
   "wide-csv",
+  "share-memory",
+  "share-memory-friend",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
@@ -135,6 +151,28 @@ export function simulatorScenario(): SimulatorScenario {
   return cached
 }
 
+const DEMO_KEY = "ditto.simulator.demo"
+let demoCached: boolean | null = null
+
+/**
+ * `?demo`: recording a product video. Drops the 55 synthetic "Archive
+ * assistant" agents that exist for directory pagination QA, so the sidebar
+ * looks like a real account. Kept for the tab, like `?scenario`, because the
+ * router can drop the query before fixtures are read.
+ */
+export function simulatorDemoMode(): boolean {
+  if (demoCached !== null) return demoCached
+  if (typeof window === "undefined") return (demoCached = false)
+  const on = new URLSearchParams(window.location.search).has("demo")
+  try {
+    if (on) window.sessionStorage.setItem(DEMO_KEY, "1")
+    demoCached = on || window.sessionStorage.getItem(DEMO_KEY) === "1"
+  } catch {
+    demoCached = on
+  }
+  return demoCached
+}
+
 /**
  * This load's Terms state: `?terms=never|outdated|current` (read once, not
  * kept, so a reload without it is the scenario's own state, as if the server
@@ -165,11 +203,14 @@ export function isEmptyAccountScenario(): boolean {
 export function isWorkflowsDocsScenario(): boolean {
   const scenario = simulatorScenario()
   return (
-    scenario === "workflows-docs" || scenario === "workflows-docs-interactive"
+    scenario === "workflows-docs" ||
+    scenario === "workflows-docs-interactive" ||
+    scenario === "workflow-questions"
   )
 }
 
 /** Test-only: re-read the scenario after mutating location/sessionStorage. */
 export function resetSimulatorScenarioCache(): void {
   cached = null
+  demoCached = null
 }

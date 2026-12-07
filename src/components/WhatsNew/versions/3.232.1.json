@@ -5,8 +5,8 @@
       "features": [
         {
           "type": "improved",
-          "title": "See when pairing is complete",
-          "description": "The pairing screen now clears its connection prompt once Google Messages connects. Improvements to conversation and attachment syncing also help keep desktop and cloud chats aligned."
+          "title": "See connection status update promptly",
+          "description": "When Google Messages connects on Ditto Desktop, the pairing screen now clears and the app refreshes its connection status, making it easier to tell when your conversations are ready."
         }
       ]
     }

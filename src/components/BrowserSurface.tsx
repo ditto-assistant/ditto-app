@@ -31,7 +31,14 @@ import {
   suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { ComputerHeaderPicker } from "@/components/computers/ComputerHeaderPicker"
+import {
+  LocalComputerLiveView,
+  type LocalStreamState,
+} from "@/components/computers/LocalComputerLiveView"
 import { Button } from "@/components/ui/button"
+import { useFeature } from "@/hooks/useFeatures"
 import { isDesktopApp } from "@/lib/platform"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
@@ -41,6 +48,7 @@ import {
   closeBrowser,
   consumeRequestedBrowserSessionFresh,
   requestedBrowserSession,
+  requestedLocalComputer,
   setBrowserMinimized,
 } from "@/hooks/useHomeScreen"
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
@@ -57,6 +65,7 @@ const WINDOW_SHADOW =
   " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
 export default function BrowserSurface() {
+  const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
   // A plain flag, not only the signal: a signal write is not visible to a
@@ -107,6 +116,11 @@ export default function BrowserSurface() {
   const [maximized, setMaximized] = createSignal(false)
   const [handingBack, setHandingBack] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
+  const [localStreamState, setLocalStreamState] =
+    createSignal<LocalStreamState>("connecting")
+  const pendingLocalComputerRequest = () => requestedLocalComputer?.()
+  const localComputer = () =>
+    localComputersEnabled() ? pendingLocalComputerRequest() : undefined
   const activeComputerSessionID = () => {
     const req = requestedBrowserSession?.()
     if (req) return isDesktopBrowserSession(req) ? req.id : undefined
@@ -126,7 +140,9 @@ export default function BrowserSurface() {
   const session = createMemo(() => {
     const gen = generation()
     const seq = ++sessionRequestSeq
-    if (browserOpen?.() === false) {
+    // Never fall through to provisioning a cloud browser session when a local
+    // Mac view was requested, even if the feature flag is off or turned off.
+    if (browserOpen?.() === false || pendingLocalComputerRequest()) {
       return Promise.resolve({
         seq,
         value: undefined,
@@ -192,6 +208,7 @@ export default function BrowserSurface() {
   // connects, so say what is happening rather than showing an empty window.
   const startingComputer = () =>
     !minimized() &&
+    !pendingLocalComputerRequest() &&
     browserOpen?.() !== false &&
     !viewSession() &&
     !connectionError()
@@ -641,7 +658,8 @@ export default function BrowserSurface() {
   // A desktop session streams the whole Chrome window, which already carries
   // its own tab strip, so a second strip of ours would only duplicate it. A
   // Browserbase session streams just the page, so there ours is the only one.
-  const showTabStrip = () => !minimized() && !isDesktop() && tabs().length > 1
+  const showTabStrip = () =>
+    !minimized() && !localComputer() && !isDesktop() && tabs().length > 1
 
   const desktopHeaderLabel = () => {
     // With several desktop tabs Chrome's own strip names the page, and a tab
@@ -655,14 +673,27 @@ export default function BrowserSurface() {
 
   // Only shown while the page itself is hidden, so a collapsed window still
   // says which page it is holding.
-  const pageLabel = () =>
-    isDesktop()
+  const pageLabel = () => {
+    const local = localComputer()
+    if (local) return local.computerName || "Local Mac"
+    return isDesktop()
       ? desktopHeaderLabel()
         ? `Live computer · ${desktopHeaderLabel()}`
         : "Live computer"
       : desktopHeaderLabel() || "Browser"
+  }
 
   const desktopStatusDotClass = () => {
+    if (localComputer()) {
+      const s = localStreamState()
+      if (s === "permissions_needed" || s === "offline" || s === "error") {
+        return "size-2 shrink-0 rounded-full bg-destructive"
+      }
+      if (s === "connecting" || s === "stopped") {
+        return "size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
+      }
+      return "size-2 shrink-0 rounded-full bg-emerald-500"
+    }
     if (disconnected() || connectionError()) {
       return "size-2 shrink-0 rounded-full bg-destructive"
     }
@@ -712,7 +743,8 @@ export default function BrowserSurface() {
     if (
       maximized() ||
       target.closest("button") ||
-      target.closest('[role="tablist"]')
+      target.closest('[role="tablist"]') ||
+      target.closest("[data-computer-picker]")
     ) {
       return
     }
@@ -769,11 +801,34 @@ export default function BrowserSurface() {
               <Show
                 when={minimized()}
                 fallback={
-                  <Show when={isDesktop()}>
-                    <span class={desktopStatusDotClass()} aria-hidden="true" />
-                    <span class="truncate text-xs font-medium text-foreground/90">
-                      Live computer
-                    </span>
+                  <Show
+                    when={isDesktop()}
+                    fallback={
+                      <Show when={localComputersEnabled()}>
+                        <ComputerHeaderPicker
+                          streamStatusDotClass={desktopStatusDotClass()}
+                        />
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={localComputersEnabled()}
+                      fallback={
+                        <>
+                          <span
+                            class={desktopStatusDotClass()}
+                            aria-hidden="true"
+                          />
+                          <span class="truncate text-xs font-medium text-foreground/90">
+                            Live computer
+                          </span>
+                        </>
+                      }
+                    >
+                      <ComputerHeaderPicker
+                        streamStatusDotClass={desktopStatusDotClass()}
+                      />
+                    </Show>
                     <Show when={activeEgress()?.mode === "desktop"}>
                       <span
                         class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
@@ -844,7 +899,11 @@ export default function BrowserSurface() {
           </div>
         </Show>
         <div class="flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none">
-          <Show when={!minimized() && viewSession() && isDesktop()}>
+          <Show
+            when={
+              !minimized() && !localComputer() && viewSession() && isDesktop()
+            }
+          >
             <Button
               variant="ghost"
               size="sm"
@@ -869,7 +928,7 @@ export default function BrowserSurface() {
               {handingBack() ? "Saving…" : "Hand back"}
             </Button>
           </Show>
-          <Show when={!minimized() && viewSession()}>
+          <Show when={!minimized() && !localComputer() && viewSession()}>
             <Button
               variant="ghost"
               size="sm"
@@ -929,9 +988,30 @@ export default function BrowserSurface() {
         </div>
       </div>
 
+      <Show when={localComputer()} keyed>
+        {(req) => (
+          <div
+            id="local-computer-panel"
+            class="relative min-h-0 flex-1"
+            style={{ display: minimized() ? "none" : undefined }}
+          >
+            <LocalComputerLiveView
+              computerId={req.computerId}
+              computerName={req.computerName}
+              focusTarget={req.focusTarget}
+              minimized={minimized()}
+              onStateChange={({ streamState: next }) =>
+                setLocalStreamState(next)
+              }
+            />
+          </div>
+        )}
+      </Show>
+
       <Show
         when={
           !minimized() &&
+          !localComputer() &&
           (streamState() === "recovering" || streamState() === "reconnecting")
         }
       >
@@ -948,7 +1028,7 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
-      <Show when={!minimized() && disconnected()}>
+      <Show when={!minimized() && !localComputer() && disconnected()}>
         <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
           <span>The live view disconnected. Your session is saved.</span>
           <Button variant="outline" size="sm" class="h-7" onClick={retry}>
@@ -957,7 +1037,7 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
-      <Show when={!minimized() && connectionError()}>
+      <Show when={!minimized() && !localComputer() && connectionError()}>
         <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Monitor size={28} class="text-muted-foreground" />
           <div>
@@ -992,7 +1072,7 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
-      <Show when={viewSession()} keyed>
+      <Show when={!localComputer() ? viewSession() : undefined} keyed>
         {(value) => (
           <div
             id="remote-browser-panel"

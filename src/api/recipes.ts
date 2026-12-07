@@ -289,6 +289,80 @@ export const WorkflowPlanSchema = z.looseObject({
 })
 export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 
+export const WORKFLOW_DEST_KINDS = ["owner_thread", "thread", "inbox"] as const
+export type WorkflowDestKind = (typeof WORKFLOW_DEST_KINDS)[number]
+
+export const WORKFLOW_WAKE_MODES = [
+  "never",
+  "always",
+  "on_action_needed",
+  "on_non_empty",
+  "on_failure",
+  "custom",
+] as const
+export type WorkflowWakeMode = (typeof WORKFLOW_WAKE_MODES)[number]
+
+export const WORKFLOW_DELIVERY_ACTIONS = ["wake", "post", "silent"] as const
+export type WorkflowDeliveryAction = (typeof WORKFLOW_DELIVERY_ACTIONS)[number]
+
+export const WorkflowOwnerSchema = z.object({
+  agentUserId: z.string().optional().default(""),
+  agentId: z.string(),
+})
+export type WorkflowOwner = z.infer<typeof WorkflowOwnerSchema>
+
+export const WorkflowOutputDestinationSchema = z.object({
+  kind: z
+    .enum(WORKFLOW_DEST_KINDS)
+    .catch("owner_thread")
+    .default("owner_thread"),
+  sessionId: z.string().optional(),
+})
+export type WorkflowOutputDestination = z.infer<
+  typeof WorkflowOutputDestinationSchema
+>
+
+export const WorkflowWakeOutcomesSchema = z.object({
+  completedOk: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+  completedEmpty: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+  failed: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+  awaitingApproval: z
+    .enum(WORKFLOW_DELIVERY_ACTIONS)
+    .optional()
+    .catch(undefined),
+  awaitingInput: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+})
+export type WorkflowWakeOutcomes = z.infer<typeof WorkflowWakeOutcomesSchema>
+
+export const WorkflowWakePolicySchema = z.object({
+  mode: z
+    .enum(WORKFLOW_WAKE_MODES)
+    .catch("on_action_needed")
+    .default("on_action_needed"),
+  outcomes: WorkflowWakeOutcomesSchema.nullish().catch(undefined),
+  when: z.string().optional(),
+  allowStepOverride: z.boolean().optional(),
+})
+export type WorkflowWakePolicy = z.infer<typeof WorkflowWakePolicySchema>
+
+export const WorkflowOutputRoutingSchema = z.object({
+  destination: WorkflowOutputDestinationSchema.default({
+    kind: "owner_thread",
+  }),
+  wake: WorkflowWakePolicySchema.default({
+    mode: "on_action_needed",
+    allowStepOverride: true,
+  }),
+})
+export type WorkflowOutputRouting = z.infer<typeof WorkflowOutputRoutingSchema>
+
+export function defaultWorkflowOutputRouting(): WorkflowOutputRouting {
+  return {
+    destination: { kind: "owner_thread" },
+    wake: { mode: "on_action_needed", allowStepOverride: true },
+  }
+}
+
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -361,6 +435,17 @@ export const RecipeSchema = z.object({
   // The plan the steps were assembled from, when Ditto built the workflow
   // that way and no step has been changed by hand since.
   plan: WorkflowPlanSchema.nullish(),
+  // Agent ownership & output routing (DITTO-3564). Absent on older backends.
+  author: z
+    .object({
+      kind: z.string().optional(),
+      agentUserId: z.string().optional(),
+      agentId: z.string().optional(),
+    })
+    .nullish()
+    .catch(undefined),
+  owner: WorkflowOwnerSchema.nullish().catch(undefined),
+  outputRouting: WorkflowOutputRoutingSchema.nullish().catch(undefined),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
 export type RecipeIssue = Recipe["issues"][number]
@@ -495,7 +580,7 @@ export const RecipeRunSchema = z.object({
     "failed",
     "cancelled",
   ]),
-  trigger: z.enum(["manual", "scheduled", "chat"]),
+  trigger: z.enum(["manual", "scheduled", "chat", "event"]),
   context: z.unknown().optional(),
   frontier: z.unknown().optional(),
   parentRunId: z.string().default(""),
@@ -513,6 +598,12 @@ export const RecipeRunSchema = z.object({
   outcome: RunOutcomeSchema,
   // On a chat workflow's first completed run only (see FirstRunCheckSchema).
   firstRunCheck: FirstRunCheckSchema,
+  // Delivery provenance stamped by the unified delivery pipeline (DITTO-3564).
+  deliveredDestinationKind: z.string().nullish(),
+  deliveredSessionId: z.string().nullish(),
+  deliveredPairId: z.string().nullish(),
+  deliveredMessageId: z.string().nullish(),
+  wokeAgent: z.boolean().optional(),
   createdAt: z.string(),
   // Attached only on the run-detail response; the runs list omits both keys.
   stepRuns: z
@@ -610,6 +701,9 @@ export interface RecipeWriteSpec {
   // The plan the steps were assembled from, sent back as it came. The backend
   // stores it only when it still assembles into exactly these steps.
   plan?: WorkflowPlan
+  // Agent ownership & output routing (DITTO-3564).
+  owner?: WorkflowOwner | null
+  outputRouting?: WorkflowOutputRouting | null
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
@@ -786,6 +880,174 @@ export function deleteRecipe(
     z.object({ deleted: z.boolean() }),
     { method: "DELETE" }
   )
+}
+
+export const WorkflowOwnerViewSchema = z.object({
+  agentId: z.string(),
+  agentUserId: z.string().optional().default(""),
+  name: z.string().default("Main Agent"),
+  avatar: z.string().optional().default(""),
+  mainThreadId: z.string().default("main"),
+})
+export type WorkflowOwnerView = z.infer<typeof WorkflowOwnerViewSchema>
+
+export const WorkflowDestViewSchema = z.object({
+  kind: z.string().default("owner_thread"),
+  sessionId: z.string().optional().default(""),
+  label: z.string().default(""),
+  href: z.string().default(""),
+})
+export type WorkflowDestView = z.infer<typeof WorkflowDestViewSchema>
+
+export const WorkflowLastRunViewSchema = z.object({
+  runId: z.string(),
+  trigger: z.string().default("manual"),
+  status: z.string(),
+  outcome: RunOutcomeSchema,
+  startedAt: z.string().nullish(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+  wokeAgent: z.boolean().optional().default(false),
+  deliveredDestinationKind: z.string().optional().default(""),
+  deliveredSessionId: z.string().optional().default(""),
+  deliveredPairId: z.string().optional().default(""),
+  deliveredMessageId: z.string().optional().default(""),
+  deliveredHref: z.string().default(""),
+  runHref: z.string().default(""),
+})
+export type WorkflowLastRunView = z.infer<typeof WorkflowLastRunViewSchema>
+
+export const WorkflowPendingApprovalViewSchema = z.object({
+  id: z.string(),
+  source: z.string().default("recipe_action"),
+  recipeRunId: z.string(),
+  stepName: z.string().optional().default(""),
+  toolName: z.string(),
+  summary: z.string().default(""),
+  createdAt: z.string(),
+  chatHref: z.string().default(""),
+})
+export type WorkflowPendingApprovalView = z.infer<
+  typeof WorkflowPendingApprovalViewSchema
+>
+
+export const WorkflowHealthViewSchema = z.object({
+  failingSince: z.string().nullish(),
+  consecutiveFailures: z.number().optional().default(0),
+  attention: z.string().optional().default(""),
+  attentionDetail: z.string().optional().default(""),
+})
+export type WorkflowHealthView = z.infer<typeof WorkflowHealthViewSchema>
+
+export const WorkflowRecentFailureViewSchema = z.object({
+  runId: z.string(),
+  trigger: z.string().default("manual"),
+  errorMessage: z.string().optional().default(""),
+  failureCode: z.string().optional().default(""),
+  startedAt: z.string().nullish(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+  deliveredHref: z.string().default(""),
+  runHref: z.string().default(""),
+})
+export type WorkflowRecentFailureView = z.infer<
+  typeof WorkflowRecentFailureViewSchema
+>
+
+export const WorkflowStatusSchema = z.object({
+  recipeId: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  kgId: z.string().optional().default(""),
+  status: z.string().default("active"),
+  enabled: z.boolean().default(true),
+  owner: WorkflowOwnerViewSchema,
+  routing: z.object({
+    destination: WorkflowDestViewSchema,
+    wake: WorkflowWakePolicySchema,
+  }),
+  lastRun: WorkflowLastRunViewSchema.nullish(),
+  nextRunAt: z.string().nullish(),
+  scheduleState: z.string().default("manual"),
+  pendingApprovals: z
+    .array(WorkflowPendingApprovalViewSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  health: WorkflowHealthViewSchema.default({
+    consecutiveFailures: 0,
+    attention: "",
+    attentionDetail: "",
+  }),
+  recentFailures: z
+    .array(WorkflowRecentFailureViewSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type WorkflowStatus = z.infer<typeof WorkflowStatusSchema>
+
+export const WorkflowRunFeedItemSchema = z.object({
+  id: z.string(),
+  recipeId: z.string(),
+  recipeName: z.string().default(""),
+  kgId: z.string().optional().default(""),
+  trigger: z.string().default("manual"),
+  status: z.string(),
+  outcome: RunOutcomeSchema,
+  ownerAgentId: z.string().optional().default(""),
+  ownerAgentUserId: z.string().optional().default(""),
+  startedAt: z.string().nullish(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+  errorMessage: z.string().optional().default(""),
+  wokeAgent: z.boolean().optional().default(false),
+  deliveredDestinationKind: z.string().optional().default(""),
+  deliveredSessionId: z.string().optional().default(""),
+  deliveredPairId: z.string().optional().default(""),
+  deliveredMessageId: z.string().optional().default(""),
+  deliveredHref: z.string().default(""),
+  runHref: z.string().default(""),
+})
+export type WorkflowRunFeedItem = z.infer<typeof WorkflowRunFeedItemSchema>
+
+export const WorkflowRunsResponseSchema = z.object({
+  runs: z
+    .array(WorkflowRunFeedItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type WorkflowRunsResponse = z.infer<typeof WorkflowRunsResponseSchema>
+
+export function workflowStatusUrl(recipeId: string): string {
+  return `/api/v5/workflows/${encodeURIComponent(recipeId)}/status`
+}
+
+export interface WorkflowRunsQueryParams {
+  ownerAgent?: string
+  status?: string
+  kgId?: string
+  limit?: number
+}
+
+export function workflowRunsUrl(params: WorkflowRunsQueryParams = {}): string {
+  const qs = new URLSearchParams()
+  if (params.ownerAgent) qs.set("owner_agent", params.ownerAgent)
+  if (params.status) qs.set("status", params.status)
+  if (params.kgId) qs.set("kg", params.kgId)
+  if (params.limit && params.limit > 0) qs.set("limit", String(params.limit))
+  const suffix = qs.toString()
+  return `/api/v5/workflow-runs${suffix ? `?${suffix}` : ""}`
+}
+
+export function getWorkflowStatus(
+  recipeId: string
+): Promise<Result<WorkflowStatus>> {
+  return fetchDittoAPI(workflowStatusUrl(recipeId), WorkflowStatusSchema)
+}
+
+export function listWorkflowRuns(
+  params: WorkflowRunsQueryParams = {}
+): Promise<Result<WorkflowRunsResponse>> {
+  return fetchDittoAPI(workflowRunsUrl(params), WorkflowRunsResponseSchema)
 }
 
 export function runRecipeNow(

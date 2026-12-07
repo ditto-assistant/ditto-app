@@ -45,6 +45,12 @@ const RENDERER_METHODS = new Set([
   "obsidian.remove-vault",
   "obsidian.link",
   "obsidian.unlink",
+  "localHarness.status",
+  "localHarness.set-enabled",
+  "localHarness.search",
+  "localHarness.run",
+  "localHarness.link",
+  "localHarness.unlink",
   "localChat.env",
   "localChat.history",
   "localChat.send",
@@ -56,6 +62,27 @@ const RENDERER_METHODS = new Set([
   "t3.send",
   "t3.show",
 ])
+
+// Video Studio (`video-studio` capability): Mac-local opt-in, off by default,
+// plus the repo checkouts cloud agents may record from. The service itself
+// lives in the main process next to the computer relay that carries video_*
+// tool calls (desktop/runtime/src/video-service.cjs).
+const VIDEO_STUDIO_METHODS = new Set([
+  "videoStudio.status",
+  "videoStudio.set-enabled",
+  "videoStudio.choose-repo",
+  "videoStudio.remove-repo",
+])
+
+export interface VideoServiceLike {
+  readonly enabled: boolean
+  status(): unknown
+  setEnabled(enabled: boolean): unknown
+  addRepo(dir: string): Promise<unknown>
+  removeRepo(key: string): unknown
+  cancelAll(reason?: string): void
+  close(): Promise<void>
+}
 
 interface CapabilityRuntime {
   call(method: string, uid: unknown, ...args: unknown[]): Promise<unknown>
@@ -80,6 +107,7 @@ interface Registration {
   isAppContents(contents: WebContents): boolean
   logError(message: string, error?: unknown): void
   busy?: () => boolean
+  getVideoService?: () => VideoServiceLike
   getChannelRuntime?: () => unknown
   approveChannelAction?: (
     details: {
@@ -179,6 +207,27 @@ export function registerDesktopCapabilities(options: Registration): void {
       )
         return { ok: false, code: "unauthorized" }
       try {
+        if (VIDEO_STUDIO_METHODS.has(method)) {
+          const video = options.getVideoService?.()
+          if (!video) return { ok: false, code: "invalid-operation" }
+          switch (method) {
+            case "videoStudio.status":
+              return { ok: true, value: video.status() }
+            case "videoStudio.set-enabled":
+              return { ok: true, value: video.setEnabled(args[0] === true) }
+            case "videoStudio.choose-repo": {
+              const folder = await choose("Choose a repository checkout")
+              return {
+                ok: true,
+                value: folder ? await video.addRepo(folder) : null,
+              }
+            }
+            case "videoStudio.remove-repo":
+              if (typeof args[0] !== "string")
+                return { ok: false, code: "invalid-operation" }
+              return { ok: true, value: video.removeRepo(args[0]) }
+          }
+        }
         const local = getRuntime()
         switch (method) {
           case "memory.choose-root": {

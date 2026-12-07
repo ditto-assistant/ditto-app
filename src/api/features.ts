@@ -5,6 +5,11 @@ export const FLAG_COMPANIES = "companies"
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
 export const FLAG_APPS = "apps"
+// Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
+// and messaging-app pages (/messages/:provider[/:conversationId]), encoding
+// app, connection/account, selected conversation, and sidebar state so refreshes
+// restore the view. Ships OFF by default; fails closed while unresolved.
+export const FLAG_APP_PAGE_URLS = "app_page_urls"
 export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"
@@ -133,10 +138,49 @@ export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
 // chain gamma with a wallet and spends it at Ditto for usage credits. The
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+// Local computers (DITTO-3253 / DITTO-3255): macOS Computer Use permission
+// onboarding in Ditto Desktop and enrolled host capability reporting. Ships off
+// globally with no overrides; fails closed while unresolved.
+export const FLAG_LOCAL_COMPUTERS = "local_computers"
 
 // On-demand managed Bittensor spending wallets (DITTO-3510 / DITTO-3515):
 // strictly separate from sign-in wallets. Ships OFF by default.
 export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
+
+// Personal GitHub pull request review inbox in Ditto Code (DITTO-2275):
+// lists open PRs for the connected GitHub user and opens approval-gated PR
+// review conversations. Ships OFF globally; fails closed while unresolved.
+export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
+
+// Mobile device egress tunneling (DITTO-3595): opt-in Settings controls and
+// native iOS foreground / Android dataSync foreground service tunnel for
+// routing the caller's own cloud browser through their phone. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_MOBILE_EGRESS_TUNNEL = "mobile_egress_tunnel"
+
+// Local-first Plaid financial data (read-only accounts & transactions):
+// OS keychain token storage, AES-256-GCM local SQLite cache, one-tap revoke.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_PLAID_LOCAL_FIRST = "plaid_local_first"
+
+// Chat app cards: "Open in <App>" deep-link button on connected chat app send,
+// read, and status cards with web fallback. Ships OFF globally; fails closed
+// while unresolved so the team can test first via Backroom.
+export const FLAG_CHAT_CARD_OPEN_IN_APP = "chat_card_open_in_app"
+
+// Multi-level "Always approve" standing rules (tool+target, timed tool-wide
+// window, agent-scoped category), strict hard exclusions, and user-facing
+// auto-approval audit log. Ships OFF globally; fails closed while unresolved.
+export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
+
+// Composer scroll-follow during live dictation and end-of-text typing with
+// user-scroll override. Ships OFF globally; fails closed while unresolved.
+export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
+
+// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
+// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

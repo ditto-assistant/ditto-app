@@ -8,6 +8,7 @@ import {
   CompanyDomainsListSchema,
   CompanyInvitationsListSchema,
   CompanyInviteLinksListSchema,
+  type CompanyInviteShowcaseInput,
   CompanyInvitesListSchema,
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
@@ -29,6 +30,7 @@ import {
   removeCompanyMember,
   reviewCompanyMCPConnectionRequest,
   revokeCompanyInvite,
+  updateCompanyInviteLink,
   revokeCompanyInviteLink,
   updateCompany,
   updateCompanyMember,
@@ -448,8 +450,30 @@ export function useCreateCompanyInviteLink(companyId: Accessor<string>) {
       allowedEmails?: string[]
       role: string
       expiresInDays?: number
+      maxUses?: number
+      showcase?: CompanyInviteShowcaseInput
     }) => {
       const r = await createCompanyInviteLink(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyInviteLinks", companyId()],
+      }),
+  }))
+}
+
+export function useUpdateCompanyInviteLink(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      linkId: string
+      showcase: CompanyInviteShowcaseInput | null
+    }) => {
+      const r = await updateCompanyInviteLink(companyId(), input.linkId, {
+        showcase: input.showcase,
+      })
       if (r.err) throw r.err
       return r.ok
     },

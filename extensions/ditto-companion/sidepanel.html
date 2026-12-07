@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ditto Companion</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="topbar" data-testid="companion-topbar">
+      <div class="brand">
+        <img
+          src="icons/icon-32.png"
+          alt="Ditto"
+          class="brand-icon"
+          width="20"
+          height="20"
+        />
+        <div class="status-wrap">
+          <span
+            id="status-dot"
+            class="status-dot"
+            data-state="offline"
+            aria-hidden="true"
+          ></span>
+          <span
+            id="status-label"
+            class="status-label"
+            data-testid="companion-status-label"
+          >
+            Connecting to Ditto…
+          </span>
+        </div>
+      </div>
+
+      <div class="controls" data-testid="companion-controls">
+        <button
+          id="btn-take-over"
+          type="button"
+          class="btn btn-primary hidden"
+          data-testid="companion-take-over"
+        >
+          Take over
+        </button>
+        <button
+          id="btn-hand-back"
+          type="button"
+          class="btn btn-primary hidden"
+          data-testid="companion-hand-back"
+        >
+          Hand back
+        </button>
+        <button
+          id="btn-stop"
+          type="button"
+          class="btn btn-danger hidden"
+          data-testid="companion-stop"
+          title="Immediately stop local computer and browser control on this Mac"
+        >
+          STOP
+        </button>
+        <button
+          id="btn-reload"
+          type="button"
+          class="btn btn-icon"
+          data-testid="companion-reload"
+          title="Reload Ditto chat"
+          aria-label="Reload Ditto chat"
+        >
+          ↻
+        </button>
+        <button
+          id="btn-open-tab"
+          type="button"
+          class="btn btn-icon"
+          data-testid="companion-open-tab"
+          title="Open Ditto in a new tab"
+          aria-label="Open Ditto in a new tab"
+        >
+          ↗
+        </button>
+      </div>
+    </header>
+
+    <div
+      id="notice-bar"
+      class="notice-bar hidden"
+      role="status"
+      aria-live="polite"
+      data-testid="companion-notice"
+    >
+      <span id="notice-text"></span>
+      <button
+        id="btn-reconnect"
+        type="button"
+        class="btn btn-link hidden"
+        data-testid="companion-reconnect"
+      >
+        Retry
+      </button>
+    </div>
+
+    <main class="frame-host">
+      <iframe
+        id="ditto-chat-frame"
+        class="chat-frame"
+        data-testid="companion-chat-iframe"
+        src="https://app.heyditto.ai/?surface=chrome-sidepanel"
+        title="Ditto Chat"
+        allow="clipboard-write; microphone"
+      ></iframe>
+    </main>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

@@ -76,6 +76,24 @@ vi.mock("@/components/desktop/DesktopEdgeNode", () => ({
   default: () => <div data-testid="panel-edge">Edge panel</div>,
 }))
 
+vi.mock("@/components/modals/Settings/LocalComputersSection", () => ({
+  LocalComputersSection: () => (
+    <div data-testid="panel-local-computers-section" />
+  ),
+}))
+
+vi.mock("@/components/desktop/DesktopBrowserImport", () => ({
+  default: () => (
+    <div data-testid="panel-browser-import">Browser import panel</div>
+  ),
+}))
+
+vi.mock("@/components/desktop/DesktopBrowserCompanion", () => ({
+  default: () => (
+    <div data-testid="panel-browser-companion">Browser companion panel</div>
+  ),
+}))
+
 function installDesktopMock() {
   const memoryScan = vi.fn().mockResolvedValue({ ok: true, value: undefined })
   const memoryStatus = vi.fn().mockResolvedValue({
@@ -387,6 +405,47 @@ describe("LocalComputerTabContent", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("panel-local-memory")).toBeNull()
       expect(memoryStatus).toHaveBeenCalledWith("user-b")
+    })
+  })
+
+  it("shows the Local browser row and drawer only when local_computers is enabled", async () => {
+    installDesktopMock()
+    window.dittoDesktop!.localBrowser = {
+      status: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: false },
+      }),
+      launch: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: true },
+      }),
+      close: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: false },
+      }),
+      onStatus: vi.fn(() => () => {}),
+    } as unknown as NonNullable<Window["dittoDesktop"]>["localBrowser"]
+
+    // Flag OFF: Local browser row stays hidden.
+    render(() => <LocalComputerTabContent />)
+    flush()
+    expect(screen.queryByTestId("local-computer-open-browser")).toBeNull()
+    cleanup()
+
+    // Flag ON: Local browser row renders and opens the browser drawer.
+    mocks.features = { obsidian: true, ditto_edge: true, local_computers: true }
+    render(() => <LocalComputerTabContent />)
+    flush()
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("local-computer-open-browser")
+      ).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId("local-computer-open-browser"))
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-browser-companion")).toBeInTheDocument()
+      expect(screen.getByTestId("panel-browser-import")).toBeInTheDocument()
     })
   })
 })

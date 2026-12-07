@@ -1,6 +1,25 @@
 import { z } from "zod"
 
 /**
+ * Server-resolved open target for a connected chat app card. Carries only
+ * non-secret destination URLs/IDs needed to open the conversation or channel
+ * in its native app or web client without mutating anything.
+ */
+export const ChatOpenTargetSchema = z.object({
+  deepLink: z.string().nullish(),
+  webUrl: z.string().nullish(),
+  guildId: z.string().nullish(),
+  channelId: z.string().nullish(),
+  teamId: z.string().nullish(),
+  conversationId: z.string().nullish(),
+  groupId: z.string().nullish(),
+  messageId: z.string().nullish(),
+  forumTopicId: z.string().nullish(),
+})
+
+export type ChatOpenTarget = z.infer<typeof ChatOpenTargetSchema>
+
+/**
  * How the server describes a held send (DITTO-2469), the same shape for a
  * native tool approval (backend pkg/api/v5) and a connected-app proposal
  * (pkg/api/v2): built from the stored call, never the chat envelope.
@@ -52,6 +71,7 @@ export const SendPresentationSchema = z.object({
   editable: z.boolean(),
   maxLength: z.number().int().nonnegative().nullish(),
   maxBytes: z.number().int().nonnegative().nullish(),
+  openTarget: ChatOpenTargetSchema.nullish().catch(undefined),
 })
 
 export type SendPresentation = z.infer<typeof SendPresentationSchema>

@@ -15,6 +15,7 @@ import {
   resetNotificationsForTest,
   setNotificationScope,
 } from "@/components/notifications/notificationList"
+import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
@@ -160,6 +161,7 @@ beforeEach(() => {
   resetNotificationsForTest()
   setNotificationScope("user-1")
   resetGmailSentReceiptsForTest()
+  clearHydratedChatCardStates()
   clearAllGenUIDrafts()
   sessionStorage.clear()
 })
@@ -170,6 +172,7 @@ afterEach(() => {
   vi.useRealTimers()
   resetGmailSentReceiptsForTest()
   resetNotificationsForTest()
+  clearHydratedChatCardStates()
   clearAllGenUIDrafts()
   sessionStorage.clear()
 })

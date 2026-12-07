@@ -67,6 +67,15 @@ export const ToolApprovalSchema = z.object({
   requiresPasskey: z.boolean().nullish().catch(undefined),
   /** Narrow standing approval eligibility or active grant metadata. */
   standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
+  /** Local computer approval metadata (DITTO-3258). */
+  surface: z.string().nullish().catch(undefined),
+  computerId: z.string().nullish().catch(undefined),
+  computerName: z.string().nullish().catch(undefined),
+  computerActionClass: z.string().nullish().catch(undefined),
+  computerTargetApp: z.string().nullish().catch(undefined),
+  computerTargetOrigin: z.string().nullish().catch(undefined),
+  screenshotUrl: z.string().nullish().catch(undefined),
+  canGrantScoped: z.boolean().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -93,6 +102,7 @@ export function approveToolApproval(
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    grantDurationMinutes?: number
   } = {}
 ): Promise<Result<ToolApproval>> {
   const body: {
@@ -100,12 +110,19 @@ export function approveToolApproval(
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    grantDurationMinutes?: number
   } = {}
   if (options.always && !options.passkeyProof) body.always = true
   if (options.edits && Object.keys(options.edits).length > 0)
     body.edits = options.edits
   if (options.expectedSender) body.expectedSender = options.expectedSender
   if (options.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (
+    typeof options.grantDurationMinutes === "number" &&
+    options.grantDurationMinutes > 0
+  ) {
+    body.grantDurationMinutes = options.grantDurationMinutes
+  }
   return fetchDittoAPI(
     `${toolApprovalPath(approvalId)}/approve`,
     ToolApprovalSchema,

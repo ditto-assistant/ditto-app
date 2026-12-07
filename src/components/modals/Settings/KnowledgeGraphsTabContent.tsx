@@ -75,6 +75,8 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
+import MobileEgressTunnel from "@/components/mobile/MobileEgressTunnel"
+import { CompanyShowcaseHandoffCard } from "@/components/modals/Settings/CompanyShowcaseHandoffCard"
 import { SpaceMCPServersPanel } from "@/components/modals/Settings/SpaceMCPServersPanel"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
 import SpaceMergeDialog from "@/components/merge/SpaceMergeDialog"
@@ -1803,6 +1805,9 @@ export default function KnowledgeGraphsTabContent(props: {
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
             </Show>
+            <Show when={managedCompany()}>
+              {(company) => <CompanyShowcaseHandoffCard company={company()} />}
+            </Show>
             <SubscribersList kg={selectedAppId} />
             <Show when={archivableGraph()}>
               {(graph) => <ArchiveSpaceCard graph={graph()} />}
@@ -1843,24 +1848,27 @@ export default function KnowledgeGraphsTabContent(props: {
         </Show>
       </Show>
 
+      <MobileEgressTunnel />
       <Show
         when={!isEncryptionView()}
         fallback={
-          <Show when={props.onOpenSharing}>
-            {(open) => (
-              <p class="text-sm text-muted-foreground">
-                <T>Who can see a Space is set in</T>{" "}
-                <button
-                  type="button"
-                  class="underline underline-offset-2"
-                  onClick={() => open()()}
-                >
-                  <T>Spaces & sharing</T>
-                </button>
-                .
-              </p>
-            )}
-          </Show>
+          <>
+            <Show when={props.onOpenSharing}>
+              {(open) => (
+                <p class="text-sm text-muted-foreground">
+                  <T>Who can see a Space is set in</T>{" "}
+                  <button
+                    type="button"
+                    class="underline underline-offset-2"
+                    onClick={() => open()()}
+                  >
+                    <T>Spaces & sharing</T>
+                  </button>
+                  .
+                </p>
+              )}
+            </Show>
+          </>
         }
       >
         {/* Outside the managed-Space gate: anyone can start a Space from a

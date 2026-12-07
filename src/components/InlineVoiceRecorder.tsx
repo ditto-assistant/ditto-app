@@ -1,9 +1,19 @@
-import { AudioWaveform, Loader2, PenLine, Square, X } from "lucide-solid"
+import {
+  AlertCircle,
+  ArrowUp,
+  AudioWaveform,
+  Loader2,
+  PenLine,
+  Square,
+  X,
+} from "lucide-solid"
 import {
   createEffect,
   createMemo,
+  createSignal,
   For,
   Match,
+  onCleanup,
   onSettled,
   Show,
   Switch,
@@ -16,6 +26,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import {
+  clearPartialTranscript,
+  renderDictationTranscript,
+} from "@/lib/dictation/transcriptMerge"
+import { useRealtimeDictation } from "@/hooks/useRealtimeDictation"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -23,19 +38,490 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 
 const BAR_COUNT = 24
+const DICTATION_BASELINE_BARS = [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+] as const
 const NOISE_FLOOR = 0.06
 const VISUAL_GAIN = 2.4
 
 interface InlineVoiceRecorderProps {
-  /** Dictation inserts the transcript after Stop; audio messages keep review. */
+  /** Dictation streams live partial text directly into the composer. */
   dictation?: boolean
+  /** Existing composer draft when dictation begins, restored on Cancel. */
+  initialText?: string
   audioAttachmentDisabledReason?: string
   onAttachAudio: (file: File) => void
+  /** Legacy/batch transcription callback that appends text to the composer. */
   onTranscribe: (text: string) => void
+  /** Live dictation update callback writing merged text into the composer. */
+  onLiveText?: (text: string) => void
+  /** Live dictation finish callback with final merged composer text. */
+  onDictationComplete?: (finalText: string) => void
+  /** Live dictation finish-and-send callback with final merged composer text. */
+  onDictationSend?: (finalText: string) => void
+  /** Disable the inline Send Now dictation button when composer cannot send. */
+  sendDisabled?: boolean
+  /** Live dictation cancel callback restoring pre-dictation composer text. */
+  onRestoreText?: (text: string) => void
   onCancel: () => void
 }
 
-export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
+function formatTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  return `${mins}:${secs.toString().padStart(2, "0")}`
+}
+
+function LiveDictationBar(props: InlineVoiceRecorderProps) {
+  const t = useT()
+  const { ensureAIDataConsent } = useAIDataConsent()
+  const dictation = useRealtimeDictation({
+    onLiveText: (text) => props.onLiveText?.(text),
+  })
+
+  const [pendingAction, setPendingAction] = createSignal<
+    "stop" | "send" | null
+  >(null)
+
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
+  const startLiveSession = async () => {
+    const consentGranted = await ensureAIDataConsent("voice_transcription")
+    if (disposed) return
+    if (!consentGranted) {
+      toast.info(
+        t(msg("AI processing permission is required before transcription."))
+      )
+      props.onCancel()
+      return
+    }
+    track("compose", { action: "record_start", context: "voice_dictation" })
+    await dictation.start(props.initialText ?? "")
+  }
+
+  onSettled(() => {
+    void startLiveSession()
+  })
+
+  const notifyIfTruncated = () => {
+    const warning = dictation.truncationWarning()
+    if (warning) {
+      toast.info(warning)
+    }
+  }
+
+  const isFinalizing = () => dictation.status() === "finalizing"
+  const isConnecting = () => dictation.status() === "connecting"
+
+  const handleStop = async () => {
+    if (pendingAction() !== null || isFinalizing()) return
+    setPendingAction("stop")
+    track("compose", {
+      action: "record_stop",
+      context: "voice_dictation",
+      duration: dictation.recordingTime(),
+    })
+    const finalText = await dictation.stop()
+    if (disposed) return
+    setPendingAction(null)
+    if (finalText !== null) {
+      notifyIfTruncated()
+      if (props.onDictationComplete) {
+        props.onDictationComplete(finalText)
+      } else {
+        props.onTranscribe(finalText)
+      }
+    }
+  }
+
+  const handleSendNow = async () => {
+    if (pendingAction() !== null || isFinalizing() || props.sendDisabled) return
+    setPendingAction("send")
+    track("compose", {
+      action: "send_now",
+      context: "voice_dictation",
+      duration: dictation.recordingTime(),
+    })
+    const finalText = await dictation.stop()
+    if (disposed) return
+    setPendingAction(null)
+    if (finalText !== null) {
+      notifyIfTruncated()
+      if (props.onDictationSend) {
+        props.onDictationSend(finalText)
+      } else if (props.onDictationComplete) {
+        props.onDictationComplete(finalText)
+      } else {
+        props.onTranscribe(finalText)
+      }
+    }
+  }
+
+  const handleCancel = () => {
+    setPendingAction(null)
+    track("compose", { action: "cancel", context: "voice_dictation" })
+    const restored = dictation.cancel()
+    props.onRestoreText?.(restored)
+    props.onCancel()
+  }
+
+  const handleRetryMic = () => {
+    void startLiveSession()
+  }
+
+  const handleRetryBatch = async () => {
+    const finalText = await dictation.retryBatchTranscribe()
+    if (disposed) return
+    if (finalText !== null) {
+      notifyIfTruncated()
+      if (props.onDictationComplete) {
+        props.onDictationComplete(finalText)
+      } else {
+        props.onTranscribe(finalText)
+      }
+    }
+  }
+
+  const handleAttachFallbackAudio = () => {
+    const file = dictation.getFallbackAudioFile()
+    if (file) {
+      const committedText = renderDictationTranscript(
+        clearPartialTranscript(dictation.transcript())
+      ).stableText
+      dictation.cancel()
+      props.onRestoreText?.(committedText)
+      props.onAttachAudio(file)
+    }
+  }
+
+  const statusLabel = () => {
+    const current = dictation.status()
+    if (current === "finalizing") return t(msg("Transcribing…"))
+    if (current === "connecting") return t(msg("Connecting…"))
+    if (current === "fallback-recording") return t(msg("Recording…"))
+    if (current === "streaming") {
+      return dictation.partialText()
+        ? t(msg("Dictating live"))
+        : t(msg("Listening…"))
+    }
+    return t(msg("Listening…"))
+  }
+
+  const visibleWaveformSamples = createMemo(() => {
+    const samples = dictation.waveformSamples()
+    return samples.length > 0 ? samples : [...DICTATION_BASELINE_BARS]
+  })
+
+  return (
+    <div
+      class="flex flex-col gap-1.5 w-full relative min-h-11 flex-shrink-0 rounded-lg border border-border bg-card px-2.5 py-1.5"
+      data-testid="inline-voice-recorder"
+      data-dictation="true"
+      data-dictation-finalizing={isFinalizing() ? "true" : undefined}
+      data-dictation-mode={
+        dictation.status() === "fallback-recording" ||
+        dictation.status() === "post-recording"
+          ? "fallback"
+          : "live"
+      }
+    >
+      <Switch
+        fallback={
+          <div class="flex items-center gap-2 w-full justify-center py-1 text-sm text-foreground">
+            <Loader2 class="h-4 w-4 animate-spin shrink-0 text-primary" />
+            <span>
+              <T>Requesting microphone access...</T>
+            </span>
+          </div>
+        }
+      >
+        {/* Microphone or pipeline error state */}
+        <Match when={dictation.status() === "error"}>
+          <div class="flex flex-col gap-2 w-full py-1">
+            <div
+              class="flex items-start gap-2 text-sm text-destructive"
+              role="alert"
+            >
+              <AlertCircle class="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{dictation.error()}</span>
+            </div>
+            <div class="flex items-center justify-end gap-2">
+              <Show when={dictation.permissionError()?.canOpenSettings}>
+                <Button
+                  variant="outline"
+                  class="min-h-11"
+                  onClick={() => void openNativeAppSettings()}
+                  aria-label={t(msg("Open Settings"))}
+                >
+                  <T>Open Settings</T>
+                </Button>
+              </Show>
+              <Button
+                variant="outline"
+                class="min-h-11"
+                onClick={handleRetryMic}
+                aria-label={t(msg("Try microphone again"))}
+              >
+                <T>Try Again</T>
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-11 w-11 shrink-0 rounded-full"
+                onClick={handleCancel}
+                aria-label={t(msg("Dismiss error"))}
+              >
+                <X class="h-5 w-5" />
+              </Button>
+            </div>
+          </div>
+        </Match>
+
+        {/* Active streaming, connecting, fallback recording, or finalizing wrap-up */}
+        <Match
+          when={
+            dictation.status() === "connecting" ||
+            dictation.status() === "streaming" ||
+            dictation.status() === "fallback-recording" ||
+            dictation.status() === "finalizing"
+          }
+        >
+          <Show when={dictation.fallbackNotice()}>
+            {(notice) => (
+              <div
+                role="status"
+                class="flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground"
+                data-testid="dictation-fallback-notice"
+              >
+                <AlertCircle
+                  class="h-3.5 w-3.5 shrink-0 text-amber-500"
+                  aria-hidden="true"
+                />
+                <span class="min-w-0 flex-1 leading-snug">{notice()}</span>
+              </div>
+            )}
+          </Show>
+
+          <Show when={!props.onLiveText && dictation.liveText()}>
+            <div
+              class="text-sm text-foreground px-1 py-0.5 break-words"
+              data-testid="dictation-inline-preview"
+            >
+              {dictation.liveText()}
+            </div>
+          </Show>
+
+          <div class="flex items-center gap-2.5 w-full min-w-0">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="inline-dictation-cancel h-10 w-10 shrink-0 rounded-full"
+                  onClick={handleCancel}
+                  aria-label={t(msg("Cancel recording"))}
+                >
+                  <X class="h-5 w-5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <T>Cancel</T>
+              </TooltipContent>
+            </Tooltip>
+
+            {/* Scrolling right-to-left voice-memo waveform that cross-fades to Connecting.../Transcribing... */}
+            <div class="relative flex flex-1 items-center min-w-0 h-9 overflow-hidden">
+              <div
+                role="img"
+                aria-label={t(msg("Audio level indicator"))}
+                class={
+                  isFinalizing() || isConnecting()
+                    ? "dictation-waveform-track flex items-center justify-end gap-[3px] w-full h-full px-1 transition-opacity duration-200 opacity-20"
+                    : "dictation-waveform-track flex items-center justify-end gap-[3px] w-full h-full px-1 transition-opacity duration-200"
+                }
+                data-testid="dictation-level-indicator"
+                data-waveform="true"
+              >
+                <For each={visibleWaveformSamples()}>
+                  {(sample) => (
+                    <span
+                      class="dictation-waveform-bar shrink-0 rounded-full transition-[height] duration-75 ease-out"
+                      style={{
+                        height: `${Math.max(3, Math.round(3 + sample * 19))}px`,
+                      }}
+                    />
+                  )}
+                </For>
+              </div>
+
+              <Show when={isFinalizing()}>
+                <div
+                  class="dictation-finalizing-overlay absolute inset-0 flex items-center justify-center pointer-events-none"
+                  data-testid="dictation-finalizing-label"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span class="text-sm font-medium text-muted-foreground tracking-tight">
+                    <T>Transcribing…</T>
+                  </span>
+                </div>
+              </Show>
+
+              <Show
+                when={isConnecting()}
+                fallback={
+                  <span class="sr-only" data-testid="dictation-status-label">
+                    {statusLabel()}
+                  </span>
+                }
+              >
+                <div
+                  class="dictation-connecting-overlay absolute inset-0 flex items-center justify-center gap-1.5 pointer-events-none text-sm font-medium text-muted-foreground tracking-tight"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span data-testid="dictation-status-label">
+                    {statusLabel()}
+                  </span>
+                </div>
+              </Show>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    class="inline-dictation-stop h-10 w-10 shrink-0 rounded-full"
+                    disabled={isFinalizing() || pendingAction() !== null}
+                    onClick={() => void handleStop()}
+                    aria-label={t(msg("Stop recording"))}
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <Square class="h-3.5 w-3.5 fill-current rounded-[2px]" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <T>Stop recording</T>
+                </TooltipContent>
+              </Tooltip>
+
+              <Show when={props.onDictationSend}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="default"
+                      class="inline-dictation-send h-10 shrink-0 rounded-full px-3.5 gap-1.5"
+                      disabled={
+                        isFinalizing() ||
+                        pendingAction() !== null ||
+                        Boolean(props.sendDisabled)
+                      }
+                      onClick={() => void handleSendNow()}
+                      data-testid="dictation-send-button"
+                      aria-label={t(msg("Send dictated message"))}
+                      onPointerDown={() => triggerHaptic(HapticPattern.Medium)}
+                    >
+                      <ArrowUp class="h-4 w-4 stroke-[2.25] shrink-0" />
+                      <span class="text-sm font-medium leading-none">
+                        <T>Send</T>
+                      </span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <T>Send now</T>
+                  </TooltipContent>
+                </Tooltip>
+              </Show>
+            </div>
+          </div>
+        </Match>
+
+        {/* Fallback batch failure recovery */}
+        <Match when={dictation.status() === "post-recording"}>
+          <div class="flex flex-col gap-2 w-full py-1">
+            <Show when={dictation.error()}>
+              <p class="text-sm text-destructive text-center" role="alert">
+                {dictation.error()}
+              </p>
+            </Show>
+
+            <div class="flex items-center justify-center gap-2 w-full">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                    onClick={handleAttachFallbackAudio}
+                    disabled={!!props.audioAttachmentDisabledReason}
+                    aria-label={t(msg("Attach audio recording"))}
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <AudioWaveform class="h-4 w-4" />
+                    <span class="text-sm font-medium">
+                      <T>Audio</T>
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {props.audioAttachmentDisabledReason || <T>Attach audio</T>}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                    onClick={() => void handleRetryBatch()}
+                    aria-label={t(msg("Transcribe to text"))}
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <PenLine class="h-4 w-4" />
+                    <span class="text-sm font-medium">
+                      <T>Text</T>
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <T>Transcribe to text</T>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="h-10 w-10 shrink-0 rounded-full"
+                    onClick={handleCancel}
+                    aria-label={t(msg("Discard recording"))}
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <X class="h-5 w-5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <T>Discard</T>
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
+        </Match>
+      </Switch>
+    </div>
+  )
+}
+
+function AudioMessageRecorder(props: InlineVoiceRecorderProps) {
   const t = useT()
   const recorder = useVoiceRecorder()
   const { ensureAIDataConsent } = useAIDataConsent()
@@ -49,7 +535,6 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   })
 
   // Auto-dismiss when phase returns to idle (recording flow complete)
-  // defer: true = only run on changes, never on initial mount (avoids dismissing before recording starts)
   createEffect(
     () => recorder.phase().state,
     (state, previous) => {
@@ -70,8 +555,6 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
       const start = i * step
       const end = Math.min(data.length, start + step)
 
-      // Use peak energy in each segment instead of a single sparse bin,
-      // then apply a noise floor + gain so speaking is clearly visible.
       let peak = 0
       for (let idx = start; idx < end; idx += 1) {
         if (data[idx] > peak) peak = data[idx]
@@ -81,17 +564,10 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
       const gated = Math.max(0, normalized - NOISE_FLOOR)
       const boosted = Math.min(1, gated * VISUAL_GAIN)
 
-      // Nonlinear curve gives more movement for quiet-to-normal speech.
       const eased = Math.pow(boosted, 0.7)
       return Math.max(4, eased * 100)
     })
   })
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, "0")}`
-  }
 
   const handleStop = () => {
     track("compose", {
@@ -133,26 +609,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
     if (text) {
       props.onTranscribe(text)
     }
-    // If transcription failed, the hook sets error + stays in post-recording.
-    // If it succeeded and phase went idle, the createEffect auto-dismisses.
   }
-
-  // Attempt each recording only once automatically. On failure keep the
-  // existing review/retry controls; returning to post-recording must not loop.
-  let attemptedDictation: File | undefined
-  createEffect(
-    () => {
-      const phase = recorder.phase()
-      return props.dictation && phase.state === "post-recording"
-        ? phase.audioFile
-        : undefined
-    },
-    (file) => {
-      if (!file || file === attemptedDictation) return
-      attemptedDictation = file
-      void handleTranscribe()
-    }
-  )
 
   return (
     <div
@@ -210,7 +667,6 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
         {/* Recording state */}
         <Match when={recorder.phase().state === "recording"}>
           <div class="flex items-center gap-2 w-full">
-            {/* Cancel button */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -228,28 +684,27 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
               </TooltipContent>
             </Tooltip>
 
-            {/* Soundwave visualization */}
             <div
               role="img"
               aria-label={t(msg("Audio level visualization"))}
-              class="flex items-end gap-[2px] h-8 flex-1 px-1"
+              data-testid="voice-recording-waveform"
+              data-waveform="true"
+              class="flex items-center gap-[2px] h-8 flex-1 px-1"
             >
               <For each={bars()}>
                 {(height) => (
                   <div
                     class="flex-1 bg-primary rounded-full transition-[height] duration-100 ease-out min-w-[2px]"
-                    style={{ height: `${height}%` }}
+                    style={{ height: `${Math.max(12, height)}%` }}
                   />
                 )}
               </For>
             </div>
 
-            {/* Timer */}
             <span class="text-sm font-mono text-muted-foreground tabular-nums shrink-0">
               {formatTime(recorder.recordingTime())}
             </span>
 
-            {/* Stop button */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -280,7 +735,6 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
             </Show>
 
             <div class="flex items-center justify-center gap-2 w-full">
-              {/* Keep as audio */}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -302,7 +756,6 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 </TooltipContent>
               </Tooltip>
 
-              {/* Convert to text */}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -323,7 +776,6 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 </TooltipContent>
               </Tooltip>
 
-              {/* Cancel */}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -356,5 +808,13 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
         </Match>
       </Switch>
     </div>
+  )
+}
+
+export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
+  return (
+    <Show when={props.dictation} fallback={<AudioMessageRecorder {...props} />}>
+      <LiveDictationBar {...props} />
+    </Show>
   )
 }

@@ -71,6 +71,8 @@ export interface DecidedApprovalShellProps {
   dataEmailOutcome?: string
   dataTelegramOutcome?: string
   dataDelivery?: string
+  /** Optional read-only action rendered in the collapsed/expanded header row. */
+  headerAction?: JSX.Element
   footer?: JSX.Element
   children: JSX.Element
 }
@@ -85,6 +87,11 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
 ) => {
   const t = useT()
   const detailsId = `approval-details-${createUniqueId()}`
+  const resolvedHeaderAction = children(() => props.headerAction)
+  const hasHeaderAction = () => {
+    const value = resolvedHeaderAction()
+    return Array.isArray(value) ? value.length > 0 : Boolean(value)
+  }
   const resolvedFooter = children(() => props.footer)
   const hasFooter = () => {
     const value = resolvedFooter()
@@ -136,6 +143,9 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
             {props.outcome}
           </span>
         </div>
+        <Show when={hasHeaderAction()}>
+          <div class="relative z-10 shrink-0">{resolvedHeaderAction()}</div>
+        </Show>
         <button
           type="button"
           class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring after:absolute after:inset-0 sm:min-h-8 sm:min-w-8"

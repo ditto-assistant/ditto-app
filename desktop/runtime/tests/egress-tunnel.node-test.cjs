@@ -666,3 +666,191 @@ test("stopForSuspend cancels an in-flight resume waiting on settings save", asyn
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+
+test("egress tunnel signs auth.challenge and stops reconnecting on 4403 revocation", async () => {
+  const { once } = require("node:events")
+  const { CLOSE_CODE_REVOKED } = require("../src/egress-tunnel.cjs")
+  const { readOrCreateDesktopDeviceId } = require("../egress-tunnel-host.cjs")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "egress-auth-test-"))
+  const sharedDeviceId = readOrCreateDesktopDeviceId(dir)
+  assert.ok(sharedDeviceId && sharedDeviceId.length >= 4)
+
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  try {
+    await once(wss, "listening")
+    let serverWs = null
+    const challenge =
+      "ditto-host-auth-v1\nhost:11111111-2222-3333-4444-555555555555\nnonce:abcDEF0123456789_-xyz\npurpose:desktop_egress\nts:1700000000"
+
+    let authResponseReceived = false
+    wss.on("connection", (ws) => {
+      serverWs = ws
+      ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 16 }))
+      ws.on("message", (data, isBinary) => {
+        if (isBinary) return
+        const msg = JSON.parse(data.toString("utf8"))
+        if (msg.type === "hello") {
+          ws.send(
+            JSON.stringify({
+              type: "auth.challenge",
+              hostId: "11111111-2222-3333-4444-555555555555",
+              nonce: "abcDEF0123456789_-xyz",
+              purpose: "desktop_egress",
+              challenge,
+            })
+          )
+        } else if (msg.type === "auth.response") {
+          assert.equal(msg.hostId, "11111111-2222-3333-4444-555555555555")
+          assert.equal(msg.nonce, "abcDEF0123456789_-xyz")
+          assert.equal(msg.signature, "egress-sig-ok")
+          authResponseReceived = true
+        }
+      })
+    })
+
+    let revokedUid = ""
+    const host = createEgressTunnelHost({
+      userDataDir: dir,
+      allowLocal: true,
+      skipJwtClaimCheck: true,
+      envRefreshIntervalMs: 0,
+      signChallenge: (uid, ch) => {
+        assert.equal(uid, "u-auth")
+        assert.equal(ch, challenge)
+        return "egress-sig-ok"
+      },
+      onRevoked: (uid) => {
+        revokedUid = uid
+      },
+    })
+
+    try {
+      assert.equal(host.status().deviceId, sharedDeviceId)
+      await host.handle("link", "u-auth", "tok", `http://127.0.0.1:${wss.address().port}`)
+      assert.equal(host.status().connected, true)
+      await new Promise((resolve, reject) => {
+        const start = Date.now()
+        const check = () => {
+          if (authResponseReceived) return resolve()
+          if (Date.now() - start > 2000) return reject(new Error("timed out waiting for auth.response"))
+          setTimeout(check, 20)
+        }
+        check()
+      })
+
+      // Server revokes the device with 4403.
+      serverWs.close(CLOSE_CODE_REVOKED, "host_revoked")
+      await new Promise((resolve, reject) => {
+        const start = Date.now()
+        const check = () => {
+          if (revokedUid === "u-auth") return resolve()
+          if (Date.now() - start > 2000) return reject(new Error("timed out waiting for egress revoke"))
+          setTimeout(check, 20)
+        }
+        check()
+      })
+      assert.equal(host.status().revoked, true)
+      assert.equal(host.status().connected, false)
+
+      // Suspend and resume must preserve the revocation latch and not reconnect.
+      host.stopForSuspend()
+      assert.equal(host.status().revoked, true)
+      const afterWake = await host.resumeAfterSuspend()
+      assert.equal(afterWake.connected, false)
+      assert.equal(afterWake.revoked, true)
+    } finally {
+      await host.close()
+    }
+  } finally {
+    wss.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("egress tunnel sends deviceKind, deviceName, and periodic heartbeat with heartbeat.ack handling", async () => {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await new Promise((r) => wss.once("listening", r))
+
+  let receivedHello = null
+  const heartbeats = []
+  const leaseId = randomUUID()
+  const initialExpiry = "2026-12-05T20:36:30Z"
+  const extendedExpiry = "2026-12-05T20:38:00Z"
+
+  wss.on("connection", (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "ready",
+        leaseId,
+        maxStreams: 64,
+        initialWindow: 262144,
+        heartbeatIntervalSec: 30,
+        leaseTtlSec: 90,
+        leaseExpiresAt: initialExpiry,
+      })
+    )
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) return
+      const msg = JSON.parse(data.toString("utf8"))
+      if (msg.type === "hello") {
+        receivedHello = msg
+      } else if (msg.type === "heartbeat") {
+        heartbeats.push(msg)
+        ws.send(
+          JSON.stringify({
+            type: "heartbeat.ack",
+            leaseId,
+            leaseExpiresAt: extendedExpiry,
+            leaseTtlSec: 90,
+          })
+        )
+      }
+    })
+  })
+
+  const client = new EgressTunnelClient({
+    deviceId: "dev-registry-test",
+    deviceKind: "desktop",
+    deviceName: "Peyton's MacBook Pro",
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    envRefreshIntervalMs: 0,
+    registryHeartbeatIntervalMs: 40,
+  })
+
+  try {
+    const connected = await client.link(
+      "u-registry",
+      "tok",
+      `http://127.0.0.1:${wss.address().port}`
+    )
+    assert.equal(connected.connected, true)
+    assert.equal(connected.deviceKind, "desktop")
+    assert.equal(connected.leaseExpiresAt, initialExpiry)
+
+    await new Promise((resolve, reject) => {
+      const start = Date.now()
+      const check = () => {
+        if (receivedHello && heartbeats.length >= 1 && client.status().leaseExpiresAt === extendedExpiry) {
+          return resolve()
+        }
+        if (Date.now() - start > 2000) {
+          return reject(new Error("timed out waiting for hello + heartbeat.ack"))
+        }
+        setTimeout(check, 20)
+      }
+      check()
+    })
+
+    assert.equal(receivedHello.deviceId, "dev-registry-test")
+    assert.equal(receivedHello.deviceKind, "desktop")
+    assert.equal(receivedHello.deviceName, "Peyton's MacBook Pro")
+    assert.equal(typeof heartbeats[0].ts, "number")
+    assert.equal(heartbeats[0].activeStreams, 0)
+    assert.equal(client.status().leaseExpiresAt, extendedExpiry)
+  } finally {
+    client.stop()
+    wss.close()
+  }
+})

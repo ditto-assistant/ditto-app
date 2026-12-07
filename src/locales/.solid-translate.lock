@@ -61090,9 +61090,37 @@
       "hash": "7a6e5546c8481e2d",
       "source": "Use Discord chats across web and mobile"
     },
+    "App actions": {
+      "hash": "2c496ac4ee78b6a6",
+      "source": "App actions"
+    },
+    "App actions for {{name}}": {
+      "hash": "f21e79c7a1037cee",
+      "source": "App actions for {{name}}"
+    },
+    "App published": {
+      "hash": "5d3d754ad01c4531",
+      "source": "App published"
+    },
+    "Choose another file, or try opening this one again.": {
+      "hash": "5d367f8c670a075b",
+      "source": "Choose another file, or try opening this one again."
+    },
+    "Couldn't publish the app": {
+      "hash": "da480ffa3bff0382",
+      "source": "Couldn't publish the app"
+    },
     "{{app}} didn't deliver this message. Nothing was sent.": {
       "source": "{{app}} didn't deliver this message. Nothing was sent.",
       "hash": "df14265a83071ad8"
+    },
+    "{{count}} coding engines installed": {
+      "source": "{{count}} coding engines installed",
+      "hash": "31d6fe94d268b3e2"
+    },
+    "{{count}} folders": {
+      "source": "{{count}} folders",
+      "hash": "492a5507b47861c6"
     },
     "{{count}} hidden": {
       "source": "{{count}} hidden",
@@ -61109,6 +61137,10 @@
     "Account daily": {
       "source": "Account daily",
       "hash": "888a5e9f6e02f329"
+    },
+    "Account link, Remote Control & Tailnet": {
+      "source": "Account link, Remote Control & Tailnet",
+      "hash": "e53869716e93f58d"
     },
     "Account monthly": {
       "source": "Account monthly",
@@ -61190,9 +61222,17 @@
       "source": "Availability reminders are sent with their exact preview text and can't be edited here.",
       "hash": "9e61f4d7c016c2f3"
     },
+    "Available in Ditto Desktop": {
+      "source": "Available in Ditto Desktop",
+      "hash": "a82bdc11990ccb57"
+    },
     "Balance & Per-Service Gamma Deposits": {
       "source": "Balance & Per-Service Gamma Deposits",
       "hash": "929c9f5a1e243685"
+    },
+    "Bridges": {
+      "source": "Bridges",
+      "hash": "d982f029f5c8ab32"
     },
     "Channel": {
       "source": "Channel",
@@ -61206,9 +61246,41 @@
       "source": "Check your connection and try again to manage this agent’s skills.",
       "hash": "fa377940723b7b0b"
     },
+    "Choose a local project folder, run installed coding engines, and manage sign-ins or updates.": {
+      "source": "Choose a local project folder, run installed coding engines, and manage sign-ins or updates.",
+      "hash": "b5d72e68e9641b07"
+    },
+    "Cloud Browser Network & Ditto Edge": {
+      "source": "Cloud Browser Network & Ditto Edge",
+      "hash": "331a7d0434e311f4"
+    },
+    "Cloud browser routing off": {
+      "source": "Cloud browser routing off",
+      "hash": "29cea315739e0eef"
+    },
+    "Cloud browser routing on": {
+      "source": "Cloud browser routing on",
+      "hash": "156812732107b034"
+    },
+    "Coding, memory & workspace": {
+      "source": "Coding, memory & workspace",
+      "hash": "f22cb0b7554f31a7"
+    },
+    "Configure local coding engines, local memory indexing, workspace tasks, and desktop bridges on this computer.": {
+      "source": "Configure local coding engines, local memory indexing, workspace tasks, and desktop bridges on this computer.",
+      "hash": "dc2cd7acb3dbcc1c"
+    },
     "Connect Google Messages more smoothly": {
       "source": "Connect Google Messages more smoothly",
       "hash": "f480d23cac208c4c"
+    },
+    "Connect local desktop apps like Obsidian and OmniSynth.": {
+      "source": "Connect local desktop apps like Obsidian and OmniSynth.",
+      "hash": "772e8c271116a05d"
+    },
+    "Control how Ditto Code and chat agents connect to local apps on this computer.": {
+      "source": "Control how Ditto Code and chat agents connect to local apps on this computer.",
+      "hash": "5765eb5680c3d785"
     },
     "Copy address": {
       "source": "Copy address",
@@ -61318,6 +61390,14 @@
       "source": "Delivery not confirmed yet. Check the {{app}} conversation before sending again.",
       "hash": "78ab47360dc60076"
     },
+    "Devices, bridges & network": {
+      "source": "Devices, bridges & network",
+      "hash": "f9e6cf31f060c135"
+    },
+    "Devices, Remote Control & Tailnet": {
+      "source": "Devices, Remote Control & Tailnet",
+      "hash": "86a1a88e9037f51d"
+    },
     "Discord messages can't mention @everyone or @here.": {
       "source": "Discord messages can't mention @everyone or @here.",
       "hash": "d9fed2314ab6fc28"
@@ -61326,13 +61406,25 @@
       "source": "Discord messages can't mention @everyone or @here. Edit the message and try again.",
       "hash": "985c9e5633aad539"
     },
-    "Ditto now avoids repeated checks for tasks and reports that have reached a final state, and pauses background polling in hidden tabs. This helps keep updates responsive without unnecessary requests while you work.": {
-      "source": "Ditto now avoids repeated checks for tasks and reports that have reached a final state, and pauses background polling in hidden tabs. This helps keep updates responsive without unnecessary requests while you work.",
-      "hash": "8eb596cf7aad62c6"
+    "Ditto Edge off": {
+      "source": "Ditto Edge off",
+      "hash": "0b2909e3713b7b80"
+    },
+    "Ditto Edge on": {
+      "source": "Ditto Edge on",
+      "hash": "287c189f7b2162a0"
+    },
+    "Ditto now gives Ditto Code and desktop settings their own tabs, rather than placing them under Automation. Find code tools in Ditto Code and manage connected computer capabilities in Local Computer.": {
+      "source": "Ditto now gives Ditto Code and desktop settings their own tabs, rather than placing them under Automation. Find code tools in Ditto Code and manage connected computer capabilities in Local Computer.",
+      "hash": "46b6cc83643a7756"
     },
     "Ditto Router endpoints and their threads now live in the Code tab instead of Apps. Browse endpoints and filter the list to find the work you need.": {
       "source": "Ditto Router endpoints and their threads now live in the Code tab instead of Apps. Browse endpoints and filter the list to find the work you need.",
       "hash": "66aede8b8e22d662"
+    },
+    "Ditto workspace tasks": {
+      "source": "Ditto workspace tasks",
+      "hash": "d4796e8736fffaf5"
     },
     "Ditto's and agent menus now share a consistent interaction pattern, making it easier to find actions and move between spaces. Start a conversation from the new-thread flow.": {
       "source": "Ditto's and agent menus now share a consistent interaction pattern, making it easier to find actions and move between spaces. Start a conversation from the new-thread flow.",
@@ -61410,21 +61502,17 @@
       "source": "Find agents in Personal Space",
       "hash": "b8ed05f3749831f0"
     },
+    "Find Code and computer settings": {
+      "source": "Find Code and computer settings",
+      "hash": "546b65dd2039b07d"
+    },
     "Find your AI apps in the sidebar": {
       "source": "Find your AI apps in the sidebar",
       "hash": "6c5a8792697c7c8b"
     },
-    "For accounts with access, the Bittensor wallets section in Settings lets you review payments and wallet activity. Payment approvals show the full recipient and exact amount, with passkey verification when needed.": {
-      "source": "For accounts with access, the Bittensor wallets section in Settings lets you review payments and wallet activity. Payment approvals show the full recipient and exact amount, with passkey verification when needed.",
-      "hash": "ba2a67bbdc7c0cf7"
-    },
     "For supported actions, choose Always approve on an approval card to let future matching actions proceed without asking each time. Review and revoke your standing approvals in Settings.": {
       "source": "For supported actions, choose Always approve on an approval card to let future matching actions proceed without asking each time. Review and revoke your standing approvals in Settings.",
       "hash": "b48fa266463b753d"
-    },
-    "Future matching actions will run automatically without a new approval card. Other targets will still ask.": {
-      "source": "Future matching actions will run automatically without a new approval card. Other targets will still ask.",
-      "hash": "67a43f0700e88900"
     },
     "Google Messages on Ditto Desktop brings local and cloud conversations together, with chats syncing across devices. Spam filtering helps keep unwanted messages out, and Ditto encrypts media as it syncs.": {
       "source": "Google Messages on Ditto Desktop brings local and cloud conversations together, with chats syncing across devices. Spam filtering helps keep unwanted messages out, and Ditto encrypts media as it syncs.",
@@ -61433,10 +61521,6 @@
     "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date.": {
       "source": "Google Messages on Ditto Desktop now responds more smoothly to service rate limits and connection interruptions, helping keep conversations up to date.",
       "hash": "349bf67bc76a6700"
-    },
-    "Granted {{date}}": {
-      "source": "Granted {{date}}",
-      "hash": "5add8b141e286792"
     },
     "Handle sync delays and reconnects more smoothly": {
       "source": "Handle sync delays and reconnects more smoothly",
@@ -61454,10 +61538,6 @@
       "source": "Hide {{name}}",
       "hash": "3751aca7183bf459"
     },
-    "Hide app labels": {
-      "source": "Hide app labels",
-      "hash": "c880300ec847d8bd"
-    },
     "Hide from sidebar": {
       "source": "Hide from sidebar",
       "hash": "a96ec22ac9bff95b"
@@ -61466,13 +61546,13 @@
       "source": "Improve Google Messages syncing on desktop",
       "hash": "796aefa0567f3392"
     },
+    "Index local folders and coding-agent history on this computer for this account.": {
+      "source": "Index local folders and coding-agent history on this computer for this account.",
+      "hash": "3dae540998185c78"
+    },
     "Keep approval cards in sync": {
       "source": "Keep approval cards in sync",
       "hash": "b5e8876e72e159ad"
-    },
-    "Keep background updates focused": {
-      "source": "Keep background updates focused",
-      "hash": "f02cddb9597053af"
     },
     "Keep Discord conversations in sync": {
       "source": "Keep Discord conversations in sync",
@@ -61494,9 +61574,41 @@
       "source": "Label (e.g. Lium SN51 Compute)",
       "hash": "3da210e6d504cf18"
     },
+    "Link this computer, pair other devices, Remote Control, and private tailnet.": {
+      "source": "Link this computer, pair other devices, Remote Control, and private tailnet.",
+      "hash": "9318b4e2029d5e57"
+    },
+    "Link this computer, pair other devices, start Remote Control, and configure private tailnet access.": {
+      "source": "Link this computer, pair other devices, start Remote Control, and configure private tailnet access.",
+      "hash": "7e715bb88e7b9df5"
+    },
+    "Linked": {
+      "source": "Linked",
+      "hash": "bfda026e6c598dde"
+    },
     "Loading threads…": {
       "source": "Loading threads…",
       "hash": "b732ef3e4adda071"
+    },
+    "Local bridges": {
+      "source": "Local bridges",
+      "hash": "6dc72cd487e6c2b6"
+    },
+    "Local desktop bridges": {
+      "source": "Local desktop bridges",
+      "hash": "2eb4fb29c42ab372"
+    },
+    "Local memory indexing & search": {
+      "source": "Local memory indexing & search",
+      "hash": "1ae9ef143fc0512c"
+    },
+    "Local project & coding engine": {
+      "source": "Local project & coding engine",
+      "hash": "7521ec683079d485"
+    },
+    "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app.": {
+      "source": "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app.",
+      "hash": "805380de87690070"
     },
     "Long approval cards now stay within the chat layout instead of squeezing the conversation column. Expand lengthy details with Show more and scroll them using the keyboard.": {
       "source": "Long approval cards now stay within the chat layout instead of squeezing the conversation column. Expand lengthy details with Show more and scroll them using the keyboard.",
@@ -61506,9 +61618,13 @@
       "source": "Make the Apps list your own",
       "hash": "89bc3e45846182fe"
     },
-    "Manage wallets and payment approvals": {
-      "source": "Manage wallets and payment approvals",
-      "hash": "f9b014c43b1903ab"
+    "Manage home-network cloud browser routing and optional shadow-test network contribution.": {
+      "source": "Manage home-network cloud browser routing and optional shadow-test network contribution.",
+      "hash": "06206cbe1745307e"
+    },
+    "Manage watched folders, scan or export your local index, and search indexed items.": {
+      "source": "Manage watched folders, scan or export your local index, and search indexed items.",
+      "hash": "9c834ff6bfe4c898"
     },
     "Managed spending wallet created.": {
       "source": "Managed spending wallet created.",
@@ -61522,13 +61638,9 @@
       "source": "Managed Wallets",
       "hash": "7a328186cb24c397"
     },
-    "Matching future actions will run without an approval card.": {
-      "source": "Matching future actions will run without an approval card.",
-      "hash": "d728b5e3abeeabf6"
-    },
-    "Matching future actions will run without asking. You can revoke this anytime in Settings.": {
-      "source": "Matching future actions will run without asking. You can revoke this anytime in Settings.",
-      "hash": "65acd7b18cebd318"
+    "Model setup required": {
+      "source": "Model setup required",
+      "hash": "d0b71b87819ab2b5"
     },
     "Move to…": {
       "source": "Move to…",
@@ -61537,6 +61649,10 @@
     "Navigate your sidebar more easily": {
       "source": "Navigate your sidebar more easily",
       "hash": "92a5dbbe3eb97cf6"
+    },
+    "Network": {
+      "source": "Network",
+      "hash": "1744b96470b51bf3"
     },
     "No agent payments recorded yet.": {
       "source": "No agent payments recorded yet.",
@@ -61550,6 +61666,10 @@
       "source": "No per-subnet gamma deposits yet. A dedicated deposit hotkey is provisioned automatically per service (e.g. Lium SN51) on first use.",
       "hash": "efb38abdf2ded411"
     },
+    "No project folder selected": {
+      "source": "No project folder selected",
+      "hash": "0ccf0e4544f1c9d8"
+    },
     "No standing approvals yet": {
       "source": "No standing approvals yet",
       "hash": "0d962ad693edf051"
@@ -61561,6 +61681,30 @@
     "Not delivered": {
       "source": "Not delivered",
       "hash": "f498742c19d9bbdb"
+    },
+    "Not linked": {
+      "source": "Not linked",
+      "hash": "1e31d9596d672837"
+    },
+    "Obsidian off": {
+      "source": "Obsidian off",
+      "hash": "7fd1956f76fe9fcc"
+    },
+    "Obsidian on ({{count}} vaults)": {
+      "source": "Obsidian on ({{count}} vaults)",
+      "hash": "1a6accb6e70e5b17"
+    },
+    "OmniSynth off": {
+      "source": "OmniSynth off",
+      "hash": "264a5d68b23f5b37"
+    },
+    "OmniSynth on": {
+      "source": "OmniSynth on",
+      "hash": "bdf1be4d7e668aee"
+    },
+    "Open Code and computer settings": {
+      "source": "Open Code and computer settings",
+      "hash": "d339f9186682ce9c"
     },
     "Open connected AI apps alongside chats": {
       "source": "Open connected AI apps alongside chats",
@@ -61577,6 +61721,10 @@
     "Open Router endpoints and threads from Code": {
       "source": "Open Router endpoints and threads from Code",
       "hash": "a5e2becb3a378d6a"
+    },
+    "Open Workspace": {
+      "source": "Open Workspace",
+      "hash": "b7c082ac6e46be46"
     },
     "Organize Discord servers on desktop": {
       "source": "Organize Discord servers on desktop",
@@ -61634,13 +61782,17 @@
       "source": "Recent Agent Payments",
       "hash": "bd308afb951fc112"
     },
-    "Reduce unnecessary background checks": {
-      "source": "Reduce unnecessary background checks",
-      "hash": "9360d591c6f153a3"
-    },
     "Refresh managed wallets": {
       "source": "Refresh managed wallets",
       "hash": "38c77e8fc96f8fd0"
+    },
+    "Remote Control off": {
+      "source": "Remote Control off",
+      "hash": "2510aa94f377d7d8"
+    },
+    "Remote Control running": {
+      "source": "Remote Control running",
+      "hash": "1dbdc022c6182a4a"
     },
     "Reorder your Discord servers": {
       "source": "Reorder your Discord servers",
@@ -61670,10 +61822,6 @@
       "source": "Review and edit more send approvals",
       "hash": "f64e18fe1cee7af5"
     },
-    "Review Bittensor wallet activity": {
-      "source": "Review Bittensor wallet activity",
-      "hash": "74870aaf6ff88d1d"
-    },
     "Review long approval cards more easily": {
       "source": "Review long approval cards more easily",
       "hash": "f43094c6ce99f6f3"
@@ -61686,6 +61834,18 @@
       "source": "Routers",
       "hash": "ff010c236e8edce4"
     },
+    "Run sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser.": {
+      "source": "Run sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser.",
+      "hash": "91c0b7e7ce58fc3a"
+    },
+    "Sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser.": {
+      "source": "Sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser.",
+      "hash": "0c242296f7b85dad"
+    },
+    "Scanning…": {
+      "source": "Scanning…",
+      "hash": "38d96da6e8b253d2"
+    },
     "See card updates across devices": {
       "source": "See card updates across devices",
       "hash": "b7c380900fb1efc6"
@@ -61697,10 +61857,6 @@
     "See upload status on each attachment": {
       "source": "See upload status on each attachment",
       "hash": "dd32b709c8fea6d5"
-    },
-    "See when pairing is complete": {
-      "source": "See when pairing is complete",
-      "hash": "df09acf1cd1c6fda"
     },
     "Selected wallet daily cap (inside account ceiling)": {
       "source": "Selected wallet daily cap (inside account ceiling)",
@@ -61730,6 +61886,10 @@
       "source": "Share Discord attachments from desktop",
       "hash": "970b35d117aff821"
     },
+    "Shared on tailnet": {
+      "source": "Shared on tailnet",
+      "hash": "2c81c65d08dca078"
+    },
     "Show {{count}} hidden apps": {
       "source": "Show {{count}} hidden apps",
       "hash": "e557d8cf37f8c8a6"
@@ -61741,10 +61901,6 @@
     "Show all": {
       "source": "Show all",
       "hash": "2150d8df37e48957"
-    },
-    "Show app labels": {
-      "source": "Show app labels",
-      "hash": "a1e184f5bc8316cf"
     },
     "Show archived": {
       "source": "Show archived",
@@ -61790,6 +61946,10 @@
       "source": "Synced messaging connections no longer crowd out agents in Personal Space. The list can continue loading agents while keeping the first-party AI apps available.",
       "hash": "9026517370fe3e1b"
     },
+    "Task running": {
+      "source": "Task running",
+      "hash": "f7657c58a56b337e"
+    },
     "Team": {
       "source": "Team",
       "hash": "5985039f106df054"
@@ -61797,10 +61957,6 @@
     "The Apps list now uses compact icon tiles, with a control to show or hide app names. Use edit mode to choose which apps appear, find hidden apps with Show all, or hide an app from its context menu.": {
       "source": "The Apps list now uses compact icon tiles, with a control to show or hide app names. Use edit mode to choose which apps appear, find hidden apps with Show all, or hide an app from its context menu.",
       "hash": "d15fb247162e655c"
-    },
-    "The pairing screen now clears its connection prompt once Google Messages connects. Improvements to conversation and attachment syncing also help keep desktop and cloud chats aligned.": {
-      "source": "The pairing screen now clears its connection prompt once Google Messages connects. Improvements to conversation and attachment syncing also help keep desktop and cloud chats aligned.",
-      "hash": "503b0a919e997bc3"
     },
     "this action": {
       "source": "this action",
@@ -61854,6 +62010,10 @@
       "source": "When you reply to a message on desktop, the message composer now focuses automatically so you can start typing right away.",
       "hash": "fbd7ca6d124d63e1"
     },
+    "Workspace tools": {
+      "source": "Workspace tools",
+      "hash": "98d395c5facefad3"
+    },
     "Your agent spends only from managed wallets created below — never from your sign-in wallet. Managed wallets start with zero balance (no free grant on creation); top up a wallet's SS58 address with TAO before paying services. Keys are held in AWS KMS and never displayed or exported.": {
       "source": "Your agent spends only from managed wallets created below — never from your sign-in wallet. Managed wallets start with zero balance (no free grant on creation); top up a wallet's SS58 address with TAO before paying services. Keys are held in AWS KMS and never displayed or exported.",
       "hash": "a260f53b76a370f8"
@@ -61862,201 +62022,2533 @@
       "source": "Your session is refreshing. Try deciding this payment again.",
       "hash": "30e3ee6559ad00fb"
     },
-    "{{count}} coding engines installed": {
-      "hash": "31d6fe94d268b3e2",
-      "source": "{{count}} coding engines installed"
+    "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device": {
+      "hash": "4fe840af2fd5f9b2",
+      "source": "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
     },
-    "{{count}} folders": {
-      "hash": "492a5507b47861c6",
-      "source": "{{count}} folders"
+    "{{bot}} is ready. Type /{{command}} in your server; the command can take a minute to appear the first time.": {
+      "hash": "46d3ae9e8eebbe9d",
+      "source": "{{bot}} is ready. Type /{{command}} in your server; the command can take a minute to appear the first time."
     },
-    "Account link, Remote Control & Tailnet": {
-      "hash": "e53869716e93f58d",
-      "source": "Account link, Remote Control & Tailnet"
+    "{{count}} accounts connected": {
+      "hash": "35ffb775a552938a",
+      "source": "{{count}} accounts connected"
     },
-    "Available in Ditto Desktop": {
-      "hash": "a82bdc11990ccb57",
-      "source": "Available in Ditto Desktop"
+    "{{count}} already present": {
+      "hash": "6f658d3956603f55",
+      "source": "{{count}} already present"
     },
-    "Bridges": {
-      "hash": "d982f029f5c8ab32",
-      "source": "Bridges"
+    "{{count}} approvals cancelled": {
+      "hash": "38ffb6ddbd9cd0cf",
+      "source": "{{count}} approvals cancelled"
     },
-    "Choose a local project folder, run installed coding engines, and manage sign-ins or updates.": {
-      "hash": "b5d72e68e9641b07",
-      "source": "Choose a local project folder, run installed coding engines, and manage sign-ins or updates."
+    "{{count}} approvals waiting": {
+      "hash": "ddfa98e0a8d4734b",
+      "source": "{{count}} approvals waiting"
     },
-    "Cloud Browser Network & Ditto Edge": {
-      "hash": "331a7d0434e311f4",
-      "source": "Cloud Browser Network & Ditto Edge"
+    "{{count}} consecutive failures": {
+      "hash": "34cbe3afe2d198fe",
+      "source": "{{count}} consecutive failures"
     },
-    "Cloud browser routing off": {
-      "hash": "29cea315739e0eef",
-      "source": "Cloud browser routing off"
+    "{{count}} days": {
+      "hash": "ca4c4a68ebc951cc",
+      "source": "{{count}} days"
     },
-    "Cloud browser routing on": {
-      "hash": "156812732107b034",
-      "source": "Cloud browser routing on"
+    "{{count}} found": {
+      "hash": "b5a1145bd7c30267",
+      "source": "{{count}} found"
     },
-    "Coding, memory & workspace": {
-      "hash": "f22cb0b7554f31a7",
-      "source": "Coding, memory & workspace"
+    "{{count}} grants revoked": {
+      "hash": "8491e327ce92be56",
+      "source": "{{count}} grants revoked"
     },
-    "Configure local coding engines, local memory indexing, workspace tasks, and desktop bridges on this computer.": {
-      "hash": "dc2cd7acb3dbcc1c",
-      "source": "Configure local coding engines, local memory indexing, workspace tasks, and desktop bridges on this computer."
+    "{{count}} hours": {
+      "hash": "e6ee367ba26346af",
+      "source": "{{count}} hours"
     },
-    "Connect local desktop apps like Obsidian and OmniSynth.": {
-      "hash": "772e8c271116a05d",
-      "source": "Connect local desktop apps like Obsidian and OmniSynth."
+    "{{count}} imported": {
+      "hash": "948ad06bd098e02d",
+      "source": "{{count}} imported"
     },
-    "Control how Ditto Code and chat agents connect to local apps on this computer.": {
-      "hash": "5765eb5680c3d785",
-      "source": "Control how Ditto Code and chat agents connect to local apps on this computer."
+    "{{count}} Macs paused": {
+      "hash": "52f659c2c11daac6",
+      "source": "{{count}} Macs paused"
     },
-    "Devices, bridges & network": {
-      "hash": "f9e6cf31f060c135",
-      "source": "Devices, bridges & network"
+    "{{count}} pages": {
+      "hash": "7eb43c6f2cb5f20c",
+      "source": "{{count}} pages"
     },
-    "Devices, Remote Control & Tailnet": {
-      "hash": "86a1a88e9037f51d",
-      "source": "Devices, Remote Control & Tailnet"
+    "{{count}} protected skipped": {
+      "hash": "724f906b902a62c9",
+      "source": "{{count}} protected skipped"
     },
-    "Ditto Edge off": {
-      "hash": "0b2909e3713b7b80",
-      "source": "Ditto Edge off"
+    "{{host}} is live": {
+      "hash": "70d469d799316646",
+      "source": "{{host}} is live"
     },
-    "Ditto Edge on": {
-      "hash": "287c189f7b2162a0",
-      "source": "Ditto Edge on"
+    "{{name}} set as default computer.": {
+      "hash": "770c190238efe65e",
+      "source": "{{name}} set as default computer."
     },
-    "Ditto now gives Ditto Code and desktop settings their own tabs, rather than placing them under Automation. Find code tools in Ditto Code and manage connected computer capabilities in Local Computer.": {
-      "hash": "46b6cc83643a7756",
-      "source": "Ditto now gives Ditto Code and desktop settings their own tabs, rather than placing them under Automation. Find code tools in Ditto Code and manage connected computer capabilities in Local Computer."
+    "{0} addresses work now. Domains you own can be verified, but cannot go live until secure connections for custom domains are switched on.": {
+      "hash": "ece66ce53745f9d5",
+      "source": "{0} addresses work now. Domains you own can be verified, but cannot go live until secure connections for custom domains are switched on."
     },
-    "Ditto workspace tasks": {
-      "hash": "d4796e8736fffaf5",
-      "source": "Ditto workspace tasks"
+    "1 approval cancelled": {
+      "hash": "08b5fa2d97c22da4",
+      "source": "1 approval cancelled"
     },
-    "Find Code and computer settings": {
-      "hash": "546b65dd2039b07d",
-      "source": "Find Code and computer settings"
+    "1 approval waiting": {
+      "hash": "7a5d1fcb6fe0dff6",
+      "source": "1 approval waiting"
     },
-    "Index local folders and coding-agent history on this computer for this account.": {
-      "hash": "3dae540998185c78",
-      "source": "Index local folders and coding-agent history on this computer for this account."
+    "1 grant revoked": {
+      "hash": "997dcd08d754fe62",
+      "source": "1 grant revoked"
     },
-    "Link this computer, pair other devices, Remote Control, and private tailnet.": {
-      "hash": "9318b4e2029d5e57",
-      "source": "Link this computer, pair other devices, Remote Control, and private tailnet."
+    "1 Mac paused": {
+      "hash": "620583d0ae6f9303",
+      "source": "1 Mac paused"
     },
-    "Link this computer, pair other devices, start Remote Control, and configure private tailnet access.": {
-      "hash": "7e715bb88e7b9df5",
-      "source": "Link this computer, pair other devices, start Remote Control, and configure private tailnet access."
+    "1. Choose a browser profile": {
+      "hash": "3b3c79fc2406e1ba",
+      "source": "1. Choose a browser profile"
     },
-    "Linked": {
-      "hash": "bfda026e6c598dde",
-      "source": "Linked"
+    "2. Choose what to import": {
+      "hash": "6f9da06c0ceec29a",
+      "source": "2. Choose what to import"
     },
-    "Local bridges": {
-      "hash": "6dc72cd487e6c2b6",
-      "source": "Local bridges"
+    "32-character extension ID (a-p)": {
+      "hash": "279f542e1e77890b",
+      "source": "32-character extension ID (a-p)"
     },
-    "Local desktop bridges": {
-      "hash": "2eb4fb29c42ab372",
-      "source": "Local desktop bridges"
+    "Access role": {
+      "hash": "001fbe38fbaefeb4",
+      "source": "Access role"
     },
-    "Local memory indexing & search": {
-      "hash": "1ae9ef143fc0512c",
-      "source": "Local memory indexing & search"
+    "Accessibility off": {
+      "hash": "634ecbebb960c157",
+      "source": "Accessibility off"
     },
-    "Local project & coding engine": {
-      "hash": "7521ec683079d485",
-      "source": "Local project & coding engine"
+    "Act": {
+      "hash": "0368e65a11318373",
+      "source": "Act"
     },
-    "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app.": {
-      "hash": "805380de87690070",
-      "source": "Local projects, coding engines, local memory indexing, and device pairing are configured from the Ditto Desktop app."
+    "Act in {{target}}": {
+      "hash": "4b552579bfafbc6a",
+      "source": "Act in {{target}}"
     },
-    "Manage home-network cloud browser routing and optional shadow-test network contribution.": {
-      "hash": "06206cbe1745307e",
-      "source": "Manage home-network cloud browser routing and optional shadow-test network contribution."
+    "Act in any app": {
+      "hash": "6e3a87a77ed692e1",
+      "source": "Act in any app"
     },
-    "Manage watched folders, scan or export your local index, and search indexed items.": {
-      "hash": "9c834ff6bfe4c898",
-      "source": "Manage watched folders, scan or export your local index, and search indexed items."
+    "Action failed": {
+      "hash": "6e1704d8eca96bd7",
+      "source": "Action failed"
     },
-    "Model setup required": {
-      "hash": "d0b71b87819ab2b5",
-      "source": "Model setup required"
+    "Active · next {{time}}": {
+      "hash": "22402e70328d782f",
+      "source": "Active · next {{time}}"
     },
-    "Network": {
-      "hash": "1744b96470b51bf3",
-      "source": "Network"
+    "Add highlight": {
+      "hash": "5f0580aa7e392a91",
+      "source": "Add highlight"
     },
-    "No project folder selected": {
-      "hash": "0ccf0e4544f1c9d8",
-      "source": "No project folder selected"
+    "Add these records at your DNS provider": {
+      "hash": "2d3750cf6ffa29f9",
+      "source": "Add these records at your DNS provider"
     },
-    "Not linked": {
-      "hash": "1e31d9596d672837",
-      "source": "Not linked"
+    "Add trigger": {
+      "hash": "58fd308928ddaee3",
+      "source": "Add trigger"
     },
-    "Obsidian off": {
-      "hash": "7fd1956f76fe9fcc",
-      "source": "Obsidian off"
+    "Added {{app}} to Mac-local denied apps.": {
+      "hash": "8dbc662679934ebd",
+      "source": "Added {{app}} to Mac-local denied apps."
     },
-    "Obsidian on ({{count}} vaults)": {
-      "hash": "1a6accb6e70e5b17",
-      "source": "Obsidian on ({{count}} vaults)"
+    "Added {{host}}. Set the DNS records below, then check.": {
+      "hash": "688f426bf10cf701",
+      "source": "Added {{host}}. Set the DNS records below, then check."
     },
-    "OmniSynth off": {
-      "hash": "264a5d68b23f5b37",
-      "source": "OmniSynth off"
+    "Adds Ditto chat to Chrome's side panel with live agent tab indicators and Take over, Hand back, and STOP controls. Native messaging carries state and control only — never cookies or page contents.": {
+      "hash": "0093cb3937d55ddb",
+      "source": "Adds Ditto chat to Chrome's side panel with live agent tab indicators and Take over, Hand back, and STOP controls. Native messaging carries state and control only — never cookies or page contents."
     },
-    "OmniSynth on": {
-      "hash": "bdf1be4d7e668aee",
-      "source": "OmniSynth on"
+    "Agent driving": {
+      "hash": "c7b42a91ae644f6e",
+      "source": "Agent driving"
     },
-    "Open Code and computer settings": {
-      "hash": "d339f9186682ce9c",
-      "source": "Open Code and computer settings"
+    "AI Agents": {
+      "hash": "d591a7cb7e700672",
+      "source": "AI Agents"
     },
-    "Open Workspace": {
-      "hash": "b7c082ac6e46be46",
-      "source": "Open Workspace"
+    "AI Course Coach": {
+      "hash": "b6a96cd67ed8c7e3",
+      "source": "AI Course Coach"
     },
-    "Remote Control off": {
-      "hash": "2510aa94f377d7d8",
-      "source": "Remote Control off"
+    "All computers are already stopped.": {
+      "hash": "34189813d00c2e61",
+      "source": "All computers are already stopped."
     },
-    "Remote Control running": {
-      "hash": "1dbdc022c6182a4a",
-      "source": "Remote Control running"
+    "All computers stopped.": {
+      "hash": "1999f1d0b717762d",
+      "source": "All computers stopped."
     },
-    "Run sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser.": {
-      "hash": "91c0b7e7ce58fc3a",
-      "source": "Run sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser."
+    "All local computer sessions and relays are blocked on this Mac. The server cannot override this.": {
+      "hash": "ca9ec2c4fbb15f20",
+      "source": "All local computer sessions and relays are blocked on this Mac. The server cannot override this."
     },
-    "Sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser.": {
-      "hash": "0c242296f7b85dad",
-      "source": "Sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser."
+    "Allow {{app}} 15m": {
+      "hash": "a8ceeb826095a1c4",
+      "source": "Allow {{app}} 15m"
     },
-    "Scanning…": {
-      "hash": "38d96da6e8b253d2",
-      "source": "Scanning…"
+    "Allow Ditto Desktop to access Slack data in macOS Privacy & Security settings.": {
+      "hash": "3641a44e94d00a06",
+      "source": "Allow Ditto Desktop to access Slack data in macOS Privacy & Security settings."
     },
-    "Shared on tailnet": {
-      "hash": "2c81c65d08dca078",
-      "source": "Shared on tailnet"
+    "Allow Ditto on this Mac": {
+      "hash": "8235057ff4727e4b",
+      "source": "Allow Ditto on this Mac"
     },
-    "Task running": {
-      "hash": "f7657c58a56b337e",
-      "source": "Task running"
+    "Allowlisted ports: 80 and 443 only. Local network ranges and metadata endpoints are always blocked.": {
+      "hash": "27f7c2a19db0c235",
+      "source": "Allowlisted ports: 80 and 443 only. Local network ranges and metadata endpoints are always blocked."
     },
-    "Workspace tools": {
-      "hash": "98d395c5facefad3",
-      "source": "Workspace tools"
+    "Always approve scope": {
+      "hash": "b4ba98f132fec883",
+      "source": "Always approve scope"
+    },
+    "Always protected on this Mac": {
+      "hash": "dc309f6f7c379a1f",
+      "source": "Always protected on this Mac"
+    },
+    "Always wake agent": {
+      "hash": "2f1d170ab9ae5307",
+      "source": "Always wake agent"
+    },
+    "Android · Foreground service (up to 6h/day)": {
+      "hash": "1cf1aec57d9c1d2d",
+      "source": "Android · Foreground service (up to 6h/day)"
+    },
+    "Any author": {
+      "hash": "5c74546007cb263e",
+      "source": "Any author"
+    },
+    "App name or bundle ID (e.g. Signal or com.apple.Notes)": {
+      "hash": "ce9949643e0aa45f",
+      "source": "App name or bundle ID (e.g. Signal or com.apple.Notes)"
+    },
+    "App name or bundle ID to block": {
+      "hash": "008d68e1b7d1540d",
+      "source": "App name or bundle ID to block"
+    },
+    "Applies to every server this bot is connected to. Discord can take a minute to show the new name.": {
+      "hash": "b0467d12112273b9",
+      "source": "Applies to every server this bot is connected to. Discord can take a minute to show the new name."
+    },
+    "Approvals and questions go directly to the owning agent's chat so you can decide inline.": {
+      "hash": "80e224db9404a60d",
+      "source": "Approvals and questions go directly to the owning agent's chat so you can decide inline."
+    },
+    "Approve code": {
+      "hash": "0350cb951c008812",
+      "source": "Approve code"
+    },
+    "Approve this computer in Ditto Settings › On this computer on your phone or web, or enter code:": {
+      "hash": "bbf97318caecc5b6",
+      "source": "Approve this computer in Ditto Settings › On this computer on your phone or web, or enter code:"
+    },
+    "Approved, but the tool reported an error.": {
+      "hash": "eefd6c18e4f4e1c8",
+      "source": "Approved, but the tool reported an error."
+    },
+    "Apps listed here are blocked locally on this Mac before any action runs. The server cannot override this list.": {
+      "hash": "4397ed83e3ebe8a9",
+      "source": "Apps listed here are blocked locally on this Mac before any action runs. The server cannot override this list."
+    },
+    "Archive {{title}}": {
+      "hash": "e8d3414c5467e43a",
+      "source": "Archive {{title}}"
+    },
+    "Asleep": {
+      "hash": "60135e8f5cbb2d4f",
+      "source": "Asleep"
+    },
+    "Audio level indicator": {
+      "hash": "1e1c9641ab94655f",
+      "source": "Audio level indicator"
+    },
+    "Audio playing waveform": {
+      "hash": "16a8fead72e52ab1",
+      "source": "Audio playing waveform"
+    },
+    "Audio uploaded, but indexing status is unknown.": {
+      "hash": "0cd8b36074b0d345",
+      "source": "Audio uploaded, but indexing status is unknown."
+    },
+    "Audio waveform": {
+      "hash": "9c4fb7e6c5a4284b",
+      "source": "Audio waveform"
+    },
+    "Audit screenshots": {
+      "hash": "45cc352d012a95c3",
+      "source": "Audit screenshots"
+    },
+    "Audit screenshots disabled.": {
+      "hash": "023806ea691a6c80",
+      "source": "Audit screenshots disabled."
+    },
+    "Audit screenshots enabled for this computer.": {
+      "hash": "6dbaf4fea8e01b43",
+      "source": "Audit screenshots enabled for this computer."
+    },
+    "Author GitHub ID (optional)": {
+      "hash": "d09926ab55f1964b",
+      "source": "Author GitHub ID (optional)"
+    },
+    "Author ID must be a non-negative integer": {
+      "hash": "a52b4e46a084beee",
+      "source": "Author ID must be a non-negative integer"
+    },
+    "Auto-approves {{action}} for {{target}}, until revoked.": {
+      "hash": "cd07902be3f02820",
+      "source": "Auto-approves {{action}} for {{target}}, until revoked."
+    },
+    "Auto-approves {{action}} for all targets, for {{duration}}, then expires.": {
+      "hash": "0d4a5a5fee9a53fb",
+      "source": "Auto-approves {{action}} for all targets, for {{duration}}, then expires."
+    },
+    "Auto-approves all {{category}} for {{agent}}, until revoked.": {
+      "hash": "d7c00ffef7ed7e2f",
+      "source": "Auto-approves all {{category}} for {{agent}}, until revoked."
+    },
+    "Available on this Mac": {
+      "hash": "a937781461468ab7",
+      "source": "Available on this Mac"
+    },
+    "Before enabling phone egress": {
+      "hash": "d42fd1ed27a57f72",
+      "source": "Before enabling phone egress"
+    },
+    "Block": {
+      "hash": "211d0bb8cf4f5b52",
+      "source": "Block"
+    },
+    "Bookmarks": {
+      "hash": "96316f0f6404dbe1",
+      "source": "Bookmarks"
+    },
+    "Both permissions are allowed for Ditto Computer Use on this Mac.": {
+      "hash": "5de731ab5f165876",
+      "source": "Both permissions are allowed for Ditto Computer Use on this Mac."
+    },
+    "Bound vault secret name": {
+      "hash": "fd3d3fbde834dc5f",
+      "source": "Bound vault secret name"
+    },
+    "Bring cookies, bookmarks, history, saved passwords, and Chrome Web Store extensions from Chrome, Brave, Arc, or Edge into Ditto's isolated browser profile. Everything stays on this Mac.": {
+      "hash": "bc66399984d40715",
+      "source": "Bring cookies, bookmarks, history, saved passwords, and Chrome Web Store extensions from Chrome, Brave, Arc, or Edge into Ditto's isolated browser profile. Everything stays on this Mac."
+    },
+    "Browser import did not complete. Try again.": {
+      "hash": "195dbb3c15c53675",
+      "source": "Browser import did not complete. Try again."
+    },
+    "Browser import failed unexpectedly. Try again.": {
+      "hash": "c570899afa0407cb",
+      "source": "Browser import failed unexpectedly. Try again."
+    },
+    "Browser profile scan failed. Use Rescan profiles to try again.": {
+      "hash": "5a2783bfeca8b4a1",
+      "source": "Browser profile scan failed. Use Rescan profiles to try again."
+    },
+    "Browsing history": {
+      "hash": "ad438ef1a7674f26",
+      "source": "Browsing history"
+    },
+    "Button label (optional)": {
+      "hash": "d9cc2ad26f7efb9a",
+      "source": "Button label (optional)"
+    },
+    "Change slash command": {
+      "hash": "d019069c0847ba6d",
+      "source": "Change slash command"
+    },
+    "Charging only": {
+      "hash": "ab4cbd9edcb22e4e",
+      "source": "Charging only"
+    },
+    "Chat apps for {{name}}": {
+      "hash": "94010a3136306389",
+      "source": "Chat apps for {{name}}"
+    },
+    "Chat apps updated": {
+      "hash": "a464a5c79480e007",
+      "source": "Chat apps updated"
+    },
+    "Chat thread ID": {
+      "hash": "61a636a577be9a89",
+      "source": "Chat thread ID"
+    },
+    "Check enrollment": {
+      "hash": "06020e8da9ff4f57",
+      "source": "Check enrollment"
+    },
+    "Check your GitHub connection above to see your pull requests.": {
+      "hash": "36bc68483a715c19",
+      "source": "Check your GitHub connection above to see your pull requests."
+    },
+    "Checked workflow status": {
+      "hash": "1eadfdb353949527",
+      "source": "Checked workflow status"
+    },
+    "Checking computers…": {
+      "hash": "6a87ea45592b848b",
+      "source": "Checking computers…"
+    },
+    "Checking macOS Computer Use permissions…": {
+      "hash": "b2de3739895aad45",
+      "source": "Checking macOS Computer Use permissions…"
+    },
+    "Checking workflow status...": {
+      "hash": "17574c0685beb569",
+      "source": "Checking workflow status..."
+    },
+    "Choose a free {0} address for {1}, or connect a domain you own.": {
+      "hash": "910cbcb866a84a3f",
+      "source": "Choose a free {0} address for {1}, or connect a domain you own."
+    },
+    "Choose an always-approve rule": {
+      "hash": "27897b313b7cfb25",
+      "source": "Choose an always-approve rule"
+    },
+    "Choose computer: {{name}}": {
+      "hash": "e4ebeab11be156a2",
+      "source": "Choose computer: {{name}}"
+    },
+    "Chrome": {
+      "hash": "c4ef2ec214f90032",
+      "source": "Chrome"
+    },
+    "Chrome 137+ requires installing extensions from the Chrome Web Store. Click Install to open each extension directly in Ditto Browser.": {
+      "hash": "f1e364d7caaef7e7",
+      "source": "Chrome 137+ requires installing extensions from the Chrome Web Store. Click Install to open each extension directly in Ditto Browser."
+    },
+    "Chrome not installed": {
+      "hash": "e424025b6e6af0f6",
+      "source": "Chrome not installed"
+    },
+    "Chrome Web Store listing pending": {
+      "hash": "c04d5ab4154b848f",
+      "source": "Chrome Web Store listing pending"
+    },
+    "Claim {0}": {
+      "hash": "d716c5df692fd9f0",
+      "source": "Claim {0}"
+    },
+    "Clear Discord search": {
+      "hash": "385af167be6624a9",
+      "source": "Clear Discord search"
+    },
+    "Clear imported browser data?": {
+      "hash": "1a5bd7f3582395d7",
+      "source": "Clear imported browser data?"
+    },
+    "Clear imported data": {
+      "hash": "aa182134f771d505",
+      "source": "Clear imported data"
+    },
+    "Cleared imported data ({{cookies}} cookies, {{bookmarks}} bookmarks, {{history}} history items, {{passwords}} passwords).": {
+      "hash": "3624cb8ff624b122",
+      "source": "Cleared imported data ({{cookies}} cookies, {{bookmarks}} bookmarks, {{history}} history items, {{passwords}} passwords)."
+    },
+    "Clearing…": {
+      "hash": "9a81378b00d70e66",
+      "source": "Clearing…"
+    },
+    "Close browser": {
+      "hash": "dd33033e79b0f7e8",
+      "source": "Close browser"
+    },
+    "Cloud computer set as default.": {
+      "hash": "e37da6fc332e8d4a",
+      "source": "Cloud computer set as default."
+    },
+    "cloud computer stopped": {
+      "hash": "f75d6e738a1bb1ad",
+      "source": "cloud computer stopped"
+    },
+    "Cloud egress": {
+      "hash": "b1328c7e35331f67",
+      "source": "Cloud egress"
+    },
+    "Command names can be at most 32 characters.": {
+      "hash": "c1048c83b501af75",
+      "source": "Command names can be at most 32 characters."
+    },
+    "Command names can't contain spaces. Use - or _ instead.": {
+      "hash": "bbd83e1905968895",
+      "source": "Command names can't contain spaces. Use - or _ instead."
+    },
+    "Commit": {
+      "hash": "82a9c46ffa478994",
+      "source": "Commit"
+    },
+    "Computer approved.": {
+      "hash": "f93adc723a1b1e98",
+      "source": "Computer approved."
+    },
+    "Computer enabled.": {
+      "hash": "10ce510363d9f41e",
+      "source": "Computer enabled."
+    },
+    "Computer name": {
+      "hash": "3abf61b383a33b83",
+      "source": "Computer name"
+    },
+    "Computer paused.": {
+      "hash": "3a694dac78c7ea56",
+      "source": "Computer paused."
+    },
+    "Computer renamed.": {
+      "hash": "f1c8aca53bff7df7",
+      "source": "Computer renamed."
+    },
+    "Computer revoked.": {
+      "hash": "95a3c3c781bfa72e",
+      "source": "Computer revoked."
+    },
+    "Computer sections": {
+      "hash": "dd197b720a8a1b96",
+      "source": "Computer sections"
+    },
+    "Computer settings": {
+      "hash": "7e5dbdc1974da3eb",
+      "source": "Computer settings"
+    },
+    "Computers": {
+      "hash": "680cb3c6fca7fcc2",
+      "source": "Computers"
+    },
+    "Computers enrolled with a per-device key on this account. Approve new Macs here or revoke a computer at any time, even while it is offline.": {
+      "hash": "eae1b5e6e12a43c6",
+      "source": "Computers enrolled with a per-device key on this account. Approve new Macs here or revoke a computer at any time, even while it is offline."
+    },
+    "Configure handoff link & landing page": {
+      "hash": "5d2ffa916deeedb9",
+      "source": "Configure handoff link & landing page"
+    },
+    "Confirm hand back": {
+      "hash": "207130fead985ef1",
+      "source": "Confirm hand back"
+    },
+    "Connected as {{login}}": {
+      "hash": "49727ea0d0f3d1b8",
+      "source": "Connected as {{login}}"
+    },
+    "Connecting to live view…": {
+      "hash": "d6f222ce074caa6a",
+      "source": "Connecting to live view…"
+    },
+    "Control handed back to Ditto": {
+      "hash": "783a5fcd0bf19a70",
+      "source": "Control handed back to Ditto"
+    },
+    "Cookies": {
+      "hash": "141395eb35564fe5",
+      "source": "Cookies"
+    },
+    "Cookies & signed-in sessions": {
+      "hash": "f197545b856038c2",
+      "source": "Cookies & signed-in sessions"
+    },
+    "Copied link": {
+      "hash": "933540542c9dcebf",
+      "source": "Copied link"
+    },
+    "Copy example": {
+      "hash": "8732fccba1935691",
+      "source": "Copy example"
+    },
+    "Copy full URL": {
+      "hash": "fb88a2f39a534370",
+      "source": "Copy full URL"
+    },
+    "Copy name": {
+      "hash": "a037e5315ec804aa",
+      "source": "Copy name"
+    },
+    "Copy value": {
+      "hash": "c019c0f81132cb82",
+      "source": "Copy value"
+    },
+    "Copy webhook URL": {
+      "hash": "69179edf1639df34",
+      "source": "Copy webhook URL"
+    },
+    "Could not add app to denied list.": {
+      "hash": "b930b9c3c641d5ce",
+      "source": "Could not add app to denied list."
+    },
+    "Could not check local Plaid connection. Open to retry.": {
+      "hash": "a54a362f63275791",
+      "source": "Could not check local Plaid connection. Open to retry."
+    },
+    "Could not check local Slack Desktop cache.": {
+      "hash": "4a833121c9b861f0",
+      "source": "Could not check local Slack Desktop cache."
+    },
+    "Could not clear imported browser data.": {
+      "hash": "bcac3a10c336d7a2",
+      "source": "Could not clear imported browser data."
+    },
+    "Could not close Ditto Browser.": {
+      "hash": "e631f64b755e8879",
+      "source": "Could not close Ditto Browser."
+    },
+    "Could not decrypt encrypted items with the Keychain key for this profile.": {
+      "hash": "bab925b170575858",
+      "source": "Could not decrypt encrypted items with the Keychain key for this profile."
+    },
+    "Could not find this browser's Safe Storage key in macOS Keychain. Open that browser once and try again.": {
+      "hash": "3f092ce1f50200af",
+      "source": "Could not find this browser's Safe Storage key in macOS Keychain. Open that browser once and try again."
+    },
+    "Could not load cached Slack channels.": {
+      "hash": "1daf749b2d4fdad7",
+      "source": "Could not load cached Slack channels."
+    },
+    "Could not open Ditto Browser.": {
+      "hash": "16f8d1846c215a23",
+      "source": "Could not open Ditto Browser."
+    },
+    "Could not open macOS Privacy & Security settings.": {
+      "hash": "efb16c23c5f08d1f",
+      "source": "Could not open macOS Privacy & Security settings."
+    },
+    "Could not open the Chrome Web Store page in Ditto Browser.": {
+      "hash": "cddc092c23930cbb",
+      "source": "Could not open the Chrome Web Store page in Ditto Browser."
+    },
+    "Could not open the Ditto Companion Chrome Web Store page.": {
+      "hash": "12be7fc602354b3c",
+      "source": "Could not open the Ditto Companion Chrome Web Store page."
+    },
+    "Could not read cached Slack messages.": {
+      "hash": "0ddd78556141bd79",
+      "source": "Could not read cached Slack messages."
+    },
+    "Could not read Ditto Companion status.": {
+      "hash": "a60be96f709ba651",
+      "source": "Could not read Ditto Companion status."
+    },
+    "Could not register Ditto Companion host.": {
+      "hash": "7963e4aeabfa8731",
+      "source": "Could not register Ditto Companion host."
+    },
+    "Could not remove app from denied list.": {
+      "hash": "036a8456375d3a7c",
+      "source": "Could not remove app from denied list."
+    },
+    "Could not resume local computer control on this Mac.": {
+      "hash": "17c1e274955d4edb",
+      "source": "Could not resume local computer control on this Mac."
+    },
+    "Could not scan installed browser profiles.": {
+      "hash": "9dac01572b2dcd7e",
+      "source": "Could not scan installed browser profiles."
+    },
+    "Could not search local Slack messages.": {
+      "hash": "26bdc1ebd001fc22",
+      "source": "Could not search local Slack messages."
+    },
+    "Could not stop local computer control on this Mac.": {
+      "hash": "9e946ee34892723d",
+      "source": "Could not stop local computer control on this Mac."
+    },
+    "Could not unregister Ditto Companion host.": {
+      "hash": "4944bb53bbbc2db7",
+      "source": "Could not unregister Ditto Companion host."
+    },
+    "Couldn't add the domain": {
+      "hash": "cf515a5251fd1ead",
+      "source": "Couldn't add the domain"
+    },
+    "Couldn't approve action": {
+      "hash": "5e492ea9d857eeb2",
+      "source": "Couldn't approve action"
+    },
+    "Couldn't approve that code": {
+      "hash": "641a86f603f5cb01",
+      "source": "Couldn't approve that code"
+    },
+    "Couldn't approve this computer": {
+      "hash": "a7d54734173878dd",
+      "source": "Couldn't approve this computer"
+    },
+    "Couldn't check enrollment status. Try again.": {
+      "hash": "bb996dcec2781cb1",
+      "source": "Couldn't check enrollment status. Try again."
+    },
+    "Couldn't check macOS permissions. Try again.": {
+      "hash": "c60ba2553e45b7c3",
+      "source": "Couldn't check macOS permissions. Try again."
+    },
+    "Couldn't check the domain": {
+      "hash": "e31634d9b5e72d53",
+      "source": "Couldn't check the domain"
+    },
+    "Couldn't confirm whether GitHub received this review. Check the pull request before trying again.": {
+      "hash": "99e1bc7346d0e59a",
+      "source": "Couldn't confirm whether GitHub received this review. Check the pull request before trying again."
+    },
+    "Couldn't connect to live view": {
+      "hash": "8e52b69fc1a2d1f5",
+      "source": "Couldn't connect to live view"
+    },
+    "Couldn't connect to live view.": {
+      "hash": "4d1882d6c69a399f",
+      "source": "Couldn't connect to live view."
+    },
+    "Couldn't copy. Select the text and copy it manually.": {
+      "hash": "66704baa72d33202",
+      "source": "Couldn't copy. Select the text and copy it manually."
+    },
+    "Couldn't create event trigger": {
+      "hash": "8ff0cc57761219ae",
+      "source": "Couldn't create event trigger"
+    },
+    "Couldn't create grant": {
+      "hash": "efb32cde91040186",
+      "source": "Couldn't create grant"
+    },
+    "Couldn't deny the enrollment request": {
+      "hash": "4341cc4a3f8498b6",
+      "source": "Couldn't deny the enrollment request"
+    },
+    "Couldn't hand control back": {
+      "hash": "9696b4a473d9c988",
+      "source": "Couldn't hand control back"
+    },
+    "Couldn't load active grants.": {
+      "hash": "a78e704163031478",
+      "source": "Couldn't load active grants."
+    },
+    "Couldn’t load computers.": {
+      "hash": "c617e35635172b6f",
+      "source": "Couldn’t load computers."
+    },
+    "Couldn’t load Discord chats.": {
+      "hash": "77f68e0c6206bcb1",
+      "source": "Couldn’t load Discord chats."
+    },
+    "Couldn't load older activity": {
+      "hash": "e52d53bba3ea0217",
+      "source": "Couldn't load older activity"
+    },
+    "Couldn't load pending approvals. Try again later.": {
+      "hash": "6481834e35110a7c",
+      "source": "Couldn't load pending approvals. Try again later."
+    },
+    "Couldn't load pull requests.": {
+      "hash": "0769781427d9cd14",
+      "source": "Couldn't load pull requests."
+    },
+    "Couldn't load recent auto-approved actions.": {
+      "hash": "33ece4a8fe7f246b",
+      "source": "Couldn't load recent auto-approved actions."
+    },
+    "Couldn’t load task activity.": {
+      "hash": "b1eeaa6589316db1",
+      "source": "Couldn’t load task activity."
+    },
+    "Couldn't load the full review details. This review can't be approved.": {
+      "hash": "91bb0bd624bcaefd",
+      "source": "Couldn't load the full review details. This review can't be approved."
+    },
+    "Couldn't load your computers. Try again later.": {
+      "hash": "e6633eb22708701d",
+      "source": "Couldn't load your computers. Try again later."
+    },
+    "Couldn't open macOS System Settings. Open it manually.": {
+      "hash": "e9d3942da2e07520",
+      "source": "Couldn't open macOS System Settings. Open it manually."
+    },
+    "Couldn't open this pull request. Check your GitHub access and try again.": {
+      "hash": "3b0b285ccb86f6d2",
+      "source": "Couldn't open this pull request. Check your GitHub access and try again."
+    },
+    "Couldn't reject action": {
+      "hash": "36ae0b7d595e4a31",
+      "source": "Couldn't reject action"
+    },
+    "Couldn't remove the domain": {
+      "hash": "3b6d85b623909393",
+      "source": "Couldn't remove the domain"
+    },
+    "Couldn't rename this computer": {
+      "hash": "cb49a337527a452f",
+      "source": "Couldn't rename this computer"
+    },
+    "Couldn't reset today's usage counter.": {
+      "hash": "e11b12f9615a9bce",
+      "source": "Couldn't reset today's usage counter."
+    },
+    "Couldn't restart Ditto Computer Use. Try again.": {
+      "hash": "6a67a31005182f17",
+      "source": "Couldn't restart Ditto Computer Use. Try again."
+    },
+    "Couldn't resume Ditto": {
+      "hash": "d7335b80d746056c",
+      "source": "Couldn't resume Ditto"
+    },
+    "Couldn't reveal Ditto Computer Use in Finder.": {
+      "hash": "29ea22cadfe277cf",
+      "source": "Couldn't reveal Ditto Computer Use in Finder."
+    },
+    "Couldn't revoke event trigger": {
+      "hash": "f211db050a6bf3c8",
+      "source": "Couldn't revoke event trigger"
+    },
+    "Couldn't revoke grant": {
+      "hash": "16fa1af112c33802",
+      "source": "Couldn't revoke grant"
+    },
+    "Couldn't revoke this computer": {
+      "hash": "5e092a472c76d522",
+      "source": "Couldn't revoke this computer"
+    },
+    "Couldn't send test event": {
+      "hash": "e69cefedde04914b",
+      "source": "Couldn't send test event"
+    },
+    "Couldn't start live view.": {
+      "hash": "6639e3faec7d372a",
+      "source": "Couldn't start live view."
+    },
+    "Couldn't stop all computers": {
+      "hash": "a12962278a043be3",
+      "source": "Couldn't stop all computers"
+    },
+    "Couldn't stop mobile relay. Try again.": {
+      "hash": "cd046965f9d95d74",
+      "source": "Couldn't stop mobile relay. Try again."
+    },
+    "Couldn't switch computer": {
+      "hash": "5b8b4cd4c5696a78",
+      "source": "Couldn't switch computer"
+    },
+    "Couldn't take over control": {
+      "hash": "67d3f0e7a1a74868",
+      "source": "Couldn't take over control"
+    },
+    "Couldn't update approval mode": {
+      "hash": "6512fb6dbc95f080",
+      "source": "Couldn't update approval mode"
+    },
+    "Couldn't update audit screenshot setting": {
+      "hash": "3e5018e4f4dde1ba",
+      "source": "Couldn't update audit screenshot setting"
+    },
+    "Couldn't update chat apps": {
+      "hash": "0c0519156be58fcb",
+      "source": "Couldn't update chat apps"
+    },
+    "Couldn't update computer settings": {
+      "hash": "32a8a08ad16d4a86",
+      "source": "Couldn't update computer settings"
+    },
+    "Couldn't update default computer": {
+      "hash": "bd9c09962419d4ff",
+      "source": "Couldn't update default computer"
+    },
+    "Couldn't update mobile relay setting. Try again.": {
+      "hash": "7997f607055e2f53",
+      "source": "Couldn't update mobile relay setting. Try again."
+    },
+    "Couldn't update this conversation. Try again.": {
+      "hash": "5da04af9c0c31534",
+      "source": "Couldn't update this conversation. Try again."
+    },
+    "Crashed": {
+      "hash": "4006e15c5e25f190",
+      "source": "Crashed"
+    },
+    "Create & copy link": {
+      "hash": "ed8cf7aa326b1629",
+      "source": "Create & copy link"
+    },
+    "Create a branded landing page that previews this organization and hands over the keys on sign-in.": {
+      "hash": "c82e18b3123c6d0f",
+      "source": "Create a branded landing page that previews this organization and hands over the keys on sign-in."
+    },
+    "Create trigger": {
+      "hash": "e18bbdd15a814ea2",
+      "source": "Create trigger"
+    },
+    "Created {{date}}": {
+      "hash": "1bb2c8090cb4ec5e",
+      "source": "Created {{date}}"
+    },
+    "Custom domains": {
+      "hash": "e4351f23dd28d5aa",
+      "source": "Custom domains"
+    },
+    "Custom JSON payload": {
+      "hash": "6bd65699ac9a4270",
+      "source": "Custom JSON payload"
+    },
+    "Custom org landing page": {
+      "hash": "c4514ed2f0ab3c1e",
+      "source": "Custom org landing page"
+    },
+    "Custom rule": {
+      "hash": "59b92367d379fdbe",
+      "source": "Custom rule"
+    },
+    "Custom wake rule": {
+      "hash": "fe927d4e9d238e7e",
+      "source": "Custom wake rule"
+    },
+    "Daily data cap": {
+      "hash": "dbda8f2e6b8d13ee",
+      "source": "Daily data cap"
+    },
+    "Decrypted in memory and re-encrypted directly into Ditto's browser profile. Never written as a plaintext CSV file.": {
+      "hash": "d77ebdc1c0d48dcd",
+      "source": "Decrypted in memory and re-encrypted directly into Ditto's browser profile. Never written as a plaintext CSV file."
+    },
+    "Decrypted locally and loaded into Ditto Browser so you stay signed in to your sites.": {
+      "hash": "1fa5d370d44a0b3c",
+      "source": "Decrypted locally and loaded into Ditto Browser so you stay signed in to your sites."
+    },
+    "Default computer": {
+      "hash": "9dff0074e0f8b0c3",
+      "source": "Default computer"
+    },
+    "Deliveries": {
+      "hash": "2eb75b5144e5fd09",
+      "source": "Deliveries"
+    },
+    "Device authentication failed — turn off and back on to retry.": {
+      "hash": "1d990b43c2d32cdc",
+      "source": "Device authentication failed — turn off and back on to retry."
+    },
+    "Device key": {
+      "hash": "ac05e8b43531e5eb",
+      "source": "Device key"
+    },
+    "Dictating live": {
+      "hash": "eb502e5c79980d66",
+      "source": "Dictating live"
+    },
+    "Disconnect now": {
+      "hash": "ed25a4f6e1a569cf",
+      "source": "Disconnect now"
+    },
+    "Disconnected. Reconnect it in Chat apps to choose it.": {
+      "hash": "eb350688fb7b3354",
+      "source": "Disconnected. Reconnect it in Chat apps to choose it."
+    },
+    "Display name": {
+      "hash": "2b7f6a84de917e38",
+      "source": "Display name"
+    },
+    "Ditto Companion extension": {
+      "hash": "0bc91d515c3ecd7e",
+      "source": "Ditto Companion extension"
+    },
+    "Ditto Companion native host registered.": {
+      "hash": "2479cbc193592390",
+      "source": "Ditto Companion native host registered."
+    },
+    "Ditto Companion native host unregistered.": {
+      "hash": "868e22d6550a3212",
+      "source": "Ditto Companion native host unregistered."
+    },
+    "Ditto didn't save the new name. Your bot still uses /{{command}}.": {
+      "hash": "96b8e6710181ec0c",
+      "source": "Ditto didn't save the new name. Your bot still uses /{{command}}."
+    },
+    "Ditto in control": {
+      "hash": "eb917b8bbd24a806",
+      "source": "Ditto in control"
+    },
+    "Ditto now pauses background checks for finished tasks, inactive connections, and hidden browser tabs. This reduces repeat checks while keeping status updates available when you return or reconnect.": {
+      "hash": "77e2c4c669fba1f9",
+      "source": "Ditto now pauses background checks for finished tasks, inactive connections, and hidden browser tabs. This reduces repeat checks while keeping status updates available when you return or reconnect."
+    },
+    "Ditto resumed": {
+      "hash": "b053bac44d21acb4",
+      "source": "Ditto resumed"
+    },
+    "Domains": {
+      "hash": "ced67718ea0f31eb",
+      "source": "Domains"
+    },
+    "Domains could not be loaded. Close and try again.": {
+      "hash": "bff5fd87c76e4fdb",
+      "source": "Domains could not be loaded. Close and try again."
+    },
+    "Duration:": {
+      "hash": "298d6c7549e48a97",
+      "source": "Duration:"
+    },
+    "Ed25519": {
+      "hash": "381004f8c7897d5a",
+      "source": "Ed25519"
+    },
+    "Enable Ditto Computer Use in each macOS Privacy & Security list. Accessibility updates live; after granting Screen Recording, restart the helper below (Ditto Desktop stays open).": {
+      "hash": "adcb64b4708dc43b",
+      "source": "Enable Ditto Computer Use in each macOS Privacy & Security list. Accessibility updates live; after granting Screen Recording, restart the helper below (Ditto Desktop stays open)."
+    },
+    "Enable on this phone": {
+      "hash": "f012a2070a7cdce8",
+      "source": "Enable on this phone"
+    },
+    "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security.": {
+      "hash": "0585d0e55143918f",
+      "source": "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security."
+    },
+    "Enroll a Mac in Ditto Desktop to list it here.": {
+      "hash": "9048eb7b44a81924",
+      "source": "Enroll a Mac in Ditto Desktop to list it here."
+    },
+    "Enroll this computer": {
+      "hash": "95969a1d68f2a900",
+      "source": "Enroll this computer"
+    },
+    "Enroll this computer with a per-device key and approve it from Ditto on your phone or web.": {
+      "hash": "3b31a562a7a63c49",
+      "source": "Enroll this computer with a per-device key and approve it from Ditto on your phone or web."
+    },
+    "Enrolled": {
+      "hash": "655e733ea6106d12",
+      "source": "Enrolled"
+    },
+    "Enrollment code expired. Try again.": {
+      "hash": "4514d0cd1d9f3e24",
+      "source": "Enrollment code expired. Try again."
+    },
+    "Enrollment request denied.": {
+      "hash": "840a3f71e508e630",
+      "source": "Enrollment request denied."
+    },
+    "Enrollment request was denied.": {
+      "hash": "28fae87e4af79d48",
+      "source": "Enrollment request was denied."
+    },
+    "Enter 6-digit code from Mac": {
+      "hash": "7ae92874cbc80d53",
+      "source": "Enter 6-digit code from Mac"
+    },
+    "Enter a chat thread ID for output delivery.": {
+      "hash": "5d828abb68895503",
+      "source": "Enter a chat thread ID for output delivery."
+    },
+    "Enter a chat thread ID to route output to a specific thread.": {
+      "hash": "3c75e51698ecd2f6",
+      "source": "Enter a chat thread ID to route output to a specific thread."
+    },
+    "Enter a command name, or keep /ditto.": {
+      "hash": "edfb2170d4455feb",
+      "source": "Enter a command name, or keep /ditto."
+    },
+    "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).": {
+      "hash": "0bfc70920192e46b",
+      "source": "Enter a valid 32-character Chrome extension ID (lowercase letters a–p)."
+    },
+    "Event / webhook": {
+      "hash": "02deb6edf03d9842",
+      "source": "Event / webhook"
+    },
+    "Event trigger created": {
+      "hash": "f3c58711718e130d",
+      "source": "Event trigger created"
+    },
+    "Event trigger ready": {
+      "hash": "df7b1238c7edeade",
+      "source": "Event trigger ready"
+    },
+    "Event trigger revoked": {
+      "hash": "9178e2436b7509cf",
+      "source": "Event trigger revoked"
+    },
+    "Event triggers": {
+      "hash": "3bb133dd541fd652",
+      "source": "Event triggers"
+    },
+    "Event webhook": {
+      "hash": "3efceee46b90e7b8",
+      "source": "Event webhook"
+    },
+    "Example copied": {
+      "hash": "0bff2b4f46537614",
+      "source": "Example copied"
+    },
+    "Expired, older approval": {
+      "hash": "15d88dbe70a01d84",
+      "source": "Expired, older approval"
+    },
+    "Expired, older approval. Nothing was sent or changed.": {
+      "hash": "480e57e3481606ea",
+      "source": "Expired, older approval. Nothing was sent or changed."
+    },
+    "Expires in {{mins}}m": {
+      "hash": "f9f6f8d8976d8459",
+      "source": "Expires in {{mins}}m"
+    },
+    "Expires in <1m": {
+      "hash": "600620e6857bb887",
+      "source": "Expires in <1m"
+    },
+    "Extension installed": {
+      "hash": "53ca4ec298c7ab84",
+      "source": "Extension installed"
+    },
+    "Extension not installed": {
+      "hash": "142c32f1f7fd6b04",
+      "source": "Extension not installed"
+    },
+    "Extensions": {
+      "hash": "fe3436af86b47d22",
+      "source": "Extensions"
+    },
+    "Extensions list": {
+      "hash": "96e36d30fce028ed",
+      "source": "Extensions list"
+    },
+    "Failed to upload audio file": {
+      "hash": "b2b580efd89ddd44",
+      "source": "Failed to upload audio file"
+    },
+    "For accounts with managed wallet access, view your Bittensor wallet and its payment history in Settings. Review payment details and approve requests with passkey verification when needed.": {
+      "hash": "6da9700fe8154afb",
+      "source": "For accounts with managed wallet access, view your Bittensor wallet and its payment history in Settings. Review payment details and approve requests with passkey verification when needed."
+    },
+    "Foreground service (up to 6h/day)": {
+      "hash": "0f063b33785d99c7",
+      "source": "Foreground service (up to 6h/day)"
+    },
+    "Found": {
+      "hash": "b0ee315f4ac6af09",
+      "source": "Found"
+    },
+    "Future matching actions will run automatically without a new approval card, until revoked. Other targets will still ask.": {
+      "hash": "c7344abd0717decc",
+      "source": "Future matching actions will run automatically without a new approval card, until revoked. Other targets will still ask."
+    },
+    "Generate a 32-byte secret & bind to vault (recommended)": {
+      "hash": "8d0aa52364db1ee5",
+      "source": "Generate a 32-byte secret & bind to vault (recommended)"
+    },
+    "Generic webhook": {
+      "hash": "6e6120428092abb1",
+      "source": "Generic webhook"
+    },
+    "GitHub account": {
+      "hash": "d686f873a5668970",
+      "source": "GitHub account"
+    },
+    "GitHub couldn't complete this search. Some pull requests may be missing.": {
+      "hash": "90d61c0134cc86ff",
+      "source": "GitHub couldn't complete this search. Some pull requests may be missing."
+    },
+    "GitHub pull request": {
+      "hash": "2458092f55bd4962",
+      "source": "GitHub pull request"
+    },
+    "GitHub webhook setup": {
+      "hash": "b98aa57c3ea9b84f",
+      "source": "GitHub webhook setup"
+    },
+    "Grant": {
+      "hash": "78b7d0379d5eb3fa",
+      "source": "Grant"
+    },
+    "Grant revoked.": {
+      "hash": "00e6e7fcaf1447ce",
+      "source": "Grant revoked."
+    },
+    "Grant Screen Recording and Accessibility on this Mac so Ditto Computer Use is ready when local computers are enabled.": {
+      "hash": "0eb94a1b88dfb72d",
+      "source": "Grant Screen Recording and Accessibility on this Mac so Ditto Computer Use is ready when local computers are enabled."
+    },
+    "Grant temporary access": {
+      "hash": "94bb438d60ebe4e4",
+      "source": "Grant temporary access"
+    },
+    "Grants": {
+      "hash": "b3e1c95a4be3eee4",
+      "source": "Grants"
+    },
+    "Hand back": {
+      "hash": "b8f8c1ec2f9aa807",
+      "source": "Hand back"
+    },
+    "Hardware key (Secure Enclave P-256)": {
+      "hash": "17797b58b2fcd65d",
+      "source": "Hardware key (Secure Enclave P-256)"
+    },
+    "Headline": {
+      "hash": "c5f5a4c8157584ec",
+      "source": "Headline"
+    },
+    "HTTPS stays end-to-end encrypted. Local network addresses (RFC 1918, loopback, .local) and ports other than 80 and 443 are always blocked.": {
+      "hash": "ed29d678c93374db",
+      "source": "HTTPS stays end-to-end encrypted. Local network addresses (RFC 1918, loopback, .local) and ports other than 80 and 443 are always blocked."
+    },
+    "I consent to copying the selected categories from {{browser}} ({{profile}}) into Ditto's local browser profile on this Mac.": {
+      "hash": "0e31fc6e27f11709",
+      "source": "I consent to copying the selected categories from {{browser}} ({{profile}}) into Ditto's local browser profile on this Mac."
+    },
+    "Idle": {
+      "hash": "ab0171ca0494d441",
+      "source": "Idle"
+    },
+    "If confirmation takes a while, check the pull request on GitHub before trying again.": {
+      "hash": "6aa66cce921d0440",
+      "source": "If confirmation takes a while, check the pull request on GitHub before trying again."
+    },
+    "If your domain is on Cloudflare, set the CNAME to DNS only (grey cloud) so the certificate can be issued.": {
+      "hash": "dfa541274f6823ee",
+      "source": "If your domain is on Cloudflare, set the CNAME to DNS only (grey cloud) so the certificate can be issued."
+    },
+    "Immediately kills local computer sessions on this Mac. Also available from the menu bar and ⌘⇧⎋.": {
+      "hash": "35fd2e0b681339b4",
+      "source": "Immediately kills local computer sessions on this Mac. Also available from the menu bar and ⌘⇧⎋."
+    },
+    "Import from your browser": {
+      "hash": "42a6dfcbdf606253",
+      "source": "Import from your browser"
+    },
+    "Import into Ditto Browser": {
+      "hash": "2fae04876994b5b3",
+      "source": "Import into Ditto Browser"
+    },
+    "Imported {{browser}} ({{profile}}) into Ditto Browser.": {
+      "hash": "2f5634497757c090",
+      "source": "Imported {{browser}} ({{profile}}) into Ditto Browser."
+    },
+    "Imported into Ditto Browser": {
+      "hash": "f9c7b1be6af3125b",
+      "source": "Imported into Ditto Browser"
+    },
+    "Inbox only": {
+      "hash": "7bd319c14c72360f",
+      "source": "Inbox only"
+    },
+    "Input could not be sent": {
+      "hash": "eee4e539d55dd126",
+      "source": "Input could not be sent"
+    },
+    "Inspect": {
+      "hash": "e0723a86a5b9408a",
+      "source": "Inspect"
+    },
+    "Install": {
+      "hash": "569ca49f4aaf7846",
+      "source": "Install"
+    },
+    "Install Companion extension": {
+      "hash": "1741fd847e284523",
+      "source": "Install Companion extension"
+    },
+    "Installed": {
+      "hash": "f8b32f4e92bd84ce",
+      "source": "Installed"
+    },
+    "iOS · Foreground / Live View only": {
+      "hash": "7b0426b6988994ce",
+      "source": "iOS · Foreground / Live View only"
+    },
+    "Isolated Ditto Chrome profile with one-click import from Chrome, Brave, Arc, or Edge.": {
+      "hash": "f74939e49dc9c006",
+      "source": "Isolated Ditto Chrome profile with one-click import from Chrome, Brave, Arc, or Edge."
+    },
+    "Issuing certificate": {
+      "hash": "b823320db193feb3",
+      "source": "Issuing certificate"
+    },
+    "Keep background updates quiet": {
+      "hash": "8198757fb0bffddb",
+      "source": "Keep background updates quiet"
+    },
+    "Keychain (P-256)": {
+      "hash": "0241b5a4a85e14e1",
+      "source": "Keychain (P-256)"
+    },
+    "Keychain access was cancelled. Choose Allow when macOS prompts to import encrypted items.": {
+      "hash": "89ef7de333a38462",
+      "source": "Keychain access was cancelled. Choose Allow when macOS prompts to import encrypted items."
+    },
+    "Keychain key (Ed25519)": {
+      "hash": "d87418b06820b99c",
+      "source": "Keychain key (Ed25519)"
+    },
+    "Last seen": {
+      "hash": "21fd79c7de52e1cf",
+      "source": "Last seen"
+    },
+    "Launch Ditto's isolated Chrome profile and import cookies, bookmarks, history, passwords, and extensions locally.": {
+      "hash": "b6adb7cc930e327c",
+      "source": "Launch Ditto's isolated Chrome profile and import cookies, bookmarks, history, passwords, and extensions locally."
+    },
+    "Let this key read messages in the chat apps chosen below": {
+      "hash": "7ec7902d40e7fa83",
+      "source": "Let this key read messages in the chat apps chosen below"
+    },
+    "Let workflow steps decide whether to wake the agent based on what they find": {
+      "hash": "09546c26cdf27aa2",
+      "source": "Let workflow steps decide whether to wake the agent based on what they find"
+    },
+    "Lets Ditto Computer Use capture screenshots of the apps you ask it to use.": {
+      "hash": "7969f673735bcf2d",
+      "source": "Lets Ditto Computer Use capture screenshots of the apps you ask it to use."
+    },
+    "Lets Ditto Computer Use read app controls and send clicks or keystrokes when you ask Ditto to act on this Mac.": {
+      "hash": "8102a785f2370cfe",
+      "source": "Lets Ditto Computer Use read app controls and send clicks or keystrokes when you ask Ditto to act on this Mac."
+    },
+    "Listening…": {
+      "hash": "bbb4106e814467bd",
+      "source": "Listening…"
+    },
+    "Lists your Chrome Web Store extensions with one-click install pages inside Ditto Browser.": {
+      "hash": "058c6ade4f06caf0",
+      "source": "Lists your Chrome Web Store extensions with one-click install pages inside Ditto Browser."
+    },
+    "Live computer": {
+      "hash": "c2572c2b4189ff1a",
+      "source": "Live computer"
+    },
+    "Live screen of {{name}}": {
+      "hash": "9d0a96c5af2deee5",
+      "source": "Live screen of {{name}}"
+    },
+    "Live view stopped": {
+      "hash": "da50479945a98ef5",
+      "source": "Live view stopped"
+    },
+    "Live view stopped.": {
+      "hash": "3a6da8275bfccefa",
+      "source": "Live view stopped."
+    },
+    "Loading active grants…": {
+      "hash": "5719ddedcf41db8e",
+      "source": "Loading active grants…"
+    },
+    "Loading cached Slack messages…": {
+      "hash": "5f8efe223cb637ad",
+      "source": "Loading cached Slack messages…"
+    },
+    "Loading deliveries…": {
+      "hash": "465529e3da9d4435",
+      "source": "Loading deliveries…"
+    },
+    "Loading pull requests…": {
+      "hash": "c3b0cdaa7abc8603",
+      "source": "Loading pull requests…"
+    },
+    "Loading task activity…": {
+      "hash": "23a6f75aefcad08e",
+      "source": "Loading task activity…"
+    },
+    "Loading triggers…": {
+      "hash": "4210f399ea887894",
+      "source": "Loading triggers…"
+    },
+    "Loading your computers…": {
+      "hash": "12e61cc0fe5bf0ca",
+      "source": "Loading your computers…"
+    },
+    "Local bank data is still stored on this device. Open to disconnect and delete.": {
+      "hash": "f31555ee9d5386e9",
+      "source": "Local bank data is still stored on this device. Open to disconnect and delete."
+    },
+    "Local browser": {
+      "hash": "6f03461c6f15e9c2",
+      "source": "Local browser"
+    },
+    "Local computer control resumed on this Mac.": {
+      "hash": "a2c78b2465857fa5",
+      "source": "Local computer control resumed on this Mac."
+    },
+    "Local computer control stopped on this Mac.": {
+      "hash": "178e8a6d0b866523",
+      "source": "Local computer control stopped on this Mac."
+    },
+    "Local computer identity": {
+      "hash": "65d2a94aedeb83cf",
+      "source": "Local computer identity"
+    },
+    "Local computers": {
+      "hash": "81f085cf0d8ff87f",
+      "source": "Local computers"
+    },
+    "Local safety & kill switch": {
+      "hash": "3a42773b206a3787",
+      "source": "Local safety & kill switch"
+    },
+    "Local Slack": {
+      "hash": "7f603ea1c4a5375a",
+      "source": "Local Slack"
+    },
+    "Local-only on this Mac. Source profiles are copied read-only and never modified.": {
+      "hash": "8236e27363295222",
+      "source": "Local-only on this Mac. Source profiles are copied read-only and never modified."
+    },
+    "Lock to email (optional)": {
+      "hash": "06ec64d44efe7295",
+      "source": "Lock to email (optional)"
+    },
+    "Locked": {
+      "hash": "a424e33d90931d1e",
+      "source": "Locked"
+    },
+    "Mac is offline": {
+      "hash": "6336c4b702cb2148",
+      "source": "Mac is offline"
+    },
+    "Mac-local denied apps": {
+      "hash": "c32b329f52e2fa0f",
+      "source": "Mac-local denied apps"
+    },
+    "Mac-local STOP switch": {
+      "hash": "486d5d288a470aca",
+      "source": "Mac-local STOP switch"
+    },
+    "macOS 15+ periodically re-confirms Screen Recording access (about once a month). If a permission is turned off or lapses, Ditto reports it here and on your phone instead of failing silently.": {
+      "hash": "4eb077d6f83f9169",
+      "source": "macOS 15+ periodically re-confirms Screen Recording access (about once a month). If a permission is turned off or lapses, Ditto reports it here and on your phone instead of failing silently."
+    },
+    "macOS Computer Use permission status unavailable.": {
+      "hash": "3dfae9bf7db0a55d",
+      "source": "macOS Computer Use permission status unavailable."
+    },
+    "macOS Computer Use permissions": {
+      "hash": "a2927b3161fed98b",
+      "source": "macOS Computer Use permissions"
+    },
+    "macOS Keychain prompt: {{service}}": {
+      "hash": "9362e8094e55feba",
+      "source": "macOS Keychain prompt: {{service}}"
+    },
+    "macOS permissions": {
+      "hash": "3efcfa53606cf22c",
+      "source": "macOS permissions"
+    },
+    "Manage your Bittensor wallet": {
+      "hash": "8823aff06bc63b1d",
+      "source": "Manage your Bittensor wallet"
+    },
+    "matching actions": {
+      "hash": "3a8b3b972a604c0f",
+      "source": "matching actions"
+    },
+    "Matching future actions ({{summary}}) will run without an approval card.": {
+      "hash": "220cff1631b80b70",
+      "source": "Matching future actions ({{summary}}) will run without an approval card."
+    },
+    "Matching future actions will run without an approval card ({{expiry}}).": {
+      "hash": "6ce62d5ed6578e88",
+      "source": "Matching future actions will run without an approval card ({{expiry}})."
+    },
+    "Matching future actions will run without an approval card, until revoked.": {
+      "hash": "93a252fbb8836ce5",
+      "source": "Matching future actions will run without an approval card, until revoked."
+    },
+    "Matching future actions will run without asking, until revoked in Settings.": {
+      "hash": "6f6f1a1beb724d84",
+      "source": "Matching future actions will run without asking, until revoked in Settings."
+    },
+    "Merged": {
+      "hash": "bd0a06202c440a9e",
+      "source": "Merged"
+    },
+    "Merged into Ditto Browser without creating duplicates when you re-import.": {
+      "hash": "34698aace1d795e3",
+      "source": "Merged into Ditto Browser without creating duplicates when you re-import."
+    },
+    "Mobile Cloud Browser Network": {
+      "hash": "fc3f148245fd1996",
+      "source": "Mobile Cloud Browser Network"
+    },
+    "Moved {{name}} to position {{position}} of {{total}}": {
+      "hash": "ca0778a354afd280",
+      "source": "Moved {{name}} to position {{position}} of {{total}}"
+    },
+    "my-app or app.example.com": {
+      "hash": "e5183d6999561bf2",
+      "source": "my-app or app.example.com"
+    },
+    "Name or domain": {
+      "hash": "06c56d623f33415f",
+      "source": "Name or domain"
+    },
+    "Native Computer Use permissions apply to macOS only. This device does not require Screen Recording or Accessibility setup.": {
+      "hash": "becca095f83dfbc3",
+      "source": "Native Computer Use permissions apply to macOS only. This device does not require Screen Recording or Accessibility setup."
+    },
+    "Native host not registered": {
+      "hash": "755f5a8d44e144e9",
+      "source": "Native host not registered"
+    },
+    "Native host registered": {
+      "hash": "7494d128e08985c4",
+      "source": "Native host registered"
+    },
+    "Needs your review": {
+      "hash": "c0b93db1d10c6773",
+      "source": "Needs your review"
+    },
+    "Never (post report only)": {
+      "hash": "cdf493187031b761",
+      "source": "Never (post report only)"
+    },
+    "Never wake (post report only)": {
+      "hash": "6f90efa69b64d1e3",
+      "source": "Never wake (post report only)"
+    },
+    "New showcase link": {
+      "hash": "2d9200e5949ce066",
+      "source": "New showcase link"
+    },
+    "No actions have been auto-approved yet. When a rule runs an action automatically, it appears here with the tool, target, rule ID, and time.": {
+      "hash": "2168a100a7b141c5",
+      "source": "No actions have been auto-approved yet. When a rule runs an action automatically, it appears here with the tool, target, rule ID, and time."
+    },
+    "No active grants. Ditto will ask before acting on this Mac.": {
+      "hash": "148ad6f2e4c1950b",
+      "source": "No active grants. Ditto will ask before acting on this Mac."
+    },
+    "No available conversations on this page.": {
+      "hash": "3d629a8182ab0742",
+      "source": "No available conversations on this page."
+    },
+    "No cached messages found locally for this conversation. Open it in Slack Desktop to populate local cache.": {
+      "hash": "9f889604fa43c9d4",
+      "source": "No cached messages found locally for this conversation. Open it in Slack Desktop to populate local cache."
+    },
+    "No Chrome, Brave, Arc, or Edge profiles found on this Mac.": {
+      "hash": "af4febf95cae9707",
+      "source": "No Chrome, Brave, Arc, or Edge profiles found on this Mac."
+    },
+    "No computer actions recorded in this chat yet.": {
+      "hash": "eebef22cc51ad2e9",
+      "source": "No computer actions recorded in this chat yet."
+    },
+    "No computers available.": {
+      "hash": "8a338f6ab4f3e315",
+      "source": "No computers available."
+    },
+    "No computers enrolled yet.": {
+      "hash": "29f2bcc5d6fe19b5",
+      "source": "No computers enrolled yet."
+    },
+    "No deliveries received yet.": {
+      "hash": "14fb1bb9119ca075",
+      "source": "No deliveries received yet."
+    },
+    "No direct messages yet.": {
+      "hash": "7b41e0223764e5b7",
+      "source": "No direct messages yet."
+    },
+    "No Ditto Bot chats yet.": {
+      "hash": "5f9a8cccffa61238",
+      "source": "No Ditto Bot chats yet."
+    },
+    "No domains yet.": {
+      "hash": "832cad288d1f7a2f",
+      "source": "No domains yet."
+    },
+    "No event triggers yet. Add one to generate a signed webhook URL.": {
+      "hash": "e824fdc86ebe044b",
+      "source": "No event triggers yet. Add one to generate a signed webhook URL."
+    },
+    "No longer waiting. Ask Ditto again if you still want this.": {
+      "hash": "ab69b4f0b3f7283a",
+      "source": "No longer waiting. Ask Ditto again if you still want this."
+    },
+    "No open pull requests in this list. Only repositories accessible to your GitHub connection appear here.": {
+      "hash": "3295b2cbea179ae0",
+      "source": "No open pull requests in this list. Only repositories accessible to your GitHub connection appear here."
+    },
+    "No recorded activity on this Mac yet.": {
+      "hash": "58a0da31a047c3a8",
+      "source": "No recorded activity on this Mac yet."
+    },
+    "Not available for your account yet": {
+      "hash": "14860d5b0f67cb4b",
+      "source": "Not available for your account yet"
+    },
+    "Not checked": {
+      "hash": "d16948e73a680090",
+      "source": "Not checked"
+    },
+    "Not run yet": {
+      "hash": "b9906c384bf3faaf",
+      "source": "Not run yet"
+    },
+    "Observe": {
+      "hash": "744ea732e226adc1",
+      "source": "Observe"
+    },
+    "Observe in {{target}}": {
+      "hash": "04d100649b08fdba",
+      "source": "Observe in {{target}}"
+    },
+    "Observe in any app": {
+      "hash": "7186563c6ed355d0",
+      "source": "Observe in any app"
+    },
+    "Off — cloud browser uses standard egress.": {
+      "hash": "57e88fdedef8b56f",
+      "source": "Off — cloud browser uses standard egress."
+    },
+    "Off unless you choose apps. This app can read messages only in the apps you tick and can't send any. Apps you connect later are not added; change this any time in Settings → Agents.": {
+      "hash": "082525017ac61309",
+      "source": "Off unless you choose apps. This app can read messages only in the apps you tick and can't send any. Apps you connect later are not added; change this any time in Settings → Agents."
+    },
+    "Off unless you choose apps. This app can read messages only in the apps you tick and can't send them. Apps you connect later are not added; change this any time in Settings → Agents.": {
+      "hash": "beaf5bd66f39a552",
+      "source": "Off unless you choose apps. This app can read messages only in the apps you tick and can't send them. Apps you connect later are not added; change this any time in Settings → Agents."
+    },
+    "On action needed (approvals, questions & failures)": {
+      "hash": "7441e6fb34dce998",
+      "source": "On action needed (approvals, questions & failures)"
+    },
+    "On failure only": {
+      "hash": "48603b22e11a421d",
+      "source": "On failure only"
+    },
+    "On non-empty result": {
+      "hash": "d3900cfec34a3d80",
+      "source": "On non-empty result"
+    },
+    "Only the apps you tick are readable through this connection. It can't send messages. Apps you connect later are not added.": {
+      "hash": "6dcc3535f76d9aee",
+      "source": "Only the apps you tick are readable through this connection. It can't send messages. Apps you connect later are not added."
+    },
+    "Only while Live browser view is open": {
+      "hash": "5bd1558229089994",
+      "source": "Only while Live browser view is open"
+    },
+    "Only your own signed-in Ditto cloud browser sessions can use this relay. Traffic is never shared with third parties.": {
+      "hash": "06b5a639822ba764",
+      "source": "Only your own signed-in Ditto cloud browser sessions can use this relay. Traffic is never shared with third parties."
+    },
+    "Open Ditto Browser": {
+      "hash": "5a4d0e4b623e22f0",
+      "source": "Open Ditto Browser"
+    },
+    "Open in {{app}}": {
+      "hash": "b7db8d7e172faef3",
+      "source": "Open in {{app}}"
+    },
+    "Open macOS System Settings → Privacy & Security → Full Disk Access.": {
+      "hash": "df88c3681774051b",
+      "source": "Open macOS System Settings → Privacy & Security → Full Disk Access."
+    },
+    "Open Privacy Settings": {
+      "hash": "6c8c4923b65143fe",
+      "source": "Open Privacy Settings"
+    },
+    "Opened Ditto Companion in Ditto Browser.": {
+      "hash": "a1161b2a94df89cf",
+      "source": "Opened Ditto Companion in Ditto Browser."
+    },
+    "Opening conversation…": {
+      "hash": "12a7ad1d379e91a6",
+      "source": "Opening conversation…"
+    },
+    "Opt in to storing sealed screenshots alongside actions in this Mac’s Activity log.": {
+      "hash": "11f2bacaff189a41",
+      "source": "Opt in to storing sealed screenshots alongside actions in this Mac’s Activity log."
+    },
+    "Opt-in: route only your own Ditto cloud browser through this phone's network": {
+      "hash": "b8b7ea90c55f83c8",
+      "source": "Opt-in: route only your own Ditto cloud browser through this phone's network"
+    },
+    "Optional app (e.g. Notes, Safari)": {
+      "hash": "08c2738e191e6925",
+      "source": "Optional app (e.g. Notes, Safari)"
+    },
+    "Optional note for Ditto (e.g. fixed the text)…": {
+      "hash": "f0dde6ded85e6024",
+      "source": "Optional note for Ditto (e.g. fixed the text)…"
+    },
+    "Output & wake": {
+      "hash": "b59f494b51d5d885",
+      "source": "Output & wake"
+    },
+    "Output destination": {
+      "hash": "238e482fa8a9ada0",
+      "source": "Output destination"
+    },
+    "Owned by": {
+      "hash": "0eba3d4ee43f395d",
+      "source": "Owned by"
+    },
+    "Owned workflows": {
+      "hash": "91956d00c7e4dd83",
+      "source": "Owned workflows"
+    },
+    "Owner & output delivery": {
+      "hash": "22f3b9285f7a1c91",
+      "source": "Owner & output delivery"
+    },
+    "Owning agent": {
+      "hash": "eb90c80adfd3e66b",
+      "source": "Owning agent"
+    },
+    "Owning agent's chat": {
+      "hash": "5316982b394c45c0",
+      "source": "Owning agent's chat"
+    },
+    "Passwords": {
+      "hash": "be146b37a0098309",
+      "source": "Passwords"
+    },
+    "Paste a thread ID": {
+      "hash": "9e16c94db9ea6861",
+      "source": "Paste a thread ID"
+    },
+    "Pause immediately on cellular to avoid data charges and carrier IP jumps": {
+      "hash": "cbad4d9bce27b57b",
+      "source": "Pause immediately on cellular to avoid data charges and carrier IP jumps"
+    },
+    "Paused — Android's 6-hour daily background limit reached.": {
+      "hash": "ea6d88c0aea388f0",
+      "source": "Paused — Android's 6-hour daily background limit reached."
+    },
+    "Paused — connect charger to resume.": {
+      "hash": "7b76a2b93f57a0d5",
+      "source": "Paused — connect charger to resume."
+    },
+    "Paused — daily data cap reached.": {
+      "hash": "52bd1c15e553367a",
+      "source": "Paused — daily data cap reached."
+    },
+    "Paused — resumes when Ditto returns to the foreground.": {
+      "hash": "ee5cd1472fa7ccc2",
+      "source": "Paused — resumes when Ditto returns to the foreground."
+    },
+    "Paused — waiting for Wi-Fi.": {
+      "hash": "305679be4debcee7",
+      "source": "Paused — waiting for Wi-Fi."
+    },
+    "Paused · Mac activity": {
+      "hash": "590f22fee90c50c2",
+      "source": "Paused · Mac activity"
+    },
+    "Pausing revokes active grants and cancels pending approvals without losing this Mac’s identity.": {
+      "hash": "c4f05e1eb82466ca",
+      "source": "Pausing revokes active grants and cancels pending approvals without losing this Mac’s identity."
+    },
+    "Payload is not valid JSON.": {
+      "hash": "fce167cb333cb8f9",
+      "source": "Payload is not valid JSON."
+    },
+    "Payload must be a JSON object.": {
+      "hash": "3d213d82ea22c91b",
+      "source": "Payload must be a JSON object."
+    },
+    "Pending approvals": {
+      "hash": "0405f4b67edd2784",
+      "source": "Pending approvals"
+    },
+    "Permissions are granted directly in System Settings on this Mac.": {
+      "hash": "4fcdc4b577af0ee6",
+      "source": "Permissions are granted directly in System Settings on this Mac."
+    },
+    "Permissions can only be granted locally on this Mac—remote enablement is disabled by design. Because Ditto Computer Use is signed with Ditto's Developer ID, grants stay intact across updates.": {
+      "hash": "2e28e4132db29265",
+      "source": "Permissions can only be granted locally on this Mac—remote enablement is disabled by design. Because Ditto Computer Use is signed with Ditto's Developer ID, grants stay intact across updates."
+    },
+    "Personal note / summary (optional)": {
+      "hash": "9b77c5a74417a03c",
+      "source": "Personal note / summary (optional)"
+    },
+    "PR conversations you've opened in Ditto, with current GitHub access checked.": {
+      "hash": "4cd801683cf4a3be",
+      "source": "PR conversations you've opened in Ditto, with current GitHub access checked."
+    },
+    "Prepared by (optional)": {
+      "hash": "e6b71587b012f309",
+      "source": "Prepared by (optional)"
+    },
+    "Preparing local import…": {
+      "hash": "8ac113ebab0b2b42",
+      "source": "Preparing local import…"
+    },
+    "Private Space": {
+      "hash": "47111bb377070ca9",
+      "source": "Private Space"
+    },
+    "Private Spaces": {
+      "hash": "aec8a9d4036aa405",
+      "source": "Private Spaces"
+    },
+    "Protected Audio Lesson": {
+      "hash": "a0e0fb8922a7e8d8",
+      "source": "Protected Audio Lesson"
+    },
+    "Protected Audio Lessons": {
+      "hash": "df73e6b814a9b678",
+      "source": "Protected Audio Lessons"
+    },
+    "Pull request": {
+      "hash": "f3dba6629c69d91b",
+      "source": "Pull request"
+    },
+    "Pull request actions": {
+      "hash": "e3ac3682aa58896a",
+      "source": "Pull request actions"
+    },
+    "Pull request list": {
+      "hash": "0b2dff835fbab98f",
+      "source": "Pull request list"
+    },
+    "Pull requests": {
+      "hash": "d9e3f260282517ed",
+      "source": "Pull requests"
+    },
+    "Re-import (merge without duplicates)": {
+      "hash": "15c09ed6238a6bb4",
+      "source": "Re-import (merge without duplicates)"
+    },
+    "Read messages in the chat apps you choose (Telegram, Slack)": {
+      "hash": "3db69508ae370b22",
+      "source": "Read messages in the chat apps you choose (Telegram, Slack)"
+    },
+    "Read workflow run report": {
+      "hash": "45e53de0d0a2b5e5",
+      "source": "Read workflow run report"
+    },
+    "Read-only bank accounts and transactions stored strictly on this device.": {
+      "hash": "dca7c236aac404d0",
+      "source": "Read-only bank accounts and transactions stored strictly on this device."
+    },
+    "Read-only bank accounts and transactions. Data stays on this device.": {
+      "hash": "72b51a03d638c8e2",
+      "source": "Read-only bank accounts and transactions. Data stays on this device."
+    },
+    "Read-only local Slack Desktop cache on this Mac — no Ditto sign-in required.": {
+      "hash": "35e1a2f65c7b3175",
+      "source": "Read-only local Slack Desktop cache on this Mac — no Ditto sign-in required."
+    },
+    "Reading workflow run report...": {
+      "hash": "507c7dfcda9a0c16",
+      "source": "Reading workflow run report..."
+    },
+    "Reads {{count}} chat apps": {
+      "hash": "d552c6caca041a19",
+      "source": "Reads {{count}} chat apps"
+    },
+    "Recent auto-approved actions": {
+      "hash": "b7c7f767c7a75636",
+      "source": "Recent auto-approved actions"
+    },
+    "Recent deliveries": {
+      "hash": "9d067ec897606933",
+      "source": "Recent deliveries"
+    },
+    "Recent failures": {
+      "hash": "9e9f58a40b80de33",
+      "source": "Recent failures"
+    },
+    "Recent local log entries": {
+      "hash": "fc12e811259227c3",
+      "source": "Recent local log entries"
+    },
+    "Recent pages and omnibox suggestions merged idempotently.": {
+      "hash": "b63c5a13cb3ae6bc",
+      "source": "Recent pages and omnibox suggestions merged idempotently."
+    },
+    "Recipient email (required)": {
+      "hash": "d2d3f366899cfac1",
+      "source": "Recipient email (required)"
+    },
+    "Recording…": {
+      "hash": "7ea93caac0f5c1c9",
+      "source": "Recording…"
+    },
+    "Recovering": {
+      "hash": "d90064dbdb118797",
+      "source": "Recovering"
+    },
+    "Reduce repeated checks when updates cannot succeed": {
+      "hash": "3f8039c4af4a80c6",
+      "source": "Reduce repeated checks when updates cannot succeed"
+    },
+    "Refresh Discord": {
+      "hash": "10e77272582dbbf6",
+      "source": "Refresh Discord"
+    },
+    "Refresh local Slack cache": {
+      "hash": "7d4acdff4ef3b725",
+      "source": "Refresh local Slack cache"
+    },
+    "Refresh servers and chats": {
+      "hash": "52976524250eabd1",
+      "source": "Refresh servers and chats"
+    },
+    "Register": {
+      "hash": "bb7234ec12451361",
+      "source": "Register"
+    },
+    "Register native host": {
+      "hash": "facef8d02f89d747",
+      "source": "Register native host"
+    },
+    "Reinstall your Chrome Web Store extensions": {
+      "hash": "444f5fb08629e209",
+      "source": "Reinstall your Chrome Web Store extensions"
+    },
+    "Remove {{app}}": {
+      "hash": "efca55db6a4dce8d",
+      "source": "Remove {{app}}"
+    },
+    "Remove {{host}}": {
+      "hash": "55d5135420d9db06",
+      "source": "Remove {{host}}"
+    },
+    "Reorder {{name}}": {
+      "hash": "9b7c30002607a9e8",
+      "source": "Reorder {{name}}"
+    },
+    "Replaced — this relay was superseded and will not reconnect automatically.": {
+      "hash": "c65423995ece7174",
+      "source": "Replaced — this relay was superseded and will not reconnect automatically."
+    },
+    "Repository (owner/repo)": {
+      "hash": "53af71314e752508",
+      "source": "Repository (owner/repo)"
+    },
+    "Require explicit approval for every action and disable temporary grants on this Mac.": {
+      "hash": "7eee4b8aeb3c237f",
+      "source": "Require explicit approval for every action and disable temporary grants on this Mac."
+    },
+    "Rescan profiles": {
+      "hash": "c5643fc12731255a",
+      "source": "Rescan profiles"
+    },
+    "Resource & Guide": {
+      "hash": "679a5771804ca169",
+      "source": "Resource & Guide"
+    },
+    "Resources & Guides": {
+      "hash": "1feb2e6af14c9518",
+      "source": "Resources & Guides"
+    },
+    "Restart helper": {
+      "hash": "72c374933315f356",
+      "source": "Restart helper"
+    },
+    "Restarting helper…": {
+      "hash": "230694f156ffdfe6",
+      "source": "Restarting helper…"
+    },
+    "Restore {{title}}": {
+      "hash": "a75469be02818c98",
+      "source": "Restore {{title}}"
+    },
+    "Resume Ditto": {
+      "hash": "f254e44204b795e8",
+      "source": "Resume Ditto"
+    },
+    "Resume on this Mac": {
+      "hash": "d9d77c1aaab431b3",
+      "source": "Resume on this Mac"
+    },
+    "Retry local Slack": {
+      "hash": "006403b0d8004a96",
+      "source": "Retry local Slack"
+    },
+    "Reveal helper in Finder": {
+      "hash": "8314412a4b511ee3",
+      "source": "Reveal helper in Finder"
+    },
+    "Review action": {
+      "hash": "8f102c2baf650f1c",
+      "source": "Review action"
+    },
+    "Review and discuss your GitHub pull requests in Personal Space.": {
+      "hash": "26a6c2bf79ac348a",
+      "source": "Review and discuss your GitHub pull requests in Personal Space."
+    },
+    "Review in chat": {
+      "hash": "53151f15d439b6c2",
+      "source": "Review in chat"
+    },
+    "Review not sent": {
+      "hash": "6adcb5f0ef0f91e7",
+      "source": "Review not sent"
+    },
+    "Review outcome unconfirmed — check GitHub": {
+      "hash": "1e3d291b0dfb09d6",
+      "source": "Review outcome unconfirmed — check GitHub"
+    },
+    "Review wallet activity in Settings": {
+      "hash": "d0e38aa7beaf6d7b",
+      "source": "Review wallet activity in Settings"
+    },
+    "Revoke {{name}}?": {
+      "hash": "b5cc83c753044b34",
+      "source": "Revoke {{name}}?"
+    },
+    "Revoke computer": {
+      "hash": "c5d9e0a21c90a3b8",
+      "source": "Revoke computer"
+    },
+    "Revoke event trigger": {
+      "hash": "b9ba7a84fae8fb2d",
+      "source": "Revoke event trigger"
+    },
+    "Revoke this event trigger? Future webhook deliveries to this URL will be rejected.": {
+      "hash": "a2cff75e1303afdb",
+      "source": "Revoke this event trigger? Future webhook deliveries to this URL will be rejected."
+    },
+    "Revoke trigger": {
+      "hash": "ea04ee5ae2c41d71",
+      "source": "Revoke trigger"
+    },
+    "Revoked — re-enroll this computer, then turn off and back on to reconnect.": {
+      "hash": "dca2459e45b16a6d",
+      "source": "Revoked — re-enroll this computer, then turn off and back on to reconnect."
+    },
+    "Revoked — re-enroll this device to reconnect.": {
+      "hash": "01f6719407167c29",
+      "source": "Revoked — re-enroll this device to reconnect."
+    },
+    "Route cloud browser through this phone": {
+      "hash": "f856ea829ee01017",
+      "source": "Route cloud browser through this phone"
+    },
+    "Run only while this phone is plugged in": {
+      "hash": "4abf753e5cecd638",
+      "source": "Run only while this phone is plugged in"
+    },
+    "Runs on demand": {
+      "hash": "727de8fdc634c1c9",
+      "source": "Runs on demand"
+    },
+    "Runs when an event arrives": {
+      "hash": "356bc7fd2538c356",
+      "source": "Runs when an event arrives"
+    },
+    "Runs whenever a signed webhook or GitHub event arrives. Add and test triggers on the workflow's page after saving.": {
+      "hash": "f030cc04e7d13826",
+      "source": "Runs whenever a signed webhook or GitHub event arrives. Add and test triggers on the workflow's page after saving."
+    },
+    "Save command": {
+      "hash": "3b1fe00f1112b6f9",
+      "source": "Save command"
+    },
+    "Save your signing secret now — shown once": {
+      "hash": "c6eafe61f5ebb08c",
+      "source": "Save your signing secret now — shown once"
+    },
+    "Saved password import requires a supported browser target (Chrome, Brave, or Edge).": {
+      "hash": "1b7e8a76e887b676",
+      "source": "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
+    },
+    "Saved passwords": {
+      "hash": "987b18261435300e",
+      "source": "Saved passwords"
+    },
+    "Scanning installed browser profiles…": {
+      "hash": "6f290cd575b19dd2",
+      "source": "Scanning installed browser profiles…"
+    },
+    "Screen Recording": {
+      "hash": "bc3c742893dc7aff",
+      "source": "Screen Recording"
+    },
+    "Screen Recording & Accessibility off": {
+      "hash": "50023d7f1dc3830c",
+      "source": "Screen Recording & Accessibility off"
+    },
+    "Screen Recording off": {
+      "hash": "e00e8e9ce51f900f",
+      "source": "Screen Recording off"
+    },
+    "Screen Recording permission is turned off on this Mac.": {
+      "hash": "a47319f268f30079",
+      "source": "Screen Recording permission is turned off on this Mac."
+    },
+    "Screen Recording permission needed": {
+      "hash": "748804c600535350",
+      "source": "Screen Recording permission needed"
+    },
+    "Search local Slack": {
+      "hash": "0a37784ac48548ea",
+      "source": "Search local Slack"
+    },
+    "Search local Slack…": {
+      "hash": "58de5f0cc4a7e6ec",
+      "source": "Search local Slack…"
+    },
+    "Secret": {
+      "hash": "7e32a729b1226ed1",
+      "source": "Secret"
+    },
+    "Secrets vault passphrase": {
+      "hash": "c655ace66c7a5029",
+      "source": "Secrets vault passphrase"
+    },
+    "Secure Enclave (P-256)": {
+      "hash": "3487daa2ecfefdc0",
+      "source": "Secure Enclave (P-256)"
+    },
+    "See connection status update promptly": {
+      "hash": "8d7f7d9e51a40fc3",
+      "source": "See connection status update promptly"
+    },
+    "Selected for this chat": {
+      "hash": "5d3cf2505aa996e3",
+      "source": "Selected for this chat"
+    },
+    "Send custom payload": {
+      "hash": "3b68b8e769ce99ae",
+      "source": "Send custom payload"
+    },
+    "Send default sample": {
+      "hash": "86d09c4e5d63d70c",
+      "source": "Send default sample"
+    },
+    "Send dictated message": {
+      "hash": "e19ee010c0e61e62",
+      "source": "Send dictated message"
+    },
+    "Send owner-authenticated test event": {
+      "hash": "2bc1d091ab4d78fb",
+      "source": "Send owner-authenticated test event"
+    },
+    "Sensitive · always asks": {
+      "hash": "51fa07396eb5d20f",
+      "source": "Sensitive · always asks"
+    },
+    "Settings for {{name}}": {
+      "hash": "a5b1cdc73ae94f38",
+      "source": "Settings for {{name}}"
+    },
+    "Show live Space, audio lesson, and agent counts": {
+      "hash": "5a10bbd950370b57",
+      "source": "Show live Space, audio lesson, and agent counts"
+    },
+    "Side panel connected": {
+      "hash": "7273ba88576fbd92",
+      "source": "Side panel connected"
+    },
+    "Side panel standby": {
+      "hash": "c1df7f4971a2b061",
+      "source": "Side panel standby"
+    },
+    "Signed curl example": {
+      "hash": "d2ebd3a983545ff6",
+      "source": "Signed curl example"
+    },
+    "Signing secret copied": {
+      "hash": "f6d30f2e92486499",
+      "source": "Signing secret copied"
+    },
+    "Six-digit approval code from Ditto Desktop": {
+      "hash": "a01cc46d411f39a3",
+      "source": "Six-digit approval code from Ditto Desktop"
+    },
+    "Slash command": {
+      "hash": "85dec3aee05fe0d3",
+      "source": "Slash command"
+    },
+    "Some conversations couldn't be checked. They may be temporarily unavailable or you may no longer have access.": {
+      "hash": "d46336c883b6347e",
+      "source": "Some conversations couldn't be checked. They may be temporarily unavailable or you may no longer have access."
+    },
+    "Some local Slack workspaces could not be loaded.": {
+      "hash": "aa68895a1135aafd",
+      "source": "Some local Slack workspaces could not be loaded."
+    },
+    "sortable app": {
+      "hash": "f8718abc7734f910",
+      "source": "sortable app"
+    },
+    "Source browser profile": {
+      "hash": "9020eac165b0575a",
+      "source": "Source browser profile"
+    },
+    "Specific chat thread": {
+      "hash": "fc09c36d4d0ade5a",
+      "source": "Specific chat thread"
+    },
+    "Standby — connects only while Live browser view is open.": {
+      "hash": "8a810c15ca13dc07",
+      "source": "Standby — connects only while Live browser view is open."
+    },
+    "Start a new conversation": {
+      "hash": "beae8c136bd3f9eb",
+      "source": "Start a new conversation"
+    },
+    "Starts on demand": {
+      "hash": "6dabe16467d8d606",
+      "source": "Starts on demand"
+    },
+    "STOP": {
+      "hash": "04dedf8afeb8a417",
+      "source": "STOP"
+    },
+    "Stop all": {
+      "hash": "ead4f70a6fdb15b2",
+      "source": "Stop all"
+    },
+    "Stop all computers": {
+      "hash": "1f21518b1370673a",
+      "source": "Stop all computers"
+    },
+    "Stop all computers?": {
+      "hash": "9b4fade78a4b5aff",
+      "source": "Stop all computers?"
+    },
+    "Stopped on this Mac": {
+      "hash": "5f44ec00de19aeb0",
+      "source": "Stopped on this Mac"
+    },
+    "Strict approval mode": {
+      "hash": "0cb6b932de5e6d7c",
+      "source": "Strict approval mode"
+    },
+    "Strict approval mode disabled.": {
+      "hash": "1e9611926c07932e",
+      "source": "Strict approval mode disabled."
+    },
+    "Strict approval mode enabled. Active grants revoked.": {
+      "hash": "fabdfffd9c853226",
+      "source": "Strict approval mode enabled. Active grants revoked."
+    },
+    "Strict approval mode is on. Disable it in Settings to create temporary grants.": {
+      "hash": "91c390b783826dbe",
+      "source": "Strict approval mode is on. Disable it in Settings to create temporary grants."
+    },
+    "Subtitle": {
+      "hash": "383cd6c0b871980d",
+      "source": "Subtitle"
+    },
+    "Switch to Personal Space to see your pull requests.": {
+      "hash": "4096bd3b70f7cf21",
+      "source": "Switch to Personal Space to see your pull requests."
+    },
+    "Take over": {
+      "hash": "66abfef02cd8305f",
+      "source": "Take over"
+    },
+    "Tap Take over to control this Mac": {
+      "hash": "1558867115f27c6c",
+      "source": "Tap Take over to control this Mac"
+    },
+    "Target: {{label}}": {
+      "hash": "5f305d7bf8da3c17",
+      "source": "Target: {{label}}"
+    },
+    "Temporary grant created.": {
+      "hash": "8bac81a730fe11c0",
+      "source": "Temporary grant created."
+    },
+    "Temporary grants are scoped to this Mac only and expire automatically (max 60 min). Sensitive actions like sending messages, payments, or passwords always ask.": {
+      "hash": "44a113a9d4a27145",
+      "source": "Temporary grants are scoped to this Mac only and expire automatically (max 60 min). Sensitive actions like sending messages, payments, or passwords always ask."
+    },
+    "Test delivery recorded (skipped while a run is active)": {
+      "hash": "e876fb981067f9a4",
+      "source": "Test delivery recorded (skipped while a run is active)"
+    },
+    "Test event admitted": {
+      "hash": "8dbe7b6b8e88d126",
+      "source": "Test event admitted"
+    },
+    "The server is connected, but Ditto didn't save the command name you chose. Your bot uses /{{command}}.": {
+      "hash": "d68f4fba49541950",
+      "source": "The server is connected, but Ditto didn't save the command name you chose. Your bot uses /{{command}}."
+    },
+    "This action": {
+      "hash": "0df9a15574c48ec4",
+      "source": "This action"
+    },
+    "This action always requires a tap.": {
+      "hash": "057de81d4cdec66d",
+      "source": "This action always requires a tap."
+    },
+    "this agent": {
+      "hash": "b2dcc8dd0d6ccfc1",
+      "source": "this agent"
+    },
+    "This approval item is not supported or missing an identifier.": {
+      "hash": "a38efbe4cea5424f",
+      "source": "This approval item is not supported or missing an identifier."
+    },
+    "This audio file is larger than the 200 MiB limit.": {
+      "hash": "3671aaddf909168e",
+      "source": "This audio file is larger than the 200 MiB limit."
+    },
+    "This chat": {
+      "hash": "60e2924e4dc1d366",
+      "source": "This chat"
+    },
+    "This chat: {{name}}": {
+      "hash": "8726c01ce2bc3ecc",
+      "source": "This chat: {{name}}"
+    },
+    "This computer is disconnected immediately if online, refused if offline, all temporary grants are revoked, pending approvals are cancelled, and its device key is permanently invalidated.": {
+      "hash": "dbfc586b369ef69e",
+      "source": "This computer is disconnected immediately if online, refused if offline, all temporary grants are revoked, pending approvals are cancelled, and its device key is permanently invalidated."
+    },
+    "This computer is disconnected immediately if online, refused if offline, and its device key is permanently invalidated. You will need to enroll it again from Ditto Desktop to reconnect.": {
+      "hash": "ca7fa6265554c863",
+      "source": "This computer is disconnected immediately if online, refused if offline, and its device key is permanently invalidated. You will need to enroll it again from Ditto Desktop to reconnect."
+    },
+    "This computer was revoked. Enroll again to generate a new device key.": {
+      "hash": "5fd92ee6c53326fc",
+      "source": "This computer was revoked. Enroll again to generate a new device key."
+    },
+    "This conversation was deleted. A new conversation won't restore deleted history.": {
+      "hash": "89e5683c15615254",
+      "source": "This conversation was deleted. A new conversation won't restore deleted history."
+    },
+    "This key can use every tool today. To add the chat tools it will list today's tools by name, so tools Ditto adds later are not added to it.": {
+      "hash": "d4253c50c18e32e6",
+      "source": "This key can use every tool today. To add the chat tools it will list today's tools by name, so tools Ditto adds later are not added to it."
+    },
+    "This Mac is currently offline.": {
+      "hash": "7d7ac3f5cef5a421",
+      "source": "This Mac is currently offline."
+    },
+    "This Mac is offline or computer control is disconnected.": {
+      "hash": "c6ee0ec0ef8a1e96",
+      "source": "This Mac is offline or computer control is disconnected."
+    },
+    "This pauses Ditto on every enrolled Mac and checkpoints your cloud computer. You can re-enable any Mac from its settings at any time.": {
+      "hash": "d555c51220cd9e33",
+      "source": "This pauses Ditto on every enrolled Mac and checkpoints your cloud computer. You can re-enable any Mac from its settings at any time."
+    },
+    "This pauses Ditto on every enrolled Mac, revokes all temporary grants, cancels pending computer approvals, and checkpoints your cloud computer.": {
+      "hash": "9d44a4af3e344d0e",
+      "source": "This pauses Ditto on every enrolled Mac, revokes all temporary grants, cancels pending computer approvals, and checkpoints your cloud computer."
+    },
+    "This removes cookies, bookmarks, history, saved passwords, and extension recommendations imported into Ditto's browser profile. Sites you signed into directly in Ditto Browser and your original Chrome/Brave/Arc/Edge profile are left untouched.": {
+      "hash": "b22784aac453bc1c",
+      "source": "This removes cookies, bookmarks, history, saved passwords, and extension recommendations imported into Ditto's browser profile. Sites you signed into directly in Ditto Browser and your original Chrome/Brave/Arc/Edge profile are left untouched."
+    },
+    "This review was not sent. Check the pull request and connection, then request a new approval.": {
+      "hash": "86af946b74a25ec5",
+      "source": "This review was not sent. Check the pull request and connection, then request a new approval."
+    },
+    "This secret is stored encrypted in your vault under {0} and cannot be viewed again after closing this notice.": {
+      "hash": "b2679ae9841a6eb7",
+      "source": "This secret is stored encrypted in your vault under {0} and cannot be viewed again after closing this notice."
+    },
+    "Transcribing…": {
+      "hash": "47c6addbf1cc699a",
+      "source": "Transcribing…"
+    },
+    "Trigger this workflow from signed HTTP webhooks (such as provider failover alerts or service events) or GitHub PR webhooks.": {
+      "hash": "afabb446dcf2a5ac",
+      "source": "Trigger this workflow from signed HTTP webhooks (such as provider failover alerts or service events) or GitHub PR webhooks."
+    },
+    "Turn on /{{command}}": {
+      "hash": "21a82b1504d1e95e",
+      "source": "Turn on /{{command}}"
+    },
+    "Type text to send to Mac…": {
+      "hash": "a666ebe8d4e75975",
+      "source": "Type text to send to Mac…"
+    },
+    "Unpacked Chrome extension ID": {
+      "hash": "6dfeb6b6cf0242fc",
+      "source": "Unpacked Chrome extension ID"
+    },
+    "Unpacked extension ID": {
+      "hash": "28cce3337f4944dd",
+      "source": "Unpacked extension ID"
+    },
+    "Unread direct messages": {
+      "hash": "57d84a43703fb5b1",
+      "source": "Unread direct messages"
+    },
+    "Unread server channels": {
+      "hash": "a5a41f168a72a5c7",
+      "source": "Unread server channels"
+    },
+    "Unregister native host": {
+      "hash": "c4fec243ccf0a645",
+      "source": "Unregister native host"
+    },
+    "until revoked": {
+      "hash": "1515c37b8bb0cd4c",
+      "source": "until revoked"
+    },
+    "use": {
+      "hash": "a3b142af6e97cfc3",
+      "source": "use"
+    },
+    "Use /{{command}}": {
+      "hash": "7e545d78eac38157",
+      "source": "Use /{{command}}"
+    },
+    "Use a bound vault secret": {
+      "hash": "cf4e8613f98d981c",
+      "source": "Use a bound vault secret"
+    },
+    "Use Cloud as default": {
+      "hash": "1462afe40e3a93cb",
+      "source": "Use Cloud as default"
+    },
+    "Use course vault preset": {
+      "hash": "9124fcdf8250e103",
+      "source": "Use course vault preset"
+    },
+    "Use letters, numbers, - or _ in command names.": {
+      "hash": "157f69c0434df0cb",
+      "source": "Use letters, numbers, - or _ in command names."
+    },
+    "Use this Mac as your default computer for new chats and CLI/MCP runs unless another computer is named.": {
+      "hash": "155ad8fa81927c26",
+      "source": "Use this Mac as your default computer for new chats and CLI/MCP runs unless another computer is named."
+    },
+    "uses": {
+      "hash": "f480ffb2979d1888",
+      "source": "uses"
+    },
+    "Using {{name}} for this chat": {
+      "hash": "357a41a5e715e320",
+      "source": "Using {{name}} for this chat"
+    },
+    "Using cellular data or moving locations can change your IP and trigger extra sign-in checks; keep Wi-Fi only enabled at home.": {
+      "hash": "39cd34ec60ff2834",
+      "source": "Using cellular data or moving locations can change your IP and trigger extra sign-in checks; keep Wi-Fi only enabled at home."
+    },
+    "Value highlights (up to 6)": {
+      "hash": "b51a02a155f67ad3",
+      "source": "Value highlights (up to 6)"
+    },
+    "Vault secret name (optional)": {
+      "hash": "66f2069f1db5bea8",
+      "source": "Vault secret name (optional)"
+    },
+    "Via {{host}}": {
+      "hash": "d6eee973b35ec4cf",
+      "source": "Via {{host}}"
+    },
+    "Via Desktop": {
+      "hash": "5d777759cf9c6589",
+      "source": "Via Desktop"
+    },
+    "View {{name}} live": {
+      "hash": "e78cb9db61568998",
+      "source": "View {{name}} live"
+    },
+    "View run": {
+      "hash": "aaf7fccc7d1315f2",
+      "source": "View run"
+    },
+    "Waiting for DNS": {
+      "hash": "38500dff72f59bb1",
+      "source": "Waiting for DNS"
+    },
+    "Waiting for your approval in agent chat": {
+      "hash": "4e85c4209df80f21",
+      "source": "Waiting for your approval in agent chat"
+    },
+    "Wake on action needed": {
+      "hash": "1d35a60f8a43b55f",
+      "source": "Wake on action needed"
+    },
+    "Wake on failure only": {
+      "hash": "2110a7876a00f0d2",
+      "source": "Wake on failure only"
+    },
+    "Wake on non-empty result": {
+      "hash": "f5b1df6a06bec8ce",
+      "source": "Wake on non-empty result"
+    },
+    "Wake owning agent": {
+      "hash": "44b05127760bd4b5",
+      "source": "Wake owning agent"
+    },
+    "Watch live": {
+      "hash": "68be45f197abd02e",
+      "source": "Watch live"
+    },
+    "Webhook URL copied": {
+      "hash": "10a93657c9605d0d",
+      "source": "Webhook URL copied"
+    },
+    "What people type in Discord to ask your bot. Keep /ditto or choose a name; it applies to every server this bot is connected to.": {
+      "hash": "2d23f8ad155550ef",
+      "source": "What people type in Discord to ask your bot. Keep /ditto or choose a name; it applies to every server this bot is connected to."
+    },
+    "When an event arrives": {
+      "hash": "2889c6249db5f9a7",
+      "source": "When an event arrives"
+    },
+    "When Google Messages connects on Ditto Desktop, the pairing screen now clears and the app refreshes its connection status, making it easier to tell when your conversations are ready.": {
+      "hash": "a8aaf6f075806f8a",
+      "source": "When Google Messages connects on Ditto Desktop, the pairing screen now clears and the app refreshes its connection status, making it easier to tell when your conversations are ready."
+    },
+    "When relay may run": {
+      "hash": "5aba8f44469fd713",
+      "source": "When relay may run"
+    },
+    "When you start the import, macOS will ask to allow Ditto to read \"{{service}}\" in your Keychain. Choose Allow for a one-time import (or Always Allow if you plan to re-import later). Decrypted cookies and passwords stay strictly on this Mac and are never sent to Ditto servers.": {
+      "hash": "7e3e2378a226a7e0",
+      "source": "When you start the import, macOS will ask to allow Ditto to read \"{{service}}\" in your Keychain. Choose Allow for a one-time import (or Always Allow if you plan to re-import later). Decrypted cookies and passwords stay strictly on this Mac and are never sent to Ditto servers."
+    },
+    "While Ditto is open in foreground": {
+      "hash": "7c2d2f78c2b0a1cd",
+      "source": "While Ditto is open in foreground"
+    },
+    "While Live browser view is open": {
+      "hash": "cbe3f59e4b2f3775",
+      "source": "While Live browser view is open"
+    },
+    "White-glove handoff & showcase": {
+      "hash": "108c6981634ff1a3",
+      "source": "White-glove handoff & showcase"
+    },
+    "Wi-Fi only": {
+      "hash": "ca99bb9196aaca9b",
+      "source": "Wi-Fi only"
+    },
+    "Woke agent": {
+      "hash": "719821585ec3ee2f",
+      "source": "Woke agent"
+    },
+    "Workflow status": {
+      "hash": "a46b7c3f27737f3f",
+      "source": "Workflow status"
+    },
+    "You have control": {
+      "hash": "c5d7d8b78bcff03b",
+      "source": "You have control"
+    },
+    "You have no connected Telegram or Slack accounts. Connect one in Chat apps, then choose it here.": {
+      "hash": "e30da8d7989f650d",
+      "source": "You have no connected Telegram or Slack accounts. Connect one in Chat apps, then choose it here."
+    },
+    "Your chat apps changed since this page loaded. Choose them again.": {
+      "hash": "332bb27e2bdc9025",
+      "source": "Your chat apps changed since this page loaded. Choose them again."
+    },
+    "Your chat apps changed. Choose them again.": {
+      "hash": "a96467625a842b1a",
+      "source": "Your chat apps changed. Choose them again."
+    },
+    "Your connected chats (Telegram, Slack) are not included. After you approve, you can let this connection read chosen chat apps in Settings → Agents; it can't send messages for you.": {
+      "hash": "dc6a526b87ceb4a7",
+      "source": "Your connected chats (Telegram, Slack) are not included. After you approve, you can let this connection read chosen chat apps in Settings → Agents; it can't send messages for you."
+    },
+    "Your pull requests": {
+      "hash": "ae326c42ab1c2a0e",
+      "source": "Your pull requests"
     }
   }
 }

@@ -48,6 +48,7 @@ import {
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
+import { SpaceAudioIngestBar } from "@/components/artifacts/SpaceAudioIngestBar"
 import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -179,6 +180,7 @@ export default function FilePreview(props: {
   onFullscreenChange?: (fullscreen: boolean) => void
   onOpenInLibrary?: () => void
   onArtifactResolved?: (artifact: AgentArtifact) => void
+  projectActions?: JSX.Element
 }) {
   if (
     import.meta.env.DEV &&
@@ -2244,6 +2246,7 @@ export default function FilePreview(props: {
               Save
             </button>
           </Show>
+          {props.projectActions}
           <div
             class="preview-ribbon"
             role="group"
@@ -2803,6 +2806,7 @@ export default function FilePreview(props: {
                 kg={activeKgID()}
                 kgReady={activeKgID() !== undefined}
                 canDownloadAudio={canDownloadAudio()}
+                canManageSpaceIngest={activeGraph().canAdminister === true}
                 onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
@@ -2960,6 +2964,7 @@ function ArtifactPreview(props: {
   kg?: string
   kgReady?: boolean
   canDownloadAudio?: boolean
+  canManageSpaceIngest?: boolean
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
@@ -3118,26 +3123,38 @@ function ArtifactPreview(props: {
         </div>
       </Match>
       <Match when={props.displayKind === "audio"}>
-        <ArtifactAudioPlayer
-          agentId={props.artifact.agentId}
-          artifactId={props.artifact.id}
-          kg={props.kg}
-          kgReady={props.kgReady}
-          filename={
-            props.attachment?.filename ||
-            props.artifact.originalFilename ||
-            props.artifact.title ||
-            props.artifact.path ||
-            "Audio"
-          }
-          contentType={
-            props.attachment?.contentType || props.artifact.contentType
-          }
-          canDownload={props.canDownloadAudio}
-          onCanDownloadChange={props.onAudioCanDownloadChange}
-          downloading={props.downloadingAudio}
-          onDownload={props.onDownloadAudio}
-        />
+        <div class="flex w-full flex-col items-center">
+          <ArtifactAudioPlayer
+            agentId={props.artifact.agentId}
+            artifactId={props.artifact.id}
+            kg={props.kg}
+            kgReady={props.kgReady}
+            filename={
+              props.attachment?.filename ||
+              props.artifact.originalFilename ||
+              props.artifact.title ||
+              props.artifact.path ||
+              "Audio"
+            }
+            contentType={
+              props.attachment?.contentType || props.artifact.contentType
+            }
+            canDownload={props.canDownloadAudio}
+            onCanDownloadChange={props.onAudioCanDownloadChange}
+            downloading={props.downloadingAudio}
+            onDownload={props.onDownloadAudio}
+          />
+          <SpaceAudioIngestBar
+            artifactId={props.artifact.id}
+            kg={props.kg}
+            title={
+              props.artifact.title ||
+              props.artifact.originalFilename ||
+              props.artifact.path
+            }
+            canManage={props.canManageSpaceIngest === true}
+          />
+        </div>
       </Match>
       <Match when={props.displayKind === "document" && props.docxEnabled}>
         <Loading

@@ -27,6 +27,14 @@ const SERVICE_CAPABILITIES = Object.freeze({
     loginMethod: "system",
     supportsReplies: false,
   }),
+  slack: Object.freeze({
+    service: "slack",
+    label: "Slack",
+    multiAccountSupported: true,
+    loginMethod: "system",
+    supportsReplies: false,
+    readOnly: true,
+  }),
   googlemessages: Object.freeze({
     service: "googlemessages",
     label: "Google Messages",

@@ -118,6 +118,7 @@
         "@faircopy/config": "1.11.0",
         "@faircopy/rules-nlp": "1.11.0",
         "@faircopy/solid": "1.11.0",
+        "@heyditto/sim-runtime": "workspace:*",
         "@interfere/landmines": "0.0.0",
         "@napi-rs/canvas": "0.1.100",
         "@omniaura/scenario-sim": "^0.1.1",
@@ -160,6 +161,20 @@
       },
       "peerDependencies": {
         "typescript": "^5.9.3",
+      },
+    },
+    "packages/sim-runtime": {
+      "name": "@heyditto/sim-runtime",
+      "version": "0.1.0",
+    },
+    "packages/video-engine": {
+      "name": "@heyditto/video-engine",
+      "version": "0.1.0",
+      "bin": {
+        "video-engine": "bin/video-engine",
+      },
+      "dependencies": {
+        "playwright": "^1.63.0",
       },
     },
   },
@@ -746,6 +761,10 @@
     "@grpc/proto-loader": ["@grpc/proto-loader@0.7.15", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.2.5", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-tMXdRCfYVixjuFK+Hk0Q1s38gV9zDiDJfWL3h1rv4Qc39oILCu1TRTDt7+fGUI8K4G1Fj125Hx/ru3azECWTyQ=="],
 
     "@heyditto/cli": ["@heyditto/cli@2.22.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "commander": "^15.0.0", "smol-toml": "^1.8.0" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "ditto": "dist/cli.js", "heyditto": "dist/cli.js" } }, "sha512-QzWh0QK6h7TaZ7n7DpVYrZfbuSTdEwJdUEk/4urMdTAP/ZLrBsPWocd5eJCRtRomWzN8LSF+Kgwv/og/cqpi6w=="],
+
+    "@heyditto/sim-runtime": ["@heyditto/sim-runtime@workspace:packages/sim-runtime"],
+
+    "@heyditto/video-engine": ["@heyditto/video-engine@workspace:packages/video-engine"],
 
     "@hono/node-server": ["@hono/node-server@2.1.5", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q=="],
 

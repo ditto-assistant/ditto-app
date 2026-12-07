@@ -21,7 +21,11 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { requestsSpending } from "@/lib/oauthSpendingConsent"
 import type { AuthPageData } from "./contracts"
-import { oauthFormCapabilities, validOAuthFormParams } from "./consentForms"
+import {
+  chatAppFormValue,
+  oauthFormCapabilities,
+  validOAuthFormParams,
+} from "./consentForms"
 import {
   ConsentAccountLinks,
   ConsentPublicError,
@@ -360,6 +364,102 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                         </label>
                       )}
                     </For>
+                  </fieldset>
+                </Show>
+
+                <Show when={capability().chatAppsOffered}>
+                  <fieldset
+                    class="space-y-2 rounded-lg border border-border p-3"
+                    data-testid="oauth-chat-apps-group"
+                  >
+                    <legend class="px-1 text-sm font-medium">
+                      <T>Chat apps</T>
+                    </legend>
+                    <p class="text-sm">{consentScopeLine("chats:read", t)}</p>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Off unless you choose apps. This app can read messages
+                        only in the apps you tick and can't send any. Apps you
+                        connect later are not added; change this any time in
+                        Settings → Agents.
+                      </T>
+                    </p>
+                    <Show
+                      when={capability().chatApps.length > 0}
+                      fallback={
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            You have no connected Telegram or Slack accounts.
+                            Connect one in Chat apps, then choose it here.
+                          </T>
+                        </p>
+                      }
+                    >
+                      <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                        <input
+                          type="checkbox"
+                          name="chat_all"
+                          value="yes"
+                          class="h-4 w-4 accent-primary"
+                          disabled={
+                            !capability().chatApps.some((c) => c.available)
+                          }
+                        />
+                        <span class="text-sm font-medium">
+                          <T>Select all</T>
+                        </span>
+                      </label>
+                      <For each={capability().chatApps}>
+                        {(app) => (
+                          <label
+                            class={`flex min-h-11 items-start gap-3 pl-4 ${app.available ? "cursor-pointer" : "opacity-60"}`}
+                          >
+                            <Show when={app.available && app.account_binding}>
+                              <input
+                                type="hidden"
+                                name="chat_shown"
+                                value={chatAppFormValue({
+                                  connection_id: app.connection_id,
+                                  account_binding: app.account_binding ?? "",
+                                })}
+                              />
+                            </Show>
+                            <input
+                              type="checkbox"
+                              name="chat_connection"
+                              value={chatAppFormValue({
+                                connection_id: app.connection_id,
+                                account_binding: app.account_binding ?? "",
+                              })}
+                              class="mt-1 h-4 w-4 accent-primary"
+                              disabled={!app.available || !app.account_binding}
+                            />
+                            <span class="min-w-0 text-sm">
+                              <span class="block truncate">
+                                {app.label && app.label !== app.platform_name
+                                  ? `${app.platform_name || app.platform} · ${app.label}`
+                                  : app.platform_name || app.platform}
+                              </span>
+                              <Show when={!app.available}>
+                                <span class="block text-xs text-muted-foreground">
+                                  {app.unavailable_reason === "platform_off"
+                                    ? t(
+                                        msg(
+                                          "Not available for your account yet"
+                                        )
+                                      )
+                                    : t(
+                                        msg(
+                                          "Disconnected. Reconnect it in Chat apps to choose it."
+                                        )
+                                      )}
+                                </span>
+                              </Show>
+                            </span>
+                          </label>
+                        )}
+                      </For>
+                    </Show>
                   </fieldset>
                 </Show>
 

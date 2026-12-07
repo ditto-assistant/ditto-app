@@ -28,6 +28,10 @@ Use this repo-owned skill for Ditto frontend tasks where simulator mode can repl
    - Use Browser for localhost-focused checks when the in-app browser is already open.
    - Use the repo `agent-browser` skill at `.agents/skills/agent-browser/SKILL.md` when its CLI workflow is faster or more reliable.
 
+## Demo Videos
+
+For a narrated product video recorded from the simulator, use [`demo-video`](../demo-video/SKILL.md). Load the app with `?demo` to drop the synthetic "Archive assistant" agents from the sidebar.
+
 ## Extending Mock Coverage
 
 When a simulator page fails with `Failed to fetch`, inspect the requested path before assuming the UI is broken.

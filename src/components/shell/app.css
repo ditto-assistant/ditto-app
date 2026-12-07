@@ -7687,6 +7687,12 @@ button.search-result {
   }
 }
 
+@container file-preview (width < 760px) {
+  .preview-app-actions > span {
+    display: none;
+  }
+}
+
 @container file-preview (max-width: 1100px) {
   .preview-ribbon .preview-secondary,
   .preview-ribbon .preview-download > span {
@@ -13220,9 +13226,19 @@ html:not(.dark)
    the text field and both were squeezed. Span every column and hide the field
    (not unmount it) so the draft is still there when recording ends. */
 .product-shell
-  .composer-form-body[data-voice-recording="true"]
+  .composer-form-body[data-voice-recording="true"]:not(
+    [data-voice-dictating="true"]
+  )
   .composer-message-box-row {
   display: none !important;
+}
+
+.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
 }
 
 .product-shell .composer-form-body [data-testid="inline-voice-recorder"] {
@@ -13255,6 +13271,122 @@ html:not(.dark)
     var(--app-danger) 88%,
     var(--app-ink)
   ) !important;
+}
+
+/* Live dictation controls: subtle circular Cancel & Stop, crisp primary Send Now,
+   and right-to-left scrolling voice-memo dot/bar waveform. */
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  :is(button.inline-dictation-cancel, button.inline-dictation-stop) {
+  background: var(--app-raised) !important;
+  color: var(--app-ink) !important;
+  transition:
+    background-color 140ms ease,
+    opacity 160ms ease,
+    transform 120ms ease;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  :is(button.inline-dictation-cancel, button.inline-dictation-stop):hover:not(
+    :disabled
+  ) {
+  background: color-mix(
+    in oklch,
+    var(--app-raised) 82%,
+    var(--app-ink)
+  ) !important;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-send {
+  display: inline-flex !important;
+  visibility: visible !important;
+  background: var(--app-ink) !important;
+  color: var(--app-surface) !important;
+  transition:
+    opacity 160ms ease,
+    transform 120ms ease;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-send:disabled,
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-stop:disabled {
+  opacity: 0.45 !important;
+}
+
+.dictation-waveform-track {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 14%,
+    black 100%
+  );
+  mask-image: linear-gradient(to right, transparent 0%, black 14%, black 100%);
+}
+
+.dictation-waveform-bar {
+  width: 2.5px;
+  background: color-mix(
+    in oklch,
+    var(--app-ink, currentColor) 82%,
+    transparent
+  );
+}
+
+.audio-playback-waveform-bar {
+  min-width: 2px;
+  transform-origin: center;
+}
+
+.audio-playback-waveform-bar--idle {
+  background: color-mix(
+    in oklch,
+    var(--app-ink, currentColor) 28%,
+    transparent
+  );
+}
+
+.audio-playback-waveform-bar--played {
+  background: var(--app-ink, var(--primary));
+}
+
+.audio-playback-waveform--playing .audio-playback-waveform-bar {
+  animation: audio-playback-wave 780ms ease-in-out infinite alternate;
+}
+
+@keyframes audio-playback-wave {
+  0% {
+    transform: scaleY(0.45);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-playback-waveform--playing .audio-playback-waveform-bar {
+    animation: none;
+  }
+}
+
+.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  color: color-mix(in oklch, var(--app-ink) 84%, var(--app-muted)) !important;
+  transition: color 180ms ease;
+}
+
+.product-shell
+  .composer-form-body[data-voice-wrapping-up="true"]
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  transition: color 180ms ease;
 }
 
 .product-shell .composer-plus-slot button > .brand-icon .chat-plus-mark {
@@ -14536,6 +14668,26 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     [data-testid="inline-voice-recorder"] {
     min-height: var(--app-composer-control);
     background: var(--app-raised);
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"][data-dictation="true"]
+    :is(button.inline-dictation-cancel, button.inline-dictation-stop) {
+    background: var(--app-surface) !important;
+    color: var(--app-ink) !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"][data-dictation="true"]
+    button.inline-dictation-send {
+    display: inline-flex !important;
+    visibility: visible !important;
+    background: var(--app-ink) !important;
+    color: var(--app-surface) !important;
   }
 
   .product-shell

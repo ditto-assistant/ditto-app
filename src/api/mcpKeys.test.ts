@@ -46,6 +46,8 @@ function makeMCPAPIKeyListItem(
     createdAt: new Date("2026-01-15T10:00:00Z"),
     lastUsedAt: new Date("2026-02-01T08:00:00Z"),
     revokedAt: null,
+    tools: [],
+    chatConnections: [],
     ...overrides,
   }
 }

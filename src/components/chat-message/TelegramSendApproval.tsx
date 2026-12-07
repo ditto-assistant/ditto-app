@@ -25,10 +25,12 @@ import {
   sendLength,
 } from "@/lib/sendEdit"
 import { cn } from "@/lib/utils"
+import type { ResolvedChatAppLink } from "@/lib/chatAppLinks"
 import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 
 /**
  * Bespoke approval cards for every connected chat app (Discord, GroupMe,
@@ -142,6 +144,8 @@ export const TelegramSendApproval: Component<{
   onReload: () => void
   setStatusRef: (el: HTMLElement) => void
   approvalId: string
+  /** Optional resolved deep link / web URL to open this conversation in the target app. */
+  openTarget?: Accessor<ResolvedChatAppLink | null | undefined>
   footer?: JSX.Element
 }> = (props) => {
   const t = useT()
@@ -453,6 +457,11 @@ export const TelegramSendApproval: Component<{
       dataDelivery={delivery()?.status}
       titleDataAttr
       statusRef={props.setStatusRef}
+      headerAction={
+        props.openTarget ? (
+          <OpenInChatAppButton target={() => props.openTarget?.()} compact />
+        ) : undefined
+      }
       footer={props.footer}
       icon={<ConnectorLogo provider={provider()} size={24} class="shrink-0" />}
       title={recipient()}
@@ -548,6 +557,9 @@ export const TelegramSendApproval: Component<{
               {statusLine()}
             </p>
           </div>
+          <Show when={props.openTarget}>
+            <OpenInChatAppButton target={() => props.openTarget?.()} compact />
+          </Show>
         </div>
 
         {destinationRows()}

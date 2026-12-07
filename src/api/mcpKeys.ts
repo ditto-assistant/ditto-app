@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { ChatAppSelectedSchema } from "@/api/mcpChatApps"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -23,6 +24,10 @@ export const MCPAPIKeyListItemSchema = z.object({
   revokedAt: z.coerce.date().optional().nullable(),
   expiresAt: z.coerce.date().optional().nullable(),
   agentId: z.string().optional().nullable(),
+  /** Tool allowlist; empty = every tool except the connected-chat ones. */
+  tools: z.array(z.string()).default([]),
+  /** Chat apps this key may read (DITTO-2804). */
+  chatConnections: z.array(ChatAppSelectedSchema).default([]),
 })
 
 /** Key expiry vocabulary shared with inference keys and agent connections. */

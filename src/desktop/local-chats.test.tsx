@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LocalConversation } from "./local-chat-model"
 import { setTestFlags } from "@/test/featureFlags"
@@ -193,6 +193,7 @@ import {
   upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
+import { DesktopChatSync } from "./chat-sync"
 import { resetDiscordPinnedChannelsForTests } from "./discord-channel-pins"
 import { resetDiscordServerOrderForTests } from "./discord-server-order"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
@@ -1317,6 +1318,15 @@ describe("Local Discord organized directory UI", () => {
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
       expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+      expect(
+        surface.getByText("On-demand only (default — stays on this device)")
+      ).toBeTruthy()
+      expect(
+        surface.getByText("Vault-encrypted cloud memory (opt-in)")
+      ).toBeTruthy()
+      expect(
+        surface.getByTestId("local-channel-data-flow-contract")
+      ).toBeTruthy()
     })
 
     // Primary flow: Sign in with Google -> emoji pairing card.
@@ -2541,5 +2551,506 @@ describe("Local Discord organized directory UI", () => {
     await fireEvent.click(view.getByLabelText("Clear Discord search"))
     expect(view.getByText("Searchable DM 06")).toBeTruthy()
     expect(view.queryByText("Searchable DM 07")).toBeNull()
+  })
+})
+
+describe("Google Messages unified sidebar list", () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    setTestFlags({})
+    clearLocalSelection()
+    vi.clearAllMocks()
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "99999999", displayName: "Me", handle: "me" },
+    })
+    channelConversations.mockResolvedValue(mockConversations)
+  })
+
+  it("folds cloud Google Messages chats into the main conversation list without a Cloud history section", async () => {
+    const localRows: LocalConversation[] = [
+      {
+        id: "gm-local-new",
+        title: "Alex Rivera",
+        kind: "direct",
+        latestMessageAt: "2026-12-03T12:00:00Z",
+      },
+      {
+        id: "gm-local-old",
+        title: "Sam Taylor",
+        kind: "direct",
+        latestMessageAt: "2026-12-01T08:00:00Z",
+      },
+      {
+        id: "gm-archived-1",
+        title: "Promo Shortcode",
+        kind: "direct",
+        archived: true,
+        latestMessageAt: "2026-12-03T13:00:00Z",
+      },
+    ]
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-user", displayName: "Me" },
+    })
+    channelConversations.mockResolvedValue(localRows)
+    await refreshChannel("googlemessages")
+
+    const cloudSessions: Session[] = [
+      {
+        id: "cloud-thread-mid",
+        type: "external",
+        title: "(555) 010-2020",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-02T10:00:00Z",
+        updatedAt: "2026-12-02T10:00:00Z",
+        lastActivityAt: "2026-12-02T10:00:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-cloud-only" },
+      },
+      {
+        id: "cloud-thread-dup-active",
+        type: "external",
+        title: "Alex Rivera Duplicate",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-03T11:00:00Z",
+        updatedAt: "2026-12-03T11:00:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-local-new" },
+      },
+      {
+        id: "cloud-thread-dup-archived",
+        type: "external",
+        title: "Promo Duplicate",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-03T11:30:00Z",
+        updatedAt: "2026-12-03T11:30:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-archived-1" },
+      },
+    ]
+
+    const onOpenBotSession = vi.fn()
+    const onLoadMoreBotSessions = vi.fn()
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={cloudSessions}
+        botHasMore
+        onLoadMoreBotSessions={onLoadMoreBotSessions}
+        activeBotThreadId="cloud-thread-mid"
+        onOpenBotSession={onOpenBotSession}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Alex Rivera")).toBeTruthy()
+      expect(view.getByText("(555) 010-2020")).toBeTruthy()
+      expect(view.getByText("Sam Taylor")).toBeTruthy()
+    })
+
+    // No separate Cloud history section or "Show more cloud chats" button.
+    expect(view.queryByText(/Cloud history/i)).toBeNull()
+    expect(view.queryByText(/Show more cloud chats/i)).toBeNull()
+
+    // Duplicate cloud sessions matching active or archived local rows are excluded.
+    expect(view.queryByText("Alex Rivera Duplicate")).toBeNull()
+    expect(view.queryByText("Promo Duplicate")).toBeNull()
+
+    // Main list is chronologically ordered in a single list before Archived (1).
+    const rowTitles = Array.from(
+      view.container.querySelectorAll(".ditto-discord-row-title")
+    ).map((el) => el.textContent)
+    expect(rowTitles).toEqual(["Alex Rivera", "(555) 010-2020", "Sam Taylor"])
+
+    const archivedToggle = view.getByRole("button", { name: "Archived (1)" })
+    const cloudBtn = view
+      .getByText("(555) 010-2020")
+      .closest("button") as HTMLButtonElement
+    expect(
+      cloudBtn.compareDocumentPosition(archivedToggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // Selected cloud chat reflects active selection and opens via onOpenBotSession.
+    expect(cloudBtn.getAttribute("aria-current")).toBe("page")
+    expect(cloudBtn.closest(".studio-recent-row")?.className).toContain(
+      "is-selected"
+    )
+    await fireEvent.click(cloudBtn)
+    expect(onOpenBotSession).toHaveBeenCalledWith(cloudSessions[0])
+
+    // Single "Show more chats" button loads additional cloud pages when botHasMore is true.
+    const showMoreBtn = view.getByRole("button", { name: "Show more chats" })
+    expect(
+      showMoreBtn.compareDocumentPosition(archivedToggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await fireEvent.click(showMoreBtn)
+    expect(onLoadMoreBotSessions).toHaveBeenCalledTimes(1)
+
+    // Unified search filters both local and cloud chats in the single list while preserving DOM identity for unchanged rows.
+    const cloudBtnBeforeSearch = cloudBtn
+    const search = view.getByLabelText(
+      "Search Google Messages chats"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "010-2020" } })
+    expect(view.getByText("(555) 010-2020")).toBeTruthy()
+    expect(view.getByText("(555) 010-2020").closest("button")).toBe(
+      cloudBtnBeforeSearch
+    )
+    expect(view.queryByText("Alex Rivera")).toBeNull()
+    expect(view.queryByText("Sam Taylor")).toBeNull()
+  })
+
+  it("suppresses cloud chats and Show more chats while initial local Google Messages rows are still loading", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-user", displayName: "Me" },
+    })
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("googlemessages")
+
+    let resolveRows!: (rows: LocalConversation[]) => void
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveRows = resolve
+        })
+    )
+
+    const flight = refreshChannel("googlemessages")
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={[
+          {
+            id: "cloud-thread-1",
+            type: "external",
+            title: "(555) 010-9999",
+            status: "active",
+            pinned: false,
+            createdAt: "2026-12-02T10:00:00Z",
+            updatedAt: "2026-12-02T10:00:00Z",
+            metadata: { provider: "googlemessages", threadId: "gm-cloud-1" },
+          },
+        ]}
+        botHasMore
+        onLoadMoreBotSessions={vi.fn()}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Checking local chats…")).toBeTruthy()
+    })
+    expect(view.queryByText("(555) 010-9999")).toBeNull()
+    expect(view.queryByRole("button", { name: "Show more chats" })).toBeNull()
+
+    resolveRows([])
+    await flight
+
+    await waitFor(() => {
+      expect(view.getByText("(555) 010-9999")).toBeTruthy()
+      expect(view.getByRole("button", { name: "Show more chats" })).toBeTruthy()
+    })
+  })
+
+  it("derives disconnected setup privacy mode from sync status and hides setup privacy claims when connected with no selection", async () => {
+    const channelsBridge = (
+      window as { dittoDesktop?: { channels?: Record<string, unknown> } }
+    ).dittoDesktop?.channels
+    const prevChatSyncStatus = channelsBridge?.chatSyncStatus
+    const prevChatSyncPrepare = channelsBridge?.chatSyncPrepare
+    const prevChatSyncSelect = channelsBridge?.chatSyncSelect
+    const prevChatSyncRegistered = channelsBridge?.chatSyncRegistered
+    const prevChatSyncAck = channelsBridge?.chatSyncAck
+    const prevChatSyncPaused = channelsBridge?.chatSyncPaused
+    const prevChatSyncFailed = channelsBridge?.chatSyncFailed
+    const chatSyncStatus = vi.fn().mockResolvedValue([
+      {
+        key: "k-gm-enrolled",
+        provider: "googlemessages",
+        accountId: "gm-1",
+        syncMode: "account",
+        accountEnabled: true,
+        excludedChatIds: [],
+        catalogCount: 4,
+        chats: [],
+        error: "",
+        lastSynced: "2026-12-04T20:00:00Z",
+        queued: false,
+      },
+    ])
+    if (channelsBridge) {
+      channelsBridge.chatSyncStatus = chatSyncStatus
+      channelsBridge.chatSyncPrepare = vi.fn().mockResolvedValue(null)
+      channelsBridge.chatSyncSelect = vi.fn().mockResolvedValue([])
+      channelsBridge.chatSyncRegistered = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncAck = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncPaused = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncFailed = vi.fn().mockResolvedValue(undefined)
+    }
+    try {
+      channelStatus.mockResolvedValue({
+        connected: false,
+        configured: true,
+        loginPending: false,
+        detail: "Sign in with Google to connect Google Messages locally.",
+      })
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const fakeUser = { uid: "u-gm-enrolled", getIdToken: async () => "tok" }
+
+      // 1) Enrolled account while disconnected must show cloud-vault, not on-demand.
+      const enrolled = render(() => (
+        <>
+          <DesktopChatSync user={() => fakeUser as never} />
+          <LocalChatSurface surface={DummySurface} />
+        </>
+      ))
+      await waitFor(() => {
+        expect(
+          enrolled
+            .getByTestId("local-channel-data-flow-contract")
+            .getAttribute("data-mode")
+        ).toBe("cloud-vault")
+        expect(
+          enrolled
+            .getByTestId("privacy-mode-cloud-vault")
+            .getAttribute("data-active")
+        ).toBe("true")
+      })
+      cleanup()
+
+      // 2) Non-enrolled account while disconnected shows on-demand.
+      chatSyncStatus.mockResolvedValue([
+        {
+          key: "k-gm-off",
+          provider: "googlemessages",
+          accountId: "gm-1",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ])
+      const offUser = { uid: "u-gm-off", getIdToken: async () => "tok" }
+      const notEnrolled = render(() => (
+        <>
+          <DesktopChatSync user={() => offUser as never} />
+          <LocalChatSurface surface={DummySurface} />
+        </>
+      ))
+      await waitFor(() => {
+        expect(
+          notEnrolled
+            .getByTestId("local-channel-data-flow-contract")
+            .getAttribute("data-mode")
+        ).toBe("on-demand")
+        expect(
+          notEnrolled
+            .getByTestId("privacy-mode-on-demand")
+            .getAttribute("data-active")
+        ).toBe("true")
+      })
+      cleanup()
+
+      // 3) Connected account with no selected conversation hides the disconnected setup privacy block.
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        user: { id: "gm-1", displayName: "Me" },
+      })
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const connectedEmpty = render(() => (
+        <LocalChatSurface surface={DummySurface} />
+      ))
+      await waitFor(() => {
+        expect(
+          connectedEmpty.container.querySelector(".ditto-local-privacy-section")
+        ).toBeNull()
+        const contracts = connectedEmpty.getAllByTestId(
+          "local-channel-data-flow-contract"
+        )
+        expect(contracts).toHaveLength(1)
+        expect(contracts[0].className).toContain(
+          "ditto-local-data-flow--compact"
+        )
+      })
+    } finally {
+      if (channelsBridge) {
+        channelsBridge.chatSyncStatus = prevChatSyncStatus
+        channelsBridge.chatSyncPrepare = prevChatSyncPrepare
+        channelsBridge.chatSyncSelect = prevChatSyncSelect
+        channelsBridge.chatSyncRegistered = prevChatSyncRegistered
+        channelsBridge.chatSyncAck = prevChatSyncAck
+        channelsBridge.chatSyncPaused = prevChatSyncPaused
+        channelsBridge.chatSyncFailed = prevChatSyncFailed
+      }
+    }
+  })
+
+  it("renders pre-hydrated Google Messages chats immediately through lazy-local-chats after preloadLocalChats", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-acct-1", displayName: "user@example.com" },
+    })
+    channelConversations.mockResolvedValue([
+      {
+        id: "conv-omar",
+        accountId: "gm-acct-1",
+        title: "Omar",
+        kind: "direct",
+        latestMessageAt: "2026-12-05T01:30:00.000Z",
+      },
+    ])
+    const { LocalChatRows: LazyLocalChatRows, preloadLocalChats } =
+      await import("./lazy-local-chats")
+    await Promise.all([refreshChannel("googlemessages"), preloadLocalChats()])
+
+    const view = render(() => (
+      <LazyLocalChatRows provider="googlemessages" showSetup />
+    ))
+    expect(view.getByText("Omar")).toBeTruthy()
+    expect(view.queryByText("Checking local chats…")).toBeNull()
+  })
+
+  it("clears loading and runs queued refreshes on the replacement bridge when the bridge swaps mid-flight", async () => {
+    const prevDesktop = window.dittoDesktop
+    try {
+      let resolveOldStatus!: (value: unknown) => void
+      const oldBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveOldStatus = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: oldBridge as never,
+      }
+
+      // Case 1: queued refresh on bridge swap must run against the new bridge.
+      const firstFlight = refreshChannel("googlemessages")
+      const queuedFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      const newBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn().mockResolvedValue({
+          connected: true,
+          configured: true,
+          user: { id: "gm-new", displayName: "new@example.com" },
+        }),
+        channelConversations: vi.fn().mockResolvedValue([
+          {
+            id: "conv-new",
+            accountId: "gm-new",
+            title: "Swapped Chat",
+            kind: "direct",
+          },
+        ]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: newBridge as never,
+      }
+
+      resolveOldStatus({ connected: false })
+      await Promise.all([firstFlight, queuedFlight])
+
+      await waitFor(() => {
+        expect(newBridge.channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(newBridge.channelConversations).toHaveBeenCalledWith(
+          "googlemessages"
+        )
+        expect(channels().googlemessages?.loading).toBe(false)
+        expect(channels().googlemessages?.rows.map((r) => r.title)).toEqual([
+          "Swapped Chat",
+        ])
+      })
+
+      // Case 2: bridge swap without a queued or replacement refresh still clears loading,
+      // and a stale flight never clears a newer bridge flight's loading flag.
+      let resolveStale!: (value: unknown) => void
+      const staleBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveStale = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: staleBridge as never,
+      }
+      const staleFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      let resolveReplacement!: (value: unknown) => void
+      const replacementBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveReplacement = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: replacementBridge as never,
+      }
+      const replacementFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      resolveStale({ connected: false })
+      await staleFlight
+      flush()
+      // Stale flight must not clear the newer bridge's loading state.
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      // Swapping bridge away with no newer flight clears loading once replacement finishes.
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: {
+          ...prevDesktop!.channels,
+          channelStatus: vi.fn().mockResolvedValue({ connected: false }),
+          channelConversations: vi.fn().mockResolvedValue([]),
+        } as never,
+      }
+      resolveReplacement({ connected: false })
+      await replacementFlight
+      flush()
+      expect(channels().googlemessages?.loading).toBe(false)
+    } finally {
+      window.dittoDesktop = prevDesktop
+    }
   })
 })

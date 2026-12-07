@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Hardened runtime with no exceptions for native sidecars (Ditto Computer Use.app
+       and standalone Go/Swift helpers). Keeping library validation enabled protects
+       TCC-privileged helpers from unsigned dylib injection. -->
+</dict>
+</plist>

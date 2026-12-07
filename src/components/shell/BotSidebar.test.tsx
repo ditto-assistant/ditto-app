@@ -1,10 +1,21 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
+import {
+  channels,
+  refreshChannel,
+  setChannels,
+} from "@/desktop/local-chat-state"
 import BotSidebar from "./BotSidebar"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
@@ -110,6 +121,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/activeGraphParam")>()),
   activeGraphAlias: () => mocks.graphAlias,
+}))
+
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({ isSuccess: false, data: undefined }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -846,7 +861,7 @@ describe("BotSidebar", () => {
     }
     render(() => <BotSidebar />)
     const apps = screen.getByRole("list", { name: "Chat apps" })
-    // Defaults to compact tile view (labels hidden until toggled on).
+    // Always renders compact icon-only tile view (labels hidden).
     expect(apps).toHaveAttribute("data-labels", "hidden")
     const tileKeys = [...apps.querySelectorAll(".bot-app-tile")].map((el) =>
       el.getAttribute("data-app-key")
@@ -2317,13 +2332,14 @@ describe("BotSidebar", () => {
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()
 
-      // Long-pressing a Chat app row opens its actions menu without drilling in.
+      // Long-pressing a Chat app tile on mobile enters iOS-style edit mode without drilling in.
       const telegram = screen.getByRole("button", { name: /^Telegram/ })
       telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
       flush()
+      expect(screen.getByTestId("apps-edit-toggle")).toHaveTextContent("Done")
       expect(
-        screen.getByRole("menu", { name: "Telegram actions" })
+        screen.getByRole("button", { name: "Hide Telegram" })
       ).toBeVisible()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 3 }))
       fireEvent.click(telegram)
@@ -2381,6 +2397,265 @@ describe("BotSidebar", () => {
       expect(screen.queryByText("Discord on this Mac")).toBeNull()
     } finally {
       setSidebarDrill(null)
+      setChannels({})
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
+  it("pre-hydrates connected local Google Messages on Ditto Desktop mount so first open reuses synced chats immediately", async () => {
+    setChannels({})
+    const channelStatus = vi.fn().mockImplementation(async (service: string) =>
+      service === "googlemessages"
+        ? {
+            connected: true,
+            configured: true,
+            user: { id: "gm-acct-1", displayName: "user@example.com" },
+          }
+        : { connected: false }
+    )
+    const channelConversations = vi
+      .fn()
+      .mockImplementation(async (service: string) =>
+        service === "googlemessages"
+          ? [
+              {
+                id: "conv-omar",
+                accountId: "gm-acct-1",
+                title: "Omar",
+                kind: "direct",
+                latestMessageAt: "2026-12-05T01:30:00.000Z",
+              },
+            ]
+          : []
+      )
+    const onChannelEvent = vi.fn(() => () => {})
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      channels: {
+        channelStatus,
+        channelConversations,
+        onChannelEvent,
+      },
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = []
+    try {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      await waitFor(() => {
+        expect(channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(channelConversations).toHaveBeenCalledWith("googlemessages")
+        expect(channels().googlemessages?.status?.connected).toBe(true)
+        expect(channels().googlemessages?.loading).toBe(false)
+        expect(channels().googlemessages?.rows.map((r) => r.title)).toEqual([
+          "Omar",
+        ])
+        expect(onChannelEvent).toHaveBeenCalledTimes(1)
+      })
+
+      const gmBtn = screen.getByRole("button", { name: "Google Messages" })
+      fireEvent.click(gmBtn)
+      flush()
+
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Google Messages" })
+      ).toBeVisible()
+      // Opening the pane must reuse the pre-hydrated state without refiring status/conversations.
+      expect(channelStatus).toHaveBeenCalledTimes(1)
+      expect(channelConversations).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      setChannels({})
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
+  it("does not subscribe or preload local chat rows on mount when Google Messages is disconnected", async () => {
+    setChannels({})
+    const channelStatus = vi.fn().mockResolvedValue({ connected: false })
+    const channelConversations = vi.fn().mockResolvedValue([])
+    const onChannelEvent = vi.fn(() => () => {})
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      channels: {
+        channelStatus,
+        channelConversations,
+        onChannelEvent,
+      },
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = []
+    try {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      await waitFor(() => {
+        expect(channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(channels().googlemessages?.loading).toBe(false)
+      })
+      expect(channelConversations).not.toHaveBeenCalled()
+      expect(onChannelEvent).not.toHaveBeenCalled()
+    } finally {
+      setSidebarDrill(null)
+      setChannels({})
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
+  it("attaches Google Messages warm-up to an already-in-flight refresh without queuing a duplicate fetch", async () => {
+    setChannels({})
+    let resolveStatus!: (value: {
+      connected: boolean
+      configured: boolean
+      user: { id: string; displayName: string }
+    }) => void
+    const channelStatus = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve
+        })
+    )
+    const channelConversations = vi.fn().mockResolvedValue([
+      {
+        id: "conv-omar",
+        accountId: "gm-acct-1",
+        title: "Omar",
+        kind: "direct",
+        latestMessageAt: "2026-12-05T01:30:00.000Z",
+      },
+    ])
+    const onChannelEvent = vi.fn(() => () => {})
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      channels: {
+        channelStatus,
+        channelConversations,
+        onChannelEvent,
+      },
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = []
+    try {
+      const preflight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+      expect(channels().googlemessages?.status).toBeUndefined()
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      expect(onChannelEvent).not.toHaveBeenCalled()
+
+      resolveStatus({
+        connected: true,
+        configured: true,
+        user: { id: "gm-acct-1", displayName: "user@example.com" },
+      })
+      await preflight
+
+      await waitFor(() => {
+        expect(channels().googlemessages?.status?.connected).toBe(true)
+        expect(channels().googlemessages?.loading).toBe(false)
+        expect(onChannelEvent).toHaveBeenCalledTimes(1)
+      })
+      expect(channelStatus).toHaveBeenCalledTimes(1)
+      expect(channelConversations).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      setChannels({})
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
+  it("re-verifies Google Messages status instead of warming from a previous bridge's stale connected status", async () => {
+    setChannels({})
+    const oldBridge = {
+      channelStatus: vi.fn().mockResolvedValue({
+        connected: true,
+        configured: true,
+        user: { id: "gm-old", displayName: "old@example.com" },
+      }),
+      channelConversations: vi.fn().mockResolvedValue([
+        {
+          id: "conv-old",
+          accountId: "gm-old",
+          title: "Old Chat",
+          kind: "direct",
+        },
+      ]),
+      onChannelEvent: vi.fn(() => () => {}),
+    }
+    const newBridge = {
+      channelStatus: vi.fn().mockResolvedValue({ connected: false }),
+      channelConversations: vi.fn().mockResolvedValue([]),
+      onChannelEvent: vi.fn(() => () => {}),
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = []
+    try {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: oldBridge,
+      }
+      await refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.status?.connected).toBe(true)
+
+      // Replace the bridge with a disconnected one before BotSidebar mounts.
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: newBridge,
+      }
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+
+      await waitFor(() => {
+        expect(newBridge.channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(channels().googlemessages?.status?.connected).toBe(false)
+        expect(channels().googlemessages?.loading).toBe(false)
+      })
+      expect(newBridge.channelConversations).not.toHaveBeenCalled()
+      expect(newBridge.onChannelEvent).not.toHaveBeenCalled()
+    } finally {
+      setSidebarDrill(null)
+      setChannels({})
       mocks.connectorConnections = []
       mocks.connectorConnectionsSuccess = false
       delete (window as { dittoDesktop?: unknown }).dittoDesktop

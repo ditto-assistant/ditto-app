@@ -1,5 +1,12 @@
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
+import type {
+  PlaidLocalDisconnectOutcome,
+  PlaidLocalQueryResult,
+  PlaidLocalResult,
+  PlaidLocalStatus,
+  PlaidLocalSyncResult,
+} from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
 export type DittoDesktopOpenExternalResult =
@@ -219,6 +226,39 @@ export interface DittoDesktopUpdatesAPI {
   onState(callback: (state: unknown) => void): () => void
 }
 
+export interface DittoDesktopPlaidLocalAPI {
+  hasLocalData(): Promise<
+    | { readonly ok: true; readonly hasLocalData: boolean }
+    | { readonly ok: false }
+  >
+  status(options: {
+    flagEnabled: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  configureByoCredentials(options: {
+    flagEnabled: boolean
+    clientId: string
+    secret: string
+  }): Promise<PlaidLocalResult<{ configured: true }>>
+  connect(options: {
+    flagEnabled: boolean
+    environment?: "sandbox" | "production"
+    byoCredentials?: { clientId: string; secret: string }
+  }): Promise<PlaidLocalResult<PlaidLocalStatus>>
+  sync(options: {
+    flagEnabled: boolean
+    connectionId?: string
+  }): Promise<PlaidLocalSyncResult>
+  query(options: {
+    flagEnabled: boolean
+    accountId?: string
+    limit?: number
+    days?: number
+    search?: string
+    includePending?: boolean
+  }): Promise<PlaidLocalResult<PlaidLocalQueryResult>>
+  disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
   updates?: DittoDesktopUpdatesAPI
@@ -229,10 +269,15 @@ export interface DittoDesktopAPI {
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
+  computerLocalPolicy?: DittoDesktopComputerLocalPolicyAPI
+  computerPermissions?: DittoDesktopComputerPermissionsAPI
+  computerRelay?: DittoDesktopComputerRelayAPI
+  localBrowser?: DittoDesktopLocalBrowserAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
+  plaidLocal?: DittoDesktopPlaidLocalAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -344,9 +389,54 @@ export interface DesktopIdentityStatus {
 export interface DesktopDeviceStatus {
   online?: boolean
   enabled?: boolean
+  revoked?: boolean
+  presence?: "online" | "idle" | "asleep" | "locked" | "offline" | "revoked"
   detail?: string
   hostId?: string | null
   pairedCount?: number
+}
+
+export interface DesktopDeviceKeyStatus {
+  hasKey: boolean
+  deviceId: string
+  hostId: string | null
+  keyAlg: "ed25519" | "p256" | null
+  fingerprint: string | null
+  storage: "secure_enclave" | "keychain" | null
+}
+
+export interface DesktopDeviceEnrollmentStart {
+  status: "pending" | "already_enrolled"
+  enrollment?: {
+    id: string
+    code?: string
+    status: string
+    deviceName: string
+    keyAlg: string
+    keyFingerprint: string
+    expiresAt: string
+  }
+  host?: {
+    id: string
+    name: string
+    displayName?: string
+    presence?: string
+  }
+}
+
+export interface DesktopDeviceEnrollmentPoll {
+  enrollment: {
+    id: string
+    status: "pending" | "approved" | "denied" | "expired"
+    deviceName: string
+    keyFingerprint: string
+    expiresAt: string
+    host?: {
+      id: string
+      name: string
+      displayName?: string
+    }
+  }
 }
 
 export interface DesktopRemoteStatus {
@@ -384,6 +474,11 @@ export interface DittoDesktopIdentityAPI {
   devicesStatus(): IdentityCall<DesktopDeviceStatus>
   startDevices(): IdentityCall<DesktopDeviceStatus>
   stopDevices(): IdentityCall<DesktopDeviceStatus>
+  deviceKeyStatus?(): IdentityCall<DesktopDeviceKeyStatus>
+  startDeviceEnrollment?(): IdentityCall<DesktopDeviceEnrollmentStart>
+  pollDeviceEnrollment?(
+    enrollmentId: string
+  ): IdentityCall<DesktopDeviceEnrollmentPoll>
   listDevices(): IdentityCall<
     { id: string; name?: string; online?: boolean; paired?: boolean }[]
   >
@@ -562,6 +657,113 @@ export interface DittoDesktopComputerLiveAPI {
   onEvent(callback: (event: DesktopComputerLiveEvent) => void): () => void
 }
 
+export type DesktopComputerPermissionPane = "accessibility" | "screenRecording"
+
+export type DesktopComputerPermissionsResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+/**
+ * macOS TCC permission onboarding snapshot for Ditto Computer Use.app
+ * (DITTO-3255). Read-only inspection + local System Settings deep-links only;
+ * never activates remote control.
+ */
+export interface DesktopComputerPermissionsStatus {
+  supported: boolean
+  platform: string
+  helperBundleId: string
+  helperRunning: boolean
+  checked: boolean
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt: string | null
+  error: string | null
+}
+
+/** Computer Use permission onboarding bridge (desktop/preloadComputerPermissions.ts). */
+export type DesktopComputerLocalPolicyResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+export interface DesktopComputerBuiltinDeniedApp {
+  id: string
+  label: string
+}
+
+export interface DesktopComputerLocalPolicyStatus {
+  supported: boolean
+  platform: string
+  hotkey: string
+  hotkeyRegistered: boolean
+  trayActive: boolean
+  localStopped: boolean
+  localStoppedAt: string | null
+  localStoppedReason: string | null
+  deniedApps: string[]
+  builtinDeniedApps: DesktopComputerBuiltinDeniedApp[]
+  logPath: string
+}
+
+export interface DesktopComputerLocalLogEntry {
+  ts: string
+  toolName: string
+  decision: string
+  outcome: string
+  code?: string
+  reason?: string
+  targetApp?: string
+  args?: Record<string, unknown>
+}
+
+export interface DittoDesktopComputerLocalPolicyAPI {
+  status(): Promise<
+    DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>
+  >
+  stop(
+    reason?: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  resume(): Promise<
+    DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>
+  >
+  addDeniedApp(
+    app: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  removeDeniedApp(
+    app: string
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  setDeniedApps(
+    apps: string[]
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalPolicyStatus>>
+  readLog(
+    limit?: number
+  ): Promise<DesktopComputerLocalPolicyResult<DesktopComputerLocalLogEntry[]>>
+  onStatus(
+    callback: (status: DesktopComputerLocalPolicyStatus) => void
+  ): () => void
+}
+
+export interface DittoDesktopComputerPermissionsAPI {
+  setAvailable?(
+    available: boolean
+  ): Promise<DesktopComputerPermissionsResult<boolean>>
+  status(): Promise<
+    DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
+  >
+  check(): Promise<
+    DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
+  >
+  openSystemSettings(
+    pane: DesktopComputerPermissionPane
+  ): Promise<DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>>
+  restartHelper(): Promise<
+    DesktopComputerPermissionsResult<DesktopComputerPermissionsStatus>
+  >
+  revealHelper(): Promise<DesktopComputerPermissionsResult<boolean>>
+  onStatus(
+    callback: (status: DesktopComputerPermissionsStatus) => void
+  ): () => void
+}
+
 export type DesktopEdgeNodeResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: string }
@@ -604,6 +806,11 @@ export interface DesktopEgressTunnelStatus {
   state: "off" | "disconnected" | "connecting" | "connected"
   connected: boolean
   replaced?: boolean
+  revoked?: boolean
+  authFailed?: boolean
+  deviceId?: string
+  deviceKind?: string
+  leaseExpiresAt?: string
   seq?: number
   activeStreams: number
   totalStreams: number
@@ -627,6 +834,369 @@ export interface DittoDesktopEgressTunnelAPI {
   unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   refreshEnv?(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
+}
+
+export type DesktopComputerRelayResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DesktopComputerRelayStatus {
+  seq?: number
+  state: "off" | "disconnected" | "connecting" | "connected"
+  connected: boolean
+  enabled: boolean
+  localStopped: boolean
+  suspended?: boolean
+  leaseID: string
+  hostId: string
+  computerId: string
+  deviceId: string
+  detail: string
+  revoked?: boolean
+  replaced?: boolean
+  disabled?: boolean
+  authFailed?: boolean
+}
+
+export interface DittoDesktopComputerRelayAPI {
+  status(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  updateToken?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  unlink(): Promise<DesktopComputerRelayResult<DesktopComputerRelayStatus>>
+  onStatus(callback: (status: DesktopComputerRelayStatus) => void): () => void
+  /** Answers a main-process request for a current ID token. */
+  provideToken?(
+    requestId: string,
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<{ ok: boolean; code?: string }>
+  /** Main asks for a current ID token (Video Studio, before cloud calls). */
+  onTokenRequest?(callback: (requestId: string) => void): () => void
+}
+
+export type DesktopLocalBrowserResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; error?: string }
+
+export type DesktopLocalBrowserWindowState =
+  | "normal"
+  | "minimized"
+  | "fullscreen"
+
+export interface DesktopLocalBrowserWindowBounds {
+  left?: number
+  top?: number
+  width?: number
+  height?: number
+  windowState?: DesktopLocalBrowserWindowState
+}
+
+export interface DesktopLocalBrowserLaunchOptions {
+  binaryPath?: string
+  appMode?: boolean | string
+  initialUrl?: string
+  windowBounds?: DesktopLocalBrowserWindowBounds
+}
+
+export interface DesktopLocalBrowserWindowBoundsResult {
+  windowId: number
+  targetId: string
+  bounds: DesktopLocalBrowserWindowBounds
+}
+
+export interface DesktopLocalBrowserCandidate {
+  id: string
+  name: string
+  binaryPath: string
+  isPrimary?: boolean
+  isFallback?: boolean
+}
+
+export interface DesktopLocalBrowserInstallPrompt {
+  required: boolean
+  title: string
+  message: string
+  downloadUrl: string
+}
+
+export interface DesktopLocalBrowserDiscovery {
+  chromeInstalled: boolean
+  recommended: DesktopLocalBrowserCandidate | null
+  fallbacks: DesktopLocalBrowserCandidate[]
+  all: DesktopLocalBrowserCandidate[]
+  installPrompt: DesktopLocalBrowserInstallPrompt
+}
+
+export interface DesktopLocalBrowserStatus {
+  runtimeKind: "system-chrome-cdp-pipe"
+  state: "stopped" | "starting" | "running" | "crashed" | "missing_browser"
+  running: boolean
+  pid: number | null
+  binaryPath: string
+  browserName: string
+  chromeInstalled: boolean
+  fallbackBrowsers: { id: string; name: string; binaryPath: string }[]
+  installPrompt: DesktopLocalBrowserInstallPrompt
+  profileDir: string
+  appMode: boolean
+  automationPaused: boolean
+  browserControlEnabled?: boolean
+  syncDisclosure: string
+  lastExitCode: number | null
+  lastExitSignal: string | null
+  error: string
+}
+
+export interface DesktopBrowserImportCategories {
+  cookies: boolean
+  bookmarks: boolean
+  history: boolean
+  passwords: boolean
+  extensions: boolean
+}
+
+export interface DesktopBrowserImportProfile {
+  id: string
+  browserId: "chrome" | "brave" | "arc" | "edge"
+  browserName: string
+  keychainService: string
+  profileDirName: string
+  displayName: string
+  email: string
+  avatarDataUrl: string | null
+  available: DesktopBrowserImportCategories
+}
+
+export interface DesktopBrowserImportDiscovery {
+  supported: boolean
+  platform: string
+  profiles: DesktopBrowserImportProfile[]
+  safariNote: string
+  syncDisclosure: string
+}
+
+export interface DesktopBrowserImportExtension {
+  id: string
+  name: string
+  version: string
+  description: string
+  enabled: boolean
+  alreadyInstalled: boolean
+  storeUrl: string
+}
+
+export interface DesktopBrowserImportCounts {
+  cookies: {
+    imported: number
+    skippedExpired: number
+    skippedProtected: number
+    failed: number
+  }
+  bookmarks: {
+    imported: number
+    skippedDuplicates: number
+  }
+  history: {
+    imported: number
+    importedVisits: number
+    skippedDuplicates: number
+  }
+  passwords: {
+    imported: number
+    skippedDuplicates: number
+    skippedProtected: number
+    failed: number
+  }
+  extensions: {
+    found: number
+    alreadyInstalled: number
+  }
+}
+
+export interface DesktopBrowserImportSourceSummary {
+  id: string
+  browserId: string
+  browserName: string
+  profileDirName: string
+  displayName: string
+}
+
+export interface DesktopBrowserImportProgress {
+  phase:
+    | "copying"
+    | "keychain"
+    | "preparing"
+    | "bookmarks"
+    | "history"
+    | "passwords"
+    | "extensions"
+    | "cookies"
+    | "done"
+    | string
+  percent: number
+  detail: string
+}
+
+export interface DesktopBrowserImportRequest {
+  profileId: string
+  consentConfirmed: boolean
+  categories: DesktopBrowserImportCategories
+}
+
+export interface DesktopBrowserImportResult {
+  importedAt: string
+  source: DesktopBrowserImportSourceSummary
+  categories: string[]
+  counts: DesktopBrowserImportCounts
+  extensions: DesktopBrowserImportExtension[]
+  syncDisclosure: string
+}
+
+export interface DesktopBrowserImportStatus {
+  hasImportedData: boolean
+  lastImportedAt: string | null
+  lastSource: DesktopBrowserImportSourceSummary | null
+  lastCounts: DesktopBrowserImportCounts | null
+  trackedCounts: {
+    cookies: number
+    bookmarks: number
+    historyUrls: number
+    passwords: number
+    extensions: number
+  }
+  extensions: DesktopBrowserImportExtension[]
+  syncDisclosure: string
+}
+
+export interface DesktopBrowserImportClearResult {
+  cleared: {
+    cookies: number
+    bookmarks: number
+    historyUrls: number
+    passwords: number
+    extensions: number
+  }
+}
+
+export interface DesktopLocalBrowserCompanionStatus {
+  hostName: string
+  extensionId: string
+  extensionIdSource: "published" | "env" | "custom" | "unconfigured"
+  publicationPending: boolean
+  installed: boolean
+  nativeHostRegistered: boolean
+  nativeHostManifestPath: string
+  allowedOrigins: string[]
+  bridgeListening: boolean
+  bridgeConnected: boolean
+  connectedClients: number
+  storeUrl: string
+  controlState: "agent" | "human" | "paused"
+  agentDriving: boolean
+  localStopped: boolean
+  browserControlEnabled: boolean
+}
+
+export interface DesktopLocalBrowserCompanionControlResult {
+  ok: boolean
+  controlState?: "agent" | "human" | "paused"
+  localStopped?: boolean
+  localOnly?: boolean
+  code?: string
+  error?: string
+}
+
+export interface DittoDesktopLocalBrowserAPI {
+  status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  setEnabled(
+    enabled: boolean
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  discover(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDiscovery>>
+  launch(
+    options?: DesktopLocalBrowserLaunchOptions
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  relaunch(
+    options?: DesktopLocalBrowserLaunchOptions
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  stopAutomation(
+    reason?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  close(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  wipeProfile(): Promise<
+    DesktopLocalBrowserResult<{ wiped: boolean; profileDir: string }>
+  >
+  getWindowBounds(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  setWindowBounds(
+    bounds: DesktopLocalBrowserWindowBounds,
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  setWindowState(
+    state: DesktopLocalBrowserWindowState,
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  discoverImportProfiles?(): Promise<
+    DesktopLocalBrowserResult<DesktopBrowserImportDiscovery>
+  >
+  importStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopBrowserImportStatus>
+  >
+  runImport?(
+    request: DesktopBrowserImportRequest
+  ): Promise<DesktopLocalBrowserResult<DesktopBrowserImportResult>>
+  clearImportedData?(): Promise<
+    DesktopLocalBrowserResult<DesktopBrowserImportClearResult>
+  >
+  openExtensionInstallPage?(extensionId: string): Promise<
+    DesktopLocalBrowserResult<{
+      extensionId: string
+      storeUrl: string
+      targetId: string
+    }>
+  >
+  companionStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>
+  >
+  registerCompanionHost?(
+    extensionId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>>
+  unregisterCompanionHost?(opts?: {
+    clearCustomExtensionId?: boolean
+  }): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>>
+  openCompanionInstallPage?(extensionId?: string): Promise<
+    DesktopLocalBrowserResult<{
+      extensionId: string
+      storeUrl: string
+      targetId: string
+    }>
+  >
+  companionTakeOver?(
+    reason?: string
+  ): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserCompanionControlResult>
+  >
+  companionHandBack?(
+    note?: string
+  ): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserCompanionControlResult>
+  >
+  onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void
+  onImportProgress?(
+    callback: (progress: DesktopBrowserImportProgress) => void
+  ): () => void
+  onCompanionStatus?(
+    callback: (status: DesktopLocalBrowserCompanionStatus) => void
+  ): () => void
 }
 
 export type DesktopSecurityKeyResult<T> =

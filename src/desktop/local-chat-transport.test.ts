@@ -926,4 +926,398 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       dispose()
     }
   })
+
+  it("refreshes messages and hasMore when channel.synced arrives for local Google Messages", async () => {
+    vi.useFakeTimers()
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-omar",
+        accountId: "gm-pixel-1",
+        title: "Omar",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "googlemessages",
+      "conv-omar",
+      "gm-pixel-1"
+    )
+    mocks.channelMessages
+      .mockResolvedValueOnce([
+        {
+          id: "gm-1",
+          channelId: "conv-omar",
+          content: "Cached message",
+          timestamp: "2026-12-04T12:09:00.000Z",
+          hasMoreOlder: false,
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "gm-1",
+          channelId: "conv-omar",
+          content: "Cached message",
+          timestamp: "2026-12-04T12:09:00.000Z",
+          hasMoreOlder: true,
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+        {
+          id: "gm-2",
+          channelId: "conv-omar",
+          content: "Freshly synced message",
+          timestamp: "2026-12-05T01:32:00.000Z",
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+      ])
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.isPending()).toBe(false)
+      expect(thread.messages().map((m) => m.text)).toEqual(["Cached message"])
+      expect(thread.hasMore()).toBe(false)
+
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "googlemessages",
+          event: "channel.synced",
+          accountId: "gm-pixel-1",
+          data: {
+            channelId: "conv-omar",
+            accountId: "gm-pixel-1",
+          },
+        })
+      }
+      await vi.advanceTimersByTimeAsync(60)
+      await flushMicrotasks(6)
+      flush()
+
+      expect(thread.messages().map((m) => m.text)).toEqual([
+        "Cached message",
+        "Freshly synced message",
+      ])
+      expect(thread.hasMore()).toBe(true)
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it("recomputes hasMore on channel.synced even when the transcript holds more than one page", async () => {
+    vi.useFakeTimers()
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-paged",
+        accountId: "gm-pixel-1",
+        title: "Omar",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "googlemessages",
+      "conv-paged",
+      "gm-pixel-1"
+    )
+    const makeRow = (n: number, hasMoreOlder?: boolean) => ({
+      id: `gm-${String(n).padStart(3, "0")}`,
+      channelId: "conv-paged",
+      content: `Message ${n}`,
+      timestamp: new Date(
+        Date.UTC(2026, 11, 4, 12, Math.floor(n / 60), n % 60)
+      ).toISOString(),
+      ...(typeof hasMoreOlder === "boolean" ? { hasMoreOlder } : {}),
+      author: { id: "+1555", displayName: "Omar", isSelf: false },
+      attachments: [],
+    })
+    const latestInitial = Array.from({ length: 50 }, (_, i) =>
+      makeRow(51 + i, i === 0 ? true : undefined)
+    )
+    const olderPage = [makeRow(50, false)]
+    const latestAfterSync = Array.from({ length: 50 }, (_, i) =>
+      makeRow(51 + i, i === 0 ? true : undefined)
+    )
+    const newlyAvailableOlder = [makeRow(49, false)]
+    mocks.channelMessages
+      .mockResolvedValueOnce(latestInitial)
+      .mockResolvedValueOnce(olderPage)
+      .mockResolvedValueOnce(latestAfterSync)
+      .mockResolvedValueOnce(newlyAvailableOlder)
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.messages()).toHaveLength(50)
+      expect(thread.hasMore()).toBe(true)
+
+      await thread.fetchOlder()
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.messages()).toHaveLength(51)
+      expect(thread.hasMore()).toBe(false)
+
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "googlemessages",
+          event: "channel.synced",
+          accountId: "gm-pixel-1",
+          data: {
+            channelId: "conv-paged",
+            accountId: "gm-pixel-1",
+          },
+        })
+      }
+      await vi.advanceTimersByTimeAsync(60)
+      await flushMicrotasks(6)
+      flush()
+
+      expect(thread.messages()).toHaveLength(51)
+      expect(thread.hasMore()).toBe(true)
+
+      await thread.fetchOlder()
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.messages()).toHaveLength(52)
+      expect(thread.messages()[0].text).toBe("Message 49")
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it("defers queued refreshes while fetchOlder is in flight and preserves a short older page", async () => {
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-short-page",
+        accountId: "gm-pixel-1",
+        title: "Omar",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "googlemessages",
+      "conv-short-page",
+      "gm-pixel-1"
+    )
+    const latestPage = [
+      {
+        id: "gm-3",
+        channelId: "conv-short-page",
+        content: "Third",
+        timestamp: "2026-12-05T01:03:00.000Z",
+        hasMoreOlder: true,
+        author: { id: "+1555", displayName: "Omar", isSelf: false },
+        attachments: [],
+      },
+      {
+        id: "gm-4",
+        channelId: "conv-short-page",
+        content: "Fourth",
+        timestamp: "2026-12-05T01:04:00.000Z",
+        author: { id: "+1555", displayName: "Omar", isSelf: false },
+        attachments: [],
+      },
+    ]
+    const olderPage = [
+      {
+        id: "gm-1",
+        channelId: "conv-short-page",
+        content: "First",
+        timestamp: "2026-12-05T01:01:00.000Z",
+        hasMoreOlder: false,
+        author: { id: "+1555", displayName: "Omar", isSelf: false },
+        attachments: [],
+      },
+      {
+        id: "gm-2",
+        channelId: "conv-short-page",
+        content: "Second",
+        timestamp: "2026-12-05T01:02:00.000Z",
+        author: { id: "+1555", displayName: "Omar", isSelf: false },
+        attachments: [],
+      },
+    ]
+    const latestWithFifth = [
+      ...latestPage,
+      {
+        id: "gm-5",
+        channelId: "conv-short-page",
+        content: "Fifth",
+        timestamp: "2026-12-05T01:05:00.000Z",
+        author: { id: "+1555", displayName: "Omar", isSelf: false },
+        attachments: [],
+      },
+    ]
+
+    let resolveOlder!: (rows: typeof olderPage) => void
+    mocks.channelMessages
+      .mockResolvedValueOnce(latestPage)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOlder = resolve
+          })
+      )
+      .mockResolvedValueOnce(latestWithFifth)
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.messages().map((m) => m.text)).toEqual(["Third", "Fourth"])
+
+      const olderPromise = thread.fetchOlder()
+      flush()
+      expect(thread.isFetchingOlder()).toBe(true)
+
+      // Overlapping refreshes coalesce while fetchOlder is in flight and do not
+      // resolve until the trailing refresh completes after fetchOlder settles.
+      let queuedSettled = false
+      const queuedA = thread.refresh()
+      const queuedB = thread.refresh()
+      const bothQueued = Promise.all([queuedA, queuedB]).then(() => {
+        queuedSettled = true
+      })
+      await flushMicrotasks(6)
+      expect(queuedSettled).toBe(false)
+      expect(mocks.channelMessages).toHaveBeenCalledTimes(2)
+
+      resolveOlder(olderPage)
+      await olderPromise
+      await bothQueued
+      flush()
+
+      expect(queuedSettled).toBe(true)
+      expect(mocks.channelMessages).toHaveBeenCalledTimes(3)
+      expect(thread.messages().map((m) => m.text)).toEqual([
+        "First",
+        "Second",
+        "Third",
+        "Fourth",
+        "Fifth",
+      ])
+
+      // A refresh coalesced behind another in-flight refresh also waits for the
+      // trailing refresh before resolving.
+      let resolveFirstRefresh!: (rows: typeof latestWithFifth) => void
+      const latestWithSixth = [
+        ...latestWithFifth,
+        {
+          id: "gm-6",
+          channelId: "conv-short-page",
+          content: "Sixth",
+          timestamp: "2026-12-05T01:06:00.000Z",
+          author: { id: "+1555", displayName: "Omar", isSelf: false },
+          attachments: [],
+        },
+      ]
+      mocks.channelMessages
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirstRefresh = resolve
+            })
+        )
+        .mockResolvedValueOnce(latestWithSixth)
+
+      const firstRefresh = thread.refresh()
+      let trailingSettled = false
+      const trailingRefresh = thread.refresh().then(() => {
+        trailingSettled = true
+      })
+      await flushMicrotasks(4)
+      expect(trailingSettled).toBe(false)
+
+      resolveFirstRefresh(latestWithFifth)
+      await firstRefresh
+      await trailingRefresh
+      flush()
+
+      expect(trailingSettled).toBe(true)
+      expect(thread.messages().map((m) => m.text)).toEqual([
+        "First",
+        "Second",
+        "Third",
+        "Fourth",
+        "Fifth",
+        "Sixth",
+      ])
+    } finally {
+      dispose()
+    }
+  })
 })

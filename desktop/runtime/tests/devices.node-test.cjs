@@ -440,3 +440,187 @@ for (const invalidate of ["stop", "unpair", "close", "offline"]) {
     desktop.stop();
   });
 }
+
+test("DesktopDevices reports computerUse permission capabilities on hello and live updates", async (t) => {
+  const server = new WebSocket.WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(server, "listening");
+  t.after(() => server.close());
+
+  const hostId = randomUUID();
+  const received = [];
+  let peer;
+  let resolveOnline;
+  const onlineReady = new Promise((resolve) => {
+    resolveOnline = resolve;
+  });
+  const desktop = new DesktopDevices({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    getKey: () => "test-key",
+    version: "test",
+    getComputerUseCapabilities: () => ({
+      accessibility: true,
+      screenRecording: false,
+      checkedAt: "2026-12-03T05:00:00.000Z",
+    }),
+    onStatus: (status) => {
+      if (status.online) resolveOnline();
+    },
+    maintenance: { status: () => ({}), update: () => ({}) },
+  });
+  t.after(() => desktop.stop());
+
+  const connected = new Promise((resolve) =>
+    server.once("connection", (socket) => {
+      peer = socket;
+      socket.on("message", (bytes) => {
+        const frame = JSON.parse(bytes.toString());
+        received.push(frame);
+        if (frame.type === "hello") {
+          socket.send(
+            JSON.stringify({
+              type: "welcome",
+              hostId,
+              pairedHostIds: [],
+              heartbeatSeconds: 30,
+            }),
+          );
+          resolve();
+        }
+      });
+    }),
+  );
+
+  desktop.start();
+  await connected;
+  await onlineReady;
+  assert.equal(received[0].type, "hello");
+  assert.deepEqual(received[0].capabilities.computerUse, {
+    accessibility: true,
+    screenRecording: false,
+    checkedAt: "2026-12-03T05:00:00.000Z",
+  });
+
+  const nextFrame = once(peer, "message");
+  desktop.updateComputerUseCapabilities({
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-03T05:01:00.000Z",
+  });
+  const updated = JSON.parse((await nextFrame)[0].toString());
+  assert.equal(updated.type, "host.capabilities");
+  assert.deepEqual(updated.capabilities.computerUse, {
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-03T05:01:00.000Z",
+  });
+});
+
+test("enrolled DesktopDevices signs auth.challenge, sends host.presence, and stops reconnecting on 4403 revocation", async (t) => {
+  const { CLOSE_CODE_REVOKED } = require("../src/devices.cjs");
+  const server = new WebSocket.WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(server, "listening");
+  const hostId = randomUUID();
+  const seen = [];
+  let serverSocket;
+  let signedChallenges = [];
+  let revokedCount = 0;
+
+  server.on("connection", (socket) => {
+    serverSocket = socket;
+    socket.on("message", (bytes) => {
+      const frame = JSON.parse(bytes.toString());
+      seen.push(frame);
+      if (frame.type === "hello") {
+        assert.equal(frame.deviceId, "dev-shared-1");
+        assert.equal(frame.publicKey, "cHViLWtleQ==");
+        assert.equal(frame.keyAlg, "ed25519");
+        assert.equal(frame.presence, "online");
+        socket.send(
+          JSON.stringify({
+            type: "auth.challenge",
+            hostId,
+            nonce: "test-nonce-1234567890",
+            purpose: "hostbridge",
+            ts: 1700000000,
+            challenge: `ditto-host-auth-v1\nhost:${hostId}\nnonce:test-nonce-1234567890\npurpose:hostbridge\nts:1700000000`,
+          }),
+        );
+      } else if (frame.type === "auth.response") {
+        assert.equal(frame.hostId, hostId);
+        assert.equal(frame.nonce, "test-nonce-1234567890");
+        assert.equal(frame.signature, "signed-challenge-sig");
+        socket.send(
+          JSON.stringify({
+            type: "welcome",
+            hostId,
+            heartbeatSeconds: 30,
+            serverTime: new Date().toISOString(),
+            pairedHostIds: [],
+          }),
+        );
+      }
+    });
+  });
+
+  const statuses = [];
+  const desktop = new DesktopDevices({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    getKey: () => "ditto_mcp_test",
+    getDeviceId: () => "dev-shared-1",
+    getPublicKey: () => ({ keyAlg: "ed25519", publicKey: "cHViLWtleQ==" }),
+    signChallenge: (challenge) => {
+      signedChallenges.push(challenge);
+      return "signed-challenge-sig";
+    },
+    onRevoked: () => {
+      revokedCount += 1;
+    },
+    onStatus: (s) => statuses.push(s),
+    version: "test",
+  });
+  t.after(async () => {
+    desktop.stop();
+    for (const c of server.clients) c.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  desktop.start();
+  await new Promise((resolve, reject) => {
+    const start = Date.now();
+    const check = () => {
+      if (desktop.status().online) return resolve();
+      if (Date.now() - start > 3000) return reject(new Error("timed out waiting for online"));
+      setTimeout(check, 20);
+    };
+    check();
+  });
+
+  assert.equal(signedChallenges.length, 1);
+  desktop.setPresence("idle");
+  await new Promise((resolve, reject) => {
+    const start = Date.now();
+    const check = () => {
+      if (seen.some((f) => f.type === "host.presence" && f.state === "idle")) return resolve();
+      if (Date.now() - start > 2000) return reject(new Error("timed out waiting for host.presence"));
+      setTimeout(check, 20);
+    };
+    check();
+  });
+  assert.equal(desktop.status().presence, "idle");
+
+  // Revoke from server: must invoke onRevoked, clear hostId, set revoked=true, and stop reconnecting.
+  serverSocket.close(CLOSE_CODE_REVOKED, "host_revoked");
+  await new Promise((resolve, reject) => {
+    const start = Date.now();
+    const check = () => {
+      if (revokedCount === 1) return resolve();
+      if (Date.now() - start > 2000) return reject(new Error("timed out waiting for revocation"));
+      setTimeout(check, 20);
+    };
+    check();
+  });
+  assert.equal(desktop.status().revoked, true);
+  assert.equal(desktop.status().enabled, false);
+  assert.equal(desktop.status().presence, "revoked");
+  assert.equal(desktop.hostId, null);
+});

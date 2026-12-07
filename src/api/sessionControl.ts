@@ -15,12 +15,36 @@ import { ErrorPaymentRequired } from "@/types/errors"
 export const SessionPlacementKindSchema = z.enum(["cloud", "local", "none"])
 export type SessionPlacementKind = z.infer<typeof SessionPlacementKindSchema>
 
+export const HostPresenceSchema = z.enum([
+  "online",
+  "idle",
+  "asleep",
+  "locked",
+  "offline",
+  "revoked",
+])
+export type HostPresence = z.infer<typeof HostPresenceSchema>
+
 export const SessionHostSchema = z.object({
   id: z.string(),
   name: z.string(),
+  displayName: z.string().optional(),
+  deviceId: z.string().optional(),
   kind: z.enum(["cli", "desktop"]).catch("cli"),
   platform: z.string().optional(),
+  version: z.string().optional(),
   online: z.boolean(),
+  presence: HostPresenceSchema.catch("offline").optional(),
+  keyAlg: z.string().optional(),
+  keyFingerprint: z.string().optional(),
+  enrolled: z.boolean().optional(),
+  enrolledAt: z.string().nullish(),
+  revoked: z.boolean().optional(),
+  revokedAt: z.string().nullish(),
+  revokedReason: z.string().optional(),
+  computerEnabled: z.boolean().optional(),
+  strictApprovalMode: z.boolean().optional(),
+  auditScreenshotsEnabled: z.boolean().optional(),
   lastSeenAt: z.string().nullish(),
 })
 export type SessionHost = z.infer<typeof SessionHostSchema>
@@ -143,6 +167,99 @@ export const HostSchema = SessionHostSchema.extend({
 export type Host = z.infer<typeof HostSchema>
 
 export const HostListSchema = z.object({ hosts: z.array(HostSchema) })
+
+export const HostEnrollmentStatusSchema = z.enum([
+  "pending",
+  "approved",
+  "denied",
+  "expired",
+])
+export type HostEnrollmentStatus = z.infer<typeof HostEnrollmentStatusSchema>
+
+export const HostEnrollmentSchema = z.object({
+  id: z.string(),
+  code: z.string().optional(),
+  status: HostEnrollmentStatusSchema.catch("pending"),
+  deviceName: z.string(),
+  deviceId: z.string().optional(),
+  platform: z.string(),
+  version: z.string().optional(),
+  keyAlg: z.string(),
+  keyFingerprint: z.string(),
+  approxLocation: z.string().optional(),
+  requestedAt: z.string(),
+  expiresAt: z.string(),
+  decidedAt: z.string().nullish(),
+  host: HostSchema.optional(),
+})
+export type HostEnrollment = z.infer<typeof HostEnrollmentSchema>
+
+export const HostEnrollmentListSchema = z.object({
+  enrollments: z.array(HostEnrollmentSchema).default([]),
+})
+
+export const HostEnrollmentDecisionSchema = z.object({
+  enrollment: HostEnrollmentSchema,
+  host: HostSchema.optional(),
+})
+
+export const HostMutationResponseSchema = z.object({
+  host: HostSchema,
+})
+
+export async function approveHostEnrollment(
+  enrollmentId: string,
+  params?: { displayName?: string; computerEnabled?: boolean }
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/enrollments/${encodeURIComponent(enrollmentId)}/approve`,
+    HostEnrollmentDecisionSchema,
+    { method: "POST", body: params ?? {} }
+  )
+}
+
+export async function denyHostEnrollment(enrollmentId: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/enrollments/${encodeURIComponent(enrollmentId)}/deny`,
+    HostEnrollmentDecisionSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export async function approveHostEnrollmentByCode(
+  code: string,
+  params?: { displayName?: string; computerEnabled?: boolean }
+) {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/hosts/enrollments/approve-code",
+    HostEnrollmentDecisionSchema,
+    { method: "POST", body: { code, ...params } }
+  )
+}
+
+export async function updateHostSettings(
+  hostId: string,
+  params: {
+    displayName?: string
+    computerEnabled?: boolean
+    strictApprovalMode?: boolean
+    auditScreenshotsEnabled?: boolean
+  }
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/${encodeURIComponent(hostId)}`,
+    HostMutationResponseSchema,
+    { method: "PATCH", body: params }
+  )
+}
+
+export async function revokeHost(hostId: string, reason?: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/${encodeURIComponent(hostId)}/revoke`,
+    HostMutationResponseSchema,
+    { method: "POST", body: reason ? { reason } : {} }
+  )
+}
 
 export const REMOTE_CONTROL_TIER = 3
 

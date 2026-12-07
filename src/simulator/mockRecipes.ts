@@ -9,6 +9,13 @@ import {
   docsReviewRecipe,
   isWorkflowsDocsInteractiveScenario,
 } from "./scenarios/workflowsDocs"
+import {
+  isWorkflowQuestionsScenario,
+  WQ_PLAN_RECIPE_ID,
+  WQ_REVIEW_RECIPE_ID,
+  wqPlanRecipe,
+  wqReviewRecipe,
+} from "./scenarios/workflowQuestions"
 import { simulatorScenario } from "./simulatorScenario"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
@@ -297,6 +304,12 @@ function refuseInvalid(spec: RecipeWriteSpec) {
   }
 }
 
+/** The saved guides: workflows that run as a conversation in chat. */
+export function simulatorGuides() {
+  hydrate()
+  return [...recipes.values()].filter((recipe) => recipe.runsInChat)
+}
+
 /** Recipe state shared with src/simulator/routes/agentsRecipes.ts. */
 export function findSimulatorRecipe(id: string) {
   hydrate()
@@ -428,11 +441,53 @@ function seedRecipes(userId: string) {
       writeRecipe(userId, DOCS_REVIEW_RECIPE_ID, docsReviewRecipe, timestamp)
       writeRecipe(userId, DOCS_GUIDE_RECIPE_ID, docsGuideRecipe, timestamp)
     }
+    // workflow-questions: two ready-made workflows that ask questions (see
+    // scenarios/workflowQuestions.ts).
+    if (isWorkflowQuestionsScenario()) {
+      writeRecipe(userId, WQ_REVIEW_RECIPE_ID, wqReviewRecipe, timestamp)
+      writeRecipe(userId, WQ_PLAN_RECIPE_ID, wqPlanRecipe, timestamp)
+    }
   }
 }
 
 /** Seeds the account's starting workflows now (a scenario that needs them). */
 export const ensureSimulatorRecipeSeed = seedRecipes
+
+// What a workflow applied as code answers when a step runs, by recipe id and
+// step key (see workflowApply.ts).
+const appliedOutputs = new Map<string, Map<string, unknown>>()
+
+export function setSimulatorAppliedStepOutputs(
+  recipeId: string,
+  outputs: Map<string, unknown>
+) {
+  appliedOutputs.set(recipeId, outputs)
+}
+
+/** The output an applied step was given, when it has one. */
+export function simulatorAppliedStepOutput(
+  recipeId: string,
+  stepKey: string
+): { found: boolean; output?: unknown } {
+  const byStep = appliedOutputs.get(recipeId)
+  if (!byStep?.has(stepKey)) return { found: false }
+  return { found: true, output: byStep.get(stepKey) }
+}
+
+/**
+ * Writes a workflow under an id the caller chose, as an update when it
+ * exists: steps sent with their ids keep them, so its runs stay linked.
+ * Used by workflowApply.ts (apply_workflow, matched by slug).
+ */
+export function writeSimulatorRecipe(
+  userId: string,
+  id: string,
+  spec: RecipeWriteSpec
+) {
+  hydrate()
+  seedRecipes(userId)
+  return writeRecipe(userId, id, spec)
+}
 
 function normalizeRecipeKg(userId: string, rawKg: string): string {
   const trimmed = rawKg.trim()

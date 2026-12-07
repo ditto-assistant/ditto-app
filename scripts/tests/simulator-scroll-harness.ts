@@ -11520,8 +11520,8 @@ async function main() {
           try {
             for (const [provider, threadId] of providers) {
               await openConnectorThread(page, threadId)
-              // The previous provider leaves focus on the shelf; measure the
-              // undisclosed resting dock (#3274) before focus discloses it.
+              // Clear focus from the previous provider to measure the resting
+              // dock with destination choices kept visible and stable.
               await page.evaluate(() =>
                 (document.activeElement as HTMLElement | null)?.blur()
               )
@@ -11550,13 +11550,52 @@ async function main() {
                 throw new Error(
                   `${provider} leaves ${idleDock.blankAbove}px of empty space above the input`
                 )
-              // Destination choices are intentionally disclosed by composer focus.
+              const idleTranscript = await page
+                .locator(CONNECTOR_SCROLLER)
+                .boundingBox()
+              const idleComposerRow = await page
+                .locator(".connector-composer-row")
+                .boundingBox()
+              const idleToggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              const idleToggleVisibility = await page
+                .locator(".connector-destination-shelf")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return {
+                    opacity: Number(style.opacity),
+                    visibility: style.visibility,
+                  }
+                })
+              if (
+                idleToggleVisibility.visibility !== "visible" ||
+                idleToggleVisibility.opacity < 0.99
+              )
+                throw new Error(
+                  `${provider} hid destination choices while resting: ${JSON.stringify(idleToggleVisibility)}`
+                )
               await page.locator(CONNECTOR_FIELD).focus()
+              await page.waitForTimeout(200)
               const transcript = page.locator(CONNECTOR_SCROLLER)
               const before = await transcript.boundingBox()
               const threadComposer = await page
                 .locator(".connector-composer-row")
                 .boundingBox()
+              if (
+                !idleTranscript ||
+                !before ||
+                !idleComposerRow ||
+                !threadComposer ||
+                !idleToggle ||
+                Math.abs(before.y - idleTranscript.y) > 1 ||
+                Math.abs(before.height - idleTranscript.height) > 1 ||
+                Math.abs(threadComposer.y - idleComposerRow.y) > 1 ||
+                Math.abs(threadComposer.height - idleComposerRow.height) > 1
+              )
+                throw new Error(
+                  `${provider} shifted layout between resting and focused states: transcript ${JSON.stringify(idleTranscript)} -> ${JSON.stringify(before)}, composer ${JSON.stringify(idleComposerRow)} -> ${JSON.stringify(threadComposer)}`
+                )
               const statusHeight = await page
                 .locator(".connector-composer-meta")
                 .evaluate((element) => element.getBoundingClientRect().height)
@@ -11700,6 +11739,327 @@ async function main() {
             await page.goto(baseUrl)
           }
           return { providers: providers.map(([name]) => name) }
+        },
+      },
+      {
+        id: "v2-connector-destination-buttons-stay-stable-on-blur",
+        run: async () => {
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, CONNECTOR_TELEGRAM_A)
+
+          const readGeometry = () =>
+            page.evaluate(() => {
+              const shelf = document.querySelector<HTMLElement>(
+                ".connector-destination-shelf"
+              )
+              const threadBtn = document.querySelector<HTMLButtonElement>(
+                '[data-testid="composer-mode-thread"]'
+              )
+              const dittoBtn = document.querySelector<HTMLButtonElement>(
+                '[data-testid="composer-mode-ditto"]'
+              )
+              const transcript = document.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )
+              const nativeRow = document.querySelector<HTMLElement>(
+                ".connector-composer-row"
+              )
+              const privateRow = document.querySelector<HTMLElement>(
+                ".primary-compose-shell .composer-form-body"
+              )
+              const composerEl =
+                nativeRow && nativeRow.getBoundingClientRect().height > 0
+                  ? nativeRow
+                  : privateRow
+              const measureButton = (btn: HTMLButtonElement | null) => {
+                if (!btn) return null
+                const rect = btn.getBoundingClientRect()
+                const style = getComputedStyle(btn)
+                const cx = rect.left + rect.width / 2
+                const cy = rect.top + rect.height / 2
+                const hit =
+                  rect.width > 0 && rect.height > 0
+                    ? document.elementFromPoint(cx, cy)
+                    : null
+                return {
+                  text: btn.textContent?.trim() ?? "",
+                  pressed: btn.getAttribute("aria-pressed"),
+                  opacity: Number(style.opacity),
+                  visibility: style.visibility,
+                  x: rect.x,
+                  y: rect.y,
+                  width: rect.width,
+                  height: rect.height,
+                  hittable: !!hit && (hit === btn || btn.contains(hit)),
+                }
+              }
+              const shelfStyle = shelf ? getComputedStyle(shelf) : null
+              const transcriptRect = transcript?.getBoundingClientRect() ?? null
+              const composerRect = composerEl?.getBoundingClientRect() ?? null
+              const active = document.activeElement as HTMLElement | null
+              return {
+                shelf: shelfStyle
+                  ? {
+                      opacity: Number(shelfStyle.opacity),
+                      visibility: shelfStyle.visibility,
+                    }
+                  : null,
+                threadBtn: measureButton(threadBtn),
+                dittoBtn: measureButton(dittoBtn),
+                transcript: transcriptRect
+                  ? {
+                      y: transcriptRect.y,
+                      height: transcriptRect.height,
+                      bottom: transcriptRect.bottom,
+                    }
+                  : null,
+                composer: composerRect
+                  ? {
+                      x: composerRect.x,
+                      y: composerRect.y,
+                      width: composerRect.width,
+                      height: composerRect.height,
+                    }
+                  : null,
+                focusInsideComposer: !!(
+                  active &&
+                  active.closest(
+                    ".connector-composer, .primary-compose-shell, .connector-destination-shelf"
+                  )
+                ),
+              }
+            })
+
+          type GeometrySnapshot = Awaited<ReturnType<typeof readGeometry>>
+
+          const assertButtonsVisible = (
+            phase: string,
+            state: GeometrySnapshot
+          ) => {
+            if (
+              !state.shelf ||
+              state.shelf.visibility !== "visible" ||
+              state.shelf.opacity < 0.99
+            ) {
+              throw new Error(
+                `${phase}: destination shelf is hidden (${JSON.stringify(state.shelf)})`
+              )
+            }
+            for (const [label, btn, expectedText] of [
+              ["thread", state.threadBtn, "Reply in Telegram"],
+              ["ditto", state.dittoBtn, "Ask Ditto privately"],
+            ] as const) {
+              if (
+                !btn ||
+                btn.text !== expectedText ||
+                btn.visibility !== "visible" ||
+                btn.opacity < 0.99 ||
+                btn.width < 43.5 ||
+                btn.height < 43.5 ||
+                !btn.hittable
+              ) {
+                throw new Error(
+                  `${phase}: ${label} button is not stably visible/clickable (${JSON.stringify(btn)})`
+                )
+              }
+            }
+          }
+
+          const assertNoShift = (
+            phase: string,
+            before: GeometrySnapshot,
+            after: GeometrySnapshot
+          ) => {
+            if (
+              !before.transcript ||
+              !after.transcript ||
+              !before.composer ||
+              !after.composer ||
+              !before.threadBtn ||
+              !after.threadBtn ||
+              !before.dittoBtn ||
+              !after.dittoBtn
+            ) {
+              throw new Error(
+                `${phase}: missing geometry (${JSON.stringify({ before, after })})`
+              )
+            }
+            const deltas = {
+              transcriptY: Math.abs(after.transcript.y - before.transcript.y),
+              transcriptHeight: Math.abs(
+                after.transcript.height - before.transcript.height
+              ),
+              composerY: Math.abs(after.composer.y - before.composer.y),
+              composerHeight: Math.abs(
+                after.composer.height - before.composer.height
+              ),
+              threadBtnY: Math.abs(after.threadBtn.y - before.threadBtn.y),
+              dittoBtnY: Math.abs(after.dittoBtn.y - before.dittoBtn.y),
+            }
+            const shifted = Object.entries(deltas).filter(([, d]) => d > 1)
+            if (shifted.length > 0) {
+              throw new Error(
+                `${phase}: layout shifted (${JSON.stringify({ deltas, before, after })})`
+              )
+            }
+          }
+
+          const clickAwayOnTranscript = async () => {
+            const point = await page.evaluate(() => {
+              const scroller = document.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )
+              if (!scroller) return null
+              const rect = scroller.getBoundingClientRect()
+              const interactive =
+                'a, button, img, video, audio, input, textarea, [role="button"]'
+              for (const yRatio of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+                for (const xOffset of [8, rect.width - 8, rect.width / 2]) {
+                  const x = rect.left + xOffset
+                  const y = rect.top + rect.height * yRatio
+                  const el = document.elementFromPoint(x, y)
+                  if (el && scroller.contains(el) && !el.closest(interactive)) {
+                    return { x, y }
+                  }
+                }
+              }
+              return null
+            })
+            if (!point) {
+              throw new Error(
+                "Could not find a non-interactive click-away point in transcript"
+              )
+            }
+            await page.mouse.click(point.x, point.y)
+            await page.waitForTimeout(250)
+          }
+
+          // 1. Initial resting state (no focus in composer)
+          await page.evaluate(() =>
+            (document.activeElement as HTMLElement | null)?.blur()
+          )
+          await page.waitForTimeout(250)
+          const resting = await readGeometry()
+          if (resting.focusInsideComposer) {
+            throw new Error("Resting check did not clear composer focus")
+          }
+          assertButtonsVisible("resting", resting)
+          // Verify the transparent dock overlap above the native composer does
+          // not swallow clicks meant for the bottom of the transcript.
+          const overlapPassesThrough = await page.evaluate(() => {
+            const composer = document.querySelector<HTMLElement>(
+              ".connector-composer"
+            )
+            const scroller = document.querySelector<HTMLElement>(
+              ".connector-chat-scroll"
+            )
+            if (!composer || !scroller) return false
+            const cRect = composer.getBoundingClientRect()
+            const sRect = scroller.getBoundingClientRect()
+            const probeY = Math.min(cRect.top - 12, sRect.bottom - 12)
+            const hit = document.elementFromPoint(
+              cRect.left + cRect.width / 2,
+              probeY
+            )
+            return !!hit && !hit.classList.contains("connector-composer-dock")
+          })
+          if (!overlapPassesThrough) {
+            throw new Error(
+              "Transparent connector-composer-dock overlap intercepted transcript pointer events"
+            )
+          }
+
+          // 2. Focus native Telegram composer -> click away -> explicit blur
+          await page.locator(CONNECTOR_FIELD).focus()
+          await page.waitForTimeout(250)
+          const nativeFocused = await readGeometry()
+          if (!nativeFocused.focusInsideComposer) {
+            throw new Error("Native composer did not receive focus")
+          }
+          assertButtonsVisible("native-focused", nativeFocused)
+          assertNoShift("resting -> native-focused", resting, nativeFocused)
+
+          await clickAwayOnTranscript()
+          const nativeClickedAway = await readGeometry()
+          if (nativeClickedAway.focusInsideComposer) {
+            throw new Error("Clicking transcript did not blur native composer")
+          }
+          assertButtonsVisible("native-click-away", nativeClickedAway)
+          assertNoShift(
+            "native-focused -> click-away",
+            nativeFocused,
+            nativeClickedAway
+          )
+
+          await page.locator(CONNECTOR_FIELD).focus()
+          await page.waitForTimeout(250)
+          await page.evaluate(() =>
+            (document.activeElement as HTMLElement | null)?.blur()
+          )
+          await page.waitForTimeout(250)
+          const nativeBlurred = await readGeometry()
+          assertButtonsVisible("native-blur", nativeBlurred)
+          assertNoShift("native-focused -> blur", nativeFocused, nativeBlurred)
+
+          // 3. Switch directly to "Ask Ditto privately" while blurred, focus
+          //    private composer, then click away and verify no shift.
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .waitFor({ state: "visible" })
+          await page.getByTestId("chat-composer-textarea").focus()
+          await page.waitForTimeout(250)
+          const privateFocused = await readGeometry()
+          if (!privateFocused.focusInsideComposer) {
+            throw new Error("Private composer did not receive focus")
+          }
+          assertButtonsVisible("private-focused", privateFocused)
+
+          await clickAwayOnTranscript()
+          const privateClickedAway = await readGeometry()
+          if (privateClickedAway.focusInsideComposer) {
+            throw new Error("Clicking transcript did not blur private composer")
+          }
+          assertButtonsVisible("private-click-away", privateClickedAway)
+          assertNoShift(
+            "private-focused -> click-away",
+            privateFocused,
+            privateClickedAway
+          )
+          if (
+            !nativeFocused.transcript ||
+            !privateClickedAway.transcript ||
+            Math.abs(
+              privateClickedAway.transcript.height -
+                nativeFocused.transcript.height
+            ) > 1
+          ) {
+            throw new Error(
+              `Transcript height drifted across native/private click-away: ${JSON.stringify({ native: nativeFocused.transcript, private: privateClickedAway.transcript })}`
+            )
+          }
+
+          // 4. Switch directly back to "Reply in Telegram" from the blurred
+          //    private state and confirm the button works immediately.
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          const returnedThread = await readGeometry()
+          assertButtonsVisible("returned-thread", returnedThread)
+          if (returnedThread.threadBtn?.pressed !== "true") {
+            throw new Error(
+              "Reply in Telegram button did not become selected on click"
+            )
+          }
+
+          return {
+            restingTranscriptHeight: resting.transcript?.height,
+            nativeClickedAwayTranscriptHeight:
+              nativeClickedAway.transcript?.height,
+            privateClickedAwayTranscriptHeight:
+              privateClickedAway.transcript?.height,
+            threadBtnY: nativeClickedAway.threadBtn?.y,
+            dittoBtnY: nativeClickedAway.dittoBtn?.y,
+          }
         },
       },
       {

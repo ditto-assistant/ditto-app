@@ -1,9 +1,10 @@
 @import "../styles/variables.css";
 @import "../styles/animations.css";
 
-/* Both destinations reserve the same dock, so switching composers never
-   moves the shared destination control or swaps its buttons under a pointer.
-   Keep unused dock height outside the visible native composer. */
+/* Both destinations reserve the same dock unconditionally, so switching
+   composers or clicking away never hides the destination controls, moves them
+   under a pointer, or shifts the transcript. Keep unused dock height outside
+   the visible native composer and transparent to pointer events. */
 .product-shell .has-inline-connector .connector-composer-dock,
 .product-shell
   .has-inline-connector
@@ -11,7 +12,8 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: var(--connector-composer-space, 86px);
+  flex-shrink: 0;
+  min-height: max(var(--connector-composer-space, 86px), 188px);
   padding-bottom: calc(
     var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
@@ -20,16 +22,24 @@
 
 .product-shell .has-inline-connector .connector-composer-dock {
   padding-bottom: 0;
+  pointer-events: none;
 }
 
 .product-shell .has-inline-connector .connector-composer {
   padding-bottom: calc(
     var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
+  pointer-events: auto;
 }
 
 .product-shell .has-inline-connector {
-  --connector-dock-overlap: 0px;
+  --connector-dock-overlap: max(
+    0px,
+    calc(
+      max(var(--connector-composer-space, 86px), 188px) -
+        var(--connector-native-natural-space, 121px)
+    )
+  );
 }
 
 .product-shell .has-inline-connector .connector-composer-dock,
@@ -60,127 +70,6 @@
   right: 20px;
   bottom: calc(8px + env(safe-area-inset-bottom));
   pointer-events: none;
-  transition:
-    opacity 120ms ease,
-    visibility 0s linear 120ms;
-}
-
-@supports selector(:has(*)) {
-  .connector-destination-shelf {
-    pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-
-.chat-feed-container:has(
-    .connector-composer:focus-within,
-    .primary-compose-shell:focus-within,
-    .connector-destination-shelf:focus-within,
-    .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed,
-    .connector-send-recovery
-  )
-  .connector-destination-shelf {
-  opacity: 1;
-  visibility: visible;
-  /* Reveal is immediate so Tab can land on a choice; hiding waits for the fade. */
-  transition-delay: 0s;
-}
-
-.chat-feed-container.has-inline-connector:not(
-    :has(
-      .connector-composer:focus-within,
-      .primary-compose-shell:focus-within,
-      .connector-destination-shelf:focus-within,
-      .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed,
-      .connector-send-recovery
-    )
-  )
-  .connector-composer-dock,
-.chat-feed-container.has-inline-connector:not(
-    :has(
-      .connector-composer:focus-within,
-      .primary-compose-shell:focus-within,
-      .connector-destination-shelf:focus-within,
-      .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed,
-      .connector-send-recovery
-    )
-  )
-  > .mobile-command-region:not(.is-composer-hidden) {
-  min-height: 0;
-  padding-bottom: env(safe-area-inset-bottom);
-  /* min-height: 0 lets a flex item shrink below its content; keep the idle
-     private caption and input inside the region instead of over the transcript. */
-  flex-shrink: 0;
-}
-
-/* The idle native field must collapse with its dock. The focused selector
-   below restores the destination shelf reserve. */
-.chat-feed-container.has-inline-connector:not(
-    :has(
-      .connector-composer:focus-within,
-      .primary-compose-shell:focus-within,
-      .connector-destination-shelf:focus-within,
-      .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed,
-      .connector-send-recovery
-    )
-  )
-  .connector-composer {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-/* Both focused destinations need the private context row's full dock. A
-   focused/open Memory control retains that dock while the reader inspects it. */
-.product-shell
-  .chat-feed-container.has-inline-connector:has(
-    .connector-composer:focus-within,
-    .primary-compose-shell:focus-within,
-    .connector-destination-shelf:focus-within,
-    .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed,
-    .connector-send-recovery
-  )
-  :is(
-    .connector-composer-dock,
-    .mobile-command-region:not(.is-composer-hidden)
-  ),
-.product-shell:has(
-    .workspace-trigger:focus,
-    .header-memory-drawer[data-active="true"]
-  )
-  .has-inline-connector
-  :is(
-    .connector-composer-dock,
-    .mobile-command-region:not(.is-composer-hidden)
-  ) {
-  min-height: max(var(--connector-composer-space, 86px), 188px);
-}
-
-.product-shell
-  .chat-feed-container.has-inline-connector:has(
-    .connector-composer:focus-within,
-    .primary-compose-shell:focus-within,
-    .connector-destination-shelf:focus-within,
-    .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed,
-    .connector-send-recovery
-  ),
-.product-shell:has(
-    .workspace-trigger:focus,
-    .header-memory-drawer[data-active="true"]
-  )
-  .has-inline-connector {
-  --connector-dock-overlap: max(
-    0px,
-    calc(
-      max(var(--connector-composer-space, 86px), 188px) -
-        var(--connector-native-natural-space, 121px)
-    )
-  );
 }
 
 /* The idle caption is a measured row above the private input. It must not
@@ -1446,15 +1335,6 @@ body.platform-native .settings-apps-content {
     min-width: max-content;
     height: 44px;
     padding-inline: 12px;
-  }
-
-  .artifact-filter-controls {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .artifact-filter-controls button {
-    justify-content: center;
   }
 
   .artifact-file-column > .space-y-3 {

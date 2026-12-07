@@ -3,12 +3,13 @@ import type {
   GitHubRepo,
   GitHubStatus,
 } from "@/api/github"
-import { isEmptyAccountScenario } from "./simulatorScenario"
+import { isEmptyAccountScenario, simulatorScenario } from "./simulatorScenario"
 
 let connected = true
 // Seeded needing re-auth so the "app needs attention" notification path has a
 // GitHub case to render — the source the first version of that feature missed.
-let reauthorizationRequired = true
+// Not in workflow-questions, the demo video account, whose bell stays quiet.
+let reauthorizationRequired = simulatorScenario() !== "workflow-questions"
 // Whether the Ditto Code GitHub App is installed. `null` = the simulated
 // backend predates the installation endpoint (Code mode reads "unverified").
 let installed: boolean | null = true

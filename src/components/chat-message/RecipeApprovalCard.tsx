@@ -36,6 +36,8 @@ import {
   type RecipeWriteSpec,
   type WorkflowAuthoringDecision,
   type WorkflowAuthoringDecisionRequest,
+  type WorkflowOutputRouting,
+  type WorkflowOwner,
   type WorkflowPlan,
   WorkflowPlanSchema,
 } from "@/api/recipes"
@@ -49,6 +51,10 @@ import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import {
+  isWorkflowRoutingValid,
+  WorkflowOwnershipFields,
+} from "@/components/workflows/WorkflowOwnershipFields"
 import {
   ActionRow,
   cardBox,
@@ -129,7 +135,7 @@ export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 const OutlineSchema = z.array(OutlineBlockSchema)
 
 const ProposalScheduleSchema = z.object({
-  runMode: z.enum(["cron", "once"]),
+  runMode: z.enum(["cron", "once", "event"]),
   cronExpr: z.string().optional(),
   runAt: z.string().optional(),
   timezone: z.string().optional(),
@@ -1096,8 +1102,14 @@ export const RecipeApprovalCard: Component<{
     (baseSpec().inputSchema ?? []).filter(
       (p) => p.required && inputValues()[p.name] === undefined
     )
+  const routingInvalid = () =>
+    !spec().runsInChat &&
+    !isWorkflowRoutingValid(routingOverride() ?? spec().outputRouting)
   const blocked = () =>
-    missing().length > 0 || missingInputs().length > 0 || invalidInputs()
+    missing().length > 0 ||
+    missingInputs().length > 0 ||
+    invalidInputs() ||
+    routingInvalid()
 
   // Why Save is unavailable, said beside it (DITTO-1470): a greyed button
   // alone left people asking the assistant what was wrong. Each thing still
@@ -1195,6 +1207,12 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  const [ownerOverride, setOwnerOverride] = createSignal<
+    WorkflowOwner | undefined
+  >(undefined)
+  const [routingOverride, setRoutingOverride] = createSignal<
+    WorkflowOutputRouting | undefined
+  >(undefined)
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -1275,7 +1293,19 @@ export const RecipeApprovalCard: Component<{
     // backend keeps it only while it still assembles into these steps.
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
-    const base = plan ? { ...drafted, plan } : drafted
+    const allowCardOverrides = !drafted.runsInChat
+    const chosenOwner = allowCardOverrides
+      ? (edited?.owner ?? ownerOverride())
+      : undefined
+    const chosenRouting = allowCardOverrides
+      ? (edited?.outputRouting ?? routingOverride())
+      : undefined
+    const withRouting: RecipeWriteSpec = {
+      ...drafted,
+      ...(chosenOwner ? { owner: chosenOwner } : {}),
+      ...(chosenRouting ? { outputRouting: chosenRouting } : {}),
+    }
+    const base = plan ? { ...withRouting, plan } : withRouting
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -1556,7 +1586,12 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
+    const summary =
+      cronSummary(s) ??
+      s.summary ??
+      (s.runMode === "event"
+        ? t(msg("Runs when an event arrives"))
+        : t(msg("Runs on a schedule")))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary
@@ -1569,7 +1604,9 @@ export const RecipeApprovalCard: Component<{
     if (!s) return null
     if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear")
       return null
-    return (s.recurring ?? s.runMode === "cron") ? "recurring" : "once"
+    return (s.recurring ?? (s.runMode === "cron" || s.runMode === "event"))
+      ? "recurring"
+      : "once"
   }
 
   // reconcileSchedule brings the workflow's trigger row in line with what the
@@ -2107,6 +2144,30 @@ export const RecipeApprovalCard: Component<{
                   <For each={implications()}>{(line) => <li>{line}</li>}</For>
                 </ul>
               </div>
+            </Show>
+
+            <Show
+              when={
+                state() !== "applied" &&
+                state() !== "cancelled" &&
+                state() !== "superseded" &&
+                !spec().runsInChat
+              }
+            >
+              <WorkflowOwnershipFields
+                compact
+                owner={ownerOverride() ?? spec().owner ?? undefined}
+                outputRouting={
+                  routingOverride() ?? spec().outputRouting ?? undefined
+                }
+                onChangeOwner={setOwnerOverride}
+                onChangeRouting={setRoutingOverride}
+                disabled={
+                  authoringRequestPending() ||
+                  decisionPending() ||
+                  statusBlocked()
+                }
+              />
             </Show>
 
             <Show

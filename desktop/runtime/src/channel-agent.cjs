@@ -1,6 +1,48 @@
 const http = require("node:http")
 const crypto = require("node:crypto")
-const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs")
+const {
+  normalizeAccounts,
+  resolveTargetAccount,
+  serviceCapability,
+} = require("./account-mux.cjs")
+
+function normalizeSizeBytes(record) {
+  const raw = record.size !== undefined ? record.size : record.sizeBytes
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && raw.trim()
+        ? Number(raw)
+        : Number.NaN
+  return Number.isFinite(num) && num >= 0 ? num : 0
+}
+
+function projectSlackAttachment(att) {
+  if (!att || typeof att !== "object") return null
+  return {
+    id: typeof att.id === "string" ? att.id : "",
+    filename: typeof att.filename === "string" ? att.filename : "",
+    contentType: typeof att.contentType === "string" ? att.contentType : "",
+    sizeBytes: normalizeSizeBytes(att),
+    downloadedOnDisk: Boolean(att.downloadedOnDisk),
+  }
+}
+
+function projectSlackFile(file) {
+  if (!file || typeof file !== "object") return null
+  return {
+    id: typeof file.id === "string" ? file.id : "",
+    accountId: typeof file.accountId === "string" ? file.accountId : "",
+    channelIds: Array.isArray(file.channelIds) ? file.channelIds : [],
+    filename: typeof file.filename === "string" ? file.filename : "",
+    title: typeof file.title === "string" ? file.title : "",
+    contentType: typeof file.contentType === "string" ? file.contentType : "",
+    filetype: typeof file.filetype === "string" ? file.filetype : "",
+    sizeBytes: normalizeSizeBytes(file),
+    createdAt: typeof file.createdAt === "string" ? file.createdAt : "",
+    downloadedOnDisk: Boolean(file.downloadedOnDisk),
+  }
+}
 
 // Per-task loopback bridge for Ditto Local chat agent tools (starting with
 // Discord; generic by service so Telegram and other local chat apps can plug in
@@ -165,6 +207,13 @@ async function startChannelAgent({
               content: msg.content || "",
               timestamp: msg.timestamp || "",
               replyToId: msg.replyToId || "",
+              ...(service === "slack" && Array.isArray(msg.attachments)
+                ? {
+                    attachments: msg.attachments
+                      .map(projectSlackAttachment)
+                      .filter(Boolean),
+                  }
+                : {}),
               author: msg.author
                 ? {
                     id: msg.author.id || "",
@@ -177,8 +226,83 @@ async function startChannelAgent({
           }
           break
         }
+        case "search_messages": {
+          if (service !== "slack") {
+            throw new Error(`Local message search is not supported for ${service}.`)
+          }
+          const query = typeof input.query === "string" ? input.query.trim() : ""
+          if (!query) throw new Error("query is required.")
+          const status = await channelRuntime.call("status", service)
+          const target = resolveTargetAccount(service, input.accountId, status)
+          const limit =
+            Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100
+              ? input.limit
+              : 30
+          const hits = await channelRuntime.call("search", service, query, {
+            accountId: target.accountId,
+            channelId: typeof input.channelId === "string" ? input.channelId : "",
+            limit,
+          })
+          result = {
+            service,
+            accountId: target.accountId,
+            query,
+            results: (Array.isArray(hits) ? hits : []).map((hit) => ({
+              id: hit.id || "",
+              channelId: hit.channelId || "",
+              channelTitle: hit.channelTitle || "",
+              channelKind: hit.channelKind || "channel",
+              workspaceName: hit.workspaceName || "",
+              content: hit.content || "",
+              timestamp: hit.timestamp || "",
+              replyToId: hit.replyToId || "",
+              author: hit.author
+                ? {
+                    id: hit.author.id || "",
+                    displayName: hit.author.displayName || "",
+                    handle: hit.author.handle || "",
+                    isSelf: Boolean(hit.author.isSelf),
+                  }
+                : null,
+              attachments: Array.isArray(hit.attachments)
+                ? hit.attachments.map(projectSlackAttachment).filter(Boolean)
+                : [],
+            })),
+          }
+          break
+        }
+        case "list_files": {
+          if (service !== "slack") {
+            throw new Error(`Local file listing is not supported for ${service}.`)
+          }
+          const status = await channelRuntime.call("status", service)
+          const target = resolveTargetAccount(service, input.accountId, status)
+          const limit =
+            Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 200
+              ? input.limit
+              : 50
+          const files = await channelRuntime.call("files", service, {
+            accountId: target.accountId,
+            channelId: typeof input.channelId === "string" ? input.channelId : "",
+            downloadedOnly: Boolean(input.downloadedOnly),
+            limit,
+          })
+          result = {
+            service,
+            accountId: target.accountId,
+            files: (Array.isArray(files) ? files : [])
+              .map(projectSlackFile)
+              .filter(Boolean),
+          }
+          break
+        }
         case "send_message":
         case "reply_message": {
+          if (serviceCapability(service)?.readOnly) {
+            throw new Error(
+              "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud.",
+            )
+          }
           const isReply = input.action === "reply_message"
           if (typeof input.channelId !== "string" || !input.channelId.trim()) {
             throw new Error("channelId is required.")

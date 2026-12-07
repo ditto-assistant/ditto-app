@@ -1,12 +1,16 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
+import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import ChatAppsSection from "./ChatAppsSection"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
 import {
   CHAT_APPS_PREFS_STORAGE_KEY,
+  chatAppOrder,
   hydrateChatAppsPrefsForTests,
   resetChatAppsPrefsForTests,
 } from "./chatAppsPrefs"
@@ -127,7 +131,13 @@ describe("ChatAppsSection", () => {
 
   afterEach(cleanup)
 
-  it("defaults to compact icon-only tile view and toggles visible labels on/off", () => {
+  it("always renders compact icon-only tiles with no label toggle button", () => {
+    localStorage.setItem(
+      CHAT_APPS_PREFS_STORAGE_KEY,
+      JSON.stringify({ showLabels: true, hiddenApps: [] })
+    )
+    hydrateChatAppsPrefsForTests()
+
     render(() => (
       <ContextMenuProvider>
         <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
@@ -152,24 +162,15 @@ describe("ChatAppsSection", () => {
       screen.getByRole("img", { name: "120 unread messages" })
     ).toHaveTextContent("99+")
 
-    // Toggle labels on.
-    const labelToggle = screen.getByTestId("apps-toggle-labels")
-    expect(labelToggle).toHaveAttribute("aria-pressed", "false")
-    fireEvent.click(labelToggle)
-    flush()
-
-    expect(labelToggle).toHaveAttribute("aria-pressed", "true")
-    expect(list).toHaveAttribute("data-labels", "shown")
-    const labels = [...list.querySelectorAll(".bot-app-tile__label")].map(
-      (el) => el.textContent
+    // Label toggle button is removed while the edit/settings toggle remains.
+    expect(screen.queryByTestId("apps-toggle-labels")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /(hide|show) app labels/i })
+    ).toBeNull()
+    expect(screen.getByTestId("apps-edit-toggle")).toHaveAttribute(
+      "aria-label",
+      "Edit apps"
     )
-    expect(labels).toEqual(["Telegram", "Discord", "Slack", "Claude", "Codex"])
-
-    // Toggle labels back off.
-    fireEvent.click(labelToggle)
-    flush()
-    expect(list).toHaveAttribute("data-labels", "hidden")
-    expect(list.querySelectorAll(".bot-app-tile__label")).toHaveLength(0)
   })
 
   it("renders ChatGPT/OpenAI icon for Codex and Claude's brand color for Claude", () => {
@@ -340,5 +341,451 @@ describe("ChatAppsSection", () => {
     expect(
       screen.getByRole("button", { name: /Telegram/ })
     ).not.toHaveAttribute("aria-current")
+  })
+
+  it("lets desktop users enter edit mode with drag handles, drag tiles to reorder with a visible drop target, and persist across reload", () => {
+    const view = render(() => (
+      <ContextMenuProvider>
+        <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+      </ContextMenuProvider>
+    ))
+
+    const list = screen.getByRole("list", { name: "Apps" })
+    const tileKeys = () =>
+      [...list.querySelectorAll(".bot-app-tile")].map((el) =>
+        el.getAttribute("data-app-key")
+      )
+
+    expect(tileKeys()).toEqual([
+      "provider:telegram",
+      "provider:discord",
+      "provider:slack",
+      "agent:ai-claude",
+      "agent:ai-codex",
+    ])
+
+    // Enter desktop edit mode: tiles expose drag affordances and minus badges.
+    fireEvent.click(screen.getByTestId("apps-edit-toggle"))
+    flush()
+    expect(screen.getAllByTestId("apps-drag-handle")).toHaveLength(5)
+    expect(screen.getAllByTestId("apps-hide-tile")).toHaveLength(5)
+
+    // Assign measurable geometry to the 5 grid slots (single row, 40px tiles, 8px gap).
+    const items = [
+      ...list.querySelectorAll<HTMLElement>("[data-app-slot-index]"),
+    ]
+    items.forEach((item, idx) => {
+      const left = idx * 48
+      vi.spyOn(item, "getBoundingClientRect").mockReturnValue({
+        left,
+        top: 0,
+        right: left + 40,
+        bottom: 40,
+        width: 40,
+        height: 40,
+        x: left,
+        y: 0,
+        toJSON: () => ({}),
+      })
+    })
+
+    // Drag Codex (slot 4, x=192..232) to Telegram's slot (slot 0, x=0..40).
+    const codexTile = screen.getByRole("button", { name: "Reorder Codex" })
+    codexTile.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        button: 0,
+        clientX: 212,
+        clientY: 20,
+      })
+    )
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        clientX: 20,
+        clientY: 20,
+      })
+    )
+    flush()
+
+    // While dragging: visible drop target slot and lifted floating ghost render.
+    const dropTarget = list.querySelector("[data-drop-target]")
+    expect(dropTarget).not.toBeNull()
+    expect(dropTarget).toHaveAttribute("data-app-key", "agent:ai-codex")
+    expect(screen.getByTestId("apps-drag-ghost")).toHaveAttribute(
+      "data-app-key",
+      "agent:ai-codex"
+    )
+    expect(tileKeys()).toEqual([
+      "agent:ai-codex",
+      "provider:telegram",
+      "provider:discord",
+      "provider:slack",
+      "agent:ai-claude",
+    ])
+
+    // Release commits and persists the new order.
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        clientX: 20,
+        clientY: 20,
+      })
+    )
+    flush()
+
+    expect(screen.queryByTestId("apps-drag-ghost")).toBeNull()
+    expect(chatAppOrder()).toEqual([
+      "agent:ai-codex",
+      "provider:telegram",
+      "provider:discord",
+      "provider:slack",
+      "agent:ai-claude",
+    ])
+
+    // Survives remount / reload from storage while keeping hidden labels & solid tiles.
+    view.unmount()
+    hydrateChatAppsPrefsForTests()
+    render(() => (
+      <ContextMenuProvider>
+        <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+      </ContextMenuProvider>
+    ))
+    const reloadedList = screen.getByRole("list", { name: "Apps" })
+    expect(reloadedList).toHaveAttribute("data-labels", "hidden")
+    expect(reloadedList).toHaveAttribute("data-tile-style", "solid")
+    expect(
+      [...reloadedList.querySelectorAll(".bot-app-tile")].map((el) =>
+        el.getAttribute("data-app-key")
+      )
+    ).toEqual([
+      "agent:ai-codex",
+      "provider:telegram",
+      "provider:discord",
+      "provider:slack",
+      "agent:ai-claude",
+    ])
+  })
+
+  it("supports keyboard reordering in edit mode and cancels in-flight drags on Escape", () => {
+    render(() => (
+      <ContextMenuProvider>
+        <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+      </ContextMenuProvider>
+    ))
+
+    const list = screen.getByRole("list", { name: "Apps" })
+    const tileKeys = () =>
+      [...list.querySelectorAll(".bot-app-tile")].map((el) =>
+        el.getAttribute("data-app-key")
+      )
+
+    fireEvent.click(screen.getByTestId("apps-edit-toggle"))
+    flush()
+
+    // Keyboard ArrowRight moves Telegram one slot right.
+    const telegram = screen.getByRole("button", { name: "Reorder Telegram" })
+    fireEvent.keyDown(telegram, { key: "ArrowRight" })
+    flush()
+    expect(tileKeys()).toEqual([
+      "provider:discord",
+      "provider:telegram",
+      "provider:slack",
+      "agent:ai-claude",
+      "agent:ai-codex",
+    ])
+
+    // Start dragging Discord, move over Codex, then press Escape to cancel.
+    const items = [
+      ...list.querySelectorAll<HTMLElement>("[data-app-slot-index]"),
+    ]
+    items.forEach((item, idx) => {
+      const left = idx * 48
+      vi.spyOn(item, "getBoundingClientRect").mockReturnValue({
+        left,
+        top: 0,
+        right: left + 40,
+        bottom: 40,
+        width: 40,
+        height: 40,
+        x: left,
+        y: 0,
+        toJSON: () => ({}),
+      })
+    })
+
+    const discord = screen.getByRole("button", { name: "Reorder Discord" })
+    discord.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerId: 7,
+        pointerType: "mouse",
+        button: 0,
+        clientX: 20,
+        clientY: 20,
+      })
+    )
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 7,
+        pointerType: "mouse",
+        clientX: 210,
+        clientY: 20,
+      })
+    )
+    flush()
+    expect(screen.getByTestId("apps-drag-ghost")).toBeVisible()
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    )
+    flush()
+    expect(screen.queryByTestId("apps-drag-ghost")).toBeNull()
+    expect(tileKeys()).toEqual([
+      "provider:discord",
+      "provider:telegram",
+      "provider:slack",
+      "agent:ai-claude",
+      "agent:ai-codex",
+    ])
+
+    // Second Escape exits edit mode.
+    const exitEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(exitEscape)
+    flush()
+    expect(exitEscape.defaultPrevented).toBe(true)
+    expect(screen.getByTestId("apps-edit-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+
+    // After exiting edit mode, the Escape listener must be detached so later
+    // Escape presses are not intercepted.
+    const postExitEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(postExitEscape)
+    expect(postExitEscape.defaultPrevented).toBe(false)
+  })
+
+  it("supports iOS-style mobile press-and-hold edit mode, drag reorder, minus badge, Done and tap-outside exit", () => {
+    vi.useFakeTimers()
+    try {
+      const outsideClick = vi.fn()
+      render(() => (
+        <ContextMenuProvider>
+          <div>
+            <ChatAppsSection
+              apps={sampleMessagingApps}
+              aiApps={sampleAIApps}
+              mobile
+            />
+            <button
+              type="button"
+              data-testid="outside-area"
+              onClick={outsideClick}
+            >
+              Outside
+            </button>
+          </div>
+        </ContextMenuProvider>
+      ))
+
+      const makeTouchPointer = (
+        type: string,
+        init: { pointerId: number; clientX: number; clientY: number }
+      ) => {
+        const event = new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: init.pointerId,
+          pointerType: "touch",
+          isPrimary: true,
+          clientX: init.clientX,
+          clientY: init.clientY,
+        })
+        Object.defineProperty(event, "pointerType", { value: "touch" })
+        Object.defineProperty(event, "isPrimary", { value: true })
+        return event
+      }
+
+      const section = screen.getByRole("region", { name: "Apps" })
+      expect(section).toHaveAttribute("data-mobile", "")
+      expect(section).not.toHaveAttribute("data-editing")
+
+      // Press and hold Telegram enters mobile wiggle/edit mode without opening Telegram.
+      const telegram = screen.getByRole("button", { name: /Telegram/ })
+      telegram.dispatchEvent(
+        makeTouchPointer("pointerdown", {
+          pointerId: 10,
+          clientX: 24,
+          clientY: 24,
+        })
+      )
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      flush()
+
+      expect(section).toHaveAttribute("data-editing", "")
+      expect(screen.getByTestId("apps-edit-toggle")).toHaveTextContent("Done")
+      expect(screen.getAllByTestId("apps-hide-tile")).toHaveLength(5)
+      // Mobile relies on iOS wiggle state rather than desktop grip pills.
+      expect(screen.queryByTestId("apps-drag-handle")).toBeNull()
+
+      // Lifting finger + trailing synthetic click must not drill in or exit edit mode.
+      window.dispatchEvent(
+        makeTouchPointer("pointerup", {
+          pointerId: 10,
+          clientX: 24,
+          clientY: 24,
+        })
+      )
+      fireEvent.click(telegram)
+      flush()
+      expect(sidebarDrill()).toBeNull()
+      expect(section).toHaveAttribute("data-editing", "")
+
+      // Drag Slack (slot 2) to slot 0 on mobile.
+      const list = screen.getByRole("list", { name: "Apps" })
+      const items = [
+        ...list.querySelectorAll<HTMLElement>("[data-app-slot-index]"),
+      ]
+      items.forEach((item, idx) => {
+        const left = idx * 60
+        vi.spyOn(item, "getBoundingClientRect").mockReturnValue({
+          left,
+          top: 0,
+          right: left + 48,
+          bottom: 48,
+          width: 48,
+          height: 48,
+          x: left,
+          y: 0,
+          toJSON: () => ({}),
+        })
+      })
+
+      const slack = screen.getByRole("button", { name: "Reorder Slack" })
+      slack.dispatchEvent(
+        makeTouchPointer("pointerdown", {
+          pointerId: 11,
+          clientX: 144,
+          clientY: 24,
+        })
+      )
+      window.dispatchEvent(
+        makeTouchPointer("pointermove", {
+          pointerId: 11,
+          clientX: 24,
+          clientY: 24,
+        })
+      )
+      window.dispatchEvent(
+        makeTouchPointer("pointerup", {
+          pointerId: 11,
+          clientX: 24,
+          clientY: 24,
+        })
+      )
+      flush()
+
+      expect(
+        [...list.querySelectorAll(".bot-app-tile")].map((el) =>
+          el.getAttribute("data-app-key")
+        )
+      ).toEqual([
+        "provider:slack",
+        "provider:telegram",
+        "provider:discord",
+        "agent:ai-claude",
+        "agent:ai-codex",
+      ])
+
+      // Tapping the minus badge hides Discord while staying in edit mode.
+      fireEvent.click(screen.getByRole("button", { name: "Hide Discord" }))
+      flush()
+      expect(screen.getByTestId("apps-hidden-area")).toBeVisible()
+      expect(section).toHaveAttribute("data-editing", "")
+
+      // Tapping outside exits mobile edit mode and suppresses accidental outside click.
+      const outside = screen.getByTestId("outside-area")
+      outside.dispatchEvent(
+        makeTouchPointer("pointerdown", {
+          pointerId: 12,
+          clientX: 200,
+          clientY: 400,
+        })
+      )
+      fireEvent.click(outside)
+      flush()
+      expect(section).not.toHaveAttribute("data-editing")
+      expect(outsideClick).not.toHaveBeenCalled()
+
+      // After exiting mobile edit mode, the outside pointerdown listener must
+      // be detached so subsequent taps outside work normally.
+      vi.advanceTimersByTime(450)
+      outside.dispatchEvent(
+        makeTouchPointer("pointerdown", {
+          pointerId: 14,
+          clientX: 200,
+          clientY: 400,
+        })
+      )
+      fireEvent.click(outside)
+      flush()
+      expect(outsideClick).toHaveBeenCalledTimes(1)
+
+      // Re-entering via long press and exiting with Done works cleanly too.
+      const slackBtn = screen.getByRole("button", { name: /Slack/ })
+      slackBtn.dispatchEvent(
+        makeTouchPointer("pointerdown", {
+          pointerId: 13,
+          clientX: 24,
+          clientY: 24,
+        })
+      )
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      flush()
+      expect(section).toHaveAttribute("data-editing", "")
+      fireEvent.click(screen.getByTestId("apps-edit-toggle"))
+      flush()
+      expect(section).not.toHaveAttribute("data-editing")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("disables wiggle animation for prefers-reduced-motion users while preserving static edit styling", () => {
+    const css = readFileSync(
+      resolve("src/components/shell/BotSidebar.css"),
+      "utf8"
+    )
+    expect(css).toContain("@keyframes bot-app-wiggle")
+    expect(css).toMatch(
+      /\.bot-chat-apps\[data-editing\]\[data-mobile\]\s+\.bot-app-tile-wrap\s*\{[^}]*animation:\s*bot-app-wiggle/
+    )
+    const reducedMotionMatch = css.match(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/
+    )
+    expect(reducedMotionMatch).not.toBeNull()
+    const reducedMotionBlock = reducedMotionMatch![1]
+    expect(reducedMotionBlock).toContain(
+      ".bot-chat-apps[data-editing][data-mobile] .bot-app-tile-wrap"
+    )
+    expect(reducedMotionBlock).toContain("animation: none")
   })
 })

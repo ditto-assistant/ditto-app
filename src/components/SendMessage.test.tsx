@@ -102,6 +102,7 @@ const homePlacement = vi.hoisted(() => ({
 }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
+const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
@@ -109,7 +110,9 @@ vi.mock("@/hooks/useFeatures", () => ({
       : (key === "gen_ui" && localCards.enabled) ||
         (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
-        (key === "agent_mentions" && agentMentionsFeature.enabled),
+        (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+        (key === "composer_scroll_follow" &&
+          composerScrollFollowFeature.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -1158,21 +1161,83 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
   ),
 }))
 
+const mockLiveDictationPayload = vi.hoisted(() => ({
+  text: null as string | null,
+}))
+
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
     dictation?: boolean
+    initialText?: string
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
+    onLiveText?: (text: string) => void
+    onDictationComplete?: (finalText: string) => void
+    onDictationSend?: (finalText: string) => void
+    sendDisabled?: boolean
+    onRestoreText?: (text: string) => void
     onCancel: () => void
   }) => (
     <div
       data-testid="inline-voice-recorder"
       data-dictation={props.dictation ? "true" : undefined}
+      data-initial-text={props.initialText}
+      data-send-disabled={props.sendDisabled ? "true" : "false"}
     >
       <button
         aria-label="Mock transcribe voice recording"
         onClick={() => props.onTranscribe("Transcribed voice message")}
+      />
+      <button
+        aria-label="Mock stream live dictation"
+        onClick={() =>
+          props.onLiveText?.(
+            mockLiveDictationPayload.text ??
+              (props.initialText
+                ? `${props.initialText} live words`
+                : "live words")
+          )
+        }
+      />
+      <button
+        aria-label="Mock complete live dictation"
+        onClick={() =>
+          props.onDictationComplete?.(
+            props.initialText
+              ? `${props.initialText} live words.`
+              : "live words."
+          )
+        }
+      />
+      <button
+        aria-label="Mock complete live dictation with trailing wrap-up"
+        onClick={() =>
+          props.onDictationComplete?.(
+            props.initialText
+              ? `${props.initialText} live words and trailing wrap up.`
+              : "live words and trailing wrap up."
+          )
+        }
+      />
+      <button
+        aria-label="Mock send live dictation now"
+        onClick={() =>
+          props.onDictationSend?.(
+            props.initialText
+              ? `${props.initialText} sent right away.`
+              : "sent right away."
+          )
+        }
+      />
+      <button
+        aria-label="Mock cancel live dictation"
+        onClick={() => {
+          if (props.initialText !== undefined) {
+            props.onRestoreText?.(props.initialText)
+          }
+          props.onCancel()
+        }}
       />
       <button
         aria-label="Mock attach voice recording"
@@ -6240,14 +6305,317 @@ describe("SendMessage", () => {
       mockMessage[1]("Existing draft")
       renderSendMessage()
       fireEvent.click(screen.getByLabelText("Dictate message"))
+      const recorder = screen.getByTestId("inline-voice-recorder")
+      const composerFrame = recorder.closest(".composer-form-body")
+      expect(recorder).toHaveAttribute("data-dictation", "true")
+      expect(composerFrame).toHaveAttribute("data-voice-recording", "true")
+      expect(composerFrame).toHaveAttribute("data-voice-dictating", "true")
+      expect(composerFrame).toHaveAttribute("data-composer-expanded", "true")
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Existing draft live words")
+      fireEvent.click(screen.getByLabelText("Mock complete live dictation"))
+      expect(mockMessage[0]()).toBe("Existing draft live words.")
+      expect(composerFrame).not.toHaveAttribute("data-voice-dictating")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("wraps up trailing words smoothly after Stop and flushes the full text if submitted mid-wrap-up", () => {
+      vi.useFakeTimers()
+      try {
+        mockMessage[1]("Draft")
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(mockMessage[0]()).toBe("Draft live words")
+
+        fireEvent.click(
+          screen.getByLabelText(
+            "Mock complete live dictation with trailing wrap-up"
+          )
+        )
+        flush()
+
+        // Normal composer bar returns immediately while trailing words stream in
+        expect(
+          screen.queryByTestId("inline-voice-recorder")
+        ).not.toBeInTheDocument()
+        expect(mockMessage[0]()).toBe("Draft live words and")
+
+        vi.advanceTimersByTime(60)
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and trailing")
+
+        vi.advanceTimersByTime(300)
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and trailing wrap up.")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels dictation wrap-up without overwriting same-scope programmatic edits", async () => {
+      vi.useFakeTimers()
+      try {
+        mockMessage[1]("Draft")
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        fireEvent.click(
+          screen.getByLabelText(
+            "Mock complete live dictation with trailing wrap-up"
+          )
+        )
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and")
+
+        // Simulate a same-scope programmatic composer write (e.g. mention insertion)
+        // occurring while the wrap-up timer is still running.
+        mockMessage[1]("Draft live words and @repo/backend ")
+        flush()
+
+        // Submitting before the wrap-up timer completes must not overwrite the
+        // programmatic edit with the stale dictation target.
+        const sendBtn = screen.getByLabelText("Send message")
+        fireEvent.click(sendBtn)
+        flush()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(mockPrompt).toHaveBeenCalled()
+        expect(mockPrompt.mock.calls.at(-1)?.[0]?.input?.[0]?.content).toBe(
+          "Draft live words and @repo/backend "
+        )
+
+        // Ensure a second programmatic edit during wrap-up is also preserved
+        // when the wrap-up timer itself ticks.
+        mockMessage[1]("Draft")
+        flush()
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        fireEvent.click(
+          screen.getByLabelText(
+            "Mock complete live dictation with trailing wrap-up"
+          )
+        )
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and")
+
+        mockMessage[1]("Draft live words and @repo/ditto-app ")
+        flush()
+        vi.advanceTimersByTime(300)
+        flush()
+        expect(mockMessage[0]()).toBe("Draft live words and @repo/ditto-app ")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("forwards composer send-blocked state to InlineVoiceRecorder sendDisabled", () => {
+      mockIsAuthLoading[1](true)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
       expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
-        "data-dictation",
+        "data-send-disabled",
         "true"
       )
-      fireEvent.click(screen.getByLabelText("Mock transcribe voice recording"))
-      expect(mockMessage[0]()).toContain("Existing draft")
-      expect(mockMessage[0]()).toContain("Transcribed voice message")
+
+      mockIsAuthLoading[1](false)
+      flush()
+      expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
+        "data-send-disabled",
+        "false"
+      )
+    })
+
+    it("sends immediately when Send Now is clicked during live dictation", async () => {
+      mockMessage[1]("Draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock send live dictation now"))
+      flush()
+
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+    })
+
+    it("restores the existing draft when live dictation is canceled", () => {
+      mockMessage[1]("Keep me")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Keep me live words")
+      fireEvent.click(screen.getByLabelText("Mock cancel live dictation"))
+      expect(mockMessage[0]()).toBe("Keep me")
+    })
+
+    it("cancels live dictation without overwriting another thread's draft on thread switch", () => {
+      mockActiveThreadId[1]("thread-a")
+      mockMessage[1]("Thread A draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+
+      // Switch to thread B which already has its own draft
+      mockActiveThreadId[1]("thread-b")
+      mockMessage[1]("Thread B draft")
+      flush()
+
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      expect(mockMessage[0]()).toBe("Thread B draft")
+    })
+
+    it("makes the composer readonly and blocks Enter/form submit while live dictating", () => {
+      mockMessage[1]("Draft")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+      expect(mockMessage[0]()).toBe("Draft live words")
+
+      const editor = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      expect(editor.readOnly).toBe(true)
+
+      fireEvent.keyDown(editor, { key: "Enter" })
+      const form = editor.closest("form")
+      if (form) fireEvent.submit(form)
+      flush()
+
       expect(mockPrompt).not.toHaveBeenCalled()
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+    })
+
+    it("scroll-follow stays off by default when composer_scroll_follow flag is disabled", () => {
+      composerScrollFollowFeature.enabled = false
+      mockLiveDictationPayload.text = "Long dictated sentence ".repeat(30)
+      try {
+        renderSendMessage()
+        const editor = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        let scrollTop = 0
+        Object.defineProperty(editor, "clientHeight", {
+          configurable: true,
+          get: () => 200,
+        })
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: () => 520,
+        })
+        Object.defineProperty(editor, "scrollTop", {
+          configurable: true,
+          get: () => scrollTop,
+          set: (next: number) => {
+            scrollTop = next
+          },
+        })
+
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(0)
+      } finally {
+        mockLiveDictationPayload.text = null
+      }
+    })
+
+    it("follows long dictated text to the bottom, stops on user scroll-up, resumes on bottom or restart, and keeps short prompts untouched", () => {
+      composerScrollFollowFeature.enabled = true
+      try {
+        renderSendMessage()
+        const editor = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const formBody = editor.closest(".composer-form-body")
+
+        let clientHeight = 44
+        let scrollHeight = 44
+        let scrollTop = 0
+        let scrollTopWrites = 0
+
+        Object.defineProperty(editor, "clientHeight", {
+          configurable: true,
+          get: () => clientHeight,
+        })
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: () => scrollHeight,
+        })
+        Object.defineProperty(editor, "scrollTop", {
+          configurable: true,
+          get: () => scrollTop,
+          set: (next: number) => {
+            scrollTopWrites += 1
+            const maxScroll = Math.max(0, scrollHeight - clientHeight)
+            scrollTop = Math.max(0, Math.min(maxScroll, next))
+          },
+        })
+
+        // 1. Short prompt does not change layout or write scrollTop
+        editor.value = "Quick note"
+        editor.setSelectionRange(editor.value.length, editor.value.length)
+        fireEvent.input(editor)
+        expect(scrollTop).toBe(0)
+        expect(scrollTopWrites).toBe(0)
+        expect(formBody).toHaveAttribute("data-composer-expanded", "false")
+
+        // 2. Typed text at the end of an overflowing box keeps the caret visible
+        clientHeight = 200
+        scrollHeight = 420
+        editor.value = "Typed line ".repeat(35)
+        editor.setSelectionRange(editor.value.length, editor.value.length)
+        fireEvent.input(editor)
+        expect(scrollTop).toBe(220)
+
+        // Typing in the middle of the text does not jump to the bottom
+        scrollTop = 30
+        editor.setSelectionRange(5, 5)
+        scrollHeight = 450
+        fireEvent.input(editor)
+        expect(scrollTop).toBe(30)
+
+        // 3. Long live dictation scrolls so the latest words stay visible
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        scrollHeight = 520
+        mockLiveDictationPayload.text = `${editor.value} dictated words one`
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(320)
+
+        // 4. User scrolls up on purpose to read earlier text: stop following
+        scrollTop = 40
+        fireEvent.scroll(editor)
+        scrollHeight = 600
+        mockLiveDictationPayload.text = `${mockLiveDictationPayload.text} dictated words two`
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(40)
+
+        // 5. Returning to the bottom resumes following
+        scrollTop = 400
+        fireEvent.scroll(editor)
+        scrollHeight = 680
+        mockLiveDictationPayload.text = `${mockLiveDictationPayload.text} dictated words three`
+        fireEvent.click(screen.getByLabelText("Mock stream live dictation"))
+        expect(scrollTop).toBe(480)
+
+        // 6. Scroll up again, cancel dictation, then start speaking again -> resumes following
+        scrollTop = 20
+        fireEvent.scroll(editor)
+        fireEvent.click(screen.getByLabelText("Mock cancel live dictation"))
+        fireEvent.click(screen.getByLabelText("Dictate message"))
+        expect(scrollTop).toBe(480)
+      } finally {
+        composerScrollFollowFeature.enabled = false
+        mockLiveDictationPayload.text = null
+      }
     })
 
     it("renders the send button when draft text is present", () => {

@@ -97,7 +97,7 @@ const csv = (s: string) =>
 interface FormState {
   name: string
   description: string
-  triggerType: "cron" | "once"
+  triggerType: "cron" | "once" | "event"
   cronExpr: string
   timezone: string
   runAt: string
@@ -923,7 +923,7 @@ export const AutomationForm: Component<{
                 onChange={(e) =>
                   setField(
                     "triggerType",
-                    e.currentTarget.value as "cron" | "once"
+                    e.currentTarget.value as "cron" | "once" | "event"
                   )
                 }
               >
@@ -932,6 +932,9 @@ export const AutomationForm: Component<{
                 </option>
                 <option class={optionClass} value="once">
                   <T>Once</T>
+                </option>
+                <option class={optionClass} value="event">
+                  <T>Event / webhook</T>
                 </option>
               </select>
             )}

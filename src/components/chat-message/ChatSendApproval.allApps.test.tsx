@@ -9,6 +9,7 @@ import {
 import { flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import {
   parseToolApprovalProposal,
@@ -279,11 +280,13 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     api.get.mockReset()
     api.approve.mockReset()
     api.reject.mockReset()
+    clearHydratedChatCardStates()
     clearAllGenUIDrafts()
   })
 
   afterEach(() => {
     cleanup()
+    clearHydratedChatCardStates()
     clearAllGenUIDrafts()
   })
 

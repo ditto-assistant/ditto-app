@@ -141,6 +141,7 @@ function createComputerLiveHost({
   focusApp = () => {},
   notify = () => {},
   logError = () => {},
+  onPermissionsChange,
   // Test seams; the extracted runtime modules by default.
   modules = {},
 }) {
@@ -211,11 +212,35 @@ function createComputerLiveHost({
 
   const computer =
     modules.computer ?? new ComputerService({ dataDir: userDataDir })
+  let lastReportedPermissions = null
+  const reportPermissions = (status) => {
+    if (typeof onPermissionsChange !== "function") return
+    if (status?.probeError === true || status?.permissionsChecked === false) {
+      // Transient permissions_status query failure: preserve last known capabilities.
+      return
+    }
+    if (!status || status.running !== true) {
+      if (lastReportedPermissions !== null) {
+        lastReportedPermissions = null
+        onPermissionsChange(null)
+      }
+      return
+    }
+    const key = `${status.accessibility === true}:${status.screenRecording === true}`
+    if (key === lastReportedPermissions) return
+    lastReportedPermissions = key
+    onPermissionsChange({
+      accessibility: status.accessibility === true,
+      screenRecording: status.screenRecording === true,
+      checkedAt: new Date().toISOString(),
+    })
+  }
   computer.onChange = (status) => {
     if (!status.enabled) {
       stopComputerSession("computer-disabled")
       void live?.stop("computer-disabled")
     }
+    reportPermissions(status)
     emit({ type: "computer-enabled", enabled: status.enabled === true })
   }
   // The setup window is the only place consent is given. It sees the service

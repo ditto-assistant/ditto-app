@@ -236,6 +236,48 @@ describe("agentsHomeSnapshot", () => {
     expect(loaded?.agents?.find((a) => a.id === "main")?.unreadMessages).toBe(0)
   })
 
+  // Mark all read on Main also acknowledges its waiting approval cards, so a
+  // cold launch from the snapshot must not bring the approvals badge back.
+  // A Space's Main row carries the id `main:<kgID>` while the menu asks for
+  // "main".
+  it("clears approval counts for an approvals-only Space Main row", () => {
+    const kg = "app_1_alice"
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      kg,
+      {
+        agents: [
+          makeMainAgent({
+            id: `main:${kg}`,
+            kgId: kg,
+            unreadMessages: 0,
+            unreadChats: 0,
+            pendingApprovals: 8,
+          }),
+          makeAgent({
+            kgId: kg,
+            unreadMessages: 0,
+            unreadChats: 0,
+            pendingApprovals: 2,
+          }),
+        ],
+        agentsTotal: 2,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+
+    clearAgentUnreadInHomeSnapshot("alice", kg, { agentId: "main" }, NOW + 10)
+
+    const loaded = readAgentsHomeSnapshot("alice", kg, NOW + 20)
+    expect(
+      loaded?.agents?.find((a) => a.id === `main:${kg}`)?.pendingApprovals
+    ).toBe(0)
+    expect(
+      loaded?.agents?.find((a) => a.id === "agent-1")?.pendingApprovals
+    ).toBe(2)
+  })
+
   it("adopts authoritative empty directories instead of resurrecting deleted agents", () => {
     writeAgentsHomeDirectorySnapshot(
       "alice",

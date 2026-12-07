@@ -27,16 +27,25 @@ environment:
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization (`APPLE_API_KEY` is a path to the .p8) |
 | `DITTO_DESKTOP_REQUIRE_SIGNING=true`                    | Fail instead of producing an unsigned build                                       |
 
-Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`.
-The entitlements file contains only the exceptions Electron and the native
-addons need, plus microphone access for Live mode.
+Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`
+for the Electron app and helpers, and `desktop/entitlements.sidecar.plist` (an
+empty hardened-runtime plist with library validation left enabled) for
+`Ditto Computer Use.app` and every bundled native sidecar under
+`Contents/Resources/channel-sidecars/`. `scripts/desktop/sign-mac.cjs` signs,
+notarizes, and staples `Ditto Computer Use.app` (bundle identifier
+`ai.heyditto.computer-use`, team `HS4W876DT9`) before sealing `Ditto.app`, so
+the helper keeps its own stapled notarization ticket and stable designated
+requirement when copied outside the app bundle for TCC persistence across
+updates (DITTO-3255).
 
 The DMG is signed, notarized and stapled as well as the app inside it
 (`scripts/desktop/notarize-dmg.mjs`). The DMG is the file people download, and
 Gatekeeper assesses that quarantined disk image before anyone reaches the app.
 An unsigned DMG is refused with "Apple could not verify … is free of malware"
 even when the app inside is notarized (DITTO-2435). Check a DMG with
-`scripts/desktop/verify-dmg.sh <dmg> <version> HS4W876DT9`.
+`scripts/desktop/verify-dmg.sh <dmg> <version> HS4W876DT9` and inspect a built
+app bundle (main app, helper, and every sidecar) with
+`scripts/desktop/verify-signatures.sh <Ditto.app> HS4W876DT9`.
 
 ## Release
 

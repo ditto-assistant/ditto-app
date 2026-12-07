@@ -9,14 +9,32 @@ import {
   safeStorage,
   session,
   shell,
+  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
-import { registerDesktopCapabilities } from "./capabilities"
+import {
+  registerDesktopCapabilities,
+  type VideoServiceLike,
+} from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
+import {
+  type ComputerLocalPolicyLike,
+  registerComputerKillSwitch,
+} from "./computerKillSwitch"
+import {
+  type ComputerServiceLike,
+  type ComputerUseCapabilitiesSnapshot,
+  registerComputerPermissions,
+} from "./computerPermissions"
+import {
+  type ComputerRelayHandle,
+  registerComputerRelay,
+} from "./computerRelay"
+import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -34,6 +52,7 @@ import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
+import { registerPlaidLocal } from "./plaidLocalService"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -270,8 +289,15 @@ for (const [channel, mode] of [
         if (
           mode === "channel" &&
           method === "messages-settings" &&
-          scope === "imessage"
+          (scope === "imessage" || scope === "slack")
         ) {
+          if (process.platform !== "darwin") {
+            return {
+              ok: false,
+              message:
+                "System privacy settings shortcut is only available on macOS.",
+            }
+          }
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
           )
@@ -430,6 +456,7 @@ const gammaTransport = registerGammaWallet({
 
 registerDesktopCapabilities({
   gamma: gammaTransport,
+  getVideoService: getSharedVideoService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -483,13 +510,224 @@ registerDesktopCapabilities({
   },
 })
 
+// Shared lazily-created Mac-local policy and ComputerService so Live Mode,
+// permission onboarding, and the Layer-5 STOP kill switch share one policy.
+let sharedComputerLocalPolicy: ComputerLocalPolicyLike | undefined
+function getSharedComputerLocalPolicy(): ComputerLocalPolicyLike {
+  if (!sharedComputerLocalPolicy) {
+    const { ComputerLocalPolicy } = nativeRequire(
+      app.isPackaged
+        ? join(
+            app.getAppPath(),
+            "desktop/runtime/src/computer-local-policy.cjs"
+          )
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/computer-local-policy.cjs"
+          )
+    ) as {
+      ComputerLocalPolicy: new (opts: {
+        userDataDir: string
+        logsDir?: string
+      }) => ComputerLocalPolicyLike
+    }
+    sharedComputerLocalPolicy = new ComputerLocalPolicy({
+      userDataDir: app.getPath("userData"),
+      logsDir: app.getPath("logs"),
+    })
+  }
+  return sharedComputerLocalPolicy
+}
+
+let sharedComputerService: ComputerServiceLike | undefined
+function getSharedComputerService(): ComputerServiceLike {
+  if (!sharedComputerService) {
+    const { ComputerService } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/computer-service.cjs")
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/computer-service.cjs"
+          )
+    ) as {
+      ComputerService: new (opts: {
+        dataDir: string
+        localPolicy?: ComputerLocalPolicyLike
+      }) => ComputerServiceLike
+    }
+    sharedComputerService = new ComputerService({
+      dataDir: app.getPath("userData"),
+      localPolicy: getSharedComputerLocalPolicy(),
+    })
+  }
+  return sharedComputerService
+}
+
+// Video Studio shares the Mac-local policy (a local STOP refuses video tools
+// too) and rides the computer relay.
+let sharedVideoService: VideoServiceLike | undefined
+function getSharedVideoService(): VideoServiceLike {
+  if (!sharedVideoService) {
+    const { VideoService } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/video-service.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/src/video-service.cjs")
+    ) as {
+      VideoService: new (opts: {
+        userDataDir: string
+        localPolicy?: ComputerLocalPolicyLike
+        onChange?: () => void
+      }) => VideoServiceLike
+    }
+    sharedVideoService = new VideoService({
+      userDataDir: app.getPath("userData"),
+      localPolicy: getSharedComputerLocalPolicy(),
+      onChange: () => {
+        // Turning Video Studio off drops a relay that only it kept up;
+        // turning it on links a relay that is down (Video Studio alone is
+        // enough to keep it up).
+        const computer = sharedComputerService as
+          | { enabled?: boolean }
+          | undefined
+        const browser = localBrowserHandle.getDriver() as
+          | { enabled?: boolean }
+          | null
+          | undefined
+        if (
+          !sharedVideoService?.enabled &&
+          !computer?.enabled &&
+          !browser?.enabled
+        ) {
+          computerRelayHandle?.stop("Video Studio is off on this Mac.")
+        } else if (sharedVideoService?.enabled) {
+          void computerRelayHandle?.relink().catch((error: unknown) => {
+            logDesktopError(
+              "Computer relay did not link for Video Studio",
+              error
+            )
+          })
+        }
+      },
+    })
+  }
+  return sharedVideoService
+}
+
+let updateIdentityComputerUseCapabilities:
+  | ((snapshot: ComputerUseCapabilitiesSnapshot | null) => void)
+  | undefined
+
+const onComputerUsePermissionsChange = (
+  snapshot: ComputerUseCapabilitiesSnapshot | null
+) => {
+  updateIdentityComputerUseCapabilities?.(snapshot)
+}
+
 registerComputerLive({
   desktopMainDir,
   nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  getComputerService: getSharedComputerService,
+  onPermissionsChange: onComputerUsePermissionsChange,
 })
+
+registerComputerPermissions({
+  getComputerService: getSharedComputerService,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  onPermissionsChange: onComputerUsePermissionsChange,
+})
+
+let computerRelayHandle: ComputerRelayHandle | undefined
+let computerKillSwitchHandle:
+  | {
+      triggerLocalStop: (reason?: string) => Promise<unknown>
+      setLiveViewIndicator: (indicator: {
+        active: boolean
+        controlState: "agent" | "human" | "paused"
+        viewerLabel?: string
+      }) => void
+    }
+  | undefined
+
+const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
+  desktopMainDir,
+  nativeRequire,
+  getLocalPolicy: getSharedComputerLocalPolicy,
+  onControlAction: (action, params) =>
+    computerRelayHandle
+      ? computerRelayHandle.callControlAction(action, params)
+      : Promise.resolve({
+          ok: true,
+          localOnly: true,
+          code: "relay_disconnected",
+          state: action === "take-over" ? "human" : "agent",
+        }),
+  onLocalStop: (reason) =>
+    computerKillSwitchHandle
+      ? computerKillSwitchHandle.triggerLocalStop(reason)
+      : Promise.resolve(),
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+const computerKillSwitch = registerComputerKillSwitch({
+  getLocalPolicy: getSharedComputerLocalPolicy,
+  onPolicyChange: () => {
+    localBrowserHandle.syncCompanionPolicyState()
+  },
+  stopComputerRuntime: async (reason) => {
+    computerRelayHandle?.stop(
+      reason
+        ? `Local computer control stopped (${reason}).`
+        : "Local computer control is stopped on this Mac."
+    )
+    sharedVideoService?.cancelAll("local_stop")
+    await Promise.race([
+      localBrowserHandle.stopAutomation(reason || "local_stop").catch(() => {}),
+      new Promise<void>((resolveTimer) => {
+        const t = setTimeout(resolveTimer, 2_000)
+        t.unref?.()
+      }),
+    ])
+    if (sharedComputerService) {
+      await sharedComputerService.stop()
+    }
+  },
+  openSafetySettings: () => {
+    const focusedCandidate = BrowserWindow.getFocusedWindow()
+    const focused =
+      (focusedCandidate &&
+      !focusedCandidate.isDestroyed() &&
+      desktopAppWebContents.has(focusedCandidate.webContents)
+        ? focusedCandidate
+        : null) ??
+      BrowserWindow.getAllWindows().find(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+    if (focused && !focused.isDestroyed()) {
+      focused.show()
+      focused.focus()
+      focused.webContents.send("desktop:command", "settings")
+      return
+    }
+    const created = createMainWindow()
+    created.webContents.once("did-finish-load", () => {
+      if (!created.isDestroyed()) {
+        created.webContents.send("desktop:command", "settings")
+      }
+    })
+  },
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+computerKillSwitchHandle = computerKillSwitch
 
 registerEdgeNode({
   desktopMainDir,
@@ -499,12 +737,79 @@ registerEdgeNode({
   logError: logDesktopError,
 })
 
+let desktopIdentityHandle:
+  | {
+      updateComputerUseCapabilities: (
+        snapshot: ComputerUseCapabilitiesSnapshot | null
+      ) => void
+      getDeviceRelayIdentity(uid: string): {
+        hasKey: boolean
+        deviceId: string
+        hostId: string | null
+        keyAlg: "ed25519" | "p256" | null
+        publicKey: string | null
+      }
+      signEgressChallenge(
+        uid: string,
+        challenge: string
+      ): Promise<string | null>
+      signComputerRelayChallenge(
+        uid: string,
+        challenge: string
+      ): Promise<string | null>
+      handleEgressRevoked(uid: string): void
+    }
+  | undefined
+
+computerRelayHandle = registerComputerRelay({
+  desktopMainDir,
+  nativeRequire,
+  getComputerService: getSharedComputerService,
+  getBrowserDriver: () => localBrowserHandle.getDriver(),
+  getVideoService: getSharedVideoService,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  getDeviceIdentity: (uid) =>
+    desktopIdentityHandle?.getDeviceRelayIdentity(uid) ?? null,
+  signChallenge: (uid, challenge) =>
+    desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
+  onRevoked: (uid) => {
+    localBrowserHandle.handleDeviceRevoked()
+    desktopIdentityHandle?.handleEgressRevoked(uid)
+  },
+  onPermissionLapse: (lapse) => {
+    const confirmedScreenRecording =
+      process.platform === "darwin"
+        ? systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : lapse.screenRecording
+    onComputerUsePermissionsChange({
+      accessibility: lapse.accessibility,
+      screenRecording: confirmedScreenRecording,
+      checkedAt: lapse.checkedAt,
+    })
+  },
+  onLiveViewIndicator: (indicator) => {
+    computerKillSwitch.setLiveViewIndicator(indicator)
+    localBrowserHandle.syncCompanionControlState(indicator.controlState)
+  },
+  onRelayStatus: (status) => {
+    localBrowserHandle.syncCompanionRelayStatus(status)
+  },
+})
+
 registerEgressTunnel({
   desktopMainDir,
   nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  signChallenge: (uid, challenge) =>
+    desktopIdentityHandle?.signEgressChallenge(uid, challenge) ?? null,
+  onRevoked: (uid) => {
+    localBrowserHandle.handleDeviceRevoked()
+    desktopIdentityHandle?.handleEgressRevoked(uid)
+  },
 })
 
 registerSecurityKeyBridge({
@@ -523,7 +828,24 @@ registerLocalWallet({
   logError: logDesktopError,
 })
 
-registerDesktopIdentity({
+const plaidLocalHandle = registerPlaidLocal({
+  trustedSender,
+  isQuitting: () => quitting,
+  openExternal: async (url) => {
+    await shell.openExternal(url)
+  },
+  logError: logDesktopError,
+})
+
+async function clearPlaidLocalForSignOut(): Promise<void> {
+  try {
+    await plaidLocalHandle.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear Plaid local state on sign-out", error)
+  }
+}
+
+desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
   appWebContents: desktopAppWebContents,
@@ -576,22 +898,47 @@ registerDesktopIdentity({
         "Failed to clear Google Messages state on account switch",
         error
       )
+    } finally {
+      await clearPlaidLocalForSignOut()
     }
   },
 })
+updateIdentityComputerUseCapabilities =
+  desktopIdentityHandle.updateComputerUseCapabilities
 
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
   cancelGoogleMessagesSignIn("closed")
-  if ((!localRuntime && !channelRuntime) || drained) return
+  try {
+    plaidLocalHandle.shutdown()
+  } catch (error) {
+    logDesktopError("Failed to shut down Plaid local service", error)
+  }
+  if (
+    (!localRuntime &&
+      !channelRuntime &&
+      !sharedComputerService &&
+      !sharedVideoService) ||
+    drained
+  )
+    return
   event.preventDefault()
   quitting = true
   const runtime = localRuntime
   const chats = channelRuntime
+  const computer = sharedComputerService
+  const video = sharedVideoService
   localRuntime = undefined
   channelRuntime = undefined
-  void Promise.allSettled([runtime?.close(), chats?.close()]).finally(() => {
+  sharedComputerService = undefined
+  sharedVideoService = undefined
+  void Promise.allSettled([
+    runtime?.close(),
+    chats?.close(),
+    computer?.stop(),
+    video?.close(),
+  ]).finally(() => {
     drained = true
     app.quit()
   })
@@ -723,20 +1070,30 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
     return true
   }
 
-  if (/^discord:\/\//i.test(url)) {
+  if (/^(?:discord|slack|tg|whatsapp):\/\//i.test(url)) {
     const parsed = new URL(url)
-    const web = `https://discord.com${parsed.pathname}`
+    const isDiscord = parsed.protocol === "discord:"
+    const discordWeb = isDiscord
+      ? `https://discord.com${parsed.pathname}`
+      : undefined
     if (
       !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
     ) {
-      await shell.openExternal(web)
-      return true
+      if (discordWeb) {
+        await shell.openExternal(discordWeb)
+        return true
+      }
+      return false
     }
     try {
       await shell.openExternal(parsed.href)
     } catch (error) {
-      logDesktopError("Failed to open Discord app link", error)
-      await shell.openExternal(web)
+      logDesktopError("Failed to open chat app deep link", error)
+      if (discordWeb) {
+        await shell.openExternal(discordWeb)
+        return true
+      }
+      return false
     }
     return true
   }
@@ -1015,6 +1372,11 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
     onCheckUpdates,
+    onStopLocalComputer: () => {
+      void computerKillSwitch.triggerLocalStop("app_menu").catch((error) => {
+        logDesktopError("App-menu STOP local computer failed", error)
+      })
+    },
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)
@@ -1117,6 +1479,8 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
+  } finally {
+    await clearPlaidLocalForSignOut()
   }
 })
 

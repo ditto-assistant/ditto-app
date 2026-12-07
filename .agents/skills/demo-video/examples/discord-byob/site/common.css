@@ -1,0 +1,47 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap");
+:root {
+  --bg-base: #1a1a1e;
+  --bg-1: #1e1f22;
+  --bg-2: #2b2d31;
+  --bg-3: #313338;
+  --bg-4: #383a40;
+  --bg-mod: #404249;
+  --line: #3f4147;
+  --text: #dbdee1;
+  --text-strong: #f2f3f5;
+  --muted: #949ba4;
+  --blurple: #5865f2;
+  --blurple-h: #4752c4;
+  --green: #248046;
+  --green-b: #23a55a;
+  --red: #da373c;
+  --link: #00a8fc;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  background: var(--bg-3);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button { font: inherit; cursor: pointer; border: 0; }
+input { font: inherit; }
+.btn {
+  height: 38px; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 500;
+  color: #fff; background: var(--blurple); transition: background .15s;
+}
+.btn:hover { background: var(--blurple-h); }
+.btn.secondary { background: #4e5058; }
+.btn.secondary:hover { background: #6d6f78; }
+.btn.green { background: var(--green); }
+.btn.red { background: var(--red); }
+.btn.link { background: transparent; color: var(--text); }
+.btn.link:hover { text-decoration: underline; }
+.avatar { border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; flex-shrink: 0; overflow: hidden; }
+.hidden { display: none !important; }
+.fade-in { animation: fadeIn .18s ease-out; }
+@keyframes fadeIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: grid; place-items: center; z-index: 50; animation: bd .15s; }
+@keyframes bd { from { opacity: 0 } to { opacity: 1 } }

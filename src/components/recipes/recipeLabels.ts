@@ -9,6 +9,8 @@ export function triggerLabel(trigger: string): string {
   switch (trigger) {
     case "scheduled":
       return msg("Scheduled")
+    case "event":
+      return msg("Event webhook")
     case "chat":
       return msg("Started from chat")
     default:

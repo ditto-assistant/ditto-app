@@ -53,7 +53,9 @@ vi.mock("@/hooks/useNativeApps", () => ({
     isSuccess: true,
     isPlaceholderData: false,
     isPending: false,
-    isError: false,
+    get isError() {
+      return mocks.ownedAppsError()
+    },
     refetch: vi.fn(),
   }),
   useConnectNativeApp: () => ({
@@ -73,6 +75,7 @@ const mocks = vi.hoisted(() => ({
   recommendationError: false,
   recommendations: { apps: [] as ComposioApp[], basis: "personalized" },
   ownedApps: (() => []) as () => NativeApp[],
+  ownedAppsError: (() => false) as () => boolean,
   nativeConnect: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -95,6 +98,7 @@ const mocks = vi.hoisted(() => ({
   lookupApps: undefined as ComposioApp[] | undefined,
   lookupState: undefined as (() => ComposioApp[]) | undefined,
   lookupFetching: (() => false) as () => boolean,
+  lookupError: (() => false) as () => boolean,
   lookupRefetch: vi.fn(),
   attentionTotal: undefined as number | undefined,
   catalogTotal: undefined as number | undefined,
@@ -220,12 +224,16 @@ vi.mock("@/hooks/useComposioApps", () => ({
         },
         refetch: mocks.lookupRefetch,
         isPending: false,
-        isSuccess: true,
+        get isSuccess() {
+          return !mocks.lookupError()
+        },
         isPlaceholderData: false,
         get isFetching() {
           return mocks.lookupFetching()
         },
-        isError: false,
+        get isError() {
+          return mocks.lookupError()
+        },
         error: null,
       }
     const auxiliary = "enabled" in options()
@@ -3356,5 +3364,207 @@ describe("AppCatalog", () => {
       "aria-pressed",
       "true"
     )
+  })
+
+  it("defers built-in app routes to AppsTabContent without clearing them on empty catalog lookup", () => {
+    mocks.lookupApps = []
+    const onInvalidRouteApp = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        routeAppId="github"
+        nativePending={false}
+        onInvalidRouteApp={onInvalidRouteApp}
+      />
+    ))
+    flush()
+    expect(onInvalidRouteApp).not.toHaveBeenCalled()
+  })
+
+  it("defers chat and branded native app routes without letting a same-slug Composio lookup preempt or clear them", () => {
+    mocks.lookupApps = [issueApp()]
+    const onInvalidRouteApp = vi.fn()
+    const [nativePending, setNativePending] = createSignal(true)
+    const [nativeApps, setNativeApps] = createSignal<
+      {
+        slug: string
+        name: string
+        description: string
+        categories: string[]
+        connected: boolean
+      }[]
+    >([])
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        routeAppId="slack"
+        nativePending={nativePending()}
+        nativeApps={nativeApps()}
+        onInvalidRouteApp={onInvalidRouteApp}
+      />
+    ))
+    flush()
+    expect(onInvalidRouteApp).not.toHaveBeenCalled()
+
+    setNativeApps([
+      {
+        slug: "slack",
+        name: "Slack",
+        description: "Chat app",
+        categories: ["Communication"],
+        connected: true,
+      },
+    ])
+    setNativePending(false)
+    flush()
+    expect(onInvalidRouteApp).not.toHaveBeenCalled()
+  })
+
+  it("closes the review panel when a route-opened unconnected app route is cleared", () => {
+    mocks.lookupApps = [apps[2]]
+    const [routeAppId, setRouteAppId] = createSignal<string | undefined>(
+      "notion"
+    )
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        routeAppId={routeAppId()}
+        nativePending={false}
+        onOpenRouteApp={vi.fn()}
+        onCloseRouteApp={vi.fn()}
+        onInvalidRouteApp={vi.fn()}
+      />
+    ))
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toBeInTheDocument()
+
+    setRouteAppId(undefined)
+    flush()
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("preserves an in-progress AppCatalog dialog when onOpenRouteApp turns on with no active route", () => {
+    mocks.catalogApps = [apps[3]]
+    const [flagReady, setFlagReady] = createSignal(false)
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        onOpenRouteApp={flagReady() ? vi.fn() : undefined}
+        onCloseRouteApp={flagReady() ? vi.fn() : undefined}
+      />
+    ))
+    flush()
+
+    // Open the Gmail manager dialog before FLAG_APP_PAGE_URLS resolves.
+    fireEvent.click(screen.getByRole("button", { name: "Open Gmail" }))
+    flush()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    // Enabling route callbacks with no active route must not close the dialog.
+    setFlagReady(true)
+    flush()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("preserves an app deep link on transient lookup error and hydrates once refetch succeeds", () => {
+    mocks.lookupApps = [apps[2]]
+    const [failed, setFailed] = createSignal(true)
+    mocks.lookupError = failed
+    const onInvalidRouteApp = vi.fn()
+    try {
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          routeAppId="notion"
+          nativePending={false}
+          onOpenRouteApp={vi.fn()}
+          onInvalidRouteApp={onInvalidRouteApp}
+        />
+      ))
+      flush()
+      expect(onInvalidRouteApp).not.toHaveBeenCalled()
+
+      // Once the lookup succeeds, the deep-linked review panel hydrates.
+      setFailed(false)
+      flush()
+      expect(onInvalidRouteApp).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole("region", { name: "Review Notion connection" })
+      ).toBeInTheDocument()
+    } finally {
+      mocks.lookupError = () => false
+    }
+  })
+
+  it("does not reopen a dismissed route-hydrated review panel when the lookup refetches", () => {
+    mocks.lookupApps = [apps[2]]
+    const [fetching, setFetching] = createSignal(false)
+    mocks.lookupFetching = fetching
+    const onCloseRouteApp = vi.fn()
+    try {
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          routeAppId="notion"
+          nativePending={false}
+          onOpenRouteApp={vi.fn()}
+          onCloseRouteApp={onCloseRouteApp}
+          onInvalidRouteApp={vi.fn()}
+        />
+      ))
+      flush()
+      expect(
+        screen.getByRole("region", { name: "Review Notion connection" })
+      ).toBeInTheDocument()
+
+      // Dismiss the review panel; route close callback fires and review closes.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Close connection details" })
+      )
+      flush()
+      expect(onCloseRouteApp).toHaveBeenCalledTimes(1)
+      expect(
+        screen.queryByRole("region", { name: "Review Notion connection" })
+      ).not.toBeInTheDocument()
+
+      // A later lookup refetch must not reopen the dismissed review.
+      setFetching(true)
+      flush()
+      setFetching(false)
+      flush()
+      expect(
+        screen.queryByRole("region", { name: "Review Notion connection" })
+      ).not.toBeInTheDocument()
+    } finally {
+      mocks.lookupFetching = () => false
+    }
+  })
+
+  it("does not fall through to Composio lookup when owned-app loading fails", () => {
+    mocks.lookupApps = [apps[2]]
+    mocks.ownedAppsError = () => true
+    const onInvalidRouteApp = vi.fn()
+    try {
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          routeAppId="notion"
+          nativePending={false}
+          onOpenRouteApp={vi.fn()}
+          onInvalidRouteApp={onInvalidRouteApp}
+        />
+      ))
+      flush()
+      expect(onInvalidRouteApp).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole("region", { name: "Review Notion connection" })
+      ).not.toBeInTheDocument()
+    } finally {
+      mocks.ownedAppsError = () => false
+    }
   })
 })

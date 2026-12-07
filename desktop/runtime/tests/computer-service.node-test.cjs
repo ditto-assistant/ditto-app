@@ -17,6 +17,10 @@ async function fixture(
   const terminated = [];
   const service = new ComputerService({
     install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    resolveTarget: ({ pid }) =>
+      pid === 42
+        ? { appName: "Calculator", appBundleId: "com.apple.calculator" }
+        : null,
     terminate: (pid) => {
       terminated.push(pid);
       for (const socket of connections) socket.destroy();
@@ -313,4 +317,279 @@ test("failed replacement snapshots and closed sessions do not leave usable eleme
   local.close();
   assert.equal((await cloud.call("computer_click", { ...target, element_index: 1 })).isError, true);
   assert.equal(f.requests.filter((request) => request.name === "click").length, 0);
+});
+
+test("PID-, window-, and coordinate-targeted actions enforce local denied-app policy and fail closed on unverified PIDs", async (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-cs-policy-"));
+  const requests = [];
+  const connections = new Set();
+  let server;
+  const service = new ComputerService({
+    dataDir,
+    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    terminate: () => {
+      for (const socket of connections) socket.destroy();
+    },
+    launch: async (input) => {
+      server = net.createServer((socket) => {
+        connections.add(socket);
+        socket.on("close", () => connections.delete(socket));
+        socket.setEncoding("utf8");
+        let buffer = "";
+        socket.on("data", (chunk) => {
+          buffer += chunk;
+          if (!buffer.includes("\n")) return;
+          const envelope = JSON.parse(buffer.split("\n")[0]);
+          const request = envelope.request;
+          requests.push(request);
+          let result = {};
+          if (request.method === "list") {
+            result = {
+              profile: "native",
+              tools: ["list_apps", "list_windows", "get_window_state", "click", "press_key", "set_config"].map(
+                (name) => ({
+                  name,
+                  input_schema: { type: "object", properties: {} },
+                  description: name,
+                  read_only: name === "list_apps" || name === "list_windows" || name === "get_window_state",
+                }),
+              ),
+            };
+          } else if (request.method === "permissions_status") {
+            result = { accessibility: true, screen_recording: true };
+          } else if (request.method === "call" && request.name === "set_config") {
+            result = { content: [{ type: "text", text: "ok" }] };
+          } else if (request.method === "call" && request.name === "list_windows") {
+            result = {
+              isError: false,
+              content: [],
+              structuredContent: {
+                windows: [
+                  {
+                    pid: 700,
+                    window_id: 7001,
+                    app_name: "1Password",
+                    bundle_id: "com.1password.1password",
+                    bounds: { x: 100, y: 100, width: 400, height: 300 },
+                  },
+                  {
+                    pid: 800,
+                    window_id: 8001,
+                    app_name: "Notes",
+                    bundle_id: "com.apple.Notes",
+                    bounds: { x: 600, y: 100, width: 400, height: 300 },
+                  },
+                ],
+              },
+            };
+          } else if (request.method === "call" && request.name === "list_apps") {
+            result = {
+              isError: false,
+              content: [],
+              structuredContent: {
+                apps: [
+                  { pid: 700, name: "1Password", bundle_id: "com.1password.1password" },
+                  { pid: 800, name: "Notes", bundle_id: "com.apple.Notes" },
+                ],
+              },
+            };
+          } else if (request.method === "call") {
+            result = { content: [{ type: "text", text: "dispatched" }], isError: false };
+          }
+          socket.write(JSON.stringify({ ok: true, result }) + "\n");
+        });
+      });
+      server.listen(input.arguments[input.arguments.indexOf("--socket") + 1]);
+      await once(server, "listening");
+      return 54321;
+    },
+  });
+  t.after(async () => {
+    await service.stop();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  await service.enable();
+  const session = await service.createSession();
+
+  // 1. PID/window-only call targeting 1Password (even with spoofed appName) is refused locally.
+  const deniedInspect = await session.call("computer_get_window_state", {
+    pid: 700,
+    window_id: 7001,
+  });
+  assert.equal(deniedInspect.isError, true);
+  assert.equal(deniedInspect.structuredContent?.code, "denied_locally");
+
+  const deniedClick = await session.call("computer_click", {
+    pid: 700,
+    window_id: 7001,
+    appName: "Notes",
+  });
+  assert.equal(deniedClick.isError, true);
+  assert.equal(deniedClick.structuredContent?.code, "denied_locally");
+
+  // 2. Coordinate-targeted click inside 1Password's window bounds is refused locally.
+  const deniedCoords = await session.call("computer_click", { x: 200, y: 200 });
+  assert.equal(deniedCoords.isError, true);
+  assert.equal(deniedCoords.structuredContent?.code, "denied_locally");
+
+  // 3. State-changing targeted call for an unknown/unverified PID fails closed.
+  const unverifiedClick = await session.call("computer_click", {
+    pid: 9999,
+    window_id: 99991,
+    appName: "Notes",
+  });
+  assert.equal(unverifiedClick.isError, true);
+  assert.equal(unverifiedClick.structuredContent?.code, "denied_locally");
+  assert.equal(requests.filter((r) => r.name === "click").length, 0);
+
+  // 4. Allowed app (Notes) targeted by PID/window succeeds normally.
+  const allowedClick = await session.call("computer_click", {
+    pid: 800,
+    window_id: 8001,
+  });
+  assert.equal(allowedClick.isError, false);
+  assert.equal(requests.filter((r) => r.name === "click").length, 1);
+
+  // 5. Coordinate click outside every known window bounds fails closed even if
+  //    an allowed frontmost_app was previously reported.
+  service.recordObservedTargets({
+    frontmost_app: { pid: 800, name: "Notes", bundle_id: "com.apple.Notes" },
+  });
+  const outOfBoundsClick = await session.call("computer_click", {
+    x: 10,
+    y: 10,
+  });
+  assert.equal(outOfBoundsClick.isError, true);
+  assert.equal(outOfBoundsClick.structuredContent?.code, "denied_locally");
+  assert.equal(requests.filter((r) => r.name === "click").length, 1);
+
+  // 6. Window/app caches are bounded at 256 entries across window churn.
+  service.recordObservedTargets({
+    windows: Array.from({ length: 300 }, (_, i) => ({
+      pid: 1000 + i,
+      window_id: 2000 + i,
+      app_name: `App${i}`,
+      bundle_id: `com.example.app${i}`,
+      bounds: { x: 0, y: 0, width: 100, height: 100 },
+    })),
+  });
+  assert.ok(service.knownWindows.size <= 256);
+  assert.ok(service.knownWindowsById.size <= 256);
+  assert.ok(service.knownAppsByPid.size <= 256);
+});
+
+test("revalidates PID and window IDs before every action so PID/window reuse cannot bypass denied-app policy", async (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-cs-pid-reuse-"));
+  const requests = [];
+  const connections = new Set();
+  let server;
+  let reusedByDeniedApp = false;
+  const service = new ComputerService({
+    dataDir,
+    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    terminate: () => {
+      for (const socket of connections) socket.destroy();
+    },
+    launch: async (input) => {
+      server = net.createServer((socket) => {
+        connections.add(socket);
+        socket.on("close", () => connections.delete(socket));
+        socket.setEncoding("utf8");
+        let buffer = "";
+        socket.on("data", (chunk) => {
+          buffer += chunk;
+          if (!buffer.includes("\n")) return;
+          const envelope = JSON.parse(buffer.split("\n")[0]);
+          const request = envelope.request;
+          requests.push(request);
+          let result = {};
+          if (request.method === "list") {
+            result = {
+              profile: "native",
+              tools: ["list_apps", "list_windows", "click", "set_config"].map((name) => ({
+                name,
+                input_schema: { type: "object", properties: {} },
+                description: name,
+                read_only: name === "list_apps" || name === "list_windows",
+              })),
+            };
+          } else if (request.method === "permissions_status") {
+            result = { accessibility: true, screen_recording: true };
+          } else if (request.method === "call" && request.name === "set_config") {
+            result = { content: [{ type: "text", text: "ok" }] };
+          } else if (request.method === "call" && request.name === "list_windows") {
+            result = {
+              isError: false,
+              content: [],
+              structuredContent: {
+                windows: [
+                  reusedByDeniedApp
+                    ? {
+                        pid: 800,
+                        window_id: 8001,
+                        app_name: "1Password",
+                        bundle_id: "com.1password.1password",
+                        bounds: { x: 100, y: 100, width: 400, height: 300 },
+                      }
+                    : {
+                        pid: 800,
+                        window_id: 8001,
+                        app_name: "Notes",
+                        bundle_id: "com.apple.Notes",
+                        bounds: { x: 100, y: 100, width: 400, height: 300 },
+                      },
+                ],
+              },
+            };
+          } else if (request.method === "call" && request.name === "list_apps") {
+            result = {
+              isError: false,
+              content: [],
+              structuredContent: {
+                apps: [
+                  reusedByDeniedApp
+                    ? { pid: 800, name: "1Password", bundle_id: "com.1password.1password" }
+                    : { pid: 800, name: "Notes", bundle_id: "com.apple.Notes" },
+                ],
+              },
+            };
+          } else if (request.method === "call") {
+            result = { content: [{ type: "text", text: "dispatched" }], isError: false };
+          }
+          socket.write(JSON.stringify({ ok: true, result }) + "\n");
+        });
+      });
+      server.listen(input.arguments[input.arguments.indexOf("--socket") + 1]);
+      await once(server, "listening");
+      return 54322;
+    },
+  });
+  t.after(async () => {
+    await service.stop();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  await service.enable();
+  const session = await service.createSession();
+
+  // First call targets Notes on PID 800 / window 8001 -> allowed.
+  const first = await session.call("computer_click", { pid: 800, window_id: 8001 });
+  assert.equal(first.isError, false);
+  assert.equal(requests.filter((r) => r.name === "click").length, 1);
+
+  // Notes exits and macOS reuses PID 800 / window 8001 for 1Password.
+  reusedByDeniedApp = true;
+  const second = await session.call("computer_click", { pid: 800, window_id: 8001 });
+  assert.equal(second.isError, true);
+  assert.equal(second.structuredContent?.code, "denied_locally");
+  assert.equal(requests.filter((r) => r.name === "click").length, 1);
 });

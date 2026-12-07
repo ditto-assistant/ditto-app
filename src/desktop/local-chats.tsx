@@ -73,10 +73,14 @@ import {
   DiscordAccountCloudSyncControl,
   DiscordBotCloudSyncControl,
   DiscordChatSyncHeaderButton,
+  LocalChannelDataFlowContract,
+  LocalChannelPrivacyModes,
   LocalChatCloudSync,
+  resolveProviderPrivacyMode,
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
+import { setPendingMessagingRoute } from "@/lib/appPageRoutes"
 import { toast } from "@/lib/toast"
 import type { ConnectorMessage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -263,10 +267,15 @@ function DiscordSidebarSkeleton() {
   )
 }
 
-function formatLocalRelativeTime(iso?: string): string {
-  if (!iso) return ""
+function parseLocalTimestampMs(iso?: string): number {
+  if (!iso) return 0
   const ms = Date.parse(iso)
-  if (!Number.isFinite(ms) || ms <= 0) return ""
+  return Number.isFinite(ms) && ms > 0 ? ms : 0
+}
+
+function formatLocalRelativeTime(iso?: string): string {
+  const ms = parseLocalTimestampMs(iso)
+  if (ms <= 0) return ""
   const diffSec = Math.floor((Date.now() - ms) / 1000)
   if (diffSec < 60) return "Just now"
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`
@@ -348,6 +357,7 @@ export function LocalChatRow(props: {
         aria-label={`${props.session.title}${props.accountBadge ? ` (${props.accountBadge})` : ""}, ${isGoogleMessages() ? "Google Messages" : `Local ${props.session.metadata?.connector}`}`}
         aria-current={selected() ? "page" : undefined}
         onClick={() => {
+          setPendingMessagingRoute(null)
           surfaces.openChatDirectory()
           openLocalSession(props.session.id)
           props.onNavigate?.()
@@ -2215,14 +2225,13 @@ export function LocalChatRows(props: {
       ? rows().filter((row) => row.archived === true)
       : []
   )
-  const legacyCloudGoogleMessages = createMemo(() => {
+  const isWaitingForInitialLocalRows = () =>
+    state()?.status?.connected !== false &&
+    Boolean(state()?.loading) &&
+    (state()?.rows?.length ?? 0) === 0
+  const cloudGoogleMessages = createMemo(() => {
     if (service() !== "googlemessages") return []
-    if (
-      state()?.status?.connected !== false &&
-      state()?.loading &&
-      (state()?.rows?.length ?? 0) === 0
-    )
-      return []
+    if (isWaitingForInitialLocalRows()) return []
     const needle = effectiveSearch().trim().toLowerCase()
     const localIds = new Set((state()?.rows ?? []).map((r) => r.id))
     return (props.botSessions ?? []).filter((session) => {
@@ -2232,11 +2241,81 @@ export function LocalChatRows(props: {
       return (session.title || "").toLowerCase().includes(needle)
     })
   })
+  const localSessionById = createMemo(
+    () => new Map(localSessions().map((session) => [session.id, session]))
+  )
+  type MainConversationItem =
+    | { kind: "local"; row: LocalConversation; sortTs: number }
+    | { kind: "cloud"; session: Session; sortTs: number }
+  const localItemCache = new WeakMap<
+    LocalConversation,
+    Extract<MainConversationItem, { kind: "local" }>
+  >()
+  const cloudItemCache = new WeakMap<
+    Session,
+    Extract<MainConversationItem, { kind: "cloud" }>
+  >()
+  const mainConversationItems = createMemo<MainConversationItem[]>(() => {
+    const localItems: MainConversationItem[] = activeRows().map((row) => {
+      const sortTs = parseLocalTimestampMs(row.latestMessageAt)
+      let item = localItemCache.get(row)
+      if (!item) {
+        item = { kind: "local", row, sortTs }
+        localItemCache.set(row, item)
+      } else {
+        item.sortTs = sortTs
+      }
+      return item
+    })
+    if (service() !== "googlemessages") return localItems
+    const cloudItems: MainConversationItem[] = cloudGoogleMessages().map(
+      (session) => {
+        const sortTs = parseLocalTimestampMs(
+          session.lastActivityAt || session.updatedAt || session.createdAt
+        )
+        let item = cloudItemCache.get(session)
+        if (!item) {
+          item = { kind: "cloud", session, sortTs }
+          cloudItemCache.set(session, item)
+        } else {
+          item.sortTs = sortTs
+        }
+        return item
+      }
+    )
+    if (cloudItems.length === 0) return localItems
+    return [...localItems, ...cloudItems].sort((a, b) => b.sortTs - a.sortTs)
+  })
+  const hasMoreLocalMainItems = () => mainConversationItems().length > limit()
+  const hasMoreCloudMainItems = () =>
+    service() === "googlemessages" &&
+    !isWaitingForInitialLocalRows() &&
+    Boolean(props.botHasMore && props.onLoadMoreBotSessions)
+  const hasMoreMainItems = () =>
+    hasMoreLocalMainItems() || hasMoreCloudMainItems()
+  const handleShowMoreChats = () => {
+    if (hasMoreLocalMainItems()) {
+      const nextLimit = limit() + 100
+      setLimit(nextLimit)
+      if (
+        hasMoreCloudMainItems() &&
+        !props.botLoadingMore &&
+        nextLimit >= mainConversationItems().length
+      ) {
+        props.onLoadMoreBotSessions?.()
+      }
+      return
+    }
+    if (hasMoreCloudMainItems() && !props.botLoadingMore) {
+      props.onLoadMoreBotSessions?.()
+    }
+  }
   const isUnifiedHeaderService = () =>
     service() === "discord" || service() === "googlemessages"
   const open = (conversation?: LocalConversation) => {
     const provider = service()
     if (!provider) return
+    setPendingMessagingRoute(null)
     surfaces.openChatDirectory()
     setLocalSelection({ service: provider, conversation })
     props.onNavigate?.()
@@ -2395,7 +2474,7 @@ export function LocalChatRows(props: {
           (state()?.status?.connected ||
             (state()?.rows?.length ?? 0) > 0 ||
             hasCloudBot() ||
-            legacyCloudGoogleMessages().length > 0)
+            cloudGoogleMessages().length > 0)
         }
       >
         <div class="ditto-discord-search">
@@ -2449,6 +2528,19 @@ export function LocalChatRows(props: {
             <DiscordSidebarSkeleton />
           </Show>
         </Show>
+      </Show>
+      <Show
+        when={
+          service() === "googlemessages" &&
+          !state()?.loading &&
+          props.botLoading &&
+          mainConversationItems().length === 0 &&
+          archivedRows().length === 0
+        }
+      >
+        <p class="studio-sidebar-status" role="status">
+          Loading chats…
+        </p>
       </Show>
       <Show when={state()?.error}>
         <Show
@@ -2515,10 +2607,11 @@ export function LocalChatRows(props: {
                   props.showSetup !== false &&
                   !state()?.status?.connected &&
                   !state()?.loading &&
+                  !props.botLoading &&
                   !state()?.error &&
                   activeRows().length === 0 &&
                   archivedRows().length === 0 &&
-                  legacyCloudGoogleMessages().length === 0
+                  cloudGoogleMessages().length === 0
                 }
               >
                 <div
@@ -2538,30 +2631,84 @@ export function LocalChatRows(props: {
                   </button>
                 </div>
               </Show>
-              <For each={activeRows().slice(0, limit())}>
-                {(row) => (
-                  <LocalChatRow
-                    session={
-                      localSessions().find(
-                        (session) =>
-                          session.id ===
-                          localSessionID(service()!, row.id, row.accountId)
-                      )!
-                    }
-                    conversation={row}
-                    compact={service() === "googlemessages"}
-                    showTimestamp={service() === "googlemessages"}
-                    onNavigate={props.onNavigate}
-                  />
-                )}
+              <For each={mainConversationItems().slice(0, limit())}>
+                {(item) =>
+                  item.kind === "local" ? (
+                    <Show
+                      when={localSessionById().get(
+                        localSessionID(
+                          service()!,
+                          item.row.id,
+                          item.row.accountId
+                        )
+                      )}
+                    >
+                      {(session) => (
+                        <LocalChatRow
+                          session={session()}
+                          conversation={item.row}
+                          compact={service() === "googlemessages"}
+                          showTimestamp={service() === "googlemessages"}
+                          onNavigate={props.onNavigate}
+                        />
+                      )}
+                    </Show>
+                  ) : (
+                    <div
+                      class={[
+                        "studio-recent-row ditto-discord-row ditto-discord-row--dm",
+                        {
+                          "is-selected":
+                            props.activeBotThreadId === item.session.id &&
+                            !localSelection()?.conversation,
+                        },
+                      ]}
+                    >
+                      <button
+                        type="button"
+                        class="studio-recent ditto-discord-row-btn"
+                        data-chat-thread-id={item.session.id}
+                        aria-current={
+                          props.activeBotThreadId === item.session.id &&
+                          !localSelection()?.conversation
+                            ? "page"
+                            : undefined
+                        }
+                        onClick={() => props.onOpenBotSession?.(item.session)}
+                      >
+                        <ConnectorLogo provider="googlemessages" size={17} />
+                        <span class="ditto-discord-row-title">
+                          {item.session.title || "Google Messages chat"}
+                        </span>
+                        <Show
+                          when={formatLocalRelativeTime(
+                            item.session.lastActivityAt ||
+                              item.session.updatedAt
+                          )}
+                        >
+                          {(label) => (
+                            <span class="ditto-discord-bot-time">
+                              {label()}
+                            </span>
+                          )}
+                        </Show>
+                      </button>
+                    </div>
+                  )
+                }
               </For>
-              <Show when={activeRows().length > limit()}>
+              <Show when={hasMoreMainItems()}>
                 <button
                   type="button"
                   class="studio-sidebar-retry"
-                  onClick={() => setLimit((value) => value + 100)}
+                  disabled={
+                    !hasMoreLocalMainItems() && Boolean(props.botLoadingMore)
+                  }
+                  onClick={handleShowMoreChats}
                 >
-                  Show more chats
+                  {!hasMoreLocalMainItems() && props.botLoadingMore
+                    ? "Loading more…"
+                    : "Show more chats"}
                 </button>
               </Show>
               <Show when={archivedRows().length > 0}>
@@ -2591,82 +2738,23 @@ export function LocalChatRows(props: {
                   >
                     <For each={archivedRows().slice(0, 100)}>
                       {(row) => (
-                        <LocalChatRow
-                          session={
-                            localSessions().find(
-                              (session) =>
-                                session.id ===
-                                localSessionID(
-                                  service()!,
-                                  row.id,
-                                  row.accountId
-                                )
-                            )!
-                          }
-                          conversation={row}
-                          compact
-                          showTimestamp
-                          onNavigate={props.onNavigate}
-                        />
+                        <Show
+                          when={localSessionById().get(
+                            localSessionID(service()!, row.id, row.accountId)
+                          )}
+                        >
+                          {(session) => (
+                            <LocalChatRow
+                              session={session()}
+                              conversation={row}
+                              compact
+                              showTimestamp
+                              onNavigate={props.onNavigate}
+                            />
+                          )}
+                        </Show>
                       )}
                     </For>
-                  </Show>
-                </div>
-              </Show>
-              <Show when={legacyCloudGoogleMessages().length > 0}>
-                <div class="ditto-discord-section">
-                  <div class="ditto-discord-section-head">
-                    <span>
-                      Cloud history ({legacyCloudGoogleMessages().length})
-                    </span>
-                  </div>
-                  <For each={legacyCloudGoogleMessages()}>
-                    {(session) => (
-                      <div
-                        class={[
-                          "studio-recent-row ditto-discord-row ditto-discord-row--dm",
-                          {
-                            "is-selected":
-                              props.activeBotThreadId === session.id &&
-                              !localSelection()?.conversation,
-                          },
-                        ]}
-                      >
-                        <button
-                          type="button"
-                          class="studio-recent ditto-discord-row-btn"
-                          onClick={() => props.onOpenBotSession?.(session)}
-                        >
-                          <ConnectorLogo provider="googlemessages" size={17} />
-                          <span class="ditto-discord-row-title">
-                            {session.title || "Google Messages chat"}
-                          </span>
-                          <Show
-                            when={formatLocalRelativeTime(
-                              session.lastActivityAt || session.updatedAt
-                            )}
-                          >
-                            {(label) => (
-                              <span class="ditto-discord-bot-time">
-                                {label()}
-                              </span>
-                            )}
-                          </Show>
-                        </button>
-                      </div>
-                    )}
-                  </For>
-                  <Show when={props.botHasMore}>
-                    <button
-                      type="button"
-                      class="studio-sidebar-retry"
-                      disabled={props.botLoadingMore}
-                      onClick={() => props.onLoadMoreBotSessions?.()}
-                    >
-                      {props.botLoadingMore
-                        ? "Loading more…"
-                        : "Show more cloud chats"}
-                    </button>
                   </Show>
                 </div>
               </Show>
@@ -3982,14 +4070,39 @@ function LocalChatSurfaceInner(props: {
                   <p>
                     {service() === "imessage"
                       ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                      : state()?.status?.configured === false
+                      : state()?.status?.configured === false &&
+                          !state()?.status?.permissionDenied
                         ? "This build needs the local chat component configured before sign-in is available."
-                        : service() === "discord"
-                          ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
-                          : service() === "googlemessages"
-                            ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
-                            : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                        : service() === "slack"
+                          ? state()?.status?.permissionDenied
+                            ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+                            : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
+                          : service() === "discord"
+                            ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                            : service() === "googlemessages"
+                              ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
+                              : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                   </p>
+                  <Show
+                    when={
+                      (service() === "discord" ||
+                        service() === "googlemessages") &&
+                      !state()?.status?.connected
+                    }
+                  >
+                    {(() => {
+                      const mode = () =>
+                        resolveProviderPrivacyMode(
+                          service() === "discord" ? "discord" : "googlemessages"
+                        )
+                      return (
+                        <div class="ditto-local-privacy-section">
+                          <LocalChannelPrivacyModes activeMode={mode()} />
+                          <LocalChannelDataFlowContract mode={mode()} />
+                        </div>
+                      )
+                    })()}
+                  </Show>
                   <Show
                     when={
                       service() === "discord" && cloudDiscordBot().connected
@@ -4061,7 +4174,7 @@ function LocalChatSurfaceInner(props: {
                     >
                       <div class="ditto-local-accounts-section">
                         <div class="ditto-local-accounts-section-head">
-                          <span>Cloud sync</span>
+                          <span>Privacy &amp; cloud memory</span>
                         </div>
                         <div class="ditto-local-accounts-list">
                           <div class="ditto-local-account-card ditto-local-account-card--with-sync">
@@ -4381,6 +4494,7 @@ function LocalChatSurfaceInner(props: {
               <Show
                 when={
                   service() !== "imessage" &&
+                  service() !== "slack" &&
                   !state()?.status?.connected &&
                   state()?.status?.configured !== false
                 }
@@ -4434,11 +4548,33 @@ function LocalChatSurfaceInner(props: {
                 </button>
               </Show>
               <Show
-                when={service() === "imessage" && !state()?.status?.connected}
+                when={
+                  (service() === "imessage" ||
+                    (service() === "slack" &&
+                      state()?.status?.permissionDenied)) &&
+                  !state()?.status?.connected
+                }
               >
                 <button
                   type="button"
-                  onClick={() => void bridge().messagesSettings()}
+                  onClick={() => {
+                    const ch = bridge()
+                    const openSettings =
+                      service() === "slack"
+                        ? ch?.slackSettings
+                        : ch?.messagesSettings
+                    if (!openSettings) {
+                      setError(
+                        "Open macOS System Settings → Privacy & Security → Full Disk Access."
+                      )
+                      return
+                    }
+                    void Promise.resolve(openSettings()).catch(() => {
+                      setError(
+                        "Could not open macOS Privacy & Security settings."
+                      )
+                    })
+                  }}
                 >
                   Open Full Disk Access settings
                 </button>
@@ -4453,6 +4589,7 @@ function LocalChatSurfaceInner(props: {
               <Show
                 when={
                   service() !== "imessage" &&
+                  service() !== "slack" &&
                   state()?.status?.connected &&
                   !(
                     service() === "discord" &&

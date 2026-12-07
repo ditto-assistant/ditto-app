@@ -146,8 +146,148 @@ let cancelCurrent: (() => void) | undefined
 let activeSyncUid = ""
 
 export const useDesktopSyncStatuses = statuses
+export const useDesktopSyncStatusesLoaded = statusesLoaded
 
 export type AccountSyncProvider = "discord" | "googlemessages"
+export type LocalChannelPrivacyMode = "on-demand" | "cloud-vault" | "unknown"
+
+/**
+ * Derives the current privacy mode for a local channel provider from loaded
+ * sync status (accounting for both whole-account and legacy per-chat sync).
+ * Returns "unknown" while status has not loaded yet so the UI never makes a
+ * false on-demand storage claim before sync enrollment is confirmed.
+ */
+export function resolveProviderPrivacyMode(
+  provider: AccountSyncProvider
+): LocalChannelPrivacyMode {
+  const providerSources = statuses().filter((s) => s.provider === provider)
+  const hasCloudSync = providerSources.some(
+    (s) =>
+      (s.syncMode === "account" && s.accountEnabled === true) ||
+      (s.syncMode === "chat" && (s.chats ?? []).some((c) => c.enabled))
+  )
+  if (hasCloudSync) return "cloud-vault"
+  if (!statusesLoaded()) return "unknown"
+  return "on-demand"
+}
+
+/**
+ * Concise 3-line Data Flow Contract disclosure (Credentials / Storage /
+ * Inference) rendered on local-channel setup and settings cards.
+ * Intentionally avoids claiming E2EE where a cloud AI model reads plaintext.
+ */
+export function LocalChannelDataFlowContract(props: {
+  mode: LocalChannelPrivacyMode
+  compact?: boolean
+}) {
+  const storageDetail = () =>
+    props.mode === "cloud-vault"
+      ? "Selected threads & embeddings are sealed under your Ditto Vault (with per-chat exclusions). Media stays on this device."
+      : props.mode === "unknown"
+        ? "Checking cloud sync status… New connections default to on-demand only; credentials and media always stay on this device."
+        : "Zero message history stored on Ditto servers. Live relay fetches messages only when asked."
+
+  return (
+    <div
+      class={
+        props.compact
+          ? "ditto-local-data-flow ditto-local-data-flow--compact"
+          : "ditto-local-data-flow"
+      }
+      role="region"
+      aria-label="Data flow contract"
+      data-testid="local-channel-data-flow-contract"
+      data-mode={props.mode}
+    >
+      <div class="ditto-local-data-flow-head">Data flow contract</div>
+      <dl class="ditto-local-data-flow-list">
+        <div class="ditto-local-data-flow-row">
+          <dt>Credentials</dt>
+          <dd>
+            Stay encrypted on this device — never uploaded to Ditto servers.
+          </dd>
+        </div>
+        <div class="ditto-local-data-flow-row">
+          <dt>Storage</dt>
+          <dd>{storageDetail()}</dd>
+        </div>
+        <div class="ditto-local-data-flow-row">
+          <dt>Inference</dt>
+          <dd>
+            Messages you ask Ditto to read are sent to your chosen AI model
+            provider to generate a reply.
+          </dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+
+/**
+ * Explicit two-mode privacy comparison for local channels (Discord & Google
+ * Messages): On-demand only (default) vs Vault-encrypted cloud memory (opt-in).
+ */
+export function LocalChannelPrivacyModes(props: {
+  activeMode?: LocalChannelPrivacyMode
+  compact?: boolean
+}) {
+  const active = () => props.activeMode ?? "unknown"
+  return (
+    <div
+      class={
+        props.compact
+          ? "ditto-local-privacy-modes ditto-local-privacy-modes--compact"
+          : "ditto-local-privacy-modes"
+      }
+      role="region"
+      aria-label="Local channel privacy modes"
+      data-testid="local-channel-privacy-modes"
+      data-active-mode={active()}
+    >
+      <div
+        class={
+          active() === "on-demand"
+            ? "ditto-local-privacy-mode is-active"
+            : "ditto-local-privacy-mode"
+        }
+        data-testid="privacy-mode-on-demand"
+        data-active={active() === "on-demand" ? "true" : "false"}
+      >
+        <div class="ditto-local-privacy-mode-head">
+          <strong>On-demand only (default — stays on this device)</strong>
+          <span class="ditto-local-privacy-badge">
+            {active() === "on-demand" ? "Active" : "Default"}
+          </span>
+        </div>
+        <p>
+          Zero message history or credentials stored on Ditto servers; Ditto
+          checks chats live only when asked.
+        </p>
+      </div>
+      <div
+        class={
+          active() === "cloud-vault"
+            ? "ditto-local-privacy-mode is-active"
+            : "ditto-local-privacy-mode"
+        }
+        data-testid="privacy-mode-cloud-vault"
+        data-active={active() === "cloud-vault" ? "true" : "false"}
+      >
+        <div class="ditto-local-privacy-mode-head">
+          <strong>Vault-encrypted cloud memory (opt-in)</strong>
+          <span class="ditto-local-privacy-badge">
+            {active() === "cloud-vault" ? "Active" : "Opt-in"}
+          </span>
+        </div>
+        <p>
+          Selected threads + embeddings (including other people's messages)
+          sealed under your Ditto Vault, with per-chat exclusions; credentials
+          &amp; media still never leave your device.
+        </p>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Prioritizes a local Discord or Google Messages conversation for immediate
@@ -586,20 +726,29 @@ export function AccountCloudSyncControl(props: {
       return `Syncing ${n} ${n === 1 ? "chat" : "chats"} (per-chat). Stop syncing anytime, or enable whole-account cloud sync to include your conversation list, active chats, and messages you open (including other people's messages).`
     }
     if (!accountEnabled()) {
-      return "Syncs this account's conversation list, active chats, and messages you open (including other people's messages) to Ditto Cloud. Exclude chats anytime; pausing stops future uploads without deleting history."
+      return hasPriorRegistration()
+        ? "On-demand only (cloud sync paused) — zero new uploads. Resume Vault-encrypted cloud memory anytime, or stay on-demand without deleting existing history."
+        : "On-demand only (default) — zero message history stored on Ditto servers. Exclude chats anytime once enabled; pausing stops future uploads without deleting history."
     }
     const s = source()
     if (s?.error) return s.error
     const count = s?.catalogCount ?? 0
     const excluded = excludedIds().length
     const parts: string[] = []
-    if (s?.queued) parts.push("Syncing recent messages…")
-    else if (s?.lastSynced) parts.push("Cloud sync active")
-    else parts.push("Syncing contacts & active chats…")
+    if (s?.queued) parts.push("Syncing to Ditto Vault…")
+    else if (s?.lastSynced) parts.push("Vault-encrypted cloud memory active")
+    else parts.push("Syncing contacts & active chats to Ditto Vault…")
     if (count > 0)
       parts.push(`${count} ${count === 1 ? "chat" : "chats"} indexed`)
     if (excluded > 0) parts.push(`${excluded} excluded`)
     return parts.join(" · ")
+  }
+
+  const activePrivacyMode = (): LocalChannelPrivacyMode => {
+    if (!user() || statusUnknown()) return "unknown"
+    return accountEnabled() || isLegacyPerChatActive()
+      ? "cloud-vault"
+      : "on-demand"
   }
 
   return (
@@ -607,6 +756,7 @@ export function AccountCloudSyncControl(props: {
       class="ditto-local-account-sync"
       data-testid={`${props.provider}-account-sync-${props.accountId}`}
     >
+      <LocalChannelPrivacyModes activeMode={activePrivacyMode()} compact />
       <div class="ditto-local-account-sync-row">
         <div class="ditto-local-account-sync-copy">
           <span class="ditto-local-account-sync-status" role="status">
@@ -697,6 +847,7 @@ export function AccountCloudSyncControl(props: {
           </For>
         </ul>
       </Show>
+      <LocalChannelDataFlowContract mode={activePrivacyMode()} compact />
       <Show when={error()}>
         <span class="ditto-local-account-sync-error" role="alert">
           {error()}
@@ -870,11 +1021,11 @@ export function ChatSyncHeaderButton(props: {
               : "Not synced to Ditto Cloud — open Account to manage cloud sync"
             : !accountEnabled()
               ? hasPriorAccountConsent()
-                ? `Cloud sync is paused for this ${providerLabel()} account — open Account to resume`
-                : `Cloud sync is off for this ${providerLabel()} account — open Account to enable`
+                ? `On-demand only — cloud sync is paused for this ${providerLabel()} account. Open Account to resume Vault-encrypted cloud memory.`
+                : `On-demand only (stays on this device) — zero cloud storage for this ${providerLabel()} account. Open Account to opt in to Vault-encrypted cloud memory.`
               : excluded()
-                ? "Excluded from cloud sync — click to include this chat"
-                : "Synced to Ditto Cloud — click to exclude this chat"
+                ? "Excluded from Vault-encrypted cloud memory (on-demand only) — click to include this chat"
+                : "Sealed in Vault-encrypted cloud memory — click to exclude this chat"
         }
         onClick={() => void toggleChat()}
       >

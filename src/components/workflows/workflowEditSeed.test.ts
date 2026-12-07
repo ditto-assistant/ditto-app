@@ -113,6 +113,18 @@ describe("workflowEditSeed", () => {
     expect(seed.steps?.[1].condition).toBe("x")
   })
 
+  it("seeds the simple editor with an event trigger schedule", () => {
+    const seed = workflowEditSeed(
+      recipe(),
+      automation({ triggerType: "event", cronExpr: "", timezone: "" })
+    )
+    expect(seed.schedule).toEqual({
+      runMode: "event",
+      maxRuns: 10,
+    })
+    expect(seed.existing.automationId).toBe("a1")
+  })
+
   it("seeds the graph editor when the flow branches", () => {
     const seed = workflowEditSeed(
       recipe({

@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import type { ComposioActionProposalResponse } from "@/api/composio"
+import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import {
   createApprovalCollapse,
   DecidedApprovalShell,
@@ -225,10 +226,12 @@ describe("createApprovalCollapse", () => {
 describe("approval card collapse behavior", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearHydratedChatCardStates()
   })
 
   afterEach(() => {
     cleanup()
+    clearHydratedChatCardStates()
   })
 
   it("collapses ToolApprovalCard after Approve and expands/collapses details on click", async () => {

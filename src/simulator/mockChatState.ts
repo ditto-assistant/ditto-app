@@ -11,6 +11,7 @@ import {
 import {
   isEmptyAccountScenario,
   isNewUserScenario,
+  simulatorDemoMode,
   simulatorScenario,
 } from "./simulatorScenario"
 import {
@@ -1214,7 +1215,7 @@ export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
   // Quiet agents make the second directory page real without flooding Recents
   // with synthetic chats. Their main chats have not been opened in this run.
   ...Array.from(
-    { length: 55 },
+    { length: simulatorDemoMode() ? 0 : 55 },
     (_, index): SimulatorChatAgentRow => ({
       id: `sim-archive-assistant-${index + 1}`,
       kind: "chat",
@@ -2214,12 +2215,28 @@ export const setSimulatorSessionMemorySaving = (
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
 }
 
+// State kept elsewhere per chat (a guide's questions left, in
+// streams/guideInChat.ts) registers here to be cleared with the chat, so this
+// module needs no import of it.
+const sessionDeletedListeners = new Set<(sessionId: string) => void>()
+
+/** Registers a listener; returns the call that removes it (for HMR dispose). */
+export function onSimulatorSessionDeleted(
+  listener: (sessionId: string) => void
+): () => void {
+  sessionDeletedListeners.add(listener)
+  return () => {
+    sessionDeletedListeners.delete(listener)
+  }
+}
+
 export const deleteSimulatorSession = (sessionId: string) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return false
   simulatorSessions.splice(idx, 1)
   simulatorConversationsBySession.delete(sessionId)
   newUserConversations.delete(sessionId)
+  for (const listener of sessionDeletedListeners) listener(sessionId)
   return true
 }
 

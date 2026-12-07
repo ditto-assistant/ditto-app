@@ -1,0 +1,685 @@
+/**
+ * video-engine: a thin dispatcher over the engine's stages, for people,
+ * make.sh and Ditto Desktop. See ../README.md for the full interface.
+ *
+ *   video-engine <command> <project-dir> [--manifest <path>] [--work <dir>]
+ *                [--json] [command options]
+ *   video-engine sim-snapshot|sim-control --sim-url <url> [--json] [options]
+ *
+ * With --json, every child's output goes to stderr and stdout carries exactly
+ * one JSON line: {ok: true, command, engineVersion, project, manifest, work,
+ * result} or {ok: false, command, engineVersion, error: {code, message,
+ * exitCode}}. Secrets (DITTO_TOKEN, ELEVENLABS_API_KEY) pass through the
+ * environment only, never as arguments.
+ */
+import { spawn } from "node:child_process"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { constants as osConstants } from "node:os"
+import { basename, dirname, isAbsolute, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+
+import { UnsafeTargetError } from "./atomic-write"
+import { chromiumInstalled } from "./chromium"
+import { inspect, InspectError } from "./inspect"
+import {
+  mediaPaths,
+  patchManifestFile,
+  relativeFile,
+  validateManifest,
+} from "./manifest-patch"
+import { compileSceneFile, StepError } from "./scene-compile"
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const PY_DIR = resolve(ROOT, "python")
+const SRC_DIR = resolve(ROOT, "src")
+const VERSION: string = JSON.parse(
+  readFileSync(resolve(ROOT, "package.json"), "utf8")
+).version
+const PYTHON = [
+  "uv",
+  "run",
+  "-q",
+  "--python",
+  "3.12",
+  "--with",
+  "numpy",
+  "--with",
+  "scipy",
+  "--with",
+  "soundfile",
+  "--with",
+  "kokoro-onnx",
+  "python",
+  "-I",
+]
+const INSTALL: Record<string, string> = {
+  uv: "brew install uv",
+  ffmpeg: "brew install ffmpeg",
+  ffprobe: "brew install ffmpeg",
+}
+
+export const MAX_BYTES_DEFAULT = 1024 * 1024
+
+interface Spec {
+  flags: readonly string[]
+  values: readonly string[]
+  /** Values the command cannot run without. */
+  required?: readonly string[]
+  /** false: no <project-dir> (the sim commands). */
+  project?: boolean
+  /** Whether the manifest must exist. */
+  manifest?: boolean
+}
+
+const COMMANDS = {
+  tts: { flags: ["--no-cache", "--cache-only"], values: ["--key-file"] },
+  chrome: { flags: [], values: [] },
+  record: {
+    flags: [],
+    values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
+  },
+  build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
+  qa: { flags: [], values: [] },
+  "scene-compile": {
+    flags: [],
+    values: ["--scene", "--steps"],
+    required: ["--scene", "--steps"],
+    manifest: false,
+  },
+  "manifest-patch": { flags: [], values: ["--patch"], required: ["--patch"] },
+  "sim-snapshot": {
+    flags: [],
+    values: [
+      "--sim-url",
+      "--route",
+      "--out",
+      "--max-bytes",
+      "--journal",
+      "--scenario",
+    ],
+    required: ["--sim-url", "--out"],
+    project: false,
+  },
+  "sim-control": {
+    flags: [],
+    values: ["--sim-url", "--op", "--args", "--journal", "--scenario"],
+    required: ["--sim-url", "--op"],
+    project: false,
+  },
+  inspect: {
+    flags: [],
+    values: ["--at", "--out", "--max-bytes"],
+    required: ["--at", "--out"],
+  },
+} as const satisfies Record<string, Spec>
+type Command = keyof typeof COMMANDS
+const spec = (c: Command): Spec => COMMANDS[c]
+
+const USAGE = `usage: video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json] [options]
+
+commands:
+  tts             voice lines -> <work>/audio/vo     [--key-file <path>] [--no-cache | --cache-only]
+  chrome          browser frames -> <work>/chrome
+  record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
+  build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
+  qa              check the cut -> <work>/build/qa.json
+  scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
+  manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
+  inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
+
+  video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
+  video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
+
+--scenario opens every simulator page with ?scenario=S (letters, digits, - and _).
+
+--manifest defaults to <project-dir>/video.json; --work defaults to <project-dir>.
+video-engine --version prints the engine version.`
+
+export class EngineError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly exitCode = 1
+  ) {
+    super(message)
+  }
+}
+
+interface Args {
+  command: Command
+  project: string
+  manifest: string
+  work: string
+  json: boolean
+  flags: string[]
+  values: Record<string, string>
+}
+
+export function parseArgs(argv: string[]): Args {
+  const [command, ...rest] = argv
+  if (!command || !(command in COMMANDS)) {
+    throw new EngineError(
+      "usage",
+      command ? `unknown command ${command}\n${USAGE}` : USAGE,
+      2
+    )
+  }
+  const sp = spec(command as Command)
+  const positional: string[] = []
+  const flags: string[] = []
+  const values: Record<string, string> = {}
+  let json = false
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]
+    if (a === "--json") json = true
+    else if (sp.flags.includes(a)) flags.push(a)
+    else if (
+      (sp.project !== false && (a === "--manifest" || a === "--work")) ||
+      sp.values.includes(a)
+    ) {
+      const v = rest[++i]
+      if (!v || v.startsWith("--"))
+        throw new EngineError("usage", `${a} needs a value`, 2)
+      values[a] = v
+    } else if (a.startsWith("--"))
+      throw new EngineError("usage", `${command} does not take ${a}`, 2)
+    else positional.push(a)
+  }
+  if (sp.project === false) {
+    if (positional.length) {
+      throw new EngineError("usage", `${command} takes no <project-dir>`, 2)
+    }
+  } else if (positional.length !== 1) {
+    throw new EngineError("usage", `${command} takes one <project-dir>`, 2)
+  }
+  for (const r of sp.required ?? []) {
+    if (!values[r]) throw new EngineError("usage", `${command} needs ${r}`, 2)
+  }
+  if (
+    values["--max-bytes"] !== undefined &&
+    !/^[1-9][0-9]{3,8}$/.test(values["--max-bytes"])
+  ) {
+    throw new EngineError(
+      "usage",
+      "--max-bytes must be a whole number from 1000",
+      2
+    )
+  }
+  if (
+    values["--scenario"] !== undefined &&
+    !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(values["--scenario"])
+  ) {
+    throw new EngineError(
+      "usage",
+      "--scenario must be letters, digits, - and _",
+      2
+    )
+  }
+  if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
+    throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
+  }
+  const project = resolve(positional[0] ?? ".")
+  const manifestArg = values["--manifest"] ?? "video.json"
+  const manifest = isAbsolute(manifestArg)
+    ? manifestArg
+    : resolve(project, manifestArg)
+  const work = resolve(values["--work"] ?? project)
+  delete values["--manifest"]
+  delete values["--work"]
+  return {
+    command: command as Command,
+    project,
+    manifest,
+    work,
+    json,
+    flags,
+    values,
+  }
+}
+
+function need(...tools: string[]) {
+  for (const t of tools) {
+    if (!Bun.which(t)) {
+      throw new EngineError(
+        "video_dependency_missing",
+        `${t} is not installed; install it with: ${INSTALL[t] ?? t}`,
+        127
+      )
+    }
+  }
+}
+
+function run(
+  cmd: string[],
+  json: boolean,
+  env: Record<string, string> = {}
+): Promise<number> {
+  return new Promise((done, fail) => {
+    const child = spawn(cmd[0], cmd.slice(1), {
+      // Under --json only the result line may reach stdout.
+      stdio: json ? ["ignore", 2, 2] : "inherit",
+      env: { ...process.env, ...env },
+    })
+    child.on("error", fail)
+    child.on("close", (code, signal) =>
+      done(code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1))
+    )
+  })
+}
+
+function readJSON<T>(path: string): T {
+  if (!existsSync(path)) {
+    throw new EngineError(
+      "result_missing",
+      `expected ${basename(path)} at ${path}`
+    )
+  }
+  return JSON.parse(readFileSync(path, "utf8")) as T
+}
+
+interface Manifest {
+  output: string
+  scenes?: { name: string }[]
+  chrome?: Record<string, unknown>
+}
+
+async function step(
+  a: Args,
+  cmd: string[],
+  env?: Record<string, string>
+): Promise<void> {
+  const code = await run(cmd, a.json, env)
+  if (code !== 0) {
+    throw new EngineError(
+      "step_failed",
+      `${a.command} exited with code ${code}`,
+      code
+    )
+  }
+}
+
+const maxBytes = (a: Args) =>
+  Number(a.values["--max-bytes"] ?? MAX_BYTES_DEFAULT)
+
+/** A JSON input file named by a flag; any parse failure is a usage error. */
+function inputJSON(a: Args, flag: string): unknown {
+  const file = a.values[flag]
+  try {
+    return JSON.parse(readFileSync(file, "utf8"))
+  } catch {
+    throw new EngineError("usage", `${flag} must name a readable JSON file`, 2)
+  }
+}
+
+/** Playwright without its browser: the one dependency the sim commands add. */
+const CHROMIUM_MISSING =
+  "Playwright Chromium is not installed; install it with: bunx playwright install chromium"
+
+async function needChromium() {
+  if (!(await chromiumInstalled()))
+    throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
+}
+
+/**
+ * The package a "cannot find module" error is missing: the module specifier
+ * (Bun sets `specifier`; Node quotes it first in the message), reduced to its
+ * package name. A resolved path counts only through its node_modules folder,
+ * so a project path that merely contains "playwright" never matches.
+ */
+export function missingPackage(e: unknown): string | null {
+  const err = e as { specifier?: unknown; message?: unknown } | null
+  const msg = typeof err?.message === "string" ? err.message : String(e)
+  const spec =
+    typeof err?.specifier === "string"
+      ? err.specifier
+      : /Cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(msg)?.[1]
+  if (!spec) return null
+  const nm = spec.replace(/\\/g, "/").split("/node_modules/")
+  if (nm.length > 1) {
+    const parts = nm[nm.length - 1].split("/")
+    return parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+  }
+  if (spec.startsWith(".") || spec.startsWith("/") || /^[A-Za-z]:/.test(spec))
+    return null
+  const parts = spec.split("/")
+  return parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+}
+
+export function playwrightError(e: unknown): never {
+  const msg = e instanceof Error ? e.message : String(e)
+  // Only a missing playwright/playwright-core is this dependency error; any
+  // other missing module (a broken engine file, say) stays itself.
+  const pkg = missingPackage(e)
+  if (pkg === "playwright" || pkg === "playwright-core") {
+    throw new EngineError(
+      "video_dependency_missing",
+      "The playwright package is not installed; install it with: bun add playwright && bunx playwright install chromium",
+      127
+    )
+  }
+  if (/Executable doesn't exist|playwright install/i.test(msg)) {
+    throw new EngineError("video_dependency_missing", CHROMIUM_MISSING, 127)
+  }
+  throw e
+}
+
+async function executeSim(a: Args): Promise<unknown> {
+  // Loaded lazily: the other commands never need Playwright. A missing
+  // playwright package fails this import, so it maps to the dependency error.
+  const sim = await import("./sim").catch(playwrightError)
+  const journal = a.values["--journal"]
+    ? resolve(a.values["--journal"])
+    : undefined
+  try {
+    if (a.command === "sim-snapshot") {
+      return await sim.snapshot({
+        url: a.values["--sim-url"],
+        route: a.values["--route"],
+        out: resolve(a.values["--out"]),
+        maxBytes: maxBytes(a),
+        journal,
+        scenario: a.values["--scenario"],
+      })
+    }
+    const args = a.values["--args"] ? inputJSON(a, "--args") : {}
+    if (typeof args !== "object" || args === null || Array.isArray(args)) {
+      throw new EngineError("usage", "--args must hold a JSON object", 2)
+    }
+    return await sim.control({
+      url: a.values["--sim-url"],
+      op: a.values["--op"],
+      args,
+      journal,
+      scenario: a.values["--scenario"],
+    })
+  } catch (e) {
+    simFailure(e, sim.SimError)
+  }
+}
+
+/** Maps a sim-snapshot/sim-control failure to its engine error. */
+export function simFailure(
+  e: unknown,
+  SimErrorClass: abstract new (...args: never[]) => {
+    code: string
+    message: string
+    exitCode: number
+  }
+): never {
+  if (e instanceof SimErrorClass)
+    throw new EngineError(e.code, e.message, e.exitCode)
+  // A --out that exists and is not a regular file (a symlink, a dir).
+  if (e instanceof UnsafeTargetError)
+    throw new EngineError("usage", e.message, 2)
+  playwrightError(e)
+}
+
+/**
+ * VIDEO_ENGINE_CONFINE=1 (set by Ditto Desktop): the manifest's output must
+ * be a bare .mp4 name and every file it names must resolve, symlinks
+ * included, inside the project or work dir. Skill users keep absolute paths.
+ * Returns the violations; [] when confinement is off.
+ */
+export function confinementErrors(
+  a: Pick<Args, "manifest" | "work">,
+  m: unknown
+): string[] {
+  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return []
+  const errors = validateManifest(m).filter(
+    (e) =>
+      e.startsWith("/output") ||
+      e.includes("relative path inside") ||
+      e === "the manifest must be a JSON object"
+  )
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
+  const o = m as Record<string, unknown>
+  const roots = [dirname(a.manifest), a.work]
+    .filter((d) => existsSync(d))
+    .map((d) => realpathSync(d))
+  for (const { at, value } of mediaPaths(o)) {
+    if (typeof value !== "string" || !relativeFile(value)) continue
+    for (const base of [dirname(a.manifest), a.work]) {
+      const p = resolve(base, value)
+      if (!existsSync(p)) continue
+      const real = realpathSync(p)
+      if (!roots.some((r) => real === r || real.startsWith(`${r}${sep}`)))
+        errors.push(`${at} resolves outside the project`)
+    }
+  }
+  return [...new Set(errors)]
+}
+
+function confineManifest(a: Args, m: Manifest) {
+  const errors = confinementErrors(a, m)
+  if (errors.length)
+    throw new EngineError("usage", `video.json: ${errors.join("; ")}`, 2)
+}
+
+async function execute(a: Args): Promise<unknown> {
+  if (spec(a.command).project === false) return executeSim(a)
+  if (a.command === "scene-compile") {
+    try {
+      return compileSceneFile(
+        a.project,
+        a.values["--scene"],
+        resolve(a.values["--steps"])
+      )
+    } catch (e) {
+      if (e instanceof StepError)
+        throw new EngineError("invalid_steps", e.message, 2)
+      if (e instanceof UnsafeTargetError)
+        throw new EngineError("usage", e.message, 2)
+      throw e
+    }
+  }
+  if (a.command === "manifest-patch") {
+    // The patched manifest passes the same confinement as every other
+    // Desktop operation before it is written, so a patch cannot point
+    // music, sfx, intro/outro, stems or output outside the project.
+    return patchManifestFile(a.manifest, resolve(a.values["--patch"]), {
+      confine: (m) => confinementErrors(a, m),
+    })
+  }
+  if (!existsSync(a.manifest)) {
+    throw new EngineError("usage", `no manifest at ${a.manifest}`, 2)
+  }
+  let m: Manifest
+  try {
+    m = readJSON<Manifest>(a.manifest)
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      throw new EngineError("usage", `${a.manifest} is not valid JSON`, 2)
+    }
+    throw e
+  }
+  confineManifest(a, m)
+  const py = (script: string, ...extra: string[]) => [
+    ...PYTHON,
+    resolve(PY_DIR, script),
+    a.manifest,
+    a.work,
+    ...extra,
+  ]
+  switch (a.command) {
+    case "tts": {
+      need("uv", "ffmpeg")
+      const keyFile = a.values["--key-file"]
+      await step(
+        a,
+        py("tts.py", ...a.flags, ...(keyFile ? ["--key-file", keyFile] : []))
+      )
+      const vo = resolve(a.work, "audio/vo")
+      const durs = readJSON<Record<string, number>>(
+        resolve(vo, "durations.json")
+      )
+      const sources = existsSync(resolve(vo, "sources.json"))
+        ? readJSON<Record<string, string>>(resolve(vo, "sources.json"))
+        : {}
+      return {
+        lines: Object.entries(durs).map(([key, durSec]) => ({
+          key,
+          durSec,
+          aligned: existsSync(resolve(vo, `${key}.align.json`)),
+          source: sources[key] ?? null,
+        })),
+      }
+    }
+    case "chrome": {
+      await step(a, [
+        process.execPath,
+        resolve(SRC_DIR, "render-chrome.ts"),
+        a.manifest,
+        a.work,
+      ])
+      return {
+        dir: resolve(a.work, "chrome"),
+        variants: Object.keys(m.chrome ?? {}),
+      }
+    }
+    case "record": {
+      const script = resolve(a.project, "record.ts")
+      if (!existsSync(script)) {
+        throw new EngineError("usage", `no record.ts in ${a.project}`, 2)
+      }
+      const simUrl = a.values["--sim-url"]
+      const only = a.values["--scenes"]
+        ?.split(",")
+        .map((name) => name.trim())
+        .filter(Boolean)
+      if (only?.length) {
+        const known = new Set((m.scenes ?? []).map(({ name }) => name))
+        const missing = only.filter((name) => !known.has(name))
+        if (missing.length) {
+          throw new EngineError(
+            "usage",
+            `no scene named ${missing.join(", ")} in ${a.manifest}`,
+            2
+          )
+        }
+      }
+      await needChromium()
+      const journal = a.values["--sim-journal"]
+      await step(a, [process.execPath, script, a.work], {
+        VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),
+        VIDEO_MANIFEST: a.manifest,
+        ...(simUrl ? { SIM_URL: simUrl } : {}),
+        ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
+        ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
+        ...(a.values["--scenario"]
+          ? { SIM_SCENARIO: a.values["--scenario"] }
+          : {}),
+      })
+      let events = 0
+      const recorded = (m.scenes ?? []).filter(
+        ({ name }) => !only?.length || only.includes(name)
+      )
+      const scenes = recorded.map(({ name }) => {
+        const dir = resolve(a.work, "rec", name)
+        const f = readJSON<{ t0: number; end: number }>(
+          resolve(dir, "frames.json")
+        )
+        const ev = existsSync(resolve(dir, "events.json"))
+          ? readJSON<unknown[]>(resolve(dir, "events.json")).length
+          : 0
+        events += ev
+        return {
+          name,
+          durationSec: Math.round((f.end - f.t0) * 1000) / 1000,
+          events: ev,
+        }
+      })
+      const durationSec =
+        Math.round(scenes.reduce((s, x) => s + x.durationSec, 0) * 1000) / 1000
+      return { scenes, durationSec, events }
+    }
+    case "build": {
+      need("uv", "ffmpeg", "ffprobe")
+      await step(a, py("build.py", ...a.flags))
+      return readJSON(resolve(a.work, "build/result.json"))
+    }
+    case "qa": {
+      need("uv", "ffmpeg", "ffprobe")
+      await step(a, py("qa.py"))
+      return readJSON(resolve(a.work, "build/qa.json"))
+    }
+    case "inspect": {
+      need("ffmpeg", "ffprobe")
+      try {
+        return inspect({
+          work: a.work,
+          manifest: m,
+          at: a.values["--at"],
+          out: resolve(a.values["--out"]),
+          maxBytes: maxBytes(a),
+        })
+      } catch (e) {
+        if (e instanceof InspectError)
+          throw new EngineError(e.code, e.message, e.exitCode)
+        throw e
+      }
+    }
+  }
+}
+
+export async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "--version") {
+    console.log(VERSION)
+    return 0
+  }
+  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
+    console.log(USAGE)
+    return argv.length === 0 ? 2 : 0
+  }
+  const json = argv.includes("--json")
+  const command = argv[0]
+  try {
+    const a = parseArgs(argv)
+    const result = await execute(a)
+    if (json) {
+      const where =
+        spec(a.command).project === false
+          ? {}
+          : { project: a.project, manifest: a.manifest, work: a.work }
+      console.log(
+        JSON.stringify({
+          ok: true,
+          command,
+          engineVersion: VERSION,
+          ...where,
+          result,
+        })
+      )
+    }
+    return 0
+  } catch (e) {
+    const err =
+      e instanceof EngineError
+        ? e
+        : new EngineError(
+            "internal",
+            e instanceof Error ? e.message : String(e),
+            1
+          )
+    if (json) {
+      console.log(
+        JSON.stringify({
+          ok: false,
+          command,
+          engineVersion: VERSION,
+          error: {
+            code: err.code,
+            message: err.message,
+            exitCode: err.exitCode,
+          },
+        })
+      )
+    } else {
+      console.error(`video-engine: ${err.message}`)
+    }
+    return err.exitCode
+  }
+}
+
+if (import.meta.main) {
+  process.exit(await main(process.argv.slice(2)))
+}

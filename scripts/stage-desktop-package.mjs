@@ -29,6 +29,13 @@ if (
   throw new Error(
     "Computer Use engine is missing. Run bun run desktop:build:computer before packaging."
   )
+if (
+  process.platform === "darwin" &&
+  !existsSync("desktop/runtime/native/bin/ditto-device-key")
+)
+  throw new Error(
+    "Device key helper is missing. Run bun run desktop:build:device-key before packaging."
+  )
 // --release builds the distributable DMG and ZIP from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
 const release = process.argv.includes("--release")
@@ -264,6 +271,10 @@ if (release) {
       root,
       "desktop/entitlements.mac.plist"
     )
+    // Sign Ditto Computer Use.app and every sidecar with minimal hardened-runtime
+    // entitlements (desktop/entitlements.sidecar.plist) and staple the helper
+    // before sealing the outer Ditto.app (DITTO-3255).
+    config.mac.sign = join(root, "scripts/desktop/sign-mac.cjs")
     config.mac.notarize = notarizing
     // The DMG is the file people download, and Gatekeeper assesses it before
     // the app inside (DITTO-2435). Sign it with the same Developer ID here;

@@ -85,6 +85,32 @@ describe("updateUserPreferences", () => {
     ).toBeUndefined()
   })
 
+  it("sends chatApps order and hiddenApps and preserves them through UserSchema parsing", async () => {
+    const response = makeUserResponse()
+    const chatApps = {
+      order: ["agent:ai-claude", "provider:slack", "provider:telegram"],
+      hiddenApps: ["provider:discord"],
+    }
+    const withChatApps = {
+      ...response,
+      preferences: { ...response.preferences, chatApps },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withChatApps))
+
+    const saved = await updateUserPreferences({ chatApps })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { chatApps } })
+    )
+    expect(saved.preferences.chatApps).toEqual(chatApps)
+    expect(UserPreferencesUpdateSchema.parse({ chatApps })).toEqual({
+      chatApps,
+    })
+    expect(UserSchema.parse(response).preferences.chatApps).toBeUndefined()
+  })
+
   it("sends explicit teeOnly toggle and preserves it through response parsing", async () => {
     const response = makeUserResponse()
     const withTeeOnly = {

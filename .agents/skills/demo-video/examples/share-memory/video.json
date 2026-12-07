@@ -1,0 +1,148 @@
+{
+  "slug": "share-memory",
+  "output": "Ditto-Share-Your-Memory-With-A-Friend.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "voice": "af_heart",
+  "bpm": 96,
+  "musicGain": 1.4,
+  "vo": {
+    "s1_note": "Maya just got back from Lisbon. She tells her Ditto where to eat and what to order, and it remembers, in her Personal Space.",
+    "s2_settings": "Her memory is private by default. To share it, she opens Settings, then Spaces and sharing.",
+    "s3_share": "She picks Specific friends, types Sam's handle, and clicks Share. She can revoke his access anytime.",
+    "s4_inbox": "On Sam's side, Maya's Space shows up under Shared with you. One click subscribes.",
+    "s5_ask": "Now Sam asks his own Ditto. It searches Maya's shared memories right alongside his own, and answers with her picks. Sam can read them, but he can't edit or delete them.",
+    "s6_outro": "Share your memory with a friend, in Ditto."
+  },
+  "captions": {
+    "s2_settings": "Her memory is private by default. To share it, she opens Settings, then Spaces & sharing."
+  },
+  "outroVo": "s6_outro",
+  "outroVoOffset": 1.6,
+  "chrome": {
+    "maya": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai",
+      "profile": {
+        "name": "Maya",
+        "color": "#d9730d"
+      }
+    },
+    "maya-account": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/account",
+      "profile": {
+        "name": "Maya",
+        "color": "#d9730d"
+      }
+    },
+    "maya-settings": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/groups",
+      "profile": {
+        "name": "Maya",
+        "color": "#d9730d"
+      }
+    },
+    "sam-settings": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/groups",
+      "profile": {
+        "name": "Sam",
+        "color": "#1a73e8"
+      }
+    },
+    "sam": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai",
+      "profile": {
+        "name": "Sam",
+        "color": "#1a73e8"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_note",
+      "vo": "s1_note",
+      "voOffset": 0.3,
+      "chrome": "maya"
+    },
+    {
+      "name": "s2_settings",
+      "vo": "s2_settings",
+      "voOffset": 0.2,
+      "chrome": [
+        {
+          "match": "/settings/groups",
+          "variant": "maya-settings"
+        },
+        {
+          "match": "/settings/account",
+          "variant": "maya-account"
+        },
+        {
+          "match": "",
+          "variant": "maya"
+        }
+      ]
+    },
+    {
+      "name": "s3_share",
+      "vo": "s3_share",
+      "voOffset": 0.2,
+      "chrome": "maya-settings"
+    },
+    {
+      "name": "s4_inbox",
+      "vo": "s4_inbox",
+      "voOffset": 0.4,
+      "chrome": [
+        {
+          "match": "/settings",
+          "variant": "sam-settings"
+        },
+        {
+          "match": "",
+          "variant": "sam"
+        }
+      ]
+    },
+    {
+      "name": "s5_ask",
+      "vo": "s5_ask",
+      "voOffset": 1.3,
+      "chrome": "sam"
+    }
+  ]
+}

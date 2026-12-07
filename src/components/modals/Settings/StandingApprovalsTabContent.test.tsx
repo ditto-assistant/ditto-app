@@ -14,8 +14,10 @@ import {
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
+  listAudit: vi.fn(),
   revoke: vi.fn(),
   toastSuccess: vi.fn(),
+  multiLevelFlag: false,
   user: () => ({ uid: "user-1" }) as { uid: string } | null,
 }))
 
@@ -25,9 +27,14 @@ vi.mock("@/api/standingApprovals", async (importOriginal) => {
   return {
     ...actual,
     listStandingApprovals: (...args: unknown[]) => api.list(...args),
+    listStandingApprovalAudit: (...args: unknown[]) => api.listAudit(...args),
     revokeStandingApproval: (...args: unknown[]) => api.revoke(...args),
   }
 })
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => api.multiLevelFlag,
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
@@ -93,6 +100,8 @@ describe("StandingApprovalsTabContent", () => {
 
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
+    api.multiLevelFlag = false
+    api.listAudit.mockResolvedValue({ ok: [], err: undefined })
   })
 
   afterEach(() => {
@@ -193,5 +202,111 @@ describe("StandingApprovalsTabContent", () => {
       expect(screen.queryByText("Send an email via Gmail")).toBeNull()
     )
     expect(screen.getByText("Send Message")).toBeInTheDocument()
+  })
+
+  it("relabels raw IDs, displays created/expiry metadata, and renders the sanitized audit log when multi_level_always_approve is enabled", async () => {
+    api.multiLevelFlag = true
+    api.list.mockResolvedValue({
+      ok: [
+        {
+          id: "grant-t3",
+          kgId: "",
+          source: "chat_tool",
+          toolKey: "t3_code__t3_thread_send@conversation:mcp:launch:f81e12b6",
+          actionKey: "t3_code__t3_thread_send",
+          actionLabel: "T3 Thread Send",
+          appName: "T3 Code",
+          targetKind: "conversation",
+          targetValue: "mcp:launch:f81e12b6000011112222333344445555",
+          targetLabel: "mcp:launch:f81e12b6000011112222333344445555",
+          scopeLevel: "target",
+          scopeSummary: "T3 Thread Send for this T3 thread, until revoked",
+          useCount: 2,
+          createdAt: "2026-12-05T15:00:00Z",
+        },
+        {
+          id: "grant-t3-window",
+          kgId: "",
+          source: "chat_tool",
+          toolKey: "t3_code__t3_thread_launch@tool:*",
+          actionKey: "t3_code__t3_thread_launch",
+          actionLabel: "T3 Thread Launch",
+          appName: "T3 Code",
+          targetKind: "tool",
+          targetValue: "*",
+          targetLabel: "all targets",
+          scopeLevel: "tool",
+          scopeSummary: "T3 Thread Launch for all targets (expires in 7 days)",
+          expiresAt: "2026-12-13T15:00:00Z",
+          useCount: 1,
+          createdAt: "2026-12-06T15:00:00Z",
+        },
+      ],
+      err: undefined,
+    })
+    api.listAudit.mockResolvedValue({
+      ok: [
+        {
+          id: "audit-1",
+          ruleId: "grant-t3",
+          tool: "t3_code__t3_thread_send",
+          actionLabel: "T3 Thread Send",
+          target: "this T3 thread",
+          scopeLevel: "target",
+          time: "2026-12-06T01:00:00Z",
+        },
+      ],
+      err: undefined,
+    })
+
+    renderTab()
+
+    expect(
+      await screen.findByText("Conversation: this T3 thread")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("T3 Thread Launch for all targets (expires in 7 days)")
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Until revoked/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/Created/i).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText(/Expires/i).length).toBeGreaterThanOrEqual(2)
+    expect(
+      await screen.findByText("Recent auto-approved actions")
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain("f81e12b6")
+  })
+
+  it("shows an error state with retry when the audit log query fails instead of claiming no actions were auto-approved", async () => {
+    api.multiLevelFlag = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    api.listAudit
+      .mockResolvedValueOnce({
+        ok: undefined,
+        err: new Error("Audit backend unavailable"),
+      })
+      .mockResolvedValueOnce({
+        ok: [
+          {
+            id: "audit-retry-1",
+            ruleId: "grant-t3",
+            tool: "t3_code__t3_thread_send",
+            actionLabel: "T3 Thread Send",
+            target: "this T3 thread",
+            scopeLevel: "target",
+            time: "2026-12-06T01:00:00Z",
+          },
+        ],
+        err: undefined,
+      })
+
+    renderTab()
+
+    expect(
+      await screen.findByText("Couldn't load recent auto-approved actions.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("standing-audit-empty")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText("T3 Thread Send")).toBeInTheDocument()
   })
 })

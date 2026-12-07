@@ -27,9 +27,9 @@ export const AutomationSchema = z.object({
   // 'active' for a live automation, 'draft' for autosaved work, or
   // 'completed_by_limit' once a bounded schedule reaches its run cap or end time.
   status: z.enum(["draft", "active", "completed_by_limit"]).default("active"),
-  triggerType: z.enum(["cron", "once"]),
+  triggerType: z.enum(["cron", "once", "event"]),
   cronExpr: z.string().default(""),
-  timezone: z.string(),
+  timezone: z.string().default(""),
   runAt: z.string().nullable().optional(),
   nextRunAt: z.string().nullable().optional(),
   lastRunAt: z.string().nullable().optional(),
@@ -103,7 +103,7 @@ export const AutomationRunSchema = z.object({
     "awaiting_approval",
     "cancelled",
   ]),
-  trigger: z.enum(["scheduled", "manual"]),
+  trigger: z.enum(["scheduled", "manual", "event"]),
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
   output: z.string().default(""),
@@ -287,7 +287,7 @@ export interface AutomationWriteSpec {
   // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
   // to create/submit a live automation.
   status?: "draft" | "active"
-  triggerType: "cron" | "once"
+  triggerType: "cron" | "once" | "event"
   cronExpr?: string
   timezone?: string
   runAt?: string | null
@@ -555,7 +555,7 @@ export function synthesizeCodeModeScript(
 export const AutomationDraftSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
-  triggerType: z.enum(["cron", "once"]).default("cron"),
+  triggerType: z.enum(["cron", "once", "event"]).default("cron"),
   cronExpr: z.string().default(""),
   timezone: z.string().default("UTC"),
   runAt: z.string().default(""),
@@ -612,5 +612,152 @@ export function completeCodeModeScript(
     `${userBase(userId)}/code-mode/complete`,
     CodeModeCompletionSchema,
     { method: "POST", body, signal }
+  )
+}
+
+// --- Workflow Event / Webhook Triggers (DITTO-714) ---
+
+export const EventTriggerContractSchema = z.object({
+  method: z.string(),
+  url: z.string(),
+  contentType: z.string(),
+  algorithm: z.string(),
+  signatureFormat: z.string(),
+  signedPayload: z.string(),
+  headers: z.record(z.string(), z.string()),
+  events: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type EventTriggerContract = z.infer<typeof EventTriggerContractSchema>
+
+export const AutomationEventTriggerSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["webhook", "github"]),
+  secretName: z.string(),
+  repository: z.string().optional().default(""),
+  authorId: z.number().optional().default(0),
+  actions: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  path: z.string(),
+  url: z.string(),
+  createdAt: z.string().optional().default(""),
+  contract: EventTriggerContractSchema,
+  // Returned ONCE only on create when generateSecret: true. Never persisted or returned by list.
+  signingSecret: z.string().optional(),
+})
+export type AutomationEventTrigger = z.infer<
+  typeof AutomationEventTriggerSchema
+>
+
+export const AutomationEventTriggersResponseSchema = z.object({
+  triggers: z
+    .array(AutomationEventTriggerSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const EventTriggerDeliverySchema = z.object({
+  deliveryDigest: z.string(),
+  outcome: z.enum(["admitted", "skipped_overlap", "unknown"]).or(z.string()),
+  runId: z.string().optional().default(""),
+  runStatus: z.string().optional().default(""),
+  recipeRunId: z.string().optional().default(""),
+  errorCode: z.string().optional().default(""),
+  receivedAt: z.string(),
+})
+export type EventTriggerDelivery = z.infer<typeof EventTriggerDeliverySchema>
+
+export const EventTriggerDeliveriesResponseSchema = z.object({
+  triggerId: z.string(),
+  deliveries: z
+    .array(EventTriggerDeliverySchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const TestEventTriggerResponseSchema = z.object({
+  accepted: z.boolean(),
+  triggerId: z.string(),
+  deliveryId: z.string(),
+  outcome: z.string(),
+  runId: z.string().optional().default(""),
+})
+export type TestEventTriggerResponse = z.infer<
+  typeof TestEventTriggerResponseSchema
+>
+
+export interface CreateAutomationEventTriggerRequest {
+  kind: "webhook" | "github"
+  secretName?: string
+  generateSecret?: boolean
+  passphrase?: string
+  repository?: string
+  authorId?: number
+  actions?: string[]
+}
+
+export function listAutomationEventTriggers(
+  userId: string,
+  automationId: string
+): Promise<Result<z.infer<typeof AutomationEventTriggersResponseSchema>>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers`,
+    AutomationEventTriggersResponseSchema
+  )
+}
+
+export function createAutomationEventTrigger(
+  userId: string,
+  automationId: string,
+  body: CreateAutomationEventTriggerRequest
+): Promise<Result<AutomationEventTrigger>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers`,
+    AutomationEventTriggerSchema,
+    { method: "POST", body }
+  )
+}
+
+export function deleteAutomationEventTrigger(
+  userId: string,
+  automationId: string,
+  triggerId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers/${encodeURIComponent(triggerId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+export function listAutomationEventDeliveries(
+  userId: string,
+  automationId: string,
+  triggerId: string,
+  limit = 20
+): Promise<Result<z.infer<typeof EventTriggerDeliveriesResponseSchema>>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers/${encodeURIComponent(triggerId)}/deliveries?limit=${limit}`,
+    EventTriggerDeliveriesResponseSchema
+  )
+}
+
+export function testAutomationEventTrigger(
+  userId: string,
+  automationId: string,
+  triggerId: string,
+  payload?: Record<string, unknown>
+): Promise<Result<TestEventTriggerResponse>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers/${encodeURIComponent(triggerId)}/test`,
+    TestEventTriggerResponseSchema,
+    {
+      method: "POST",
+      body: payload ? { payload } : {},
+    }
   )
 }

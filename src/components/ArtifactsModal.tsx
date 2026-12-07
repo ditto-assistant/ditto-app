@@ -142,6 +142,12 @@ import {
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
+  isAudioUploadFile,
+  MAX_AUDIO_ARTIFACT_UPLOAD_BYTES,
+  parseSpaceAppIdFromKg,
+} from "@/api/spaceMediaIngest"
+import { SpaceAudioIngestBar } from "@/components/artifacts/SpaceAudioIngestBar"
+import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -170,6 +176,7 @@ import {
   useAgentArtifactsInfinite,
   useAgentProjects,
   useCreateAgentArtifact,
+  useUploadSpaceAudioArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
   useRenameAgentArtifact,
@@ -272,6 +279,8 @@ import {
   useAgentJobEvents,
 } from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
+import AppDomainsDialog from "@/components/AppDomainsDialog"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -2290,13 +2299,17 @@ export const canBeginHippiusPublish = (options: {
 export type LoadableQueryData<T> = {
   isLoading: boolean
   isPending: boolean
+  isError?: boolean
+  isRefetchError?: boolean
   data?: T
 }
 
 export const loadedQueryDataOrNull = <T,>(
   query: LoadableQueryData<T>
 ): T | null =>
-  query.isLoading || query.isPending ? null : (query.data ?? null)
+  query.isLoading || query.isPending || (query.isError && !query.isRefetchError)
+    ? null
+    : (query.data ?? null)
 
 const normalizeHippiusFolderPrefix = (prefix: string) => {
   const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
@@ -3506,6 +3519,7 @@ const HippiusBucketArtifactViewer: Component<{
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
                       canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={props.canDownloadAudio === true}
                       onAudioCanDownloadChange={(canDownload) =>
                         setServerAudioCanDownload(
                           artifact().id.startsWith("hippius:")
@@ -4983,6 +4997,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const [fileDropActive, setFileDropActive] = createSignal(false)
   const [fileDropUploading, setFileDropUploading] = createSignal(false)
   const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
@@ -5286,11 +5301,30 @@ export const ArtifactsWorkspace: Component<{
           skipped += 1
           continue
         }
-        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+        const isAudioDoc = !isWordDoc && isAudioUploadFile(item.file)
+        const maxSize = isAudioDoc
+          ? MAX_AUDIO_ARTIFACT_UPLOAD_BYTES
+          : 25 * 1024 * 1024
+        if (item.file.size > maxSize || pathExists(item.path)) {
           skipped += 1
           continue
         }
         try {
+          if (isAudioDoc) {
+            const currentKg = activeKgID()
+            await uploadAudioArtifact.mutate({
+              agentId: newDocumentWriteAgentId(),
+              kg: currentKg,
+              file: item.file,
+              title: titleFromPath(item.path),
+              path: item.path,
+              ingestToGraph: Boolean(parseSpaceAppIdFromKg(currentKg)),
+              signal: fileDropController.signal,
+              suppressErrorToast: true,
+            })
+            uploaded += 1
+            continue
+          }
           const contentBase64 = isWordDoc
             ? await encodeValidatedDocxFileInWorker(
                 item.file,
@@ -7546,6 +7580,24 @@ ${instruction}`
     queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
   }
 
+  const appDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const [appDomainsFor, setAppDomainsFor] = createSignal<{
+    target: AppDomainTarget
+    name: string
+  } | null>(null)
+  // Captures the write target when opened, like publishing does, so the
+  // dialog keeps addressing the same app if the active workspace changes.
+  const openAppDomains = (projectDir: string, name = projectDir) => {
+    const uid = authUser()?.uid
+    if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+    setAppDomainsFor({
+      target: { userId: uid, projectDir, kgID: target.kgID },
+      name,
+    })
+  }
+
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
@@ -7556,13 +7608,29 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(target)) return
       toast.success(t(msg("Published! {{url}}"), { url: result.serviceUrl }))
       invalidateAllArtifactQueries()
+      void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
-      console.error("Redeploy failed:", err)
-      toast.error(
-        t(msg("Publish failed: {{error}}"), {
-          error: err instanceof Error ? err.message : t(msg("Unknown error")),
-        })
+      if (
+        authUser()?.uid !== uid ||
+        !activeGraphTargetMatches(target, activeGraph())
       )
+        return
+      notifyError(err, t, {
+        operation: t(msg("Couldn't publish the app")),
+        where: t(msg("Files")),
+        onRetry: () => {
+          if (authUser()?.uid !== uid) {
+            toast.error(t(msg("Account changed. Switch back and try again.")))
+            return false
+          }
+          if (
+            !captureArtifactWriteTarget() ||
+            !artifactWriteTargetStillActive(target)
+          )
+            return false
+          return handleRedeployProject(projectDir)
+        },
+      })
     }
   }
 
@@ -7604,6 +7672,7 @@ ${instruction}`
       })
       // Also invalidate detail queries so current view refreshes
       invalidateAllArtifactQueries()
+      void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
@@ -7885,7 +7954,7 @@ ${instruction}`
 
             <div class="mt-2 flex min-w-0 items-start">
               <div
-                class="artifact-filter-controls grid w-full min-w-0 grid-cols-3 gap-1.5 sm:grid-cols-6"
+                class="flex w-full min-w-0 flex-wrap gap-1.5"
                 aria-label={t(msg("File filters"))}
               >
                 <For each={filterOptions}>
@@ -7895,13 +7964,15 @@ ${instruction}`
                       onClick={() => setFilter(option.id)}
                       aria-pressed={filter() === option.id ? "true" : "false"}
                       class={cn(
-                        "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "inline-flex min-h-8 min-w-0 max-w-full items-center justify-center rounded-md border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
                           ? "border-construction-highlight/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
-                      <span class="min-w-0 truncate">{t(option.label)}</span>
+                      <span class="min-w-0 [overflow-wrap:anywhere]">
+                        {t(option.label)}
+                      </span>
                     </button>
                   )}
                 </For>
@@ -7995,6 +8066,9 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      onOpenAppDomains={
+                        appDomainsEnabled() ? openAppDomains : undefined
+                      }
                       projectActionsDisabled={
                         !projectActionAvailability().publish
                       }
@@ -8306,15 +8380,19 @@ ${instruction}`
                 <AlertCircle class="h-8 w-8 text-destructive" />
                 <div>
                   <p class="text-sm font-medium text-foreground">
-                    <T>Artifact did not load</T>
+                    <T>Couldn't open this file</T>
                   </p>
                   <p class="mt-1 max-w-sm text-xs">
-                    <T>
-                      Ditto opened the artifact viewer, but the artifact detail
-                      request failed.
-                    </T>
+                    <T>Choose another file, or try opening this one again.</T>
                   </p>
                 </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void readQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
               </Show>
             </div>
           </Show>
@@ -8807,6 +8885,18 @@ ${instruction}`
                                               <RefreshCw class="h-4 w-4" />
                                               <T>Publish changes</T>
                                             </DropdownMenuItem>
+                                            <Show when={appDomainsEnabled()}>
+                                              <DropdownMenuItem
+                                                onSelect={() =>
+                                                  openAppDomains(
+                                                    project().projectDir
+                                                  )
+                                                }
+                                              >
+                                                <Globe class="h-4 w-4" />
+                                                <T>Custom domains</T>
+                                              </DropdownMenuItem>
+                                            </Show>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
@@ -9355,6 +9445,18 @@ ${instruction}`
                                             <RefreshCw class="h-4 w-4" />
                                             <T>Publish changes</T>
                                           </DropdownMenuItem>
+                                          <Show when={appDomainsEnabled()}>
+                                            <DropdownMenuItem
+                                              onSelect={() =>
+                                                openAppDomains(
+                                                  project().projectDir
+                                                )
+                                              }
+                                            >
+                                              <Globe class="h-4 w-4" />
+                                              <T>Custom domains</T>
+                                            </DropdownMenuItem>
+                                          </Show>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
@@ -9695,6 +9797,9 @@ ${instruction}`
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
                       canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={
+                        activeGraph().canAdminister === true
+                      }
                       onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
@@ -10638,6 +10743,14 @@ ${instruction}`
             data={detailsData()}
             onClose={() => setDetailsData(null)}
           />
+          <Show when={appDomainsEnabled()}>
+            <AppDomainsDialog
+              open={appDomainsFor() !== null}
+              onClose={() => setAppDomainsFor(null)}
+              target={appDomainsFor()?.target ?? null}
+              projectName={appDomainsFor()?.name ?? ""}
+            />
+          </Show>
         </div>
       </Match>
     </Switch>
@@ -12146,6 +12259,7 @@ export const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   canDownloadAudio?: boolean
+  canManageSpaceIngest?: boolean
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
@@ -12611,20 +12725,28 @@ export const ArtifactBody: Component<{
           displayKind() === "audio" && !props.readLoading && !props.readError
         }
       >
-        <ArtifactAudioPlayer
-          agentId={props.artifact.agentId}
-          artifactId={props.artifact.id}
-          kg={activeKgID()}
-          kgReady={activeKgID() !== undefined}
-          filename={audioFilename()}
-          contentType={
-            props.attachment?.contentType || props.artifact.contentType
-          }
-          canDownload={canDownloadAudio()}
-          onCanDownloadChange={props.onAudioCanDownloadChange}
-          downloading={downloading()}
-          onDownload={() => void downloadFile()}
-        />
+        <div class="flex w-full flex-col items-center">
+          <ArtifactAudioPlayer
+            agentId={props.artifact.agentId}
+            artifactId={props.artifact.id}
+            kg={activeKgID()}
+            kgReady={activeKgID() !== undefined}
+            filename={audioFilename()}
+            contentType={
+              props.attachment?.contentType || props.artifact.contentType
+            }
+            canDownload={canDownloadAudio()}
+            onCanDownloadChange={props.onAudioCanDownloadChange}
+            downloading={downloading()}
+            onDownload={() => void downloadFile()}
+          />
+          <SpaceAudioIngestBar
+            artifactId={props.artifact.id}
+            kg={activeKgID()}
+            title={props.artifact.title || audioFilename()}
+            canManage={props.canManageSpaceIngest === true}
+          />
+        </div>
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
@@ -12719,6 +12841,7 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  onOpenAppDomains?: (projectDir: string, name: string) => void
   projectActionsDisabled?: boolean
   // Keys of projects whose deletion is in flight (owned by the parent so the
   // state survives list re-renders); their cards show a "Deleting…" status.
@@ -13085,6 +13208,24 @@ function ProjectCardList(props: {
                         ) : (
                           <T>Publish</T>
                         )}
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onOpenAppDomains && project.serviceUrl}>
+                      <DropdownMenuItem
+                        disabled={
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
+                        }
+                        onSelect={() =>
+                          props.onOpenAppDomains?.(
+                            project.projectDir,
+                            project.name
+                          )
+                        }
+                      >
+                        <Globe class="h-4 w-4" />
+                        <T>Custom domains</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onUnpublishProject && project.serviceUrl}>

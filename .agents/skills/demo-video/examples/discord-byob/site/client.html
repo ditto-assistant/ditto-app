@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>#general | Northstar Builders - Discord</title>
+<link rel="stylesheet" href="common.css">
+<script src="clyde.js"></script>
+<style>
+  .app { display: grid; grid-template-columns: 72px 240px 1fr 240px; height: 100vh; }
+  .rail { background: #1e1f22; display:flex; flex-direction: column; align-items:center; gap: 8px; padding-top: 12px; }
+  .ricon { width: 48px; height: 48px; border-radius: 50%; display:grid; place-items:center; color:#fff; font-weight:600; font-size: 15px; position: relative; transition: border-radius .2s }
+  .ricon.active { border-radius: 16px }
+  .ricon.active::before { content:""; position:absolute; left: -16px; width: 8px; height: 40px; background:#fff; border-radius: 0 4px 4px 0 }
+  .sep { width: 32px; height: 2px; background: #35363c; border-radius: 1px }
+  .chans { background: #2b2d31; display:flex; flex-direction: column; }
+  .sh { height: 48px; display:flex; align-items:center; padding: 0 16px; color:#fff; font-weight: 600; font-size: 15px; border-bottom: 1px solid #1f2023; box-shadow: 0 1px 0 rgba(0,0,0,.2) }
+  .cat { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 18px 8px 4px 16px; text-transform: uppercase }
+  .ch { margin: 1px 8px; height: 34px; display:flex; align-items:center; gap: 6px; padding: 0 8px; border-radius: 4px; color: #80848e; font-size: 16px; font-weight: 500 }
+  .ch .h { font-size: 20px; color: #80848e; width: 20px; text-align:center }
+  .ch.active { background: #404249; color: #fff }
+  .ch.unread { color: #f2f3f5 }
+  .me { margin-top: auto; height: 52px; background: #232428; display:flex; align-items:center; gap: 8px; padding: 0 8px; }
+  .me .n { color: #fff; font-size: 14px; font-weight: 600; line-height: 1.1 } .me .s { color: var(--muted); font-size: 12px }
+  .main { background: #313338; display:flex; flex-direction: column; min-width: 0 }
+  .hdr { height: 48px; display:flex; align-items:center; gap: 8px; padding: 0 16px; border-bottom: 1px solid #26272b; box-shadow: 0 1px 0 rgba(0,0,0,.15); color: #fff; font-weight: 600; font-size: 16px }
+  .hdr .topic { color: var(--muted); font-weight: 400; font-size: 14px; border-left: 1px solid #3f4147; padding-left: 12px; margin-left: 4px }
+  .msgs { flex: 1; overflow: hidden; display:flex; flex-direction: column; justify-content: flex-end; padding-bottom: 16px }
+  .msg { display:flex; gap: 16px; padding: 4px 48px 4px 16px; margin-top: 16px; position: relative }
+  .msg .body { min-width: 0 }
+  .msg .meta { display:flex; align-items: baseline; gap: 8px; margin-bottom: 2px }
+  .msg .who { font-weight: 500; font-size: 16px; color: #fff }
+  .msg .ts { font-size: 12px; color: var(--muted) }
+  .msg .txt { color: #dbdee1; font-size: 16px; line-height: 1.375; }
+  .msg .txt b { color: #f2f3f5 }
+  .msg .cont { margin-top: 2px }
+  .mention { background: rgba(88,101,242,.3); color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500 }
+  .chlink { background: rgba(88,101,242,.3); color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500 }
+  .bot { background: var(--blurple); color:#fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; display:inline-flex; align-items:center; gap: 2px; position: relative; top: -2px }
+  .used { display:flex; align-items:center; gap: 6px; color: var(--muted); font-size: 14px; margin: 16px 0 -14px 72px; position: relative }
+  .used::before { content:""; position:absolute; left: -38px; top: 10px; width: 32px; height: 12px; border-left: 2px solid #4e5058; border-top: 2px solid #4e5058; border-top-left-radius: 6px }
+  .used .cmd { color: #00a8fc; font-weight: 500 }
+  .thinking { color: var(--muted); font-style: italic; display:flex; align-items:center; gap: 6px }
+  .tdots { display:inline-flex; gap: 3px } .tdots i { width: 6px; height: 6px; background: #b5bac1; border-radius: 50%; display:block; animation: tb 1.2s infinite } .tdots i:nth-child(2){animation-delay:.2s} .tdots i:nth-child(3){animation-delay:.4s}
+  @keyframes tb { 0%,60%,100% { opacity: .3; transform: none } 30% { opacity: 1; transform: translateY(-3px) } }
+  .reacts { display:flex; gap: 4px; margin-top: 6px }
+  .react { display:inline-flex; align-items:center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 8px; background: rgba(88,101,242,.15); border: 1px solid var(--blurple); color: #dee0fc; font-size: 14px; font-weight: 600; animation: pop .3s cubic-bezier(.2,.9,.3,1.4) }
+  @keyframes pop { from { transform: scale(.3); opacity: 0 } to { transform: none; opacity: 1 } }
+  .composer { margin: 0 16px 24px; background: #383a40; border-radius: 8px; min-height: 44px; display:flex; align-items:center; gap: 12px; padding: 0 16px; position: relative }
+  .composer .plus { width: 24px; height: 24px; border-radius: 50%; background: #b5bac1; color: #383a40; display:grid; place-items:center; font-weight: 800; font-size: 18px; flex-shrink: 0 }
+  #input { flex: 1; color: #dbdee1; font-size: 16px; outline: none; min-height: 22px; display:flex; align-items:center; gap: 4px; flex-wrap: wrap }
+  #input:empty::before { content: attr(data-ph); color: #6d6f78 }
+  .caret { display:inline-block; width: 1.5px; height: 20px; background: #dbdee1; animation: blink 1s steps(1) infinite; vertical-align: middle }
+  @keyframes blink { 50% { opacity: 0 } }
+  .cmdpill { color: #dbdee1; font-weight: 500 }
+  .opt { display:inline-flex; align-items:center; border-radius: 4px; overflow: hidden; background: #2b2d31; height: 26px; }
+  .opt .k { background: #4e5058; color: #fff; padding: 0 6px; height: 100%; display:flex; align-items:center; font-size: 14px; font-weight: 500 }
+  .opt .v { padding: 0 8px; font-size: 15px; color: #dbdee1; display:flex; align-items:center }
+  .popup { position: absolute; left: 0; right: 0; bottom: 52px; background: #2b2d31; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); overflow: hidden; animation: up .15s ease-out }
+  @keyframes up { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
+  .popup .ph { padding: 10px 14px 6px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; display:flex; align-items:center; gap: 8px }
+  .popup .row { display:flex; align-items:center; gap: 12px; padding: 10px 14px; }
+  .popup .row.sel { background: #404249 }
+  .popup .row .c { color:#fff; font-weight: 600; font-size: 15px } .popup .row .c span { color: var(--muted); font-weight: 400; margin-left: 6px }
+  .popup .row .d { color: #b5bac1; font-size: 14px; margin-left: auto }
+  .members { background: #2b2d31; padding: 8px 8px 0 }
+  .mcat { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 16px 8px 6px; text-transform: uppercase }
+  .mem { white-space: nowrap; display:flex; align-items:center; gap: 12px; padding: 6px 8px; border-radius: 4px; color: #949ba4; font-size: 15px; font-weight: 500 }
+  .mem.on { color: #dbdee1 }
+  .avwrap { position: relative } .avwrap .st { position:absolute; right: -2px; bottom: -2px; width: 14px; height: 14px; border-radius: 50%; background: #23a55a; border: 3px solid #2b2d31 }
+  .typing { height: 20px; margin: -18px 16px 2px; color: #dbdee1; font-size: 13px; display:flex; align-items:center; gap: 6px }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail">
+    <div class="ricon" style="background:#313338" id="homeIcon"></div>
+    <div class="sep"></div>
+    <div class="ricon active" style="background:#c2410c">NB</div>
+    <div class="ricon" style="background:#0f766e">DC</div>
+    <div class="ricon" style="background:#7c3aed">WK</div>
+    <div class="ricon" style="background:#313338;color:#23a55a;font-size:26px;font-weight:400">+</div>
+  </nav>
+  <aside class="chans">
+    <div class="sh">Northstar Builders <span style="margin-left:auto;color:#b5bac1">⌄</span></div>
+    <div class="cat">⌄ Text Channels</div>
+    <div class="ch active"><span class="h">#</span>general</div>
+    <div class="ch unread"><span class="h">#</span>launch-week</div>
+    <div class="ch"><span class="h">#</span>design-crit</div>
+    <div class="ch"><span class="h">#</span>shipping-log</div>
+    <div class="ch"><span class="h">#</span>random</div>
+    <div class="cat">⌄ Voice Channels</div>
+    <div class="ch"><span class="h"><svg width="20" height="20" viewBox="0 0 24 24" fill="#80848e"><path d="M11 4.5 6.5 8H3v8h3.5l4.5 3.5z"/><path d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11" stroke="#80848e" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>Standup</div>
+    <div class="ch"><span class="h"><svg width="20" height="20" viewBox="0 0 24 24" fill="#80848e"><path d="M11 4.5 6.5 8H3v8h3.5l4.5 3.5z"/><path d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11" stroke="#80848e" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>Focus room</div>
+    <div class="me"><span class="avwrap" id="meAv"></span><div><div class="n">Maya</div><div class="s">Online</div></div></div>
+  </aside>
+  <section class="main">
+    <div class="hdr"><span style="color:#80848e;font-size:22px">#</span>general<span class="topic">Day-to-day chatter for the Northstar crew</span></div>
+    <div class="msgs" id="msgs"></div>
+    <div class="typing" id="typing"></div>
+    <div class="composer" id="composer"><span class="plus">+</span><div id="input" data-ph="Message #general"></div><span style="color:#b5bac1;display:flex;gap:14px;font-size:18px">🎁 <b style="font-size:13px;border:1.5px solid #b5bac1;border-radius:4px;padding:0 3px">GIF</b> ☺</span></div>
+  </section>
+  <aside class="members" id="members"></aside>
+</div>
+<script>
+  const q = (s) => document.querySelector(s)
+  q("#homeIcon").innerHTML = clydeSvg("#dbdee1", 28)
+  q("#meAv").innerHTML = defaultAvatar("#e8a23a", 32) + '<span class="st"></span>'
+  const people = {
+    maya: { name: "Maya", color: "#e8a23a", nameColor: "#f0b232" },
+    priya: { name: "Priya", color: "#eb459e", nameColor: "#f47fff" },
+    marcus: { name: "Marcus", color: "#3ba55c", nameColor: "#57f287" },
+    jordan: { name: "Jordan", color: "#5865f2", nameColor: "#dbdee1" },
+    elena: { name: "Elena", color: "#ed4245", nameColor: "#dbdee1" },
+  }
+  const av = (k, size = 40) => k === "bot" ? `<img src="bot.svg" width="${size}" height="${size}" style="border-radius:50%;flex-shrink:0">` : defaultAvatar(people[k].color, size)
+  const msg = (k, time, html, extra = "") => {
+    const who = k === "bot" ? `<span class="who" style="color:#fff">Northstar Helper</span> <span class="bot">APP</span>` : `<span class="who" style="color:${people[k].nameColor}">${people[k].name}</span>`
+    const el = document.createElement("div")
+    el.innerHTML = `${extra}<div class="msg">${av(k)}<div class="body"><div class="meta">${who}<span class="ts">${time}</span></div><div class="txt">${html}</div></div></div>`
+    q("#msgs").append(el)
+    return el
+  }
+  msg("priya", "Today at 10:58 AM", "status page is up 🎉 thanks <span class=\"mention\">@Marcus</span>")
+  msg("marcus", "Today at 11:02 AM", "DKIM fix for the signup emails is verified too. we should be clear for launch")
+  msg("jordan", "Today at 11:20 AM", "wait, is launch still Tuesday or did that move?")
+  // members
+  const mem = (k, on = true, extra = "") => `<div class="mem ${on ? "on" : ""}"><span class="avwrap">${av(k, 32)}${on ? '<span class="st"></span>' : ""}</span>${k === "bot" ? 'Northstar Helper <span class="bot">APP</span>' : people[k].name}${extra}</div>`
+  q("#members").innerHTML = `<div class="mcat">Online — 5</div>${mem("bot")}${mem("maya")}${mem("priya")}${mem("marcus")}${mem("jordan")}<div class="mcat">Offline — 1</div>${mem("elena", false)}`
+
+  // --- driver API (called by the recorder) ---
+  const input = q("#input")
+  const caret = () => '<span class="caret"></span>'
+  let typed = ""
+  window.dc = {
+    focus() { input.innerHTML = caret() },
+    typeChar(ch) {
+      typed += ch
+      if (typed === "/") this.popup("all")
+      if (typed.startsWith("/") && typed.length > 1) this.popup("ditto")
+      input.innerHTML = `<span>${typed.replace(/ /g, "&nbsp;")}</span>` + caret()
+    },
+    popup(kind) {
+      q("#pop")?.remove()
+      const p = document.createElement("div")
+      p.id = "pop"; p.className = "popup"
+      const row = (sel) => `<div class="row ${sel ? "sel" : ""}"><img src="bot.svg" width="32" height="32" style="border-radius:50%"><div class="c">/ditto <span>ask</span></div><div class="d">Ask Ditto a question</div></div>`
+      p.innerHTML = kind === "all"
+        ? `<div class="ph"><img src="bot.svg" width="16" height="16" style="border-radius:50%">Northstar Helper</div>${row(false)}<div class="ph" style="margin-top:4px">${clydeSvg("#949ba4", 16)}Built-in</div><div class="row"><div class="c">/giphy <span>query</span></div><div class="d">Search Animated GIFs on the Web</div></div><div class="row"><div class="c">/nick <span>new_nick</span></div><div class="d">Change your nickname on this server.</div></div>`
+        : `<div class="ph"><img src="bot.svg" width="16" height="16" style="border-radius:50%">Northstar Helper</div>${row(true)}`
+      q("#composer").append(p)
+    },
+    choose() {
+      q("#pop")?.remove()
+      typed = ""
+      this.askText = ""
+      input.innerHTML = `<span class="cmdpill">/ditto</span><span class="opt"><span class="k">ask</span><span class="v" id="askv">${caret()}</span></span>`
+    },
+    typeAsk(ch) {
+      this.askText += ch
+      q("#askv").innerHTML = this.askText.replace(/ /g, "&nbsp;") + caret()
+    },
+    send() {
+      const question = this.askText
+      input.innerHTML = ""
+      const used = `<div class="used">${defaultAvatar(people.maya.color, 16)}<span style="color:${people.maya.nameColor};font-weight:500">Maya</span> used <span class="cmd">/ditto</span></div>`
+      this.botMsg = msg("bot", "Today at 11:21 AM", `<span class="thinking">Northstar Helper is thinking<span class="tdots"><i></i><i></i><i></i></span></span>`, used)
+      this.question = question
+    },
+    answer(html) {
+      const txt = this.botMsg.querySelector(".txt")
+      txt.innerHTML = html
+      txt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 })
+    },
+    react(emoji, n) {
+      const txt = this.botMsg.querySelector(".body")
+      let r = txt.querySelector(".reacts")
+      if (!r) { r = document.createElement("div"); r.className = "reacts"; txt.append(r) }
+      r.insertAdjacentHTML("beforeend", `<span class="react">${emoji} ${n}</span>`)
+    },
+    typing(on) { q("#typing").innerHTML = on ? `<span class="tdots"><i></i><i></i><i></i></span><b>Jordan</b>&nbsp;is typing…` : "" },
+    jordan(text) { this.typing(false); msg("jordan", "Today at 11:22 AM", text) },
+  }
+</script>
+</body>
+</html>

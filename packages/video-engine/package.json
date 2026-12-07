@@ -1,0 +1,29 @@
+{
+  "name": "@heyditto/video-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Records, voices, scores and builds narrated product demo videos from a project dir and a video.json manifest.",
+  "license": "Apache-2.0",
+  "bin": {
+    "video-engine": "bin/video-engine"
+  },
+  "files": [
+    "assets",
+    "bin",
+    "make.sh",
+    "python/*.py",
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    "./record-lib": "./src/record-lib.ts",
+    "./cli": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "uv run -q --python 3.12 --with numpy --with scipy --with soundfile --with kokoro-onnx python -I -m unittest discover -s python/tests",
+    "test:cli": "bun test --timeout 120000 src"
+  },
+  "dependencies": {
+    "playwright": "^1.63.0"
+  }
+}

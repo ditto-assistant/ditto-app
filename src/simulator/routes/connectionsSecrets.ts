@@ -955,8 +955,8 @@ export const secretsRoutes: SimulatorRoute[] = [
         allowedSurfaces: ["chat_platform"],
         provider: "discord",
         providerAccount: existing?.providerAccount ?? {
-          id: "100000000000000000",
-          label: "SimulatorBot",
+          id: "1314587260913746021",
+          label: "Northstar Helper",
         },
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,

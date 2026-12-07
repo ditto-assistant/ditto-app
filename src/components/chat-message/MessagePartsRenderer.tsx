@@ -1,7 +1,12 @@
 import type { ChatProgressState } from "@/lib/chatProgress"
+import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
-import { useFeature } from "@/hooks/useFeatures"
+import {
+  FLAG_CHAT_CARD_OPEN_IN_APP,
+  FLAG_CHAT_LINK_PREVIEWS,
+} from "@/api/features"
+import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
@@ -135,6 +140,10 @@ import {
   parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import {
+  parseWorkflowRunReport,
+  WorkflowRunReportCard,
+} from "./WorkflowRunReportCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   isGenerativeCardOutput,
@@ -143,6 +152,11 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
+import {
+  normalizeChatAppProvider,
+  resolveChatAppLink,
+} from "@/lib/chatAppLinks"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { CardOutcomeProvider } from "./cardOutcome"
 import {
   ChatAccountConnectionCard,
@@ -529,6 +543,16 @@ const TOOL_META: Record<
     icon: Waypoints,
     activeLabel: msg("Reading the run..."),
     doneLabel: msg("Read the run"),
+  },
+  get_workflow_run_report: {
+    icon: Waypoints,
+    activeLabel: msg("Reading workflow run report..."),
+    doneLabel: msg("Read workflow run report"),
+  },
+  workflow_status: {
+    icon: Waypoints,
+    activeLabel: msg("Checking workflow status..."),
+    doneLabel: msg("Checked workflow status"),
   },
   list_schedules: {
     icon: Waypoints,
@@ -987,6 +1011,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   })
 
   const chatDiscoveryEnabled = useFeature("chat_app_discovery")
+  const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
+  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -1981,6 +2007,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               {audioProps.filename}
             </span>
           </div>
+          <AudioPlaybackWaveform
+            isPlaying={isPlaying()}
+            progressPercent={
+              duration() > 0 ? (currentTime() / duration()) * 100 : 0
+            }
+            class="mb-1"
+          />
           <div class="flex items-center gap-2">
             <span class="text-xs text-muted-foreground w-10 text-right">
               {formatMediaTime(currentTime())}
@@ -2079,7 +2112,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "text":
         return (
-          <MarkdownRenderer math streaming={props.isMessageStreaming}>
+          <MarkdownRenderer
+            math
+            streaming={props.isMessageStreaming}
+            linkPreviews={chatLinkPreviewsEnabled()}
+          >
             {textPartSource(part)}
           </MarkdownRenderer>
         )
@@ -2192,6 +2229,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? null
             : parseConnectorToolMessages(name, payload.value)
         })
+        // Chat app read and status tool cards link directly to the referenced
+        // conversation/channel when IDs are present (flag-gated, off by default).
+        // Bail before JSON-parsing args for non-chat tools or when the flag is off.
+        const chatAppProvider = normalizeChatAppProvider(undefined, name)
+        const chatAppOpenTarget = createMemo(() => {
+          if (!chatAppProvider || !chatCardOpenInAppEnabled()) return null
+          const rawArgs = getToolCallArgsText(part)
+          let parsedArgs: Record<string, unknown> | undefined
+          if (rawArgs) {
+            try {
+              const decoded = JSON.parse(rawArgs)
+              parsedArgs = parseStructuredRecord(decoded) ?? undefined
+            } catch {
+              parsedArgs = undefined
+            }
+          }
+          const payload = absorbedPayload()
+          return resolveChatAppLink({
+            provider: chatAppProvider,
+            toolName: name,
+            arguments: parsedArgs,
+            result: payload.isString ? undefined : payload.value,
+          })
+        })
         const absorbedResultText = () => {
           const { isString, value } = absorbedPayload()
           if (isString) return typeof value === "string" ? value.trim() : ""
@@ -2211,6 +2272,121 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
         }
+        const renderToolCallTrigger = (triggerClass: string) => (
+          <CollapsibleTrigger asChild class={triggerClass}>
+            <div
+              class={cn(
+                "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
+                status() === "error"
+                  ? "hover:bg-red-100 dark:hover:bg-red-950/30"
+                  : "hover:bg-muted/50"
+              )}
+            >
+              <ToolIcon
+                size={16}
+                class={cn(
+                  "shrink-0",
+                  status() === "error"
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-muted-foreground"
+                )}
+              />
+              <div class="min-w-0 flex-1 text-left">
+                <span
+                  class={cn(
+                    "block truncate text-sm font-medium",
+                    status() === "error"
+                      ? "text-red-700 dark:text-red-300"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {rowLabel()}
+                </span>
+                <Show when={statusSubtitle()}>
+                  <div
+                    class={cn(
+                      "truncate text-xs",
+                      status() === "error"
+                        ? "text-red-700 dark:text-red-300"
+                        : "text-muted-foreground/70"
+                    )}
+                    data-tool-error-summary={
+                      status() === "error" ? "" : undefined
+                    }
+                  >
+                    {statusSubtitle()}
+                  </div>
+                </Show>
+              </div>
+              <Show when={status() === "running"}>
+                <Loader2
+                  size={14}
+                  class="shrink-0 animate-spin text-muted-foreground"
+                  label={t(msg("Running"))}
+                />
+              </Show>
+              <Show when={status() === "done"}>
+                <Check
+                  size={14}
+                  class="shrink-0 text-green-600 dark:text-green-400"
+                  label={t(msg("Completed"))}
+                />
+              </Show>
+              <Show when={status() === "error"}>
+                <AlertCircle
+                  size={14}
+                  class="shrink-0 text-red-600 dark:text-red-400"
+                  label={t(msg("Failed"))}
+                />
+              </Show>
+              <Show when={status() === "no_result"}>
+                <Minus
+                  size={14}
+                  class="shrink-0 text-muted-foreground/60"
+                  label={t(msg("No result"))}
+                />
+              </Show>
+              <Show
+                when={!preparing()}
+                fallback={
+                  <span
+                    class="h-4 w-4 shrink-0"
+                    role="status"
+                    aria-label={t(msg("Preparing script"))}
+                    data-testid="code-mode-prepare"
+                  >
+                    <Spinner size="sm" />
+                  </span>
+                }
+              >
+                <Show
+                  when={getToolCallOpen()}
+                  fallback={
+                    <ChevronRight
+                      size={16}
+                      class={cn(
+                        "shrink-0",
+                        status() === "error"
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                  }
+                >
+                  <ChevronDown
+                    size={16}
+                    class={cn(
+                      "shrink-0",
+                      status() === "error"
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-muted-foreground"
+                    )}
+                  />
+                </Show>
+              </Show>
+            </div>
+          </CollapsibleTrigger>
+        )
         // Use getter function to maintain reactivity when accessing signal
         return (
           <Collapsible
@@ -2228,122 +2404,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )}
               data-tool-status={status()}
             >
-              <CollapsibleTrigger
-                asChild
-                class="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              <Show
+                when={chatAppOpenTarget()}
+                fallback={renderToolCallTrigger(
+                  "block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                )}
               >
-                <div
-                  class={cn(
-                    "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
-                    status() === "error"
-                      ? "hover:bg-red-100 dark:hover:bg-red-950/30"
-                      : "hover:bg-muted/50"
-                  )}
-                >
-                  <ToolIcon
-                    size={16}
-                    class={cn(
-                      "shrink-0",
-                      status() === "error"
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-muted-foreground"
+                {(target) => (
+                  <div class="flex w-full min-w-0 items-center">
+                    {renderToolCallTrigger(
+                      "block min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                     )}
-                  />
-                  <div class="min-w-0 flex-1 text-left">
-                    <span
-                      class={cn(
-                        "block truncate text-sm font-medium",
-                        status() === "error"
-                          ? "text-red-700 dark:text-red-300"
-                          : "text-muted-foreground"
-                      )}
-                    >
-                      {rowLabel()}
-                    </span>
-                    <Show when={statusSubtitle()}>
-                      <div
-                        class={cn(
-                          "truncate text-xs",
-                          status() === "error"
-                            ? "text-red-700 dark:text-red-300"
-                            : "text-muted-foreground/70"
-                        )}
-                        data-tool-error-summary={
-                          status() === "error" ? "" : undefined
-                        }
-                      >
-                        {statusSubtitle()}
-                      </div>
-                    </Show>
+                    <OpenInChatAppButton target={target} compact class="mr-2" />
                   </div>
-                  <Show when={status() === "running"}>
-                    <Loader2
-                      size={14}
-                      class="shrink-0 animate-spin text-muted-foreground"
-                      label={t(msg("Running"))}
-                    />
-                  </Show>
-                  <Show when={status() === "done"}>
-                    <Check
-                      size={14}
-                      class="shrink-0 text-green-600 dark:text-green-400"
-                      label={t(msg("Completed"))}
-                    />
-                  </Show>
-                  <Show when={status() === "error"}>
-                    <AlertCircle
-                      size={14}
-                      class="shrink-0 text-red-600 dark:text-red-400"
-                      label={t(msg("Failed"))}
-                    />
-                  </Show>
-                  <Show when={status() === "no_result"}>
-                    <Minus
-                      size={14}
-                      class="shrink-0 text-muted-foreground/60"
-                      label={t(msg("No result"))}
-                    />
-                  </Show>
-                  <Show
-                    when={!preparing()}
-                    fallback={
-                      <span
-                        class="h-4 w-4 shrink-0"
-                        role="status"
-                        aria-label={t(msg("Preparing script"))}
-                        data-testid="code-mode-prepare"
-                      >
-                        <Spinner size="sm" />
-                      </span>
-                    }
-                  >
-                    <Show
-                      when={getToolCallOpen()}
-                      fallback={
-                        <ChevronRight
-                          size={16}
-                          class={cn(
-                            "shrink-0",
-                            status() === "error"
-                              ? "text-red-600 dark:text-red-400"
-                              : "text-muted-foreground"
-                          )}
-                        />
-                      }
-                    >
-                      <ChevronDown
-                        size={16}
-                        class={cn(
-                          "shrink-0",
-                          status() === "error"
-                            ? "text-red-600 dark:text-red-400"
-                            : "text-muted-foreground"
-                        )}
-                      />
-                    </Show>
-                  </Show>
-                </div>
-              </CollapsibleTrigger>
+                )}
+              </Show>
               <Show
                 when={isVisible() && incompleteStream() && !getToolCallOpen()}
               >
@@ -2950,6 +3025,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseToolApprovalProposal(interactiveOutput)
           if (proposal) {
             return <ToolApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "workflow_run_report") {
+          const report = parseWorkflowRunReport(interactiveOutput)
+          if (report) {
+            return <WorkflowRunReportCard report={report} />
           }
         }
 
@@ -4696,6 +4778,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
+                        linkPreviews={chatLinkPreviewsEnabled()}
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"

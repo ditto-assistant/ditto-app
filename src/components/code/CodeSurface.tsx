@@ -14,7 +14,11 @@ import {
   createAgentJob,
   isAgentJobStartTimeout,
 } from "@/api/agentJobs"
-import { FLAG_CODE_TASK_REPO_URLS, FLAG_MULTI_HARNESS } from "@/api/features"
+import {
+  FLAG_CODE_TASK_REPO_URLS,
+  FLAG_MULTI_HARNESS,
+  FLAG_PERSONAL_PR_INBOX,
+} from "@/api/features"
 import type { LLMModel } from "@/api/services"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
@@ -70,6 +74,7 @@ import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
+import { PersonalPullRequests } from "./PersonalPullRequests"
 import { createStartTimeoutGuard } from "./startTimeoutGuard"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
 import type { JSX } from "@solidjs/web"
@@ -107,6 +112,7 @@ export function CodeSurface(props: {
   const surfaces = useSurfaceCoordinator()
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
   const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
+  const personalPRInboxEnabled = useFeature(FLAG_PERSONAL_PR_INBOX)
   const dittoCode = useDittoCodeSettings()
   const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
@@ -417,6 +423,9 @@ export function CodeSurface(props: {
               <CodeGateCard gate={gate} />
               <CodeAttentionStrip />
               <CodeConnectedHostsStrip />
+              <Show when={personalPRInboxEnabled()}>
+                <PersonalPullRequests />
+              </Show>
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
                   <CodeSidebarPanel title={t(msg("Your tasks"))} />

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({
   guilds: vi.fn(),
   connect: vi.fn(),
+  rename: vi.fn(),
 }))
 const put = vi.hoisted(() => vi.fn())
 
@@ -60,6 +61,7 @@ vi.mock("@/api/discord", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/discord")>()),
   getDiscordBYOBGuilds: api.guilds,
   connectDiscordBYOB: api.connect,
+  updateDiscordBYOBCommand: api.rename,
 }))
 // Secrets setup is its own tested component; here it is enough to see it is
 // drawn in place instead of sending the person to another page.
@@ -556,6 +558,444 @@ describe("Discord own-bot setup", () => {
     expect(screen.getByLabelText("Bot token")).toBeInTheDocument()
     expect(screen.queryByLabelText("New bot token")).toBeNull()
   })
+  describe("slash command (DITTO-3532)", () => {
+    const ownInstall = (commandName?: string) => ({
+      id: "i1",
+      provider: "discord",
+      teamId: guild.id,
+      teamName: guild.name,
+      status: "active",
+      createdAt: "",
+      botIdentity: "byob",
+      botApplicationId: APP,
+      ...(commandName ? { commandName } : {}),
+    })
+    // A backend with DITTO-3532 always reports the bot's command.
+    const current = {
+      bot: "Northstar Bot",
+      inviteUrl: INVITE,
+      commandName: "ditto",
+    }
+    const apiError = (status: number, code: string, action: string) => {
+      const body = JSON.stringify({ message: "x", code, action })
+      return parseDittoErrorResponse(
+        new Response(body, {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+        body
+      )
+    }
+
+    it("keeps /ditto unless chosen, offering the bot's name as a suggestion", async () => {
+      state.bots = [bot]
+      api.guilds.mockResolvedValue({
+        ok: {
+          bot: "Northstar Bot",
+          inviteUrl: INVITE,
+          guilds: [guild],
+          commandName: "ditto",
+          suggestedCommandName: "northstar-bot",
+        },
+      })
+      api.connect.mockResolvedValue({ ok: ownInstall() })
+      mount()
+      const field = await screen.findByLabelText("Slash command")
+      expect(field).toHaveValue("ditto")
+      expect(
+        screen.getByRole("button", { name: "Use /northstar-bot" })
+      ).toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Northstar Builders" })
+      )
+      // Untouched: no name is sent, so the backend keeps the default.
+      await vi.waitFor(() =>
+        expect(api.connect).toHaveBeenCalledWith(owner, "MY_BOT", "", guild.id)
+      )
+    })
+
+    it("sends the chosen name, normalized, when connecting", async () => {
+      state.bots = [bot]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild] },
+      })
+      api.connect.mockResolvedValue({ ok: ownInstall("northstar-bot") })
+      mount()
+      // No suggestion from the server; one is derived locally.
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Use /northstar-bot" })
+      )
+      flush()
+      expect(screen.getByLabelText("Slash command")).toHaveValue(
+        "northstar-bot"
+      )
+      fireEvent.input(screen.getByLabelText("Slash command"), {
+        target: { value: " Ask-Northstar " },
+      })
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Northstar Builders" })
+      )
+      await vi.waitFor(() =>
+        expect(api.connect).toHaveBeenCalledWith(
+          owner,
+          "MY_BOT",
+          "",
+          guild.id,
+          "ask-northstar"
+        )
+      )
+    })
+
+    it("explains an invalid name and does not connect", async () => {
+      state.bots = [bot]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild] },
+      })
+      mount()
+      const field = await screen.findByLabelText("Slash command")
+      fireEvent.input(field, { target: { value: "ask ditto" } })
+      flush()
+      expect(field).toHaveAttribute("aria-invalid", "true")
+      expect(
+        screen.getByText(/Command names can't contain spaces/)
+      ).toBeInTheDocument()
+      const connect = screen.getByRole("button", {
+        name: "Connect Northstar Builders",
+      })
+      expect(connect).toHaveAttribute("aria-disabled", "true")
+      fireEvent.click(connect)
+      expect(api.connect).not.toHaveBeenCalled()
+    })
+
+    it("shows the connected bot's command in the ready state and step 4", async () => {
+      state.bots = [bot]
+      state.installs = [ownInstall("helper")]
+      localStorage.setItem(`ditto.discordOwnBot.endpointSaved.${APP}`, "1")
+      api.guilds.mockResolvedValue({
+        ok: {
+          bot: "Northstar Bot",
+          inviteUrl: INVITE,
+          guilds: [guild],
+          commandName: "helper",
+        },
+      })
+      mount()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Type /helper in your server")
+      expect(
+        screen.getByTestId("discord-own-bot-active-command")
+      ).toHaveTextContent("/helper")
+      expect(screen.getByText(/Turn on \/helper/)).toBeInTheDocument()
+    })
+
+    it("renames a connected bot's command", async () => {
+      state.bots = [bot]
+      state.installs = [ownInstall("ditto")]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild] },
+      })
+      api.rename.mockResolvedValue({ ok: ownInstall("helper") })
+      mount()
+      expect(
+        await screen.findByTestId("discord-own-bot-active-command")
+      ).toHaveTextContent("/ditto")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Change slash command" })
+      )
+      flush()
+      const field = screen.getByLabelText("Slash command")
+      expect(field).toHaveValue("ditto")
+      fireEvent.input(field, { target: { value: "Helper" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: /Save command/ }))
+      await vi.waitFor(() =>
+        expect(api.rename).toHaveBeenCalledWith(owner, "i1", "helper")
+      )
+      // Closed again once saved; the shown name comes from the server.
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: /Save command/ })
+        ).toBeNull()
+      )
+    })
+
+    it("keeps the editor open with the server's reason when Discord refuses", async () => {
+      state.bots = [bot]
+      state.installs = [ownInstall("ditto")]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild] },
+      })
+      api.rename.mockResolvedValue({
+        err: apiError(409, "discord_command_name_taken", "fix_input"),
+      })
+      mount()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Change slash command" })
+      )
+      flush()
+      fireEvent.input(screen.getByLabelText("Slash command"), {
+        target: { value: "roll" },
+      })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: /Save command/ }))
+      expect(await screen.findByRole("alert")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: /Save command/ })
+      ).toBeInTheDocument()
+    })
+
+    it("offers no command choice against a backend that predates it", async () => {
+      state.bots = [bot]
+      // No commandName on the server list, none on the install.
+      api.guilds.mockResolvedValue({
+        ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+      })
+      api.connect.mockResolvedValue({ ok: ownInstall() })
+      mount()
+      const connect = await screen.findByRole("button", {
+        name: "Connect Northstar Builders",
+      })
+      expect(screen.queryByTestId("discord-own-bot-command")).toBeNull()
+      expect(screen.queryByRole("button", { name: /Use \// })).toBeNull()
+      fireEvent.click(connect)
+      // Default setup still works, with exactly the old request.
+      await vi.waitFor(() =>
+        expect(api.connect).toHaveBeenCalledWith(owner, "MY_BOT", "", guild.id)
+      )
+      expect(api.connect.mock.calls[0]).toHaveLength(4)
+      expect(
+        screen.queryByTestId("discord-own-bot-command-not-saved")
+      ).toBeNull()
+    })
+
+    it("hides the command editor for an install an older backend returned", async () => {
+      state.bots = [bot]
+      state.installs = [ownInstall()]
+      localStorage.setItem(`ditto.discordOwnBot.endpointSaved.${APP}`, "1")
+      api.guilds.mockResolvedValue({
+        ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+      })
+      mount()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Type /ditto in your server")
+      expect(
+        screen.queryByTestId("discord-own-bot-command-settings")
+      ).toBeNull()
+    })
+
+    it("never claims a chosen name the server did not save", async () => {
+      state.bots = [bot]
+      api.guilds.mockResolvedValue({ ok: { ...current, guilds: [guild] } })
+      // The answer carries no command: the name was ignored.
+      api.connect.mockResolvedValue({ ok: ownInstall() })
+      mount()
+      fireEvent.input(await screen.findByLabelText("Slash command"), {
+        target: { value: "helper" },
+      })
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Northstar Builders" })
+      )
+      expect(
+        await screen.findByTestId("discord-own-bot-command-not-saved")
+      ).toHaveTextContent(
+        "didn't save the command name you chose. Your bot uses /ditto."
+      )
+    })
+
+    it("keeps the editor open when a rename comes back without the new name", async () => {
+      state.bots = [bot]
+      state.installs = [ownInstall("ditto")]
+      api.guilds.mockResolvedValue({ ok: { ...current, guilds: [guild] } })
+      api.rename.mockResolvedValue({ ok: ownInstall("ditto") })
+      mount()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Change slash command" })
+      )
+      flush()
+      fireEvent.input(screen.getByLabelText("Slash command"), {
+        target: { value: "helper" },
+      })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: /Save command/ }))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Ditto didn't save the new name. Your bot still uses /ditto."
+      )
+      expect(
+        screen.getByRole("button", { name: /Save command/ })
+      ).toBeInTheDocument()
+    })
+
+    it("drops a draft and a late result when the bot changes mid-request", async () => {
+      const other = {
+        ...bot,
+        scope: "team",
+        name: "TEAM_BOT",
+        updatedAt: "2026-11-01T00:00:00Z",
+        providerAccount: { id: "333333333333333333", label: "Team Bot" },
+      }
+      state.bots = [bot, other]
+      api.guilds.mockResolvedValue({ ok: { ...current, guilds: [guild] } })
+      let finish: (v: unknown) => void = () => {}
+      api.connect.mockReturnValue(new Promise((r) => (finish = r)))
+      mount()
+      fireEvent.input(await screen.findByLabelText("Slash command"), {
+        target: { value: "helper" },
+      })
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Northstar Builders" })
+      )
+      await vi.waitFor(() =>
+        expect(api.connect).toHaveBeenCalledWith(
+          owner,
+          "MY_BOT",
+          "",
+          guild.id,
+          "helper"
+        )
+      )
+      fireEvent.change(screen.getByLabelText("Bot"), {
+        target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+      })
+      flush()
+      await vi.waitFor(() =>
+        expect(api.guilds).toHaveBeenLastCalledWith(owner, "TEAM_BOT", "team")
+      )
+      // The other bot starts from its own command, not the draft.
+      expect(await screen.findByLabelText("Slash command")).toHaveValue("ditto")
+      // The first bot's request ends, ignoring the name: nothing about it
+      // is said on the other bot's screen.
+      finish({ ok: ownInstall() })
+      await vi.waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Connect Northstar Builders" })
+            .getAttribute("aria-disabled")
+        ).toBe("false")
+      )
+      expect(
+        screen.queryByTestId("discord-own-bot-command-not-saved")
+      ).toBeNull()
+      expect(screen.getByLabelText("Slash command")).toHaveValue("ditto")
+    })
+
+    it("hides a failed request's error after switching bots", async () => {
+      const other = {
+        ...bot,
+        scope: "team",
+        name: "TEAM_BOT",
+        updatedAt: "2026-11-01T00:00:00Z",
+        providerAccount: { id: "333333333333333333", label: "Team Bot" },
+      }
+      state.bots = [bot, other]
+      api.guilds.mockResolvedValue({ ok: { ...current, guilds: [guild] } })
+      let finish: (v: unknown) => void = () => {}
+      api.connect.mockReturnValue(new Promise((r) => (finish = r)))
+      mount()
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Connect Northstar Builders",
+        })
+      )
+      await vi.waitFor(() => expect(api.connect).toHaveBeenCalledTimes(1))
+      fireEvent.change(screen.getByLabelText("Bot"), {
+        target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+      })
+      flush()
+      finish({ err: apiError(409, "discord_command_name_taken", "fix_input") })
+      await vi.waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Connect Northstar Builders" })
+            .getAttribute("aria-disabled")
+        ).toBe("false")
+      )
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+
+    it("is the same in the chat's inline setup card", async () => {
+      const { DiscordBotSetupCard } =
+        await import("@/components/chat-message/DiscordBotSetupCard")
+      const show = () => {
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
+        render(() => (
+          <QueryClientProvider client={client}>
+            <DiscordBotSetupCard />
+          </QueryClientProvider>
+        ))
+        flush()
+      }
+      state.bots = [bot]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild], suggestedCommandName: "northstar" },
+      })
+      api.connect.mockResolvedValue({ ok: ownInstall("northstar") })
+      show()
+      await screen.findByTestId("discord-bot-setup-card")
+      // The command field, the suggestion and a chosen name on connect.
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Use /northstar" })
+      )
+      flush()
+      expect(screen.getByLabelText("Slash command")).toHaveValue("northstar")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Northstar Builders" })
+      )
+      await vi.waitFor(() =>
+        expect(api.connect).toHaveBeenCalledWith(
+          owner,
+          "MY_BOT",
+          "",
+          guild.id,
+          "northstar"
+        )
+      )
+      // The confirmation names the active command there too.
+      cleanup()
+      state.installs = [ownInstall("northstar")]
+      localStorage.setItem(`ditto.discordOwnBot.endpointSaved.${APP}`, "1")
+      api.guilds.mockResolvedValue({
+        ok: { ...current, commandName: "northstar", guilds: [guild] },
+      })
+      show()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Type /northstar in your server")
+      expect(
+        screen.getByTestId("discord-own-bot-active-command")
+      ).toHaveTextContent("/northstar")
+      expect(screen.getByTestId("discord-bot-setup-card")).toContainElement(
+        screen.getByTestId("discord-own-bot-command-settings")
+      )
+    })
+
+    it("does not send an invalid rename", async () => {
+      state.bots = [bot]
+      state.installs = [ownInstall("ditto")]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild] },
+      })
+      mount()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Change slash command" })
+      )
+      flush()
+      fireEvent.input(screen.getByLabelText("Slash command"), {
+        target: { value: "a".repeat(33) },
+      })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: /Save command/ }))
+      expect(screen.getByText(/at most 32 characters/)).toBeInTheDocument()
+      expect(api.rename).not.toHaveBeenCalled()
+    })
+  })
+
   it("explains the paid plan instead of an empty step when disabled", () => {
     state.bots = [bot]
     mount(true)

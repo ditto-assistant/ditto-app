@@ -105,7 +105,25 @@ export default function DesktopEgressTunnel() {
                 <T>Connecting to Ditto…</T>
               </Show>
               <Show when={status()?.state === "disconnected"}>
-                <T>Disconnected · retrying automatically</T>
+                <Show
+                  when={status()?.revoked}
+                  fallback={
+                    <Show
+                      when={status()?.authFailed}
+                      fallback={<T>Disconnected · retrying automatically</T>}
+                    >
+                      <T>
+                        Device authentication failed — turn off and back on to
+                        retry.
+                      </T>
+                    </Show>
+                  }
+                >
+                  <T>
+                    Revoked — re-enroll this computer, then turn off and back on
+                    to reconnect.
+                  </T>
+                </Show>
               </Show>
             </Show>
           </p>

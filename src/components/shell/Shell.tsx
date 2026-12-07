@@ -51,7 +51,7 @@ import { useShellChrome } from "@/components/onboarding/conversationalOnboarding
 import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
-import { setChatAppsPrefsAccount } from "./chatAppsPrefs"
+import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   agentTasksView,
@@ -114,6 +114,11 @@ import { DESKTOP_MEDIA_QUERY, panelShowsChats } from "@/lib/shell"
 import { isMobileHomePath } from "@/lib/viewRoutes"
 export { isMobileHomePath }
 import {
+  loadDesktopSidebarCollapsed,
+  setDesktopSidebarCollapsedState,
+  sidebarUrlOverride,
+} from "@/lib/appPageRoutes"
+import {
   clampDesktopSidebarWidth,
   DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP,
   DESKTOP_SIDEBAR_KEYBOARD_STEP,
@@ -133,24 +138,6 @@ const MOBILE_SIDEBAR_EDGE_WIDTH = 24
 const MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
 const MOBILE_SIDEBAR_GESTURE_SLOP = 8
 const MOBILE_SIDEBAR_OPEN_THRESHOLD = 48
-const DESKTOP_SIDEBAR_STORAGE_KEY = "ditto.v2.desktopSidebarCollapsed"
-
-function loadDesktopSidebarCollapsed(): boolean {
-  if (typeof window === "undefined") return false
-  try {
-    return window.localStorage.getItem(DESKTOP_SIDEBAR_STORAGE_KEY) === "true"
-  } catch {
-    return false
-  }
-}
-
-function persistDesktopSidebarCollapsed(collapsed: boolean): void {
-  try {
-    window.localStorage.setItem(DESKTOP_SIDEBAR_STORAGE_KEY, String(collapsed))
-  } catch {
-    // A blocked localStorage only makes the preference session-scoped.
-  }
-}
 
 type SidebarTouchOpenGesture = {
   identifier: number
@@ -197,9 +184,25 @@ export default function Shell(props: ShellProps) {
   const { isPWA } = getPlatformInfo()
   const t = useT()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const initialDesktopSidebarCollapsed = (() => {
+    const urlState = untrack(sidebarUrlOverride)
+    if (urlState === "open") return false
+    if (urlState === "closed") return true
+    return loadDesktopSidebarCollapsed()
+  })()
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
-    loadDesktopSidebarCollapsed()
+    initialDesktopSidebarCollapsed
   )
+  createEffect(desktopSidebarCollapsed, (collapsed) => {
+    setDesktopSidebarCollapsedState(collapsed, {
+      persist: false,
+      fromUrl: true,
+    })
+  })
+  createEffect(sidebarUrlOverride, (urlState) => {
+    if (urlState === "open") setDesktopSidebarCollapsed(false)
+    else if (urlState === "closed") setDesktopSidebarCollapsed(true)
+  })
   // `null` keeps the approved 248px sidebar default; a
   // number pins the grid track to the width the user dragged to.
   const [desktopSidebarWidth, setDesktopSidebarWidth] = createSignal<
@@ -258,12 +261,7 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
-  createEffect(
-    () => user()?.uid ?? null,
-    (uid) => {
-      setChatAppsPrefsAccount(uid)
-    }
-  )
+  useChatAppsPrefsSync()
   const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(
@@ -368,7 +366,7 @@ export default function Shell(props: ShellProps) {
     if (isDesktop()) {
       if (desktopSidebarCollapsed()) {
         setDesktopSidebarCollapsed(false)
-        persistDesktopSidebarCollapsed(false)
+        setDesktopSidebarCollapsedState(false)
       }
       queueMicrotask(() => {
         const target = shellRef?.querySelector<HTMLElement>(
@@ -483,7 +481,7 @@ export default function Shell(props: ShellProps) {
     // The column-reverse feed keeps its bottom (or the reader's anchor)
     // through the width change by itself.
     setDesktopSidebarCollapsed(collapsed)
-    persistDesktopSidebarCollapsed(collapsed)
+    setDesktopSidebarCollapsedState(collapsed)
     queueMicrotask(() => {
       if (collapsed !== desktopSidebarCollapsed()) return
       // The toggle does not move, so focus simply stays on it.

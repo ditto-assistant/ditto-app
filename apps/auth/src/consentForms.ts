@@ -17,7 +17,8 @@ import {
   MAX_LINKED_ACCOUNTS,
   usesAgentConnection,
 } from "@/lib/oauthConsent"
-import { offeredOptInScopes } from "@/lib/oauthOptInScopes"
+import { offeredOptInScopes, offersChatApps } from "@/lib/oauthOptInScopes"
+import type { ChatAppPick } from "@/api/mcpChatApps"
 import {
   DEFAULT_DAILY_SPEND_TOKENS,
   MAX_DAILY_SPEND_TOKENS,
@@ -61,7 +62,53 @@ export function oauthFormCapabilities(page: AuthPageData) {
           scope,
           oauth?.features?.features?.partner_program === true
         ),
+    chatAppsOffered:
+      !partnerConsent &&
+      offersChatApps(scope, oauth?.chatContext?.chatsEnabled === true),
+    chatApps: oauth?.chatContext?.chatApps ?? [],
   }
+}
+
+/** A chat app as the form carries it: its id and the binding shown. */
+export function chatAppFormValue(pick: ChatAppPick): string {
+  return `${pick.connection_id}:${pick.account_binding}`
+}
+
+/**
+ * The chat apps the person ticked, each with the binding the page showed.
+ * "Select all" (`chat_all`) means every app the page listed as available
+ * (`chat_shown`), not whatever is connected by the time the form is posted.
+ * Only apps this account still has are accepted; the backend re-checks every
+ * binding and refuses one that changed. Null for a malformed form.
+ */
+export function parseChatAppPicks(
+  form: FormData,
+  page: AuthPageData
+): ChatAppPick[] | null {
+  const capability = oauthFormCapabilities(page)
+  const ticked = strings(form, "chat_connection")
+  const shown = strings(form, "chat_shown")
+  const all = scalar(form, "chat_all")
+  if (!ticked || !shown || all === null || (all !== "" && all !== "yes"))
+    return null
+  if (!capability.chatAppsOffered) return []
+  const values = all === "yes" ? shown : ticked
+  const picks: ChatAppPick[] = []
+  const seen = new Set<string>()
+  for (const value of values) {
+    const [id, binding, ...rest] = value.split(":")
+    if (
+      rest.length > 0 ||
+      !id ||
+      !/^[0-9a-f]{64}$/.test(binding ?? "") ||
+      seen.has(id) ||
+      !capability.chatApps.some((c) => c.connection_id === id)
+    )
+      return null
+    seen.add(id)
+    picks.push({ connection_id: id, account_binding: binding })
+  }
+  return picks
 }
 
 function scalar(form: FormData, name: string, fallback = ""): string | null {
@@ -159,6 +206,7 @@ export function parseOAuthConsentForm(
   const writer = scalar(form, "agent_id", MAIN_AGENT_ID)
   const optIns = strings(form, "confirmed_scope")
   const spending = scalar(form, "spending_enabled")
+  const chatPicks = parseChatAppPicks(form, page)
   if (
     name === null ||
     name.length > 200 ||
@@ -171,6 +219,7 @@ export function parseOAuthConsentForm(
     !selected ||
     !writer ||
     !optIns ||
+    !chatPicks ||
     new Set(optIns).size !== optIns.length ||
     optIns.some((scope) => !capability.offeredOptIns.includes(scope)) ||
     (spending !== "" && spending !== "yes")
@@ -234,7 +283,8 @@ export function parseOAuthConsentForm(
     dailyTokens,
     creating ? undefined : selected,
     capability.automaticRouting,
-    optIns
+    optIns,
+    chatPicks
   )
   if (!request) return null
   const links = selectedLinkAccountIDs(form, page, request.scope ?? "")

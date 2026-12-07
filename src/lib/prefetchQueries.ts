@@ -38,6 +38,7 @@ import {
   writeAgentsHomeCountsSnapshot,
   writeAgentsHomeDirectorySnapshot,
 } from "@/lib/agentsHomeSnapshot"
+import { hydrateChatCardStates } from "@/lib/chatCardState"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
 import {
@@ -218,6 +219,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         if (getActiveAuth().currentUser?.uid !== uid) {
           throw new Error("Active account changed during feed prefetch")
         }
+        hydrateChatCardStates(queryClient, uid, page.cardStates)
         if (!cursor) writeMainFeedSnapshot(uid, page)
         return page
       },

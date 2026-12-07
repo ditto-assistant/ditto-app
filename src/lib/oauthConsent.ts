@@ -1,6 +1,7 @@
 import { msg } from "solid-translate"
 import type { TranslateFn } from "@/i18n"
 import { CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED } from "@/api/features"
+import type { ChatAppPick } from "@/api/mcpChatApps"
 import type { OAuthAuthorizeRequest } from "@/api/oauth"
 import {
   type ConnectionDuration,
@@ -173,6 +174,9 @@ export function oauthClientDisplayName(
  * when present.
  */
 const CONSENT_SCOPE_LABELS: Record<string, string> = {
+  "chats:read": msg(
+    "Read messages in the chat apps you choose (Telegram, Slack)"
+  ),
   "partner:crm:read": msg(
     "Read the partner leads, pipeline and commission you have access to"
   ),
@@ -288,6 +292,7 @@ export function consentScopes(scope?: string): string[] {
     "partner:guide",
     "partner:crm:read",
     "partner:crm:write",
+    "chats:read",
     "openid",
     "email",
     "profile",
@@ -399,7 +404,8 @@ export function buildConsentRequest(
   dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
   selectedAgentIds?: readonly string[],
   automaticRouting = false,
-  confirmedOptIns: readonly string[] = []
+  confirmedOptIns: readonly string[] = [],
+  chatPicks: readonly ChatAppPick[] = []
 ): OAuthAuthorizeRequest | null {
   const neverExpires = connection.duration === "never"
   const seconds = neverExpires
@@ -417,8 +423,16 @@ export function buildConsentRequest(
     dailySpendTokens
   )
   if (!spending) return null
-  const optIns = optInConsentFields(spending.scope, confirmedOptIns)
+  // chats:read holds only with at least one picked chat app: it is confirmed
+  // by the picks, never by itself, and the picks travel with it.
+  const optIns = optInConsentFields(spending.scope, [
+    ...confirmedOptIns.filter((s) => s !== "chats:read"),
+    ...(chatPicks.length > 0 ? ["chats:read"] : []),
+  ])
   if (!optIns) return null
+  const chats = optIns.scope?.split(/\s+/).includes("chats:read")
+    ? { chat_connections: chatPicks.map((p) => ({ ...p })) }
+    : {}
   const target = withAgent ? agentTargetFor(connection) : undefined
   const selected = selectedAgentIds?.map((id) => id.trim())
   if (
@@ -435,6 +449,7 @@ export function buildConsentRequest(
     ...params,
     ...spending,
     ...optIns,
+    ...chats,
     ...(neverExpires || seconds === null
       ? { authorization_never_expires: true }
       : { authorization_duration_seconds: seconds }),

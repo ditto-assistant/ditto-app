@@ -836,6 +836,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       for (const entry of links) {
         const [turnID, clientMessageID, pairID] = entry.split("|")
         linkPendingDeleteTurn(turnID, pairID, clientMessageID)
+        // The same link settles a sent row whose pair.created/stream.done
+        // this device missed (backgrounded through an approval pause,
+        // reconnected with resume.miss); otherwise it stays the newest row.
+        conversationHistory.adoptQueuedTurnPair(
+          activeThreadId() ?? null,
+          activeGraph().kgID,
+          turnID,
+          pairID
+        )
       }
     }
   )
@@ -1920,9 +1929,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           measured.add(nativeComposer)
           observer.observe(nativeComposer)
         }
-        // The idle state removes its destination shelf padding. Measuring that
-        // short state as the natural focused height makes the first focus paint
-        // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+        // Measure the native composer's natural outer height (including the
+        // persistent destination shelf padding) once its outer dock has its
+        // full 188px reserve so `--connector-dock-overlap` matches cleanly.
         const expandedNativeDock =
           nativeComposer?.parentElement &&
           Number.parseFloat(

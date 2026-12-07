@@ -175,4 +175,33 @@ describe("ToolApprovalCard post-approval Always approve", () => {
     )
     expect(api.revokeStanding).toHaveBeenCalledWith("grant-email-1")
   })
+
+  it("grays out expired unanswered approval cards and prevents execution on tap", async () => {
+    const expiredProposal: ToolApprovalProposal = {
+      ...proposal,
+      approvalId: "approval-expired-1",
+      spec: {
+        ...proposal.spec,
+        approvalId: "approval-expired-1",
+      },
+    }
+    const expiredRow: ToolApproval = {
+      ...pendingRow,
+      id: "approval-expired-1",
+      status: "expired",
+    }
+    api.get.mockResolvedValue(expiredRow)
+
+    const { container } = renderCard(expiredProposal)
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-approval-expired]")).not.toBeNull()
+    )
+    expect(
+      container.querySelector("[data-approval-expired]")?.className
+    ).toContain("opacity-60")
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
 })

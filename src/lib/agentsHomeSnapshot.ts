@@ -699,11 +699,25 @@ export function clearAgentUnreadInHomeSnapshot(
   const targetAgentId = options?.agentId?.trim() || ""
   let changed = false
   const applyClear = (agent: ChatAgent): ChatAgent => {
-    if (targetAgentId && agent.id !== targetAgentId) return agent
-    if ((agent.unreadChats ?? 0) <= 0 && (agent.unreadMessages ?? 0) <= 0)
+    if (
+      targetAgentId &&
+      agent.id !== targetAgentId &&
+      !(targetAgentId === "main" && isMainAgentRow(agent, kgID))
+    )
+      return agent
+    if (
+      (agent.unreadChats ?? 0) <= 0 &&
+      (agent.unreadMessages ?? 0) <= 0 &&
+      (agent.pendingApprovals ?? 0) <= 0
+    )
       return agent
     changed = true
-    return { ...agent, unreadChats: 0, unreadMessages: 0 }
+    return {
+      ...agent,
+      unreadChats: 0,
+      unreadMessages: 0,
+      ...(agent.pendingApprovals !== undefined ? { pendingApprovals: 0 } : {}),
+    }
   }
   const nextAgents = existing.agents?.map(applyClear)
   const nextFirstPartyApps = existing.firstPartyApps?.map(applyClear)

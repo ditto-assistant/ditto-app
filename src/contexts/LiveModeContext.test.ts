@@ -4025,6 +4025,51 @@ describe("LiveModeProvider websocket setup", () => {
     ])
   })
 
+  it("surfaces voice_main_task handoff updates and replies in place", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "voice_main_task",
+      id: "vmt-1",
+      status: "queued",
+      name: "Main Agent",
+      text: "Check open PR status",
+    })
+    receiveMessage(socket, {
+      type: "voice_main_task",
+      id: "vmt-1",
+      status: "running",
+      name: "Main Agent",
+    })
+    receiveMessage(socket, {
+      type: "voice_main_task",
+      id: "vmt-1",
+      status: "completed",
+      name: "Main Agent",
+      text: "All 3 PRs are green.",
+    })
+
+    expect(toast.loading).toHaveBeenCalledTimes(2)
+    expect(toast.success).toHaveBeenCalledOnce()
+    expect(toast.success).toHaveBeenCalledWith(
+      "Main Agent finished",
+      expect.objectContaining({
+        id: "live-task:vmt-1",
+        description: "All 3 PRs are green.",
+      })
+    )
+    expect(live().delegatedTasks()).toEqual([
+      {
+        id: "vmt-1",
+        status: "completed",
+        agent: "Main Agent",
+        text: "All 3 PRs are green.",
+      },
+    ])
+  })
+
   it("dismisses a running delegated task's notification when the call ends", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()

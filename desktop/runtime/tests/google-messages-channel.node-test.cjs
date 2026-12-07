@@ -1498,3 +1498,469 @@ test("GoogleMessagesChannel preserves localCached attachments across sync upsert
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel background sync uses catalog mode until conversations are populated, then switches to live mode", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-bgsync-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-bg",
+    displayName: "Pixel 9",
+    session: "opaque-session",
+  });
+  const modes = [];
+  let resolveTwoSyncs;
+  const twoSyncsDone = new Promise((resolve) => {
+    resolveTwoSyncs = resolve;
+  });
+
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 15,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        if (endpoint === "/v1/sync") {
+          modes.push(body.mode || "");
+          if (modes.length === 1) {
+            return {
+              threads: [
+                {
+                  threadId: "conv-1",
+                  threadName: "Alice",
+                  threadKind: "dm",
+                  lastMessageAt: "2026-12-03T12:00:00Z",
+                  archived: false,
+                },
+              ],
+              messages: [],
+              nextCursor: "cur-1",
+            };
+          }
+          if (modes.length >= 2) {
+            resolveTwoSyncs();
+          }
+          return { threads: [], messages: [], nextCursor: "cur-2" };
+        }
+        throw new Error(`unexpected endpoint ${endpoint}`);
+      },
+    },
+  });
+
+  try {
+    channel.ensureBackgroundSyncScheduled();
+    await Promise.race([
+      twoSyncsDone,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("timed out waiting for background sync ticks")), 3000),
+      ),
+    ]);
+    assert.equal(modes[0], "catalog");
+    assert.equal(modes[1], "live");
+  } finally {
+    await channel.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel serves locally cached conversations and messages immediately on cold reopen while syncing in the background", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-fast-launch-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-fast",
+    displayName: "user@example.com",
+    session: "opaque-session-fast",
+  });
+
+  // 1. Seed a previous desktop session's local SQLite cache, then close it.
+  const seedChannel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    threadFetchMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 0,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint) => {
+        if (endpoint === "/v1/sync") {
+          return {
+            threads: [
+              {
+                threadId: "conv-omar",
+                threadName: "Omar",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-04T12:09:00.000Z",
+              },
+              {
+                threadId: "conv-uncached",
+                threadName: "Uncached Contact",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-01T10:00:00.000Z",
+              },
+            ],
+            messages: [
+              {
+                threadId: "conv-omar",
+                threadName: "Omar",
+                threadKind: "dm",
+                messageId: "m-omar-1",
+                timestamp: "2026-12-04T12:09:00.000Z",
+                text: "One sec",
+                senderName: "Omar",
+                isFromSelf: false,
+              },
+            ],
+            nextCursor: "cur-seed-1",
+          };
+        }
+        throw new Error(`unexpected seed endpoint ${endpoint}`);
+      },
+    },
+  });
+  await seedChannel.conversations("gm-acct-fast");
+  await seedChannel.close();
+
+  // 2. Simulate reopening Ditto Desktop with a slow/blocked bridge sidecar.
+  let resolveSync;
+  let resolveOmarThread;
+  let syncCalls = 0;
+  let syncMode = "";
+  let threadCalls = 0;
+  const events = [];
+
+  const reopened = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 5000,
+    threadFetchMinIntervalMs: 5000,
+    backgroundSyncIntervalMs: 0,
+    onEvent: (evt) => events.push(evt),
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        if (endpoint === "/v1/sync") {
+          syncCalls += 1;
+          syncMode = body.mode || "";
+          return new Promise((resolve) => {
+            resolveSync = resolve;
+          });
+        }
+        if (endpoint === "/v1/thread-messages") {
+          threadCalls += 1;
+          if (body.threadId === "conv-omar") {
+            return new Promise((resolve) => {
+              resolveOmarThread = resolve;
+            });
+          }
+          if (body.threadId === "conv-uncached") {
+            return {
+              messages: [
+                {
+                  threadId: "conv-uncached",
+                  messageId: "m-uncached-1",
+                  timestamp: "2026-12-01T10:00:00.000Z",
+                  text: "Fetched on demand",
+                  senderName: "Uncached Contact",
+                  isFromSelf: false,
+                },
+              ],
+              nextCursor: "",
+              hasMore: false,
+            };
+          }
+        }
+        throw new Error(`unexpected endpoint ${endpoint}`);
+      },
+    },
+  });
+
+  try {
+    // conversations() must return locally synced threads immediately while /v1/sync is still pending.
+    const cachedConvs = await reopened.conversations("gm-acct-fast");
+    assert.equal(cachedConvs.length, 2);
+    assert.equal(cachedConvs[0].id, "conv-omar");
+    assert.equal(cachedConvs[0].title, "Omar");
+    assert.equal(syncCalls, 1);
+    assert.equal(syncMode, "live");
+    assert.equal(typeof resolveSync, "function", "background /v1/sync must be in flight");
+
+    // messages() for a conversation with cached rows must return immediately while /v1/thread-messages is pending.
+    const cachedMsgs = await reopened.messages("conv-omar", 50, "", "gm-acct-fast");
+    assert.equal(cachedMsgs.length, 1);
+    assert.equal(cachedMsgs[0].id, "m-omar-1");
+    assert.equal(cachedMsgs[0].content, "One sec");
+    assert.equal(cachedMsgs[0].hasMoreOlder, false);
+    assert.equal(threadCalls, 1);
+    assert.equal(
+      typeof resolveOmarThread,
+      "function",
+      "background /v1/thread-messages must be in flight",
+    );
+
+    // Uncached catalog-only conversation still awaits P0 tap-to-fetch.
+    const uncachedMsgs = await reopened.messages("conv-uncached", 50, "", "gm-acct-fast");
+    assert.equal(uncachedMsgs.length, 1);
+    assert.equal(uncachedMsgs[0].content, "Fetched on demand");
+
+    // Resolve background /v1/sync with a new thread -> emits directory.changed and updates cache.
+    const syncDone = reopened.syncFlight;
+    resolveSync({
+      threads: [
+        {
+          threadId: "conv-new",
+          threadName: "Brand New",
+          threadKind: "dm",
+          lastMessageAt: "2026-12-05T01:30:00.000Z",
+        },
+      ],
+      messages: [],
+      nextCursor: "cur-live-2",
+    });
+    await syncDone;
+    assert.ok(events.some((e) => e.event === "directory.changed"));
+    const updatedConvs = await reopened.conversations("gm-acct-fast");
+    assert.equal(updatedConvs[0].id, "conv-new");
+
+    // Resolve background /v1/thread-messages for conv-omar with a newer message AND newly discovered older pagination cursor.
+    const omarFlight = reopened.threadFlights.get("conv-omar\0");
+    resolveOmarThread({
+      messages: [
+        {
+          threadId: "conv-omar",
+          messageId: "m-omar-1",
+          timestamp: "2026-12-04T12:09:00.000Z",
+          text: "One sec",
+          senderName: "Omar",
+          isFromSelf: false,
+        },
+        {
+          threadId: "conv-omar",
+          messageId: "m-omar-2",
+          timestamp: "2026-12-05T01:32:00.000Z",
+          text: "Done",
+          senderName: "Omar",
+          isFromSelf: false,
+        },
+      ],
+      nextCursor: "older-cursor-1",
+      hasMore: true,
+    });
+    await omarFlight;
+    assert.ok(
+      events.some(
+        (e) => e.event === "message.created" && e.data?.id === "m-omar-2",
+      ),
+    );
+    assert.ok(
+      events.some(
+        (e) => e.event === "channel.synced" && e.data?.channelId === "conv-omar",
+      ),
+      "background thread refresh discovering pagination cursor must emit channel.synced",
+    );
+    const updatedMsgs = await reopened.messages("conv-omar", 50, "", "gm-acct-fast");
+    assert.deepEqual(
+      updatedMsgs.map((m) => m.id),
+      ["m-omar-1", "m-omar-2"],
+    );
+    assert.equal(updatedMsgs[0].hasMoreOlder, true);
+  } finally {
+    await reopened.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel status() when disconnected does not initialize SQLite on disk", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-lazy-db-"));
+  const stateDir = path.join(home, "state");
+  const dbPath = path.join(stateDir, "googlemessages-cache.sqlite");
+  const channel = new GoogleMessagesChannel({
+    stateDir,
+    vault: {
+      available: () => true,
+      read: () => null,
+      write: () => {},
+      clear: () => {},
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {
+        throw new Error("sidecar must not start when disconnected");
+      },
+      request: async () => {
+        throw new Error("sidecar must not be queried when disconnected");
+      },
+      stop: async () => {},
+      close: async () => {},
+    },
+  });
+  try {
+    assert.equal(fs.existsSync(dbPath), false);
+    const st = await channel.status();
+    assert.equal(st.connected, false);
+    assert.equal(st.configured, true);
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "checking disconnected status must not create or open SQLite",
+    );
+    await channel.close();
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "closing an untouched channel must not create SQLite",
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel rejects lazy SQLite initialization after close() completes mid-fetch", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-close-race-"));
+  const stateDir = path.join(home, "state");
+  const dbPath = path.join(stateDir, "googlemessages-cache.sqlite");
+  let resolveSync;
+  let markSyncStarted;
+  const syncStarted = new Promise((resolve) => {
+    markSyncStarted = resolve;
+  });
+  const channel = new GoogleMessagesChannel({
+    stateDir,
+    vault: {
+      available: () => true,
+      read: () => ({
+        accountId: "gm-close-1",
+        displayName: "close@example.com",
+        sessionJson: JSON.stringify({ session: "close" }),
+      }),
+      write: () => {},
+      clear: () => {},
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async (endpoint) => {
+        if (endpoint === "/v1/sync") {
+          return new Promise((resolve) => {
+            resolveSync = resolve;
+            markSyncStarted();
+          });
+        }
+        return { threads: [], messages: [], nextCursor: "" };
+      },
+      stop: async () => {},
+      close: async () => {},
+    },
+  });
+  try {
+    const convPromise = channel.conversations("gm-close-1");
+    await syncStarted;
+    assert.equal(typeof resolveSync, "function");
+
+    await channel.close();
+    fs.rmSync(dbPath, { force: true });
+    assert.equal(channel._db, null);
+
+    resolveSync({
+      threads: [
+        {
+          threadId: "conv-after-close",
+          threadName: "Late",
+          threadKind: "dm",
+          lastMessageAt: "2026-12-05T02:00:00.000Z",
+        },
+      ],
+      messages: [],
+      nextCursor: "",
+    });
+
+    await assert.rejects(convPromise, /Local chats are closing\./);
+    assert.equal(channel._db, null, "close() must not leak a reopened DB handle");
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "resuming after close() must not recreate googlemessages-cache.sqlite",
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel logout()/clearCache() clears an existing cache after close() without throwing or leaking a DB handle", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-logout-closed-"));
+  const stateDir = path.join(home, "state");
+  const dbPath = path.join(stateDir, "googlemessages-cache.sqlite");
+  let savedSession = {
+    accountId: "gm-logout-1",
+    displayName: "logout@example.com",
+    sessionJson: JSON.stringify({ session: "logout" }),
+  };
+  let stoppedSidecar = false;
+  const channel = new GoogleMessagesChannel({
+    stateDir,
+    vault: {
+      available: () => true,
+      read: () => savedSession,
+      write: (s) => {
+        savedSession = s;
+      },
+      clear: () => {
+        savedSession = null;
+      },
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async (endpoint) => {
+        if (endpoint === "/v1/sync") {
+          return {
+            threads: [
+              {
+                threadId: "conv-1",
+                threadName: "Omar",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-05T02:00:00.000Z",
+              },
+            ],
+            messages: [],
+            nextCursor: "",
+          };
+        }
+        return { threads: [], messages: [], nextCursor: "" };
+      },
+      stop: async () => {
+        stoppedSidecar = true;
+      },
+      close: async () => {},
+    },
+  });
+  try {
+    const initial = await channel.conversations("gm-logout-1");
+    assert.equal(initial.length, 1);
+    assert.equal(fs.existsSync(dbPath), true);
+
+    await channel.close();
+    assert.equal(channel._db, null);
+
+    const res = await channel.logout();
+    assert.deepEqual(res, { connected: false });
+    assert.equal(stoppedSidecar, true);
+    assert.equal(channel._db, null, "logout after close() must not leave a DB handle open");
+    assert.equal(
+      fs.existsSync(dbPath),
+      false,
+      "logout after close() must remove the on-disk SQLite cache",
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

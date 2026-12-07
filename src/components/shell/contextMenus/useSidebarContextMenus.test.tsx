@@ -683,6 +683,80 @@ describe("useSidebarContextMenus", () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  // Regression: Main showed "Needs you · 8" from old approval cards left
+  // pending in its chat, with no unread replies, and its menu had no Mark all
+  // read. Right-click and long-press must both offer it, and it goes through
+  // the same mark-as-read path as every other agent.
+  it("offers Mark all read on Main Ditto when only approval cards are waiting, from right-click and long-press", () => {
+    const queryClient = new QueryClient()
+    const waitingMain: ChatAgent = {
+      ...sampleMainAgent,
+      unreadChats: 0,
+      unreadMessages: 0,
+      pendingApprovals: 8,
+    }
+
+    function MainHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="main-right-click"
+            onContextMenu={(event) =>
+              menus.openAgentContextMenu(event, waitingMain)
+            }
+          >
+            Main
+          </button>
+          <button
+            type="button"
+            data-testid="main-long-press"
+            onClick={(event) =>
+              menus.openAgentContextMenu(
+                { x: 40, y: 120, returnFocusTo: event.currentTarget },
+                waitingMain
+              )
+            }
+          >
+            Main (long press)
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ContextMenuProvider>
+          <MainHarness />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+
+    fireEvent.contextMenu(screen.getByTestId("main-right-click"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(screen.getByText("8 approvals waiting")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }))
+    flush()
+    expect(markAllSidebarRead).toHaveBeenCalledWith({
+      scope: "agent",
+      agentId: "main",
+    })
+
+    fireEvent.click(screen.getByTestId("main-long-press"))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }))
+    flush()
+    expect(markAllSidebarRead).toHaveBeenCalledTimes(2)
+    expect(markAllSidebarRead).toHaveBeenLastCalledWith({
+      scope: "agent",
+      agentId: "main",
+    })
+  })
+
   it("opens from point coordinates (touch long-press) and consolidates section moves into a Move to submenu", () => {
     const onNewSection = vi.fn()
     const onMoveSection = vi.fn()

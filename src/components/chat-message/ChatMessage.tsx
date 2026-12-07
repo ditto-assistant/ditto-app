@@ -36,6 +36,8 @@ import {
   triggerGestureHaptic,
   triggerHaptic,
 } from "@/lib/haptics"
+import { FLAG_CHAT_LINK_PREVIEWS } from "@/api/features"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
@@ -284,6 +286,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const isWritable = useOptionalQueryClient()
     ? useSelectedKgWritable()
     : () => true
+  const chatLinkPreviewsEnabled = useCachedFeature(FLAG_CHAT_LINK_PREVIEWS)
   const { openMessageContextMenu } = useMessageContextMenu()
 
   const onDelete = () => {
@@ -628,6 +631,16 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
     (props.pendingModerationText?.length ?? 0) > 0
+  // A feed turn sends only what renders by default; its tool rounds arrive as
+  // a summary behind Details. Without a summary, fall back to the hidden
+  // count, as MessagePartsRenderer's Details row does.
+  const feedHiddenToolResults = () => {
+    const feed = props.feed
+    if (props.isUser || !feed || feed.outputStats.hidden <= 0) return 0
+    return feed.activity
+      ? feed.activity.toolResultCount
+      : feed.outputStats.hidden
+  }
   const responsePresentation = createMemo(() =>
     assistantResponsePresentation({
       parts: props.outputParts,
@@ -636,6 +649,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       // "No reply was saved" must wait for it.
       isStreaming: !!props.isOptimistic,
       isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
+      feedHiddenToolResults: feedHiddenToolResults(),
     })
   )
   const showUnknownResponse = () =>
@@ -1405,6 +1419,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             fallback={
                               <MarkdownRenderer
                                 math
+                                linkPreviews={chatLinkPreviewsEnabled()}
                                 class={
                                   isAssistantBubble() && !!props.content?.trim()
                                     ? "chat-answer-bubble"
@@ -1491,7 +1506,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer math>{props.content}</MarkdownRenderer>
+                      <MarkdownRenderer
+                        math
+                        linkPreviews={chatLinkPreviewsEnabled()}
+                      >
+                        {props.content}
+                      </MarkdownRenderer>
                     </Show>
                   </div>
                 </div>
@@ -1532,7 +1552,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <Show
                   when={!(props.outputParts && props.outputParts.length > 0)}
                 >
-                  <MarkdownRenderer math>{props.content}</MarkdownRenderer>
+                  <MarkdownRenderer
+                    math
+                    linkPreviews={chatLinkPreviewsEnabled()}
+                  >
+                    {props.content}
+                  </MarkdownRenderer>
                 </Show>
               </div>
             </ActivitySummary>
