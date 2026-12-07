@@ -297,4 +297,110 @@ describe("AppDomainsDialog", () => {
       )
     })
   })
+
+  it("preserves manual tab selection made before domains finish loading", async () => {
+    let resolveList!: (value: AppDomainsResponse) => void
+    vi.mocked(listAppDomains).mockImplementation(
+      () =>
+        new Promise<AppDomainsResponse>((resolve) => {
+          resolveList = resolve
+        })
+    )
+
+    renderDialog("Pilot")
+
+    const customBtn = screen.getByRole("button", { name: "Custom domain" })
+    fireEvent.click(customBtn)
+    await screen.findByLabelText("Your domain")
+
+    resolveList({
+      platformDomain: "heyditto.app",
+      cnameTarget: "cname.heyditto.app",
+      domains: [],
+      maxDomains: 5,
+      edgeConfigured: true,
+    })
+
+    await screen.findByText("No domains yet.")
+    expect(screen.getByLabelText("Your domain")).toBeVisible()
+    expect(customBtn).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("queues Domain Connect focus check while another operation is busy and runs it once idle", async () => {
+    const response: AppDomainsResponse = {
+      platformDomain: "heyditto.app",
+      cnameTarget: "cname.heyditto.app",
+      domains: [
+        {
+          id: "dc-1",
+          hostname: "oneclick.omniaura.co",
+          kind: "custom",
+          status: "pending",
+          url: "https://oneclick.omniaura.co",
+          dnsSetup: {
+            provider: "cloudflare",
+            providerName: "Cloudflare",
+            domainConnectUrl:
+              "https://dash.cloudflare.com/domainconnect/v2/domainTemplates/providers/heyditto.ai/services/app-domain/apply?domain=omniaura.co&host=oneclick&token=t1&key=_dcpubkeyv1&sig=s1",
+          },
+          records: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        },
+        {
+          id: "other-1",
+          hostname: "other.example.com",
+          kind: "custom",
+          status: "pending",
+          url: "https://other.example.com",
+          records: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        },
+      ],
+      maxDomains: 5,
+      edgeConfigured: true,
+    }
+    vi.mocked(listAppDomains).mockResolvedValue(response)
+
+    let finishFirstCheck!: () => void
+    vi.mocked(checkAppDomain).mockImplementation((_target, domainId) => {
+      if (domainId === "other-1") {
+        return new Promise((resolve) => {
+          finishFirstCheck = () =>
+            resolve({ ...response.domains[1]!, status: "pending" })
+        })
+      }
+      return Promise.resolve({ ...response.domains[0]!, status: "active" })
+    })
+
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    renderDialog("Pilot")
+
+    const oneClickBtn = await screen.findByRole("button", {
+      name: /One-click verify in Cloudflare/i,
+    })
+    fireEvent.click(oneClickBtn)
+    openSpy.mockRestore()
+
+    // Start another operation so busy() is non-null when window focus arrives.
+    const checkButtons = screen.getAllByRole("button", { name: "Check" })
+    fireEvent.click(checkButtons[1]!)
+    await waitFor(() => {
+      expect(checkAppDomain).toHaveBeenCalledWith(
+        { userId: "owner", kgID: "", projectDir: "pilot" },
+        "other-1"
+      )
+    })
+
+    window.dispatchEvent(new Event("focus"))
+    expect(checkAppDomain).toHaveBeenCalledTimes(1)
+
+    // Once the in-flight operation settles, the queued focus check runs automatically.
+    finishFirstCheck()
+    await waitFor(() => {
+      expect(checkAppDomain).toHaveBeenCalledWith(
+        { userId: "owner", kgID: "", projectDir: "pilot" },
+        "dc-1"
+      )
+    })
+  })
 })

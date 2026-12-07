@@ -9,7 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-solid"
-import { createEffect, createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show, untrack } from "solid-js"
 import {
   addAppDomain,
   type AppDomain,
@@ -61,6 +61,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const [mode, setMode] = createSignal<AddMode>("platform")
+  const [userPickedMode, setUserPickedMode] = createSignal(false)
   const [platformInput, setPlatformInput] = createSignal("")
   const [customInput, setCustomInput] = createSignal("")
   const [busy, setBusy] = createSignal<string | null>(null)
@@ -69,6 +70,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const [pendingConnectDomainId, setPendingConnectDomainId] = createSignal<
     string | null
   >(null)
+  const [pendingFocusCheck, setPendingFocusCheck] = createSignal(false)
 
   createEffect(
     () => ({
@@ -78,12 +80,31 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     ({ open, domainId }) => {
       if (!open || !domainId) return
       const onFocus = () => {
-        if (busy() !== null) return
+        if (busy() !== null) {
+          setPendingFocusCheck(true)
+          return
+        }
+        setPendingFocusCheck(false)
         setPendingConnectDomainId(null)
         checkById(domainId)
       }
       window.addEventListener("focus", onFocus)
       return () => window.removeEventListener("focus", onFocus)
+    }
+  )
+
+  createEffect(
+    () => ({
+      open: props.open,
+      domainId: pendingConnectDomainId(),
+      queued: pendingFocusCheck(),
+      currentBusy: busy(),
+    }),
+    ({ open, domainId, queued, currentBusy }) => {
+      if (!open || !domainId || !queued || currentBusy !== null) return
+      setPendingFocusCheck(false)
+      setPendingConnectDomainId(null)
+      untrack(() => checkById(domainId))
     }
   )
 
@@ -119,16 +140,20 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
         ready: loaded !== undefined,
         hasPlatform:
           loaded?.domains.some((d) => d.kind === "platform") ?? false,
+        picked: userPickedMode(),
       }
     },
-    ({ open, key, ready, hasPlatform }) => {
+    ({ open, key, ready, hasPlatform, picked }) => {
       if (!open) {
         initializedFor = ""
+        setUserPickedMode(false)
         return
       }
       if (!key || !ready || initializedFor === key) return
       initializedFor = key
-      setMode(hasPlatform ? "custom" : "platform")
+      if (!picked) {
+        setMode(hasPlatform ? "custom" : "platform")
+      }
     }
   )
 
@@ -202,7 +227,13 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     void run("add-platform", t(msg("Couldn't claim the address")), async () => {
       const added = await addAppDomain(target, { subdomain })
       setPlatformInput("")
-      toast.success(t(msg("{{host}} is live"), { host: added.hostname }))
+      toast.success(
+        added.status === "active"
+          ? t(msg("{{host}} is live"), { host: added.hostname })
+          : t(msg("Claimed {{host}}. It will be live shortly."), {
+              host: added.hostname,
+            })
+      )
     })
   }
 
@@ -254,6 +285,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     window.open(url, "_blank", "noopener,noreferrer")
     // Auto-check as soon as the user switches back from authorizing in their
     // DNS provider tab so verification feels instant.
+    setPendingFocusCheck(false)
     setPendingConnectDomainId(domain.id)
   }
 
@@ -320,6 +352,8 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   }
 
   const resetOnClose = () => {
+    setUserPickedMode(false)
+    setPendingFocusCheck(false)
     setPendingConnectDomainId(null)
     setPlatformInput("")
     setCustomInput("")
@@ -364,7 +398,10 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
-            onClick={() => setMode("platform")}
+            onClick={() => {
+              setUserPickedMode(true)
+              setMode("platform")
+            }}
           >
             <T>
               Free <Var>{platformDomain()}</Var>
@@ -378,7 +415,10 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
-            onClick={() => setMode("custom")}
+            onClick={() => {
+              setUserPickedMode(true)
+              setMode("custom")
+            }}
           >
             <T>Custom domain</T>
           </button>
@@ -622,7 +662,9 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                         <StatusBadge status={domain().status} />
                         <Show when={domain().isPaidExtra}>
                           <Badge variant="outline">
-                            <T>{extraPriceLabel()}/mo</T>
+                            <T>
+                              <Var>{extraPriceLabel()}</Var>/mo
+                            </T>
                           </Badge>
                         </Show>
                       </div>
