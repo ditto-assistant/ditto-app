@@ -34,26 +34,37 @@ selected computer). Every tool also takes `slug`, the video project, except
 the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`,
 and `video_voice_list`, which needs no project.
 
-| Tool                    | Input → output                                                                                     | Class   | Mode |
-| ----------------------- | -------------------------------------------------------------------------------------------------- | ------- | ---- |
-| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                            | act     | job  |
-| `video_sim_stop`        | `{simId}` → `{ok}`                                                                                 | act     | sync |
-| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                              | observe | sync |
-| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}`           | act     | sync |
-| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                                | act     | sync |
-| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                             | act     | sync |
-| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                              | act     | job  |
-| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                                         | act     | job  |
-| `video_voice_list`      | `{provider?, language?}` → `{providers:[{id, where, capabilities, models?, available, voices[]}]}` | observe | sync |
-| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                  | act     | job  |
-| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                             | act     | job  |
-| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                             | observe | sync |
-| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                           | observe | sync |
-| `video_deliver`         | `{slug, title}` → `{mp4ArtifactId, srtArtifactId}`                                                 | act     | job  |
-| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                                   | observe | sync |
+| Tool                    | Input → output                                                                                                                         | Class   | Mode |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- |
+| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                                                                | act     | job  |
+| `video_sim_stop`        | `{simId}` → `{ok}`                                                                                                                     | act     | sync |
+| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                                                                  | observe | sync |
+| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}`                                               | act     | sync |
+| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                                                                    | act     | sync |
+| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                                                                 | act     | sync |
+| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                                                                  | act     | job  |
+| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                                                                             | act     | job  |
+| `video_voice_list`      | `{provider?, language?}` → `{providers:[{id, where, capabilities, models?, available, voices[]}]}`                                     | observe | sync |
+| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                                                      | act     | job  |
+| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                                                                 | act     | job  |
+| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                                                                 | observe | sync |
+| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                                                               | observe | sync |
+| `video_post_copy`       | `{slug, title, short, long?, hashtags?}` → `{file, title, short, long?, hashtags}`                                                     | act     | sync |
+| `video_deliver`         | `{slug, title, aspects?, thumbnail?, thumbnailAt?}` → `{folder, mp4ArtifactId, srtArtifactId, cuts?, thumbnails?, postCopyArtifactId}` | act     | job  |
+| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                                                                       | observe | sync |
 
-`video_deliver` uploads only the finished MP4 and SRT of that slug, and only
-to the user's own Library (§4). It is never a third-party publish, so it is
+`video_deliver` uploads only the finished outputs of that slug, and only to
+the user's own Library (§4), all under `videos/<slug>/`: the MP4 and SRT,
+then for each requested `aspects` entry (`9:16`, `1:1`) a cut from
+`video-engine reframe` with its re-wrapped SRT (the result lists the
+engine's framing `warnings` per cut), the 1280x720 and 720x1280 cover JPEGs
+from `video-engine thumbnail` unless `thumbnail: false`, and the post copy
+`video_post_copy` saved, as `post-copy.md` with the fields in its metadata.
+A retry of the same delivery reuses every artifact it already uploaded and
+skips finished reframes. `video_post_copy` writes `out/post-copy.json` in the
+work dir; the cloud agent writes the copy from the manifest's narration and
+scene names. Desktop validates it and refuses em-dashes, a short list of hype
+words and repeated exclamation marks. It is never a third-party publish, so it is
 `act`, not `sensitive`. Anything that would post outside the user's account
 (Drive share, socials) is not a P0 tool.
 
@@ -123,12 +134,33 @@ returns the tools that are actually available.
 The Mac calls the API over HTTPS with the signed-in user's token, the same
 token the relay uses. It opens no new socket.
 
-| Need                 | Endpoint                                                                                          | Notes                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Narration            | `POST /api/v5/media/tts` (DITTO-3583)                                                             | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio` |
-| Library delivery     | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text) | The result names the artifact IDs. The cloud agent links them in chat                                                       |
-| Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584)                                               | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls                |
-| Music composition    | OmniSynth `compose` on Ditto Router                                                               | Unchanged. `render` is local and free                                                                                       |
+| Need                 | Endpoint                                                                                                                                                      | Notes                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Narration            | `POST /api/v5/media/tts` (DITTO-3583)                                                                                                                         | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio`                                               |
+| Library delivery     | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text validated as SubRip, JPEG thumbnails, post copy as markdown) | The result names the artifact IDs. The cloud agent links them in chat. A backend that refuses `application/x-subrip` (400) gets the captions as a `.srt.md` text artifact |
+| Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584)                                                                                                           | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls                                                              |
+| Music composition    | OmniSynth `compose` on Ditto Router                                                                                                                           | Unchanged. `render` is local and free                                                                                                                                     |
+
+### 4.1 Google Drive: not wired
+
+The demo-video skill delivers to Drive through the Drive connector:
+`stage_file`, a PUT of the bytes, then `googledrive` `resumable_upload` (MP4)
+or `upload_file` (SRT, `application/x-subrip`). Video Studio has no
+`drive: true` option, because no backend path lets the Mac do this with its
+own token:
+
+- `stage_file` and the connected-app actions are agent tools only, offered to
+  inference endpoints and MCP sessions (`automationexec`, `withFileStaging`).
+  There is no REST endpoint that a signed-in user token can call to mint an
+  upload slot or run `googledrive__resumable_upload`.
+- The cloud agent has the Drive tools but not the files, which stay on the
+  Mac until `video_deliver` puts them in the Library.
+
+Either of these would close the gap: a user-token endpoint that mints a
+`stage_file` slot and runs one allowlisted Drive upload action for the
+caller's own connection, or a Drive action that imports a Library artifact by
+id on the server. Until then the agent links the Library artifacts, and a
+user who wants Drive copies runs the skill's Drive steps.
 
 ## 5. Threat model
 

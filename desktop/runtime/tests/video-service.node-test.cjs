@@ -50,7 +50,31 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+// The engine's delivery stages as the real CLI reports them: files in
+// <work>/out named after the cut.
+const DELIVERY_STAGES = {
+  thumbnail: async ({ work }) => {
+    const out = path.join(work, "out");
+    fs.mkdirSync(out, { recursive: true });
+    const landscape = path.join(out, "launch-thumb.jpg");
+    const portrait = path.join(out, "launch-thumb-9x16.jpg");
+    fs.writeFileSync(landscape, "jpeg-16x9");
+    fs.writeFileSync(portrait, "jpeg-9x16");
+    return { t: 1, scene: "s1", landscape, portrait };
+  },
+  reframe: async ({ work, aspect }) => {
+    const tag = aspect === "9:16" ? "9x16" : "1x1";
+    const out = path.join(work, "out");
+    const mp4 = path.join(out, `launch-${tag}.mp4`);
+    const srt = path.join(out, `launch-${tag}.srt`);
+    fs.writeFileSync(mp4, `mp4-${tag}`);
+    fs.writeFileSync(srt, "1\n00:00:00,000 --> 00:00:01,000\nHi\n");
+    return { aspect, mp4, srt, width: 1080, height: 1920, durationSec: 1, moves: 2, warnings: [] };
+  },
+};
+
 function fakeEngine(handlers = {}) {
+  handlers = { ...DELIVERY_STAGES, ...handlers };
   const calls = [];
   return {
     calls,
@@ -470,13 +494,14 @@ test("video_deliver uploads the slug's MP4 and SRT to the Library and returns ar
     return { ok: true, status: 201, json: async () => ({ id: body.path.endsWith(".mp4") ? "art-mp4" : "art-srt" }) };
   };
   const { svc } = await service(t, { fetchImpl });
-  const noCut = await svc.call("video_deliver", { slug: "launch", title: "Launch" });
+  const args = { slug: "launch", title: "Launch", thumbnail: false };
+  const noCut = await svc.call("video_deliver", args);
   assert.equal(structured(noCut).code, "video_input_missing");
   seedCut(svc);
-  const signedOut = await svc.call("video_deliver", { slug: "launch", title: "Launch" });
+  const signedOut = await svc.call("video_deliver", args);
   assert.equal(structured(signedOut).code, "video_auth_required");
   svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
-  const done = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  const done = structured(await svc.call("video_deliver", args));
   assert.equal(done.state, "succeeded");
   assert.equal(done.mp4ArtifactId, "art-mp4");
   assert.equal(done.srtArtifactId, "art-srt");
@@ -484,8 +509,10 @@ test("video_deliver uploads the slug's MP4 and SRT to the Library and returns ar
   assert.equal(requests[0].body.contentType, "video/mp4");
   assert.equal(Buffer.from(requests[0].body.contentBase64, "base64").toString(), "mp4");
   assert.equal(requests[2].body.path, "videos/launch/launch.srt.md");
+  // An older backend refused application/x-subrip with 400: the captions fell back to text.
+  assert.equal(requests[1].body.path, "videos/launch/launch.srt");
   // Re-delivering the same cut attaches to the finished job.
-  const again = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  const again = structured(await svc.call("video_deliver", args));
   assert.equal(again.jobId, done.jobId);
   assert.equal(requests.length, 3);
 });
@@ -508,6 +535,7 @@ test("the catalog lists every contract tool with observe/act hints", () => {
       "video_cut_build",
       "video_cut_inspect",
       "video_cut_qa",
+      "video_post_copy",
       "video_deliver",
       "video_job_status",
     ],
@@ -553,6 +581,166 @@ async function jobOutcome(svc, started) {
       : started;
   return status.result ?? status;
 }
+
+// ---- delivery: narrow cuts, thumbnails, post copy ----------------------------
+
+const COPY = {
+  slug: "launch",
+  title: "Bulk invoicing in Ledgerly",
+  short: "Send every overdue invoice in one go, from the invoices list.",
+  long: "Select the overdue invoices, choose Send, and Ledgerly emails each customer their own invoice.",
+  hashtags: ["invoicing", "#Ledgerly", "#invoicing"],
+};
+
+test("video_post_copy stores plain copy in the work dir and refuses em-dashes and hype", async (t) => {
+  const { svc } = await service(t);
+  const saved = structured(await svc.call("video_post_copy", COPY));
+  assert.equal(saved.file, path.join("out", "post-copy.json"));
+  assert.deepEqual(saved.hashtags, ["#invoicing", "#Ledgerly"]);
+  const file = path.join(svc.workRoot, "example-org", "demo-app", "launch", "out", "post-copy.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+    title: COPY.title,
+    short: COPY.short,
+    long: COPY.long,
+    hashtags: ["#invoicing", "#Ledgerly"],
+  });
+  for (const [patch, code, pattern] of [
+    [{ short: "One click — every invoice." }, "video_post_copy_style", /em-dash/],
+    [{ short: "One click -- every invoice." }, "video_post_copy_style", /em-dash/],
+    [{ long: "A game-changing way to bill." }, "video_post_copy_style", /game-changing/],
+    [{ title: "Seamless invoicing" }, "video_post_copy_style", /seamless/],
+    [{ short: "Done!!" }, "video_post_copy_style", /exclamation/],
+    [{ short: "x".repeat(281) }, "video_invalid_arguments", /280/],
+    [{ title: "  " }, "video_invalid_arguments", /title/],
+    [{ hashtags: ["#two words"] }, "video_invalid_arguments", /hashtag/],
+    [{ hashtags: Array.from({ length: 9 }, (_, i) => `tag${i}`) }, "video_invalid_arguments", /at most 8/],
+  ]) {
+    const error = structured(await svc.call("video_post_copy", { ...COPY, ...patch }));
+    assert.equal(error.code, code, JSON.stringify(patch));
+    assert.match(error.message, pattern);
+  }
+  // Inflections read as hype too; plain copy passes.
+  assert.equal(structured(await svc.call("video_post_copy", { ...COPY, short: "Unleashed from spreadsheets." })).code, "video_post_copy_style");
+  assert.equal(structured(await svc.call("video_post_copy", { ...COPY, short: "Bills go out on time." })).title, COPY.title);
+});
+
+test("video_deliver uploads the cut, narrow cuts, thumbnails and post copy into one folder", async (t) => {
+  const requests = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    return { ok: true, status: 201, json: async () => ({ id: `art-${requests.length}` }) };
+  };
+  const engine = fakeEngine();
+  const { svc } = await service(t, { fetchImpl, engine });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  seedCut(svc);
+  structured(await svc.call("video_post_copy", COPY));
+  const bad = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch", aspects: ["4:5"] }));
+  assert.equal(bad.code, "video_invalid_arguments");
+  assert.equal(
+    structured(await svc.call("video_deliver", { slug: "launch", title: "Launch", aspects: ["9:16", "9:16"] })).code,
+    "video_invalid_arguments",
+  );
+  assert.equal(
+    structured(await svc.call("video_deliver", { slug: "launch", title: "Launch", thumbnailAt: -1 })).code,
+    "video_invalid_arguments",
+  );
+
+  const started = structured(
+    await svc.call("video_deliver", { slug: "launch", title: "Launch", aspects: ["9:16", "1:1"], thumbnailAt: 12.5 }),
+  );
+  const done = await jobOutcome(svc, started);
+  assert.deepEqual(
+    requests.map((r) => [r.path, r.contentType ?? "markdown"]),
+    [
+      ["videos/launch/launch.mp4", "video/mp4"],
+      ["videos/launch/launch.srt", "application/x-subrip"],
+      ["videos/launch/launch-9x16.mp4", "video/mp4"],
+      ["videos/launch/launch-9x16.srt", "application/x-subrip"],
+      ["videos/launch/launch-1x1.mp4", "video/mp4"],
+      ["videos/launch/launch-1x1.srt", "application/x-subrip"],
+      ["videos/launch/launch-thumb.jpg", "image/jpeg"],
+      ["videos/launch/launch-thumb-9x16.jpg", "image/jpeg"],
+      ["videos/launch/post-copy.md", "markdown"],
+    ],
+  );
+  assert.equal(Buffer.from(requests[2].contentBase64, "base64").toString(), "mp4-9x16");
+  assert.equal(requests[2].metadata.aspect, "9:16");
+  assert.match(requests[8].content, /^# Bulk invoicing in Ledgerly\n\n## Short\n\nSend every overdue/);
+  assert.match(requests[8].content, /## Hashtags\n\n#invoicing #Ledgerly\n$/);
+  assert.deepEqual(requests[8].metadata.postCopy.hashtags, ["#invoicing", "#Ledgerly"]);
+  const { jobId: _jobId, state, ...result } = done;
+  assert.equal(state, "succeeded");
+  assert.deepEqual(result, {
+    folder: "videos/launch/",
+    mp4ArtifactId: "art-1",
+    srtArtifactId: "art-2",
+    cuts: [
+      { aspect: "9:16", mp4ArtifactId: "art-3", srtArtifactId: "art-4", warnings: [] },
+      { aspect: "1:1", mp4ArtifactId: "art-5", srtArtifactId: "art-6", warnings: [] },
+    ],
+    thumbnails: { landscape: "art-7", portrait: "art-8" },
+    postCopyArtifactId: "art-9",
+  });
+  const ops = engine.calls.map((c) => [c.op, c.options.aspect ?? c.options.at]);
+  assert.deepEqual(ops, [
+    ["reframe", "9:16"],
+    ["reframe", "1:1"],
+    ["thumbnail", 12.5],
+  ]);
+});
+
+test("a failed delivery resumes: uploaded files and finished reframes are not redone", async (t) => {
+  let failSquare = true;
+  const uploads = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.path.endsWith("-1x1.mp4") && failSquare) return { ok: false, status: 503, json: async () => ({}) };
+    uploads.push(body.path);
+    return { ok: true, status: 201, json: async () => ({ id: `art-${body.path}` }) };
+  };
+  const engine = fakeEngine();
+  const { svc } = await service(t, { fetchImpl, engine });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  seedCut(svc);
+  const args = { slug: "launch", title: "Launch", aspects: ["9:16", "1:1"] };
+  const failed = await jobOutcome(svc, structured(await svc.call("video_deliver", args)));
+  assert.equal(failed.state, "failed");
+  failSquare = false;
+  const done = await jobOutcome(svc, structured(await svc.call("video_deliver", args)));
+  assert.equal(done.cuts[1].mp4ArtifactId, "art-videos/launch/launch-1x1.mp4");
+  assert.deepEqual(uploads, [
+    "videos/launch/launch.mp4",
+    "videos/launch/launch.srt",
+    "videos/launch/launch-9x16.mp4",
+    "videos/launch/launch-9x16.srt",
+    "videos/launch/launch-1x1.mp4",
+    "videos/launch/launch-1x1.srt",
+    "videos/launch/launch-thumb.jpg",
+    "videos/launch/launch-thumb-9x16.jpg",
+  ]);
+  // 9:16 was done the first time; only 1:1 is reframed again.
+  assert.deepEqual(
+    engine.calls.filter((c) => c.op === "reframe").map((c) => c.options.aspect),
+    ["9:16", "1:1", "1:1"],
+  );
+});
+
+test("a stored post copy that no longer validates stops the delivery before any upload", async (t) => {
+  const requests = [];
+  const fetchImpl = async (_url, init) => {
+    requests.push(JSON.parse(init.body).path);
+    return { ok: true, status: 201, json: async () => ({ id: "x" }) };
+  };
+  const { svc } = await service(t, { fetchImpl });
+  svc.setCredentials({ token: TOKEN, apiBase: "https://api.heyditto.ai" });
+  const out = seedCut(svc);
+  fs.writeFileSync(path.join(out, "post-copy.json"), JSON.stringify({ title: "Revolutionary", short: "x" }));
+  const error = structured(await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  assert.equal(error.code, "video_input_invalid");
+  assert.deepEqual(requests, []);
+});
 
 // ---- the real engine CLI ----------------------------------------------------
 
