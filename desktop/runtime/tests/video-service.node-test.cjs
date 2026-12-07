@@ -400,8 +400,10 @@ test("a queued build takes no running slot, and its time limit starts when it ru
   assert.notEqual(other.error?.code, "video_job_busy");
   // The full build hits its own limit; the queued one only starts afterwards
   // and gets a fresh limit, so it is still going right after its start.
-  await new Promise((resolve) => setTimeout(resolve, 70));
-  assert.equal((await status(full.jobId)).state, "cancelled");
+  // Long-poll the full build until it ends (video_job_status returns on the
+  // terminal state), instead of sleeping past its limit.
+  const ended = structured(await svc.call("video_job_status", { jobId: full.jobId, waitSec: 5 }));
+  assert.equal(ended.state, "cancelled");
   assert.equal((await status(audio.jobId)).state, "running");
   gate.resolve();
   svc.cancelAll("test_done");
