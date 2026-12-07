@@ -27,6 +27,10 @@
  * {placeholder} | {testId} | {css}, with an optional `nth`. Every string is
  * emitted as a JSON literal, so steps cannot inject code.
  *
+ * A manifest scene may also name a `route` ("/files/insights"): the generated
+ * record.ts opens it before that scene starts recording, so the page load
+ * stays off camera. A `url` step navigates mid-scene and records the reload.
+ *
  * Generated files carry no machine paths: the engine passes record-lib's
  * location to record.ts at run time (VIDEO_ENGINE_RECORD_LIB).
  */
@@ -282,27 +286,37 @@ const compiled = new Set(
 const wanted = process.env.VIDEO_SCENES
   ? new Set(process.env.VIDEO_SCENES.split(",").map((n) => n.trim()).filter(Boolean))
   : null
-const order: { name: string; chrome?: unknown }[] = (manifest.scenes ?? []).filter(
+const order: { name: string; chrome?: unknown; route?: string }[] = (manifest.scenes ?? []).filter(
   (sc: { name: string }) => compiled.has(sc.name) && (!wanted || wanted.has(sc.name)),
 )
-const address = (sc: { chrome?: unknown }) =>
-  (typeof sc.chrome === "string" && manifest.chrome?.[sc.chrome]?.url) || lib.addressFor("/")
+// The address bar a scene starts on: its named chrome's url, else its route.
+const address = (sc: { chrome?: unknown; route?: string }) =>
+  (typeof sc.chrome === "string" && manifest.chrome?.[sc.chrome]?.url) ||
+  lib.addressFor(typeof sc.route === "string" ? sc.route : "/")
+
+// manifest.simRoute opens the simulator there before the first scene records,
+// e.g. "/?demo" for the demo persona; a scene's route opens before that scene
+// records. A hand-edited video.json skips manifest-patch, so check both here
+// too, before anything records: app paths only, never an absolute or
+// protocol-relative URL (manifest-patch SIM_ROUTE).
+const APP_PATH = /^\\/(?!\\/)[^\\s\\\\]{0,2000}$/
+const simRoute = manifest.simRoute
+if (simRoute !== undefined && (typeof simRoute !== "string" || !APP_PATH.test(simRoute)))
+  throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
+for (const sc of order)
+  if (sc.route !== undefined && (typeof sc.route !== "string" || !APP_PATH.test(sc.route)))
+    throw new Error(\`video.json scene \${sc.name}: route must be an app path starting with /\`)
 
 const { browser, ctx, errors } = await lib.launch()
 try {
   const page = await lib.newPage(ctx, errors, "sim")
-  // manifest.simRoute opens the simulator there before the first scene
-  // records, e.g. "/?demo" for the demo persona. A hand-edited video.json
-  // skips manifest-patch, so check it here too: an app path only, never an
-  // absolute or protocol-relative URL.
-  const simRoute = manifest.simRoute
-  if (simRoute !== undefined && (typeof simRoute !== "string" || !/^\\/(?!\\/)[^\\s\\\\]{0,2000}$/.test(simRoute)))
-    throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
   await lib.openSim(page, simRoute ?? "/")
   for (const sc of order) {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue
     const mod = await import(pathToFileURL(file).href)
+    // A scene's route loads before its recording starts, off camera.
+    if (sc.route !== undefined) await lib.simGoto(page, sc.route)
     const s = new lib.Scene(W, sc.name, page)
     await s.start(address(sc))
     await mod.default({ s, page, lib })
