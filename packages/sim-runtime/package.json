@@ -20,6 +20,7 @@
     "./flags": "./src/flags.ts",
     "./latency": "./src/latency.ts",
     "./overrides": "./src/overrides.ts",
+    "./render": "./src/render.ts",
     "./rng": "./src/rng.ts",
     "./router": "./src/router.ts",
     "./seams": "./src/seams.ts",
