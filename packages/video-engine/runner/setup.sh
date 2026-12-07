@@ -30,16 +30,17 @@ log() { echo "video-engine setup: $*" >&2; }
 missing=()
 
 # Playwright's CLI as the engine resolves it: its own node_modules, or a
-# workspace's hoisted one in a ditto-app checkout.
+# workspace's hoisted one in a ditto-app checkout. --no-install keeps Bun from
+# auto-installing the newest Playwright into its global cache instead.
 playwright_cli() {
   have bun || return 0
-  (cd "$engine" && bun -e 'try{const d=require("node:path").dirname(require.resolve("playwright"));require("node:fs").existsSync(d+"/cli.js")&&console.log(d+"/cli.js")}catch{}') 2>/dev/null || true
+  (cd "$engine" && bun --no-install -e 'try{const d=require("node:path").dirname(require.resolve("playwright"));require("node:fs").existsSync(d+"/cli.js")&&console.log(d+"/cli.js")}catch{}') 2>/dev/null || true
 }
 
 chromium_ok() {
   have bun || return 1
   [ -n "$(playwright_cli)" ] || return 1
-  (cd "$engine" && bun -e 'const {chromium}=await import("playwright");const p=chromium.executablePath();process.exit(p&&require("node:fs").existsSync(p)?0:1)') >/dev/null 2>&1
+  (cd "$engine" && bun --no-install -e 'const {chromium}=await import("playwright");const p=chromium.executablePath();process.exit(p&&require("node:fs").existsSync(p)?0:1)') >/dev/null 2>&1
 }
 
 python_ok() {
