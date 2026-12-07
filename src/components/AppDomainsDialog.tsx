@@ -336,8 +336,20 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const remove = (domain: AppDomain) => {
     const target = props.target
     if (!target) return
-    void run(`remove:${domain.id}`, t(msg("Couldn't remove the domain")), () =>
-      removeAppDomain(target, domain.id)
+    void run(
+      `remove:${domain.id}`,
+      t(msg("Couldn't remove the domain")),
+      async () => {
+        await removeAppDomain(target, domain.id)
+        if (pendingConnectDomainId() === domain.id) {
+          setPendingFocusCheck(false)
+          setPendingConnectDomainId(null)
+        }
+        if (cfFormOpenFor() === domain.id) {
+          setCfFormOpenFor(null)
+          setCfToken("")
+        }
+      }
     )
   }
 
