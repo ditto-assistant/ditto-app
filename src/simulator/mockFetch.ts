@@ -20,6 +20,7 @@ import {
   associateSimulatorResponse,
   awaitSimulatorLatency,
   beginSimulatorRequest,
+  discardSimulatorRequest,
   finishSimulatorRequest,
   simulatorRequestPath,
   simulatorResponseBodyBytes,
@@ -380,13 +381,21 @@ export async function fetchWithDittoHeadersForUser(
   // what its own latency exceeds the time already waited, so the round trip
   // is waited once and a slower path's simSlow rule still applies.
   await awaitSimulatorLatency(record, options.signal, simulatorLatencyWaitedMs)
-  const response =
-    (await applySimulatorUploadFault(
-      parsed.pathname,
-      options.method ?? "GET",
-      options.body,
-      options.signal
-    )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  let response: Response
+  try {
+    response =
+      (await applySimulatorUploadFault(
+        parsed.pathname,
+        options.method ?? "GET",
+        options.body,
+        options.signal
+      )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  } catch (error) {
+    // A failed request (an unmocked path the recorder blocked, an abort) is
+    // no longer in flight; leaving it logged would stall __dittoSim.ready().
+    discardSimulatorRequest(record)
+    throw error
+  }
   if (
     record &&
     simulatorWireOptions(record).enabled &&
