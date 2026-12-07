@@ -206,9 +206,12 @@ export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<Si
         }
       }
       const w = window as any
+      // Ops with more than one parameter (override(matcher, override),
+      // emit(event, payload)) take them as `args.params`, spread in order.
+      const params = args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
       const sim = w.__dittoSim
       if (sim && typeof sim[op] === "function") {
-        const r = await sim[op](args)
+        const r = await sim[op](...params)
         const state = r !== undefined ? r : typeof sim.state === "function" ? await sim.state() : undefined
         return { ok: true, api: "__dittoSim" as const, state: plain(state) }
       }
@@ -216,7 +219,6 @@ export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<Si
       const alias: Record<string, string> = { override: "setEndpointOverride", emit: "emitChatFrame" }
       const name = legacy && typeof legacy[op] === "function" ? op : alias[op]
       if (legacy && name && typeof legacy[name] === "function") {
-        const params = args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
         return { ok: true, api: "__dittoSimulator" as const, state: plain(await legacy[name](...params)) }
       }
       return { ok: false, api: null }

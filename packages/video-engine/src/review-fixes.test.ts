@@ -24,6 +24,7 @@ import { patchManifestFile, validateManifest } from "./manifest-patch"
 import {
   addressFor,
   readSimJournal,
+  runSimOp,
   Scene,
   simGoto,
   simPage,
@@ -690,5 +691,63 @@ describe("patchManifestFile media paths", () => {
     }
     expect(validateManifest(m).join(" ")).toContain("relative path inside")
     expect(validateManifest(m, { confined: false })).toEqual([])
+  })
+})
+
+describe("runSimOp", () => {
+  // Runs the in-page function for real against a stand-in window.
+  const evalPage = {
+    evaluate: async (fn: (a: unknown) => unknown, arg: unknown) => fn(arg),
+  }
+  const withWindow = async (
+    win: Record<string, unknown>,
+    run: () => Promise<unknown>
+  ) => {
+    const g = globalThis as { window?: unknown }
+    const prev = g.window
+    g.window = win
+    try {
+      return await run()
+    } finally {
+      g.window = prev
+    }
+  }
+
+  test("spreads args.params into a multi-parameter __dittoSim op", async () => {
+    const seen: unknown[][] = []
+    const sim = {
+      override: (...a: unknown[]) => void seen.push(["override", ...a]),
+      emit: (...a: unknown[]) => void seen.push(["emit", ...a]),
+      setFlags: (...a: unknown[]) => void seen.push(["setFlags", ...a]),
+      state: () => ({ ok: 1 }),
+    }
+    await withWindow({ __dittoSim: sim }, async () => {
+      const r = await runSimOp(evalPage as never, "override", {
+        params: ["/github/status", { status: 200, body: { a: 1 } }],
+      })
+      expect(r).toEqual({ ok: true, api: "__dittoSim", state: { ok: 1 } })
+      await runSimOp(evalPage as never, "emit", {
+        params: ["chat.frame", { n: 2 }],
+      })
+      await runSimOp(evalPage as never, "setFlags", { gen_ui: false })
+    })
+    expect(seen).toEqual([
+      ["override", "/github/status", { status: 200, body: { a: 1 } }],
+      ["emit", "chat.frame", { n: 2 }],
+      ["setFlags", { gen_ui: false }],
+    ])
+  })
+
+  test("spreads args.params for the legacy __dittoSimulator alias too", async () => {
+    const seen: unknown[][] = []
+    const legacy = {
+      setEndpointOverride: (...a: unknown[]) => void seen.push(a),
+    }
+    await withWindow({ __dittoSimulator: legacy }, () =>
+      runSimOp(evalPage as never, "override", {
+        params: ["/x", { status: 404 }],
+      })
+    )
+    expect(seen).toEqual([["/x", { status: 404 }]])
   })
 })
