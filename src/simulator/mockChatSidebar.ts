@@ -1,6 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
@@ -355,8 +356,27 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   }
 }
 
+/**
+ * The flags a chat app's threads need, as in the app's own gate
+ * (src/components/apps/nativeAppVisibility.ts). An account with one of them
+ * off has no threads from that app, so its counts row and sidebar tile stay
+ * hidden: `setFlags({ chat_connectors: false })` clears the Chat apps row.
+ */
+const CHAT_APP_FLAGS: Partial<Record<string, readonly string[]>> = {
+  telegram: ["chat_connectors", "telegram"],
+  whatsapp: ["chat_connectors", "whatsapp"],
+  slack: ["chat_connectors", "slack"],
+  discord: ["chat_connectors", "discord"],
+  googlemessages: ["chat_connectors", "google_messages"],
+}
+
+const chatAppEnabled = (provider: string) =>
+  (CHAT_APP_FLAGS[provider] ?? []).every(simulatorFlagOn)
+
 function sidebarCounts(userId: string, kgID: string) {
-  const sessions = scopedSessions(userId, kgID)
+  const sessions = scopedSessions(userId, kgID).filter((session) =>
+    chatAppEnabled(providerFor(session))
+  )
   const providerMap = new Map<
     string,
     {
