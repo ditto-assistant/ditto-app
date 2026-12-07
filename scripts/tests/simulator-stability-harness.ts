@@ -1851,7 +1851,8 @@ async function runSettingsUsageQueryStability(page: Page) {
     )
       throw new Error(`Usage lost state ${phase}: ${JSON.stringify(state)}`)
   }
-  const companyId = "sim-company"
+  // The Models fixture observes personal resource billing.
+  const companyId = ""
   const cases = [
     { source: "providers", focus: "key" },
     { source: "keys", focus: "key" },
@@ -1859,7 +1860,7 @@ async function runSettingsUsageQueryStability(page: Page) {
     // admin console; nothing on this page observes them any more.
     { source: "companies", focus: "key" },
     { source: "user", focus: "key" },
-    { source: "tiers", focus: "key" },
+    { source: "billing", focus: "key" },
   ] as const
   const subcases: Array<Record<string, unknown>> = []
   for (const item of cases) {

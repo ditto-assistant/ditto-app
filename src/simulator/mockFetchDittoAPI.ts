@@ -6652,6 +6652,12 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Startup sync runs on web and desktop. Acknowledge it locally without
+  // forwarding the simulator browser's environment to a backend.
+  if (method === "PUT" && path === "/api/v5/desktop/egress/environment") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
   if (path === "/api/v5/consent-profile/simulator-app") {
     return {
       handled: true,
@@ -6667,6 +6673,16 @@ const handleSimulatorRequest = (
         },
         endpoints: [],
       },
+    }
+  }
+
+  // Metadata-URL clients are MCP connectors, not registered Ditto apps.
+  // Their optional profile lookup must stay offline too.
+  if (method === "GET" && path.startsWith("/api/v5/consent-profile/")) {
+    return {
+      handled: true,
+      status: 404,
+      body: { message: "App profile not found", status: 404 },
     }
   }
 
