@@ -503,6 +503,7 @@ test("the catalog lists every contract tool with observe/act hints", () => {
       "video_manifest_update",
       "video_scene_record",
       "video_voice_render",
+      "video_voice_list",
       "video_music_render",
       "video_cut_build",
       "video_cut_inspect",
@@ -512,7 +513,36 @@ test("the catalog lists every contract tool with observe/act hints", () => {
     ],
   );
   const observe = CATALOG.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name);
-  assert.deepEqual(observe, ["video_sim_snapshot", "video_cut_inspect", "video_cut_qa", "video_job_status"]);
+  assert.deepEqual(observe, [
+    "video_sim_snapshot",
+    "video_voice_list",
+    "video_cut_inspect",
+    "video_cut_qa",
+    "video_job_status",
+  ]);
+});
+
+test("video_voice_list lists voices through the engine without the user's token", async (t) => {
+  const providers = [{ id: "kokoro", where: "local", available: true, voices: [{ id: "af_heart" }] }];
+  const engine = fakeEngine({ voices: async () => ({ providers }) });
+  const { svc } = await service(t, { engine });
+  const listed = structured(await svc.call("video_voice_list", { provider: "kokoro", language: "en-US" }));
+  assert.deepEqual(listed, { providers });
+  const call = engine.calls.find((c) => c.op === "voices");
+  assert.deepEqual(call.options, { provider: "kokoro", language: "en-US" });
+  assert.equal(call.ctx.extraEnv, undefined);
+  assert.equal(call.ctx.secrets, undefined);
+  for (const bad of [{ provider: "openai" }, { language: "en US" }])
+    assert.equal(structured(await svc.call("video_voice_list", bad)).code, "video_invalid_arguments");
+  const { ENGINE_ARGS } = require("../src/video-engine.cjs");
+  assert.deepEqual(ENGINE_ARGS.voices({ provider: "google", language: "en-US" }), [
+    "voices",
+    "--provider",
+    "google",
+    "--language",
+    "en-US",
+  ]);
+  assert.deepEqual(ENGINE_ARGS.voices({}), ["voices"]);
 });
 
 // A job's result: inline when it finished quickly, else from video_job_status.
