@@ -34,24 +34,24 @@ selected computer). Every tool also takes `slug`, the video project, except
 the `sim_*` tools and `video_job_status`, which key on `repo` or `jobId`,
 and `video_voice_list`, which needs no project.
 
-| Tool                    | Input → output                                                                                                                         | Class   | Mode |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- |
-| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                                                                | act     | job  |
-| `video_sim_stop`        | `{simId}` → `{ok}`                                                                                                                     | act     | sync |
-| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                                                                  | observe | sync |
-| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}`                                               | act     | sync |
-| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                                                                    | act     | sync |
-| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                                                                 | act     | sync |
-| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                                                                  | act     | job  |
-| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                                                                             | act     | job  |
-| `video_voice_list`      | `{provider?, language?}` → `{providers:[{id, where, capabilities, models?, available, voices[]}]}`                                     | observe | sync |
-| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                                                      | act     | job  |
-| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                                                                 | act     | job  |
-| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                                                                 | observe | sync |
-| `video_cut_qa`          | `{slug}` → `{lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                                                               | observe | sync |
-| `video_post_copy`       | `{slug, title, short, long?, hashtags?}` → `{file, title, short, long?, hashtags}`                                                     | act     | sync |
-| `video_deliver`         | `{slug, title, aspects?, thumbnail?, thumbnailAt?}` → `{folder, mp4ArtifactId, srtArtifactId, cuts?, thumbnails?, postCopyArtifactId}` | act     | job  |
-| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                                                                       | observe | sync |
+| Tool                    | Input → output                                                                                                                                                | Class   | Mode |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- |
+| `video_sim_start`       | `{repo, scenario?}` → `{simId, url, controlApiVersion}`                                                                                                       | act     | job  |
+| `video_sim_stop`        | `{simId}` → `{ok}`                                                                                                                                            | act     | sync |
+| `video_sim_snapshot`    | `{simId, route?}` → `{a11yTree, screenshot (JPEG, ≤1 MiB), inflight}`                                                                                         | observe | sync |
+| `video_sim_control`     | `{simId, op: scenario\|setFlags\|override\|clock\|latency\|emit, args}` → `{ok, state?}`                                                                      | act     | sync |
+| `video_scene_write`     | `{slug, scene, steps:[…]}` → `{file}` (DSL compiled to `record.ts`)                                                                                           | act     | sync |
+| `video_manifest_update` | `{slug, jsonPatch}` → `{ok, errors[]}`                                                                                                                        | act     | sync |
+| `video_scene_record`    | `{slug, simId, scenes?}` → `{events, durationSec, locatorFailures[]}`                                                                                         | act     | job  |
+| `video_voice_render`    | `{slug}` → `{lines:[{key, durSec, aligned}], creditsUsed}`                                                                                                    | act     | job  |
+| `video_voice_list`      | `{provider?, language?}` → `{providers:[{id, where, capabilities, models?, available, voices[]}]}`                                                            | observe | sync |
+| `video_music_render`    | `{slug, strudel?, seconds?}` → `{file, lufs, durationSec, targetSec}` (OmniSynth)                                                                             | act     | job  |
+| `video_cut_build`       | `{slug, audioOnly?}` → `{mp4, srt, durationSec, lufs}`                                                                                                        | act     | job  |
+| `video_cut_inspect`     | `{slug, at: number[] \| "scenes"}` → `{contactSheet (JPEG), frames[]}`                                                                                        | observe | sync |
+| `video_cut_qa`          | `{slug}` → `{visibility, lufs, overlaps[], captionIssues[], flagAudit, durationSec}`                                                                          | observe | sync |
+| `video_post_copy`       | `{slug, title, short, long?, hashtags?}` → `{file, title, short, long?, hashtags}`                                                                            | act     | sync |
+| `video_deliver`         | `{slug, title, aspects?, thumbnail?, thumbnailAt?}` → `{folder, mp4ArtifactId, srtArtifactId, cuts?, thumbnails?, postCopyArtifactId, visibility, flagAudit}` | act     | job  |
+| `video_job_status`      | `{jobId, waitSec? ≤ 60}` → `{state, progress?, result?, error?}`                                                                                              | observe | sync |
 
 `video_deliver` uploads only the finished outputs of that slug, and only to
 the user's own Library (§4), all under `videos/<slug>/`: the MP4 and SRT,
@@ -67,6 +67,36 @@ scene names. Desktop validates it and refuses em-dashes, a short list of hype
 words and repeated exclamation marks. It is never a third-party publish, so it is
 `act`, not `sensitive`. Anything that would post outside the user's account
 (Drive share, socials) is not a P0 tool.
+
+### 2.0 Feature-flag publish gate
+
+A video must not show a feature its audience cannot use without saying so
+(DITTO-3648). The recorder captures the simulator's flag state at the start
+of every scene. `video_cut_qa` reports `flagAudit`, which lists every shown
+flag that is not GA in the registry snapshot (Ditto, GrowthBook, or a stub
+for LaunchDarkly; see `packages/video-engine/README.md`) and what covers it:
+a beta lower-third burned into the cut, or an override with a reason in
+`video.json`.
+
+`video_deliver` re-runs the audit and attaches it, trimmed to each flag's
+status, any overrides and the issues, to both Library artifacts' metadata
+with the manifest's `visibility`. A cut whose `visibility` is `public` is
+refused with `video_flag_audit_failed` in three cases: the audit fails, it
+cannot run (the refusal keeps the underlying code, such as
+`video_tool_timeout`, and any install hint), or the manifest declares no
+`flags`. `private` (the default) and `library` cuts deliver either way, with
+the audit attached; an audit that could not run says `ran: false` and
+`declared: null`. The qa child gets the user's token, by env only, when the
+audit reads the Ditto registry: the manifest declares `flags` or a recorded
+scene turned a flag on, and `flags.registry.source` is `ditto`, missing or
+unrecognized.
+
+`video_deliver` reads `video.json` once. QA audits a private copy of that
+snapshot, and visibility, credentials and the reuse key all come from it, so
+an edit on disk during delivery cannot change what is gated. While a delivery
+runs, `video_manifest_update` and `video_scene_write` for that video return
+`video_project_busy`. A retry reuses earlier uploads only when the new audit
+matches the one they carry.
 
 ### 2.1 Long-running work
 
@@ -137,6 +167,7 @@ token the relay uses. It opens no new socket.
 | Need                 | Endpoint                                                                                                                                                      | Notes                                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Narration            | `POST /api/v5/media/tts` (DITTO-3583)                                                                                                                         | ElevenLabs key stays server side. Returns audio plus character alignment. Bills the user's credits. Gated on `video_studio`                                               |
+| Flag registry        | `GET /api/v5/features/rollout?keys=` (DITTO-3648)                                                                                                             | Each flag's global reach (`enabled`, `rolloutPct`, `planGated`, `ga`). No overrides and no user data. Gated on `video_studio`                                             |
 | Library delivery     | Existing Library artifact upload (MP4 admitted by byte sniff, SRT as `application/x-subrip` text validated as SubRip, JPEG thumbnails, post copy as markdown) | The result names the artifact IDs. The cloud agent links them in chat. A backend that refuses `application/x-subrip` (400) gets the captions as a `.srt.md` text artifact |
 | Simulator generation | The simulator-bootstrap Ditto Code job (DITTO-3584)                                                                                                           | The cloud agent starts it with existing Ditto Code tools. The job opens a PR on the repo. The Mac just pulls                                                              |
 | Music composition    | OmniSynth `compose` on Ditto Router                                                                                                                           | Unchanged. `render` is local and free                                                                                                                                     |

@@ -246,7 +246,12 @@ export interface DesktopVideoStudioProject {
   lufs: number | null
 }
 
+/** video.json's visibility; anything else (or no manifest) is private. */
+export type DesktopVideoStudioVisibility = "private" | "library" | "public"
+
 export interface DesktopVideoStudioQa {
+  /** Absent from Desktop builds that predate the publish gate. */
+  visibility?: DesktopVideoStudioVisibility
   lufs: number | null
   overlaps: unknown[]
   captionIssues: unknown[]
@@ -255,12 +260,26 @@ export interface DesktopVideoStudioQa {
   pass?: boolean
 }
 
+/** The flag audit a delivery attaches to every artifact it uploads. */
+export interface DesktopVideoStudioDeliveryFlagAudit {
+  pass: boolean
+  /** False when qa could not run; `declared` is then unknown. */
+  ran: boolean
+  declared: boolean | null
+  registry: Record<string, unknown> | null
+  flags: { key: string; status: string; override?: Record<string, unknown> }[]
+  issues: string[]
+}
+
 export interface DesktopVideoStudioDelivery {
   jobId: string
   state: DesktopVideoStudioJobState
   progress?: number
   mp4ArtifactId?: string
   srtArtifactId?: string
+  /** Absent from Desktop builds that predate the publish gate. */
+  visibility?: DesktopVideoStudioVisibility
+  flagAudit?: DesktopVideoStudioDeliveryFlagAudit
 }
 
 export interface DesktopVideoStudioStatus {
