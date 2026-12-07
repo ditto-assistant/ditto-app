@@ -13,8 +13,7 @@ export const PUBLISH_A_LINK_TRIP_ID = "sim-oaxaca-weekend"
 
 export const PUBLISH_A_LINK_TRIP = `# Oaxaca long weekend: Maya and Theo
 
-Thursday night to Monday morning. Everything below is walkable from the
-casita on Calle Reforma unless it says otherwise.
+Thursday night to Monday morning. Everything below is walkable from the casita unless it says otherwise.
 
 ## At a glance
 
@@ -23,21 +22,20 @@ casita on Calle Reforma unless it says otherwise.
 | Dates | Thu Mar 12 to Mon Mar 16 |
 | Stay | Casita off Calle Reforma, 2 rooms, check-in after 3 pm |
 | Budget | About $420 each, flights not included |
-| Getting around | On foot in Centro, one shared driver on Saturday |
 
 ## Friday: markets and mezcal
 
 - **Breakfast:** Mercado 20 de Noviembre. Tlayudas and hot chocolate at the long tables.
-- **Late morning:** Templo de Santo Domingo and the ethnobotanical garden (book the 11 am English tour).
+- **Late morning:** Templo de Santo Domingo and its garden tour.
 - **Afternoon:** Siesta. It gets hot by 2.
-- **Evening:** Walk Calle Macedonio Alcalá at sunset, then a mezcal tasting flight (three pours, go slow).
+- **Evening:** Sunset on Calle Alcalá, then a mezcal tasting.
 
 ## Saturday: the ruins and the falls
 
 - **7:30 am:** Driver picks us up. Theo, bring a hat and two litres of water.
 - **Morning:** Monte Albán before the crowds. Allow two hours.
 - **Afternoon:** Hierve el Agua. Swimsuits under clothes; the trail down is short but steep.
-- **Dinner:** Back in town by 7. Mole negro, our one fancy meal (reservation under Maya, 8:30 pm).
+- **Dinner:** Mole negro, our one fancy meal (8:30 pm, under Maya).
 
 ## Sunday: slow day
 
