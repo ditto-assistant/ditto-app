@@ -1,0 +1,107 @@
+// "Late Checkout": score for Ditto: Publish a link
+// Slip hop: lazy, behind-the-beat hip hop. E-flat minor, 4/4, 84 bpm, 16th
+// swing, snares and rims dragged late, ghost kicks a hair early.
+// LinnDrum kick/snare/hats, a dirt "jazz" rim, dusty Salamander piano 9ths,
+// a vibraphone answer, a triangle sub with a saw an octave pair up, crackle.
+//
+// One cycle = one bar (2.857 s). video.json aligns bar 16 (1-based) with
+// the moment Theo's page loads (s5_theo_open "send"), so bar 1 lands ~0.7 s
+// into the video:
+//   b1        logo intro            crackle + filtered piano swell
+//   b2-4      s1_library            piano + bass, no drums
+//   b5-8      s2_plan               drums enter behind a lowpass
+//   b9-14     s3_share, s4_public   the beat opens up
+//   b15       s5 new tab            drums out, chord hangs (tape-stop SFX)
+//   b16-20    page loads, s6        full beat, piano hook, open hats
+//   b21       s7_private            kick + rim only
+//   b22-23    Private clicked       piano and bass only
+//   b24       outro                 last chord rings out
+//   b25+      tail                  crackle and decay
+// @samples tidal-drum-machines,piano,dirt
+setcps(84 / 60 / 4)
+
+const N = 32
+const bars = (f) => mini('<' + Array.from({ length: N }, (_, i) => f(i + 1)).join(' ') + '>')
+const during = (lo, hi) => bars((b) => (b >= lo && b <= hi ? 1 : 0))
+
+// ---------------------------------------------------------------- harmony
+// Ebm9 | Bmaj7#11 | Abm9 | Bb7#9   (B = Cb)
+const voicings = [
+  '[eb3,gb3,bb3,db4,f4]',
+  '[b2,eb3,f3,a#3,c#4]',
+  '[ab2,cb3,eb3,gb3,bb3]',
+  '[bb2,d3,ab3,c#4]',
+]
+const roots = ['eb2', 'b1', 'ab1', 'bb1']
+// the cycle is phased so bar 16, where Theo's page loads, is the I chord
+const ix = (b) => (((b - 16) % 4) + 4) % 4
+const chordAt = (b) => (b >= 24 ? '[eb3,gb3,bb3,db4,f4,bb4]' : voicings[ix(b)])
+const rootAt = (b) => (b >= 24 ? 'eb2' : roots[ix(b)])
+
+// ---------------------------------------------------------------- drums
+const SW = (p) => p.swingBy(1 / 6, 8)
+const drumLpf = bars((b) => (b < 9 ? 900 : b < 15 ? 2600 : b < 16 ? 400 : 7000))
+
+const kickPat = "[bd ~ ~ ~ ~ ~ ~ bd ~ ~ bd ~ ~ ~ ~ ~]"
+// body plus a beater layer (1-4 kHz) so the kick reads on a phone speaker
+const kick = stack(
+  s(kickPat).bank("LinnDrum").hpf(38).shape(0.25).gain(0.72),
+  s(kickPat).bank("LinnDrum").hpf(1500).lpf(4000).gain(0.5)
+)
+  .mask(bars((b) => (b >= 5 && b <= 14) || (b >= 16 && b <= 21) ? 1 : 0))
+const snare = s("[~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ ~]")
+  .bank("LinnDrum").late(0.022).hpf(200).room(0.18).gain(0.62)
+  .mask(bars((b) => (b >= 6 && b <= 14) || (b >= 16 && b <= 20) ? 1 : 0))
+const pickup = s("[~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ sd sd sd]").bank("LinnDrum")
+  .late(0.02).hpf(250).gain("[0.18 0.24 0.32]").mask(during(14, 14))
+const rim = s("[~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ] , [~ ~ ~ jazz:3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ jazz:3 ~]")
+  .late(0.03).hpf(800).lpf(5000).gain(0.22)
+  .mask(bars((b) => (b >= 4 && b <= 14) || (b >= 16 && b <= 21) ? 1 : 0))
+const hats = SW(s("hh*8").bank("LinnDrum"))
+  .gain("[0.36 0.16 0.27 0.16]*2").hpf(5000).lpf(7500).pan(0.4).degradeBy(0.1)
+  .mask(bars((b) => (b >= 7 && b <= 14) || (b >= 16 && b <= 20) ? 1 : 0))
+const openhat = s("[~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ oh ~]").bank("LinnDrum")
+  .late(0.015).hpf(3000).lpf(4500).decay(0.25).pan(0.62).gain(0.06)
+  .mask(bars((b) => b >= 16 && b <= 20 && b % 2 === 0 ? 1 : 0))
+
+const drums = stack(kick, snare, pickup, rim, hats, openhat).lpf(drumLpf).orbit(1)
+
+// ---------------------------------------------------------------- keys
+// Dusty piano: chord a hair behind the 1, pushed into the "and of 2".
+const keysLpf = bars((b) => (b < 2 ? 700 : b < 16 ? 1700 : b < 22 ? 2300 : 1500))
+const keys = note(bars((b) => '[' + chordAt(b) + ' ~ ~ ' + (b === 15 || b >= 24 ? '~' : chordAt(b)) + '@2 ~ ~ ~]'))
+  .s("piano").late(0.03).velocity(0.55).hpf(220).lpf(keysLpf).room(0.35).size(0.6).pan(sine.range(0.4, 0.6).slow(8))
+  .gain(bars((b) => (b < 2 ? 0.4 : b >= 24 ? 0.7 : 0.6)))
+  .mask(bars((b) => (b <= 24 ? 1 : 0)))
+  .orbit(2)
+
+// a three-note hook over the second half, only while Theo reads
+const hook = note(bars((b) => (ix(b) === 3 ? '[~ ~ ~ ~ ~ ~ db5 ~ ~ ~ bb4 ~ ~ ~ gb4 ~]' : '[~ ~ ~ ~ ~ ~ bb4 ~ ~ ~ gb4 ~ f4 ~ ~ ~]')))
+  .s("piano").late(0.02).velocity(0.5).hpf(400).lpf(3200).room(0.4).delay(0.2).delaytime(0.357).delayfeedback(0.3)
+  .gain(0.55)
+  .mask(during(16, 23))
+  .orbit(2)
+
+// a sparser two-note answer while Maya shares (bars 9-14), so the loop moves
+const topline = note(bars((b) => (ix(b) === 1 ? '[~ ~ ~ ~ ~ ~ ~ ~ ~ ~ eb5 ~ ~ ~ db5 ~]' : ix(b) === 3 ? '[~ ~ ~ ~ ~ ~ ~ ~ ~ ~ f5 ~ ~ ~ d5 ~]' : '~')))
+  .s("gm_vibraphone").late(0.02).velocity(0.4).lpf(4000).room(0.4).gain(0.3)
+  .mask(during(9, 14))
+  .orbit(2)
+
+// ---------------------------------------------------------------- bass
+const bassLine = note(bars((b) => '[' + rootAt(b) + ' ~ ~ ~ ~ ~ ~ ~ ~ ~ ' + rootAt(b) + ' ~ ~ ~ ~ ~]'))
+const up = (n) => n.slice(0, -1) + (Number(n.slice(-1)) + 2)
+const bassHi = note(bars((b) => '[' + up(rootAt(b)) + ' ~ ~ ~ ~ ~ ~ ~ ~ ~ ' + up(rootAt(b)) + ' ~ ~ ~ ~ ~]'))
+const bassOn = bars((b) => (b >= 2 && b <= 14) || (b >= 16 && b <= 24) ? 1 : 0)
+// a triangle sub, plus a sawtooth two octaves up (300 Hz-1.5 kHz) so phones hear the line
+const bass = stack(
+  bassLine.s("triangle").attack(0.008).decay(0.5).sustain(0.5).release(0.2).lpf(700).shape(0.4).gain(0.36),
+  bassHi.s("sawtooth").attack(0.01).decay(0.35).sustain(0.3).release(0.15).hpf(250).lpf(1400).gain(0.42)
+).late(0.012).mask(bassOn).orbit(3)
+
+// ---------------------------------------------------------------- dust
+const dust = s("crackle*4").n(2).hpf(600).lpf(3500).gain(0.25)
+  .mask(bars((b) => (b <= 25 ? 1 : 0)))
+  .orbit(4)
+
+stack(drums, keys, hook, topline, bass, dust)

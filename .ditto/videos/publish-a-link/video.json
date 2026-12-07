@@ -1,0 +1,206 @@
+{
+  "slug": "publish-a-link",
+  "output": "Ditto-Publish-A-Link.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "vo": {
+    "s1_library": "Maya asked Ditto to plan a long weekend in Oaxaca with her friend Theo. The plan is done, and it's waiting in her Library.",
+    "s2_plan": "Days, reservations, even who owes who. But Theo isn't on Ditto, and he shouldn't need an account just to read it.",
+    "s3_share": "So she clicks Share. Right now it's private. She could pick friends on Ditto, but Theo just needs a link.",
+    "s4_public": "She picks Public, anyone with the link, and copies it. Published, and on her clipboard, in two clicks.",
+    "s5_theo_open": "Theo pastes it into his own browser. No app, no sign-up, no sign-in.",
+    "s6_theo_read": "There's the whole plan, cleanly laid out, with Maya's name on it. Saturday starts at seven thirty. Bring a hat, Theo.",
+    "s7_private": "And when the trip is over, Maya sets it back to Private, and the page comes down.",
+    "s8_outro": "Something Ditto made for you, on a page anyone can open."
+  },
+  "captions": {
+    "s1_library": "Maya asked Ditto to plan a long weekend in Oaxaca with her friend Theo. The plan is done, and it's waiting in her Library.",
+    "s6_theo_read": "There's the whole plan, cleanly laid out, with Maya's name on it. Saturday starts at 7:30. Bring a hat, Theo."
+  },
+  "outroVo": "s8_outro",
+  "outroVoOffset": 1.4,
+  "chrome": {
+    "maya": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Library - Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai",
+      "profile": {
+        "name": "Maya",
+        "color": "#d9730d"
+      }
+    },
+    "theo-blank": {
+      "tabs": [
+        {
+          "icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.5' fill='none' stroke='%239aa0a6' stroke-width='1.5'/%3E%3Cpath d='M1.5 8h13M8 1.5c2 2.2 2 10.8 0 13M8 1.5c-2 2.2-2 10.8 0 13' fill='none' stroke='%239aa0a6' stroke-width='1.2'/%3E%3C/svg%3E",
+          "title": "New Tab"
+        }
+      ],
+      "active": 0,
+      "url": "",
+      "profile": {
+        "name": "Theo",
+        "color": "#0b8043"
+      }
+    },
+    "theo-share": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Oaxaca long weekend - Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "share.heyditto.ai/s/Qx7mK2pW9a",
+      "profile": {
+        "name": "Theo",
+        "color": "#0b8043"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_library",
+      "vo": "s1_library",
+      "voOffset": 0.5,
+      "chrome": "maya"
+    },
+    {
+      "name": "s2_plan",
+      "vo": "s2_plan",
+      "voOffset": 0.4,
+      "chrome": "maya"
+    },
+    {
+      "name": "s3_share",
+      "vo": "s3_share",
+      "voOffset": 0.3,
+      "chrome": "maya"
+    },
+    {
+      "name": "s4_public",
+      "vo": "s4_public",
+      "voOffset": 0.3,
+      "chrome": "maya"
+    },
+    {
+      "name": "s5_theo_open",
+      "vo": "s5_theo_open",
+      "voOffset": 0.4,
+      "chrome": [
+        {
+          "match": "share.heyditto.ai",
+          "variant": "theo-share"
+        },
+        {
+          "match": "",
+          "variant": "theo-blank"
+        }
+      ]
+    },
+    {
+      "name": "s6_theo_read",
+      "vo": "s6_theo_read",
+      "voOffset": 0.3,
+      "chrome": "theo-share"
+    },
+    {
+      "name": "s7_private",
+      "vo": "s7_private",
+      "voOffset": 0.4,
+      "chrome": "maya"
+    }
+  ],
+  "tts": {
+    "provider": "kokoro",
+    "kokoroVoice": "am_michael",
+    "kokoroSpeed": 1,
+    "voiceId": "AaOhDHYJ1XLZk74lXhdE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity": 0.75,
+    "style": 0,
+    "speed": 1
+  },
+  "music": {
+    "file": "music/track.wav",
+    "fadeIn": 1,
+    "fadeOut": 3.5,
+    "alignBar": {
+      "bpm": 84,
+      "beatsPerBar": 4,
+      "bar": 16,
+      "at": {
+        "scene": "s5_theo_open",
+        "event": "answer"
+      }
+    },
+    "voiceEq": true,
+    "cues": [
+      {
+        "scene": "s4_public",
+        "event": "send",
+        "gainDb": -30,
+        "ramp": 1
+      },
+      {
+        "at": "s5_theo_open",
+        "gainDb": -6,
+        "ramp": 0.15
+      },
+      {
+        "scene": "s5_theo_open",
+        "event": "answer",
+        "offset": -0.05,
+        "gainDb": 1,
+        "ramp": 0.25
+      },
+      {
+        "at": "s7_private",
+        "gainDb": -1,
+        "ramp": 1
+      }
+    ],
+    "gainDb": -15,
+    "duckDb": -10
+  },
+  "sfx": {
+    "kit": "sfx/",
+    "palette": "soft",
+    "gainDb": -5,
+    "intro": {
+      "notes": ["Eb5", "Bb5"],
+      "shimmer": true,
+      "gainDb": -7
+    },
+    "types": {
+      "tab": {
+        "enabled": false
+      },
+      "key": {
+        "gainDb": -16
+      },
+      "click": {
+        "gainDb": -5
+      },
+      "success": {
+        "gainDb": -8
+      },
+      "answer": {
+        "gainDb": -6
+      },
+      "paste": {
+        "gainDb": -8
+      },
+      "send": {
+        "gainDb": -2
+      }
+    }
+  },
+  "bpm": 84
+}
