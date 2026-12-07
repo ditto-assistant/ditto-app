@@ -143,8 +143,8 @@ origin. Each waits for `window.__dittoSim.ready()` when the simulator has it.
 
 `sim-control` calls `window.__dittoSim[op](args)` for `scenario`, `setFlags`,
 `override`, `clock`, `latency` or `emit`, and returns the op's result (or
-`__dittoSim.state()`) as `state`. Ops with more than one parameter take them
-as an array in `args.params`, which is spread: `override` is
+`__dittoSim.state()`) as `state`. The two ops with more than one parameter take
+them as an array in `args.params`, which is spread (other ops get `args` as is): `override` is
 `{"params": ["/github/status", {"status": 200, "body": {…}}]}` and `emit` is
 `{"params": ["<event>", <payload>]}`. Without `__dittoSim` it falls back to
 Ditto's own `window.__dittoSimulator` (same name, or `override` ->
