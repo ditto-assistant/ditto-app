@@ -77,6 +77,7 @@ const VIDEO_STUDIO_METHODS = new Set([
 export interface VideoServiceLike {
   readonly enabled: boolean
   status(): unknown
+  details?(): Promise<unknown>
   setEnabled(enabled: boolean): unknown
   addRepo(dir: string): Promise<unknown>
   removeRepo(key: string): unknown
@@ -212,14 +213,27 @@ export function registerDesktopCapabilities(options: Registration): void {
           if (!video) return { ok: false, code: "invalid-operation" }
           switch (method) {
             case "videoStudio.status":
-              return { ok: true, value: video.status() }
+              return {
+                ok: true,
+                value: video.details ? await video.details() : video.status(),
+              }
             case "videoStudio.set-enabled":
               return { ok: true, value: video.setEnabled(args[0] === true) }
             case "videoStudio.choose-repo": {
               const folder = await choose("Choose a repository checkout")
-              return {
-                ok: true,
-                value: folder ? await video.addRepo(folder) : null,
+              if (!folder) return { ok: true, value: null }
+              try {
+                return { ok: true, value: await video.addRepo(folder) }
+              } catch (error) {
+                // Known refusals keep their code so Settings can say what to
+                // fix; the message stays in the main process.
+                const code = (error as { code?: unknown } | null)?.code
+                if (
+                  code === "video-repo-not-checkout" ||
+                  code === "video-repo-no-origin"
+                )
+                  return { ok: false, code }
+                throw error
               }
             }
             case "videoStudio.remove-repo":

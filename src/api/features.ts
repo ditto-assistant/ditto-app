@@ -143,6 +143,11 @@ export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
 // globally with no overrides; fails closed while unresolved.
 export const FLAG_LOCAL_COMPUTERS = "local_computers"
 
+// Video Studio (DITTO-3579): cloud agents record, narrate and cut demo videos
+// on a paired Mac through the Local Computers relay. Gates the Desktop
+// Settings section and Studio view; the Mac-local opt-in stays separate.
+export const FLAG_VIDEO_STUDIO = "video_studio"
+
 // On-demand managed Bittensor spending wallets (DITTO-3510 / DITTO-3515):
 // strictly separate from sign-in wallets. Ships OFF by default.
 export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"

@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
-const { ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video-engine.cjs");
+const { DEPENDENCIES, ToolRunError, childEnv, createVideoEngine, voiceEnv } = require("./video-engine.cjs");
 
 // Video Studio: video_* tools that cloud agents call over the Local Computers
 // relay (docs/architecture/video-studio-bridge.md). The cloud never sends a
@@ -52,6 +52,9 @@ const LOCKFILES = [
 ];
 
 const SETTINGS_FILE = "video-studio.json";
+// Local tools Settings lists with their install commands, in the order a new
+// Mac usually installs them.
+const SETUP_DEPENDENCIES = ["video-engine", "uv", "ffmpeg", "chromium", "omnisynth"];
 
 // The engine's voice provider registry (packages/video-engine/python/tts.py REGISTRY).
 const VOICE_PROVIDERS = Object.freeze(["elevenlabs", "ditto", "google", "kokoro"]);
@@ -426,13 +429,16 @@ class VideoStudioSettings {
   // Registers a checkout chosen in a native folder dialog. Its key comes from
   // the checkout's own origin remote, never from the caller.
   async addRepo(dir) {
-    if (typeof dir !== "string" || !path.isAbsolute(dir)) throw new Error("Choose a repository folder.");
+    // Each refusal carries a code so Settings can say what to fix without
+    // showing the message itself.
+    const refuse = (code, message) => Object.assign(new Error(message), { code });
+    if (typeof dir !== "string" || !path.isAbsolute(dir)) throw refuse("video-repo-not-checkout", "Choose a repository folder.");
     const real = await fsp.realpath(dir);
-    const top = (await this.git(real, ["rev-parse", "--show-toplevel"])).trim();
+    const top = (await this.git(real, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
     if (!top || (await fsp.realpath(top)) !== real)
-      throw new Error("Choose the top folder of a git checkout.");
+      throw refuse("video-repo-not-checkout", "Choose the top folder of a git checkout.");
     const key = repoKeyFromRemote(await this.git(real, ["remote", "get-url", "origin"]).catch(() => ""));
-    if (!key) throw new Error("The checkout needs an origin remote named owner/name.");
+    if (!key) throw refuse("video-repo-no-origin", "The checkout needs an origin remote named owner/name.");
     this.state.repos[key] = real;
     this.persist();
     return { key, path: real };
@@ -652,6 +658,42 @@ class VideoService {
       runningJobs: [...this.jobs.values()].filter((job) => job.state === "running").length,
       sims: [...this.sims.values()].map((sim) => ({ simId: sim.id, repo: sim.repo, url: sim.url })),
     };
+  }
+
+  // What Settings shows: the status, each checkout's committed [simulator]
+  // table and the local tools the pipeline needs. Paths stay on this Mac's
+  // own renderer; nothing here reaches the relay.
+  async details() {
+    const status = this.status();
+    const repos = await Promise.all(
+      status.repos.map(async (entry) => {
+        const dir = this.settings.resolveRepo(entry.key);
+        return { ...entry, available: !!dir, hasSimulator: dir ? await this.hasSimulator(dir) : false };
+      }),
+    );
+    return { ...status, repos, dependencies: this.dependencyStatus() };
+  }
+
+  async hasSimulator(repoDir) {
+    try {
+      const text = await this.git(repoDir, ["show", "HEAD:.ditto/config.toml"]);
+      const serve = readTomlTable(text, "simulator").serve;
+      return typeof serve === "string" && serve.trim().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  dependencyStatus() {
+    return SETUP_DEPENDENCIES.map((name) => {
+      let missing = null;
+      try {
+        missing = this.engine.missing([name]);
+      } catch {
+        missing = { dependency: name, install: DEPENDENCIES[name]?.install };
+      }
+      return { name, installed: !missing, install: missing?.install || DEPENDENCIES[name]?.install || "" };
+    });
   }
 
   setEnabled(enabled) {

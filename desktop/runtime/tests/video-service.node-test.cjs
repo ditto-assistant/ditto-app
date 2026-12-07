@@ -864,3 +864,48 @@ test("a failed stage's last stderr lines reach the error, scrubbed", async () =>
     return true;
   });
 });
+
+test("details report each checkout's [simulator] table and the missing tools", async (t) => {
+  const engine = fakeEngine({
+    missing: (names) => (names.includes("ffmpeg") ? { dependency: "ffmpeg", install: "brew install ffmpeg" } : null),
+  });
+  const withSim = await service(t, { engine, config: '[simulator]\nserve = "bun run sim"\n' });
+  const details = await withSim.svc.details();
+  assert.deepEqual(details.repos, [
+    { key: "example-org/demo-app", path: withSim.repo, available: true, hasSimulator: true },
+  ]);
+  assert.deepEqual(
+    details.dependencies.map((dep) => [dep.name, dep.installed]),
+    [
+      ["video-engine", true],
+      ["uv", true],
+      ["ffmpeg", false],
+      ["chromium", true],
+      ["omnisynth", true],
+    ],
+  );
+  assert.equal(details.dependencies.find((dep) => dep.name === "ffmpeg").install, "brew install ffmpeg");
+  assert.equal(details.dependencies.find((dep) => dep.name === "uv").install, "brew install uv");
+
+  const bare = await service(t, { config: "[other]\nserve = 'x'\n" });
+  assert.equal((await bare.svc.details()).repos[0].hasSimulator, false);
+  fs.rmSync(bare.repo, { recursive: true, force: true });
+  assert.deepEqual((await bare.svc.details()).repos[0], {
+    key: "example-org/demo-app",
+    path: bare.repo,
+    available: false,
+    hasSimulator: false,
+  });
+});
+
+test("addRepo refusals carry a code Settings can explain", async (t) => {
+  const root = tmp(t);
+  const settings = new VideoStudioSettings({ userDataDir: path.join(root, "userData") });
+  const plain = path.join(root, "plain");
+  fs.mkdirSync(plain);
+  await assert.rejects(settings.addRepo(plain), { code: "video-repo-not-checkout" });
+  const noOrigin = path.join(root, "no-origin");
+  fs.mkdirSync(noOrigin);
+  git(noOrigin, "init", "-q");
+  await assert.rejects(settings.addRepo(noOrigin), { code: "video-repo-no-origin" });
+});
