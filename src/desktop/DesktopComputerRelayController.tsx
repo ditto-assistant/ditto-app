@@ -18,14 +18,23 @@ const STABLE_UPTIME_RESET_MS = 30_000
  */
 export default function DesktopComputerRelayController() {
   const api = window.dittoDesktop?.computerRelay
-  if (!api?.link) return null
+  const localBrowserApi = window.dittoDesktop?.localBrowser
+  if (!api?.link && !localBrowserApi?.setAvailable) return null
 
   const auth = useAuth()
   const flag = useFeature(LOCAL_COMPUTERS_FLAG)
 
   createEffect(
-    () => (flag() ? auth.user() : null),
+    () => Boolean(flag() && auth.user()),
+    (enabled) => {
+      void localBrowserApi?.setAvailable?.(enabled)?.catch(() => {})
+    }
+  )
+
+  createEffect(
+    () => (api?.link && flag() ? auth.user() : null),
     (user) => {
+      if (!api?.link) return
       if (!user) {
         void api.unlink?.()?.catch(() => {})
         return

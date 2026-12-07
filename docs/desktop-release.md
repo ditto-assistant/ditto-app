@@ -30,13 +30,15 @@ environment:
 Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`
 for the Electron app and helpers, and `desktop/entitlements.sidecar.plist` (an
 empty hardened-runtime plist with library validation left enabled) for
-`Ditto Computer Use.app` and every bundled native sidecar under
-`Contents/Resources/channel-sidecars/`. `scripts/desktop/sign-mac.cjs` signs,
-notarizes, and staples `Ditto Computer Use.app` (bundle identifier
-`ai.heyditto.computer-use`, team `HS4W876DT9`) before sealing `Ditto.app`, so
-the helper keeps its own stapled notarization ticket and stable designated
-requirement when copied outside the app bundle for TCC persistence across
-updates (DITTO-3255).
+`Ditto Computer Use.app`, `Ditto Browser.app`, and every bundled native sidecar
+under `Contents/Resources/channel-sidecars/`. `scripts/desktop/sign-mac.cjs`
+signs, notarizes, and staples `Ditto Computer Use.app` (bundle identifier
+`ai.heyditto.computer-use`, team `HS4W876DT9`) and `Ditto Browser.app` (bundle
+identifier `ai.heyditto.browser`, team `HS4W876DT9`, DITTO-3617) before sealing
+`Ditto.app`, so each embedded app keeps its own stapled notarization ticket and
+stable designated requirement when copied outside the app bundle (TCC
+persistence for `Ditto Computer Use.app`, or user-triggered `/Applications`
+install for `Ditto Browser.app`; DITTO-3255, DITTO-3617).
 
 The DMG is signed, notarized and stapled as well as the app inside it
 (`scripts/desktop/notarize-dmg.mjs`). The DMG is the file people download, and

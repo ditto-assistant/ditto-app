@@ -30,6 +30,14 @@ check(
   !("desktop:build:google-messages" in pkg.scripts),
   "the AGPL Google Messages bridge must not be buildable for the desktop app"
 )
+check(
+  pkg.scripts["desktop:build:browser-launcher"] ===
+    "node scripts/desktop/build-browser-launcher.mjs" &&
+    pkg.scripts["desktop:build"]?.includes(
+      "bun run desktop:build:browser-launcher"
+    ),
+  "desktop:build must build the Ditto Browser.app macOS launcher shim (DITTO-3617)"
+)
 
 const stage = read("scripts/stage-desktop-package.mjs")
 for (const [snippet, reason] of [
@@ -41,8 +49,12 @@ for (const [snippet, reason] of [
   ],
   ["config.mac.hardenedRuntime = true", "sign with the hardened runtime"],
   [
+    "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser",
+    "require Ditto Browser.app before packaging on macOS (DITTO-3617)",
+  ],
+  [
     'config.mac.sign = join(root, "scripts/desktop/sign-mac.cjs")',
-    "sign Ditto Computer Use.app and sidecars with minimal sidecar entitlements and staple the helper (DITTO-3255)",
+    "sign Ditto Computer Use.app, Ditto Browser.app and sidecars with minimal sidecar entitlements and staple embedded apps (DITTO-3255, DITTO-3617)",
   ],
   ["config.mac.notarize = notarizing", "notarize when credentials exist"],
   [
@@ -76,6 +88,19 @@ check(
     "string" &&
     builder.mac.extendInfo.NSScreenCaptureUsageDescription.trim().length > 0,
   "electron-builder.yml must declare NSScreenCaptureUsageDescription for macOS Screen Recording"
+)
+check(
+  JSON.stringify(builder.extraResources ?? []).includes("Ditto Browser.app/**"),
+  "electron-builder.yml must bundle Ditto Browser.app in channel-sidecars (DITTO-3617)"
+)
+check(
+  Array.isArray(builder.mac?.extendInfo?.CFBundleURLTypes) &&
+    builder.mac.extendInfo.CFBundleURLTypes.some(
+      (entry) =>
+        Array.isArray(entry?.CFBundleURLSchemes) &&
+        entry.CFBundleURLSchemes.includes("ditto")
+    ),
+  "electron-builder.yml must register the ditto:// URL scheme for Ditto Browser.app handoff (DITTO-3617)"
 )
 
 const entitlements = read("desktop/entitlements.mac.plist")
@@ -192,6 +217,18 @@ for (const [snippet, reason] of [
   ],
 ])
   check(verifyDmg.includes(snippet), `verify-dmg.sh must ${reason}`)
+const signMac = read("scripts/desktop/sign-mac.cjs")
+for (const [snippet, reason] of [
+  [
+    'BROWSER_LAUNCHER_BUNDLE_ID = "ai.heyditto.browser"',
+    "pin Ditto Browser.app bundle identifier (DITTO-3617)",
+  ],
+  [
+    'BROWSER_LAUNCHER_APP_NAME = "Ditto Browser.app"',
+    "sign, notarize and staple Ditto Browser.app alongside Ditto Computer Use.app (DITTO-3617)",
+  ],
+])
+  check(signMac.includes(snippet), `sign-mac.cjs must ${reason}`)
 const verifySignatures = read("scripts/desktop/verify-signatures.sh")
 for (const [snippet, reason] of [
   ['--verify --deep --strict --verbose=2 "$app"', "deep-verify Ditto.app"],
@@ -202,6 +239,18 @@ for (const [snippet, reason] of [
   [
     'require_notarized "Ditto Computer Use.app" "$helper"',
     "require Gatekeeper + stapled ticket on Ditto Computer Use.app",
+  ],
+  [
+    '--verify --deep --strict --verbose=2 "$browser_launcher"',
+    "deep-verify Ditto Browser.app (DITTO-3617)",
+  ],
+  [
+    'require_notarized "Ditto Browser.app" "$browser_launcher"',
+    "require Gatekeeper + stapled ticket on Ditto Browser.app (DITTO-3617)",
+  ],
+  [
+    "ai.heyditto.browser",
+    "pin Ditto Browser.app bundle identifier (DITTO-3617)",
   ],
   ["NSScreenCaptureUsageDescription", "require Screen Recording usage copy"],
   ["NSAccessibilityUsageDescription", "require Accessibility usage copy"],

@@ -12,7 +12,12 @@ const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
 
 export const localBrowserPreload = Object.freeze({
+  setAvailable: (available: boolean) =>
+    invoke("set-available", Boolean(available)),
   status: () => invoke("status"),
+  launcherStatus: () => invoke("launcher-status"),
+  installLauncher: () => invoke("launcher-install"),
+  uninstallLauncher: () => invoke("launcher-uninstall"),
   setEnabled: (enabled: boolean) => invoke("set-enabled", Boolean(enabled)),
   discover: () => invoke("discover"),
   launch: (options?: Record<string, unknown>) =>

@@ -36,6 +36,10 @@ import {
   registerComputerRelay,
 } from "./computerRelay"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
+import {
+  extractDittoBrowserLaunchUrlFromArgv,
+  parseDittoBrowserLaunchUrl,
+} from "./browserLauncher"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -1688,10 +1692,40 @@ ipcMain.handle("desktop:update", (event, method: unknown) => {
   return desktopUpdater?.handle(method, event.sender) ?? null
 })
 
+// Handle `ditto://open-browser` handoffs from Ditto Browser.app (DITTO-3617).
+// Registered before app.whenReady() so macOS cold-launch open-url events are
+// captured and routed through BrowserRuntime once Ditto Desktop is ready.
+function forwardBrowserLaunchUrl(rawUrl: string): void {
+  if (!parseDittoBrowserLaunchUrl(rawUrl).ok) return
+  const run = () => {
+    void localBrowserHandle.handleOpenBrowserUrl(rawUrl).catch((error) => {
+      logDesktopError("Failed to handle ditto://open-browser handoff", error)
+    })
+  }
+  if (app.isReady()) {
+    run()
+  } else {
+    void app.whenReady().then(run)
+  }
+}
+
+app.on("open-url", (event, url) => {
+  if (!parseDittoBrowserLaunchUrl(url).ok) return
+  event.preventDefault()
+  forwardBrowserLaunchUrl(url)
+})
+
 app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
+
+  const initialBrowserLaunchUrl = extractDittoBrowserLaunchUrlFromArgv(
+    process.argv
+  )
+  if (initialBrowserLaunchUrl) {
+    forwardBrowserLaunchUrl(initialBrowserLaunchUrl)
+  }
 
   installCrashLogging()
   powerMonitor.on("suspend", () => {
