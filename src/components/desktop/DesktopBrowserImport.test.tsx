@@ -197,6 +197,10 @@ function installMockLocalBrowser() {
     .fn()
     .mockResolvedValue({ ok: true, value: { running: true } })
 
+  const openFullDiskAccessSettings = vi
+    .fn()
+    .mockResolvedValue({ ok: true, value: { opened: true } })
+
   window.dittoDesktop = {
     localBrowser: {
       status: vi
@@ -207,6 +211,7 @@ function installMockLocalBrowser() {
       runImport,
       clearImportedData,
       openExtensionInstallPage,
+      openFullDiskAccessSettings,
       launch,
       onStatus: vi.fn(() => () => {}),
       onImportProgress: vi.fn((cb) => {
@@ -224,6 +229,7 @@ function installMockLocalBrowser() {
     runImport,
     clearImportedData,
     openExtensionInstallPage,
+    openFullDiskAccessSettings,
     launch,
   }
 }
@@ -373,6 +379,227 @@ describe("DesktopBrowserImport", () => {
 
     await waitFor(() => {
       expect(mockApi.clearImportedData).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it("shows Full Disk Access guidance with System Settings button for Safari EPERM and imports bookmarks + history once granted", async () => {
+    const mockApi = installMockLocalBrowser()
+    mockApi.discoverImportProfiles.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        safariNote: "",
+        syncDisclosure: "Google Sync stays off unless you enable it in Chrome.",
+        profiles: [
+          {
+            id: "safari:Default",
+            browserId: "safari",
+            browserName: "Safari",
+            keychainService: "",
+            profileDirName: "Default",
+            displayName: "Safari",
+            email: "",
+            avatarDataUrl: null,
+            requiresFullDiskAccess: true,
+            available: {
+              cookies: false,
+              bookmarks: true,
+              history: true,
+              passwords: false,
+              extensions: false,
+            },
+          },
+        ],
+      },
+    })
+
+    render(() => <DesktopBrowserImport />)
+    flush()
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("browser-import-profile-safari:Default")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByTestId("browser-import-fda-guidance")
+      ).toBeInTheDocument()
+    })
+
+    // Start button and consent are disabled until Full Disk Access is granted.
+    expect(screen.getByTestId("browser-import-start")).toBeDisabled()
+    expect(screen.getByTestId("browser-import-consent-checkbox")).toBeDisabled()
+    // Safari does not show the Chrome Keychain prompt explainer.
+    expect(screen.queryByTestId("browser-import-keychain-explainer")).toBeNull()
+
+    // Clicking Open Full Disk Access Settings invokes the IPC shortcut.
+    await fireEvent.click(screen.getByTestId("browser-import-open-fda"))
+    await waitFor(() => {
+      expect(mockApi.openFullDiskAccessSettings).toHaveBeenCalledTimes(1)
+    })
+
+    // Simulate user granting Full Disk Access and clicking Rescan profiles.
+    mockApi.discoverImportProfiles.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        safariNote: "",
+        syncDisclosure: "Google Sync stays off unless you enable it in Chrome.",
+        profiles: [
+          {
+            id: "safari:Default",
+            browserId: "safari",
+            browserName: "Safari",
+            keychainService: "",
+            profileDirName: "Default",
+            displayName: "Safari",
+            email: "",
+            avatarDataUrl: null,
+            requiresFullDiskAccess: false,
+            available: {
+              cookies: false,
+              bookmarks: true,
+              history: true,
+              passwords: false,
+              extensions: false,
+            },
+          },
+        ],
+      },
+    })
+
+    await fireEvent.click(screen.getByTestId("browser-import-fda-rescan"))
+    await waitFor(() => {
+      expect(screen.queryByTestId("browser-import-fda-guidance")).toBeNull()
+      expect(
+        screen.getByTestId("browser-import-safari-scope-note")
+      ).toBeInTheDocument()
+    })
+
+    expect(
+      screen.getByTestId("browser-import-cat-bookmarks")
+    ).not.toBeDisabled()
+    expect(screen.getByTestId("browser-import-cat-history")).not.toBeDisabled()
+    expect(screen.getByTestId("browser-import-cat-cookies")).toBeDisabled()
+    expect(screen.getByTestId("browser-import-cat-passwords")).toBeDisabled()
+    expect(screen.getByTestId("browser-import-cat-extensions")).toBeDisabled()
+
+    mockApi.runImport.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        importedAt: "2026-12-07T19:00:00.000Z",
+        source: {
+          id: "safari:Default",
+          browserId: "safari",
+          browserName: "Safari",
+          profileDirName: "Default",
+          displayName: "Safari",
+        },
+        categories: ["bookmarks", "history"],
+        counts: {
+          cookies: {
+            imported: 0,
+            skippedExpired: 0,
+            skippedProtected: 0,
+            failed: 0,
+          },
+          bookmarks: { imported: 12, skippedDuplicates: 0 },
+          history: { imported: 25, importedVisits: 40, skippedDuplicates: 0 },
+          passwords: {
+            imported: 0,
+            skippedDuplicates: 0,
+            skippedProtected: 0,
+            failed: 0,
+          },
+          extensions: { found: 0, alreadyInstalled: 0 },
+        },
+        extensions: [],
+        syncDisclosure: "Google Sync stays off unless you enable it in Chrome.",
+      },
+    })
+
+    await fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
+    await fireEvent.click(screen.getByTestId("browser-import-start"))
+
+    await waitFor(() => {
+      expect(mockApi.runImport).toHaveBeenCalledWith({
+        profileId: "safari:Default",
+        consentConfirmed: true,
+        categories: {
+          cookies: false,
+          bookmarks: true,
+          history: true,
+          passwords: false,
+          extensions: false,
+        },
+      })
+      expect(screen.getByTestId("browser-import-counts")).toHaveTextContent(
+        "12 imported"
+      )
+      expect(screen.getByTestId("browser-import-counts")).toHaveTextContent(
+        "25 pages"
+      )
+    })
+  })
+
+  it("surfaces Full Disk Access guidance if runImport fails with full_disk_access_required", async () => {
+    const mockApi = installMockLocalBrowser()
+    mockApi.discoverImportProfiles.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        safariNote: "",
+        syncDisclosure: "Google Sync stays off unless you enable it in Chrome.",
+        profiles: [
+          {
+            id: "safari:Default",
+            browserId: "safari",
+            browserName: "Safari",
+            keychainService: "",
+            profileDirName: "Default",
+            displayName: "Safari",
+            email: "",
+            avatarDataUrl: null,
+            requiresFullDiskAccess: false,
+            available: {
+              cookies: false,
+              bookmarks: true,
+              history: true,
+              passwords: false,
+              extensions: false,
+            },
+          },
+        ],
+      },
+    })
+    mockApi.runImport.mockResolvedValueOnce({
+      ok: false,
+      code: "full_disk_access_required",
+      error: "Full Disk Access required.",
+    })
+
+    render(() => <DesktopBrowserImport />)
+    flush()
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("browser-import-profile-safari:Default")
+      ).toBeInTheDocument()
+    })
+
+    await fireEvent.click(screen.getByTestId("browser-import-consent-checkbox"))
+    await fireEvent.click(screen.getByTestId("browser-import-start"))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("browser-import-error")).toHaveTextContent(
+        "Full Disk Access"
+      )
+      expect(
+        screen.getByTestId("browser-import-fda-guidance")
+      ).toBeInTheDocument()
+      expect(screen.getByTestId("browser-import-open-fda")).toBeInTheDocument()
     })
   })
 })

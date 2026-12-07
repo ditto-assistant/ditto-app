@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from "electron"
+import { app, BrowserWindow, ipcMain, shell } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -9,6 +9,8 @@ export const LOCAL_BROWSER_IMPORT_PROGRESS_CHANNEL =
   "desktop:local-browser-import-progress"
 export const LOCAL_BROWSER_COMPANION_EVENT_CHANNEL =
   "desktop:local-browser-companion-event"
+export const FULL_DISK_ACCESS_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
 export type BrowserWindowState = "normal" | "minimized" | "fullscreen"
 
@@ -112,6 +114,7 @@ interface RegisterLocalBrowserOptions {
   onLocalStop?: (reason: string) => Promise<unknown>
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
+  openExternal?: (url: string) => Promise<void>
   logError: (message: string, error?: unknown) => void
 }
 
@@ -630,6 +633,19 @@ export function registerLocalBrowser(
             } finally {
               if (activeImportOp === op) activeImportOp = null
             }
+          }
+          case "import-open-full-disk-access": {
+            if (process.platform !== "darwin") {
+              return {
+                ok: false,
+                code: "unsupported_platform",
+                error: "Full Disk Access settings are only available on macOS.",
+              }
+            }
+            const openExt =
+              options.openExternal ?? ((url: string) => shell.openExternal(url))
+            await openExt(FULL_DISK_ACCESS_SETTINGS_URL)
+            return { ok: true, value: { opened: true } }
           }
           case "companion-status":
             return { ok: true, value: comp.status() }

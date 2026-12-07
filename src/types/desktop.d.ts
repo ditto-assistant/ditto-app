@@ -966,7 +966,7 @@ export interface DesktopBrowserImportCategories {
 
 export interface DesktopBrowserImportProfile {
   id: string
-  browserId: "chrome" | "brave" | "arc" | "edge"
+  browserId: "chrome" | "brave" | "arc" | "edge" | "safari"
   browserName: string
   keychainService: string
   profileDirName: string
@@ -974,6 +974,7 @@ export interface DesktopBrowserImportProfile {
   email: string
   avatarDataUrl: string | null
   available: DesktopBrowserImportCategories
+  requiresFullDiskAccess?: boolean
 }
 
 export interface DesktopBrowserImportDiscovery {
@@ -1163,6 +1164,9 @@ export interface DittoDesktopLocalBrowserAPI {
       storeUrl: string
       targetId: string
     }>
+  >
+  openFullDiskAccessSettings?(): Promise<
+    DesktopLocalBrowserResult<{ opened: boolean }>
   >
   companionStatus?(): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>
