@@ -4000,9 +4000,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // Render a single image (used when there's only one image)
   const renderSingleImage = (image: ContentV2) => (
-    <div
+    <button
+      type="button"
       data-chat-image-frame
-      class={CHAT_ATTACHMENT_IMAGE_FRAME_CLASS}
+      class={cn(
+        CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
+        "p-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+      )}
+      aria-label={t(msg("Open image: {{name}}"), {
+        name:
+          image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix }),
+      })}
+      onClick={(e) => {
+        e.stopPropagation()
+        openImagePart(image)
+      }}
       style={CHAT_ATTACHMENT_IMAGE_FRAME_STYLE}
     >
       <img
@@ -4013,12 +4025,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         loading="lazy"
         class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
         draggable={false}
-        onClick={(e) => {
-          e.stopPropagation()
-          openImagePart(image)
-        }}
       />
-    </div>
+    </button>
   )
 
   const ActivityGroup: Component<{

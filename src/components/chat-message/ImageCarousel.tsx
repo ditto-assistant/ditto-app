@@ -50,14 +50,27 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     })
   }
 
-  // Keyboard navigation
+  // When an image owns focus, arrows move focus as well as the slide.
+  // Region/nav-button arrows keep their existing scroll-only behavior.
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault()
-      scrollToIndex(currentIndex() - 1)
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault()
-      scrollToIndex(currentIndex() + 1)
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+    e.preventDefault()
+    const imageButton =
+      e.target instanceof Element
+        ? e.target.closest<HTMLButtonElement>("[data-carousel-image-index]")
+        : null
+    const from = imageButton
+      ? Number(imageButton.dataset.carouselImageIndex)
+      : currentIndex()
+    const next = Math.max(
+      0,
+      Math.min(from + (e.key === "ArrowLeft" ? -1 : 1), props.images.length - 1)
+    )
+    scrollToIndex(next)
+    if (imageButton) {
+      containerRef
+        ?.querySelectorAll<HTMLButtonElement>("[data-carousel-image-index]")
+        [next]?.focus({ preventScroll: true })
     }
   }
 
@@ -97,12 +110,23 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
       >
         <For each={props.images}>
           {(image, index) => (
-            <div
-              class="flex h-full w-full flex-shrink-0 snap-center items-center justify-center p-1"
-              aria-label={t(msg("Image {{index}} of {{count}}"), {
-                index: index() + 1,
-                count: props.images.length,
+            <button
+              type="button"
+              data-carousel-image-index={index()}
+              tabindex={currentIndex() === index() ? 0 : -1}
+              class="flex h-full w-full flex-shrink-0 snap-center items-center justify-center p-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+              aria-label={t(msg("Open image: {{name}}"), {
+                name:
+                  image.alt ||
+                  t(msg("{{prefix}} image {{index}}"), {
+                    prefix: props.keyPrefix,
+                    index: index() + 1,
+                  }),
               })}
+              onClick={(e) => {
+                e.stopPropagation()
+                props.onImageClick(image)
+              }}
             >
               <img
                 src={image.content}
@@ -116,12 +140,8 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                 loading="lazy"
                 draggable={false}
                 class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  props.onImageClick(image)
-                }}
               />
-            </div>
+            </button>
           )}
         </For>
       </div>
@@ -134,7 +154,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           "hidden md:flex items-center justify-center",
           "w-8 h-8 rounded-full",
           "bg-background/80 backdrop-blur-sm border border-border",
-          "opacity-0 group-hover:opacity-100 transition-opacity",
+          "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity",
           "hover:bg-background disabled:opacity-30 disabled:cursor-not-allowed"
         )}
         onClick={() => scrollToIndex(currentIndex() - 1)}
@@ -151,7 +171,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           "hidden md:flex items-center justify-center",
           "w-8 h-8 rounded-full",
           "bg-background/80 backdrop-blur-sm border border-border",
-          "opacity-0 group-hover:opacity-100 transition-opacity",
+          "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity",
           "hover:bg-background disabled:opacity-30 disabled:cursor-not-allowed"
         )}
         onClick={() => scrollToIndex(currentIndex() + 1)}

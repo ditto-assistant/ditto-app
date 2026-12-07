@@ -2980,6 +2980,44 @@ describe("MessagePartsRenderer attachments", () => {
     expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
   })
 
+  it("makes a plain single image focusable and preserves its lightbox action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="single"
+        parts={[{ type: "image", content: "/plain.png", alt: "Plain image" }]}
+      />
+    ))
+    const opener = screen.getByRole("button", {
+      name: "Open image: Plain image",
+    })
+    opener.focus()
+    expect(opener).toHaveFocus()
+    fireEvent.click(opener)
+    expect(mockHandleImageClick).toHaveBeenCalledWith("/plain.png")
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+  })
+
+  it("keeps an artifact-backed single image on the file preview route", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="saved"
+        parts={[
+          {
+            type: "image",
+            content: "/saved.png",
+            alt: "Saved image",
+            artifactId: "saved-artifact",
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open image: Saved image" })
+    )
+    expect(mockViewArtifact).toHaveBeenCalledWith("saved-artifact")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+  })
+
   it("reserves a fixed frame for single image attachments", () => {
     const parts: ContentV2[] = [
       {
