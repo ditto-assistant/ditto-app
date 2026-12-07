@@ -607,6 +607,14 @@ describe("manifest media paths stay in the project", () => {
     )
   })
 
+  test("VIDEO_ENGINE_CONFINE refuses a simRoute that leaves the app", () => {
+    const r = confined(tmp(), { ...base, simRoute: "//evil.example/" })
+    expect(r.code).toBe(2)
+    expect(r.out.error.message).toContain(
+      "/simRoute must be an app path starting with /"
+    )
+  })
+
   test("VIDEO_ENGINE_CONFINE refuses an output with folders", () => {
     const r = confined(tmp(), { ...base, output: "../../escape.mp4" })
     expect(r.code).toBe(2)
