@@ -87,11 +87,13 @@ vi.mock("./MessageActions", () => ({
 
 import ChatMessage from "./ChatMessage"
 
-const feed = {
+const feed: FeedSummary = {
   graph: "",
   session: "thread-1",
   revision: "1",
-} as unknown as FeedSummary
+  inputStats: { total: 0, hidden: 0 },
+  outputStats: { total: 1, hidden: 0 },
+}
 const prefix = "# Plan\n" + "a".repeat(100)
 const whole = prefix + "b".repeat(100)
 const cut = (): ContentV2[] => [
