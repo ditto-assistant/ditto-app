@@ -12,6 +12,12 @@
  *                                               with `clear`), then keystrokes
  *   {"select": T, "option": "Label", "ms"?: 650} move to a native <select> T, press,
  *                                               and choose the option with that label
+ *   {"upload": T, "file": {"name": "export.zip", "mimeType"?: "application/zip",
+ *              "sizeBytes"?: 0}, "ms"?: 650, "pause"?: 140}
+ *                                               click T (the control that opens the file
+ *                                               chooser) and answer the chooser with a
+ *                                               generated file of that name and size; no
+ *                                               path is ever read
  *   {"hold": 800}                               wait, in ms
  *   {"scroll": T, "block"?: "center"}           smooth-scroll T into view
  *   {"ev": "success", "data"?: any}             a sound cue for build.py
@@ -48,6 +54,7 @@ const ACTIONS = [
   "click",
   "type",
   "select",
+  "upload",
   "hold",
   "scroll",
   "ev",
@@ -66,12 +73,58 @@ const OPTIONAL: Record<Action, string[]> = {
   click: ["ms", "pause"],
   type: ["into", "clear", "min", "max"],
   select: ["option", "ms"],
+  upload: ["file", "ms", "pause"],
   hold: [],
   scroll: ["block"],
   ev: ["data"],
   url: ["show"],
 }
 const EVENTS = /^[a-z][a-z_-]{0,31}$/
+// A file name, not a path: no separators, no leading dot.
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}$/
+const MIME = /^[a-z]+\/[a-z0-9.+-]{1,100}$/
+// The chooser gets a real zero-filled buffer of this size, so keep it small
+// enough to hold in memory; a simulator mock only reads the size.
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+function uploadFile(v: unknown, at: string): string {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new StepError(`${at} must be {name, mimeType?, sizeBytes?}`)
+  }
+  const f = v as Record<string, unknown>
+  for (const k of Object.keys(f))
+    if (!["name", "mimeType", "sizeBytes"].includes(k))
+      throw new StepError(`${at}.${k} is not allowed here`)
+  const name = str(f.name, `${at}.name`, 128)
+  if (!FILE_NAME.test(name))
+    throw new StepError(
+      `${at}.name must be a plain file name such as export.zip`
+    )
+  const out: Record<string, unknown> = { name }
+  if (f.mimeType !== undefined) {
+    // Media types are case-insensitive: image/PNG is image/png.
+    const mime = str(f.mimeType, `${at}.mimeType`, 120).toLowerCase()
+    if (!MIME.test(mime))
+      throw new StepError(
+        `${at}.mimeType must be a media type such as application/zip`
+      )
+    out.mimeType = mime
+  }
+  if (f.sizeBytes !== undefined) {
+    const n = f.sizeBytes
+    if (
+      typeof n !== "number" ||
+      !Number.isInteger(n) ||
+      n < 0 ||
+      n > MAX_UPLOAD_BYTES
+    )
+      throw new StepError(
+        `${at}.sizeBytes must be a whole number from 0 to ${MAX_UPLOAD_BYTES}`
+      )
+    out.sizeBytes = n
+  }
+  return lit(out)
+}
 
 export class StepError extends Error {}
 
@@ -213,6 +266,19 @@ export function compileSteps(steps: unknown): string[] {
         const args = [target(s.select, `${at}.select`), lit(option)]
         if (s.ms !== undefined) args.push(String(ms(s.ms, `${at}.ms`, 10_000)))
         return [`await s.select(${args.join(", ")})`]
+      }
+      case "upload": {
+        const args = [
+          target(s.upload, `${at}.upload`),
+          uploadFile(s.file, `${at}.file`),
+        ]
+        if (s.ms !== undefined || s.pause !== undefined)
+          args.push(
+            String(s.ms === undefined ? 650 : ms(s.ms, `${at}.ms`, 10_000))
+          )
+        if (s.pause !== undefined)
+          args.push(String(ms(s.pause, `${at}.pause`, 10_000)))
+        return [`await s.upload(${args.join(", ")})`]
       }
       case "hold":
         return [`await s.hold(${ms(s.hold, `${at}.hold`)})`]

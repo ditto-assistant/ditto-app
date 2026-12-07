@@ -188,10 +188,9 @@ export default defineConfig(({ mode }) => ({
     ],
     exclude: [
       ...configDefaults.exclude,
-      // The bridge above runs these integration tests in their Bun runtime.
-      "packages/video-engine/src/cli.test.ts",
-      "packages/video-engine/src/commands.test.ts",
-      "packages/video-engine/src/review-fixes.test.ts",
+      // packages/video-engine/src tests use bun:test. The bridge above runs all
+      // of them in Bun (`bun test src`), so none of them run under vitest.
+      "packages/video-engine/src/**/*.test.ts",
     ],
     // Ensure solid-js uses browser build
     deps: {

@@ -594,8 +594,8 @@ async function fingerprintDir(dir, limit = 2000) {
 
 // What a build reads from the work dir: each recorded scene's frames.json
 // and events.json (rewritten by every recording) and the rendered audio. A
-// new recording or voice/music render must start a new build, not attach to
-// the last one.
+// new recording, voice/music render or music/sfx file must start a new build,
+// not attach to the last one.
 async function fingerprintWork(workDir) {
   const entries = [];
   const recDir = path.join(workDir, "rec");
@@ -606,7 +606,10 @@ async function fingerprintWork(workDir) {
       if (stat) entries.push(`rec/${scene.name}/${name}:${stat.size}:${Math.floor(stat.mtimeMs)}`);
     }
   }
-  entries.push(`audio:${await fingerprintDir(path.join(workDir, "audio"))}`);
+  // audio/ holds the narration and music renders; music/ and sfx/ hold a
+  // track or sfx kit the manifest names relative to the work dir (the engine
+  // resolves such paths there when the project has none).
+  for (const dir of ["audio", "music", "sfx"]) entries.push(`${dir}:${await fingerprintDir(path.join(workDir, dir))}`);
   return sha256(entries.join("\n"));
 }
 
@@ -1105,13 +1108,35 @@ class VideoService {
 
   // ---- jobs ----------------------------------------------------------------
 
-  async startJob(tool, scope, keyMaterial, run) {
+  async startJob(tool, scope, keyMaterial, run, { supersede, mode } = {}) {
     const key = `${tool}:${scope}:${sha256(stableStringify(keyMaterial))}`;
     const existingId = this.jobsByKey.get(key);
     const existing = existingId && this.jobs.get(existingId);
     let job = existing && (existing.state === "running" || existing.state === "succeeded") ? existing : null;
+    // `supersede` names a lane of jobs that write the same place (for builds,
+    // a project's work dir), so they must never run at the same time. A new
+    // job in the lane is registered at once and waits for every earlier job
+    // in the lane that has not settled (a cancelled job keeps writing until
+    // its run stops). A job of the same `mode` on older inputs is cancelled
+    // first, since its output is about to be replaced; a job of another mode
+    // (a full build before an audio-only one) is waited for, not cancelled.
+    // The scan and the registration below have no await between them, so
+    // concurrent calls queue up in order instead of racing.
+    const lane = supersede === undefined ? undefined : `${tool}:${scope}:${supersede}`;
+    let prior = [];
+    if (!job && lane) {
+      prior = [...this.jobs.values()].filter((candidate) => candidate.lane === lane && !candidate.settled);
+      for (const old of prior)
+        if (old.state === "running" && old.mode === mode)
+          this.cancelJob(old, "video_job_superseded", "A newer run with changed inputs replaced this job.");
+    }
     if (!job) {
-      const running = [...this.jobs.values()].filter((candidate) => candidate.state === "running").length;
+      // A slot is held from when a job's run starts until the run settles:
+      // a job queued behind its lane holds none yet, and a cancelled job keeps
+      // its slot until its engine process has actually stopped.
+      const running = [...this.jobs.values()].filter(
+        (candidate) => !candidate.settled && !candidate.queued,
+      ).length;
       if (running >= this.maxRunningJobs)
         fail(
           "video_job_busy",
@@ -1121,6 +1146,8 @@ class VideoService {
       job = {
         id: `job_${randomUUID().replace(/-/g, "")}`,
         key,
+        lane,
+        mode,
         tool,
         scope,
         state: "running",
@@ -1131,16 +1158,26 @@ class VideoService {
         finishedAt: undefined,
         controller,
         waiters: new Set(),
+        queued: prior.length > 0,
       };
       this.jobs.set(job.id, job);
       this.jobsByKey.set(key, job.id);
-      const timer = setTimeout(
-        () => this.cancelJob(job, "video_job_timeout", "The job hit its 30 minute limit."),
-        this.jobLimitMs,
-      );
-      timer.unref?.();
+      // The 30-minute limit counts from when the run starts, not from when the
+      // job was queued behind its lane.
+      let timer;
       job.done = Promise.resolve()
-        .then(() => run({ signal: controller.signal, progress: (value) => (job.progress = value) }))
+        .then(() => Promise.all(prior.map((old) => old.done)))
+        .then(() => {
+          job.queued = false;
+          if (controller.signal.aborted)
+            throw new VideoToolError("video_job_cancelled", String(controller.signal.reason || "cancelled"));
+          timer = setTimeout(
+            () => this.cancelJob(job, "video_job_timeout", "The job hit its 30 minute limit."),
+            this.jobLimitMs,
+          );
+          timer.unref?.();
+          return run({ signal: controller.signal, progress: (value) => (job.progress = value) });
+        })
         .then(
           (result) => this.finishJob(job, "succeeded", { result }),
           (error) => {
@@ -1159,7 +1196,10 @@ class VideoService {
             this.finishJob(job, "failed", { error: { code, message, ...extra } });
           },
         )
-        .finally(() => clearTimeout(timer));
+        .finally(() => {
+          clearTimeout(timer);
+          job.settled = true;
+        });
       this.pruneJobs();
     }
     await this.waitJob(job, this.inlineWaitMs);
@@ -1851,6 +1891,10 @@ class VideoService {
           lufs: result.lufs ?? null,
         };
       },
+      // Full and audio-only builds write the same work dir, so they share one
+      // lane and never run at once; a newer build of the same mode replaces
+      // one still running on older inputs.
+      { supersede: "build", mode: audioOnly ? "audio" : "full" },
     );
     return this.jobResult(job);
   }

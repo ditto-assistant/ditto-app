@@ -16,6 +16,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Scene.upload allocates the file whole; scene-compile keeps the same cap. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 const CURSOR_INIT = () => {
   if (window.top !== window) return
@@ -376,6 +378,27 @@ export async function captureSimFlags(page: Page): Promise<SimFlagCapture> {
   }
 }
 
+/** Where a simulator serves third-party renders (`@heyditto/sim-runtime/render`). */
+export const RENDER_ROUTE_PREFIX = "/__ditto_sim/render/"
+
+/**
+ * The third-party render a URL shows, or null. `brandAssets` is "official"
+ * only when the URL asked for real brand marks; `qa` flags those cuts for
+ * human review.
+ */
+export function renderOf(url: string): { kind: string; brandAssets: "none" | "official" } | null {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  if (!u.pathname.startsWith(RENDER_ROUTE_PREFIX)) return null
+  const kind = u.pathname.slice(RENDER_ROUTE_PREFIX.length).replace(/\/$/, "")
+  if (!kind) return null
+  return { kind, brandAssets: u.searchParams.get("brandAssets") === "official" ? "official" : "none" }
+}
+
 export class Scene {
   frames: { ts: number; file: string }[] = []
   events: { t: number; type: string; data?: unknown }[] = []
@@ -384,6 +407,7 @@ export class Scene {
   private cdp: any
   private pending: Promise<unknown>[] = []
   private lastPath: string | null = null
+  private lastRender: string | null = null
   private quietNav = false
   private onNav?: (frame: unknown) => void
   readonly dir: string
@@ -395,7 +419,8 @@ export class Scene {
   /**
    * Cue for build.py: click | key | paste | send | success | card | answer |
    * message | url. `cursor` ({x, y, ms, box?}) and `focus` ({box}) carry
-   * viewport positions for `video-engine reframe`.
+   * viewport positions for `video-engine reframe`. `render` ({kind,
+   * brandAssets}) marks a third-party render on screen, for `qa`.
    */
   ev(type: string, data?: unknown) {
     this.events.push({ t: Date.now() / 1000 - this.t0, type, data })
@@ -420,7 +445,17 @@ export class Scene {
     // The flag state this scene was recorded with, for qa's flagAudit.
     this.events.push({ t: 0, type: "flags", data: await captureSimFlags(this.page) })
     this.ev("url", url)
+    this.noteRender(this.page.url())
     this.followAddressBar()
+  }
+
+  /** Logs a `render` event when the page moves onto (another) render. */
+  private noteRender(url: string) {
+    const r = renderOf(url)
+    const key = r ? `${r.kind}:${r.brandAssets}` : null
+    if (key === this.lastRender) return
+    this.lastRender = key
+    if (r) this.ev("render", r)
   }
 
   /**
@@ -434,6 +469,7 @@ export class Scene {
     this.onNav = (frame) => {
       if (frame !== this.page.mainFrame() || this.quietNav) return
       const url = (frame as { url(): string }).url()
+      this.noteRender(url)
       const p = pathOf(url)
       if (p === null || p === this.lastPath) return
       this.lastPath = p
@@ -455,6 +491,7 @@ export class Scene {
     }
     this.lastPath = pathOf(this.page.url())
     this.ev("url", show ?? addressFor(route))
+    this.noteRender(this.page.url())
   }
 
   async stop() {
@@ -505,6 +542,47 @@ export class Scene {
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
     await target.selectOption({ label: option })
+  }
+
+  /**
+   * Picks a file the way a person does: the cursor moves to `target` (the
+   * control that opens the file chooser) and clicks it, and the chooser is
+   * answered with a generated file. Headless Chromium draws no chooser. The
+   * file is `sizeBytes` zero bytes (default 0, at most 50 MiB) under `name`; no path is read,
+   * so a scene cannot pull a file off the Mac.
+   */
+  async upload(
+    target: Locator,
+    file: { name: string; mimeType?: string; sizeBytes?: number },
+    ms = 650,
+    pause = 140,
+  ) {
+    // The buffer is allocated whole; scene-compile caps it the same way, this
+    // covers a hand-written scene.
+    const size = file.sizeBytes ?? 0
+    if (!Number.isInteger(size) || size < 0 || size > MAX_UPLOAD_BYTES)
+      throw new Error(`upload: sizeBytes must be a whole number from 0 to ${MAX_UPLOAD_BYTES} (50 MiB)`)
+    await this.moveTo(target, ms)
+    await sleep(pause)
+    await this.page.evaluate(() => (window as any).__cur.press())
+    this.ev("click")
+    // A click that opens no file chooser fails the step in 10 s with a clear
+    // message instead of hanging until the job's time limit.
+    const [chooser] = await Promise.all([
+      this.page.waitForEvent("filechooser", { timeout: 10_000 }).catch((e: unknown) => {
+        // Only a timeout means "no chooser"; a closed page or browser keeps
+        // its own error.
+        if (e instanceof Error && e.name === "TimeoutError")
+          throw new Error("upload: the click did not open a file chooser within 10 s")
+        throw e
+      }),
+      target.click(),
+    ])
+    await chooser.setFiles({
+      name: file.name,
+      mimeType: file.mimeType ?? "application/octet-stream",
+      buffer: Buffer.alloc(size),
+    })
   }
 
   /** Real keystrokes with human jitter; each one is a key sound. */

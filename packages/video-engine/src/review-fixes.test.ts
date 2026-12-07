@@ -621,6 +621,14 @@ describe("manifest media paths stay in the project", () => {
     expect(r.out.error.message).toContain("/output must be a file name")
   })
 
+  test("VIDEO_ENGINE_CONFINE refuses a simRoute that leaves the app", () => {
+    const r = confined(tmp(), { ...base, simRoute: "//evil.example/" })
+    expect(r.code).toBe(2)
+    expect(r.out.error.message).toContain(
+      "/simRoute must be an app path starting with /"
+    )
+  })
+
   test("VIDEO_ENGINE_CONFINE refuses a symlinked asset that leaves the project", () => {
     const dir = tmp()
     const outside = tmp()
