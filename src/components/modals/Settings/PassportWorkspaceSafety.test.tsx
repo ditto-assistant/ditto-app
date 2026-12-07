@@ -60,7 +60,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     graph.companyID === target.companyID,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
+  useAuth: () => ({
+    user: () => ({ uid: authState.uid, email: "passport@example.com" }),
+  }),
 }))
 
 vi.mock("@/api/passport", async (importOriginal) => {
