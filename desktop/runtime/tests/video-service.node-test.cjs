@@ -843,3 +843,64 @@ test("addRepo refusals carry a code Settings can explain", async (t) => {
   git(noOrigin, "init", "-q");
   await assert.rejects(settings.addRepo(noOrigin), { code: "video-repo-no-origin" });
 });
+
+test("status lists recent jobs without paths or messages; projects and readCut serve the review player", async (t) => {
+  const gate = deferred();
+  const engine = fakeEngine({
+    build: async (options, ctx) => {
+      ctx.onProgress?.(0.4);
+      await gate.promise;
+      fs.mkdirSync(path.join(options.work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(options.work, "out", "launch.mp4"), "mp4-bytes");
+      fs.writeFileSync(path.join(options.work, "out", "launch.srt"), "1\n00:00:00,000 --> 00:00:01,000\nHi\n");
+      fs.mkdirSync(path.join(options.work, "build"), { recursive: true });
+      fs.writeFileSync(
+        path.join(options.work, "build", "result.json"),
+        JSON.stringify({ mp4: "out/launch.mp4", srt: "out/launch.srt", durationSec: 61.5, lufs: -16.1 }),
+      );
+      return { mp4: "out/launch.mp4", srt: "out/launch.srt", durationSec: 61.5, lufs: -16.1 };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  assert.deepEqual(await svc.projects(), []);
+  const { jobId } = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  const running = svc.status().jobs.find((job) => job.jobId === jobId);
+  assert.deepEqual(
+    { ...running, startedAt: typeof running.startedAt },
+    {
+      jobId,
+      tool: "video_cut_build",
+      repo: "example-org/demo-app",
+      slug: "launch",
+      state: "running",
+      progress: 0.4,
+      startedAt: "number",
+      finishedAt: null,
+    },
+  );
+  gate.resolve();
+  await svc.call("video_job_status", { jobId, waitSec: 5 });
+  assert.equal(svc.status().jobs.find((job) => job.jobId === jobId).state, "succeeded");
+  assert.equal(JSON.stringify(svc.status().jobs).includes("out/launch.mp4"), false);
+
+  const projects = await svc.projects();
+  assert.equal(projects.length, 1);
+  assert.deepEqual(
+    { ...projects[0], updatedAt: typeof projects[0].updatedAt },
+    {
+      repo: "example-org/demo-app",
+      slug: "launch",
+      sizeBytes: 9,
+      updatedAt: "number",
+      durationSec: 61.5,
+      lufs: -16.1,
+    },
+  );
+  const cut = await svc.readCut("example-org/demo-app", "launch");
+  assert.equal(Buffer.from(cut.mp4).toString(), "mp4-bytes");
+  assert.match(cut.captions, /Hi/);
+  await assert.rejects(svc.readCut("example-org/demo-app", "../x"), { code: "video_invalid_slug" });
+  await assert.rejects(svc.readCut("someone/else", "launch"), { code: "video_repo_not_registered" });
+  svc.setEnabled(false);
+  await assert.rejects(svc.readCut("example-org/demo-app", "launch"), { code: "video_studio_disabled" });
+});

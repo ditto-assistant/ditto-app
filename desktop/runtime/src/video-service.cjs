@@ -54,6 +54,8 @@ const LOCKFILES = [
 const SETTINGS_FILE = "video-studio.json";
 // Local tools Settings lists with their install commands, in the order a new
 // Mac usually installs them.
+// The most recent jobs Settings shows (running and finished).
+const STATUS_JOBS = 20;
 const SETUP_DEPENDENCIES = ["video-engine", "uv", "ffmpeg", "chromium", "omnisynth"];
 
 const strProp = (description, extra = {}) => ({ type: "string", description, ...extra });
@@ -623,6 +625,7 @@ class VideoService {
       ...this.settings.status(),
       active: this.enabled,
       runningJobs: [...this.jobs.values()].filter((job) => job.state === "running").length,
+      jobs: [...this.jobs.values()].slice(-STATUS_JOBS).map((job) => this.jobSummary(job)),
       sims: [...this.sims.values()].map((sim) => ({ simId: sim.id, repo: sim.repo, url: sim.url })),
     };
   }
@@ -639,6 +642,58 @@ class VideoService {
       }),
     );
     return { ...status, repos, dependencies: this.dependencyStatus() };
+  }
+
+  // Video projects with a finished cut, newest first, across the registered
+  // checkouts. Read from the work dir only; nothing is built here.
+  async projects() {
+    const out = [];
+    for (const { key } of this.settings.status().repos) {
+      const [owner, name] = key.split("/");
+      const repoWork = path.join(this.workRoot, owner, name);
+      let slugs = [];
+      try {
+        slugs = (await fsp.readdir(repoWork, { withFileTypes: true }))
+          .filter((entry) => entry.isDirectory() && SLUG.test(entry.name))
+          .map((entry) => entry.name);
+      } catch {
+        continue;
+      }
+      for (const slug of slugs) {
+        const workDir = path.join(repoWork, slug);
+        const { mp4, srt } = builtCut({ slug, workDir });
+        if (!mp4 || !srt) continue;
+        const stat = await fsp.stat(mp4).catch(() => null);
+        if (!stat) continue;
+        let built = null;
+        try {
+          built = JSON.parse(await fsp.readFile(path.join(workDir, "build", "result.json"), "utf8"));
+        } catch {
+          /* fallback cut */
+        }
+        out.push({
+          repo: key,
+          slug,
+          sizeBytes: stat.size,
+          updatedAt: Math.floor(stat.mtimeMs),
+          durationSec: Number.isFinite(built?.durationSec) ? built.durationSec : null,
+          lufs: Number.isFinite(built?.lufs) ? built.lufs : null,
+        });
+      }
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  // The finished cut's bytes and captions for the review player on this Mac.
+  async readCut(repo, slug) {
+    if (!this.enabled) fail("video_studio_disabled", "Video Studio is off on this Mac.");
+    const project = await this.project({ repo, slug }, { create: false });
+    const { mp4, srt } = builtCut(project);
+    if (!mp4 || !srt) fail("video_input_missing", "This video has no finished cut yet.");
+    const stat = await fsp.stat(mp4);
+    if (stat.size > MAX_UPLOAD_BYTES) fail("video_too_large", "The cut is larger than 25 MiB.");
+    const [video, captions] = await Promise.all([fsp.readFile(mp4), fsp.readFile(srt, "utf8")]);
+    return { mp4: new Uint8Array(video.buffer, video.byteOffset, video.byteLength), captions };
   }
 
   async hasSimulator(repoDir) {
@@ -959,6 +1014,7 @@ class VideoService {
         id: `job_${randomUUID().replace(/-/g, "")}`,
         key,
         tool,
+        scope,
         state: "running",
         progress: undefined,
         result: undefined,
@@ -1034,6 +1090,24 @@ class VideoService {
       this.jobs.delete(job.id);
       if (this.jobsByKey.get(job.key) === job.id) this.jobsByKey.delete(job.key);
     }
+  }
+
+  // A job as the Studio view sees it: no results with paths, no messages.
+  jobSummary(job) {
+    const [repo, slug] = String(job.scope || "").split("#");
+    return {
+      jobId: job.id,
+      tool: job.tool,
+      repo: repo || null,
+      slug: slug || null,
+      state: job.state,
+      progress: typeof job.progress === "number" ? job.progress : null,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt ?? null,
+      ...(job.error
+        ? { error: { code: job.error.code, ...(job.error.install ? { install: job.error.install } : {}) } }
+        : {}),
+    };
   }
 
   jobView(job) {

@@ -216,6 +216,53 @@ export interface DesktopVideoStudioDependency {
   install: string
 }
 
+export type DesktopVideoStudioJobState =
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+
+export interface DesktopVideoStudioJob {
+  jobId: string
+  /** The video_* tool that started it, e.g. video_cut_build. */
+  tool: string
+  repo: string | null
+  slug: string | null
+  state: DesktopVideoStudioJobState
+  /** 0..1 when the engine reports progress. */
+  progress: number | null
+  startedAt: number
+  finishedAt: number | null
+  error?: { code: string; install?: string }
+}
+
+/** A video project on this Mac with a finished cut. */
+export interface DesktopVideoStudioProject {
+  repo: string
+  slug: string
+  sizeBytes: number
+  updatedAt: number
+  durationSec: number | null
+  lufs: number | null
+}
+
+export interface DesktopVideoStudioQa {
+  lufs: number | null
+  overlaps: unknown[]
+  captionIssues: unknown[]
+  flagAudit: unknown
+  durationSec: number | null
+  pass?: boolean
+}
+
+export interface DesktopVideoStudioDelivery {
+  jobId: string
+  state: DesktopVideoStudioJobState
+  progress?: number
+  mp4ArtifactId?: string
+  srtArtifactId?: string
+}
+
 export interface DesktopVideoStudioStatus {
   enabled: boolean
   active: boolean
@@ -224,6 +271,8 @@ export interface DesktopVideoStudioStatus {
   sims: { simId: string; repo: string; url: string }[]
   /** Absent from Desktop builds that predate the setup checks. */
   dependencies?: DesktopVideoStudioDependency[]
+  /** Recent jobs, oldest first. Absent from older Desktop builds. */
+  jobs?: DesktopVideoStudioJob[]
 }
 
 type Call<T> = Promise<DesktopCapabilityResult<T>>
@@ -274,6 +323,23 @@ export interface DesktopCapabilitiesBridge {
     uid: string,
     key: string
   ): Call<DesktopVideoStudioStatus>
+  videoStudioProjects?(uid: string): Call<DesktopVideoStudioProject[]>
+  videoStudioReadCut?(
+    uid: string,
+    repo: string,
+    slug: string
+  ): Call<{ mp4: Uint8Array; captions: string }>
+  videoStudioQa?(
+    uid: string,
+    repo: string,
+    slug: string
+  ): Call<DesktopVideoStudioQa>
+  videoStudioDeliver?(
+    uid: string,
+    repo: string,
+    slug: string,
+    title: string
+  ): Call<DesktopVideoStudioDelivery>
   t3Status?(uid: string): Call<DesktopT3Status>
   t3ListThreads?(
     uid: string
