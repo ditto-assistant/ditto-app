@@ -275,6 +275,54 @@ export interface DesktopVideoStudioStatus {
   jobs?: DesktopVideoStudioJob[]
 }
 
+/** Local video agent settings (Desktop runtime video-agent.cjs). */
+export interface DesktopVideoAgentSettings {
+  /** Loopback OpenAI-compatible base, e.g. Ollama's http://127.0.0.1:11434/v1. */
+  baseUrl: string
+  /** Empty: the endpoint's first listed model. */
+  model: string
+  frontierModel: string
+  /** auto = local with frontier fallback. */
+  mode: "auto" | "local" | "frontier"
+  callTimeoutSec: number
+  maxParseFailures: number
+  maxTurns: number
+  /** auto mode: local turns before moving to the frontier model. */
+  localTurnBudget: number
+}
+
+export interface DesktopVideoAgentEpisode {
+  episodeId: string
+  state: "running" | "finished" | "failed" | "cancelled" | "stopped"
+  repo: string
+  slug: string
+  engine: "local" | "frontier"
+  fallback: { reason: string; detail: string; atTurn: number } | null
+  turns: number
+  toolCalls: number
+  escalations: number
+  startedAt: number
+  metrics?: Record<string, unknown>
+  error?: { code: string; message: string }
+}
+
+export interface DesktopVideoAgentStatus {
+  settings: DesktopVideoAgentSettings
+  episodes: DesktopVideoAgentEpisode[]
+}
+
+/** An approved storyboard for the local video agent. */
+export interface DesktopVideoStoryboard {
+  title: string
+  repo: string
+  slug: string
+  scenario?: string
+  /** The approved video.json: vo lines, scenes, tts, chrome, music. */
+  manifest: Record<string, unknown>
+  scenes: { name: string; action: string; route?: string }[]
+  strudel?: string
+}
+
 type Call<T> = Promise<DesktopCapabilityResult<T>>
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -340,6 +388,16 @@ export interface DesktopCapabilitiesBridge {
     slug: string,
     title: string
   ): Call<DesktopVideoStudioDelivery>
+  videoStudioAgentStatus?(uid: string): Call<DesktopVideoAgentStatus>
+  videoStudioSetAgentSettings?(
+    uid: string,
+    patch: Partial<DesktopVideoAgentSettings>
+  ): Call<DesktopVideoAgentStatus>
+  videoStudioRunLocal?(
+    uid: string,
+    storyboard: DesktopVideoStoryboard
+  ): Call<DesktopVideoAgentEpisode>
+  videoStudioCancelLocal?(uid: string, episodeId: string): Call<boolean>
   t3Status?(uid: string): Call<DesktopT3Status>
   t3ListThreads?(
     uid: string
