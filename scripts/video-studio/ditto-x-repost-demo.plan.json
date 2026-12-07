@@ -1,0 +1,528 @@
+[
+  {
+    "tool": "video_sim_start",
+    "args": {
+      "repo": "ditto-assistant/ditto-app",
+      "scenario": "x-repost-demo"
+    }
+  },
+  {
+    "tool": "video_sim_snapshot",
+    "args": {
+      "simId": "${simId}",
+      "route": "/?demo"
+    }
+  },
+  {
+    "tool": "video_manifest_update",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "jsonPatch": [
+        {
+          "op": "add",
+          "path": "/slug",
+          "value": "ditto-x-repost"
+        },
+        {
+          "op": "add",
+          "path": "/output",
+          "value": "ditto-x-repost-demo.mp4"
+        },
+        {
+          "op": "add",
+          "path": "/bpm",
+          "value": 92
+        },
+        {
+          "op": "add",
+          "path": "/tts",
+          "value": {
+            "provider": "kokoro",
+            "kokoroVoice": "af_heart",
+            "kokoroSpeed": 1.0
+          }
+        },
+        {
+          "op": "add",
+          "path": "/vo",
+          "value": {
+            "s1_ask": "Maya just shipped an update, and she wants to announce it on X. She asks Ditto to write the post and publish it from her account.",
+            "s2_draft": "Ditto drafts a short post that fits the limit. Nothing goes out yet. Posting to X waits for her approval.",
+            "s3_approve": "She reads the draft and approves it, and Ditto posts it from her account.",
+            "s4_share": "Then she asks Ditto to share the post in her launch chats on Discord, Telegram, Google Messages and WhatsApp.",
+            "s5_review": "Ditto finds the chats and writes a short message for each one. Every message gets its own card, and she can edit any of them before it goes.",
+            "s6_send": "She sends them one at a time. Each card shows where its message landed."
+          }
+        },
+        {
+          "op": "add",
+          "path": "/chrome",
+          "value": {
+            "ditto": {
+              "tabs": [
+                {
+                  "icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%2322b8cf'/%3E%3Ccircle cx='5.5' cy='7' r='1.3' fill='white'/%3E%3Ccircle cx='10.5' cy='7' r='1.3' fill='white'/%3E%3C/svg%3E",
+                  "title": "Ditto"
+                }
+              ],
+              "active": 0,
+              "url": "app.heyditto.ai"
+            }
+          }
+        },
+        {
+          "op": "add",
+          "path": "/music",
+          "value": {
+            "file": "audio/music.wav",
+            "gainDb": -20,
+            "loop": true,
+            "loopBars": {
+              "bpm": 92,
+              "beatsPerBar": 4
+            },
+            "fadeIn": 1.5,
+            "fadeOut": 3
+          }
+        },
+        {
+          "op": "add",
+          "path": "/scenes",
+          "value": [
+            {
+              "name": "s1_ask",
+              "vo": "s1_ask",
+              "voOffset": 0.4,
+              "chrome": "ditto"
+            },
+            {
+              "name": "s2_draft",
+              "vo": "s2_draft",
+              "voOffset": 0.3,
+              "chrome": "ditto"
+            },
+            {
+              "name": "s3_approve",
+              "vo": "s3_approve",
+              "voOffset": 0.3,
+              "chrome": "ditto"
+            },
+            {
+              "name": "s4_share",
+              "vo": "s4_share",
+              "voOffset": 0.3,
+              "chrome": "ditto"
+            },
+            {
+              "name": "s5_review",
+              "vo": "s5_review",
+              "voOffset": 0.3,
+              "chrome": "ditto"
+            },
+            {
+              "name": "s6_send",
+              "vo": "s6_send",
+              "voOffset": 0.3,
+              "chrome": "ditto"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "scene": "s1_ask",
+      "steps": [
+        {
+          "url": "/?demo",
+          "show": "app.heyditto.ai"
+        },
+        {
+          "hold": 1400
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Ditto actions for Ditto"
+          },
+          "ms": 700
+        },
+        {
+          "click": {
+            "role": "menuitem",
+            "name": "New chat"
+          },
+          "ms": 500
+        },
+        {
+          "hold": 900
+        },
+        {
+          "type": "Write a short X post announcing Northstar Notes 2.0 and post it from my account.",
+          "into": {
+            "role": "textbox",
+            "name": "Message Ditto"
+          },
+          "min": 18,
+          "max": 42
+        },
+        {
+          "hold": 500
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send message"
+          },
+          "ms": 700
+        },
+        {
+          "ev": "send"
+        },
+        {
+          "hold": 600
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "scene": "s2_draft",
+      "steps": [
+        {
+          "hold": 3600
+        },
+        {
+          "ev": "card"
+        },
+        {
+          "hold": 3400
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "scene": "s3_approve",
+      "steps": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve"
+          },
+          "ms": 800
+        },
+        {
+          "hold": 1300
+        },
+        {
+          "ev": "success"
+        },
+        {
+          "hold": 2200
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "scene": "s4_share",
+      "steps": [
+        {
+          "type": "Nice. Share the post to my launch chats on Discord, Telegram, Google Messages and WhatsApp.",
+          "into": {
+            "role": "textbox",
+            "name": "Message Ditto"
+          },
+          "min": 18,
+          "max": 42
+        },
+        {
+          "hold": 400
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send message"
+          },
+          "ms": 700
+        },
+        {
+          "ev": "send"
+        },
+        {
+          "hold": 1800
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "scene": "s5_review",
+      "steps": [
+        {
+          "hold": 2600
+        },
+        {
+          "scroll": {
+            "role": "heading",
+            "name": "#beta-testers"
+          },
+          "block": "center"
+        },
+        {
+          "hold": 1500
+        },
+        {
+          "scroll": {
+            "role": "heading",
+            "name": "Northstar Team"
+          },
+          "block": "center"
+        },
+        {
+          "hold": 1500
+        },
+        {
+          "scroll": {
+            "role": "heading",
+            "name": "Rivera Family"
+          },
+          "block": "center"
+        },
+        {
+          "hold": 1500
+        },
+        {
+          "scroll": {
+            "role": "heading",
+            "name": "#announcements"
+          },
+          "block": "start"
+        },
+        {
+          "hold": 1200
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "scene": "s6_send",
+      "steps": [
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "scroll": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "block": "center"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          },
+          "ms": 450
+        },
+        {
+          "hold": 350
+        },
+        {
+          "ev": "success"
+        },
+        {
+          "scroll": {
+            "text": "That's 7 messages"
+          },
+          "block": "end"
+        },
+        {
+          "hold": 2500
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_record",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "simId": "${simId}"
+    }
+  },
+  {
+    "tool": "video_voice_render",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app"
+    }
+  },
+  {
+    "tool": "video_music_render",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "strudel": "setcpm(92/4)\nstack(\n  note(\"<[d3,f3,a3,c4] [bb2,d3,f3,a3] [f2,a2,c3,e3] [c3,e3,g3,b3]>\").s(\"triangle\").lpf(1500).attack(0.25).release(1.4).gain(0.2),\n  note(\"<d2 bb1 f1 c2>\").s(\"sine\").gain(0.38),\n  note(\"[a4 ~ d5 ~]*2\").s(\"sine\").gain(0.05).delay(0.3)\n)"
+    },
+    "continueOnError": true
+  },
+  {
+    "tool": "video_cut_build",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app"
+    }
+  },
+  {
+    "tool": "video_cut_qa",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app"
+    },
+    "continueOnError": true
+  },
+  {
+    "tool": "video_cut_inspect",
+    "args": {
+      "slug": "ditto-x-repost",
+      "repo": "ditto-assistant/ditto-app",
+      "at": "scenes"
+    }
+  }
+]
