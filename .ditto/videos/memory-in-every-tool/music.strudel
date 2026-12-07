@@ -1,0 +1,95 @@
+// "Recall Loop": score for Ditto: Memory in every tool (v4)
+// IDM in D minor, 5/4 at 96 bpm (one cycle = one 5/4 bar = 3.125 s),
+// eighths grouped 3+3+2+2. Chopped Amen (dirt amencutup) and a re-sliced
+// breaks125, glitch clicks, an FM-bell arp, a dark pad and a sine sub.
+//
+// Bars (0-based). video.json's music.alignBar puts bar 14 (1-based), b13,
+// on s5_search, the moment the agent comes back connected.
+//   b0–1   logo + intro        granular blips, pad swells in
+//   b2–4   s1 "explain again"  broken: glitch ticks, hats, no kick, low drone
+//   b5–11  s2–s4 settings      filtered chopped break, bass, pad moves
+//   b12    s4 "connected"      stutter fill, break gates out into the drop
+//   b13–17 s5–s6 agent knows   full break, kick, open arp
+//   b18–20 s7 other tool       still full, arp thins
+//   b21+   outro               drums out, pad + bells ring under the logo
+// @samples dirt
+// @meter 5/4
+// @mix {"orbits":{"2":{"exciter":{"from":40,"to":150,"amount":0.6,"mix":0.7}}}}
+setcpm(96 / 5)
+
+const N = 28
+const bars = (f) => mini('<' + Array.from({ length: N }, (_, b) => f(b)).join(' ') + '>')
+const during = (lo, hi) => bars((b) => (b >= lo && b < hi ? 1 : 0))
+
+// ---------------------------------------------------------------- harmony
+// Dm9 → Bb^7 → Gm9 → A7b13, one bar each; the outro rests on Dm9.
+const prog = ['Dm9', 'Bb^7', 'Gm9', 'A7b13']
+const chordAt = (b) => (b >= 21 ? 'Dm9' : prog[b % 4])
+const roots = ['d2', 'bb1', 'g1', 'a1']
+const rootAt = (b) => (b >= 21 ? 'd2' : roots[b % 4])
+
+// ---------------------------------------------------------------- drums
+// Break lowpass per bar: next-room through the settings scenes, open at the drop.
+const breakLpf = bars((b) => (b < 5 ? 500 : b < 8 ? 900 : b < 10 ? 1400 : b < 12 ? 2200 : b < 13 ? 3200 : 14000))
+
+// Chopped Amen, 10 eighth slots, re-ordered 3+3+2+2.
+const amen = s("amencutup")
+  .n("<[0 3 6 1 4 7 8 2 12 15] [0 ~ 6 1 [4 5] 7 8 ~ [12 13] 15] [0 3 6 1 4 ~ 8 2 [12 12] 15] [0 3 ~ 1 4 7 [8 9] 2 12 [15 14]]>")
+  .speed("1 1 1 1 1 1 1 1 1 [1 -1]")
+  .gain(0.55)
+// A second layer: breaks125 re-sliced, darker and slower.
+const slices = s("breaks125").fit().slice(10, "<[0 ~ 2 3 ~ 5 6 ~ 8 9] [0 1 ~ 3 4 ~ 6 7 ~ [9 9]]>").speed(0.94).hpf(600).gain(0.32)
+// Kick that locks the 3+3+2+2 grouping.
+// Sub-only, so the break keeps the one attack.
+const kick = s("bd ~ ~ bd ~ ~ bd ~ bd ~").n(3).gain(0.6).lpf(140)
+// Glitch ticks and hats: the "broken" layer.
+const ticks = s("glitch*20").n("<[0 3 1 5 2 7 4 6]>").gain("[0.32 0.1 0.18 0.1 0.26 0.12 0.1 0.2 0.12 0.1]*2")
+  .hpf(3000).degradeBy(0.35).pan(sine.slow(3))
+const hats = s("hh*10").n(2).gain("0.42 0.16 0.26 0.42 0.16 0.26 0.4 0.18 0.36 0.18").hpf(6000)
+// Stutter fill at the end of b12: the break gates out into the drop.
+const fill = s("amencutup*20").n("<[3 3 3 3 3 3 3 3 6 6 6 6 9 9 9 9 12 12 12 12]>")
+  .gain(saw.range(0.25, 0.75)).speed(saw.range(1, 1.6)).hpf(saw.range(200, 2000))
+
+const drums = stack(
+  ticks.mask(during(2, 21)).gain(bars((b) => (b < 5 ? 0.9 : 0.6))),
+  hats.mask(during(5, 21)).gain(bars((b) => (b < 13 ? 0.55 : 0.8))),
+  amen.mask(during(5, 12)),
+  amen.mask(during(13, 21)),
+  slices.mask(during(13, 21)),
+  kick.mask(during(13, 21)),
+  kick.s("rim").hpf(2000).lpf(5000).gain(0.12).mask(during(13, 21)),
+  fill.mask(during(12, 13))
+).lpf(breakLpf).room(0.12).roomsize(0.9).postgain(0.75)
+
+// ---------------------------------------------------------------- tonal
+const pad = chord(bars(chordAt)).voicing()
+  .s("sawtooth").attack(0.8).release(2.5).lpf(bars((b) => (b < 2 ? 500 : b < 13 ? 900 : b < 21 ? 1500 : 800)))
+  .gain(bars((b) => (b < 1 ? 0.06 : b < 13 ? 0.11 : b < 21 ? 0.12 : 0.13)))
+  .hpf(160).room(0.6).roomsize(4)
+
+// Sine sub following the root, 3+3+2+2.
+const bass = note(bars(rootAt)).struct("x ~ ~ x ~ ~ x ~ x ~")
+  .s("sine").decay(0.35).sustain(0.3).release(0.1).lpf(240).gain(0.55)
+  .superimpose((x) => x.add(note(12)).s("triangle").gain(0.3).hpf(250))
+
+// FM-bell arp over D minor, odd length (7 notes in 10 slots) so it slips against the bar.
+const arp = n("0 4 7 9 11 7 4".slow(0.7)).scale("D4:minor")
+  .s("triangle").fm(2.5).fmh(3.01).decay(0.18).sustain(0).lpf(3600)
+  .delay(0.32).delaytime(3 / 20).delayfeedback(0.42)
+  .gain(bars((b) => (b < 13 ? 0 : b < 18 ? 0.3 : b < 21 ? 0.2 : 0)))
+  .pan(sine.slow(2).range(0.3, 0.7))
+
+// Granular blips: tiny sine grains on chord tones, scattered.
+const blips = n("[0 ~ 7 ~ ~ 11 ~ ~ 4 ~ ~ 9 ~ ~ ~ 14 ~ 2 ~ ~]").scale("D5:minor")
+  .s("sine").attack(0.002).decay(0.05).sustain(0).hpf(900)
+  .degradeBy(0.3).delay(0.4).delaytime(1 / 20).delayfeedback(0.5)
+  .gain(bars((b) => (b < 2 ? 0.32 : b < 5 ? 0.2 : b < 21 ? 0.12 : 0.26)))
+  .pan(rand)
+
+stack(
+  drums.orbit(1),
+  bass.mask(during(5, 21)).orbit(2),
+  pad.orbit(3),
+  arp.orbit(4),
+  blips.orbit(4)
+)

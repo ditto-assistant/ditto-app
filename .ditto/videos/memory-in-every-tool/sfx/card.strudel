@@ -1,0 +1,6 @@
+// Card/tool call: a single soft FM bell on NOTE with two trailing grains.
+setcpm(60)
+stack(
+  note("[NOTE ~ ~ ~ ~ ~ ~ ~]").s("triangle").fm(1.5).fmh(2).decay(0.45).sustain(0).gain(0.3).room(0.3),
+  n("[~ ~ 4 ~ 7 ~ ~ ~]").scale("D5:minor").s("sine").attack(0.001).decay(0.03).sustain(0).gain(0.1)
+)

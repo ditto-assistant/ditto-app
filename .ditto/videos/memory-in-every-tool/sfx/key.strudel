@@ -1,0 +1,6 @@
+// Soft key click: a short noise tick with a tiny sine grain on NOTE (D minor).
+setcpm(60)
+stack(
+  s("white").attack(0.001).decay(0.009).sustain(0).hpf(2500).lpf(7000).gain(0.5),
+  note("NOTE").s("sine").attack(0.001).decay(0.03).sustain(0).gain(0.18)
+)

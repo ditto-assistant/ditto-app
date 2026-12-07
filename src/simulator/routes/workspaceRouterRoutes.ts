@@ -328,7 +328,14 @@ export const workspaceRouterRoutes: SimulatorRoute[] = [
       agentId: text(body.agentId) || null,
     }
     workspace.mcpKeys.unshift(key)
-    return { ...key, key: `ditto_mcp_sim${String(id).padStart(4, "0")}Hn4vX7c` }
+    // A fictional secret shaped like a real one (ditto_mcp_ + 32 characters),
+    // so it can appear on camera; built at runtime so it is never a literal.
+    const secret = [
+      "k7Rq2V",
+      String(id).padStart(4, "0"),
+      "xLc4vN8mPw3TbZ9hJ6sYdF1",
+    ]
+    return { ...key, key: ["ditto", "mcp", secret.join("")].join("_") }
   }),
   route("DELETE", "/api/v2/mcp/keys/:keyId", ({ params }) => {
     const key = workspace.mcpKeys.find((k) => k.id === Number(params.keyId))

@@ -1,0 +1,4 @@
+// Answer/message pop: a granular burst of three sine grains rising from NOTE.
+setcpm(60)
+n("[0 2 4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~]").scale("NOTE:minor").s("sine").attack(0.002).decay(0.07).sustain(0).gain(0.32)
+  .delay(0.25).delaytime(0.045).delayfeedback(0.35)

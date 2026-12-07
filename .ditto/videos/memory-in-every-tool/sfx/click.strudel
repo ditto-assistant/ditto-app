@@ -1,0 +1,7 @@
+// Mouse click: a muted glitch tick plus a low grain on NOTE.
+// @samples dirt
+setcpm(60)
+stack(
+  s("glitch").n(SEED).begin(0).end(0.05).hpf(1200).lpf(6000).gain(0.4),
+  note("NOTE").s("sine").attack(0.001).decay(0.04).sustain(0).gain(0.25)
+)

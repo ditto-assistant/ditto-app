@@ -1,0 +1,7 @@
+// Success chime: FM bell on two chord tones of Dm9 (NOTE, then a fifth up), with grain shimmer.
+setcpm(60)
+stack(
+  note("[NOTE ~ ~ ~ ~ ~ ~ ~]").s("triangle").fm(2.5).fmh(3.01).decay(0.7).sustain(0).gain(0.32).room(0.4),
+  note("[~ NOTE ~ ~ ~ ~ ~ ~]").add(note(7)).s("triangle").fm(2.5).fmh(3.01).decay(0.6).sustain(0).gain(0.24).room(0.4),
+  n("[~ 7 ~ 9 ~ 11 ~ ~]").scale("D6:minor").s("sine").attack(0.001).decay(0.03).sustain(0).gain(0.08)
+)

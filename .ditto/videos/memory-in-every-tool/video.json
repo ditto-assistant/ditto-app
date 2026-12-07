@@ -1,0 +1,159 @@
+{
+  "slug": "memory-in-every-tool",
+  "output": "Ditto-Memory-in-Every-Tool.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "bpm": 92,
+  "tts": {
+    "provider": "kokoro",
+    "kokoroVoice": "af_bella",
+    "kokoroSpeed": 1.05,
+    "voiceId": "g7LVvkPWALzPxOQbF6OE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.45,
+    "similarity": 0.75,
+    "style": 0.15,
+    "speed": 1
+  },
+  "vo": {
+    "s1_before": "New session, same questions. Your coding agent doesn't know your stack, your money rules, or how you run tests. So you explain it all. Again.",
+    "s3_pick": "Use Ditto in other apps works with any M C P client, like Claude Code, Cursor or Codex. Pick yours.",
+    "s4_key": "Create a key, and it drops right into a one-line setup command. Copy it, run it once, and you're connected.",
+    "s5_search": "Now ask the same thing. Before it writes a line, the agent searches your Ditto memory.",
+    "s6_answer": "Your stack. Cents, not floats. The thirty-day refund rule. Your test command. It's all there, so it gets straight to work.",
+    "s7_other": "Switch tools tomorrow, and it's the same memory. One memory, shared across every AI tool you use.",
+    "s8_outro": "Ditto. Tell it once.",
+    "s2_settings": "But Ditto already knows, because you've told it in past chats. So in Ditto's settings, open Connectors."
+  },
+  "captions": {
+    "s6_answer": "Your stack. Cents, not floats. The 30-day refund rule. Your test command. It's all there, so it gets straight to work.",
+    "s3_pick": "\"Use Ditto in other apps\" works with any MCP client, like Claude Code, Cursor or Codex. Pick yours."
+  },
+  "outroVo": "s8_outro",
+  "outroVoOffset": 1.4,
+  "chrome": {
+    "terminal": {
+      "app": "zsh — coding agent"
+    },
+    "panel": {
+      "app": "editor — agent panel"
+    },
+    "ditto": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Settings · Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/ditto-mcp"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_before",
+      "vo": "s1_before",
+      "voOffset": 1.6,
+      "chrome": "terminal"
+    },
+    {
+      "name": "s2_settings",
+      "vo": "s2_settings",
+      "voOffset": 0.4,
+      "chrome": "ditto"
+    },
+    {
+      "name": "s3_pick",
+      "vo": "s3_pick",
+      "voOffset": 0.3,
+      "chrome": "ditto"
+    },
+    {
+      "name": "s4_key",
+      "vo": "s4_key",
+      "voOffset": 0.3,
+      "chrome": "ditto"
+    },
+    {
+      "name": "s5_search",
+      "vo": "s5_search",
+      "voOffset": 0.4,
+      "chrome": "terminal"
+    },
+    {
+      "name": "s6_answer",
+      "vo": "s6_answer",
+      "voOffset": 0.3,
+      "chrome": "terminal"
+    },
+    {
+      "name": "s7_other",
+      "vo": "s7_other",
+      "voOffset": 0.4,
+      "chrome": "panel"
+    }
+  ],
+  "music": {
+    "file": "audio/music.wav",
+    "duckDb": -9,
+    "voiceEq": true,
+    "fadeIn": 1,
+    "fadeOut": 3,
+    "alignBar": {
+      "bpm": 96,
+      "beatsPerBar": 5,
+      "bar": 14,
+      "at": "s5_search"
+    },
+    "cues": [
+      {
+        "at": "s1_before",
+        "gainDb": -2,
+        "ramp": 1
+      },
+      {
+        "at": "s2_settings",
+        "gainDb": 0,
+        "ramp": 1.5
+      },
+      {
+        "at": "s5_search",
+        "ramp": 0.3,
+        "gainDb": 0.5
+      },
+      {
+        "at": "s7_other",
+        "gainDb": 0,
+        "ramp": 1.5
+      }
+    ],
+    "gainDb": -15
+  },
+  "sfx": {
+    "gainDb": -5,
+    "normalize": "per-file",
+    "intro": {
+      "notes": [
+        "D5",
+        "A5"
+      ],
+      "shimmer": true
+    },
+    "types": {
+      "key": {
+        "gainDb": -5,
+        "maxRate": 14
+      },
+      "click": {
+        "gainDb": -2
+      },
+      "card": {
+        "gainDb": -3
+      },
+      "success": {
+        "gainDb": -2
+      }
+    },
+    "kit": "sfxkit/"
+  }
+}

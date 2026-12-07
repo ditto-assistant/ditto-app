@@ -1,0 +1,199 @@
+<!doctype html>
+<!--
+  A generic, fictional terminal coding agent for the "memory in every tool"
+  demo. It is no real product: no logo, no product name, its own layout.
+  The recorder drives it through window.term (see record.ts).
+
+  ?look=panel gives the second tool: an editor's agent side panel, so the
+  last scene reads as a different app sharing the same Ditto memory.
+
+  Tool calls and results mirror the backend's real MCP tool: search_memories
+  (pkg/mcp/server.go: queries, limit) returning {"memories": [...]} with each
+  memory's id, title, summary, source and timestamp (pkg/mcp/tools.go,
+  memorystore/types.Memory). Every project, fact and id is fictional.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap");
+  :root {
+    --bg: #0f1115; --fg: #d7dbe3; --dim: #7b8394; --faint: #4b5262;
+    --accent: #6fd3c4; --user: #f2c46d; --tool: #9aa8ff; --ok: #7fd1a3; --line: #262a33;
+  }
+  html, body { margin: 0; width: 1600px; height: 900px; overflow: hidden; background: var(--bg); color: var(--fg); }
+  body { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 20px; line-height: 31px; }
+  .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 26px 40px 22px; box-sizing: border-box; }
+  .banner { border: 1px solid #2c3340; border-radius: 10px; padding: 12px 18px; display: flex; gap: 28px; align-items: center; color: var(--dim); font-size: 17px; }
+  .banner b { color: var(--fg); font-weight: 600; letter-spacing: .02em; }
+  .banner .glyph { color: var(--accent); font-size: 20px; }
+  .banner .mcp { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+  .banner .mcp i { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); display: inline-block; }
+  .banner .mcp.on i { background: var(--ok); box-shadow: 0 0 8px rgba(127, 209, 163, .7); }
+  .banner .mcp.on span { color: var(--ok); }
+  .log { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 10px 2px 8px; min-height: 0; }
+  .log > div { white-space: pre-wrap; word-break: break-word; }
+  .turn { margin-top: 18px; }
+  .user { color: var(--user); }
+  .user::before { content: "› "; color: var(--user); }
+  .say { color: var(--fg); }
+  .say .bul { color: var(--accent); }
+  .say code, .tool code { color: #e8a0ff; }
+  .say strong { color: #fff; font-weight: 600; }
+  .note { color: var(--dim); font-style: normal; }
+  .spin { color: var(--dim); }
+  .spin::before { content: "◌ "; color: var(--accent); }
+  .tool { border-left: 2px solid var(--tool); padding: 4px 0 4px 16px; margin-top: 14px; }
+  .tool .hd { color: var(--tool); font-weight: 600; }
+  .tool .hd span { color: var(--dim); font-weight: 400; }
+  .tool .args { color: var(--dim); }
+  .tool .args em { color: #c9d1ff; font-style: normal; }
+  .tool .res { color: var(--ok); margin-top: 4px; }
+  .mem { display: grid; grid-template-columns: 36px 1fr auto; column-gap: 6px; color: var(--fg); }
+  .mem .k { color: var(--faint); }
+  .mem .m { color: var(--dim); font-size: 16px; }
+  .edit { color: var(--ok); margin-top: 12px; }
+  .edit::before { content: "✎ "; }
+  .input { border: 1px solid #2c3340; border-radius: 10px; padding: 12px 18px; display: flex; align-items: center; min-height: 28px; }
+  .input .p { color: var(--accent); margin-right: 12px; }
+  .input .ph { color: var(--faint); }
+  .caret { display: inline-block; width: 10px; height: 22px; background: var(--fg); vertical-align: -4px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .fade { animation: in .22s ease-out both; }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  /* ?look=panel: an editor with an agent side panel. */
+  body.panel { font-size: 18px; line-height: 28px; }
+  body.panel .wrap { display: none; }
+  .ide { position: absolute; inset: 0; display: none; }
+  body.panel .ide { display: flex; }
+  .ide .files { width: 250px; background: #14161b; border-right: 1px solid var(--line); padding: 18px 0; font-family: Inter, sans-serif; font-size: 14px; color: var(--dim); }
+  .ide .files div { padding: 5px 22px; }
+  .ide .files .on { background: #1d2129; color: var(--fg); }
+  .ide .files .dir { color: var(--fg); font-weight: 500; }
+  .ide .code { flex: 1; background: #101216; padding: 18px 0; font-size: 15px; line-height: 25px; color: #a9b1c1; overflow: hidden; }
+  .ide .code .ln { display: inline-block; width: 52px; text-align: right; padding-right: 18px; color: var(--faint); }
+  .ide .code .kw { color: #c792ea; } .ide .code .s { color: #c3e88d; } .ide .code .c { color: var(--faint); } .ide .code .f { color: #82aaff; }
+  .ide .side { width: 760px; background: var(--bg); border-left: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 26px 20px; box-sizing: border-box; }
+  .ide .side .title { font-family: Inter, sans-serif; font-size: 14px; color: var(--dim); display: flex; gap: 10px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .ide .side .title b { color: var(--fg); font-weight: 600; }
+  .ide .side .title .mcp { margin-left: auto; display: flex; gap: 8px; align-items: center; color: var(--ok); }
+  .ide .side .title .mcp i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px rgba(127, 209, 163, .7); display: inline-block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <span class="glyph">◆</span><b>coding agent</b><span id="cwd">~/code/larkspur</span>
+    <span class="mcp" id="mcp"><i></i><span id="mcpText">no MCP servers</span></span>
+  </div>
+  <div class="log" id="log"></div>
+  <div class="input" id="inputBox"><span class="p">›</span><span id="in"></span><span class="caret"></span></div>
+</div>
+
+<div class="ide">
+  <div class="files">
+    <div class="dir">larkspur</div>
+    <div>&nbsp;&nbsp;cmd</div>
+    <div class="dir">&nbsp;&nbsp;db</div>
+    <div class="on">&nbsp;&nbsp;&nbsp;&nbsp;0042_order_notes.sql</div>
+    <div>&nbsp;&nbsp;&nbsp;&nbsp;0041_refund_audit.sql</div>
+    <div>&nbsp;&nbsp;internal</div>
+    <div>&nbsp;&nbsp;Makefile</div>
+    <div>&nbsp;&nbsp;go.mod</div>
+  </div>
+  <div class="code" id="code"></div>
+  <div class="side">
+    <div class="title"><b>Agent</b><span>· larkspur</span><span class="mcp"><i></i>ditto</span></div>
+    <div class="log" id="log2"></div>
+    <div class="input"><span class="p">›</span><span id="in2"></span><span class="caret"></span></div>
+  </div>
+</div>
+
+<script>
+const P = new URLSearchParams(location.search)
+const panel = P.get("look") === "panel"
+if (panel) document.body.classList.add("panel")
+const $ = (id) => document.getElementById(id)
+const LOG = () => $(panel ? "log2" : "log")
+const IN = () => $(panel ? "in2" : "in")
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+// **bold**, `code`, leading "- " bullets.
+const md = (s) => esc(s)
+  .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+  .replace(/`(.+?)`/g, "<code>$1</code>")
+  .replace(/^- /gm, '<span class="bul">•</span> ')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+function add(cls, html) {
+  const d = document.createElement("div")
+  d.className = cls + " fade"
+  d.innerHTML = html
+  LOG().appendChild(d)
+  return d
+}
+
+// The migration file shown in the editor look.
+$("code").innerHTML = [
+  ['<span class="c">-- 0042_order_notes.sql</span>'],
+  ['<span class="kw">ALTER TABLE</span> orders'],
+  ['  <span class="kw">ADD COLUMN</span> gift_note <span class="kw">text</span>;'],
+  [''],
+  ['<span class="c">-- TODO: drop orders.legacy_note</span>'],
+].map(([l], i) => `<div><span class="ln">${i + 1}</span>${l}</div>`).join("")
+
+let buf = ""
+window.term = {
+  connect(on) {
+    $("mcp").classList.toggle("on", on)
+    $("mcpText").textContent = on ? "ditto · connected" : "no MCP servers"
+  },
+  type(ch) { buf += ch; IN().textContent = buf },
+  submit() {
+    const text = buf
+    buf = ""
+    IN().textContent = ""
+    add("user turn", esc(text))
+  },
+  think(text = "thinking…") { return add("spin", esc(text)) },
+  unthink() { LOG().querySelectorAll(".spin").forEach((e) => e.remove()) },
+  // A search_memories call as the agent shows it.
+  tool(name, args) {
+    const a = Object.entries(args).map(([k, v]) => `${k}: <em>${esc(JSON.stringify(v))}</em>`).join("  ")
+    const d = add("tool", `<div class="hd">ditto · ${esc(name)} <span>(MCP)</span></div><div class="args">${a}</div>`)
+    d.id = "lastTool"
+    return true
+  },
+  // memories: [{title, meta}] from the result's memories[].
+  async result(summary, memories, gap = 260) {
+    const t = $("lastTool")
+    t.removeAttribute("id")
+    const r = document.createElement("div")
+    r.className = "res fade"
+    r.textContent = "↳ " + summary
+    t.appendChild(r)
+    for (const [i, m] of memories.entries()) {
+      await sleep(gap)
+      const row = document.createElement("div")
+      row.className = "mem fade"
+      row.innerHTML = `<span class="k">${i + 1}.</span><span>${esc(m.title)}</span><span class="m">${esc(m.meta)}</span>`
+      t.appendChild(row)
+    }
+  },
+  // Streams text word by word, as a model would.
+  async say(text, wordMs = 70) {
+    const d = add("say turn", "")
+    const words = text.split(/(\s+)/)
+    let acc = ""
+    for (const w of words) {
+      acc += w
+      d.innerHTML = md(acc)
+      if (w.trim()) await sleep(wordMs)
+    }
+  },
+  edit(text) { add("edit", esc(text)) },
+  note(text) { add("note", esc(text)) },
+  clear() { LOG().innerHTML = "" },
+}
+</script>
+</body>
+</html>
