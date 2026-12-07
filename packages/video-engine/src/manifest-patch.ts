@@ -339,6 +339,18 @@ export function validateManifest(
         errors.push(`${at}/${k} must be a number`)
       }
     }
+    // An app route the recorder opens before the scene starts recording, so
+    // the page load stays off camera (a `url` step records the reload).
+    if (
+      sc.route !== undefined &&
+      (typeof sc.route !== "string" ||
+        !sc.route.startsWith("/") ||
+        sc.route.startsWith("//") ||
+        /[\s\\]/.test(sc.route) ||
+        sc.route.length > 2000)
+    ) {
+      errors.push(`${at}/route must be an app path starting with /`)
+    }
     const c = sc.chrome
     if (c === undefined) return
     const names =
