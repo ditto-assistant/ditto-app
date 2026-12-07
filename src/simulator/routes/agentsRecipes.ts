@@ -622,11 +622,11 @@ function advance(run: RecipeRun) {
         toolName: gated,
         toolCallId: `sim-recipe-call-${actionCounter}`,
         args: {
-          to: "priya@northstarlabs.ai",
+          to: "priya@northstar.example",
           subject: `${recipe.name}: update`,
           body: "Hi Priya, the workflow finished its review. Two items need your eyes this week.",
         },
-        summary: "Email the review to priya@northstarlabs.ai",
+        summary: "Email the review to priya@northstar.example",
         status: "pending",
         createdAt: finishedAt,
         resolvedAt: null,
