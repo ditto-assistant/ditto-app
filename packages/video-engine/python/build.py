@@ -128,12 +128,24 @@ else:
               "[bg][vm]overlay=160:118:shortest=0[c0]"]
         for i, (a, b, c) in enumerate(segs):
             fc.append(f"[c{i}][{3 + i}:v]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[c{i + 1}]")
-        fc.append(f"[c{len(segs)}]format=yuv420p[out]")
+        last = f"c{len(segs)}"
+        # A beta lower-third (scenes[].lowerThird) is burned in for the whole
+        # scene; render it with the chrome stage first.
+        lt = audio.lower_third(sc)
+        if lt:
+            lt_png = CH / f"lower-third-{name}.png"
+            if not lt_png.exists():
+                sys.exit(f"build: {name} has a lowerThird but {lt_png} is missing; run the chrome stage first")
+            inputs += ["-loop", "1", "-i", str(lt_png)]
+            fc.append(f"[{last}][{3 + len(segs)}:v]overlay=0:0[lt]")
+            last = "lt"
+        fc.append(f"[{last}]format=yuv420p[out]")
         outf = TMP / f"{name}.mp4"
         run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[out]",
              "-t", f"{total:.3f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", str(outf)])
         files.append(outf)
-        timeline.append({"scene": name, "start": t, "dur": total, "events": events, "vo": vo, "vo_off": off})
+        timeline.append({"scene": name, "start": t, "dur": total, "events": events, "vo": vo, "vo_off": off,
+                         **({"lowerThird": lt} if lt else {})})
         print(f"{name:<14} start {t:6.2f}  dur {total:5.2f}  (vo pad {pad:.2f})")
         t += total
     MAIN_END = t
