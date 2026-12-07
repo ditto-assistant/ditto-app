@@ -3345,6 +3345,12 @@ const handleSimulatorRequest = (
       body: { deleted: true },
     }
   }
+  // Every app boot reports its browser environment. Answered here so the
+  // simulator never sends it to the real API, and so a recorder that blocks
+  // external hosts does not leave it in flight (sim ready() would time out).
+  if (method === "PUT" && path === "/api/v5/desktop/egress/environment") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
   if (method === "GET" && path === "/api/v5/desktop/security-keys/status") {
     return {
       handled: true,
