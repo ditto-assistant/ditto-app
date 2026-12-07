@@ -36,6 +36,7 @@ Thursday night to Monday morning. Everything below is walkable from the casita u
 - **Morning:** Monte Albán before the crowds. Allow two hours.
 - **Afternoon:** Hierve el Agua. Swimsuits under clothes.
 - **Dinner:** Mole negro, our one fancy meal (8:30 pm, under Maya).
+- **After:** Early night. Sunday starts slow.
 
 ## Sunday: slow day
 
