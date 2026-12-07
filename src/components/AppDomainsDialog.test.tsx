@@ -1,15 +1,42 @@
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { describe, expect, it, vi } from "vitest"
-import { type AppDomainsResponse, listAppDomains } from "@/api/appDomains"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  addAppDomain,
+  type AppDomainsResponse,
+  applyCloudflareDomainDNS,
+  listAppDomains,
+} from "@/api/appDomains"
 import AppDomainsDialog from "./AppDomainsDialog"
 
 vi.mock("@/api/appDomains", async (original) => ({
   ...(await original<typeof import("@/api/appDomains")>()),
   listAppDomains: vi.fn(),
+  addAppDomain: vi.fn(),
+  applyCloudflareDomainDNS: vi.fn(),
 }))
 
+function renderDialog(projectName = "App Domains Pilot") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <AppDomainsDialog
+        open
+        onClose={() => {}}
+        projectName={projectName}
+        target={{ userId: "owner", kgID: "", projectDir: "pilot" }}
+      />
+    </QueryClientProvider>
+  ))
+}
+
 describe("AppDomainsDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
   it("links only Live hostnames while keeping the setup controls available", async () => {
     const host = (
       name: string,
@@ -35,20 +62,8 @@ describe("AppDomainsDialog", () => {
       edgeConfigured: true,
     }
     vi.mocked(listAppDomains).mockResolvedValue(response)
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
 
-    render(() => (
-      <QueryClientProvider client={client}>
-        <AppDomainsDialog
-          open
-          onClose={() => {}}
-          projectName="Pilot"
-          target={{ userId: "owner", kgID: "", projectDir: "pilot" }}
-        />
-      </QueryClientProvider>
-    ))
+    renderDialog("Pilot")
 
     const live = await screen.findByRole("link", { name: "live.example.com" })
     expect(live).toHaveAttribute("href", "https://live.example.com")
@@ -57,5 +72,212 @@ describe("AppDomainsDialog", () => {
     expect(screen.queryByRole("link", { name: "dns.example.com" })).toBeNull()
     expect(screen.queryByRole("link", { name: "tls.example.com" })).toBeNull()
     expect(screen.getAllByRole("button", { name: "Check" })).toHaveLength(2)
+  })
+
+  it("offers one-click free heyditto.app suggestion and claims with .heyditto.app suffix", async () => {
+    const response: AppDomainsResponse = {
+      platformDomain: "heyditto.app",
+      cnameTarget: "cname.heyditto.app",
+      allowance: {
+        planName: "Free",
+        platformUsed: 0,
+        platformLimit: 3,
+        customUsed: 0,
+        customIncluded: 1,
+        customHardLimit: 100,
+        extraCustomMonthlyCents: 50,
+        canPayExtra: true,
+      },
+      domains: [],
+      maxDomains: 5,
+      edgeConfigured: true,
+    }
+    vi.mocked(listAppDomains).mockResolvedValue(response)
+    vi.mocked(addAppDomain).mockResolvedValue({
+      id: "p1",
+      hostname: "app-domains-pilot.heyditto.app",
+      kind: "platform",
+      status: "active",
+      url: "https://app-domains-pilot.heyditto.app",
+      records: [],
+      createdAt: "2026-12-07T00:00:00Z",
+    })
+
+    renderDialog("App Domains Pilot")
+
+    const useSuggestion = await screen.findByRole("button", {
+      name: /Use app-domains-pilot\.heyditto\.app/i,
+    })
+    fireEvent.click(useSuggestion)
+
+    const claimBtn = screen.getByRole("button", { name: "Claim" })
+    await waitFor(() => {
+      expect(claimBtn).toBeEnabled()
+    })
+    fireEvent.click(claimBtn)
+
+    await waitFor(() => {
+      expect(addAppDomain).toHaveBeenCalledWith(
+        { userId: "owner", kgID: "", projectDir: "pilot" },
+        { subdomain: "app-domains-pilot" }
+      )
+    })
+  })
+
+  it("shows $0.50/mo PAYG confirmation and sends acceptExtraCharge past included custom limit", async () => {
+    const response: AppDomainsResponse = {
+      platformDomain: "heyditto.app",
+      cnameTarget: "cname.heyditto.app",
+      allowance: {
+        planName: "Free",
+        platformUsed: 1,
+        platformLimit: 3,
+        customUsed: 1,
+        customIncluded: 1,
+        customHardLimit: 100,
+        extraCustomMonthlyCents: 50,
+        canPayExtra: true,
+      },
+      domains: [
+        {
+          id: "p1",
+          hostname: "pilot.heyditto.app",
+          kind: "platform",
+          status: "active",
+          url: "https://pilot.heyditto.app",
+          records: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        },
+      ],
+      maxDomains: 5,
+      edgeConfigured: true,
+    }
+    vi.mocked(listAppDomains).mockResolvedValue(response)
+    vi.mocked(addAppDomain).mockResolvedValue({
+      id: "c2",
+      hostname: "extra.omniaura.co",
+      kind: "custom",
+      status: "pending",
+      url: "https://extra.omniaura.co",
+      isPaidExtra: true,
+      records: [],
+      createdAt: "2026-12-07T00:00:00Z",
+    })
+
+    renderDialog("Pilot")
+
+    const customInput = await screen.findByLabelText("Your domain")
+    fireEvent.input(customInput, { target: { value: "extra.omniaura.co" } })
+
+    const addBtn = screen.getByRole("button", { name: "Add ($0.50/mo)" })
+    await waitFor(() => {
+      expect(addBtn).toBeEnabled()
+    })
+    fireEvent.click(addBtn)
+
+    await waitFor(() => {
+      expect(addAppDomain).toHaveBeenCalledWith(
+        { userId: "owner", kgID: "", projectDir: "pilot" },
+        { hostname: "extra.omniaura.co", acceptExtraCharge: true }
+      )
+    })
+  })
+
+  it("shows one-click Domain Connect verify button when onboarded and Cloudflare quick-setup when pending onboarding", async () => {
+    const response: AppDomainsResponse = {
+      platformDomain: "heyditto.app",
+      cnameTarget: "cname.heyditto.app",
+      domains: [
+        {
+          id: "dc-1",
+          hostname: "oneclick.omniaura.co",
+          kind: "custom",
+          status: "pending",
+          url: "https://oneclick.omniaura.co",
+          dnsSetup: {
+            provider: "cloudflare",
+            providerName: "Cloudflare",
+            domainConnectUrl:
+              "https://dash.cloudflare.com/domainconnect/v2/domainTemplates/providers/heyditto.ai/services/app-domain/apply?domain=omniaura.co&host=oneclick&token=t1&key=_dcpubkeyv1&sig=s1",
+            tokenCreateUrl:
+              "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=...",
+          },
+          records: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        },
+        {
+          id: "cf-2",
+          hostname: "tokenflow.omniaura.co",
+          kind: "custom",
+          status: "pending",
+          url: "https://tokenflow.omniaura.co",
+          dnsSetup: {
+            provider: "cloudflare",
+            providerName: "Cloudflare",
+            tokenCreateUrl:
+              "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=dns",
+          },
+          records: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        },
+      ],
+      maxDomains: 5,
+      edgeConfigured: true,
+    }
+    vi.mocked(listAppDomains).mockResolvedValue(response)
+    vi.mocked(applyCloudflareDomainDNS).mockResolvedValue({
+      appliedRecords: 2,
+      domain: {
+        ...response.domains[1]!,
+        status: "provisioning",
+      },
+    })
+
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    renderDialog("Pilot")
+
+    // 1. Domain Connect true 1-click button
+    const oneClickBtn = await screen.findByRole("button", {
+      name: /One-click verify in Cloudflare/i,
+    })
+    fireEvent.click(oneClickBtn)
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining("https://dash.cloudflare.com/domainconnect/"),
+      "_blank",
+      "noopener,noreferrer"
+    )
+    openSpy.mockRestore()
+
+    // 2. Cloudflare quick-setup token fallback
+    const verifyBtn = screen.getByRole("button", {
+      name: /^Verify in Cloudflare$/i,
+    })
+    fireEvent.click(verifyBtn)
+
+    const tokenLink = await screen.findByRole("link", {
+      name: /1\. Create DNS token in Cloudflare/i,
+    })
+    expect(tokenLink).toHaveAttribute(
+      "href",
+      "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=dns"
+    )
+
+    const tokenInput = screen.getByLabelText("Cloudflare API token")
+    fireEvent.input(tokenInput, { target: { value: "cf-temp-token-123" } })
+    const submitBtn = screen.getByRole("button", {
+      name: "Add records & verify",
+    })
+    await waitFor(() => {
+      expect(submitBtn).toBeEnabled()
+    })
+    fireEvent.click(submitBtn)
+
+    await waitFor(() => {
+      expect(applyCloudflareDomainDNS).toHaveBeenCalledWith(
+        { userId: "owner", kgID: "", projectDir: "pilot" },
+        "cf-2",
+        "cf-temp-token-123"
+      )
+    })
   })
 })

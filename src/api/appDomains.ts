@@ -14,6 +14,27 @@ export const AppDomainRecordSchema = z.object({
 })
 export type AppDomainRecord = z.infer<typeof AppDomainRecordSchema>
 
+export const AppDomainDNSSetupSchema = z.object({
+  provider: z.string(),
+  providerName: z.string(),
+  domainConnectUrl: z.string().optional(),
+  tokenCreateUrl: z.string().optional(),
+  dashboardUrl: z.string().optional(),
+})
+export type AppDomainDNSSetup = z.infer<typeof AppDomainDNSSetupSchema>
+
+export const AppDomainAllowanceSchema = z.object({
+  planName: z.string(),
+  platformUsed: z.number(),
+  platformLimit: z.number(),
+  customUsed: z.number(),
+  customIncluded: z.number(),
+  customHardLimit: z.number(),
+  extraCustomMonthlyCents: z.number(),
+  canPayExtra: z.boolean(),
+})
+export type AppDomainAllowance = z.infer<typeof AppDomainAllowanceSchema>
+
 export const AppDomainSchema = z.object({
   id: z.string(),
   hostname: z.string(),
@@ -22,6 +43,10 @@ export const AppDomainSchema = z.object({
   url: z.string(),
   lastError: z.string().optional(),
   records: z.array(AppDomainRecordSchema),
+  dnsSetup: AppDomainDNSSetupSchema.optional(),
+  isPaidExtra: z.boolean().optional(),
+  billedThrough: z.string().optional(),
+  billingUnpaidSince: z.string().optional(),
   createdAt: z.string(),
   lastCheckedAt: z.string().optional(),
   verifiedAt: z.string().optional(),
@@ -31,11 +56,20 @@ export type AppDomain = z.infer<typeof AppDomainSchema>
 export const AppDomainsResponseSchema = z.object({
   platformDomain: z.string(),
   cnameTarget: z.string(),
+  allowance: AppDomainAllowanceSchema.optional(),
   domains: z.array(AppDomainSchema),
   maxDomains: z.number(),
   edgeConfigured: z.boolean(),
 })
 export type AppDomainsResponse = z.infer<typeof AppDomainsResponseSchema>
+
+export const CloudflareApplyResponseSchema = z.object({
+  domain: AppDomainSchema,
+  appliedRecords: z.number(),
+})
+export type CloudflareApplyResponse = z.infer<
+  typeof CloudflareApplyResponseSchema
+>
 
 /** Identifies one published app the way the redeploy route does. */
 export interface AppDomainTarget {
@@ -61,7 +95,9 @@ export function listAppDomains(
 /** Claims `<subdomain>.heyditto.app` or registers a custom hostname. */
 export function addAppDomain(
   target: AppDomainTarget,
-  request: { subdomain: string } | { hostname: string }
+  request:
+    | { subdomain: string }
+    | { hostname: string; acceptExtraCharge?: boolean }
 ): Promise<AppDomain> {
   return fetchDittoAPIOrThrow(appDomainsPath(target), AppDomainSchema, {
     method: "POST",
@@ -78,6 +114,29 @@ export function checkAppDomain(
     appDomainsPath(target, `/${encodeURIComponent(domainId)}/check`),
     AppDomainSchema,
     { method: "POST" }
+  )
+}
+
+/**
+ * Applies the required DNS-only CNAME and TXT records in Cloudflare using a
+ * one-time caller-supplied API token (never stored by Ditto) and immediately
+ * re-verifies the domain.
+ */
+export function applyCloudflareDomainDNS(
+  target: AppDomainTarget,
+  domainId: string,
+  apiToken: string
+): Promise<CloudflareApplyResponse> {
+  return fetchDittoAPIOrThrow(
+    appDomainsPath(
+      target,
+      `/${encodeURIComponent(domainId)}/providers/cloudflare/apply`
+    ),
+    CloudflareApplyResponseSchema,
+    {
+      method: "POST",
+      body: { apiToken },
+    }
   )
 }
 
@@ -99,8 +158,24 @@ export async function removeAppDomain(
  */
 const PLATFORM_LABEL = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/
 
-function validPlatformLabel(label: string): boolean {
+export function validPlatformLabel(label: string): boolean {
   return PLATFORM_LABEL.test(label) && !label.includes("--")
+}
+
+/**
+ * Turns a project folder/display name into a clean, valid `<slug>.heyditto.app`
+ * suggestion, or `""` if the name cannot form a valid 3..63 char label.
+ */
+export function suggestPlatformLabel(projectName: string): string {
+  const slug = projectName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63)
+    .replace(/-+$/g, "")
+  return validPlatformLabel(slug) ? slug : ""
 }
 
 /**
