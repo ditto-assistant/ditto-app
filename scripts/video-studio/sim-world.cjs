@@ -17,6 +17,7 @@ const path = require("node:path")
 const crypto = require("node:crypto")
 
 const WORDS_PER_SEC = 2.6
+const SCENE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 const TARGET_LUFS = -16
 
 function errorResult(code, message) {
@@ -64,16 +65,33 @@ function applyPatch(doc, ops) {
     if (op.op === "add" || op.op === "replace") {
       if (op.value === undefined) throw new Error(`${op.path}: value missing`)
       if (Array.isArray(parent)) {
-        if (last === "-") parent.push(op.value)
-        else if (op.op === "add") parent.splice(Number(last), 0, op.value)
-        else parent[Number(last)] = op.value
+        if (last === "-" && op.op === "add") parent.push(op.value)
+        else {
+          const index = arrayIndex(op, last, parent, op.op === "add")
+          if (op.op === "add") parent.splice(index, 0, op.value)
+          else parent[index] = op.value
+        }
       } else parent[last] = op.value
     } else if (op.op === "remove") {
-      if (Array.isArray(parent)) parent.splice(Number(last), 1)
+      if (Array.isArray(parent))
+        parent.splice(arrayIndex(op, last, parent, false), 1)
       else delete parent[last]
     } else throw new Error(`unsupported op ${op.op}`)
   }
   return out
+}
+
+// An RFC 6902 array index: add may target the end, replace and remove an
+// existing element.
+function arrayIndex(op, token, array, allowEnd) {
+  const index = Number(token)
+  if (
+    !/^(0|[1-9]\d*)$/.test(token) ||
+    index > array.length ||
+    (!allowEnd && index >= array.length)
+  )
+    throw new Error(`${op.path} does not exist`)
+  return index
 }
 
 function validateManifest(m) {
@@ -240,7 +258,7 @@ class SimVideoWorld {
       case "video_job_status": {
         const value = this.pendingJobs.get(args.jobId)
         if (!value) fail("video_job_not_found", "No such job.")
-        this.pendingJobs.delete(args.jobId)
+        // Finished jobs stay pollable, as in VideoService.
         return ok({ jobId: args.jobId, state: "succeeded", result: value })
       }
       case "video_sim_start": {
@@ -296,10 +314,7 @@ class SimVideoWorld {
       }
       case "video_scene_write": {
         needSlug()
-        if (
-          typeof args.scene !== "string" ||
-          !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(args.scene)
-        )
+        if (typeof args.scene !== "string" || !SCENE_NAME.test(args.scene))
           fail("video_invalid_arguments", "scene must be a scene name")
         const problem = checkSteps(args.steps)
         if (problem) fail("video_invalid_arguments", problem)
@@ -319,6 +334,8 @@ class SimVideoWorld {
         const names = Array.isArray(args.scenes)
           ? args.scenes
           : (m.scenes ?? []).map((s) => s.name)
+        if (names.some((s) => typeof s !== "string" || !SCENE_NAME.test(s)))
+          fail("video_invalid_arguments", "scenes must be scene names.")
         if (!names.length)
           fail("video_input_missing", "video.json has no scenes yet.")
         const locatorFailures = []

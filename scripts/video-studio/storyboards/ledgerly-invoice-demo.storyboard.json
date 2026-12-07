@@ -111,6 +111,10 @@
           "name": "Invoices"
         },
         {
+          "role": "text",
+          "name": "Sent"
+        },
+        {
           "role": "link",
           "name": "New invoice"
         },

@@ -844,18 +844,28 @@ class Episode {
   async setup(messages) {
     const calls = setupCalls(this.storyboard);
     messages.push(assistantRecord({ content: "" }, calls, []));
-    for (const call of calls) {
-      const text = await this.execTool(call);
-      messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: text });
-      if (this.stopped) throw new VideoAgentError(this.stopped.code, this.stopped.message);
-      const body = JSON.parse(text.startsWith("{") && text.endsWith("}") ? text : "{}");
-      if (body.error || body.ok === false)
-        throw new VideoAgentError(
-          "video_agent_setup",
-          `Setup step ${call.name} failed: ${body.message || (body.errors || []).join("; ") || "unknown error"}`,
-        );
+    const toolCallsBefore = this.toolCalls;
+    try {
+      for (const call of calls) {
+        const text = await this.execTool(call);
+        messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: text });
+        if (this.stopped) throw new VideoAgentError(this.stopped.code, this.stopped.message);
+        let body = {};
+        try {
+          body = JSON.parse(text);
+        } catch {
+          /* a truncated result is not a setup error */
+        }
+        if (body.error || body.ok === false)
+          throw new VideoAgentError(
+            "video_agent_setup",
+            `Setup step ${call.name} failed: ${body.message || (body.errors || []).join("; ") || "unknown error"}`,
+          );
+      }
+    } finally {
+      // The metric counts the model's own calls, not setup.
+      this.toolCalls = toolCallsBefore;
     }
-    this.toolCalls -= calls.length; // the model's own calls are what the metric counts
   }
 
   // One model turn, on the local endpoint until it fails over.
@@ -922,6 +932,7 @@ class Episode {
       });
       if (response.ok) data = await response.json();
     } catch {
+      if (this.signal.aborted) throw new ModelCallError("cancelled", "Cancelled.");
       throw new ModelCallError("unreachable", "The local endpoint is unreachable.");
     }
     const ids = (Array.isArray(data?.data) ? data.data : [])

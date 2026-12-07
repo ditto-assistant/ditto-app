@@ -236,12 +236,14 @@ test("records short scenes and locator failures in the metrics", async () => {
 
 test("falls back to the frontier model when the local endpoint is unreachable", async () => {
   const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
-  const port = await new Promise((resolve) => {
-    const s = net.createServer().listen(0, "127.0.0.1", () => {
-      const p = s.address().port;
-      s.close(() => resolve(p));
-    });
+  // Bound until the first request, which it refuses, so no other process
+  // can take the port in between.
+  const refuser = net.createServer((socket) => {
+    socket.destroy();
+    refuser.close();
   });
+  await new Promise((resolve) => refuser.listen(0, "127.0.0.1", resolve));
+  const port = refuser.address().port;
   const frontier = await fakeModel(scripted(GOOD_SCRIPT));
   try {
     const runner = runnerFor(world, { local: { base: `http://127.0.0.1:${port}/v1` }, frontier });
@@ -352,6 +354,63 @@ test("an unverified finish is sent back, then falls back in auto mode", async ()
     await local.close();
     await frontier.close();
   }
+});
+
+test("setup failures fail the episode without counting setup calls", async () => {
+  const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
+  const local = await fakeModel(scripted(GOOD_SCRIPT));
+  const bad = { ...STORYBOARD, manifest: { ...STORYBOARD.manifest, output: "not-a-video" } };
+  try {
+    const m = (await runnerFor(world, { local }).run(bad)).metrics;
+    assert.equal(m.outcome, "failed");
+    assert.equal(m.error.code, "video_agent_setup");
+    assert.equal(m.toolCalls, 0);
+    assert.equal(local.requests.length, 0);
+  } finally {
+    await local.close();
+  }
+});
+
+test("cancelling during model discovery is not a fallback", async () => {
+  const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
+  let runner;
+  // /models never answers; the request itself cancels the episode.
+  const server = http.createServer(() => {
+    runner.cancelAll("user");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    runner = runnerFor(world, {
+      local: { base: `http://127.0.0.1:${server.address().port}/v1` },
+      settings: { model: "" },
+    });
+    const m = (await runner.run(STORYBOARD)).metrics;
+    assert.equal(m.outcome, "cancelled");
+    assert.equal(m.fallback, null);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("sim world rejects bad patch indexes and traversal scene names", async () => {
+  const { applyPatch } = require("../../../scripts/video-studio/sim-world.cjs");
+  const doc = { scenes: [{ name: "a" }, { name: "b" }] };
+  for (const path of ["/scenes/foo", "/scenes/-1", "/scenes/1.5", "/scenes/2"])
+    assert.throws(() => applyPatch(doc, [{ op: "remove", path }]), /does not exist/, path);
+  assert.throws(() => applyPatch(doc, [{ op: "add", path: "/scenes/3", value: {} }]), /does not exist/);
+  assert.equal(applyPatch(doc, [{ op: "add", path: "/scenes/2", value: { name: "c" } }]).scenes.length, 3);
+  assert.deepEqual(applyPatch(doc, [{ op: "remove", path: "/scenes/1" }]).scenes, [{ name: "a" }]);
+
+  const world = new SimVideoWorld({ storyboard: STORYBOARD, root: tmp() });
+  const session = world.createSession();
+  const sim = await session.call("video_sim_start", { repo: STORYBOARD.repo });
+  const traversal = await session.call("video_scene_record", {
+    slug: STORYBOARD.slug,
+    simId: sim.structuredContent.simId,
+    scenes: ["../../escape"],
+  });
+  assert.equal(traversal.structuredContent.code, "video_invalid_arguments");
 });
 
 test("ask_frontier escalates to Ditto Router without tools and is counted", async () => {

@@ -222,41 +222,44 @@ async function main() {
           path.join(out, `${engine}-${storyboard.slug}-`)
         )
         const world = await makeWorld(opts, storyboard, root)
-        const settings = new VideoAgentSettings()
-        settings.set({
-          baseUrl: opts.localBase,
-          model: opts.localModel,
-          frontierModel: opts.frontierModel,
-          mode: engine,
-          maxTurns: opts.maxTurns,
-          localTurnBudget: opts.localTurnBudget,
-          callTimeoutSec: opts.callTimeout,
-        })
-        const runner = new VideoAgentRunner({
-          videoService: world.video,
-          settings,
-          frontierTarget: async () => {
-            if (!key) throw new Error("No frontier key.")
-            return { baseUrl: opts.frontierBase, token: key }
-          },
-        })
-        log(`▶ ${engine} ${storyboard.slug} run ${run + 1}`)
-        const result = await runner.run(storyboard, {
-          metricsFile: episodesFile,
-          transcriptDir: path.join(out, "transcripts"),
-          onEvent: (event) => {
-            if (event.type === "fallback")
-              log(`  ↪ fallback: ${event.reason} (${event.detail})`)
-            if (event.type === "escalation")
-              log(`  ↑ ask_frontier ${event.task}`)
-          },
-        })
-        const m = result.metrics
-        log(
-          `  ${m.outcome} success=${m.success} qa=${m.cutQaPass} vo=${m.allScenesCoverVo} locators=${m.locatorFailuresFinal} turns=${m.turns} esc=${m.frontierEscalations} ${m.wallSec}s${m.error ? ` (${m.error.code}: ${m.error.message})` : ""}`
-        )
-        episodes.push({ ...m, evalEngine: engine })
-        await world.close()
+        try {
+          const settings = new VideoAgentSettings()
+          settings.set({
+            baseUrl: opts.localBase,
+            model: opts.localModel,
+            frontierModel: opts.frontierModel,
+            mode: engine,
+            maxTurns: opts.maxTurns,
+            localTurnBudget: opts.localTurnBudget,
+            callTimeoutSec: opts.callTimeout,
+          })
+          const runner = new VideoAgentRunner({
+            videoService: world.video,
+            settings,
+            frontierTarget: async () => {
+              if (!key) throw new Error("No frontier key.")
+              return { baseUrl: opts.frontierBase, token: key }
+            },
+          })
+          log(`▶ ${engine} ${storyboard.slug} run ${run + 1}`)
+          const result = await runner.run(storyboard, {
+            metricsFile: episodesFile,
+            transcriptDir: path.join(out, "transcripts"),
+            onEvent: (event) => {
+              if (event.type === "fallback")
+                log(`  ↪ fallback: ${event.reason} (${event.detail})`)
+              if (event.type === "escalation")
+                log(`  ↑ ask_frontier ${event.task}`)
+            },
+          })
+          const m = result.metrics
+          log(
+            `  ${m.outcome} success=${m.success} qa=${m.cutQaPass} vo=${m.allScenesCoverVo} locators=${m.locatorFailuresFinal} turns=${m.turns} esc=${m.frontierEscalations} ${m.wallSec}s${m.error ? ` (${m.error.code}: ${m.error.message})` : ""}`
+          )
+          episodes.push({ ...m, evalEngine: engine })
+        } finally {
+          await world.close()
+        }
       }
     }
   }
