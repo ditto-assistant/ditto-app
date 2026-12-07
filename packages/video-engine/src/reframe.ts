@@ -480,44 +480,62 @@ export function reframe(opts: {
   const stem = cut.mp4.replace(/\.mp4$/i, "")
   const out = `${stem}-${spec.slug}.mp4`
   const tmp = `${stem}-${spec.slug}.part.mp4`
-  let srt: string | null = null
-  if (cut.srt) {
-    srt = `${stem}-${spec.slug}.srt`
-    writeFileSync(srt, rewrapSrt(readFileSync(cut.srt, "utf8"), spec.maxLine))
-  }
+  // Captions go to a temp file too: a failed encode leaves the last good
+  // MP4 and SRT pair as it was, and no partial files behind.
+  const srt = cut.srt ? `${stem}-${spec.slug}.srt` : null
+  const srtTmp = srt ? `${stem}-${spec.slug}.part.srt` : null
+  if (cut.srt && srtTmp)
+    writeFileSync(
+      srtTmp,
+      rewrapSrt(readFileSync(cut.srt, "utf8"), spec.maxLine)
+    )
   const x0 = Math.round(path.at(0) / 2) * 2
   const vf = `sendcmd=f='${cmds.replace(/'/g, "'\\''")}',crop=${spec.cropW}:${FRAME.h}:${x0}:0,scale=${spec.outW}:${spec.outH}:flags=lanczos,setsar=1,format=yuv420p`
-  ffmpeg(
-    [
-      "-i",
-      cut.mp4,
-      ...(srt ? ["-i", srt] : []),
-      "-map",
-      "0:v:0",
-      "-map",
-      "0:a:0?",
-      ...(srt
-        ? ["-map", "1:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng"]
-        : []),
-      "-vf",
-      vf,
-      "-c:v",
-      "libx264",
-      "-preset",
-      "medium",
-      "-crf",
-      "20",
-      "-r",
-      String(FPS),
-      "-c:a",
-      "copy",
-      "-movflags",
-      "+faststart",
-      tmp,
-    ],
-    "reframe"
-  )
+  try {
+    ffmpeg(
+      [
+        "-i",
+        cut.mp4,
+        ...(srtTmp ? ["-i", srtTmp] : []),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        ...(srtTmp
+          ? [
+              "-map",
+              "1:s",
+              "-c:s",
+              "mov_text",
+              "-metadata:s:s:0",
+              "language=eng",
+            ]
+          : []),
+        "-vf",
+        vf,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        "20",
+        "-r",
+        String(FPS),
+        "-c:a",
+        "copy",
+        "-movflags",
+        "+faststart",
+        tmp,
+      ],
+      "reframe"
+    )
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    if (srtTmp) rmSync(srtTmp, { force: true })
+    throw e
+  }
   renameSync(tmp, out)
+  if (srt && srtTmp) renameSync(srtTmp, srt)
   writeFileSync(
     resolve(build, `reframe-${spec.slug}.json`),
     JSON.stringify(

@@ -226,7 +226,10 @@ export function parseArgs(argv: string[]): Args {
       2
     )
   }
-  if (values["--aspect"] !== undefined && !(values["--aspect"] in ASPECTS)) {
+  if (
+    values["--aspect"] !== undefined &&
+    !Object.hasOwn(ASPECTS, values["--aspect"])
+  ) {
     throw new EngineError("usage", "--aspect must be 9:16 or 1:1", 2)
   }
   if (

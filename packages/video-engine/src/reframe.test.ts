@@ -243,13 +243,17 @@ describe("thumbnail time", () => {
   })
 })
 
-function cli(...args: string[]) {
-  const r = Bun.spawnSync([BIN, ...args, "--json"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  })
-  return { code: r.exitCode, out: JSON.parse(r.stdout.toString().trim()) }
-}
+const runCli =
+  (env?: Record<string, string>) =>
+  (...args: string[]) => {
+    const r = Bun.spawnSync([BIN, ...args, "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      ...(env ? { env: { ...process.env, ...env } } : {}),
+    })
+    return { code: r.exitCode, out: JSON.parse(r.stdout.toString().trim()) }
+  }
+const cli = Object.assign(runCli(), { env: runCli })
 
 /** Share of a frame's pixels that are the red marker, 0..1. t=0 reads a still. */
 function redAt(mp4: string, t: number): number {
@@ -382,6 +386,31 @@ describe.skipIf(!hasFfmpeg)("reframe and thumbnail commands", () => {
       expect(line.length).toBeLessThanOrEqual(29) // timing lines are 29 chars
     expect(existsSync(join(dir, "build/reframe-9x16.json"))).toBe(true)
 
+    // A failed encode leaves the last good pair and no partial files. A fake
+    // ffmpeg first on PATH fails the encode; ffprobe stays the real one.
+    const goodSrt = readFileSync(r.out.result.srt, "utf8")
+    writeFileSync(
+      join(dir, "out/Demo.srt"),
+      "1\n00:00:00,500 --> 00:00:01,000\nChanged.\n"
+    )
+    const fakeBin = join(dir, "fake-bin")
+    mkdirSync(fakeBin)
+    writeFileSync(
+      join(fakeBin, "ffmpeg"),
+      "#!/bin/sh\necho encode failed >&2\nexit 1\n",
+      { mode: 0o755 }
+    )
+    const failed = cli.env({ PATH: `${fakeBin}:${process.env.PATH}` })(
+      "reframe",
+      dir,
+      "--aspect",
+      "9:16"
+    )
+    expect(failed.out.error.code).toBe("step_failed")
+    expect(readFileSync(r.out.result.srt, "utf8")).toBe(goodSrt)
+    expect(existsSync(join(dir, "out/Demo-9x16.part.mp4"))).toBe(false)
+    expect(existsSync(join(dir, "out/Demo-9x16.part.srt"))).toBe(false)
+
     const sq = cli("reframe", dir, "--aspect", "1:1")
     expect(sq.out.result).toMatchObject({
       width: 1080,
@@ -426,6 +455,12 @@ describe.skipIf(!hasFfmpeg)("reframe and thumbnail commands", () => {
       JSON.stringify({ output: "Demo.mp4" })
     )
     expect(cli("reframe", dir, "--aspect", "4:5").out.error.code).toBe("usage")
+    expect(cli("reframe", dir, "--aspect", "constructor").out.error.code).toBe(
+      "usage"
+    )
+    expect(cli("reframe", dir, "--aspect", "toString").out.error.code).toBe(
+      "usage"
+    )
     expect(cli("reframe", dir).out.error.code).toBe("usage")
     expect(cli("thumbnail", dir, "--at", "soon").out.error.code).toBe("usage")
     expect(cli("reframe", dir, "--aspect", "9:16").out.error.code).toBe(
