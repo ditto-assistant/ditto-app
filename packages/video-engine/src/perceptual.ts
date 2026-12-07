@@ -141,8 +141,17 @@ export function readTimeline(work: string): TimelineRow[] {
       "no build/timeline.json; run a full build first"
     )
   let rows: unknown
+  let text: string
   try {
-    rows = JSON.parse(readFileSync(f, "utf8"))
+    text = readFileSync(f, "utf8")
+  } catch (e) {
+    throw new PerceptualError(
+      "result_missing",
+      `could not read build/timeline.json: ${e instanceof Error ? e.message : String(e)}`
+    )
+  }
+  try {
+    rows = JSON.parse(text)
   } catch {
     throw new PerceptualError(
       "result_missing",
@@ -183,6 +192,13 @@ export function perceptualDiff(o: {
   const oldDur = o.durations?.old ?? duration(o.oldMp4)
   const newDur = o.durations?.new ?? duration(o.newMp4)
   const last = (d: number) => Math.max(0, d - 0.05)
+  // A stale timeline would sample only the clamped last frame of the cut.
+  const beyond = o.timeline.find((row) => row.start >= newDur)
+  if (beyond)
+    throw new PerceptualError(
+      "result_missing",
+      `timeline scene ${beyond.scene} starts at ${beyond.start} s, past the ${newDur} s cut; rebuild the timeline`
+    )
   const scenes = o.timeline.map((row): SceneDiff => {
     const ds = SAMPLES.map((f) => {
       const t = Math.min(row.start + row.dur * f, last(newDur))

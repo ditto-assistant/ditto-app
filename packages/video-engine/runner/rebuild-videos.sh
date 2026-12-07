@@ -70,7 +70,7 @@ if [ "$install" -eq 1 ]; then
     elif [ -f yarn.lock ]; then
       corepack enable >/dev/null 2>&1 || true
       yarn install --immutable
-    elif [ -f package-lock.json ]; then
+    elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
       npm ci
     elif [ -f package.json ]; then
       echo "rebuild-videos: $repo has a package.json but no lockfile; pass --no-install to skip installing" >&2
