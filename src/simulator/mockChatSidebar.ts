@@ -1,3 +1,11 @@
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+  FLAG_TELEGRAM,
+  FLAG_WHATSAPP,
+} from "@/api/features"
+import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
@@ -223,24 +231,24 @@ function isMessagingConnectorSession(session: Session): boolean {
 }
 
 /**
- * The per-app flags a chat app's threads need besides chat_connectors, as in
- * the app's own gate (src/components/apps/nativeAppVisibility.ts).
+ * A chat app's threads show exactly when the app's own gate shows the app
+ * (src/components/apps/nativeAppVisibility.ts), so the simulator can't drift
+ * from it: an app with no gate entry (Google Messages) is always visible.
  */
-const CHAT_APP_FLAGS: Partial<Record<string, string>> = {
-  telegram: "telegram",
-  whatsapp: "whatsapp",
-  slack: "slack",
-  discord: "discord",
-  googlemessages: "google_messages",
-}
+const CHAT_APP_GATE_FLAGS = [
+  FLAG_CHAT_CONNECTORS,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+  FLAG_TELEGRAM,
+  FLAG_WHATSAPP,
+] as const
 
 function chatAppEnabled(session: Session): boolean {
   if (!isMessagingConnectorSession(session)) return true
-  const appFlag = CHAT_APP_FLAGS[providerFor(session)]
-  return (
-    simulatorFlagOn("chat_connectors") &&
-    (appFlag === undefined || simulatorFlagOn(appFlag))
+  const features = Object.fromEntries(
+    CHAT_APP_GATE_FLAGS.map((flag) => [flag, simulatorFlagOn(flag)])
   )
+  return isNativeAppVisible(providerFor(session), features)
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {

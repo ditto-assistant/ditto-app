@@ -636,16 +636,12 @@ describe("mock chat sidebar handler", () => {
       setSimulatorFlags({ telegram: false })
       expect(providers()).not.toContain("telegram")
       expect(providers()).toContain("ditto")
+      // The app's own gate (nativeAppVisibility.ts) hides these four with
+      // chat_connectors off; Google Messages has no gate there, so it stays.
       setSimulatorFlags({ telegram: true, chat_connectors: false })
       expect(
         providers().filter((p) =>
-          [
-            "telegram",
-            "whatsapp",
-            "slack",
-            "discord",
-            "googlemessages",
-          ].includes(p)
+          ["telegram", "whatsapp", "slack", "discord"].includes(p)
         )
       ).toEqual([])
     } finally {
