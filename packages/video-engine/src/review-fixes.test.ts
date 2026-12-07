@@ -234,6 +234,34 @@ function fakePage(opts: { apiAppears?: boolean } = {}) {
   return { page: page as never, calls }
 }
 
+describe("runSimOp", () => {
+  test("spreads args.params into a __dittoSim op", async () => {
+    const seen: unknown[][] = []
+    const g = globalThis as { window?: unknown }
+    g.window = {
+      __dittoSim: {
+        override: (...a: unknown[]) => {
+          seen.push(a)
+        },
+      },
+    }
+    try {
+      const page = {
+        evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+      }
+      const r = await runSimOp(page as never, "override", {
+        params: ["/api/v5/companies", { status: 200, body: { companies: [] } }],
+      })
+      expect(r).toMatchObject({ ok: true, api: "__dittoSim" })
+      expect(seen).toEqual([
+        ["/api/v5/companies", { status: 200, body: { companies: [] } }],
+      ])
+    } finally {
+      delete g.window
+    }
+  })
+})
+
 describe("simulator readiness and navigation", () => {
   test("simReady fails when no control API appears", async () => {
     const { page } = fakePage({ apiAppears: false })
@@ -572,6 +600,14 @@ describe("manifest media paths stay in the project", () => {
     const r = confined(tmp(), { ...base, output: "../../escape.mp4" })
     expect(r.code).toBe(2)
     expect(r.out.error.message).toContain("/output must be a file name")
+  })
+
+  test("VIDEO_ENGINE_CONFINE refuses a simRoute that leaves the app", () => {
+    const r = confined(tmp(), { ...base, simRoute: "//evil.example/" })
+    expect(r.code).toBe(2)
+    expect(r.out.error.message).toContain(
+      "/simRoute must be an app path starting with /"
+    )
   })
 
   test("VIDEO_ENGINE_CONFINE refuses a symlinked asset that leaves the project", () => {

@@ -24,6 +24,7 @@ import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
 import {
   compileSteps,
   GENERATED,
+  MAX_UPLOAD_BYTES,
   RECORD_TS,
   sceneModule,
   StepError,
@@ -144,6 +145,7 @@ describe("manifest-patch", () => {
       intro: "/etc/intro.mp4",
       vo: { s1: "" },
       outroVo: "missing",
+      simRoute: "//evil.example/",
       chrome: { app: {} },
       scenes: [
         { name: "s1", vo: "s9", chrome: "web" },
@@ -156,31 +158,12 @@ describe("manifest-patch", () => {
       "/intro must be a relative path inside the project",
       "/vo/s1 must be non-empty text",
       "/outroVo must name a /vo line",
+      "/simRoute must be an app path starting with /, such as /?demo",
       "/scenes/0/vo must name a /vo line",
       "/scenes/0/chrome web is not in /chrome",
       "/scenes/1/name s1 is a duplicate",
       "/scenes/2/name must be letters, digits, - and _",
     ])
-  })
-
-  test("the generated record.ts opens the manifest's startRoute", () => {
-    expect(RECORD_TS).toContain("await lib.openSim(page, startRoute)")
-    expect(RECORD_TS).toContain('manifest.startRoute : "/"')
-  })
-
-  test("startRoute is an app path", () => {
-    const base = { output: "a.mp4", scenes: [] }
-    expect(validateManifest({ ...base, startRoute: "/?demo" })).toEqual([])
-    for (const startRoute of [
-      "https://evil.example",
-      "//evil.example",
-      "?demo",
-      "/a b",
-      7,
-    ])
-      expect(validateManifest({ ...base, startRoute })).toEqual([
-        "/startRoute must be an app path starting with /, such as /?demo",
-      ])
   })
 
   test("CLI: a valid patch is written, an invalid one changes nothing", () => {
@@ -358,9 +341,30 @@ describe("scene-compile", () => {
         [{ upload: { testId: "x" }, file: { name: "a.zip", mimeType: "zip" } }],
         "media type",
       ],
+      [
+        [
+          {
+            upload: { testId: "x" },
+            file: { name: "a.zip", sizeBytes: MAX_UPLOAD_BYTES + 1 },
+          },
+        ],
+        "whole number",
+      ],
     ]
     for (const [steps, msg] of bad)
       expect(() => compileSteps(steps)).toThrow(msg)
+    // Media types are case-insensitive and compile lowercased.
+    expect(
+      compileSteps([
+        {
+          upload: { testId: "x" },
+          file: { name: "a.png", mimeType: "image/PNG" },
+        },
+      ])
+    ).toEqual([
+      'await s.upload(page.getByTestId("x").first(), {"name":"a.png","mimeType":"image/png"})',
+    ])
+    expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024)
   })
 
   test("strings are literals, never code", () => {
@@ -393,6 +397,18 @@ describe("scene-compile", () => {
     for (const [steps, msg] of bad)
       expect(() => compileSteps(steps)).toThrow(msg)
     expect(() => compileSteps([{ hold: "1" }])).toThrow(StepError)
+  })
+
+  test("the generated record.ts opens the manifest's simRoute", () => {
+    expect(RECORD_TS).toContain('lib.openSim(page, simRoute ?? "/")')
+    // A hand-edited video.json skips manifest-patch, so the generated
+    // record.ts checks simRoute itself before navigating.
+    const check = RECORD_TS.match(/!\/(\^.*\$)\/\.test\(simRoute\)/)
+    expect(check).not.toBeNull()
+    const re = new RegExp(check![1])
+    expect(re.test("/?demo")).toBe(true)
+    for (const bad of ["//evil.example/", "https://evil.example/", "/\\evil"])
+      expect(re.test(bad)).toBe(false)
   })
 
   test("the generated module runs against the Scene API", async () => {

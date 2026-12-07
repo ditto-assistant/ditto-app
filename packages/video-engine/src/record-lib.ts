@@ -16,6 +16,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Scene.upload allocates the file whole; scene-compile keeps the same cap. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 const CURSOR_INIT = () => {
   if (window.top !== window) return
@@ -154,8 +156,9 @@ export function addressFor(route: string, base = SIM_URL): string {
  * The simulator control ops (docs/architecture/video-studio-bridge.md). A
  * generated simulator exposes them on `window.__dittoSim`; Ditto's own
  * simulator has `window.__dittoSimulator`, whose methods are called by name
- * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame), with
- * `args.params` spread positionally when it is an array.
+ * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame). On both,
+ * `args.params` is spread positionally when it is an array, so a two-argument
+ * op such as `override(matcher, response)` can be called.
  */
 export const SIM_OPS = ["scenario", "setFlags", "override", "clock", "latency", "emit"] as const
 export type SimOp = (typeof SIM_OPS)[number]
@@ -458,7 +461,7 @@ export class Scene {
    * Picks a file the way a person does: the cursor moves to `target` (the
    * control that opens the file chooser) and clicks it, and the chooser is
    * answered with a generated file. Headless Chromium draws no chooser. The
-   * file is `sizeBytes` zero bytes (default 0) under `name`; no path is read,
+   * file is `sizeBytes` zero bytes (default 0, at most 50 MiB) under `name`; no path is read,
    * so a scene cannot pull a file off the Mac.
    */
   async upload(
@@ -467,6 +470,11 @@ export class Scene {
     ms = 650,
     pause = 140,
   ) {
+    // The buffer is allocated whole; scene-compile caps it the same way, this
+    // covers a hand-written scene.
+    const size = file.sizeBytes ?? 0
+    if (!Number.isInteger(size) || size < 0 || size > MAX_UPLOAD_BYTES)
+      throw new Error(`upload: sizeBytes must be a whole number from 0 to ${MAX_UPLOAD_BYTES} (50 MiB)`)
     await this.moveTo(target, ms)
     await sleep(pause)
     await this.page.evaluate(() => (window as any).__cur.press())
@@ -475,7 +483,7 @@ export class Scene {
     await chooser.setFiles({
       name: file.name,
       mimeType: file.mimeType ?? "application/octet-stream",
-      buffer: Buffer.alloc(file.sizeBytes ?? 0),
+      buffer: Buffer.alloc(size),
     })
   }
 

@@ -205,7 +205,43 @@ test("a changed project input starts a new job; a failed job can be retried", as
   assert.notEqual(changed.jobId, ok.jobId);
 });
 
-test("a new recording, narration or music render starts a new build", async (t) => {
+test("new simulator state or a new recording starts a new job", async (t) => {
+  const engine = fakeEngine({
+    // The real engine appends each stateful op to the simulator's journal.
+    simControl: async (options) => {
+      fs.appendFileSync(options.journal, `${JSON.stringify({ op: options.op, args: {} })}\n`);
+      return { ok: true };
+    },
+    record: async (options) => {
+      const dir = path.join(options.work, "rec", "s1");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "frames.json"), JSON.stringify({ at: Date.now(), n: Math.random() }));
+      fs.writeFileSync(path.join(dir, "events.json"), "[]");
+      return { events: 0, durationSec: 1, locatorFailures: [] };
+    },
+    build: async () => ({ mp4: "out/launch.mp4", srt: "out/launch.srt" }),
+  });
+  const { svc } = await service(t, {
+    engine,
+    spawnImpl: () => fakeChild(),
+    fetchImpl: async () => ({ ok: true, status: 200 }),
+    config: '[simulator]\nserve = "bun run serve"\n',
+  });
+  const { simId } = structured(await svc.call("video_sim_start", { repo: "example-org/demo-app" }));
+  const first = await jobOutcome(svc, structured(await svc.call("video_scene_record", { slug: "launch", simId })));
+  const built = await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch" })));
+  // Turning a flag off after a recording must record again with it.
+  await svc.call("video_sim_control", { simId, op: "setFlags", args: { beta: false } });
+  const second = await jobOutcome(svc, structured(await svc.call("video_scene_record", { slug: "launch", simId })));
+  assert.notEqual(second.jobId, first.jobId);
+  assert.equal(engine.calls.filter((c) => c.op === "record").length, 2);
+  // The build after that new recording is a new build too.
+  const rebuilt = await jobOutcome(svc, structured(await svc.call("video_cut_build", { slug: "launch" })));
+  assert.notEqual(rebuilt.jobId, built.jobId);
+  assert.equal(engine.calls.filter((c) => c.op === "build").length, 2);
+});
+
+test("a new recording, narration, music or sfx file starts a new build", async (t) => {
   const engine = fakeEngine({
     chrome: async () => ({}),
     build: async ({ work }) => {
@@ -231,6 +267,39 @@ test("a new recording, narration or music render starts a new build", async (t) 
   // Build outputs are not inputs.
   fs.writeFileSync(path.join(work, "out", "a.mp4"), "xy");
   assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, previous);
+});
+
+test("a build on changed inputs replaces the one still running; it never runs twice at once", async (t) => {
+  let active = 0;
+  let most = 0;
+  const engine = fakeEngine({
+    build: (_options, ctx) => {
+      active += 1;
+      most = Math.max(most, active);
+      return new Promise((_resolve, reject) =>
+        ctx.signal.addEventListener("abort", () => {
+          active -= 1;
+          reject(new Error("aborted"));
+        }),
+      );
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const first = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(first.state, "running");
+  // The same inputs attach to the running build.
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, first.jobId);
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  fs.mkdirSync(path.join(work, "rec", "s1"), { recursive: true });
+  fs.writeFileSync(path.join(work, "rec", "s1", "frames.json"), "[]");
+  const second = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.notEqual(second.jobId, first.jobId);
+  const old = structured(await svc.call("video_job_status", { jobId: first.jobId }));
+  assert.equal(old.state, "cancelled");
+  assert.equal(old.error.code, "video_job_superseded");
+  assert.equal(structured(await svc.call("video_job_status", { jobId: second.jobId })).state, "running");
+  assert.equal(most, 1);
+  svc.cancelAll("test_done");
 });
 
 test("video_job_status long-polls up to 60 s and returns on the terminal state", async (t) => {

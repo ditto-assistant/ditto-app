@@ -83,7 +83,7 @@ their envelope has no `project`, `manifest` or `work`.
 
 Writes `<project-dir>/scenes/<scene>.ts`, a module that drives the
 `record-lib.ts` Scene API, and a generated `record.ts` that opens the
-simulator (`SIM_URL`) at the manifest's `startRoute` (default `/`; an app
+simulator (`SIM_URL`) at the manifest's `simRoute` (default `/`; an app
 path such as `/?demo`, loaded before recording starts), waits for it, and
 records every compiled scene in the manifest's scene order. A hand-written `record.ts` (one without the
 `@generated` header) is never overwritten; it can import `scenes/*.ts` itself.
@@ -127,7 +127,7 @@ A target is one of `{role, name?, exact?}`, `{text, exact?}`, `{label}`,
 first match). `select` chooses an option of a native `<select>` by its label,
 `upload` clicks the control that opens a file chooser and answers the
 chooser with a generated file (`name`, optional `mimeType` and `sizeBytes`
-of zero bytes, at most 256 MiB); it never reads a path, so the file name is a
+of zero bytes, at most 50 MiB; the media type is case-insensitive); it never reads a path, so the file name is a
 plain name and the content is filler. Use it when the app under test only
 reads the file's name and size, as a simulator mock does. `type` with `clear`
 empties its `into` field first. `ev` adds a sound cue (`click`, `key`, `paste`, `send`,

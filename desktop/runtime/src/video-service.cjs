@@ -478,26 +478,6 @@ function insideRoots(file, roots) {
   return null;
 }
 
-// What a build reads from the work dir: the recording, the narration, the
-// music and sfx renders and the logo clips. A new take of any of them must
-// start a new build, not attach to the finished one. A recording holds
-// thousands of frames, so each scene counts by its frames.json and
-// events.json, which every take rewrites.
-const BUILD_WORK_INPUTS = ["audio", "music", "sfx", "assets"];
-
-async function fingerprintWorkInputs(workDir) {
-  const parts = [];
-  const rec = path.join(workDir, "rec");
-  const scenes = await fsp.readdir(rec, { withFileTypes: true }).catch(() => []);
-  for (const scene of scenes.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name)))
-    for (const file of ["frames.json", "events.json"]) {
-      const stat = await fsp.stat(path.join(rec, scene.name, file)).catch(() => null);
-      if (stat) parts.push(`rec/${scene.name}/${file}:${stat.size}:${Math.floor(stat.mtimeMs)}`);
-    }
-  for (const dir of BUILD_WORK_INPUTS) parts.push(`${dir}:${await fingerprintDir(path.join(workDir, dir))}`);
-  return sha256(parts.join("\n"));
-}
-
 async function fingerprintDir(dir, limit = 2000) {
   const entries = [];
   async function walk(current, rel) {
@@ -520,6 +500,27 @@ async function fingerprintDir(dir, limit = 2000) {
     }
   }
   await walk(dir, "");
+  return sha256(entries.join("\n"));
+}
+
+// What a build reads from the work dir: each recorded scene's frames.json
+// and events.json (rewritten by every recording) and the rendered audio. A
+// new recording, voice/music render or music/sfx file must start a new build,
+// not attach to the last one.
+async function fingerprintWork(workDir) {
+  const entries = [];
+  const recDir = path.join(workDir, "rec");
+  const scenes = await fsp.readdir(recDir, { withFileTypes: true }).catch(() => []);
+  for (const scene of scenes.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const name of ["frames.json", "events.json"]) {
+      const stat = await fsp.stat(path.join(recDir, scene.name, name)).catch(() => null);
+      if (stat) entries.push(`rec/${scene.name}/${name}:${stat.size}:${Math.floor(stat.mtimeMs)}`);
+    }
+  }
+  // audio/ holds the narration and music renders; music/ and sfx/ hold a
+  // track or sfx kit the manifest names relative to the work dir (the engine
+  // resolves such paths there when the project has none).
+  for (const dir of ["audio", "music", "sfx"]) entries.push(`${dir}:${await fingerprintDir(path.join(workDir, dir))}`);
   return sha256(entries.join("\n"));
 }
 
@@ -920,11 +921,25 @@ class VideoService {
 
   // ---- jobs ----------------------------------------------------------------
 
-  async startJob(tool, scope, keyMaterial, run) {
+  async startJob(tool, scope, keyMaterial, run, { supersede } = {}) {
     const key = `${tool}:${scope}:${sha256(stableStringify(keyMaterial))}`;
     const existingId = this.jobsByKey.get(key);
     const existing = existingId && this.jobs.get(existingId);
     let job = existing && (existing.state === "running" || existing.state === "succeeded") ? existing : null;
+    // `supersede` names the run's arguments without its inputs. A job with
+    // the same arguments still running on older inputs is cancelled, and the
+    // new one waits for it to stop before it starts, so the two never write
+    // the same work dir at once.
+    const lane = supersede === undefined ? undefined : `${tool}:${scope}:${supersede}`;
+    if (!job && lane) {
+      const stale = [...this.jobs.values()].filter((candidate) => candidate.state === "running" && candidate.lane === lane);
+      for (const old of stale)
+        this.cancelJob(old, "video_job_superseded", "A newer run with changed inputs replaced this job.");
+      await Promise.all(stale.map((old) => old.done));
+      // Another call may have started the same job while this one waited.
+      const raced = this.jobs.get(this.jobsByKey.get(key));
+      if (raced && (raced.state === "running" || raced.state === "succeeded")) job = raced;
+    }
     if (!job) {
       const running = [...this.jobs.values()].filter((candidate) => candidate.state === "running").length;
       if (running >= this.maxRunningJobs)
@@ -936,6 +951,7 @@ class VideoService {
       job = {
         id: `job_${randomUUID().replace(/-/g, "")}`,
         key,
+        lane,
         tool,
         state: "running",
         progress: undefined,
@@ -1430,10 +1446,19 @@ class VideoService {
     this.requireDeps(["video-engine", "chromium"]);
     const { journal } = await this.simScratch(sim);
     const inputs = await fingerprintDir(project.projectDir);
+    // The journal is the simulator state the recording replays (flags,
+    // overrides, …). A control call after a finished recording must record
+    // again, not attach to the old job.
+    // A sim stop can remove the journal between any check and the read, so
+    // a missing file is simply "no state", read in one step.
+    const simState = await fsp.readFile(journal).then(sha256, (e) => {
+      if (e && e.code === "ENOENT") return null;
+      throw e;
+    });
     const job = await this.startJob(
       "video_scene_record",
       `${project.repo}#${project.slug}`,
-      { simId: sim.id, scenes: args.scenes ?? null, inputs },
+      { simId: sim.id, scenes: args.scenes ?? null, inputs, simState },
       async ({ signal, progress }) => {
         // A cancel that landed before this callback ran has no event left to
         // fire, so check first.
@@ -1563,7 +1588,7 @@ class VideoService {
     // the picture it already has.
     this.requireDeps(audioOnly ? ["video-engine", "uv", "ffmpeg"] : ["video-engine", "uv", "ffmpeg", "chromium"]);
     const inputs = await fingerprintDir(project.projectDir);
-    const work = await fingerprintWorkInputs(project.workDir);
+    const work = await fingerprintWork(project.workDir);
     const job = await this.startJob(
       "video_cut_build",
       `${project.repo}#${project.slug}`,
@@ -1590,6 +1615,8 @@ class VideoService {
           lufs: result.lufs ?? null,
         };
       },
+      // A build on new inputs replaces one still running on the old ones.
+      { supersede: audioOnly ? "audio" : "full" },
     );
     return this.jobResult(job);
   }

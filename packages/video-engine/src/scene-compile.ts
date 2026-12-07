@@ -23,7 +23,11 @@
  *   {"ev": "success", "data"?: any}             a sound cue for build.py
  *   {"url": "/route", "show"?: "app.example.com/route"}
  *                                               navigate within the simulator; `show`
- *                                               is what the address bar reads
+ *                                               is what the address bar reads. The page
+ *                                               reloads on camera, so to start every
+ *                                               scene on a route set the manifest's
+ *                                               `simRoute` instead (opened before the
+ *                                               first scene records)
  *
  * A target T is one of {role, name?, exact?} | {text, exact?} | {label} |
  * {placeholder} | {testId} | {css}, with an optional `nth`. Every string is
@@ -75,8 +79,9 @@ const EVENTS = /^[a-z][a-z_-]{0,31}$/
 // A file name, not a path: no separators, no leading dot.
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}$/
 const MIME = /^[a-z]+\/[a-z0-9.+-]{1,100}$/
-// The app under test caps uploads well below this (ditto-app: 200 MiB).
-const MAX_UPLOAD_BYTES = 256 * 1024 * 1024
+// The chooser gets a real zero-filled buffer of this size, so keep it small
+// enough to hold in memory; a simulator mock only reads the size.
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 function uploadFile(v: unknown, at: string): string {
   if (typeof v !== "object" || v === null || Array.isArray(v)) {
@@ -93,7 +98,8 @@ function uploadFile(v: unknown, at: string): string {
     )
   const out: Record<string, unknown> = { name }
   if (f.mimeType !== undefined) {
-    const mime = str(f.mimeType, `${at}.mimeType`, 120)
+    // Media types are case-insensitive: image/PNG is image/png.
+    const mime = str(f.mimeType, `${at}.mimeType`, 120).toLowerCase()
     if (!MIME.test(mime))
       throw new StepError(
         `${at}.mimeType must be a media type such as application/zip`
@@ -348,14 +354,17 @@ const order: { name: string; chrome?: unknown }[] = (manifest.scenes ?? []).filt
 const address = (sc: { chrome?: unknown }) =>
   (typeof sc.chrome === "string" && manifest.chrome?.[sc.chrome]?.url) || lib.addressFor("/")
 
-// The manifest's startRoute (default "/") is where the page opens before the
-// first scene records, e.g. "/?demo"; loading it is never on camera.
-const startRoute = typeof manifest.startRoute === "string" ? manifest.startRoute : "/"
-
 const { browser, ctx, errors } = await lib.launch()
 try {
   const page = await lib.newPage(ctx, errors, "sim")
-  await lib.openSim(page, startRoute)
+  // manifest.simRoute opens the simulator there before the first scene
+  // records, e.g. "/?demo" for the demo persona. A hand-edited video.json
+  // skips manifest-patch, so check it here too: an app path only, never an
+  // absolute or protocol-relative URL.
+  const simRoute = manifest.simRoute
+  if (simRoute !== undefined && (typeof simRoute !== "string" || !/^\\/(?!\\/)[^\\s\\\\]{0,2000}$/.test(simRoute)))
+    throw new Error("video.json simRoute must be an app path starting with /, such as /?demo")
+  await lib.openSim(page, simRoute ?? "/")
   for (const sc of order) {
     const file = resolve(HERE, "scenes", \`\${sc.name}.ts\`)
     if (!existsSync(file)) continue

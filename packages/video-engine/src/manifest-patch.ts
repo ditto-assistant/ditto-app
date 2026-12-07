@@ -252,6 +252,9 @@ export function relativeFile(v: unknown): boolean {
  * `confined` (VIDEO_ENGINE_CONFINE=1, Ditto Desktop) requires media paths
  * relative to the project; skill users may keep absolute paths.
  */
+/** `simRoute`: where the generated record.ts opens the simulator. */
+export const SIM_ROUTE = /^\/(?!\/)[^\s\\]{0,2000}$/
+
 export function validateManifest(
   m: unknown,
   { confined = true }: { confined?: boolean } = {}
@@ -284,18 +287,6 @@ export function validateManifest(
       }
   }
   if (
-    o.startRoute !== undefined &&
-    (typeof o.startRoute !== "string" ||
-      !o.startRoute.startsWith("/") ||
-      o.startRoute.startsWith("//") ||
-      /[\s\\]/.test(o.startRoute) ||
-      o.startRoute.length > 2000)
-  ) {
-    errors.push(
-      "/startRoute must be an app path starting with /, such as /?demo"
-    )
-  }
-  if (
     o.captions !== undefined &&
     (!isContainer(o.captions) || Array.isArray(o.captions))
   ) {
@@ -318,6 +309,12 @@ export function validateManifest(
     (typeof o.outroVo !== "string" || !voKeys.has(o.outroVo))
   ) {
     errors.push("/outroVo must name a /vo line")
+  }
+  if (
+    o.simRoute !== undefined &&
+    (typeof o.simRoute !== "string" || !SIM_ROUTE.test(o.simRoute))
+  ) {
+    errors.push("/simRoute must be an app path starting with /, such as /?demo")
   }
   if (!Array.isArray(o.scenes)) {
     errors.push("/scenes must be an array")
