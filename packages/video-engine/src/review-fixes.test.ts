@@ -730,11 +730,13 @@ describe("runSimOp", () => {
         params: ["chat.frame", { n: 2 }],
       })
       await runSimOp(evalPage as never, "setFlags", { gen_ui: false })
+      await runSimOp(evalPage as never, "setFlags", { params: ["kept"] })
     })
     expect(seen).toEqual([
       ["override", "/github/status", { status: 200, body: { a: 1 } }],
       ["emit", "chat.frame", { n: 2 }],
       ["setFlags", { gen_ui: false }],
+      ["setFlags", { params: ["kept"] }],
     ])
   })
 
