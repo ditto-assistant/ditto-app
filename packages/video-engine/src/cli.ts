@@ -36,6 +36,15 @@ import {
   reframe,
   thumbnail,
 } from "./reframe"
+import { LOCATOR_FAILURE_FILE } from "./record-lib"
+import {
+  clearLocatorFailures,
+  cliStageRunner,
+  readLocatorFailures,
+  rebuild,
+  RebuildError,
+  SLUG,
+} from "./rebuild"
 import { compileSceneFile, StepError } from "./scene-compile"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -89,6 +98,11 @@ const COMMANDS = {
   },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
   qa: { flags: [], values: [] },
+  rebuild: {
+    flags: ["--dry-run", "--update-committed"],
+    values: ["--slug", "--sim-url", "--scenario", "--action-timeout"],
+    manifest: false,
+  },
   "scene-compile": {
     flags: [],
     values: ["--scene", "--steps"],
@@ -139,6 +153,9 @@ commands:
   record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
   qa              check the cut -> <work>/build/qa.json
+  rebuild         <repo-dir>: record, tts, chrome, build and qa every committed .ditto/videos/<slug>/
+                  against the repo's own [simulator]   [--slug a,b] [--dry-run] [--update-committed]
+                  [--sim-url <url>] [--scenario S] [--action-timeout <ms>]   (--work: the work root)
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
@@ -158,7 +175,9 @@ export class EngineError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly exitCode = 1
+    readonly exitCode = 1,
+    /** Structured detail for --json callers (error.details). */
+    readonly details?: unknown
   ) {
     super(message)
   }
@@ -427,6 +446,108 @@ async function step(
   }
 }
 
+/**
+ * step() for record: when the recording fails and a scene wrote a locator
+ * failure, the error is `locator_failed` and names the locators
+ * (error.details.locatorFailures).
+ */
+async function stepWithLocators(
+  a: Args,
+  scenes: string[],
+  cmd: string[],
+  env?: Record<string, string>
+): Promise<void> {
+  try {
+    await step(a, cmd, env)
+  } catch (e) {
+    const failures = readLocatorFailures(a.work, scenes, LOCATOR_FAILURE_FILE)
+    if (!(e instanceof EngineError) || !failures.length) throw e
+    const list = failures
+      .map((f) => `${f.scene}: ${f.action} ${f.locator}`)
+      .join("; ")
+    throw new EngineError(
+      "locator_failed",
+      `a scene's target no longer acts: ${list}`,
+      e.exitCode,
+      { locatorFailures: failures }
+    )
+  }
+}
+
+/** `rebuild`: <project-dir> is the repository; --work is the work root. */
+async function executeRebuild(a: Args): Promise<unknown> {
+  const slugs = a.values["--slug"]
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (slugs?.some((s) => !SLUG.test(s)))
+    throw new EngineError(
+      "usage",
+      "--slug must be video slugs (a-z, 0-9, -)",
+      2
+    )
+  const timeout = a.values["--action-timeout"]
+  if (timeout !== undefined && !/^[1-9][0-9]{2,5}$/.test(timeout))
+    throw new EngineError(
+      "usage",
+      "--action-timeout must be milliseconds from 100 to 999999",
+      2
+    )
+  if (a.flags.includes("--dry-run") && a.flags.includes("--update-committed"))
+    throw new EngineError(
+      "usage",
+      "--dry-run and --update-committed conflict",
+      2
+    )
+  const simUrl = a.values["--sim-url"]
+  if (simUrl !== undefined) {
+    let host = ""
+    try {
+      host = new URL(simUrl).hostname
+    } catch {}
+    if (host !== "127.0.0.1" && host !== "localhost")
+      throw new EngineError(
+        "usage",
+        "--sim-url must be on 127.0.0.1 or localhost",
+        2
+      )
+  }
+  if (
+    !existsSync(resolve(a.project, ".git")) &&
+    !existsSync(resolve(a.project, ".ditto"))
+  )
+    throw new EngineError("usage", `${a.project} is not a repository`, 2)
+  try {
+    const result = await rebuild({
+      repo: a.project,
+      slugs,
+      work: a.work === a.project ? undefined : a.work,
+      simUrl,
+      dryRun: a.flags.includes("--dry-run"),
+      updateCommitted: a.flags.includes("--update-committed"),
+      scenario: a.values["--scenario"],
+      actionTimeoutMs: timeout ? Number(timeout) : undefined,
+      runStage: cliStageRunner(resolve(SRC_DIR, "cli.ts")),
+    })
+    if (!result.ok) {
+      const failed = result.videos.filter((v) => !v.ok)
+      throw new EngineError(
+        "rebuild_failed",
+        failed
+          .map((v) => `${v.slug}: ${v.failedStage} failed: ${v.error}`)
+          .join("; "),
+        1,
+        result
+      )
+    }
+    return result
+  } catch (e) {
+    if (e instanceof RebuildError)
+      throw new EngineError(e.code, e.message, e.exitCode)
+    throw e
+  }
+}
+
 const maxBytes = (a: Args) =>
   Number(a.values["--max-bytes"] ?? MAX_BYTES_DEFAULT)
 
@@ -586,6 +707,7 @@ function confineManifest(a: Args, m: Manifest) {
 
 async function execute(a: Args): Promise<unknown> {
   if (a.command === "voices") return executeVoices(a)
+  if (a.command === "rebuild") return executeRebuild(a)
   if (spec(a.command).project === false) return executeSim(a)
   if (a.command === "scene-compile") {
     try {
@@ -663,7 +785,9 @@ async function execute(a: Args): Promise<unknown> {
       ])
       return {
         dir: resolve(a.work, "chrome"),
-        variants: Object.keys(m.chrome ?? {}),
+        variants: Object.keys(m.chrome ?? {}).length
+          ? Object.keys(m.chrome ?? {})
+          : ["default"],
       }
     }
     case "record": {
@@ -689,20 +813,26 @@ async function execute(a: Args): Promise<unknown> {
       }
       await needChromium()
       const journal = a.values["--sim-journal"]
-      await step(a, [process.execPath, script, a.work], {
-        VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),
-        VIDEO_MANIFEST: a.manifest,
-        ...(simUrl ? { SIM_URL: simUrl } : {}),
-        ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
-        ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
-        ...(a.values["--scenario"]
-          ? { SIM_SCENARIO: a.values["--scenario"] }
-          : {}),
-      })
-      let events = 0
       const recorded = (m.scenes ?? []).filter(
         ({ name }) => !only?.length || only.includes(name)
       )
+      clearLocatorFailures(a.work, LOCATOR_FAILURE_FILE)
+      await stepWithLocators(
+        a,
+        recorded.map(({ name }) => name),
+        [process.execPath, script, a.work],
+        {
+          VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),
+          VIDEO_MANIFEST: a.manifest,
+          ...(simUrl ? { SIM_URL: simUrl } : {}),
+          ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
+          ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
+          ...(a.values["--scenario"]
+            ? { SIM_SCENARIO: a.values["--scenario"] }
+            : {}),
+        }
+      )
+      let events = 0
       const scenes = recorded.map(({ name }) => {
         const dir = resolve(a.work, "rec", name)
         const f = readJSON<{ t0: number; end: number }>(
@@ -720,7 +850,7 @@ async function execute(a: Args): Promise<unknown> {
       })
       const durationSec =
         Math.round(scenes.reduce((s, x) => s + x.durationSec, 0) * 1000) / 1000
-      return { scenes, durationSec, events }
+      return { scenes, durationSec, events, locatorFailures: [] }
     }
     case "build": {
       need("uv", "ffmpeg", "ffprobe")
@@ -793,7 +923,9 @@ export async function main(argv: string[]): Promise<number> {
       const where =
         spec(a.command).project === false
           ? {}
-          : { project: a.project, manifest: a.manifest, work: a.work }
+          : a.command === "rebuild"
+            ? { project: a.project }
+            : { project: a.project, manifest: a.manifest, work: a.work }
       console.log(
         JSON.stringify({
           ok: true,
@@ -824,6 +956,7 @@ export async function main(argv: string[]): Promise<number> {
             code: err.code,
             message: err.message,
             exitCode: err.exitCode,
+            ...(err.details === undefined ? {} : { details: err.details }),
           },
         })
       )

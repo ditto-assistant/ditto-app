@@ -62,6 +62,54 @@ video-engine --version
 generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
 state, below) and `--scenario S`.
 
+When a scene's target cannot be acted on (renamed, moved, hidden), the
+recorder writes `rec/<scene>/locator-failure.json` and `record` fails with
+`locator_failed`; `error.details.locatorFailures` lists
+`{scene, action, locator, message}`, with the locator as Playwright prints
+it (for example `getByRole('button', { name: 'Send invoice', exact: true }).first()`).
+A clean recording returns `locatorFailures: []`. `VIDEO_ENGINE_ACTION_TIMEOUT_MS`
+bounds every Playwright action of a recording (Playwright's default is 30 s).
+
+A manifest without `chrome` is recorded and built inside a plain app title
+bar: `chrome` renders one variant, `default`, titled with the manifest's
+`title` (else its `slug`), and a scene without `chrome` uses the manifest's
+first variant (or `default`).
+
+### `rebuild`: committed videos, headless
+
+```
+video-engine rebuild <repo-dir> [--slug a,b] [--dry-run] [--update-committed]
+                     [--sim-url <url>] [--scenario S] [--action-timeout <ms>] [--work <dir>] [--json]
+```
+
+Rebuilds every committed video of a repository, `.ditto/videos/<slug>/`
+(a `video.json` and a `record.ts`), against the repository's own simulator:
+the `[simulator]` `build` and `serve` commands of its `.ditto/config.toml`,
+served on a free port of 127.0.0.1 and polled at `ready`. `--sim-url` uses a
+simulator that is already running (127.0.0.1 or localhost only). Each video
+runs `record`, `tts`, `chrome`, `build` and `qa` as the commands above; one
+failing video does not stop the others. `--work` is the work root (one
+directory per slug; default under the system temp dir).
+
+- `--dry-run` records only (no audio, no cut), with an 8 s action timeout
+  unless `--action-timeout` says otherwise. It is the drift check: a video
+  whose targets rotted fails with its `locatorFailures`.
+- `--update-committed` copies each cut that passed `qa` (its MP4 and SRT)
+  over the committed files next to `video.json`.
+
+`result` is `{simUrl, dryRun, ok, videos: [{slug, ok, failedStage?, error?,
+locatorFailures, record?, tts?, build?, qa?, updated, work}]}`. When any video
+fails, the command fails with `rebuild_failed` and the same object in
+`error.details`.
+
+Only `tts` sees a credential. In a Ditto Code runner (an `AGENT_MCP_TOKEN`
+job token in the environment), the `ditto` provider uses that token as
+`DITTO_TOKEN` and the job's API origin as `DITTO_API_BASE`, and no stage gets
+an ElevenLabs or Google key. The simulator, `record` (which runs the
+repository's `record.ts`), `chrome` and `build` get no Ditto or GitHub
+credential at all. A Ditto Code job runs it through
+[`runner/rebuild-videos.sh`](runner/README.md).
+
 `--scenario S` (on `record`, `sim-snapshot` and `sim-control`) opens every
 simulator page with `?scenario=S`, the query simulators read on load. `record`
 passes it to `record.ts` as `SIM_SCENARIO`; record-lib's `openSim`, `simGoto`
@@ -208,6 +256,11 @@ The process exit code equals `error.exitCode`. Error codes:
   code; `tts` uses 2 for a missing key, a cache miss under `--cache-only`, or a
   provider failure without an allowed fallback.
 - `result_missing`: the stage succeeded but did not write its result file.
+- `locator_failed`: `record` stopped on a target that no longer acts;
+  `error.details.locatorFailures` names it.
+- `rebuild_failed`: at least one video of `rebuild` failed;
+  `error.details` is the full rebuild result.
+- `simulator_failed`: `rebuild` could not build or serve the simulator.
 - `internal`: anything else.
 
 ### Secrets
@@ -219,6 +272,9 @@ arguments or in the manifest, and are never printed or written.
 - `DITTO_TOKEN`, the signed-in user's token, for `"provider": "ditto"`, with
   `DITTO_API_BASE` (default `https://api.heyditto.ai`).
 - `GOOGLE_TTS_ACCESS_TOKEN`, an OAuth access token, for `"provider": "google"`.
+
+`VIDEO_ENGINE_KOKORO_DIR` points Kokoro at its model files (default
+`~/.cache/ditto-demo-video`); the Ditto Code runner image bakes them there.
 
 ## Ditto TTS provider
 

@@ -12,6 +12,7 @@
     "bin",
     "make.sh",
     "python/*.py",
+    "runner",
     "src"
   ],
   "type": "module",
