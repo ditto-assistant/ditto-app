@@ -127,16 +127,13 @@
       }
     ],
     "gainDb": -14,
-    "duckDb": -11
+    "duckDb": -9.5,
+    "duckRelease": 0.7
   },
   "sfx": {
     "kit": "sfx/",
     "gainDb": -5,
     "normalize": "per-type",
-    "intro": {
-      "notes": ["C5", "G5"],
-      "shimmer": true
-    },
     "types": {
       "key": {
         "gainDb": -5,
@@ -146,14 +143,22 @@
         "gainDb": -3
       },
       "tab": {
-        "gainDb": -6
+        "gainDb": -10
       },
       "success": {
-        "gainDb": -1
+        "gainDb": -3
       },
       "card": {
         "gainDb": -4
+      },
+      "send": {
+        "gainDb": -4
       }
+    },
+    "intro": {
+      "notes": ["C5", "G5"],
+      "shimmer": true,
+      "gainDb": -2
     }
   },
   "mix": {
