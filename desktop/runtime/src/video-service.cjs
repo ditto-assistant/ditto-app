@@ -53,6 +53,9 @@ const LOCKFILES = [
 
 const SETTINGS_FILE = "video-studio.json";
 
+// The engine's voice provider registry (packages/video-engine/python/tts.py REGISTRY).
+const VOICE_PROVIDERS = Object.freeze(["elevenlabs", "ditto", "google", "kokoro"]);
+const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const strProp = (description, extra = {}) => ({ type: "string", description, ...extra });
 const SLUG_PROP = strProp("Video project slug: lowercase letters, digits and dashes.", {
   pattern: SLUG.source,
@@ -141,6 +144,18 @@ const TOOL_DEFS = [
     description: "Render the narration with Ditto TTS. Bills the user's credits.",
     properties: { slug: SLUG_PROP, repo: REPO_PROP },
     required: ["slug"],
+  },
+  {
+    name: "video_voice_list",
+    mode: "sync",
+    readOnly: true,
+    description:
+      "Voices per narration provider (the manifest's tts.provider and tts.voiceId), with each provider's models and capabilities. Providers that need the user's own key report it as unavailable.",
+    properties: {
+      provider: { type: "string", enum: [...VOICE_PROVIDERS], description: "Only this provider." },
+      language: strProp("Optional BCP-47 language filter, e.g. en-US.", { pattern: LANGUAGE.source }),
+    },
+    required: [],
   },
   {
     name: "video_music_render",
@@ -811,6 +826,8 @@ class VideoService {
         return this.sceneRecord(args);
       case "video_voice_render":
         return this.voiceRender(args);
+      case "video_voice_list":
+        return textResult(await this.voiceList(args));
       case "video_music_render":
         return this.musicRender(args);
       case "video_cut_build":
@@ -1488,6 +1505,19 @@ class VideoService {
       },
     );
     return this.jobResult(job);
+  }
+
+  // Lists voices without a project and without the user's token: the engine
+  // sees no credentials (childEnv), so only local and proxy providers list
+  // voices; BYOK providers come back unavailable with what they need.
+  async voiceList(args) {
+    if (args.provider !== undefined && !VOICE_PROVIDERS.includes(args.provider))
+      fail("video_invalid_arguments", `provider must be one of: ${VOICE_PROVIDERS.join(", ")}.`);
+    if (args.language !== undefined && (typeof args.language !== "string" || !LANGUAGE.test(args.language)))
+      fail("video_invalid_arguments", "language must be a BCP-47 code such as en-US.");
+    this.requireDeps(["video-engine", "uv"]);
+    const result = await this.quickEngine("voices", { provider: args.provider, language: args.language });
+    return { providers: Array.isArray(result.providers) ? result.providers : [] };
   }
 
   async musicRender(args) {
