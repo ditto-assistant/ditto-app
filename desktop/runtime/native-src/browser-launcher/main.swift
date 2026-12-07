@@ -85,15 +85,17 @@ config.activates = false
 config.createsNewApplicationInstance = false
 config.promptsUserIfNeeded = true
 
-DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) {
+let watchdog = DispatchWorkItem {
   exit(1)
 }
+DispatchQueue.main.asyncAfter(deadline: .now() + 10.0, execute: watchdog)
 
 NSWorkspace.shared.open([handoffURL], withApplicationAt: desktopURL, configuration: config) { _, error in
-  if error == nil {
-    exit(0)
-  }
   DispatchQueue.main.async {
+    watchdog.cancel()
+    if error == nil {
+      exit(0)
+    }
     showAlert(
       title: "Could not open Ditto Browser",
       message: "Open Ditto Desktop and try again."

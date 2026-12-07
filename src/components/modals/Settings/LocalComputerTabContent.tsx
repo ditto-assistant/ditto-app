@@ -187,8 +187,7 @@ const LocalComputerTabContent: Component = () => {
 
   const refreshBrowserLauncher = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi?.launcherStatus || !localComputersFlag()) return
-    await browserApi.setAvailable?.(true)?.catch(() => {})
+    if (!browserApi?.launcherStatus || !localComputersFlag() || !uid()) return
     const result = await browserApi.launcherStatus().catch(() => undefined)
     if (result?.ok) setBrowserLauncherStatus(result.value)
   }
@@ -198,13 +197,13 @@ const LocalComputerTabContent: Component = () => {
     if (
       !browserApi?.installLauncher ||
       !localComputersFlag() ||
+      !uid() ||
       browserLauncherBusy()
     )
       return
     const wasInstalled = browserLauncherStatus()?.installed === true
     setBrowserLauncherBusy(true)
     try {
-      await browserApi.setAvailable?.(true)?.catch(() => {})
       const res = await browserApi.installLauncher()
       if (res?.ok) {
         setBrowserLauncherStatus(res.value)
@@ -232,12 +231,12 @@ const LocalComputerTabContent: Component = () => {
     if (
       !browserApi?.uninstallLauncher ||
       !localComputersFlag() ||
+      !uid() ||
       browserLauncherBusy()
     )
       return
     setBrowserLauncherBusy(true)
     try {
-      await browserApi.setAvailable?.(true)?.catch(() => {})
       const res = await browserApi.uninstallLauncher()
       if (res?.ok) {
         setBrowserLauncherStatus(res.value)

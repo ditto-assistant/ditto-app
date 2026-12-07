@@ -519,7 +519,13 @@ export function createBrowserLauncherInstaller(options: {
 
     const existing = await findInstalled()
     let targetDir: string
-    if (existing && (await isDirectoryWritable(existing.dir))) {
+    if (existing) {
+      if (!(await isDirectoryWritable(existing.dir))) {
+        throw makeCodedError(
+          "applications_not_writable",
+          `Cannot update Ditto Browser.app in ${existing.dir}.`
+        )
+      }
       targetDir = existing.dir
     } else {
       targetDir = await pickWritableTargetDir()

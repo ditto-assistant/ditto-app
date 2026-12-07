@@ -555,6 +555,8 @@ describe("LocalComputerTabContent", () => {
         screen.getByTestId("local-browser-launcher-install")
       ).toBeInTheDocument()
     })
+    // Availability remains owned by DesktopComputerRelayController, never mutated by Settings.
+    expect(setAvailable).not.toHaveBeenCalled()
   })
 
   it("shows Video Studio only with the video_studio flag and the Desktop bridge", async () => {

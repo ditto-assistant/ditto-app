@@ -460,7 +460,13 @@ export function registerLocalBrowser(
         return { ok: false, code: "unauthorized" }
       }
       if (operation === "set-available") {
-        await launcherCoordinator.setAvailable(Boolean(args[0]))
+        const flushed = await launcherCoordinator.setAvailable(Boolean(args[0]))
+        if (flushed && !flushed.ok) {
+          options.logError(
+            `Deferred Ditto Browser launch handoff did not complete (${flushed.code})`,
+            flushed.error
+          )
+        }
         return { ok: true, value: launcherCoordinator.isAvailable() }
       }
       if (operation === "launcher-status") {

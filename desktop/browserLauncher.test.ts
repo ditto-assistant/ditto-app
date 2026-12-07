@@ -408,4 +408,43 @@ describe("createBrowserLauncherInstaller", () => {
       chmodSync(readonlyApps, 0o755)
     }
   })
+
+  it("refuses to install a shadow copy in ~/Applications when an existing copy in /Applications is unwritable", async () => {
+    const root = makeTempDir("ditto-launcher-no-shadow-")
+    const bundledRoot = join(root, "bundled")
+    const readonlyApps = join(root, "ReadOnlyApps")
+    const userAppsDir = join(root, "UserApplications")
+    mkdirSync(bundledRoot, { recursive: true })
+    mkdirSync(readonlyApps, { recursive: true })
+    mkdirSync(userAppsDir, { recursive: true })
+
+    // Existing older copy in /Applications, newer copy bundled in Ditto.app.
+    createFakeBrowserLauncherApp(readonlyApps, {
+      version: "3.218.0",
+      binaryContent: "#!/bin/sh\necho old\n",
+    })
+    const bundledApp = createFakeBrowserLauncherApp(bundledRoot, {
+      version: "3.219.0",
+      binaryContent: "#!/bin/sh\necho new\n",
+    })
+    chmodSync(readonlyApps, 0o555)
+
+    try {
+      const installer = createBrowserLauncherInstaller({
+        platform: "darwin",
+        systemApplicationsDir: readonlyApps,
+        userApplicationsDir: userAppsDir,
+        getBundledAppPath: () => bundledApp,
+      })
+
+      await expect(installer.install()).rejects.toThrow(
+        /Cannot update Ditto Browser\.app/
+      )
+      expect(existsSync(join(userAppsDir, BROWSER_LAUNCHER_APP_NAME))).toBe(
+        false
+      )
+    } finally {
+      chmodSync(readonlyApps, 0o755)
+    }
+  })
 })
