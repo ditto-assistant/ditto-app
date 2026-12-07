@@ -207,9 +207,11 @@ export async function runSimOp(page: Page, op: SimOp, args: unknown): Promise<Si
         }
       }
       const w = window as any
-      // `args.params` (an array) is spread as positional arguments, e.g.
-      // override(matcher, response); any other args is the one argument.
-      const params = args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
+      // Only override(matcher, override) and emit(event, payload) take more
+      // than one parameter; their args arrive as `args.params`, spread in
+      // order. Every other op receives `args` as its single argument.
+      const multi = op === "override" || op === "emit"
+      const params = multi && args && typeof args === "object" && Array.isArray((args as any).params) ? (args as any).params : [args]
       const sim = w.__dittoSim
       if (sim && typeof sim[op] === "function") {
         const r = await sim[op](...params)
