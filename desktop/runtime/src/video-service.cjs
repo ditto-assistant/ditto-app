@@ -478,6 +478,26 @@ function insideRoots(file, roots) {
   return null;
 }
 
+// What a build reads from the work dir: the recording, the narration, the
+// music and sfx renders and the logo clips. A new take of any of them must
+// start a new build, not attach to the finished one. A recording holds
+// thousands of frames, so each scene counts by its frames.json and
+// events.json, which every take rewrites.
+const BUILD_WORK_INPUTS = ["audio", "music", "sfx", "assets"];
+
+async function fingerprintWorkInputs(workDir) {
+  const parts = [];
+  const rec = path.join(workDir, "rec");
+  const scenes = await fsp.readdir(rec, { withFileTypes: true }).catch(() => []);
+  for (const scene of scenes.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name)))
+    for (const file of ["frames.json", "events.json"]) {
+      const stat = await fsp.stat(path.join(rec, scene.name, file)).catch(() => null);
+      if (stat) parts.push(`rec/${scene.name}/${file}:${stat.size}:${Math.floor(stat.mtimeMs)}`);
+    }
+  for (const dir of BUILD_WORK_INPUTS) parts.push(`${dir}:${await fingerprintDir(path.join(workDir, dir))}`);
+  return sha256(parts.join("\n"));
+}
+
 async function fingerprintDir(dir, limit = 2000) {
   const entries = [];
   async function walk(current, rel) {
@@ -1543,10 +1563,11 @@ class VideoService {
     // the picture it already has.
     this.requireDeps(audioOnly ? ["video-engine", "uv", "ffmpeg"] : ["video-engine", "uv", "ffmpeg", "chromium"]);
     const inputs = await fingerprintDir(project.projectDir);
+    const work = await fingerprintWorkInputs(project.workDir);
     const job = await this.startJob(
       "video_cut_build",
       `${project.repo}#${project.slug}`,
-      { audioOnly, inputs },
+      { audioOnly, inputs, work },
       async ({ signal, progress }) => {
         if (!audioOnly)
           await this.engine.engine(

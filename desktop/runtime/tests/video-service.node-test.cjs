@@ -205,6 +205,34 @@ test("a changed project input starts a new job; a failed job can be retried", as
   assert.notEqual(changed.jobId, ok.jobId);
 });
 
+test("a new recording, narration or music render starts a new build", async (t) => {
+  const engine = fakeEngine({
+    chrome: async () => ({}),
+    build: async ({ work }) => {
+      fs.mkdirSync(path.join(work, "out"), { recursive: true });
+      fs.writeFileSync(path.join(work, "out", "a.mp4"), "x");
+      fs.writeFileSync(path.join(work, "out", "a.srt"), "x");
+      return { mp4: "out/a.mp4", srt: "out/a.srt" };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const first = structured(await svc.call("video_cut_build", { slug: "launch" }));
+  assert.equal(first.state, "succeeded");
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, first.jobId);
+  const work = path.join(svc.workRoot, "example-org", "demo-app", "launch");
+  let previous = first.jobId;
+  for (const file of ["rec/s1/frames.json", "audio/vo/s1.wav", "music/track.wav", "sfx/chime_1.wav"]) {
+    fs.mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
+    fs.writeFileSync(path.join(work, file), file);
+    const next = structured(await svc.call("video_cut_build", { slug: "launch" }));
+    assert.notEqual(next.jobId, previous, `${file} did not start a new build`);
+    previous = next.jobId;
+  }
+  // Build outputs are not inputs.
+  fs.writeFileSync(path.join(work, "out", "a.mp4"), "xy");
+  assert.equal(structured(await svc.call("video_cut_build", { slug: "launch" })).jobId, previous);
+});
+
 test("video_job_status long-polls up to 60 s and returns on the terminal state", async (t) => {
   const gate = deferred();
   const engine = fakeEngine({
