@@ -283,3 +283,164 @@ test("cancelled startups retain capacity until their helper creation settles", a
   await Promise.all([...opens, replacement]);
   assert.equal(f.relay.sessions.size, 4);
 });
+
+test("ComputerRelay preserves local takeover detection across long pending and refused session.call RPCs (DITTO-3577)", async (t) => {
+  const { ComputerLiveStreamManager } = require("../src/computer-live-stream.cjs");
+  const server = http.createServer();
+  const wss = new WebSocketServer({ server });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+
+  let nowMs = 50_000;
+  let idleSec = 6;
+  const localInputs = [];
+  const liveStream = new ComputerLiveStreamManager({
+    hostId: randomUUID(),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+    send: (msg) => {
+      if (msg.type === "control.local_input") localInputs.push(msg);
+    },
+  });
+  liveStream.lastIdleSeconds = 6;
+
+  let pendingCall = null;
+  let callEntered = null;
+  let nextCallMode = "resolve";
+  const relay = new ComputerRelay({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    liveStream,
+    service: {
+      enabled: true,
+      createSession: async () => ({
+        tools: [{ name: "computer_get_window_state" }, { name: "computer_click" }],
+        call: async () => {
+          if (nextCallMode === "refuse") {
+            return {
+              isError: true,
+              structuredContent: { ok: false, decision: "refused_locally", code: "denied_locally" },
+              content: [{ type: "text", text: "Denied" }],
+            };
+          }
+          if (nextCallMode === "stale_error") {
+            return {
+              isError: true,
+              content: [{ type: "text", text: "Stale element observation." }],
+            };
+          }
+          if (nextCallMode === "throw_fast") {
+            throw new Error("helper crashed mid-dispatch");
+          }
+          pendingCall = Promise.withResolvers();
+          callEntered?.resolve();
+          return pendingCall.promise;
+        },
+        close: () => {},
+      }),
+    },
+  });
+  t.after(async () => {
+    relay.stop();
+    wss.close();
+    await new Promise((r) => server.close(r));
+  });
+
+  const linkP = relay.link("fixture-bearer-credential-3577");
+  const [peer] = await once(wss, "connection");
+  peer.send(JSON.stringify({ type: "ready", leaseID: randomUUID() }));
+  await linkP;
+
+  const turnID = randomUUID();
+  const sendRpc = (method, params) => {
+    const id = randomUUID();
+    const replyP = once(peer, "message").then(([buf]) => JSON.parse(buf.toString()));
+    peer.send(
+      JSON.stringify({
+        id,
+        turnID,
+        method,
+        params,
+        deadline: Math.floor(Date.now() / 1000) + 60,
+      }),
+    );
+    return replyP;
+  };
+
+  await sendRpc("open", {});
+
+  // 1. Long pending non-input call (computer_get_window_state) must NOT absorb local input.
+  callEntered = Promise.withResolvers();
+  const obsReplyP = sendRpc("call", { name: "computer_get_window_state", arguments: {} });
+  await callEntered.promise;
+  nowMs += 400;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 1, "local input during pending non-input session.call must pause agent");
+  assert.equal(liveStream.controlState, "paused");
+  pendingCall.resolve({ content: [{ type: "text", text: "ok" }] });
+  pendingCall = null;
+  await obsReplyP;
+
+  // 2. Long pending synthetic call (computer_click) must NOT absorb local input after bounded window.
+  liveStream.setControlState("agent");
+  liveStream.stopLocalInputMonitor();
+  liveStream.lastIdleSeconds = 5;
+  idleSec = 5;
+  nowMs += 5000;
+  callEntered = Promise.withResolvers();
+  const clickReplyP = sendRpc("call", { name: "computer_click", arguments: { x: 10, y: 10 } });
+  await callEntered.promise;
+  nowMs += 3000;
+  idleSec = 8;
+  liveStream.pollLocalInput();
+  nowMs += 400;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 2, "local input during long pending synthetic session.call must pause agent");
+  assert.equal(liveStream.controlState, "paused");
+  pendingCall.resolve({ content: [{ type: "text", text: "clicked" }] });
+  pendingCall = null;
+  await clickReplyP;
+
+  // 3. Locally refused synthetic call must NOT suppress immediate local input.
+  liveStream.setControlState("agent");
+  liveStream.stopLocalInputMonitor();
+  liveStream.lastIdleSeconds = 5;
+  idleSec = 5;
+  nowMs += 5000;
+  nextCallMode = "refuse";
+  await sendRpc("call", { name: "computer_click", arguments: { x: 10, y: 10 } });
+  nowMs += 200;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 3, "local input immediately after locally refused synthetic call must pause agent");
+  assert.equal(liveStream.controlState, "paused");
+
+  // 4. Pre-dispatch isError without structuredContent (e.g. stale observation) must NOT suppress immediate local input.
+  liveStream.setControlState("agent");
+  liveStream.stopLocalInputMonitor();
+  liveStream.lastIdleSeconds = 5;
+  idleSec = 5;
+  nowMs += 5000;
+  nextCallMode = "stale_error";
+  await sendRpc("call", { name: "computer_click", arguments: { x: 10, y: 10 } });
+  nowMs += 200;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 4, "local input immediately after pre-dispatch isError must pause agent");
+  assert.equal(liveStream.controlState, "paused");
+
+  // 5. A fast thrown session.call keeps suppression intact in case partial synthetic input landed before crash.
+  liveStream.setControlState("agent");
+  liveStream.stopLocalInputMonitor();
+  liveStream.lastIdleSeconds = 5;
+  idleSec = 5;
+  nowMs += 5000;
+  nextCallMode = "throw_fast";
+  await sendRpc("call", { name: "computer_click", arguments: { x: 10, y: 10 } });
+  nowMs += 200;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 4, "fast thrown call must not false-pause if partial input landed");
+  assert.equal(liveStream.controlState, "agent");
+});

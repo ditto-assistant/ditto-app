@@ -601,14 +601,26 @@ class ComputerRelay {
           const session = this.sessions.get(frame.turnID);
           if (!session) throw new Error();
           const isSyntheticInput = NATIVE_SYNTHETIC_INPUT_TOOLS.has(toolName);
-          if (isSyntheticInput) {
-            this.liveStream?.beginSyntheticInput?.();
+          let syntheticToken = null;
+          let beganSyntheticInput = false;
+          if (isSyntheticInput && this.liveStream?.beginSyntheticInput) {
+            syntheticToken = this.liveStream.beginSyntheticInput();
+            beganSyntheticInput = true;
           }
+          let appliedSyntheticInput = true;
           try {
             result = await session.call(toolName, frame.params?.arguments);
+            appliedSyntheticInput = !(
+              result &&
+              typeof result === "object" &&
+              result.isError === true
+            );
           } finally {
-            if (isSyntheticInput) {
-              this.liveStream?.endSyntheticInput?.();
+            if (beganSyntheticInput) {
+              this.liveStream?.endSyntheticInput?.({
+                applied: appliedSyntheticInput,
+                token: syntheticToken,
+              });
             }
           }
         }

@@ -175,3 +175,163 @@ test("ComputerLiveStreamManager supports pluggable browser source for P4 (DITTO-
   assert.equal(frame.source, "browser")
   assert.equal(frame.mimeType, "image/webp")
 })
+
+test("ComputerLiveStreamManager detects local takeover during and after long or unapplied synthetic calls (DITTO-3577)", () => {
+  // 1. Long pending synthetic call: after the bounded synthetic window expires,
+  //    local physical input must NOT be absorbed into lastIdleSeconds and must pause immediately.
+  const sentLong = []
+  let nowMs = 10_000
+  let idleSec = 8
+  const mgrLong = new ComputerLiveStreamManager({
+    hostId: "55555555-5555-4555-8555-555555555555",
+    send: (msg) => sentLong.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrLong.lastIdleSeconds = 8
+
+  mgrLong.beginSyntheticInput()
+  // Within the initial synthetic window, the synthetic click's own idle reset is suppressed.
+  nowMs += 300
+  idleSec = 0
+  mgrLong.pollLocalInput()
+  assert.equal(sentLong.length, 0)
+
+  // Call stays pending for a long time (> 3s): idle climbs, then user physically moves mouse.
+  nowMs += 2600
+  idleSec = 3
+  mgrLong.pollLocalInput()
+  assert.equal(sentLong.length, 0)
+
+  nowMs += 400
+  idleSec = 0
+  mgrLong.pollLocalInput()
+  assert.equal(sentLong.length, 1, "local input during a long pending call must trigger takeover")
+  assert.equal(sentLong[0].type, "control.local_input")
+  assert.equal(mgrLong.controlState, "paused")
+  mgrLong.endSyntheticInput()
+
+  // 2. After a long synthetic call completes, endSyntheticInput must NOT open a fresh suppression
+  //    window that swallows immediate post-call local input.
+  const sentAfter = []
+  nowMs = 20_000
+  idleSec = 5
+  const mgrAfter = new ComputerLiveStreamManager({
+    hostId: "66666666-6666-4666-8666-666666666666",
+    send: (msg) => sentAfter.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrAfter.lastIdleSeconds = 5
+
+  mgrAfter.beginSyntheticInput()
+  nowMs += 3500
+  idleSec = 8
+  mgrAfter.pollLocalInput()
+  mgrAfter.endSyntheticInput()
+
+  nowMs += 200
+  idleSec = 0
+  mgrAfter.pollLocalInput()
+  assert.equal(sentAfter.length, 1, "local input immediately after a long call must trigger takeover")
+  assert.equal(mgrAfter.controlState, "paused")
+
+  // 3. Unapplied/failed synthetic call (applied: false) must NOT open a post-call blind spot.
+  const sentFailed = []
+  nowMs = 30_000
+  idleSec = 6
+  const mgrFailed = new ComputerLiveStreamManager({
+    hostId: "77777777-7777-4777-8777-777777777777",
+    send: (msg) => sentFailed.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrFailed.lastIdleSeconds = 6
+
+  mgrFailed.beginSyntheticInput()
+  nowMs += 100
+  mgrFailed.endSyntheticInput({ applied: false })
+
+  nowMs += 200
+  idleSec = 0
+  mgrFailed.pollLocalInput()
+  assert.equal(sentFailed.length, 1, "local input after a refused/failed synthetic call must trigger takeover")
+  assert.equal(mgrFailed.controlState, "paused")
+
+  // 4. Overlapping calls: if call A succeeds and call B fails unapplied, call A's suppression window stays intact.
+  const sentOverlap = []
+  nowMs = 40_000
+  idleSec = 6
+  const mgrOverlap = new ComputerLiveStreamManager({
+    hostId: "88888888-8888-4888-8888-888888888888",
+    send: (msg) => sentOverlap.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrOverlap.lastIdleSeconds = 6
+
+  mgrOverlap.beginSyntheticInput()
+  nowMs += 50
+  mgrOverlap.beginSyntheticInput()
+  nowMs += 50
+  mgrOverlap.endSyntheticInput({ applied: true })
+  nowMs += 50
+  mgrOverlap.endSyntheticInput({ applied: false })
+  nowMs += 50
+  idleSec = 0
+  mgrOverlap.pollLocalInput()
+  assert.equal(sentOverlap.length, 0, "unapplied overlapping call must not erase sibling call suppression")
+  assert.equal(mgrOverlap.controlState, "agent")
+
+  // 5. Overlapping queued calls track per-call start timestamps independently so a stalled call A
+  //    does not expire a newly started call B's suppression window.
+  const sentQueued = []
+  nowMs = 50_000
+  idleSec = 6
+  const mgrQueued = new ComputerLiveStreamManager({
+    hostId: "99999999-9999-4999-8999-999999999999",
+    send: (msg) => sentQueued.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrQueued.lastIdleSeconds = 6
+
+  const tokenA = mgrQueued.beginSyntheticInput()
+  nowMs += 2500
+  const tokenB = mgrQueued.beginSyntheticInput()
+  nowMs += 200
+  idleSec = 0
+  mgrQueued.pollLocalInput()
+  assert.equal(sentQueued.length, 0, "newly started call B must keep its own bounded suppression window")
+  mgrQueued.endSyntheticInput({ applied: true, token: tokenB })
+  nowMs += 200
+  idleSec = 0
+  mgrQueued.pollLocalInput()
+  assert.equal(sentQueued.length, 0, "short call B completion must re-arm post-call suppression even if stalled call A is older")
+  mgrQueued.endSyntheticInput({ applied: true, token: tokenA })
+
+  // 6. Stale token after stopAll() must NOT end a newer call B or re-arm suppression.
+  const sentStale = []
+  nowMs = 60_000
+  idleSec = 6
+  const mgrStale = new ComputerLiveStreamManager({
+    hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    send: (msg) => sentStale.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrStale.lastIdleSeconds = 6
+
+  const staleTok = mgrStale.beginSyntheticInput()
+  mgrStale.stopAll("reset")
+  const freshTok = mgrStale.beginSyntheticInput()
+  // Ending the stale token must be a no-op and leave freshTok tracked.
+  mgrStale.endSyntheticInput({ applied: false, token: staleTok })
+  assert.equal(mgrStale.activeSyntheticCalls, 1, "stale token must not delete newer active call")
+  nowMs += 100
+  idleSec = 0
+  mgrStale.pollLocalInput()
+  assert.equal(sentStale.length, 0, "newer call suppression must remain active after stale token end")
+  mgrStale.endSyntheticInput({ applied: true, token: freshTok })
+  assert.equal(mgrStale.activeSyntheticCalls, 0)
+})
