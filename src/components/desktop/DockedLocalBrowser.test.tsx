@@ -353,9 +353,10 @@ describe("DockedLocalBrowser", () => {
 
     tab1.focus()
     fireEvent.keyDown(tab1, { key: "ArrowRight" })
+    expect(document.activeElement).toBe(tab2)
     await waitFor(() => {
       expect(api.dockActivateTab).toHaveBeenCalledWith("tab-2")
-      expect(document.activeElement).toBe(tab2)
+      expect(screen.getByTestId("docked-browser-close")).not.toBeDisabled()
     })
 
     // Failed dockClose reports an error and keeps the pane visible.
