@@ -58,8 +58,13 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
   const threadId = () => activeThreadId() ?? "main"
   const kgId = () => activeKgId() ?? ""
 
-  const { query, computers, selectedComputerId, selectedComputer } =
-    useComputers(threadId, kgId)
+  const {
+    query,
+    computers,
+    selectedComputerId,
+    primaryComputerId,
+    selectedComputer,
+  } = useComputers(threadId, kgId)
   const selectMutation = useSelectChatComputer(threadId, kgId)
   const stopAllMutation = useStopAllComputers(threadId, kgId)
 
@@ -373,6 +378,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
 
       <ComputerSettingsDialog
         computer={settingsComputer()}
+        primaryComputerId={primaryComputerId()}
         open={settingsComputerId() !== null}
         onOpenChange={(open) => {
           if (!open) {

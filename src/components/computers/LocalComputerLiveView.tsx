@@ -17,10 +17,12 @@ import {
   COMPUTER_LIVE_VIEW_SUBPROTOCOL,
   type ComputerControlState,
   type ComputerLiveInputAction,
+  type ComputerLiveViewToken,
   handBackComputer,
   mintComputerLiveViewToken,
   resumeComputerControl,
   sendComputerLiveInput,
+  SIMULATOR_LIVE_VIEW_WS_PREFIX,
   takeOverComputer,
 } from "@/api/computers"
 import { Button } from "@/components/ui/button"
@@ -53,6 +55,164 @@ interface FrameMetrics {
   height: number
   scaleFactor: number
   seq: number
+}
+
+export const LIVE_VIEW_STARTUP_TIMEOUT_MS = 15_000
+
+const WS_CONNECTING = 0
+const WS_OPEN = 1
+const WS_CLOSED = 3
+
+interface LiveViewSocket {
+  readonly readyState: number
+  send(data: string): void
+  close(code?: number, reason?: string): void
+  addEventListener(type: "open", listener: () => void): void
+  addEventListener(
+    type: "message",
+    listener: (event: { data: unknown }) => void
+  ): void
+  addEventListener(
+    type: "close",
+    listener: (event: { code: number; reason: string }) => void
+  ): void
+  addEventListener(type: "error", listener: () => void): void
+}
+
+const SIMULATOR_LIVE_VIEW_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">' +
+  '<rect width="1280" height="800" fill="#18181b"/>' +
+  '<rect x="0" y="0" width="1280" height="32" fill="#27272a"/>' +
+  '<rect x="96" y="84" width="1088" height="632" rx="14" fill="#09090b" stroke="#3f3f46" stroke-width="2"/>' +
+  '<circle cx="124" cy="108" r="6" fill="#ef4444"/>' +
+  '<circle cx="144" cy="108" r="6" fill="#eab308"/>' +
+  '<circle cx="164" cy="108" r="6" fill="#22c55e"/>' +
+  '<text x="640" y="400" text-anchor="middle" fill="#a1a1aa" font-family="system-ui,sans-serif" font-size="24">Simulated Mac Live View</text>' +
+  "</svg>"
+
+function createSimulatorLiveViewSocket(
+  wsUrl: string,
+  minted: ComputerLiveViewToken
+): LiveViewSocket {
+  let state = WS_CONNECTING
+  const listeners = new Map<string, Array<(event: unknown) => void>>()
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+
+  const emit = (type: string, event: unknown) => {
+    for (const fn of listeners.get(type) ?? []) {
+      fn(event)
+    }
+  }
+
+  const schedule = (fn: () => void, delayMs = 0) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      fn()
+    }, delayMs)
+    timers.add(timer)
+  }
+
+  const sendServerFrame = (payload: Record<string, unknown>) => {
+    if (state !== WS_OPEN) return
+    emit("message", { data: JSON.stringify(payload) })
+  }
+
+  let requestedStatus = ""
+  const queryStart = wsUrl.indexOf("?")
+  if (queryStart >= 0) {
+    requestedStatus =
+      new URLSearchParams(wsUrl.slice(queryStart + 1)).get("status") ?? ""
+  }
+
+  schedule(() => {
+    if (state !== WS_CONNECTING) return
+    state = WS_OPEN
+    emit("open", {})
+  }, 0)
+
+  function addEventListener(type: "open", listener: () => void): void
+  function addEventListener(
+    type: "message",
+    listener: (event: { data: unknown }) => void
+  ): void
+  function addEventListener(
+    type: "close",
+    listener: (event: { code: number; reason: string }) => void
+  ): void
+  function addEventListener(type: "error", listener: () => void): void
+  function addEventListener(
+    type: "open" | "message" | "close" | "error",
+    listener: ((event: never) => void) | (() => void)
+  ): void {
+    const existing = listeners.get(type) ?? []
+    existing.push(listener as (event: unknown) => void)
+    listeners.set(type, existing)
+  }
+
+  return {
+    get readyState() {
+      return state
+    },
+    addEventListener,
+    send(raw: string) {
+      if (state !== WS_OPEN) return
+      let parsed: Record<string, unknown>
+      try {
+        parsed = JSON.parse(raw) as Record<string, unknown>
+      } catch {
+        return
+      }
+      if (parsed.type === "auth") {
+        schedule(() => {
+          sendServerFrame({
+            type: "ready",
+            controlState: minted.controlState,
+            pausedReason: minted.pausedReason ?? "",
+            relayConnected: minted.relayConnected,
+          })
+          if (!minted.relayConnected) return
+          if (requestedStatus === "permissions_needed") {
+            sendServerFrame({
+              type: "live.status",
+              status: "permissions_needed",
+              code: "screen_recording_missing",
+              message: "Screen Recording permission is turned off on this Mac.",
+            })
+            return
+          }
+          sendServerFrame({ type: "live.status", status: "streaming" })
+          sendServerFrame({
+            type: "live.frame",
+            seq: 1,
+            mimeType: "image/svg+xml",
+            data: btoa(SIMULATOR_LIVE_VIEW_SVG),
+            width: 1280,
+            height: 800,
+            scaleFactor: 1,
+          })
+        }, 0)
+        return
+      }
+      if (parsed.type === "input") {
+        schedule(() => {
+          sendServerFrame({
+            type: "input.ack",
+            id: parsed.id,
+            ok: true,
+          })
+        }, 0)
+      }
+    },
+    close(code = 1000, reason = "") {
+      if (state === WS_CLOSED) return
+      for (const timer of timers) {
+        clearTimeout(timer)
+      }
+      timers.clear()
+      state = WS_CLOSED
+      emit("close", { code, reason })
+    },
+  }
 }
 
 const MODIFIER_KEYS = [
@@ -100,12 +260,13 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   const [showHandbackNote, setShowHandbackNote] = createSignal(false)
   const [arbitrationHint, setArbitrationHint] = createSignal(false)
 
-  let ws: WebSocket | null = null
+  let ws: LiveViewSocket | null = null
   let containerEl: HTMLDivElement | undefined
   let imgEl: HTMLImageElement | undefined
   let longPressTimer: ReturnType<typeof setTimeout> | undefined
   let pendingClickTimer: ReturnType<typeof setTimeout> | undefined
   let hintTimer: ReturnType<typeof setTimeout> | undefined
+  let startupTimer: ReturnType<typeof setTimeout> | undefined
   let lastTapAt = 0
   let lastTapPoint: { x: number; y: number } | null = null
   let pointerDownPoint: { x: number; y: number; at: number } | null = null
@@ -125,12 +286,20 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     }
   )
 
+  const clearStartupTimer = () => {
+    if (startupTimer !== undefined) {
+      clearTimeout(startupTimer)
+      startupTimer = undefined
+    }
+  }
+
   const closeSocket = (sendStop = false) => {
+    clearStartupTimer()
     const active = ws
     ws = null
     if (!active) return
     try {
-      if (sendStop && active.readyState === WebSocket.OPEN) {
+      if (sendStop && active.readyState === WS_OPEN) {
         active.send(JSON.stringify({ type: "stop", reason: "viewer_closed" }))
       }
       active.close(1000, "viewer_closed")
@@ -140,7 +309,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   }
 
   const sendWS = (payload: Record<string, unknown>): boolean => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return false
+    if (!ws || ws.readyState !== WS_OPEN) return false
     try {
       ws.send(JSON.stringify(payload))
       return true
@@ -197,8 +366,30 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
           setPausedReason(minted.pausedReason ?? "")
 
           const wsUrl = buildComputerLiveViewWSUrl(minted.wsPath)
-          const socket = new WebSocket(wsUrl, [COMPUTER_LIVE_VIEW_SUBPROTOCOL])
+          const isSimulatorSocket =
+            import.meta.env.VITE_SIMULATOR === "true" &&
+            typeof SIMULATOR_LIVE_VIEW_WS_PREFIX === "string" &&
+            wsUrl.startsWith(SIMULATOR_LIVE_VIEW_WS_PREFIX)
+          const socket: LiveViewSocket = isSimulatorSocket
+            ? createSimulatorLiveViewSocket(wsUrl, minted)
+            : new WebSocket(wsUrl, [COMPUTER_LIVE_VIEW_SUBPROTOCOL])
           ws = socket
+
+          // Bound the startup wait so a silent socket (e.g. relay drops after
+          // auth/ready before any live.status or frame arrives) cannot hang on
+          // "Connecting to live view..." indefinitely.
+          clearStartupTimer()
+          startupTimer = setTimeout(() => {
+            startupTimer = undefined
+            if (cancelled || ws !== socket || streamState() !== "connecting") {
+              return
+            }
+            setStreamState("error")
+            setStatusMessage(
+              t(msg("Timed out waiting for the Mac to start streaming."))
+            )
+            closeSocket(true)
+          }, LIVE_VIEW_STARTUP_TIMEOUT_MS)
 
           socket.addEventListener("open", () => {
             if (cancelled || ws !== socket) {
@@ -248,6 +439,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               }
               setPausedReason(String(msgData.pausedReason ?? ""))
               if (msgData.relayConnected === false) {
+                clearStartupTimer()
                 setStreamState("offline")
                 setStatusMessage(
                   t(
@@ -267,6 +459,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               const height = Number(msgData.height ?? 800)
               const scaleFactor = Number(msgData.scaleFactor ?? 1)
               if (data) {
+                clearStartupTimer()
                 setFrameSrc(`data:${mimeType};base64,${data}`)
                 setFrameMetrics({ width, height, scaleFactor, seq })
                 setStreamState("streaming")
@@ -281,9 +474,11 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               const status = String(msgData.status ?? "")
               const message = String(msgData.message ?? "")
               if (status === "streaming") {
+                clearStartupTimer()
                 setStreamState("streaming")
                 setStatusMessage("")
               } else if (status === "permissions_needed") {
+                clearStartupTimer()
                 setStreamState("permissions_needed")
                 setStatusMessage(
                   message ||
@@ -294,11 +489,13 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                     )
                 )
               } else if (status === "offline") {
+                clearStartupTimer()
                 setStreamState("offline")
                 setStatusMessage(
                   message || t(msg("This Mac is currently offline."))
                 )
               } else if (status === "stopped") {
+                clearStartupTimer()
                 setStreamState("stopped")
                 setStatusMessage(message || t(msg("Live view stopped.")))
               }
@@ -332,6 +529,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
 
           socket.addEventListener("close", (ev) => {
             if (cancelled || ws !== socket) return
+            clearStartupTimer()
             ws = null
             if (ev.code === 4412) {
               setStreamState("permissions_needed")
@@ -345,7 +543,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               )
             } else if (
               streamState() !== "permissions_needed" &&
-              streamState() !== "offline"
+              streamState() !== "offline" &&
+              streamState() !== "error"
             ) {
               setStreamState("stopped")
               if (ev.reason && ev.code !== 1000) {
@@ -356,6 +555,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
 
           socket.addEventListener("error", () => {
             if (cancelled || ws !== socket) return
+            clearStartupTimer()
             if (streamState() === "connecting") {
               setStreamState("error")
               setStatusMessage(t(msg("Couldn't connect to live view.")))
@@ -501,6 +701,20 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     }
   }
 
+  const frameDistanceInCssPx = (
+    a: { x: number; y: number },
+    b: { x: number; y: number }
+  ): number => {
+    const target = imgEl ?? containerEl
+    const rect = target?.getBoundingClientRect()
+    const m = frameMetrics()
+    const scaleX =
+      rect && rect.width > 0 && m.width > 0 ? rect.width / m.width : 1
+    const scaleY =
+      rect && rect.height > 0 && m.height > 0 ? rect.height / m.height : 1
+    return Math.hypot((b.x - a.x) * scaleX, (b.y - a.y) * scaleY)
+  }
+
   const onStagePointerDown: JSX.EventHandlerUnion<
     HTMLDivElement,
     PointerEvent
@@ -536,11 +750,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     if (!pointerDownPoint) return
     const coords = mapPointerToMacCoords(event.clientX, event.clientY)
     if (!coords) return
-    const dist = Math.hypot(
-      coords.x - pointerDownPoint.x,
-      coords.y - pointerDownPoint.y
-    )
-    if (dist > 14) {
+    const distCss = frameDistanceInCssPx(pointerDownPoint, coords)
+    if (distCss > 14) {
       clearTimeout(longPressTimer)
     }
   }
@@ -567,8 +778,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       dispatchInput("right_click", { x: end.x, y: end.y })
       return
     }
-    const dist = Math.hypot(end.x - start.x, end.y - start.y)
-    if (dist > 18) {
+    const distCss = frameDistanceInCssPx(start, end)
+    if (distCss > 18) {
       clearTimeout(pendingClickTimer)
       lastTapAt = 0
       lastTapPoint = null
@@ -584,7 +795,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     const isDouble =
       lastTapPoint &&
       now - lastTapAt < 320 &&
-      Math.hypot(end.x - lastTapPoint.x, end.y - lastTapPoint.y) < 20
+      frameDistanceInCssPx(lastTapPoint, end) < 20
     if (isDouble) {
       clearTimeout(pendingClickTimer)
       lastTapAt = 0
