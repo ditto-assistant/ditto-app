@@ -56,6 +56,7 @@ import type {
   DesktopEdgeNodeStatus,
   DesktopEgressTunnelStatus,
   DesktopIdentityStatus,
+  DesktopLocalBrowserLauncherStatus,
   DesktopLocalBrowserStatus,
   DesktopLocalStatus,
   DesktopRemoteStatus,
@@ -173,12 +174,89 @@ const LocalComputerTabContent: Component = () => {
   const [localBrowserStatus, setLocalBrowserStatus] =
     createSignal<DesktopLocalBrowserStatus>()
   const [localBrowserBusy, setLocalBrowserBusy] = createSignal(false)
+  const [browserLauncherStatus, setBrowserLauncherStatus] =
+    createSignal<DesktopLocalBrowserLauncherStatus>()
+  const [browserLauncherBusy, setBrowserLauncherBusy] = createSignal(false)
 
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
     if (!browserApi) return
     const result = await browserApi.status().catch(() => undefined)
     if (result?.ok) setLocalBrowserStatus(result.value)
+  }
+
+  const refreshBrowserLauncher = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi?.launcherStatus || !localComputersFlag() || !uid()) {
+      return undefined
+    }
+    const result = await browserApi.launcherStatus().catch(() => undefined)
+    if (result?.ok) setBrowserLauncherStatus(result.value)
+    return result
+  }
+
+  const handleInstallBrowserLauncher = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (
+      !browserApi?.installLauncher ||
+      !localComputersFlag() ||
+      !uid() ||
+      browserLauncherBusy()
+    )
+      return
+    const wasInstalled = browserLauncherStatus()?.installed === true
+    setBrowserLauncherBusy(true)
+    try {
+      const res = await browserApi.installLauncher()
+      if (res?.ok) {
+        setBrowserLauncherStatus(res.value)
+        toast.success(
+          wasInstalled
+            ? t(msg("Updated Ditto Browser in Applications."))
+            : t(msg("Added Ditto Browser to Applications."))
+        )
+      } else {
+        toast.error(
+          res?.error || t(msg("Could not add Ditto Browser to Applications."))
+        )
+        void refreshBrowserLauncher()
+      }
+    } catch {
+      toast.error(t(msg("Could not add Ditto Browser to Applications.")))
+      void refreshBrowserLauncher()
+    } finally {
+      setBrowserLauncherBusy(false)
+    }
+  }
+
+  const handleUninstallBrowserLauncher = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (
+      !browserApi?.uninstallLauncher ||
+      !localComputersFlag() ||
+      !uid() ||
+      browserLauncherBusy()
+    )
+      return
+    setBrowserLauncherBusy(true)
+    try {
+      const res = await browserApi.uninstallLauncher()
+      if (res?.ok) {
+        setBrowserLauncherStatus(res.value)
+        toast.success(t(msg("Removed Ditto Browser from Applications.")))
+      } else {
+        toast.error(
+          res?.error ||
+            t(msg("Could not remove Ditto Browser from Applications."))
+        )
+        void refreshBrowserLauncher()
+      }
+    } catch {
+      toast.error(t(msg("Could not remove Ditto Browser from Applications.")))
+      void refreshBrowserLauncher()
+    } finally {
+      setBrowserLauncherBusy(false)
+    }
   }
 
   const handleLaunchLocalBrowser = async () => {
@@ -577,6 +655,41 @@ const LocalComputerTabContent: Component = () => {
     if (drawer === "video-setup" || drawer === "video-studio")
       void videoStudio.refresh()
   })
+
+  // Refresh Ditto Browser.app status whenever the Local browser drawer is open
+  // with local_computers active and a signed-in user; retry briefly if the
+  // relay controller has not yet completed its initial setAvailable(true) IPC.
+  createEffect(
+    () =>
+      openDrawer() === "browser" && localComputersFlag() && uid()
+        ? uid()
+        : null,
+    (activeUid) => {
+      if (!activeUid) return
+      let cancelled = false
+      let retryTimer: ReturnType<typeof setTimeout> | undefined
+      const attempt = async (retriesLeft: number) => {
+        const res = await refreshBrowserLauncher()
+        if (cancelled) return
+        if (
+          res &&
+          !res.ok &&
+          res.code === "feature_disabled" &&
+          retriesLeft > 0
+        ) {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined
+            if (!cancelled) void attempt(retriesLeft - 1)
+          }, 250)
+        }
+      }
+      void attempt(4)
+      return () => {
+        cancelled = true
+        if (retryTimer !== undefined) clearTimeout(retryTimer)
+      }
+    }
+  )
 
   // Kept visible while it is on so revoking the flag never strands jobs.
   const showVideoStudio = createMemo(
@@ -1010,6 +1123,81 @@ const LocalComputerTabContent: Component = () => {
                           </Button>
                         </Show>
                       </div>
+                      <Show
+                        when={
+                          localComputersFlag() &&
+                          browserLauncherStatus()?.supported &&
+                          browserLauncherStatus()?.bundled
+                        }
+                      >
+                        <div
+                          class="rounded-lg border border-border/70 bg-card/60 p-3"
+                          data-testid="local-browser-launcher-card"
+                        >
+                          <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="min-w-0">
+                              <p class="text-sm font-medium">
+                                <T>Ditto Browser.app</T>
+                              </p>
+                              <p class="text-xs text-muted-foreground">
+                                <T>
+                                  Open Ditto&apos;s browser profile from
+                                  Spotlight, Dock, or Applications.
+                                </T>
+                              </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <Show
+                                when={
+                                  !browserLauncherStatus()?.installed ||
+                                  browserLauncherStatus()?.needsUpdate
+                                }
+                              >
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={browserLauncherBusy()}
+                                  data-testid="local-browser-launcher-install"
+                                  onClick={() =>
+                                    void handleInstallBrowserLauncher()
+                                  }
+                                >
+                                  {browserLauncherStatus()?.installed ? (
+                                    <T>Update Ditto Browser in Applications</T>
+                                  ) : (
+                                    <T>Add Ditto Browser to Applications</T>
+                                  )}
+                                </Button>
+                              </Show>
+                              <Show when={browserLauncherStatus()?.installed}>
+                                <Show
+                                  when={!browserLauncherStatus()?.needsUpdate}
+                                >
+                                  <span
+                                    class="inline-flex items-center rounded-full border border-border/70 px-2.5 py-0.5 text-xs text-muted-foreground"
+                                    data-testid="local-browser-launcher-installed-badge"
+                                  >
+                                    <T>In Applications</T>
+                                  </span>
+                                </Show>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={browserLauncherBusy()}
+                                  data-testid="local-browser-launcher-uninstall"
+                                  onClick={() =>
+                                    void handleUninstallBrowserLauncher()
+                                  }
+                                >
+                                  <T>Remove from Applications</T>
+                                </Button>
+                              </Show>
+                            </div>
+                          </div>
+                        </div>
+                      </Show>
                       <DesktopBrowserCompanion />
                       <DesktopBrowserImport embedded />
                     </Show>

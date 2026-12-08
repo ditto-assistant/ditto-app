@@ -31,6 +31,9 @@ extraResources:
       - ditto-computer-launcher
       - ditto-computer-use
       - "Ditto Computer Use.app/**"
+      # Local browser macOS launcher shim (DITTO-3617). Signed, hardened,
+      # notarized and stapled with `desktop/entitlements.sidecar.plist`.
+      - "Ditto Browser.app/**"
       # Hardware security key passthrough helper (macOS IOKit CTAP2 / Windows webauthn.dll).
       - ditto-security-key
       - ditto-security-key.exe
@@ -46,6 +49,11 @@ extraResources:
 mac:
   category: public.app-category.productivity
   extendInfo:
+    CFBundleURLTypes:
+      - CFBundleURLName: ai.omniaura.ditto.desktop.url
+        CFBundleURLSchemes:
+          - ditto
+        CFBundleTypeRole: Viewer
     NSMicrophoneUsageDescription: Ditto uses the microphone for live voice conversations when you choose live mode.
     NSScreenCaptureUsageDescription: Ditto uses Screen Recording when you share or view your Mac with Ditto.
   icon: public/icons/desktop/icon.icns

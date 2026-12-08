@@ -2,6 +2,14 @@ import { app, BrowserWindow, ipcMain } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import {
+  type BrowserLauncherHandoffResult,
+  createBrowserLauncherCoordinator,
+  createBrowserLauncherInstaller,
+  createBundledLauncherPidActivator,
+  openOrFocusLocalBrowser,
+  resolveBundledBrowserLauncherPath,
+} from "./browserLauncher"
 
 export const LOCAL_BROWSER_CHANNEL = "desktop:local-browser"
 export const LOCAL_BROWSER_EVENT_CHANNEL = "desktop:local-browser-event"
@@ -55,6 +63,7 @@ export interface BrowserRuntime {
   close(reason?: string): Promise<unknown>
   wipeProfile(): Promise<{ wiped: boolean; profileDir: string }>
   getProfileDir(): string
+  sendCdp?(method: string, params?: Record<string, unknown>): Promise<unknown>
 }
 
 export interface LocalBrowserDriverLike {
@@ -125,6 +134,7 @@ export interface LocalBrowserHandle {
     computerId: string
   }): void
   syncCompanionPolicyState(): void
+  handleOpenBrowserUrl(rawUrl: string): Promise<BrowserLauncherHandoffResult>
   handleDeviceRevoked(): void
   close(): Promise<void>
 }
@@ -147,8 +157,57 @@ export function registerLocalBrowser(
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
   let activeImportOp: Promise<unknown> | null = null
+  let activeLauncherOp: Promise<unknown> | null = null
   let revoking = false
   let closed = false
+
+  const getBundledLauncherPath = () =>
+    resolveBundledBrowserLauncherPath({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      desktopMainDir: options.desktopMainDir,
+    })
+
+  const activateBrowserPid = createBundledLauncherPidActivator({
+    getBundledAppPath: getBundledLauncherPath,
+  })
+
+  const launcherInstaller = createBrowserLauncherInstaller({
+    getBundledAppPath: getBundledLauncherPath,
+  })
+
+  const launcherCoordinator = createBrowserLauncherCoordinator({
+    openOrFocus: () => {
+      const rt = ensureInstances().runtime
+      const op = openOrFocusLocalBrowser(rt, {
+        activatePid: activateBrowserPid,
+        logError: options.logError,
+      })
+        .then(async (status) => {
+          if (revoking || closed) {
+            await rt
+              .close(revoking ? "device_revoked" : "app_quit")
+              .catch(() => {})
+            const err = new Error(
+              revoking
+                ? "Local browser launch aborted because this device was revoked."
+                : "Local browser launch aborted because Ditto Desktop is closing."
+            ) as Error & { code?: string }
+            err.code = revoking ? "device_revoked" : "closed"
+            throw err
+          }
+          return status
+        })
+        .finally(() => {
+          if (activeLauncherOp === op) activeLauncherOp = null
+        })
+      activeLauncherOp = op
+      return op
+    },
+    isClosed: () => closed,
+    isRevoking: () => revoking,
+    logError: options.logError,
+  })
 
   const pendingWipePath = () =>
     join(app.getPath("userData"), PENDING_WIPE_MARKER)
@@ -312,6 +371,7 @@ export function registerLocalBrowser(
 
   const handleDeviceRevoked = () => {
     revoking = true
+    launcherCoordinator.clearPending()
     try {
       mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 })
       writeFileSync(pendingWipePath(), `${new Date().toISOString()}\n`, {
@@ -335,10 +395,14 @@ export function registerLocalBrowser(
       )
       return
     }
-    // Wait for any in-flight import/clear operation to settle before wiping the
-    // profile so revocation cannot race active writes or leave recreated files.
+    // Wait for any in-flight import/clear or launcher handoff operation to settle
+    // before wiping the profile so revocation cannot race active writes or leave
+    // Chrome running against the revoked profile.
     const waitForImport = activeImportOp
       ? activeImportOp.catch(() => {})
+      : Promise.resolve()
+    const waitForLauncher = activeLauncherOp
+      ? activeLauncherOp.catch(() => {})
       : Promise.resolve()
     const unregisterCompanion = comp
       .unregisterNativeHost({ clearCustomExtensionId: true })
@@ -353,7 +417,12 @@ export function registerLocalBrowser(
       )
       stopPromise = Promise.resolve()
     }
-    void Promise.allSettled([stopPromise, waitForImport, unregisterCompanion])
+    void Promise.allSettled([
+      stopPromise,
+      waitForImport,
+      waitForLauncher,
+      unregisterCompanion,
+    ])
       .then(() => rt.wipeProfile())
       .then(() => {
         try {
@@ -421,6 +490,75 @@ export function registerLocalBrowser(
     async (event, operation: unknown, ...args: unknown[]) => {
       if (closed || !options.trustedSender(event)) {
         return { ok: false, code: "unauthorized" }
+      }
+      if (operation === "set-available") {
+        const flushed = await launcherCoordinator.setAvailable(Boolean(args[0]))
+        if (flushed && !flushed.ok) {
+          options.logError(
+            `Deferred Ditto Browser launch handoff did not complete (${flushed.code})`,
+            flushed.error
+          )
+        }
+        return { ok: true, value: launcherCoordinator.isAvailable() }
+      }
+      if (operation === "launcher-status") {
+        if (!launcherCoordinator.isAvailable()) {
+          return {
+            ok: false,
+            code: "feature_disabled",
+            error: "Local browser launcher is behind the local_computers flag.",
+          }
+        }
+        try {
+          return { ok: true, value: await launcherInstaller.status() }
+        } catch (error) {
+          options.logError("Ditto Browser launcher status check failed", error)
+          return {
+            ok: false,
+            code:
+              error && typeof error === "object" && "code" in error
+                ? String((error as { code: unknown }).code)
+                : "launcher-status-failed",
+            error: error instanceof Error ? error.message : String(error),
+          }
+        }
+      }
+      if (
+        operation === "launcher-install" ||
+        operation === "launcher-uninstall"
+      ) {
+        if (!launcherCoordinator.isAvailable()) {
+          return {
+            ok: false,
+            code: "feature_disabled",
+            error: "Local browser launcher is behind the local_computers flag.",
+          }
+        }
+        if (revoking) {
+          return {
+            ok: false,
+            code: "device_revoked",
+            error:
+              "Ditto Browser.app cannot be modified while this device is being revoked.",
+          }
+        }
+        try {
+          const value =
+            operation === "launcher-install"
+              ? await launcherInstaller.install()
+              : await launcherInstaller.uninstall()
+          return { ok: true, value }
+        } catch (error) {
+          options.logError("Ditto Browser launcher action failed", error)
+          return {
+            ok: false,
+            code:
+              error && typeof error === "object" && "code" in error
+                ? String((error as { code: unknown }).code)
+                : "launcher-action-failed",
+            error: error instanceof Error ? error.message : String(error),
+          }
+        }
       }
       try {
         const {
@@ -744,6 +882,7 @@ export function registerLocalBrowser(
   const close = (): Promise<void> => {
     if (closePromise) return closePromise
     closed = true
+    launcherCoordinator.clearPending()
     const currentDriver = driver
     const currentRuntime = runtime
     const currentCompanion = companion
@@ -822,6 +961,8 @@ export function registerLocalBrowser(
     syncCompanionPolicyState: () => {
       companion?.updateLocalPolicyState()
     },
+    handleOpenBrowserUrl: (rawUrl: string) =>
+      launcherCoordinator.handleIncomingUrl(rawUrl),
     handleDeviceRevoked,
     close,
   }

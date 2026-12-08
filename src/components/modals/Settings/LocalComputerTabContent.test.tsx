@@ -459,6 +459,106 @@ describe("LocalComputerTabContent", () => {
     })
   })
 
+  it("installs and removes Ditto Browser.app only on explicit user click when local_computers is enabled", async () => {
+    installDesktopMock()
+    const launcherStatus = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        bundled: true,
+        installed: false,
+        needsUpdate: false,
+        bundleId: "ai.heyditto.browser",
+        installedPath: null,
+        targetDir: "/Applications",
+      },
+    })
+    const installLauncher = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        bundled: true,
+        installed: true,
+        needsUpdate: false,
+        bundleId: "ai.heyditto.browser",
+        installedPath: "/Applications/Ditto Browser.app",
+        targetDir: "/Applications",
+      },
+    })
+    const uninstallLauncher = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        bundled: true,
+        installed: false,
+        needsUpdate: false,
+        bundleId: "ai.heyditto.browser",
+        installedPath: null,
+        targetDir: "/Applications",
+      },
+    })
+    const setAvailable = vi.fn().mockResolvedValue({ ok: true, value: true })
+    window.dittoDesktop!.localBrowser = {
+      setAvailable,
+      status: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: false },
+      }),
+      launch: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: true },
+      }),
+      close: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { browserName: "Google Chrome", running: false },
+      }),
+      launcherStatus,
+      installLauncher,
+      uninstallLauncher,
+      onStatus: vi.fn(() => () => {}),
+    } as unknown as NonNullable<Window["dittoDesktop"]>["localBrowser"]
+
+    mocks.features = { obsidian: true, ditto_edge: true, local_computers: true }
+    render(() => <LocalComputerTabContent />)
+    flush()
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("local-computer-open-browser")
+      ).toBeInTheDocument()
+    })
+    // Never installs silently on mount or drawer open.
+    expect(installLauncher).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId("local-computer-open-browser"))
+    const installBtn = await screen.findByTestId(
+      "local-browser-launcher-install"
+    )
+    expect(installBtn).toHaveTextContent("Add Ditto Browser to Applications")
+    expect(installLauncher).not.toHaveBeenCalled()
+
+    fireEvent.click(installBtn)
+    await waitFor(() => {
+      expect(installLauncher).toHaveBeenCalledTimes(1)
+      expect(
+        screen.getByTestId("local-browser-launcher-installed-badge")
+      ).toHaveTextContent("In Applications")
+    })
+
+    fireEvent.click(screen.getByTestId("local-browser-launcher-uninstall"))
+    await waitFor(() => {
+      expect(uninstallLauncher).toHaveBeenCalledTimes(1)
+      expect(
+        screen.getByTestId("local-browser-launcher-install")
+      ).toBeInTheDocument()
+    })
+    // Availability remains owned by DesktopComputerRelayController, never mutated by Settings.
+    expect(setAvailable).not.toHaveBeenCalled()
+  })
+
   it("shows Video Studio only with the video_studio flag and the Desktop bridge", async () => {
     installDesktopMock()
     const videoStudioStatus = vi.fn().mockResolvedValue({

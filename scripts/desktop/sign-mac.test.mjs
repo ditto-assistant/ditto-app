@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url"
 
 const require = createRequire(import.meta.url)
 const {
+  BROWSER_LAUNCHER_BUNDLE_ID,
   buildAdjustedSignOptions,
+  EMBEDDED_HELPER_APPS,
+  isBrowserLauncherAppPath,
   isHelperAppPath,
   isSidecarPath,
   resolveNotaryCredentials,
@@ -15,7 +18,7 @@ const {
 const APP = "/tmp/release/Ditto.app"
 const MAIN_ENTITLEMENTS = "/repo/desktop/entitlements.mac.plist"
 
-test("identifies sidecar binaries and Ditto Computer Use.app paths", () => {
+test("identifies sidecar binaries, Ditto Computer Use.app, and Ditto Browser.app paths", () => {
   assert.equal(isSidecarPath(APP, `${APP}/Contents/MacOS/Ditto`), false)
   assert.equal(
     isSidecarPath(
@@ -35,6 +38,13 @@ test("identifies sidecar binaries and Ditto Computer Use.app paths", () => {
     isSidecarPath(
       APP,
       `${APP}/Contents/Resources/channel-sidecars/Ditto Computer Use.app/Contents/MacOS/DittoComputerUse`
+    ),
+    true
+  )
+  assert.equal(
+    isSidecarPath(
+      APP,
+      `${APP}/Contents/Resources/channel-sidecars/Ditto Browser.app/Contents/MacOS/DittoBrowser`
     ),
     true
   )
@@ -60,9 +70,39 @@ test("identifies sidecar binaries and Ditto Computer Use.app paths", () => {
     ),
     false
   )
+
+  assert.equal(
+    isBrowserLauncherAppPath(
+      APP,
+      `${APP}/Contents/Resources/channel-sidecars/Ditto Browser.app`
+    ),
+    true
+  )
+  assert.equal(
+    isBrowserLauncherAppPath(
+      APP,
+      `${APP}/Contents/Resources/channel-sidecars/Ditto Browser.app/Contents/MacOS/DittoBrowser`
+    ),
+    true
+  )
+  assert.equal(
+    isBrowserLauncherAppPath(
+      APP,
+      `${APP}/Contents/Resources/channel-sidecars/Ditto Computer Use.app`
+    ),
+    false
+  )
+  assert.equal(BROWSER_LAUNCHER_BUNDLE_ID, "ai.heyditto.browser")
+  assert.ok(
+    EMBEDDED_HELPER_APPS.some(
+      (entry) =>
+        entry.name === "Ditto Browser.app" &&
+        entry.bundleId === "ai.heyditto.browser"
+    )
+  )
 })
 
-test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled helper", () => {
+test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled embedded apps", () => {
   const adjusted = buildAdjustedSignOptions(
     {
       app: APP,
@@ -75,6 +115,7 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
     {
       sidecarEntitlements: SIDECAR_ENTITLEMENTS,
       skipHelperApp: true,
+      skipBrowserLauncherApp: true,
     }
   )
 
@@ -105,8 +146,8 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
     assert.equal(fileOpts.hardenedRuntime, true)
   }
 
-  // Already-signed and stapled Ditto Computer Use.app is skipped by outer osx-sign
-  // so its stapled ticket is preserved and sealed inside Ditto.app.
+  // Already-signed and stapled embedded .app bundles are skipped by outer osx-sign
+  // so their stapled tickets are preserved and sealed inside Ditto.app.
   assert.equal(
     adjusted.ignore(
       `${APP}/Contents/Resources/channel-sidecars/Ditto Computer Use.app`
@@ -121,13 +162,25 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
   )
   assert.equal(
     adjusted.ignore(
+      `${APP}/Contents/Resources/channel-sidecars/Ditto Browser.app`
+    ),
+    true
+  )
+  assert.equal(
+    adjusted.ignore(
+      `${APP}/Contents/Resources/channel-sidecars/Ditto Browser.app/Contents/MacOS/DittoBrowser`
+    ),
+    true
+  )
+  assert.equal(
+    adjusted.ignore(
       `${APP}/Contents/Resources/channel-sidecars/ditto-computer-launcher`
     ),
     false
   )
   assert.equal(adjusted.ignore(`${APP}/Contents/PlugIns/foo.kext`), true)
 
-  // When helper was NOT notarized, outer signing must still sign it with sidecar entitlements.
+  // When embedded apps were NOT notarized, outer signing must still sign them with sidecar entitlements.
   const withoutNotary = buildAdjustedSignOptions(
     {
       app: APP,
@@ -139,14 +192,21 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
     {
       sidecarEntitlements: SIDECAR_ENTITLEMENTS,
       skipHelperApp: false,
+      skipBrowserLauncherApp: false,
     }
   )
-  const helperPath = `${APP}/Contents/Resources/channel-sidecars/Ditto Computer Use.app`
-  assert.equal(withoutNotary.ignore(helperPath), false)
-  assert.equal(
-    withoutNotary.optionsForFile(helperPath).entitlements,
-    SIDECAR_ENTITLEMENTS
-  )
+  for (const embeddedName of ["Ditto Computer Use.app", "Ditto Browser.app"]) {
+    const embeddedPath = `${APP}/Contents/Resources/channel-sidecars/${embeddedName}`
+    assert.equal(withoutNotary.ignore(embeddedPath), false)
+    assert.equal(
+      withoutNotary.optionsForFile(embeddedPath).entitlements,
+      SIDECAR_ENTITLEMENTS
+    )
+    assert.equal(
+      withoutNotary.optionsForFile(embeddedPath).hardenedRuntime,
+      true
+    )
+  }
 })
 
 test("resolveNotaryCredentials supports API key or keychain profile and refuses raw password argv", () => {
