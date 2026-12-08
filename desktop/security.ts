@@ -659,6 +659,21 @@ export function shouldInjectDesktopContentSecurityPolicy(
   return isAllowedDesktopAppURL(url) || url.origin === desktopAppOrigin
 }
 
+function hasDocumentFetchPolicy(headerValue: string | string[]): boolean {
+  const values = Array.isArray(headerValue) ? headerValue : [headerValue]
+  return values.some((value) =>
+    value
+      .split(",")
+      .some((policy) =>
+        policy
+          .split(";")
+          .some((directive) =>
+            /^(?:default-src|script-src)(?:\s|$)/i.test(directive.trim())
+          )
+      )
+  )
+}
+
 export function withDesktopContentSecurityPolicy(
   responseHeaders: ResponseHeaders | undefined,
   requestURL: string,
@@ -676,7 +691,20 @@ export function withDesktopContentSecurityPolicy(
   )
 
   if (existingHeaderName) {
-    return responseHeaders
+    const existingValue = responseHeaders[existingHeaderName]
+    if (hasDocumentFetchPolicy(existingValue)) {
+      return responseHeaders
+    }
+    const existingValues = Array.isArray(existingValue)
+      ? existingValue
+      : [existingValue]
+    return {
+      ...responseHeaders,
+      [existingHeaderName]: [
+        ...existingValues,
+        DESKTOP_CONTENT_SECURITY_POLICY,
+      ],
+    }
   }
 
   return {
