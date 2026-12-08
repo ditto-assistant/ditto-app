@@ -49,6 +49,14 @@ if (
   throw new Error(
     "Device key helper is missing. Run bun run desktop:build:device-key before packaging."
   )
+if (
+  process.platform === "darwin" &&
+  (!existsSync("desktop/installer/dmg-background.png") ||
+    !existsSync("desktop/installer/dmg-background@2x.png"))
+)
+  throw new Error(
+    "DMG installer assets are missing. Run bun run generate:desktop-dmg-assets before packaging."
+  )
 // --release builds the distributable DMG and ZIP from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
 const release = process.argv.includes("--release")
