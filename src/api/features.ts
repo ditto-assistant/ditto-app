@@ -208,6 +208,11 @@ export const FLAG_X_MEDIA_UPLOAD = "x_media_upload"
 // and view-only "Open in X" deep link. Ships OFF globally; fails closed.
 export const FLAG_TWEET_CARD = "tweet_card"
 
+// Approval-gated X write tools (create post, reply, repost, quote post, send
+// DM) executed locally via Ditto Desktop's keychain-sealed x.com session.
+// Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
+export const FLAG_X_WRITE_TOOLS = "x_write_tools"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

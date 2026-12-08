@@ -815,7 +815,11 @@ export function decideWorkflowAuthoring(
 export function setChatCardStatus(
   userId: string,
   toolCallId: string,
-  body: ChatCardStatus & { appendOnly?: boolean }
+  body: ChatCardStatus & {
+    appendOnly?: boolean
+    kind?: string
+    postId?: string
+  }
 ): Promise<Result<ChatCardStatusRead>> {
   return fetchDittoAPI(
     `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,

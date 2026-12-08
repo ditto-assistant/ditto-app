@@ -294,6 +294,7 @@ export interface DittoDesktopAPI {
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   plaidLocal?: DittoDesktopPlaidLocalAPI
   xLocalAuth?: DittoDesktopXLocalAuthAPI
+  xWrite?: DittoDesktopXWriteAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -1461,6 +1462,82 @@ export interface DittoDesktopXLocalAuthAPI {
     requireUserPresence?: boolean
     writeApprovalMode?: DesktopXWriteApprovalMode
   }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+}
+
+export type DesktopXWriteAction =
+  | "create_post"
+  | "reply_post"
+  | "repost"
+  | "quote_post"
+  | "send_dm"
+
+export type DesktopXReplySettings =
+  | "everyone"
+  | "mentionedUsers"
+  | "following"
+  | "subscribers"
+  | "verified"
+
+export interface DesktopXWriteRequest {
+  readonly proposalId?: string
+  readonly action: DesktopXWriteAction
+  readonly text?: string
+  readonly targetPostId?: string
+  readonly replySettings?: DesktopXReplySettings
+  readonly mediaIds?: readonly string[]
+  readonly recipientHandle?: string
+  readonly recipientUserId?: string
+  readonly dmConversationId?: string
+  readonly encryptedDm?: boolean
+  readonly localDmPin?: string
+}
+
+export interface DesktopXWriteReceipt {
+  readonly action: DesktopXWriteAction
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly targetPostId?: string
+  readonly reposted?: boolean
+  readonly dmEventId?: string
+  readonly dmConversationId?: string
+  readonly dmContentOmitted?: boolean
+}
+
+export type DesktopXWriteProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
+export interface DesktopXWriteProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly outcome?: DesktopXWriteProposalOutcome
+  readonly receipt?: DesktopXWriteReceipt
+  readonly executedAt?: string
+}
+
+export interface DesktopXWriteCapabilities {
+  readonly encryptedDmSupported: boolean
+}
+
+export interface DittoDesktopXWriteAPI {
+  execute(
+    request: DesktopXWriteRequest
+  ): Promise<
+    | { ok: true; value: DesktopXWriteReceipt }
+    | { ok: false; code: string; message?: string }
+  >
+  getProposalStatus?(
+    proposalId: string
+  ): Promise<
+    | { ok: true; status: DesktopXWriteProposalStatus }
+    | { ok: false; code: string; message?: string }
+  >
+  getCapabilities?(): Promise<
+    | { ok: true; capabilities: DesktopXWriteCapabilities }
+    | { ok: false; code: string }
+  >
 }
 
 declare global {
