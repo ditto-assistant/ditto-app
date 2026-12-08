@@ -865,4 +865,75 @@ describe("revenueCatPurchases", () => {
       })
     ).toBe("Store reported purchase cancelled (code 1).")
   })
+
+  it("keeps configured env v5 maps authoritative over conflicting offering metadata", async () => {
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP",
+      JSON.stringify({ ditto_v5_plus_monthly: "solo" })
+    )
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP",
+      JSON.stringify({ v5_plus: "solo" })
+    )
+
+    const v5Offering = {
+      identifier: "v5_default",
+      metadata: {
+        v5ProductPlans: {
+          ditto_v5_plus_monthly: "pro",
+          ditto_v5_pro_monthly: "pro",
+        },
+        v5EntitlementPlans: {
+          v5_plus: "pro",
+          v5_pro: "pro",
+        },
+      },
+      availablePackages: [
+        makePackage({
+          identifier: "plus_monthly",
+          offeringIdentifier: "v5_default",
+          product: {
+            ...makePackage().product,
+            identifier: "ditto_v5_plus_monthly",
+            title: "Ditto Plus",
+            price: 19.99,
+            priceString: "$19.99",
+          },
+        }),
+      ],
+    }
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: v5Offering,
+      },
+      current: v5Offering,
+    })
+
+    await loadRevenueCatPlans("user-1")
+
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_plus_monthly")).toBe(
+      "solo"
+    )
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_pro_monthly")).toBe("pro")
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_plus: { productIdentifier: "ditto_v5_plus_monthly" },
+        })
+      )
+    ).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_monthly",
+    })
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_pro: { productIdentifier: "ditto_v5_pro_monthly" },
+        })
+      )
+    ).toEqual({
+      planKey: "pro",
+      productId: "ditto_v5_pro_monthly",
+    })
+  })
 })

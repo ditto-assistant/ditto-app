@@ -1013,4 +1013,47 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
     expect(mocks.purchases.purchasePackage).not.toHaveBeenCalled()
     expect(mocks.billingResourcesQuery.refetch).toHaveBeenCalled()
   })
+
+  it("treats a trialing Stripe subscription as active web billing without enabling RevenueCat checkout", () => {
+    mocks.userQuery.data = {
+      balance: 10_000_000_000,
+      billingProvider: "stripe",
+      planTier: 0,
+      stripeCustomerID: "cus_trialing_1",
+      subscriptionStatus: "trialing",
+    }
+    mocks.billingResourcesQuery.data = {
+      ...makeV5ResourceSnapshot("legacy"),
+      status: "legacy",
+      planVersion: "legacy",
+      planKey: "legacy",
+      planName: "Legacy plan",
+    }
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus_monthly:ditto_v5_plus_monthly",
+        packageIdentifier: "plus_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.99,
+        priceText: "$19.99",
+        productId: "ditto_v5_plus_monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.queryByText("Credits")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Subscribe with Apple/i })
+    ).not.toBeInTheDocument()
+  })
 })

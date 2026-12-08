@@ -206,9 +206,9 @@ export function getRevenueCatV5ProductPlanMap(): Record<
     map[id] = "pro"
   }
   return {
+    ...latestOfferingV5ProductPlans,
     ...map,
     ...parseV5PlanMapJSON(import.meta.env.VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP),
-    ...latestOfferingV5ProductPlans,
   }
 }
 
@@ -221,10 +221,10 @@ export function getRevenueCatV5EntitlementPlanMap(): Record<
   NativeV5PlanKey
 > {
   return {
+    ...latestOfferingV5EntitlementPlans,
     ...parseV5PlanMapJSON(
       import.meta.env.VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP
     ),
-    ...latestOfferingV5EntitlementPlans,
   }
 }
 

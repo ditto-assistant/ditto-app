@@ -116,11 +116,16 @@ function revenueCatBillingErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
+function isActiveSubscriptionStatus(
+  status: string | null | undefined
+): boolean {
+  return status === "active" || status === "trialing"
+}
+
 function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
   return (
     (user?.planTier ?? 0) > 0 ||
-    user?.subscriptionStatus === "active" ||
-    user?.subscriptionStatus === "trialing"
+    isActiveSubscriptionStatus(user?.subscriptionStatus)
   )
 }
 
@@ -506,7 +511,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const hasActiveWebBilling = () =>
     (hasStripeCustomer() &&
       account()?.billingProvider === "stripe" &&
-      account()?.subscriptionStatus === "active") ||
+      isActiveSubscriptionStatus(account()?.subscriptionStatus)) ||
     (!!activeV5PlanKey() &&
       !!account() &&
       account()?.billingProvider !== "revenuecat" &&
