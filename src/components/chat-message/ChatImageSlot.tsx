@@ -92,7 +92,8 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
     if (status() === "recovering") return
     if (failedSrc !== activeSrc()) return
     const artifactId = props.image.artifactId
-    if (!artifactId) {
+    const agentId = props.agentId?.trim()
+    if (!artifactId || !agentId) {
       setStatus("error")
       return
     }
@@ -120,7 +121,6 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
       setStatus("error")
     }, RECOVERY_TIMEOUT_MS)
 
-    const agentId = props.agentId || "main"
     const run =
       nextStage === "refreshed-url"
         ? recoverChatArtifactImage({

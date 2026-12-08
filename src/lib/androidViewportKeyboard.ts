@@ -48,9 +48,8 @@ export function createAndroidViewportKeyboardTracker(
         Number.isFinite(sample.height) && sample.height > 0 ? sample.height : 0
 
       if (height <= 0) {
-        lastKeyboardOpen = false
         return {
-          keyboardOpen: false,
+          keyboardOpen: lastKeyboardOpen,
           baselineWidth,
           baselineHeight,
           baselineReset: false,
@@ -97,7 +96,9 @@ export function createAndroidViewportKeyboardTracker(
         const isAxisSwap =
           sample.orientationChanged === true ||
           (prevBaselineHeight > 0 &&
+            prevBaselineWidth > 0 &&
             width > 0 &&
+            prevBaselineWidth > prevBaselineHeight !== width > height &&
             Math.abs(width - prevBaselineHeight) <=
               ANDROID_KEYBOARD_THRESHOLD_PX)
         const screenAvailWidth =

@@ -131,6 +131,7 @@ describe("ChatImageSlot", () => {
           artifactId: "art-corrupt",
         }}
         alt="Corrupt"
+        agentId="main"
         onImageClick={vi.fn()}
       />
     ))
@@ -161,6 +162,7 @@ describe("ChatImageSlot", () => {
       <ChatImageSlot
         image={image}
         alt="Slow chart"
+        agentId="main"
         onImageClick={onImageClick}
       />
     ))
@@ -173,5 +175,30 @@ describe("ChatImageSlot", () => {
     const recoveringButton = await screen.findByTestId("chat-image-recovering")
     fireEvent.click(recoveringButton)
     expect(onImageClick).toHaveBeenCalledTimes(2)
+  })
+
+  it("skips artifact recovery and shows clickable fallback when owning agentId is unknown", async () => {
+    const onImageClick = vi.fn()
+    const image: ContentV2 = {
+      type: "image",
+      content: "https://storage.example.com/expired-unscoped.png",
+      artifactId: "art-unscoped",
+    }
+
+    render(() => (
+      <ChatImageSlot
+        image={image}
+        alt="Unscoped chart"
+        onImageClick={onImageClick}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+    const fallback = await screen.findByTestId("chat-image-unavailable")
+    expect(apiMocks.readAgentArtifact).not.toHaveBeenCalled()
+    expect(apiMocks.fetchAgentArtifactContent).not.toHaveBeenCalled()
+
+    fireEvent.click(fallback)
+    expect(onImageClick).toHaveBeenCalledWith(image)
   })
 })

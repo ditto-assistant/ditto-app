@@ -147,4 +147,44 @@ describe("createAndroidViewportKeyboardTracker", () => {
     const settled = tracker.update({ width: 1280, height: 600 })
     expect(settled.keyboardOpen).toBe(false)
   })
+
+  it("does not erase open keyboard state on an invalid zero-height sample before rotation", () => {
+    const tracker = createAndroidViewportKeyboardTracker(412, 915)
+    expect(tracker.update({ width: 412, height: 560 }).keyboardOpen).toBe(true)
+
+    const invalid = tracker.update({ width: 412, height: 0 })
+    expect(invalid.keyboardOpen).toBe(true)
+
+    const rotatedOpen = tracker.update({
+      width: 915,
+      height: 210,
+      orientationChanged: true,
+    })
+    expect(rotatedOpen.keyboardOpen).toBe(true)
+    expect(rotatedOpen.baselineHeight).toBe(412)
+  })
+
+  it("does not treat a width-only split-screen resize as an axis swap", () => {
+    const originalScreen = window.screen
+    Object.defineProperty(window, "screen", {
+      configurable: true,
+      value: { availWidth: 1280, availHeight: 800 },
+    })
+    try {
+      const tracker = createAndroidViewportKeyboardTracker(844, 390)
+      expect(tracker.update({ width: 844, height: 200 }).keyboardOpen).toBe(
+        true
+      )
+
+      const splitClosed = tracker.update({ width: 420, height: 390 })
+      expect(splitClosed.keyboardOpen).toBe(false)
+      expect(splitClosed.baselineReset).toBe(true)
+      expect(splitClosed.baselineHeight).toBe(390)
+    } finally {
+      Object.defineProperty(window, "screen", {
+        configurable: true,
+        value: originalScreen,
+      })
+    }
+  })
 })
