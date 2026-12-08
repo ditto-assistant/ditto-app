@@ -89,10 +89,17 @@ export default function SecurityKeysTabContent() {
   const passkeyManagementDisabled =
     nativeMobile || bundledDesktopPasskeysUnsupported
   const webAuthnAvailable = !passkeyManagementDisabled && isWebAuthnSupported()
-  const openPasskeysInBrowser = () => {
+  const openPasskeysInBrowser = async () => {
     const url = `${shareableAppOrigin()}/settings?id=passkeys`
     if (window.dittoDesktop?.openExternal) {
-      void window.dittoDesktop.openExternal(url)
+      try {
+        const result = await window.dittoDesktop.openExternal(url)
+        if (!result?.ok) {
+          toast.error(t(msg("Could not open heyditto.ai in your browser.")))
+        }
+      } catch {
+        toast.error(t(msg("Could not open heyditto.ai in your browser.")))
+      }
     } else {
       window.open(url, "_blank", "noopener,noreferrer")
     }
@@ -498,7 +505,7 @@ export default function SecurityKeysTabContent() {
                 <ModalButton
                   size="sm"
                   variant="secondary"
-                  onClick={openPasskeysInBrowser}
+                  onClick={() => void openPasskeysInBrowser()}
                   data-testid="open-passkeys-in-browser-btn"
                 >
                   <T>Open heyditto.ai in browser</T>

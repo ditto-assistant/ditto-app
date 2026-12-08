@@ -163,6 +163,39 @@ describe("desktop OAuth connector helper", () => {
     expect(await handle.result).toEqual({ ok: false, code: "cancelled" })
   })
 
+  it("ignores subframe did-fail-load errors and fails only on main-frame load failures", async () => {
+    const mock = createMockPopupWindow()
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl: "https://slack.com/oauth/v2/authorize?state=s3",
+      redirectUri: "https://assistant.heyditto.ai/slack/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      createWindow: () => mock.popup,
+    })
+
+    // Subframe load failure must not close or fail the OAuth flow.
+    mock.wcEmitter.emit(
+      "did-fail-load",
+      {},
+      -105,
+      "ERR_NAME_NOT_RESOLVED",
+      "https://analytics.example/frame",
+      false
+    )
+    expect(mock.popup.close).not.toHaveBeenCalled()
+
+    // Main-frame load failure settles as failed.
+    mock.wcEmitter.emit(
+      "did-fail-load",
+      {},
+      -105,
+      "ERR_NAME_NOT_RESOLVED",
+      "https://slack.com/oauth/v2/authorize?state=s3",
+      true
+    )
+    expect(await handle.result).toEqual({ ok: false, code: "failed" })
+  })
+
   it("rejects untrusted authorization URLs or non-allowlisted redirect URIs without creating a window", async () => {
     const createWindow = vi.fn()
     const badAuth = startDesktopOAuthAuthorize({

@@ -274,9 +274,11 @@ export const NotificationApprovalActions: Component<{
       >
         <NotificationActionLabel
           label={
-            nativePasskeyBlocked()
-              ? t(msg("Approve on web/Desktop"))
-              : t(msg("Allow"))
+            bundledDesktopPasskeyBlocked()
+              ? t(msg("Approve in browser"))
+              : nativePasskeyBlocked()
+                ? t(msg("Approve on web/Desktop"))
+                : t(msg("Allow"))
           }
           pendingLabel={t(msg("Allowing…"))}
           pending={isNotificationActionPending(props.entry.id, "approve")}

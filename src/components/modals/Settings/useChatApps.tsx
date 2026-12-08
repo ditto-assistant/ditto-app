@@ -307,10 +307,20 @@ export function useChatApps(
     if (challenge?.kind === "oauth" && usesDesktopOAuthBridge()) {
       const oauthBridge = window.dittoDesktop?.oauth
       if (!oauthBridge) return { kind: "error" }
-      const authResult = await oauthBridge.authorize({
-        authorizationUrl: challenge.prompt,
-        redirectUri: connectorOAuthRedirectUri(provider),
-      })
+      if (signal?.aborted) return { kind: "error" }
+      const cancelOAuth = () => {
+        void oauthBridge.cancel()
+      }
+      signal?.addEventListener("abort", cancelOAuth, { once: true })
+      let authResult: Awaited<ReturnType<typeof oauthBridge.authorize>>
+      try {
+        authResult = await oauthBridge.authorize({
+          authorizationUrl: challenge.prompt,
+          redirectUri: connectorOAuthRedirectUri(provider),
+        })
+      } finally {
+        signal?.removeEventListener("abort", cancelOAuth)
+      }
       if (signal?.aborted) return { kind: "error" }
       if (!authResult.ok) {
         if (authResult.code !== "cancelled") {

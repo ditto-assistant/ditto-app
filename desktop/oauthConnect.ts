@@ -216,19 +216,24 @@ export function startDesktopOAuthAuthorize(
   popup.webContents.on("did-navigate", (_event, url) => {
     maybeCaptureRedirect(null, url)
   })
-  popup.webContents.on("did-fail-load", (_event, code, description, url) => {
-    // ERR_ABORTED (-3) is expected when will-redirect/will-navigate intercepts.
-    if (settled || code === -3) return
-    if (matchesDesktopOAuthRedirect(url, options.redirectUri)) {
-      settle({ ok: true, callbackUrl: url })
-      return
+  popup.webContents.on(
+    "did-fail-load",
+    (_event, code, description, url, isMainFrame) => {
+      // ERR_ABORTED (-3) is expected when will-redirect/will-navigate intercepts.
+      // Ignore subframe load errors so a broken third-party iframe cannot kill
+      // an otherwise working OAuth authorization page.
+      if (settled || !isMainFrame || code === -3) return
+      if (matchesDesktopOAuthRedirect(url, options.redirectUri)) {
+        settle({ ok: true, callbackUrl: url })
+        return
+      }
+      options.logError?.(
+        `Desktop OAuth popup failed to load (${code} ${description})`,
+        url
+      )
+      settle({ ok: false, code: "failed" })
     }
-    options.logError?.(
-      `Desktop OAuth popup failed to load (${code} ${description})`,
-      url
-    )
-    settle({ ok: false, code: "failed" })
-  })
+  )
 
   popup.on("closed", () => {
     settle({ ok: false, code: "cancelled" })

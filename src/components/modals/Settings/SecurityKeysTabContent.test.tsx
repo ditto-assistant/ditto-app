@@ -225,7 +225,11 @@ describe("SecurityKeysTabContent", () => {
 
   it("degrades passkey management gracefully in packaged Ditto Desktop and opens heyditto.ai", async () => {
     mockIsBundledDesktopPasskeyUnsupported.mockReturnValue(true)
-    const openExternal = vi.fn(async () => ({ ok: true as const }))
+    const openExternal = vi.fn(
+      async (): Promise<{ ok: true } | { ok: false; error: string }> => ({
+        ok: true,
+      })
+    )
     window.dittoDesktop = {
       platform: "electron",
       releaseChannel: "production",
@@ -249,6 +253,24 @@ describe("SecurityKeysTabContent", () => {
       expect(openExternal).toHaveBeenCalledWith(
         expect.stringMatching(/\/settings\?id=passkeys$/)
       )
+    })
+
+    const { toast } = await import("@/lib/toast")
+    openExternal.mockResolvedValueOnce({
+      ok: false as const,
+      error: "blocked",
+    })
+    fireEvent.click(getByTestId("open-passkeys-in-browser-btn"))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not open heyditto.ai in your browser."
+      )
+    })
+
+    openExternal.mockRejectedValueOnce(new Error("ipc failed"))
+    fireEvent.click(getByTestId("open-passkeys-in-browser-btn"))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledTimes(2)
     })
   })
 })
