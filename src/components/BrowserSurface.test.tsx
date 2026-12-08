@@ -147,6 +147,50 @@ vi.mock("@/components/computers/ComputerHeaderPicker", () => ({
     </button>
   ),
 }))
+const computerStatusState = vi.hoisted(() => ({
+  // undefined: the computers list has not answered yet.
+  cloudRunning: undefined as boolean | undefined,
+  enabledCalls: [] as boolean[],
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "thread-1" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+vi.mock("@/hooks/useComputers", () => ({
+  useComputers: (
+    _thread: () => string,
+    _kg: () => string,
+    enabled: () => boolean
+  ) => ({
+    query: {
+      get isFetching() {
+        return computerStatusState.cloudRunning === undefined
+      },
+      get isSuccess() {
+        computerStatusState.enabledCalls.push(enabled())
+        return computerStatusState.cloudRunning !== undefined
+      },
+    },
+    computers: () =>
+      computerStatusState.cloudRunning === undefined
+        ? []
+        : [
+            {
+              id: "cloud:1",
+              kind: "cloud",
+              presence: computerStatusState.cloudRunning
+                ? "running"
+                : "offline",
+              cloud: {
+                available: true,
+                running: computerStatusState.cloudRunning,
+              },
+            },
+          ],
+  }),
+}))
 vi.mock("@/lib/liveDockObstacles", () => ({
   registerComposerOccluder: vi.fn(),
 }))
@@ -172,6 +216,8 @@ afterEach(() => {
   document.body.classList.remove("kb-open", "ios-keyboard-open")
   requestedSessionState.current = undefined
   requestedSessionState.fresh = false
+  computerStatusState.cloudRunning = undefined
+  computerStatusState.enabledCalls = []
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
@@ -214,6 +260,41 @@ describe("BrowserSurface connection failures", () => {
     expect(document.activeElement).toBe(draft)
   })
 
+  it("says it is starting the computer when Take control finds it recreated", () => {
+    // The card's computer reached its lifetime and this request recreates it.
+    computerStatusState.cloudRunning = false
+    requestedSessionState.current = {
+      id: "ditto-c-recycled",
+      viewUrl: "",
+      mode: "desktop",
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    vi.mocked(createBrowserSession).mockReturnValueOnce(new Promise(() => {}))
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Starting your computer…")).toBeInTheDocument()
+    expect(
+      screen.getByText(/a fresh computer can take up to a minute/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connecting to your computer…")).toBeNull()
+    expect(computerStatusState.enabledCalls).toContain(true)
+  })
+
+  it("claims neither connecting nor starting before the computer status is known", () => {
+    requestedSessionState.current = {
+      id: "ditto-c-unknown",
+      viewUrl: "",
+      mode: "desktop",
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    vi.mocked(createBrowserSession).mockReturnValueOnce(new Promise(() => {}))
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Opening your computer…")).toBeInTheDocument()
+    expect(screen.queryByText("Connecting to your computer…")).toBeNull()
+    expect(screen.queryByText("Starting your computer…")).toBeNull()
+  })
+
   it("shows boot and connect progress instead of a black window", async () => {
     const desktopSession = {
       id: "ditto-c-booting",
@@ -230,13 +311,13 @@ describe("BrowserSurface connection failures", () => {
         resolve = done
       })
     )
+    // The server says this chat's computer is already up: a plain connect.
+    computerStatusState.cloudRunning = true
     render(() => <BrowserSurface />)
     flush()
-    // "Take control" names a computer that is already running: it connects,
-    // it does not boot a fresh one.
     expect(screen.getByText("Connecting to your computer…")).toBeInTheDocument()
+    expect(screen.getByText(/getting the live view ready/)).toBeInTheDocument()
     expect(screen.queryByText(/a fresh computer/)).toBeNull()
-    expect(screen.queryByText("Starting up the desktop…")).toBeNull()
 
     resolve(desktopSession)
     const iframe = (await screen.findByTitle(

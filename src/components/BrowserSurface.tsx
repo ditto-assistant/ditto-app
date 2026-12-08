@@ -33,6 +33,9 @@ import {
 } from "@/api/browserSessions"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { ComputerHeaderPicker } from "@/components/computers/ComputerHeaderPicker"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useComputers } from "@/hooks/useComputers"
+import { useThreads } from "@/hooks/useThreads"
 import {
   LocalComputerLiveView,
   type LocalStreamState,
@@ -279,10 +282,41 @@ export default function BrowserSurface() {
     browserOpen?.() !== false &&
     !viewSession() &&
     !connectionError()
-  // A card's "Take control" or an agent's tool result names a computer that
-  // already exists; only a request with no computer id may boot a new one.
-  const connectingToExistingComputer = () =>
-    isDesktop() && !!requestedBrowserSession?.()?.id
+  // A card's "Take control" names a computer, but that computer may have
+  // reached the end of its lifetime and be recreated by this very request, so
+  // only the server's word that it is running makes this a plain connect.
+  const { activeThreadId } = useThreads()
+  const activeKgId = useActiveGraphKgID()
+  const wantsComputerStatus = () =>
+    startingComputer() && isDesktop() && !!requestedBrowserSession?.()?.id
+  const computerStatus = useComputers(
+    () => activeThreadId() ?? "main",
+    () => activeKgId() ?? "",
+    wantsComputerStatus
+  )
+  // true: already running. false: being created or recycled. undefined: not
+  // known yet (a cached answer may be stale, so wait for the fresh one).
+  const existingComputerRunning = (): boolean | undefined => {
+    if (!wantsComputerStatus()) return undefined
+    if (computerStatus.query.isFetching || !computerStatus.query.isSuccess) {
+      return undefined
+    }
+    const cloud = computerStatus.computers().find((c) => c.kind === "cloud")
+    if (!cloud) return false
+    return cloud.cloud?.running ?? cloud.presence === "running"
+  }
+  const startingTitle = () => {
+    if (!isDesktop()) return "Opening the browser…"
+    if (!wantsComputerStatus()) return "Starting your computer…"
+    const running = existingComputerRunning()
+    if (running === true) return "Connecting to your computer…"
+    if (running === false) return "Starting your computer…"
+    return "Opening your computer…"
+  }
+  const startingDetail = () =>
+    isDesktop() && existingComputerRunning() === true
+      ? "getting the live view ready"
+      : "a fresh computer can take up to a minute"
   const [startingSeconds, setStartingSeconds] = createSignal(0)
   createEffect(startingComputer, (starting) => {
     if (!starting) return
@@ -1304,18 +1338,9 @@ export default function BrowserSurface() {
         >
           <Loader2 size={28} class="animate-spin text-muted-foreground" />
           <div>
-            <div class="font-medium">
-              {connectingToExistingComputer()
-                ? "Connecting to your computer…"
-                : isDesktop()
-                  ? "Starting up the desktop…"
-                  : "Opening the browser…"}
-            </div>
+            <div class="font-medium">{startingTitle()}</div>
             <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-              {startingSeconds()}s ·{" "}
-              {connectingToExistingComputer()
-                ? "waking it can take up to a minute if it was asleep"
-                : "a fresh computer can take up to a minute"}
+              {startingSeconds()}s · {startingDetail()}
             </div>
           </div>
         </div>
