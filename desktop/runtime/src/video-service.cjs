@@ -703,6 +703,7 @@ class VideoService {
     this.delivered = new Map(); // delivery key -> Map(Library path -> artifact id), kept until the delivery finishes
     this.deliveringScopes = new Map(); // repo#slug -> running deliveries; edits wait for them
     this.editingScopes = new Map(); // repo#slug -> running scene/manifest edits; deliveries wait for them
+    this.captionInFlight = new Map(); // repo#slug -> in-flight caption generation promise for resolveXMediaPair
     this.refreshCredentials = null;
     this.jobs = new Map();
     this.jobsByKey = new Map();
@@ -2352,10 +2353,29 @@ class VideoService {
     let { mp4, srt } = builtCut(project);
     if (!mp4) fail("video_input_missing", "Build the cut with video_cut_build before attaching it to an X post.");
     if (!srt) {
-      this.requireDeps(["video-engine", "uv"]);
-      const generated = await this.engine.engine("captions", { project: project.projectDir, work: project.workDir });
-      srt = insideRoots(generated?.srt, [project.workDir]);
-      if (!srt) fail("video_tool_failed", "The engine did not write the SRT file inside the work dir.");
+      const scope = `${project.repo}#${project.slug}`;
+      let pending = this.captionInFlight.get(scope);
+      if (!pending) {
+        this.requireDeps(["video-engine", "uv"]);
+        const run = (async () => {
+          try {
+            const generated = await this.quickEngine("captions", {
+              project: project.projectDir,
+              work: project.workDir,
+            });
+            const resolvedSrt = insideRoots(generated?.srt, [project.workDir]);
+            if (!resolvedSrt) fail("video_tool_failed", "The engine did not write the SRT file inside the work dir.");
+            return resolvedSrt;
+          } finally {
+            if (this.captionInFlight.get(scope) === run) {
+              this.captionInFlight.delete(scope);
+            }
+          }
+        })();
+        this.captionInFlight.set(scope, run);
+        pending = run;
+      }
+      srt = await pending;
     }
     const [mp4Stat, srtStat] = await Promise.all([fsp.stat(mp4), fsp.stat(srt)]);
     let durationSec = null;

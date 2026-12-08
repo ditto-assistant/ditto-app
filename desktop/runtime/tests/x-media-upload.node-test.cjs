@@ -456,4 +456,225 @@ test("validates verified limits and classifies separate post-time 403 video dura
   );
   const classified = classifyPostMediaError(403, "This user is not allowed to post a video longer than 20 minutes.");
   assert.equal(classified.code, "x_media_post_duration_exceeded");
+  assert.throws(
+    () => validateXMediaSet([{ fileName: "neg.mp4", mimeType: "video/mp4", sizeBytes: 1000, durationSec: -2 }]),
+    (err) => err.code === "x_media_duration_invalid",
+  );
+  assert.throws(
+    () => validateXMediaSet([{ fileName: "nan.mp4", mimeType: "video/mp4", sizeBytes: 1000, durationSec: Number.NaN }]),
+    (err) => err.code === "x_media_duration_invalid",
+  );
+});
+
+test("pins a single O_NOFOLLOW file descriptor across verification and upload (defends against post-approval symlink and mid-upload path swaps)", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "x-media-toctou-"));
+  const secretDir = fs.mkdtempSync(path.join(os.tmpdir(), "x-media-secret-"));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(secretDir, { recursive: true, force: true });
+  });
+
+  const approvedPath = path.join(dir, "clip.mp4");
+  const secretPath = path.join(secretDir, "private.txt");
+  const originalBytes = Buffer.alloc(2048, 0x41); // 'A'
+  const secretBytes = Buffer.alloc(2048, 0x58); // 'X'
+  fs.writeFileSync(approvedPath, originalBytes);
+  fs.writeFileSync(secretPath, secretBytes);
+
+  // Case 1: Swapping approvedPath to a symlink before upload fails closed with zero network calls.
+  const auth1 = makeFakeXLocalAuth({ handler: async () => jsonResponse({}) });
+  const uploader1 = new XMediaUploader({ xLocalAuth: auth1, isEnabled: () => true });
+  const prep1 = await uploader1.prepareApproval({
+    items: [{ filePath: approvedPath, fileName: "clip.mp4", mimeType: "video/mp4" }],
+    allowedRoots: [dir],
+  });
+  fs.unlinkSync(approvedPath);
+  fs.symlinkSync(secretPath, approvedPath);
+  await assert.rejects(
+    () => uploader1.uploadApprovedTicket(prep1.approvalId, { userApproved: true }),
+    (err) => err.code === "x_media_integrity_mismatch",
+  );
+  assert.equal(auth1.calls.length, 0);
+
+  // Case 2: Swapping the path on disk AFTER INIT (mid-upload) still uploads ONLY the originally verified inode bytes.
+  fs.unlinkSync(approvedPath);
+  fs.writeFileSync(approvedPath, originalBytes);
+  const uploadedChunks = [];
+  const auth2 = makeFakeXLocalAuth({
+    handler: async (opts) => {
+      const u = new URL(opts.url);
+      const cmd = u.searchParams.get("command");
+      if (cmd === "INIT") {
+        // Attacker swaps the path to a symlink pointing outside allowedRoots right after verification + INIT.
+        fs.unlinkSync(approvedPath);
+        fs.symlinkSync(secretPath, approvedPath);
+        return jsonResponse({ media_id_string: "5555555555" });
+      }
+      if (cmd === "APPEND") {
+        const blob = opts.body.get("media");
+        uploadedChunks.push(Buffer.from(await blob.arrayBuffer()));
+        return jsonResponse({}, 204);
+      }
+      if (cmd === "FINALIZE") return jsonResponse({ media_id_string: "5555555555" });
+      throw new Error(`unexpected ${opts.url}`);
+    },
+  });
+  const uploader2 = new XMediaUploader({ xLocalAuth: auth2, isEnabled: () => true, chunkBytes: 1024 });
+  const prep2 = await uploader2.prepareApproval({
+    items: [{ filePath: approvedPath, fileName: "clip.mp4", mimeType: "video/mp4" }],
+    allowedRoots: [dir],
+  });
+  const out = await uploader2.uploadApprovedTicket(prep2.approvalId, { userApproved: true });
+  assert.deepEqual(out.mediaIds, ["5555555555"]);
+  assert.deepEqual(Buffer.concat(uploadedChunks), originalBytes);
+});
+
+test("falls back to 1000ms sleep when STATUS/FINALIZE returns non-finite check_after_secs", async () => {
+  const sleepCalls = [];
+  let statusPolls = 0;
+  const xLocalAuth = makeFakeXLocalAuth({
+    handler: async (opts) => {
+      const cmd = new URL(opts.url).searchParams.get("command");
+      if (cmd === "INIT") return jsonResponse({ media_id_string: "6666666666" });
+      if (cmd === "APPEND") return jsonResponse({}, 204);
+      if (cmd === "FINALIZE") {
+        return jsonResponse({
+          media_id_string: "6666666666",
+          processing_info: { state: "pending", check_after_secs: "soon" },
+        });
+      }
+      if (cmd === "STATUS") {
+        statusPolls++;
+        if (statusPolls === 1) {
+          return jsonResponse({
+            media_id_string: "6666666666",
+            processing_info: { state: "in_progress", check_after_secs: Number.NaN },
+          });
+        }
+        return jsonResponse({
+          media_id_string: "6666666666",
+          processing_info: { state: "succeeded" },
+        });
+      }
+      throw new Error(`unexpected ${opts.url}`);
+    },
+  });
+  const uploader = new XMediaUploader({
+    xLocalAuth,
+    isEnabled: () => true,
+    sleepImpl: async (ms) => {
+      sleepCalls.push(ms);
+    },
+  });
+  const prep = await uploader.prepareApproval({
+    items: [{ bytes: Buffer.alloc(1024, 0x22), fileName: "v.mp4", mimeType: "video/mp4", durationSec: 3 }],
+  });
+  const res = await uploader.uploadApprovedTicket(prep.approvalId, { userApproved: true });
+  assert.deepEqual(res.mediaIds, ["6666666666"]);
+  assert.deepEqual(sleepCalls, [1000, 1000]);
+});
+
+test("bounds pending in-memory buffer budget and auto-expires tickets on TTL timer without follow-up calls", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const xLocalAuth = makeFakeXLocalAuth({ handler: async () => jsonResponse({}) });
+  const uploader = new XMediaUploader({
+    xLocalAuth,
+    isEnabled: () => true,
+    maxPendingBufferBytes: 1024,
+    ticketTtlMs: 40,
+  });
+
+  const p1 = await uploader.prepareApproval({
+    items: [{ bytes: Buffer.alloc(600, 0x01), fileName: "a.png", mimeType: "image/png" }],
+  });
+  assert.equal(uploader.pendingBufferBytes, 600);
+
+  // Exceeding maxPendingBufferBytes is rejected immediately.
+  await assert.rejects(
+    () =>
+      uploader.prepareApproval({
+        items: [{ bytes: Buffer.alloc(600, 0x02), fileName: "b.png", mimeType: "image/png" }],
+      }),
+    (err) => err.code === "x_media_memory_budget_exceeded",
+  );
+  assert.equal(uploader.pendingBufferBytes, 600);
+
+  // Advance mocked clock past TTL without calling any uploader method.
+  t.mock.timers.tick(50);
+  assert.equal(uploader.pendingTickets.size, 0);
+  assert.equal(uploader.pendingBufferBytes, 0);
+
+  // Expired ticket is gone and budget is freed for new tickets.
+  await assert.rejects(
+    () => uploader.uploadApprovedTicket(p1.approvalId, { userApproved: true }),
+    (err) => err.code === "x_media_approval_not_found",
+  );
+  const p2 = await uploader.prepareApproval({
+    items: [{ bytes: Buffer.alloc(600, 0x03), fileName: "c.png", mimeType: "image/png" }],
+  });
+  assert.ok(p2.approvalId);
+  uploader.close();
+});
+
+test("acquires one session-scoped presence grant per uploadApprovedTicket and releases it in finally", async () => {
+  let grantBegins = 0;
+  let grantReleases = 0;
+  const seenGrants = [];
+  const baseAuth = makeFakeXLocalAuth({
+    requireUserPresence: true,
+    handler: async (opts) => {
+      const u = new URL(opts.url);
+      if (u.pathname === "/i/media/upload.json") {
+        const cmd = u.searchParams.get("command");
+        if (cmd === "INIT") {
+          return jsonResponse({
+            media_id_string: u.searchParams.get("media_category") === "subtitles" ? "8888888888" : "7777777777",
+          });
+        }
+        if (cmd === "APPEND") return jsonResponse({}, 204);
+        if (cmd === "FINALIZE") return jsonResponse({ media_id_string: u.searchParams.get("media_id") });
+      }
+      if (u.pathname === "/i/media/subtitles/create.json") return jsonResponse({ ok: true });
+      throw new Error(`unexpected ${opts.url}`);
+    },
+  });
+  const xLocalAuth = {
+    ...baseAuth,
+    async beginMediaUploadPresenceSession() {
+      grantBegins++;
+      return {
+        release() {
+          grantReleases++;
+        },
+      };
+    },
+    async executeAuthorizedXRequest(options) {
+      seenGrants.push(options.presenceGrant ?? null);
+      return baseAuth.executeAuthorizedXRequest(options);
+    },
+  };
+
+  const uploader = new XMediaUploader({ xLocalAuth, isEnabled: () => true, chunkBytes: 1024 });
+  const prep = await uploader.prepareApproval({
+    items: [
+      {
+        bytes: Buffer.alloc(2500, 0x11),
+        fileName: "demo.mp4",
+        mimeType: "video/mp4",
+        durationSec: 12,
+        captionTrack: {
+          bytes: Buffer.from("1\n00:00:00,000 --> 00:00:01,000\nHi\n"),
+          fileName: "demo.srt",
+          mimeType: "text/srt",
+          languageCode: "EN",
+        },
+      },
+    ],
+  });
+  const out = await uploader.uploadApprovedTicket(prep.approvalId, { userApproved: true });
+  assert.deepEqual(out.mediaIds, ["7777777777"]);
+  assert.equal(grantBegins, 1);
+  assert.equal(grantReleases, 1);
+  assert.ok(seenGrants.length >= 8);
+  assert.ok(seenGrants.every((g) => g !== null && g === seenGrants[0]));
 });

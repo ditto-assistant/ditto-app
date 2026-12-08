@@ -262,4 +262,88 @@ describe("xMediaLimits", () => {
     expect(gifAdv.valid).toBe(true)
     expect(gifAdv.warnings).toHaveLength(3)
   })
+
+  it("enforces category-first classification, rejects category/MIME mismatches, and rejects negative/NaN durations", () => {
+    const dmVideoWithPng = validateXMediaAttachments(
+      [
+        {
+          fileName: "misclassified.png",
+          mimeType: "image/png",
+          sizeBytes: 1024,
+          mediaCategory: "dm_video",
+        },
+      ],
+      "dm"
+    )
+    expect(dmVideoWithPng.valid).toBe(false)
+    expect(dmVideoWithPng.errors[0]).toContain("unsupported video MIME type")
+
+    const tweetVideoWithPng = validateXMediaAttachments(
+      [
+        {
+          fileName: "fake-video.png",
+          mimeType: "image/png",
+          sizeBytes: 1024,
+          mediaCategory: "tweet_video",
+        },
+      ],
+      "post"
+    )
+    expect(tweetVideoWithPng.valid).toBe(false)
+    expect(tweetVideoWithPng.errors[0]).toContain("unsupported video MIME type")
+
+    const tweetGifWithPng = validateXMediaAttachments(
+      [
+        {
+          fileName: "not-a-gif.png",
+          mimeType: "image/png",
+          sizeBytes: 1024,
+          mediaCategory: "tweet_gif",
+        },
+      ],
+      "post"
+    )
+    expect(tweetGifWithPng.valid).toBe(false)
+    expect(tweetGifWithPng.errors[0]).toContain("requires image/gif")
+
+    const subtitlesAsMain = validateXMediaAttachments(
+      [
+        {
+          fileName: "captions.srt",
+          mimeType: "text/srt",
+          sizeBytes: 128,
+          mediaCategory: "subtitles",
+        },
+      ],
+      "post"
+    )
+    expect(subtitlesAsMain.valid).toBe(false)
+
+    const negDuration = validateXMediaAttachments(
+      [
+        {
+          fileName: "neg.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: 1024,
+          durationSec: -5,
+        },
+      ],
+      "post"
+    )
+    expect(negDuration.valid).toBe(false)
+    expect(negDuration.errors[0]).toContain("non-negative")
+
+    const nanDuration = validateXMediaAttachments(
+      [
+        {
+          fileName: "nan.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: 1024,
+          durationSec: Number.NaN,
+        },
+      ],
+      "post"
+    )
+    expect(nanDuration.valid).toBe(false)
+  })
 })

@@ -278,8 +278,11 @@ function validateXMediaSet(items, { action = "post", accountTier = "default" } =
           `"${fileName}" is ${formatBytes(sizeBytes)}, exceeding X's ${formatBytes(maxBytes)} limit for ${category}.`,
         );
       }
-      if (Number.isFinite(item.durationSec) && item.durationSec > 0) {
-        if (item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec) {
+      if (item.durationSec !== undefined && item.durationSec !== null) {
+        if (typeof item.durationSec !== "number" || !Number.isFinite(item.durationSec) || item.durationSec < 0) {
+          throw new XMediaError("x_media_duration_invalid", `"${fileName}" durationSec must be a non-negative number.`);
+        }
+        if (item.durationSec > 0 && item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec) {
           throw new XMediaError(
             "x_media_duration_too_short",
             `"${fileName}" duration ${item.durationSec}s is below X's 0.5s minimum.`,
@@ -397,6 +400,29 @@ async function resolveConfinedFilePath(filePath, allowedRoots) {
   throw new XMediaError("x_media_path_refused", "Refused local file outside approved upload roots.");
 }
 
+const OPEN_NOFOLLOW_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+const HASH_READ_CHUNK_BYTES = 64 * 1024;
+const DEFAULT_MAX_PENDING_BUFFER_BYTES = 64 * 1024 * 1024; // 64 MiB
+
+async function hashFileHandle(handle, expectedSize) {
+  const hash = createHash("sha256");
+  const buf = Buffer.allocUnsafe(HASH_READ_CHUNK_BYTES);
+  let offset = 0;
+  while (true) {
+    const { bytesRead } = await handle.read(buf, 0, buf.length, offset);
+    if (bytesRead <= 0) break;
+    hash.update(buf.subarray(0, bytesRead));
+    offset += bytesRead;
+    if (expectedSize !== null && offset > expectedSize) {
+      throw new XMediaError("x_media_integrity_mismatch", "Approved file size grew during verification.");
+    }
+  }
+  if (expectedSize !== null && offset !== expectedSize) {
+    throw new XMediaError("x_media_integrity_mismatch", "Approved file size changed during verification.");
+  }
+  return { sha256: hash.digest("hex"), bytesRead: offset };
+}
+
 async function measureAndHashPayload({ filePath, bytes }, allowedRoots, declaredSize) {
   if (bytes instanceof Uint8Array || Buffer.isBuffer(bytes)) {
     const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -408,50 +434,74 @@ async function measureAndHashPayload({ filePath, bytes }, allowedRoots, declared
   }
   if (typeof filePath === "string") {
     const confined = await resolveConfinedFilePath(filePath, allowedRoots);
-    const stat = await fsp.stat(confined);
-    if (declaredSize != null && Number(declaredSize) !== stat.size) {
-      throw new XMediaError("x_media_size_mismatch", "Declared sizeBytes does not match the local file.");
+    let handle;
+    try {
+      handle = await fsp.open(confined, OPEN_NOFOLLOW_FLAGS);
+    } catch {
+      throw new XMediaError("x_media_path_refused", "Refused missing, symlinked, or unreadable media path.");
     }
-    const hash = createHash("sha256");
-    await new Promise((resolve, reject) => {
-      const stream = fs.createReadStream(confined);
-      stream.on("data", (chunk) => hash.update(chunk));
-      stream.on("end", resolve);
-      stream.on("error", reject);
-    });
-    return { bytes: null, filePath: confined, sizeBytes: stat.size, sha256: hash.digest("hex") };
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        throw new XMediaError("x_media_path_refused", "Refused non-regular media path.");
+      }
+      if (declaredSize != null && Number(declaredSize) !== stat.size) {
+        throw new XMediaError("x_media_size_mismatch", "Declared sizeBytes does not match the local file.");
+      }
+      const { sha256 } = await hashFileHandle(handle, stat.size);
+      return { bytes: null, filePath: confined, sizeBytes: stat.size, sha256 };
+    } finally {
+      await handle.close().catch(() => {});
+    }
   }
   throw new XMediaError("x_media_invalid_source", "Media item must specify local filePath or bytes.");
 }
 
-async function verifyIntegrityBeforeUpload(bound) {
+/**
+ * Opens an approved local payload once with `O_NOFOLLOW`, verifies its regular
+ * file status, byte size, and SHA-256 directly on that open descriptor, and
+ * returns the pinned FileHandle so chunked upload reads from the exact verified
+ * inode (eliminating path-swap / symlink TOCTOU between verification and send).
+ */
+async function openAndVerifyBoundPayload(bound) {
   if (bound.bytes) {
     const digest = createHash("sha256").update(bound.bytes).digest("hex");
     if (bound.bytes.byteLength !== bound.sizeBytes || digest !== bound.sha256) {
       throw new XMediaError("x_media_integrity_mismatch", "Media buffer changed after approval.");
     }
-    return;
+    return { handle: null, close: async () => {} };
   }
-  const lstat = await fsp.lstat(bound.filePath).catch(() => null);
-  if (!lstat || lstat.isSymbolicLink() || !lstat.isFile()) {
+  let handle;
+  try {
+    handle = await fsp.open(bound.filePath, OPEN_NOFOLLOW_FLAGS);
+  } catch {
     throw new XMediaError("x_media_integrity_mismatch", "Approved file is no longer a regular local file.");
   }
-  if (lstat.size !== bound.sizeBytes) {
-    throw new XMediaError("x_media_integrity_mismatch", "Approved file size changed before upload.");
-  }
-  const hash = createHash("sha256");
-  await new Promise((resolve, reject) => {
-    const stream = fs.createReadStream(bound.filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", resolve);
-    stream.on("error", reject);
-  });
-  if (hash.digest("hex") !== bound.sha256) {
-    throw new XMediaError("x_media_integrity_mismatch", "Approved file contents changed before upload.");
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new XMediaError("x_media_integrity_mismatch", "Approved file is no longer a regular local file.");
+    }
+    if (stat.size !== bound.sizeBytes) {
+      throw new XMediaError("x_media_integrity_mismatch", "Approved file size changed before upload.");
+    }
+    const { sha256 } = await hashFileHandle(handle, bound.sizeBytes);
+    if (sha256 !== bound.sha256) {
+      throw new XMediaError("x_media_integrity_mismatch", "Approved file contents changed before upload.");
+    }
+    return {
+      handle,
+      close: async () => {
+        await handle.close().catch(() => {});
+      },
+    };
+  } catch (err) {
+    await handle.close().catch(() => {});
+    throw err;
   }
 }
 
-async function* iterateChunks(bound, chunkSize) {
+async function* iterateChunks(bound, chunkSize, fileHandle = null) {
   if (bound.bytes) {
     let offset = 0;
     let index = 0;
@@ -463,7 +513,8 @@ async function* iterateChunks(bound, chunkSize) {
     }
     return;
   }
-  const handle = await fsp.open(bound.filePath, "r");
+  const ownHandle = !fileHandle;
+  const handle = fileHandle || (await fsp.open(bound.filePath, OPEN_NOFOLLOW_FLAGS));
   try {
     let offset = 0;
     let index = 0;
@@ -471,13 +522,17 @@ async function* iterateChunks(bound, chunkSize) {
       const len = Math.min(chunkSize, bound.sizeBytes - offset);
       const buf = Buffer.allocUnsafe(len);
       const { bytesRead } = await handle.read(buf, 0, len, offset);
-      if (bytesRead <= 0) break;
+      if (bytesRead <= 0) {
+        throw new XMediaError("x_media_integrity_mismatch", "Approved file was truncated during upload.");
+      }
       yield { index, chunk: buf.subarray(0, bytesRead) };
       offset += bytesRead;
       index++;
     }
   } finally {
-    await handle.close();
+    if (ownHandle) {
+      await handle.close().catch(() => {});
+    }
   }
 }
 
@@ -526,6 +581,7 @@ class XMediaUploader {
     chunkBytes = X_MEDIA_LIMITS.defaultChunkBytes,
     maxStatusPolls = 120,
     ticketTtlMs = 15 * 60 * 1000,
+    maxPendingBufferBytes = DEFAULT_MAX_PENDING_BUFFER_BYTES,
     now = () => Date.now(),
     onAudit = () => {},
   } = {}) {
@@ -545,15 +601,28 @@ class XMediaUploader {
     this.chunkBytes = Math.min(Math.max(1024, chunkBytes), X_MEDIA_LIMITS.maxServerSegmentBytes);
     this.maxStatusPolls = maxStatusPolls;
     this.ticketTtlMs = ticketTtlMs;
+    this.maxPendingBufferBytes = maxPendingBufferBytes;
     this.now = now;
     this.onAudit = onAudit;
     this.activeControllers = new Set();
     this.pendingTickets = new Map();
+    this.pendingBufferBytes = 0;
     this.closed = false;
   }
 
   isEnabled() {
     return !this.closed && this.isEnabledFn() === true;
+  }
+
+  removePendingTicket(id) {
+    const ticket = this.pendingTickets.get(id);
+    if (!ticket) return null;
+    if (ticket.expiryTimer) {
+      clearTimeout(ticket.expiryTimer);
+    }
+    this.pendingTickets.delete(id);
+    this.pendingBufferBytes = Math.max(0, this.pendingBufferBytes - (ticket.bufferBytes || 0));
+    return ticket;
   }
 
   /**
@@ -565,7 +634,9 @@ class XMediaUploader {
       controller.abort(reason);
     }
     this.activeControllers.clear();
-    this.pendingTickets.clear();
+    for (const id of [...this.pendingTickets.keys()]) {
+      this.removePendingTicket(id);
+    }
   }
 
   close() {
@@ -575,8 +646,8 @@ class XMediaUploader {
 
   pruneExpiredTickets() {
     const cutoff = this.now();
-    for (const [id, ticket] of this.pendingTickets.entries()) {
-      if (ticket.expiresAt <= cutoff) this.pendingTickets.delete(id);
+    for (const [id, ticket] of [...this.pendingTickets.entries()]) {
+      if (ticket.expiresAt <= cutoff) this.removePendingTicket(id);
     }
   }
 
@@ -705,16 +776,57 @@ class XMediaUploader {
 
     const { warnings } = validateXMediaSet(validatedInput, { action, accountTier });
     this.pruneExpiredTickets();
+    let bufferBytes = 0;
+    for (const item of boundItems) {
+      if (item.bytes) bufferBytes += item.bytes.byteLength;
+      if (item.captionTrack?.bytes) bufferBytes += item.captionTrack.bytes.byteLength;
+    }
+    if (bufferBytes > 0 && this.pendingBufferBytes + bufferBytes > this.maxPendingBufferBytes) {
+      throw new XMediaError(
+        "x_media_memory_budget_exceeded",
+        `Pending in-memory media buffer limit (${formatBytes(this.maxPendingBufferBytes)}) exceeded; upload or discard existing items first.`,
+      );
+    }
     const approvalId = `xmedia_${randomUUID().replace(/-/g, "")}`;
+    let expiryTimer = null;
+    if (Number.isFinite(this.ticketTtlMs) && this.ticketTtlMs > 0) {
+      expiryTimer = setTimeout(() => {
+        this.removePendingTicket(approvalId);
+      }, this.ticketTtlMs);
+      expiryTimer.unref?.();
+    }
     this.pendingTickets.set(approvalId, {
       id: approvalId,
       action,
       accountTier,
       items: boundItems,
       warnings,
+      bufferBytes,
+      expiryTimer,
       expiresAt: this.now() + this.ticketTtlMs,
     });
+    this.pendingBufferBytes += bufferBytes;
     return { approvalId, cloudDescriptors, warnings };
+  }
+
+  translateAuthError(err, signal) {
+    if (signal?.aborted) {
+      return new XMediaError("x_auth_revoked", "Local X connection was disconnected; upload aborted.");
+    }
+    const code = err?.code;
+    if (code === "not_connected" || code === "stopped" || code === "cancelled") {
+      return new XMediaError("x_auth_revoked", scrubSecrets(err?.message || "Local X session is disconnected."));
+    }
+    if (code === "approval_required") {
+      return new XMediaError("x_media_approval_required", "X write approval is required before uploading.");
+    }
+    if (code === "user_presence_denied" || code === "user_presence_unavailable") {
+      return new XMediaError(`x_media_${code}`, scrubSecrets(err?.message || "User presence check failed."));
+    }
+    if (code === "disallowed_host") {
+      return new XMediaError("x_media_forbidden_host", "Refused to send X credentials to a non-X host.");
+    }
+    return new XMediaError("x_media_network_error", scrubSecrets(err?.message || "Network error talking to X."));
   }
 
   async xRequest(session, pathname, { method = "POST", headers = {}, body, mutating = true, presenceReason } = {}) {
@@ -737,25 +849,10 @@ class XMediaUploader {
         mutating,
         userApproved: session.userApproved,
         presenceReason,
+        ...(session.presenceGrant ? { presenceGrant: session.presenceGrant } : {}),
       });
     } catch (err) {
-      if (session.controller.signal.aborted) {
-        throw new XMediaError("x_auth_revoked", "Local X connection was disconnected; upload aborted.");
-      }
-      const code = err?.code;
-      if (code === "not_connected" || code === "stopped" || code === "cancelled") {
-        throw new XMediaError("x_auth_revoked", scrubSecrets(err?.message || "Local X session is disconnected."));
-      }
-      if (code === "approval_required") {
-        throw new XMediaError("x_media_approval_required", "X write approval is required before uploading.");
-      }
-      if (code === "user_presence_denied" || code === "user_presence_unavailable") {
-        throw new XMediaError(`x_media_${code}`, scrubSecrets(err?.message || "User presence check failed."));
-      }
-      if (code === "disallowed_host") {
-        throw new XMediaError("x_media_forbidden_host", "Refused to send X credentials to a non-X host.");
-      }
-      throw new XMediaError("x_media_network_error", scrubSecrets(err?.message || "Network error talking to X."));
+      throw this.translateAuthError(err, session.controller.signal);
     }
 
     const rawText = await response.text().catch(() => "");
@@ -789,7 +886,7 @@ class XMediaUploader {
     return parsed;
   }
 
-  async uploadChunked(session, { bound, mimeType, fileName, mediaCategory, onProgress, presenceReason }) {
+  async uploadChunked(session, { bound, fileHandle = null, mimeType, fileName, mediaCategory, onProgress, presenceReason }) {
     const initParams = new URLSearchParams({
       command: "INIT",
       total_bytes: String(bound.sizeBytes),
@@ -808,7 +905,7 @@ class XMediaUploader {
     this.audit("init", { fileName, mediaCategory, totalBytes: bound.sizeBytes });
 
     let uploaded = 0;
-    for await (const { index, chunk } of iterateChunks(bound, this.chunkBytes)) {
+    for await (const { index, chunk } of iterateChunks(bound, this.chunkBytes, fileHandle)) {
       if (index > X_MEDIA_LIMITS.maxSegmentIndex) {
         throw new XMediaError("x_media_too_many_segments", "File exceeds X's maximum 10,000 chunk segments.");
       }
@@ -846,7 +943,8 @@ class XMediaUploader {
       if (polls > this.maxStatusPolls) {
         throw new XMediaError("x_media_processing_timeout", "Timed out waiting for X to process uploaded media.");
       }
-      const waitSec = Math.max(1, Number(processing.check_after_secs || 1));
+      const rawWaitSec = Number(processing.check_after_secs);
+      const waitSec = Number.isFinite(rawWaitSec) && rawWaitSec > 0 ? Math.max(1, rawWaitSec) : 1;
       if (typeof onProgress === "function") {
         onProgress({
           phase: "processing",
@@ -899,13 +997,14 @@ class XMediaUploader {
     this.audit("metadata_alt_text", { mediaId, length: [...altText].length });
   }
 
-  async attachSubtitles(session, { videoMediaId, videoMediaCategory, captionTrack }) {
+  async attachSubtitles(session, { videoMediaId, videoMediaCategory, captionTrack, captionFileHandle = null }) {
     const targetCategory = subtitleTargetCategoryFor(videoMediaCategory);
     if (!targetCategory) {
       throw new XMediaError("x_media_caption_unsupported", `Subtitles are not supported for ${videoMediaCategory}.`);
     }
     const subtitleUpload = await this.uploadChunked(session, {
       bound: captionTrack,
+      fileHandle: captionFileHandle,
       mimeType: captionTrack.mimeType,
       fileName: captionTrack.fileName,
       mediaCategory: "subtitles",
@@ -946,9 +1045,10 @@ class XMediaUploader {
   /**
    * Executes an integrity-bound main-process approval ticket minted by
    * `prepareApproval()`. Single-use: claims the ticket synchronously before
-   * the first await, re-verifies file size + SHA-256 on disk, honors
-   * `XLocalAuthManager.getSessionPolicy()` (`always_ask` vs opt-in
-   * `allow_autonomous`), and streams chunks directly to `https://upload.x.com`.
+   * the first await, pins open descriptors (`O_NOFOLLOW`) and re-verifies file
+   * size + SHA-256 on each descriptor, honors `XLocalAuthManager.getSessionPolicy()`
+   * (`always_ask` vs opt-in `allow_autonomous`) with a single session-scoped
+   * user-presence grant, and streams chunks directly to `https://upload.x.com`.
    */
   async uploadApprovedTicket(approvalId, { userApproved = false, onProgress, presenceReason } = {}) {
     if (!this.isEnabled()) {
@@ -976,23 +1076,48 @@ class XMediaUploader {
     }
 
     // Claim ticket atomically and register per-session AbortController BEFORE any await.
-    this.pendingTickets.delete(approvalId);
+    this.removePendingTicket(approvalId);
     const controller = new AbortController();
     const session = {
       controller,
       userApproved: userApproved === true,
+      presenceGrant: null,
     };
     this.activeControllers.add(controller);
 
+    const openedHandles = new Map();
+    const closers = [];
+
     try {
-      // Re-verify exact file size + SHA-256 for every media item and caption track before network I/O.
+      // Open each file once with O_NOFOLLOW, verify size + SHA-256 on that
+      // exact descriptor, and keep it pinned through the upload so no path
+      // swap or symlink race can occur between verification and reading.
       for (const item of ticket.items) {
         if (controller.signal.aborted) {
           throw new XMediaError("x_auth_revoked", "Local X upload was aborted.");
         }
-        await verifyIntegrityBeforeUpload(item);
+        const pinned = await openAndVerifyBoundPayload(item);
+        closers.push(pinned.close);
+        openedHandles.set(item, pinned.handle);
         if (item.captionTrack) {
-          await verifyIntegrityBeforeUpload(item.captionTrack);
+          const pinnedCaption = await openAndVerifyBoundPayload(item.captionTrack);
+          closers.push(pinnedCaption.close);
+          openedHandles.set(item.captionTrack, pinnedCaption.handle);
+        }
+      }
+
+      if (typeof this.xLocalAuth.beginMediaUploadPresenceSession === "function") {
+        const defaultReason =
+          ticket.items.length === 1
+            ? `upload ${ticket.items[0].fileName} to X`
+            : `upload ${ticket.items.length} media files to X`;
+        try {
+          session.presenceGrant = await this.xLocalAuth.beginMediaUploadPresenceSession({
+            userApproved: session.userApproved,
+            presenceReason: presenceReason || defaultReason,
+          });
+        } catch (err) {
+          throw this.translateAuthError(err, controller.signal);
         }
       }
 
@@ -1000,6 +1125,7 @@ class XMediaUploader {
       for (const item of ticket.items) {
         const uploaded = await this.uploadChunked(session, {
           bound: item,
+          fileHandle: openedHandles.get(item) || null,
           mimeType: item.mimeType,
           fileName: item.fileName,
           mediaCategory: item.mediaCategory,
@@ -1019,6 +1145,7 @@ class XMediaUploader {
             videoMediaId: uploaded.mediaId,
             videoMediaCategory: item.mediaCategory,
             captionTrack: item.captionTrack,
+            captionFileHandle: openedHandles.get(item.captionTrack) || null,
           });
         }
 
@@ -1042,7 +1169,9 @@ class XMediaUploader {
         warnings: ticket.warnings,
       };
     } finally {
+      session.presenceGrant?.release?.();
       this.activeControllers.delete(controller);
+      await Promise.allSettled(closers.map((close) => close()));
     }
   }
 }

@@ -234,35 +234,64 @@ export function validateXMediaAttachments(
       )
       continue
     }
-    if (item.sizeBytes <= 0) {
+    if (!Number.isFinite(item.sizeBytes) || item.sizeBytes <= 0) {
       errors.push(`${name}: file size must be greater than 0 bytes.`)
       continue
     }
 
     let kind: "image" | "gif" | "video" | null = null
-    if (
-      item.mediaCategory === "tweet_gif" ||
-      item.mediaCategory === "dm_gif" ||
-      (!item.mediaCategory && mime === "image/gif" && item.animated !== false)
-    ) {
+    if (item.mediaCategory) {
+      if (
+        item.mediaCategory === "tweet_gif" ||
+        item.mediaCategory === "dm_gif"
+      ) {
+        kind = "gif"
+      } else if (
+        item.mediaCategory === "tweet_image" ||
+        item.mediaCategory === "dm_image"
+      ) {
+        kind = "image"
+      } else if (
+        item.mediaCategory === "tweet_video" ||
+        item.mediaCategory === "amplify_video" ||
+        item.mediaCategory === "dm_video"
+      ) {
+        kind = "video"
+      } else {
+        errors.push(
+          `${name}: unsupported X media category (${item.mediaCategory}).`
+        )
+        continue
+      }
+    } else if (mime === "image/gif" && item.animated !== false) {
       kind = "gif"
-    } else if (
-      item.mediaCategory === "tweet_image" ||
-      item.mediaCategory === "dm_image" ||
-      IMAGE_MIMES.has(mime)
-    ) {
+    } else if (IMAGE_MIMES.has(mime)) {
       kind = "image"
-    } else if (
-      item.mediaCategory === "tweet_video" ||
-      item.mediaCategory === "amplify_video" ||
-      item.mediaCategory === "dm_video" ||
-      VIDEO_MIMES.has(mime)
-    ) {
+    } else if (VIDEO_MIMES.has(mime)) {
       kind = "video"
     }
 
     if (!kind) {
       errors.push(`${name}: unsupported X media type (${item.mimeType}).`)
+      continue
+    }
+
+    if (kind === "image" && !IMAGE_MIMES.has(mime)) {
+      errors.push(
+        `${name}: unsupported image MIME type (${item.mimeType})${item.mediaCategory ? ` for ${item.mediaCategory}` : ""}.`
+      )
+      continue
+    }
+    if (kind === "gif" && mime !== "image/gif") {
+      errors.push(
+        `${name}: animated GIF category requires image/gif (got ${item.mimeType}).`
+      )
+      continue
+    }
+    if (kind === "video" && !VIDEO_MIMES.has(mime)) {
+      errors.push(
+        `${name}: unsupported video MIME type (${item.mimeType})${item.mediaCategory ? ` for ${item.mediaCategory}` : ""}.`
+      )
       continue
     }
 
@@ -341,17 +370,25 @@ export function validateXMediaAttachments(
           `${name} (${formatMediaBytes(item.sizeBytes)}) exceeds X's ${formatMediaBytes(maxBytes)} video limit.`
         )
       }
-      if (
-        typeof item.durationSec === "number" &&
-        item.durationSec > 0 &&
-        item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec
-      ) {
-        errors.push(`${name} is shorter than X's 0.5s minimum video duration.`)
-      }
-      if (typeof item.durationSec === "number" && item.durationSec > maxDur) {
-        errors.push(
-          `${name} (${Math.round(item.durationSec)}s) exceeds X's ${maxDur}s video duration limit.`
-        )
+      if (item.durationSec !== undefined) {
+        if (
+          typeof item.durationSec !== "number" ||
+          !Number.isFinite(item.durationSec) ||
+          item.durationSec < 0
+        ) {
+          errors.push(`${name}: video duration must be a non-negative number.`)
+        } else if (
+          item.durationSec > 0 &&
+          item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec
+        ) {
+          errors.push(
+            `${name} is shorter than X's 0.5s minimum video duration.`
+          )
+        } else if (item.durationSec > maxDur) {
+          errors.push(
+            `${name} (${Math.round(item.durationSec)}s) exceeds X's ${maxDur}s video duration limit.`
+          )
+        }
       }
       if (item.captionTrack) {
         if (isDm) {
