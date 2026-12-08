@@ -49,17 +49,35 @@ export function normalizeAgentMemorySettings(
   }
 }
 
+export function hasServerAgentMemorySettings(
+  metadata: Record<string, unknown> | null | undefined
+): boolean {
+  const raw = metadata?.memory
+  return Boolean(raw && typeof raw === "object" && !Array.isArray(raw))
+}
+
 export function readAgentMemorySettings(
   metadata: Record<string, unknown> | null | undefined
 ): AgentMemorySettings {
-  const raw = metadata?.memory
-  if (!raw || typeof raw !== "object") {
+  if (!hasServerAgentMemorySettings(metadata)) {
     return {
       automaticRecall: DEFAULT_AGENT_MEMORY_SETTINGS.automaticRecall,
       chatAppRecall: { mode: "none", providers: [] },
     }
   }
-  return normalizeAgentMemorySettings(raw as Partial<AgentMemorySettings>)
+  return normalizeAgentMemorySettings(
+    metadata?.memory as Partial<AgentMemorySettings>
+  )
+}
+
+export function resolveAgentMemorySettings(
+  metadata: Record<string, unknown> | null | undefined,
+  legacyFallback?: Partial<AgentMemorySettings>
+): AgentMemorySettings {
+  if (hasServerAgentMemorySettings(metadata)) {
+    return readAgentMemorySettings(metadata)
+  }
+  return normalizeAgentMemorySettings(legacyFallback)
 }
 
 export function agentMemorySettingsEqual(
@@ -76,6 +94,24 @@ export function agentMemorySettingsEqual(
       (provider, index) => provider === nb.chatAppRecall.providers[index]
     )
   )
+}
+
+export const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+
+export function readMemoryRecallPreference(): boolean {
+  try {
+    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
+  } catch {
+    return true
+  }
+}
+
+export function writeMemoryRecallPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
+  } catch {
+    // The current page can still honor the preference when storage is blocked.
+  }
 }
 
 export const CHAT_APP_RECALL_STORAGE_KEY = "ditto-memory-chat-apps"

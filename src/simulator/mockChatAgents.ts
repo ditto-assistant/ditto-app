@@ -589,6 +589,15 @@ export function handleMockChatAgents(
         persistSimulatorSessionMetadata(mainSession)
       }
     }
+    let nextMemory:
+      | {
+          automaticRecall: boolean
+          chatAppRecall: {
+            mode: "none" | "all" | "custom"
+            providers: string[]
+          }
+        }
+      | undefined
     if (body.memory && typeof body.memory === "object") {
       const rawMem = body.memory as {
         automaticRecall?: unknown
@@ -610,25 +619,27 @@ export function handleMockChatAgents(
               ),
             ].sort()
           : []
-      row.metadata = {
-        ...(row.metadata ?? {}),
-        memory: {
-          automaticRecall:
-            typeof rawMem.automaticRecall === "boolean"
-              ? rawMem.automaticRecall
-              : true,
-          chatAppRecall: {
-            mode: mode === "custom" && providers.length === 0 ? "none" : mode,
-            providers,
-          },
+      nextMemory = {
+        automaticRecall:
+          typeof rawMem.automaticRecall === "boolean"
+            ? rawMem.automaticRecall
+            : true,
+        chatAppRecall: {
+          mode: mode === "custom" && providers.length === 0 ? "none" : mode,
+          providers,
         },
       }
+      row.metadata = {
+        ...(row.metadata ?? {}),
+        memory: nextMemory,
+      }
     }
-    if (nextName || mergedAvatar || nextPinned !== undefined) {
+    if (nextName || mergedAvatar || nextPinned !== undefined || nextMemory) {
       persistSimulatorAgentCustomization(row.id, {
         ...(nextName ? { name: nextName } : {}),
         ...(mergedAvatar ? { avatar: mergedAvatar } : {}),
         ...(nextPinned !== undefined ? { pinned: nextPinned } : {}),
+        ...(nextMemory ? { memory: nextMemory } : {}),
       })
     }
     persistCreatedChats()

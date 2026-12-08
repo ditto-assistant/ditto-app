@@ -10,7 +10,9 @@ import { msg, T, useT } from "@/i18n"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
   type AgentMemorySettings,
-  readAgentMemorySettings,
+  readChatAppRecallPreference,
+  readMemoryRecallPreference,
+  resolveAgentMemorySettings,
 } from "@/lib/memorySourcePreferences"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -120,7 +122,11 @@ export function AgentMemorySettingsSection() {
           <For each={activeAgents()}>
             {(agent) => {
               const isExpanded = () => expandedId() === agent.id
-              const settings = () => readAgentMemorySettings(agent.metadata)
+              const settings = () =>
+                resolveAgentMemorySettings(agent.metadata, {
+                  automaticRecall: readMemoryRecallPreference(),
+                  chatAppRecall: readChatAppRecallPreference(),
+                })
               const displayName = () =>
                 agent.kind === "main"
                   ? mainAgentDisplayName(agent.name)
@@ -162,6 +168,10 @@ export function AgentMemorySettingsSection() {
                         idPrefix={`settings-agent-${agent.id}`}
                         value={settings}
                         chatApps={chatApps}
+                        chatAppsPending={() =>
+                          connections.isPending &&
+                          queryData(connections) === undefined
+                        }
                         disabled={() => savingId() === agent.id}
                         onChange={(next) => {
                           void handleSave(agent.id, agent.kgId, next)

@@ -18,6 +18,7 @@ export interface AgentMemorySettingsFieldsProps {
   value: () => AgentMemorySettings
   onChange: (next: AgentMemorySettings) => void
   chatApps: () => readonly ConnectedChatAppOption[]
+  chatAppsPending?: () => boolean
   disabled?: () => boolean
   compact?: boolean
   idPrefix: string
@@ -143,12 +144,24 @@ export function AgentMemorySettingsFields(
         <Show
           when={props.chatApps().length > 0}
           fallback={
-            <p class="text-xs text-muted-foreground">
-              <T>
-                No chat apps connected yet. Connect Slack, Discord, Telegram, or
-                WhatsApp in Settings → Apps.
-              </T>
-            </p>
+            <Show
+              when={props.chatAppsPending?.()}
+              fallback={
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    No chat apps connected yet. Connect Slack, Discord,
+                    Telegram, or WhatsApp in Settings → Apps.
+                  </T>
+                </p>
+              }
+            >
+              <p
+                class="text-xs text-muted-foreground"
+                data-testid={`${props.idPrefix}-chat-apps-loading`}
+              >
+                <T>Loading connected chat apps…</T>
+              </p>
+            </Show>
           }
         >
           <div class="flex flex-wrap gap-1.5 pt-0.5">

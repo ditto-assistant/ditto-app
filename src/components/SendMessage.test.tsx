@@ -14360,6 +14360,79 @@ describe("SendMessage", () => {
       expect(mockPrompt.mock.calls[1][0].skipMemories).toBe(true)
     })
 
+    it("hides the legacy global recall toggle when the active agent has server memory settings", () => {
+      realComposerQueries.set("chatAgents", () => ({
+        data: {
+          agents: [
+            {
+              id: "main",
+              kind: "main",
+              name: "Main Ditto",
+              mainThreadId: "main",
+              kgId: "",
+              status: "active",
+              pinned: false,
+              threadCount: 1,
+              lastActivityAt: new Date("2026-12-01T00:00:00Z"),
+              metadata: {
+                memory: {
+                  automaticRecall: false,
+                  chatAppRecall: { mode: "none", providers: [] },
+                },
+              },
+              connections: [],
+            },
+          ],
+        },
+        isLoading: false,
+        isPending: false,
+        isError: false,
+        isRefetchError: false,
+        status: "success",
+        isSuccess: true,
+        refetch: vi.fn(),
+      }))
+      try {
+        renderSendMessage()
+        const trailing = within(screen.getByTestId("composer-trailing-actions"))
+        expect(
+          trailing.queryByRole("button", { name: /Memory recall/i })
+        ).not.toBeInTheDocument()
+      } finally {
+        realComposerQueries.delete("chatAgents")
+      }
+    })
+
+    it("fails closed on memory when the agents query has not settled or failed", async () => {
+      localStorage.setItem("ditto-memory-recall", "on")
+      localStorage.setItem(
+        "ditto-memory-chat-apps",
+        JSON.stringify({ mode: "all", providers: [] })
+      )
+      realComposerQueries.set("chatAgents", () => ({
+        data: undefined,
+        isLoading: false,
+        isPending: false,
+        isError: true,
+        isRefetchError: false,
+        status: "error",
+        isSuccess: false,
+        refetch: vi.fn(),
+      }))
+      try {
+        mockMessage[1]("do not leak memory")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => {
+          expect(mockPrompt).toHaveBeenCalled()
+        })
+        expect(mockPrompt.mock.calls[0][0].skipMemories).toBe(true)
+        expect(mockPrompt.mock.calls[0][0].memorySourceProviders).toEqual([])
+      } finally {
+        realComposerQueries.delete("chatAgents")
+      }
+    })
+
     it("hydrates the per-device recall preference after a reload", () => {
       const firstRender = renderSendMessage()
       // The trailing toggle; a phone also shows the deck's memory chip, which

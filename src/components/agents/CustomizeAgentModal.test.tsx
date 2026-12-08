@@ -29,11 +29,15 @@ const mocks = vi.hoisted(() => ({
   updateChatAgent: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
-  connectorConnections: [] as Array<{
-    provider: string
-    name: string
-    status: string
-  }>,
+  connectorConnections: [] as
+    | Array<{
+        provider: string
+        name: string
+        status: string
+      }>
+    | undefined,
+  connectorConnectionsPending: false,
+  connectorConnectionsSuccess: true,
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -47,8 +51,15 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
     get data() {
       return mocks.connectorConnections
     },
-    isSuccess: true,
-    isPending: false,
+    get isSuccess() {
+      return mocks.connectorConnectionsSuccess
+    },
+    get isRefetchError() {
+      return false
+    },
+    get isPending() {
+      return mocks.connectorConnectionsPending
+    },
   }),
 }))
 
@@ -107,6 +118,9 @@ describe("CustomizeAgentModal", () => {
     clearAllAgentsHomeSnapshots()
     mocks.activeKg = ""
     mocks.activeUid = "alice"
+    mocks.connectorConnections = []
+    mocks.connectorConnectionsPending = false
+    mocks.connectorConnectionsSuccess = true
     closeCustomizeAgentModal()
   })
 
@@ -447,5 +461,18 @@ describe("CustomizeAgentModal", () => {
       },
       undefined
     )
+  })
+
+  it("does not show the empty connected-apps message while the initial connections fetch is pending", () => {
+    mocks.connectorConnections = undefined
+    mocks.connectorConnectionsPending = true
+    mocks.connectorConnectionsSuccess = false
+
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+
+    expect(screen.getByTestId("customize-agent-chat-apps-loading")).toBeTruthy()
+    expect(screen.queryByText(/No chat apps connected yet/i)).toBeNull()
   })
 })

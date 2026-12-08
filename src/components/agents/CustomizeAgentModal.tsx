@@ -13,7 +13,9 @@ import {
   type AgentMemorySettings,
   agentMemorySettingsEqual,
   DEFAULT_AGENT_MEMORY_SETTINGS,
-  readAgentMemorySettings,
+  readChatAppRecallPreference,
+  readMemoryRecallPreference,
+  resolveAgentMemorySettings,
 } from "@/lib/memorySourcePreferences"
 import { queryData } from "@/lib/queryData"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
@@ -121,7 +123,10 @@ export function CustomizeAgentModal() {
       setShape(look.shape)
       setInitialColor(look.color)
       setInitialShape(look.shape)
-      const seedMemory = readAgentMemorySettings(agent.metadata)
+      const seedMemory = resolveAgentMemorySettings(agent.metadata, {
+        automaticRecall: readMemoryRecallPreference(),
+        chatAppRecall: readChatAppRecallPreference(),
+      })
       setMemorySettings(seedMemory)
       setInitialMemorySettings(seedMemory)
       setSaving(false)
@@ -286,6 +291,9 @@ export function CustomizeAgentModal() {
             value={memorySettings}
             onChange={setMemorySettings}
             chatApps={chatApps}
+            chatAppsPending={() =>
+              connections.isPending && queryData(connections) === undefined
+            }
             disabled={saving}
           />
 

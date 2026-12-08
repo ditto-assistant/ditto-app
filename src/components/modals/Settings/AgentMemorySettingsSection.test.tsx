@@ -10,6 +10,7 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { AppTranslationProvider } from "@/i18n"
+import { writeChatAppRecallPreference } from "@/lib/memorySourcePreferences"
 import { AgentMemorySettingsSection } from "./AgentMemorySettingsSection"
 
 const mocks = vi.hoisted(() => ({
@@ -88,6 +89,7 @@ const researchAgent: ChatAgent = {
 describe("AgentMemorySettingsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     mocks.agents = [mainAgent, researchAgent]
     mocks.connections = [
       { provider: "whatsapp", name: "WhatsApp", status: "active" },
@@ -174,6 +176,37 @@ describe("AgentMemorySettingsSection", () => {
         memory: {
           automaticRecall: true,
           chatAppRecall: { mode: "custom", providers: ["telegram"] },
+        },
+      },
+    })
+  })
+
+  it("preserves legacy chat-app recall preference on first save when agent has no server memory", async () => {
+    writeChatAppRecallPreference({ mode: "all", providers: [] })
+
+    mountSection()
+    flush()
+
+    const mainRow = screen.getByTestId("settings-agent-memory-row-main")
+    expect(mainRow.textContent).toContain("Recall on · All connected chats")
+
+    fireEvent.click(mainRow)
+    flush()
+
+    const recallSwitch = screen
+      .getByTestId("settings-agent-main-memory-settings")
+      .querySelector('input[type="checkbox"]') as HTMLInputElement
+    fireEvent.click(recallSwitch)
+    flush()
+
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledOnce())
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      agentId: "main",
+      kg: undefined,
+      input: {
+        memory: {
+          automaticRecall: false,
+          chatAppRecall: { mode: "all", providers: [] },
         },
       },
     })

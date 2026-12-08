@@ -330,9 +330,11 @@ import {
   pruneChatAppRecallPreference,
   readAgentMemorySettings,
   readChatAppRecallPreference,
+  readMemoryRecallPreference,
   selectedChatAppProviders,
   toggleChatAppProvider,
   writeChatAppRecallPreference,
+  writeMemoryRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import {
@@ -802,27 +804,10 @@ function readSafeAreaTopPx(): number {
   return inset
 }
 
-const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
 const MEMORY_RECALL_OFF_MESSAGE = msg(
   "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
 )
-
-function readMemoryRecallPreference(): boolean {
-  try {
-    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
-  } catch {
-    return true
-  }
-}
-
-function writeMemoryRecallPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
-  } catch {
-    // The current page can still honor the preference when storage is blocked.
-  }
-}
 
 /**
  * Resolve when the server ACKS an enqueue for `clientMessageID` (its `message`
@@ -3542,11 +3527,16 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  const composerAgentsEnabled = (): boolean =>
+    Boolean(authUser()?.uid) &&
+    !temporaryComposerActive() &&
+    !codeChromeActive()
   const composerAgentsQuery = useChatAgents({
-    enabled: () =>
-      Boolean(authUser()?.uid) &&
-      !temporaryComposerActive() &&
-      !codeChromeActive(),
+    enabled: composerAgentsEnabled,
+  })
+  const composerAgentsPolicyUnavailable = createMemo(() => {
+    if (!composerAgentsEnabled()) return false
+    return queryData(composerAgentsQuery) === undefined
   })
   const activeChatAgent = createMemo(() => {
     const agents = queryData(composerAgentsQuery)?.agents ?? []
@@ -3566,9 +3556,22 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const activeAgentHasServerMemory = createMemo(() => {
     const meta = activeChatAgent()?.metadata
-    return Boolean(meta && typeof meta.memory === "object" && meta.memory)
+    return Boolean(
+      meta &&
+      typeof meta.memory === "object" &&
+      meta.memory &&
+      !Array.isArray(meta.memory)
+    )
   })
   const activeAgentMemorySettings = createMemo<AgentMemorySettings>(() => {
+    // Fail closed while an enabled agents query has no settled policy (pending
+    // or failed) so a global opt-in cannot override an agent's disabled recall.
+    if (composerAgentsPolicyUnavailable()) {
+      return {
+        automaticRecall: false,
+        chatAppRecall: { mode: "none", providers: [] },
+      }
+    }
     const agent = activeChatAgent()
     if (agent && activeAgentHasServerMemory()) {
       return readAgentMemorySettings(agent.metadata)
@@ -10812,7 +10815,11 @@ export default function SendMessage(props: SendMessageProps) {
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
                       <Show
-                        when={!codeChromeActive() && !compactMobileComposer()}
+                        when={
+                          !codeChromeActive() &&
+                          !compactMobileComposer() &&
+                          !activeAgentHasServerMemory()
+                        }
                       >
                         <div>
                           <DropdownMenu placement="top-end">
