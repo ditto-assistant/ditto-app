@@ -66,6 +66,13 @@ export interface IsolatedBrowserSignInOptions {
   readonly pollIntervalMs?: number
   readonly startupTimeoutMs?: number
   readonly zeroPagePollThreshold?: number
+  /** Optional cookie selector override (defaults to Google Messages auth cookies). */
+  readonly selectCookies?: (cookies: Iterable<BrowserCookie>) => {
+    readonly ready: boolean
+    readonly cookies: Readonly<Record<string, string>>
+  }
+  /** Optional prefix for the 0700 temporary profile directory. */
+  readonly profilePrefix?: string
   readonly onRegisterCancel?: (
     cancel: (code: "closed" | "superseded") => void
   ) => void
@@ -454,7 +461,9 @@ export async function signInWithIsolatedBrowser(
 
   let profileDir: string
   try {
-    profileDir = await mkdtemp(join(tmpdir(), "ditto-google-messages-"))
+    profileDir = await mkdtemp(
+      join(tmpdir(), options.profilePrefix ?? "ditto-google-messages-")
+    )
     await chmod(profileDir, 0o700).catch(() => {
       // POSIX mode bits are not enforced on Windows.
     })
@@ -608,9 +617,9 @@ export async function signInWithIsolatedBrowser(
           cookies?: readonly BrowserCookie[]
         }>("Storage.getCookies")
         if (settled) return true
-        const selection = selectGoogleMessagesCookies(
-          cookieResult?.cookies ?? []
-        )
+        const selectCookies =
+          options.selectCookies ?? selectGoogleMessagesCookies
+        const selection = selectCookies(cookieResult?.cookies ?? [])
         if (selection.ready) {
           finish({ ok: true, cookies: { ...selection.cookies } })
           return true

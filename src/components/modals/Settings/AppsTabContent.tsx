@@ -66,9 +66,16 @@ import {
   listObsidianConnections,
   type ObsidianConnection,
 } from "@/api/obsidian"
-import { FLAG_OBSIDIAN, FLAG_PLAID_LOCAL_FIRST } from "@/api/features"
+import {
+  FLAG_OBSIDIAN,
+  FLAG_PLAID_LOCAL_FIRST,
+  FLAG_X_LOCAL_AUTH,
+} from "@/api/features"
 import { PlaidLocalPanel } from "./PlaidLocalPanel"
 import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
+import { SiTwitter } from "@/lib/brand-icons"
+import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -267,6 +274,23 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           )
         }
       })
+    }
+  })
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<XLocalStatus | null>(
+    null
+  )
+  createEffect(xLocalAuthEnabled, (enabled) => {
+    if (!enabled) {
+      setXLocalStatus(null)
+      return
+    }
+    let active = true
+    void xLocalAuthClient.status().then((res) => {
+      if (active && res.ok) setXLocalStatus(res.value)
+    })
+    return () => {
+      active = false
     }
   })
   const [obsidianConnections, setObsidianConnections] = createSignal<
@@ -590,6 +614,28 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               ? "connected"
               : "available",
         onManage: () => setOpenAppId(PLAID_LOCAL_APP_ID),
+      })
+    }
+    if (xLocalAuthEnabled()) {
+      const xState = xLocalStatus()
+      apps.push({
+        slug: X_LOCAL_APP_ID,
+        name: "X",
+        description:
+          xState?.connected && xState.account
+            ? t(msg("Connected locally as @{{username}}"), {
+                username: xState.account.username,
+              })
+            : t(
+                msg(
+                  "Connect your X account locally in device Keychain (never stored on Ditto servers)."
+                )
+              ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />,
+        connected: Boolean(xState?.connected),
+        status: xState?.connected ? "connected" : "available",
+        onManage: () => setOpenAppId(X_LOCAL_APP_ID),
       })
     }
     apps.push(...officialMcp.apps())
@@ -959,6 +1005,38 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         </SettingsAppDialog>
       </Show>
 
+      <Show when={xLocalAuthEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === X_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />}
+          name="X"
+          description={
+            <T>
+              Sign in directly to x.com inside an isolated local browser window.
+              Session cookies stay in your device Keychain and never reach Ditto
+              servers.
+            </T>
+          }
+          status={xLocalStatus()?.connected ? "connected" : "available"}
+        >
+          <SettingsAppSection
+            title={<T>Device-only X connection</T>}
+            description={
+              <T>
+                All posting, media upload, and DM actions run locally from this
+                computer. Approval cards are on by default and can be configured
+                for autonomous agent accounts below.
+              </T>
+            }
+          >
+            <XLocalAuthPanel onStatusChange={setXLocalStatus} />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -992,6 +1070,7 @@ const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 const PLAID_LOCAL_APP_ID = "__plaid_local"
+const X_LOCAL_APP_ID = "__x_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
