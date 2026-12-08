@@ -31,11 +31,14 @@ function resolveAppVersion() {
     const pkg = JSON.parse(
       fs.readFileSync(path.join(root, "package.json"), "utf8")
     )
-    if (
-      typeof pkg.version === "string" &&
-      /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)/.test(pkg.version)
-    ) {
-      return pkg.version
+    const match =
+      typeof pkg.version === "string"
+        ? /^((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))/.exec(
+            pkg.version
+          )
+        : null
+    if (match) {
+      return match[1]
     }
   } catch {
     // Fall through to default version.

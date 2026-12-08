@@ -320,7 +320,9 @@ export function createBrowserLauncherCoordinator(options: {
         return runOpenOrFocus()
       }
       if (!hasBeenEnabled) {
-        pendingLaunchAt = now()
+        if (pendingLaunchAt === null) {
+          pendingLaunchAt = now()
+        }
         return { ok: true, deferred: true }
       }
       return { ok: false, code: "feature_disabled" }
@@ -333,7 +335,18 @@ async function bundleDigest(directory: string): Promise<string> {
   async function visit(relative: string): Promise<void> {
     const file = join(directory, relative)
     const stat = await fsp.lstat(file)
-    hash.update(JSON.stringify([relative, stat.mode & 0o777]))
+    const kind = stat.isDirectory()
+      ? "dir"
+      : stat.isSymbolicLink()
+        ? "symlink"
+        : stat.isFile()
+          ? "file"
+          : "other"
+    // Exclude umask-sensitive group/other permission bits so copying into
+    // /Applications or ~/Applications under a stricter umask never triggers
+    // false integrity_mismatch or stale needsUpdate readings.
+    const executable = stat.isFile() && (stat.mode & 0o111) !== 0
+    hash.update(JSON.stringify([relative, kind, executable]))
     if (stat.isDirectory()) {
       for (const name of (await fsp.readdir(file)).sort()) {
         await visit(join(relative, name))
@@ -570,6 +583,7 @@ export function createBrowserLauncherInstaller(options: {
     const stagedApp = join(stagingDir, BROWSER_LAUNCHER_APP_NAME)
     const backupApp = join(stagingDir, "previous.app")
     let movedExistingToBackup = false
+    let preserveStagingDir = false
 
     try {
       await fsp.cp(bundledPath, stagedApp, {
@@ -597,11 +611,19 @@ export function createBrowserLauncherInstaller(options: {
       movedExistingToBackup = false
     } catch (error) {
       if (movedExistingToBackup) {
-        await fsp.rename(backupApp, destination).catch(() => {})
+        try {
+          await fsp.rename(backupApp, destination)
+        } catch {
+          // Preserve the staging directory so the user's previous app bundle
+          // in backupApp is never deleted when rollback fails.
+          preserveStagingDir = true
+        }
       }
       throw error
     } finally {
-      await fsp.rm(stagingDir, { recursive: true, force: true })
+      if (!preserveStagingDir) {
+        await fsp.rm(stagingDir, { recursive: true, force: true })
+      }
     }
 
     return status()

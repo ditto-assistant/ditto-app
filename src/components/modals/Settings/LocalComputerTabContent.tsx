@@ -187,9 +187,12 @@ const LocalComputerTabContent: Component = () => {
 
   const refreshBrowserLauncher = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi?.launcherStatus || !localComputersFlag() || !uid()) return
+    if (!browserApi?.launcherStatus || !localComputersFlag() || !uid()) {
+      return undefined
+    }
     const result = await browserApi.launcherStatus().catch(() => undefined)
     if (result?.ok) setBrowserLauncherStatus(result.value)
+    return result
   }
 
   const handleInstallBrowserLauncher = async () => {
@@ -647,12 +650,46 @@ const LocalComputerTabContent: Component = () => {
   })
 
   // Tools get installed in Terminal while Settings is open: read again
-  // whenever the setup or browser drawer opens.
+  // whenever the setup drawer opens.
   createEffect(openDrawer, (drawer) => {
     if (drawer === "video-setup" || drawer === "video-studio")
       void videoStudio.refresh()
-    if (drawer === "browser") void refreshBrowserLauncher()
   })
+
+  // Refresh Ditto Browser.app status whenever the Local browser drawer is open
+  // with local_computers active and a signed-in user; retry briefly if the
+  // relay controller has not yet completed its initial setAvailable(true) IPC.
+  createEffect(
+    () =>
+      openDrawer() === "browser" && localComputersFlag() && uid()
+        ? uid()
+        : null,
+    (activeUid) => {
+      if (!activeUid) return
+      let cancelled = false
+      let retryTimer: ReturnType<typeof setTimeout> | undefined
+      const attempt = async (retriesLeft: number) => {
+        const res = await refreshBrowserLauncher()
+        if (cancelled) return
+        if (
+          res &&
+          !res.ok &&
+          res.code === "feature_disabled" &&
+          retriesLeft > 0
+        ) {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined
+            if (!cancelled) void attempt(retriesLeft - 1)
+          }, 250)
+        }
+      }
+      void attempt(4)
+      return () => {
+        cancelled = true
+        if (retryTimer !== undefined) clearTimeout(retryTimer)
+      }
+    }
+  )
 
   // Kept visible while it is on so revoking the flag never strands jobs.
   const showVideoStudio = createMemo(

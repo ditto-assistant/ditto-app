@@ -157,6 +157,7 @@ export function registerLocalBrowser(
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
   let activeImportOp: Promise<unknown> | null = null
+  let activeLauncherOp: Promise<unknown> | null = null
   let revoking = false
   let closed = false
 
@@ -176,11 +177,33 @@ export function registerLocalBrowser(
   })
 
   const launcherCoordinator = createBrowserLauncherCoordinator({
-    openOrFocus: () =>
-      openOrFocusLocalBrowser(ensureInstances().runtime, {
+    openOrFocus: () => {
+      const rt = ensureInstances().runtime
+      const op = openOrFocusLocalBrowser(rt, {
         activatePid: activateBrowserPid,
         logError: options.logError,
-      }),
+      })
+        .then(async (status) => {
+          if (revoking || closed) {
+            await rt
+              .close(revoking ? "device_revoked" : "app_quit")
+              .catch(() => {})
+            const err = new Error(
+              revoking
+                ? "Local browser launch aborted because this device was revoked."
+                : "Local browser launch aborted because Ditto Desktop is closing."
+            ) as Error & { code?: string }
+            err.code = revoking ? "device_revoked" : "closed"
+            throw err
+          }
+          return status
+        })
+        .finally(() => {
+          if (activeLauncherOp === op) activeLauncherOp = null
+        })
+      activeLauncherOp = op
+      return op
+    },
     isClosed: () => closed,
     isRevoking: () => revoking,
     logError: options.logError,
@@ -372,10 +395,14 @@ export function registerLocalBrowser(
       )
       return
     }
-    // Wait for any in-flight import/clear operation to settle before wiping the
-    // profile so revocation cannot race active writes or leave recreated files.
+    // Wait for any in-flight import/clear or launcher handoff operation to settle
+    // before wiping the profile so revocation cannot race active writes or leave
+    // Chrome running against the revoked profile.
     const waitForImport = activeImportOp
       ? activeImportOp.catch(() => {})
+      : Promise.resolve()
+    const waitForLauncher = activeLauncherOp
+      ? activeLauncherOp.catch(() => {})
       : Promise.resolve()
     const unregisterCompanion = comp
       .unregisterNativeHost({ clearCustomExtensionId: true })
@@ -390,7 +417,12 @@ export function registerLocalBrowser(
       )
       stopPromise = Promise.resolve()
     }
-    void Promise.allSettled([stopPromise, waitForImport, unregisterCompanion])
+    void Promise.allSettled([
+      stopPromise,
+      waitForImport,
+      waitForLauncher,
+      unregisterCompanion,
+    ])
       .then(() => rt.wipeProfile())
       .then(() => {
         try {
