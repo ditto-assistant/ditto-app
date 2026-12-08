@@ -803,6 +803,25 @@ describe("desktop security policy", () => {
     ).toBe(headers)
   })
 
+  it("appends desktop CSP when the hosted app only sends frame-ancestors", () => {
+    const headers = {
+      "content-security-policy": ["frame-ancestors 'self' chrome-extension:"],
+    }
+
+    expect(
+      withDesktopContentSecurityPolicy(
+        headers,
+        "https://app.heyditto.ai/",
+        hostedOrigin
+      )
+    ).toEqual({
+      "content-security-policy": [
+        "frame-ancestors 'self' chrome-extension:",
+        getDesktopContentSecurityPolicy(),
+      ],
+    })
+  })
+
   it("adds CSP to wrapped app responses when the hosted app does not send one", () => {
     expect(
       withDesktopContentSecurityPolicy(
