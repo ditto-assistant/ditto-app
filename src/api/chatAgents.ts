@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { type Session, SessionListSchema } from "@/api/sessions"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { AgentMemorySettings } from "@/lib/memorySourcePreferences"
 import { Result } from "@/types/common"
 
 /**
@@ -189,6 +190,8 @@ export interface UpdateChatAgentInput {
   pinned?: boolean
   /** Optional explicit Ditto Pixel color/shape override. */
   avatar?: PixelAvatarCustomization
+  /** Per-agent automatic memory recall and connected-app context toggles. */
+  memory?: AgentMemorySettings
 }
 
 export interface CreateAgentThreadInput {

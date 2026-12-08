@@ -5,6 +5,79 @@ export interface ChatAppRecallPreference {
   providers: string[]
 }
 
+export interface AgentMemorySettings {
+  automaticRecall: boolean
+  chatAppRecall: ChatAppRecallPreference
+}
+
+export const DEFAULT_AGENT_MEMORY_SETTINGS: AgentMemorySettings = {
+  automaticRecall: true,
+  chatAppRecall: { mode: "none", providers: [] },
+}
+
+export function normalizeAgentMemorySettings(
+  input: Partial<AgentMemorySettings> | null | undefined
+): AgentMemorySettings {
+  const automaticRecall =
+    typeof input?.automaticRecall === "boolean" ? input.automaticRecall : true
+  const rawRecall = input?.chatAppRecall
+  if (rawRecall?.mode === "all") {
+    return {
+      automaticRecall,
+      chatAppRecall: { mode: "all", providers: [] },
+    }
+  }
+  if (rawRecall?.mode === "custom" && Array.isArray(rawRecall.providers)) {
+    const providers = [
+      ...new Set(
+        rawRecall.providers
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    ].sort()
+    if (providers.length > 0) {
+      return {
+        automaticRecall,
+        chatAppRecall: { mode: "custom", providers },
+      }
+    }
+  }
+  return {
+    automaticRecall,
+    chatAppRecall: { mode: "none", providers: [] },
+  }
+}
+
+export function readAgentMemorySettings(
+  metadata: Record<string, unknown> | null | undefined
+): AgentMemorySettings {
+  const raw = metadata?.memory
+  if (!raw || typeof raw !== "object") {
+    return {
+      automaticRecall: DEFAULT_AGENT_MEMORY_SETTINGS.automaticRecall,
+      chatAppRecall: { mode: "none", providers: [] },
+    }
+  }
+  return normalizeAgentMemorySettings(raw as Partial<AgentMemorySettings>)
+}
+
+export function agentMemorySettingsEqual(
+  a: AgentMemorySettings,
+  b: AgentMemorySettings
+): boolean {
+  const na = normalizeAgentMemorySettings(a)
+  const nb = normalizeAgentMemorySettings(b)
+  return (
+    na.automaticRecall === nb.automaticRecall &&
+    na.chatAppRecall.mode === nb.chatAppRecall.mode &&
+    na.chatAppRecall.providers.length === nb.chatAppRecall.providers.length &&
+    na.chatAppRecall.providers.every(
+      (provider, index) => provider === nb.chatAppRecall.providers[index]
+    )
+  )
+}
+
 export const CHAT_APP_RECALL_STORAGE_KEY = "ditto-memory-chat-apps"
 
 export function readChatAppRecallPreference(): ChatAppRecallPreference {

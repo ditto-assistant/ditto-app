@@ -381,34 +381,18 @@ html:is(.dark, :not(.dark))
   gap: 2px;
 }
 
-/* Mobile context deck (compact model chip + controls sheet trigger): tucked
-   away in ultra-compact pill mode (both remain reachable from + menu),
-   revealed cleanly in the bottom row once the composer expands or an overlay
-   sheet opens. */
+/* Mobile context deck hosts the anchored overlay sheets (controls / model
+   picker) and Ditto Code workspace; otherwise it stays hidden so the composer
+   pill never expands or shifts. */
 @media (max-width: 1023px) {
   html:is(.dark, :not(.dark))
     .product-shell.product-shell
     .mobile-command-region
-    .composer-form-body[data-composer-expanded="false"]:not(
+    .composer-form-body:not([data-v2-composer-layout="context"]):not(
       [data-v2-composer-layout="controls"]
     ):not([data-v2-composer-layout="picker"])
     .composer-context-deck {
     display: none !important;
-  }
-
-  html:is(.dark, :not(.dark))
-    .product-shell.product-shell
-    .mobile-command-region
-    .composer-form-body[data-composer-expanded="true"]
-    .composer-context-deck {
-    display: grid !important;
-    position: static;
-    grid-column: 2;
-    grid-row: auto;
-    order: 2;
-    min-width: 0;
-    height: var(--composer-control-hit);
-    min-height: var(--composer-control-hit);
   }
 }
 

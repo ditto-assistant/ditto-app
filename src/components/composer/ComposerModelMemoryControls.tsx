@@ -1,8 +1,7 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
-  Check,
   ChevronDown,
   ChevronRight,
   SlidersHorizontal,
@@ -27,10 +26,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { msg, T, useT } from "@/i18n"
 import {
+  type AgentMemorySettings,
   type ChatAppRecallPreference,
   chatAppProviderIsSelected,
 } from "@/lib/memorySourcePreferences"
-import { cn } from "@/lib/utils"
 import type { ReasoningEffort } from "@/types/llm"
 
 export interface ChatAppRecallOption {
@@ -59,50 +58,50 @@ export function formatChatAppRecallSummary(
   return t(msg("Off"))
 }
 
-export interface OptionsSummaryInput {
+export function formatAgentMemorySettingsSummary(
+  settings: AgentMemorySettings,
+  t: TranslateFn
+): string {
+  if (!settings.automaticRecall) return t(msg("Recall off"))
+  if (settings.chatAppRecall.mode === "all") {
+    return t(msg("Recall on · All chats"))
+  }
+  if (
+    settings.chatAppRecall.mode === "custom" &&
+    settings.chatAppRecall.providers.length > 0
+  ) {
+    return t(msg("Recall on · {{count}} apps"), {
+      count: settings.chatAppRecall.providers.length,
+    })
+  }
+  return t(msg("Recall on"))
+}
+
+export interface InlineModelSummaryInput {
+  modelDisplayLabel: string
   reasoningEffort: ReasoningEffort
   reasoningLabel: string
   hasReasoningLevels: boolean
   fusionActive: boolean
   memoryRecallEnabled: boolean
-  chatAppRecall: ChatAppRecallPreference
-  chatApps: readonly ChatAppRecallOption[]
 }
 
-/**
- * Compact badge text for the desktop options trigger. Stays empty when every
- * setting is at its default so the resting composer stays quiet.
- */
-export function formatOptionsTriggerSummary(
-  input: OptionsSummaryInput,
-  t: TranslateFn
+export function formatInlineModelChipLabel(
+  input: InlineModelSummaryInput
 ): string {
-  const parts: string[] = []
   if (
     !input.fusionActive &&
     input.hasReasoningLevels &&
     input.reasoningEffort !== ""
   ) {
-    parts.push(input.reasoningLabel)
+    return `${input.modelDisplayLabel} · ${input.reasoningLabel}`
   }
-  if (input.memoryRecallEnabled) {
-    if (input.chatAppRecall.mode === "all") {
-      parts.push(t(msg("All chats")))
-    } else if (
-      input.chatAppRecall.mode === "custom" &&
-      input.chatAppRecall.providers.length > 0
-    ) {
-      parts.push(
-        t(msg("+{{count}} chats"), {
-          count: input.chatAppRecall.providers.length,
-        })
-      )
-    }
-  }
-  return parts.join(" · ")
+  return input.modelDisplayLabel
 }
 
-export function hasActiveControlOverrides(input: OptionsSummaryInput): boolean {
+export function hasInlineModelOverrides(
+  input: InlineModelSummaryInput
+): boolean {
   if (!input.memoryRecallEnabled) return true
   if (
     !input.fusionActive &&
@@ -111,43 +110,7 @@ export function hasActiveControlOverrides(input: OptionsSummaryInput): boolean {
   ) {
     return true
   }
-  if (input.chatAppRecall.mode === "all") return true
-  if (
-    input.chatAppRecall.mode === "custom" &&
-    input.chatAppRecall.providers.length > 0
-  ) {
-    return true
-  }
   return false
-}
-
-export function formatMobileControlsAttachSummary(
-  input: OptionsSummaryInput,
-  t: TranslateFn
-): string {
-  const parts: string[] = [
-    input.memoryRecallEnabled ? t(msg("Memory on")) : t(msg("Memory off")),
-  ]
-  if (
-    !input.fusionActive &&
-    input.hasReasoningLevels &&
-    input.reasoningEffort !== ""
-  ) {
-    parts.push(input.reasoningLabel)
-  }
-  if (input.memoryRecallEnabled) {
-    if (input.chatAppRecall.mode === "all") {
-      parts.push(t(msg("All chats")))
-    } else if (
-      input.chatAppRecall.mode === "custom" &&
-      input.chatAppRecall.providers.length > 0
-    ) {
-      parts.push(
-        t(msg("+{{count}}"), { count: input.chatAppRecall.providers.length })
-      )
-    }
-  }
-  return parts.join(" · ")
 }
 
 export interface ComposerMemorySubmenuProps {
@@ -158,8 +121,8 @@ export interface ComposerMemorySubmenuProps {
 }
 
 /**
- * Progressive-disclosure submenu for cross-Space chat recall sources.
- * Keeps Kobalte's DropdownMenuLabel inside DropdownMenuGroup.
+ * Legacy progressive-disclosure submenu retained for non-`.product-shell`
+ * trailing action rows.
  */
 export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
   const t = useT()
@@ -171,9 +134,9 @@ export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
     <DropdownMenuSub>
       <DropdownMenuSubTrigger
         data-testid="composer-memory-spaces-subtrigger"
-        class="composer-context-menu-item min-h-11 justify-between"
+        class="composer-context-menu-item min-h-10"
       >
-        <span>
+        <span class="min-w-0 flex-1 truncate">
           <T>Chats in other Spaces</T>
         </span>
         <span class="composer-menu-value">{summary()}</span>
@@ -197,23 +160,23 @@ export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
             }}
           >
             <DropdownMenuRadioItem
-              class="composer-context-menu-item min-h-11"
               value="all"
+              class="composer-context-menu-item min-h-10"
             >
               <T>Use all connected chats</T>
             </DropdownMenuRadioItem>
             <DropdownMenuRadioItem
-              class="composer-context-menu-item min-h-11"
               value="none"
+              class="composer-context-menu-item min-h-10"
             >
-              <T>Don't use chats elsewhere</T>
+              <T>Don&apos;t use chats elsewhere</T>
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
           <Show
             when={props.chatApps().length > 0}
             fallback={
               <DropdownMenuItem
-                class="composer-context-menu-item min-h-11"
+                class="composer-context-menu-item min-h-10"
                 disabled
               >
                 <T>No chats connected</T>
@@ -224,7 +187,8 @@ export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
             <For each={props.chatApps()}>
               {(app) => (
                 <DropdownMenuCheckboxItem
-                  class="composer-context-menu-item min-h-11"
+                  class="composer-context-menu-item min-h-10"
+                  aria-label={app.label}
                   checked={chatAppProviderIsSelected(
                     props.chatAppRecall(),
                     app.provider
@@ -233,7 +197,7 @@ export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
                     props.onToggleChatApp(app.provider, enabled)
                   }
                 >
-                  <span aria-hidden="true">
+                  <span aria-hidden="true" class="inline-flex items-center">
                     <ConnectorLogo logoKey={app.logoKey} size={16} />
                   </span>
                   <span>{app.label}</span>
@@ -247,9 +211,13 @@ export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
   )
 }
 
-export interface ComposerRecallMenuItemsProps extends ComposerMemorySubmenuProps {
+export interface ComposerRecallMenuItemsProps {
   memoryRecallEnabled: () => boolean
-  onRecallEnabledChange: (enabled: boolean) => void
+  onRecallEnabledChange: (next: boolean) => void
+  chatApps: () => readonly ChatAppRecallOption[]
+  chatAppRecall: () => ChatAppRecallPreference
+  onChatAppRecallChange: (next: ChatAppRecallPreference) => void
+  onToggleChatApp: (provider: string, enabled: boolean) => void
 }
 
 export function ComposerRecallMenuItems(props: ComposerRecallMenuItemsProps) {
@@ -273,13 +241,10 @@ export function ComposerRecallMenuItems(props: ComposerRecallMenuItemsProps) {
   )
 }
 
-export interface ComposerDesktopContextControlsProps {
-  isContextPanelVisible: () => boolean
+export interface ComposerDesktopInlineModelControlProps {
   isUploading: () => boolean
-  isModelSwitchOpen: () => boolean
-  isOptionsMenuOpen: () => boolean
-  onOptionsMenuOpenChange: (open: boolean) => void
-  onOptionsMenuEscape: () => void
+  isMenuOpen: () => boolean
+  onMenuOpenChange: (open: boolean) => void
   modelTriggerRef: (el: HTMLButtonElement) => void
   modelIcon: () => JSX.Element
   modelDisplayLabel: () => string
@@ -292,249 +257,169 @@ export interface ComposerDesktopContextControlsProps {
   currentReasoningEffort: () => ReasoningEffort
   currentReasoningLabel: () => string
   onReasoningEffortChange: (effort: ReasoningEffort) => void
-  memoryRecallEnabled: () => boolean
-  memoryRecallOnHint: string
-  memoryRecallOffHint: string
-  onRecallEnabledChange: (enabled: boolean) => void
-  chatApps: () => readonly ChatAppRecallOption[]
-  chatAppRecall: () => ChatAppRecallPreference
-  onChatAppRecallChange: (next: ChatAppRecallPreference) => void
-  onToggleChatApp: (provider: string, enabled: boolean) => void
+  agentMemorySettings: () => AgentMemorySettings
+  onOpenAgentMemorySettings: () => void
   onVibrateLight: () => void
 }
 
 /**
- * Desktop composer context controls:
- * - Inline primary actions: 1-click Memory recall toggle + 1-click Model picker trigger.
- * - Single progressive-disclosure Options menu for less-used controls:
- *   Reasoning effort + Memory recall sync + Chats in other Spaces submenu.
+ * Option C Desktop inline model chip: sits directly inside the single-row
+ * composer pill beside Mic/Live with zero expanding/collapsing top deck and no
+ * standalone Memory button. Clicking opens one clean popover for Model,
+ * Reasoning effort, and a quiet link to this agent's Memory & app settings.
  */
-export function ComposerDesktopContextControls(
-  props: ComposerDesktopContextControlsProps
+export function ComposerDesktopInlineModelControl(
+  props: ComposerDesktopInlineModelControlProps
 ) {
   const t = useT()
 
-  const summaryInput = createMemo<OptionsSummaryInput>(() => ({
+  const summaryInput = createMemo<InlineModelSummaryInput>(() => ({
+    modelDisplayLabel: props.modelDisplayLabel(),
     reasoningEffort: props.currentReasoningEffort(),
     reasoningLabel: props.currentReasoningLabel(),
     hasReasoningLevels: props.availableReasoningLevels().length > 0,
     fusionActive: props.fusionActive(),
-    memoryRecallEnabled: props.memoryRecallEnabled(),
-    chatAppRecall: props.chatAppRecall(),
-    chatApps: props.chatApps(),
+    memoryRecallEnabled: props.agentMemorySettings().automaticRecall,
   }))
 
-  const optionsSummary = createMemo(() =>
-    formatOptionsTriggerSummary(summaryInput(), t)
+  const chipLabel = createMemo(() => formatInlineModelChipLabel(summaryInput()))
+  const hasOverrides = createMemo(() => hasInlineModelOverrides(summaryInput()))
+  const memorySummary = createMemo(() =>
+    formatAgentMemorySettingsSummary(props.agentMemorySettings(), t)
   )
-
-  const optionsAriaLabel = createMemo(() => {
-    const summary = optionsSummary()
-    return summary
-      ? t(msg("Model and memory options: {{summary}}"), { summary })
-      : t(msg("Model and memory options"))
-  })
 
   const showReasoningSection = createMemo(
     () => !props.fusionActive() && props.availableReasoningLevels().length > 0
   )
 
   // Keep non-empty stored efforts distinct from "auto" even when the active
-  // model does not list them: SendMessage still surfaces and submits the raw
-  // preference, so leaving no radio checked avoids falsely claiming Automatic
-  // and lets clicking Automatic clear the stored override.
+  // model does not list them so Automatic is not falsely checked and clicking
+  // Automatic clears the stored override.
   const desktopReasoningValue = createMemo<string>(() => {
     const current = props.currentReasoningEffort()
     return current === "" ? "auto" : current
   })
 
   return (
-    <>
-      <button
+    <DropdownMenu
+      open={props.isMenuOpen()}
+      onOpenChange={props.onMenuOpenChange}
+      placement="top-end"
+    >
+      <DropdownMenuTrigger
+        ref={props.modelTriggerRef}
         type="button"
-        data-testid="composer-desktop-memory-toggle"
-        class="composer-context-chip composer-recall-chip"
-        title={
-          props.memoryRecallEnabled()
-            ? props.memoryRecallOnHint
-            : props.memoryRecallOffHint
+        data-testid="composer-desktop-model-trigger"
+        class="composer-inline-model-chip composer-model-chip"
+        disabled={props.isUploading()}
+        aria-label={props.modelAriaLabel()}
+        aria-keyshortcuts={props.switchModelKeyShortcuts()}
+        data-has-overrides={hasOverrides() ? "true" : undefined}
+        data-memory-off={
+          !props.agentMemorySettings().automaticRecall ? "true" : undefined
         }
-        aria-label={
-          props.memoryRecallEnabled()
-            ? t(msg("Memory recall on"))
-            : t(msg("Memory recall off"))
-        }
-        aria-pressed={props.memoryRecallEnabled() ? "true" : "false"}
-        tabindex={props.isContextPanelVisible() ? 0 : -1}
-        disabled={!props.isContextPanelVisible()}
         onPointerDown={(event) => {
           event.stopPropagation()
-          if (event.button === 0) {
-            event.preventDefault()
-            props.onVibrateLight()
-          }
-        }}
-        onClick={(event) => {
-          event.stopPropagation()
-          props.onRecallEnabledChange(!props.memoryRecallEnabled())
+          if (event.button === 0) props.onVibrateLight()
         }}
       >
-        <BrandIcon name="bookmark" />
-        <span class="composer-recall-label">
-          {props.memoryRecallEnabled()
-            ? t(msg("Memory"))
-            : t(msg("Memory off"))}
+        <Show when={!props.agentMemorySettings().automaticRecall}>
+          <span
+            class="composer-inline-model-dot is-warn"
+            data-testid="composer-desktop-memory-off-dot"
+            aria-hidden="true"
+          />
+        </Show>
+        <span class="composer-model-logo" aria-hidden="true">
+          {props.modelIcon()}
         </span>
-      </button>
+        <span class="composer-model-name">{chipLabel()}</span>
+        <ChevronDown
+          class="composer-model-chevron size-3.5 shrink-0 opacity-70"
+          aria-hidden="true"
+        />
+      </DropdownMenuTrigger>
 
-      <div class="composer-desktop-model-group">
-        <button
-          ref={props.modelTriggerRef}
-          type="button"
-          data-testid="composer-desktop-model-trigger"
-          class="composer-context-chip composer-model-chip"
-          aria-label={props.modelAriaLabel()}
-          aria-keyshortcuts={props.switchModelKeyShortcuts()}
-          aria-expanded={props.isModelSwitchOpen() ? "true" : "false"}
-          tabindex={props.isContextPanelVisible() ? 0 : -1}
-          disabled={!props.isContextPanelVisible() || props.isUploading()}
-          onPointerDown={(event) => {
-            event.stopPropagation()
-            if (event.button === 0) {
-              event.preventDefault()
-              props.onVibrateLight()
-            }
-          }}
-          onClick={(event) => {
-            event.stopPropagation()
+      <DropdownMenuContent
+        data-testid="composer-desktop-options-menu"
+        class="composer-context-menu floating-menu portal-scope"
+      >
+        <DropdownMenuItem
+          data-testid="composer-options-choose-model"
+          class="composer-context-menu-item min-h-10"
+          disabled={props.isUploading()}
+          onSelect={() => {
+            props.onMenuOpenChange(false)
             props.onOpenModelSwitch()
           }}
         >
-          <span class="composer-model-logo" aria-hidden="true">
-            {props.modelIcon()}
+          <BrandIcon name="models" />
+          <span class="min-w-0 flex-1 truncate">
+            <T>Choose model</T>
           </span>
-          <span class="composer-model-name">{props.modelDisplayLabel()}</span>
-          <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-        </button>
+          <DropdownMenuShortcut>
+            {props.switchModelShortcutLabel()}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
 
-        <DropdownMenu
-          placement="top-end"
-          open={props.isOptionsMenuOpen()}
-          onOpenChange={props.onOptionsMenuOpenChange}
-        >
-          <DropdownMenuTrigger
-            type="button"
-            data-testid="composer-desktop-options-trigger"
-            class="composer-context-chip composer-options-chip"
-            aria-label={optionsAriaLabel()}
-            title={t(msg("Model and memory options"))}
-            data-has-overrides={
-              hasActiveControlOverrides(summaryInput()) ? "true" : undefined
-            }
-            tabindex={props.isContextPanelVisible() ? 0 : -1}
-            disabled={!props.isContextPanelVisible()}
-            onPointerDown={(event) => {
-              event.stopPropagation()
-              if (event.button === 0) {
-                props.onVibrateLight()
-              }
-            }}
-          >
-            <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
-            <Show when={optionsSummary()}>
-              <span class="composer-options-summary">{optionsSummary()}</span>
-            </Show>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            data-testid="composer-desktop-options-menu"
-            class="composer-context-menu floating-menu portal-scope"
-            aria-label={t(msg("Model and memory options"))}
-            onEscapeKeyDown={props.onOptionsMenuEscape}
-          >
-            <Show when={showReasoningSection()}>
-              <DropdownMenuGroup>
-                <DropdownMenuLabel class="composer-context-menu-label">
-                  <T>Reasoning effort</T>
-                </DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={desktopReasoningValue()}
-                  onChange={(value) =>
-                    props.onReasoningEffortChange(
-                      (value === "auto" ? "" : value) as ReasoningEffort
-                    )
-                  }
-                >
-                  <DropdownMenuRadioItem
-                    class="composer-context-menu-item"
-                    value="auto"
-                  >
-                    <T>Automatic</T>
-                  </DropdownMenuRadioItem>
-                  <For each={props.availableReasoningLevels()}>
-                    {(level) => (
-                      <DropdownMenuRadioItem
-                        class="composer-context-menu-item"
-                        value={level.value}
-                      >
-                        {level.label}
-                      </DropdownMenuRadioItem>
-                    )}
-                  </For>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-            </Show>
-
-            <DropdownMenuGroup>
-              <DropdownMenuLabel class="composer-context-menu-label">
-                <T>Memory</T>
-              </DropdownMenuLabel>
-              <DropdownMenuCheckboxItem
-                class="composer-context-menu-item min-h-11"
-                checked={props.memoryRecallEnabled()}
-                onChange={props.onRecallEnabledChange}
-              >
-                <T>Automatic recall</T>
-              </DropdownMenuCheckboxItem>
-              <ComposerMemorySubmenuItems
-                chatApps={props.chatApps}
-                chatAppRecall={props.chatAppRecall}
-                onChatAppRecallChange={props.onChatAppRecallChange}
-                onToggleChatApp={props.onToggleChatApp}
-              />
-            </DropdownMenuGroup>
-
-            <DropdownMenuSeparator />
-
-            <DropdownMenuItem
-              class="composer-context-menu-item"
-              disabled={props.isUploading()}
-              onSelect={props.onOpenModelSwitch}
+        <Show when={showReasoningSection()}>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel class="composer-context-menu-label">
+              <T>Reasoning effort</T>
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={desktopReasoningValue()}
+              onChange={(value) => {
+                props.onReasoningEffortChange(
+                  value === "auto" ? "" : (value as ReasoningEffort)
+                )
+              }}
             >
-              <BrandIcon name="models" />
-              <span>
-                <T>Choose model</T>
-              </span>
-              <Show when={props.switchModelShortcutLabel()}>
-                <DropdownMenuShortcut>
-                  {props.switchModelShortcutLabel()}
-                </DropdownMenuShortcut>
-              </Show>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </>
+              <DropdownMenuRadioItem
+                value="auto"
+                class="composer-context-menu-item min-h-10"
+              >
+                <T>Automatic</T>
+              </DropdownMenuRadioItem>
+              <For each={props.availableReasoningLevels()}>
+                {(level) => (
+                  <DropdownMenuRadioItem
+                    value={level.value}
+                    class="composer-context-menu-item min-h-10"
+                  >
+                    {level.label}
+                  </DropdownMenuRadioItem>
+                )}
+              </For>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+        </Show>
+
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          data-testid="composer-options-agent-memory-link"
+          class="composer-context-menu-item min-h-10"
+          onSelect={() => {
+            props.onMenuOpenChange(false)
+            props.onOpenAgentMemorySettings()
+          }}
+        >
+          <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
+          <span class="min-w-0 flex-1 truncate">
+            <T>Agent memory &amp; apps</T>
+          </span>
+          <span class="composer-menu-value">{memorySummary()}</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
-export interface ComposerMobilePrimaryControlsProps {
-  isContextPanelVisible: () => boolean
+export interface ComposerMobileInlineModelTriggerProps {
   isUploading: () => boolean
-  isMobileModelPickerOpen: () => boolean
-  isMobileControlsSheetOpen: () => boolean
-  modelTriggerRef: (el: HTMLButtonElement) => void
-  controlsTriggerRef: (el: HTMLButtonElement) => void
+  isControlsSheetOpen: () => boolean
+  triggerRef: (el: HTMLButtonElement) => void
   modelIcon: () => JSX.Element
   modelDisplayLabel: () => string
   modelAriaLabel: () => string
@@ -543,144 +428,70 @@ export interface ComposerMobilePrimaryControlsProps {
   availableReasoningLevels: () => readonly ComposerReasoningLevel[]
   currentReasoningEffort: () => ReasoningEffort
   currentReasoningLabel: () => string
-  memoryRecallEnabled: () => boolean
-  chatApps: () => readonly ChatAppRecallOption[]
-  chatAppRecall: () => ChatAppRecallPreference
-  onToggleModelPicker: () => void
+  agentMemorySettings: () => AgentMemorySettings
   onToggleControlsSheet: () => void
-  onPreserveFocus: (
-    event: PointerEvent & { currentTarget: HTMLButtonElement }
-  ) => void
-  onCompleteTap: (event: PointerEvent) => boolean
-  onCancelTap: (event: PointerEvent) => void
-  onSwallowTapClick: (event: PointerEvent) => void
+  onVibrateLight: () => void
 }
 
 /**
- * Mobile compact primary row controls:
- * - 1-tap Model chip opening the mobile model picker sheet.
- * - Compact 44x44 Controls icon button opening the mobile Model & Memory sheet
- *   (with a quiet indicator dot when non-default overrides are active).
+ * Option C Mobile inline model icon chip: stays inside the single-row pill
+ * beside Mic/Live (44×44 hit target) with a subtle dot only when reasoning is
+ * non-Auto or agent memory recall is off. Tapping opens the anchored Model &
+ * reasoning sheet above the pill without shifting chat feed height.
  */
-export function ComposerMobilePrimaryControls(
-  props: ComposerMobilePrimaryControlsProps
+export function ComposerMobileInlineModelTrigger(
+  props: ComposerMobileInlineModelTriggerProps
 ) {
-  const t = useT()
-
-  const summaryInput = createMemo<OptionsSummaryInput>(() => ({
+  const summaryInput = createMemo<InlineModelSummaryInput>(() => ({
+    modelDisplayLabel: props.modelDisplayLabel(),
     reasoningEffort: props.currentReasoningEffort(),
     reasoningLabel: props.currentReasoningLabel(),
     hasReasoningLevels: props.availableReasoningLevels().length > 0,
     fusionActive: props.fusionActive(),
-    memoryRecallEnabled: props.memoryRecallEnabled(),
-    chatAppRecall: props.chatAppRecall(),
-    chatApps: props.chatApps(),
+    memoryRecallEnabled: props.agentMemorySettings().automaticRecall,
   }))
 
-  const hasOverrides = createMemo(() =>
-    hasActiveControlOverrides(summaryInput())
-  )
-
-  const controlsAriaLabel = createMemo(() => {
-    const summary = formatMobileControlsAttachSummary(summaryInput(), t)
-    return hasOverrides()
-      ? t(msg("Model and memory controls: {{summary}}"), { summary })
-      : t(msg("Model and memory controls"))
-  })
+  const hasOverrides = createMemo(() => hasInlineModelOverrides(summaryInput()))
 
   return (
-    <>
-      <button
-        ref={props.modelTriggerRef}
-        type="button"
-        data-testid="composer-mobile-model-trigger"
-        class="composer-context-chip composer-model-chip"
-        aria-label={props.modelAriaLabel()}
-        aria-keyshortcuts={props.switchModelKeyShortcuts()}
-        aria-expanded={props.isMobileModelPickerOpen() ? "true" : "false"}
-        aria-controls="v2-composer-model-picker"
-        tabindex={props.isContextPanelVisible() ? 0 : -1}
-        disabled={!props.isContextPanelVisible() || props.isUploading()}
-        onClick={(event) => {
-          if (event.detail === 0) {
-            props.onToggleModelPicker()
-            return
+    <button
+      ref={props.triggerRef}
+      type="button"
+      data-testid="composer-mobile-model-trigger"
+      class="composer-mobile-inline-model-btn composer-model-chip"
+      disabled={props.isUploading()}
+      aria-label={props.modelAriaLabel()}
+      aria-keyshortcuts={props.switchModelKeyShortcuts()}
+      aria-expanded={props.isControlsSheetOpen() ? "true" : "false"}
+      aria-controls="v2-composer-controls-sheet"
+      data-has-overrides={hasOverrides() ? "true" : undefined}
+      data-memory-off={
+        !props.agentMemorySettings().automaticRecall ? "true" : undefined
+      }
+      onPointerDown={(event) => {
+        event.stopPropagation()
+        if (event.button === 0) props.onVibrateLight()
+      }}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onToggleControlsSheet()
+      }}
+    >
+      <span class="composer-model-logo" aria-hidden="true">
+        {props.modelIcon()}
+      </span>
+      <Show when={hasOverrides()}>
+        <span
+          class={
+            !props.agentMemorySettings().automaticRecall
+              ? "composer-controls-dot is-warn"
+              : "composer-controls-dot"
           }
-          event.preventDefault()
-          event.stopPropagation()
-        }}
-        onPointerDown={(event) => {
-          event.stopPropagation()
-          props.onPreserveFocus(event)
-        }}
-        onPointerUp={(event) => {
-          event.stopPropagation()
-          if (props.onCompleteTap(event)) {
-            if (!props.isMobileModelPickerOpen()) {
-              props.onSwallowTapClick(event)
-            }
-            props.onToggleModelPicker()
-          }
-        }}
-        onPointerCancel={(event) => {
-          event.stopPropagation()
-          props.onCancelTap(event)
-        }}
-      >
-        <span class="composer-model-logo" aria-hidden="true">
-          {props.modelIcon()}
-        </span>
-        <span class="composer-model-name">{props.modelDisplayLabel()}</span>
-        <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-      </button>
-
-      <button
-        ref={props.controlsTriggerRef}
-        type="button"
-        data-testid="composer-mobile-controls-trigger"
-        class="composer-context-chip composer-mobile-controls-trigger"
-        aria-label={controlsAriaLabel()}
-        aria-expanded={props.isMobileControlsSheetOpen() ? "true" : "false"}
-        aria-controls="v2-composer-controls-sheet"
-        data-has-overrides={hasOverrides() ? "true" : undefined}
-        tabindex={props.isContextPanelVisible() ? 0 : -1}
-        disabled={!props.isContextPanelVisible()}
-        onClick={(event) => {
-          if (event.detail === 0) {
-            props.onToggleControlsSheet()
-            return
-          }
-          event.preventDefault()
-          event.stopPropagation()
-        }}
-        onPointerDown={(event) => {
-          event.stopPropagation()
-          props.onPreserveFocus(event)
-        }}
-        onPointerUp={(event) => {
-          event.stopPropagation()
-          if (props.onCompleteTap(event)) {
-            if (!props.isMobileControlsSheetOpen()) {
-              props.onSwallowTapClick(event)
-            }
-            props.onToggleControlsSheet()
-          }
-        }}
-        onPointerCancel={(event) => {
-          event.stopPropagation()
-          props.onCancelTap(event)
-        }}
-      >
-        <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
-        <Show when={hasOverrides()}>
-          <span
-            class="composer-controls-dot"
-            data-testid="composer-mobile-controls-dot"
-            aria-hidden="true"
-          />
-        </Show>
-      </button>
-    </>
+          data-testid="composer-mobile-controls-dot"
+          aria-hidden="true"
+        />
+      </Show>
+    </button>
   )
 }
 
@@ -698,38 +509,26 @@ export interface ComposerMobileControlsSheetProps {
   availableReasoningLevels: () => readonly ComposerReasoningLevel[]
   currentReasoningEffort: () => ReasoningEffort
   onReasoningEffortChange: (effort: ReasoningEffort) => void
-  memoryRecallEnabled: () => boolean
-  onRecallEnabledChange: (enabled: boolean) => void
-  chatApps: () => readonly ChatAppRecallOption[]
-  chatAppRecall: () => ChatAppRecallPreference
-  onChatAppRecallChange: (next: ChatAppRecallPreference) => void
-  onToggleChatApp: (provider: string, enabled: boolean) => void
+  agentMemorySettings: () => AgentMemorySettings
+  onOpenAgentMemorySettings: () => void
 }
 
 /**
- * Mobile overlay sheet for Model, Reasoning effort, and Memory controls.
- * Anchors above the composer card (zero feed-height change) and keeps
- * cross-Space chat recall sources tucked behind a progressive disclosure row.
+ * Mobile anchored overlay sheet for Model, Reasoning effort, and a quiet
+ * handoff to per-agent Memory & connected-app settings. Anchors above the
+ * single-row pill with zero feed-height shift.
  */
 export function ComposerMobileControlsSheet(
   props: ComposerMobileControlsSheetProps
 ) {
   const t = useT()
-  const [spacesExpanded, setSpacesExpanded] = createSignal(false)
-
-  createEffect(
-    () => props.isOpen(),
-    (open) => {
-      if (!open) setSpacesExpanded(false)
-    }
-  )
-
-  const spacesSummary = createMemo(() =>
-    formatChatAppRecallSummary(props.chatAppRecall(), props.chatApps(), t)
-  )
 
   const showReasoningSection = createMemo(
     () => !props.fusionActive() && props.availableReasoningLevels().length > 0
+  )
+
+  const memorySummary = createMemo(() =>
+    formatAgentMemorySettingsSummary(props.agentMemorySettings(), t)
   )
 
   const reasoningOptions = createMemo<readonly ReasoningEffort[]>(() => [
@@ -777,7 +576,7 @@ export function ComposerMobileControlsSheet(
       class="composer-deck-panel composer-controls-sheet-panel"
       data-active={props.isOpen() ? "true" : "false"}
       role="region"
-      aria-label={t(msg("Model and memory controls"))}
+      aria-label={t(msg("Model and reasoning controls"))}
       aria-hidden={!props.isOpen() ? "true" : "false"}
       inert={!props.isOpen()}
       tabindex={-1}
@@ -785,12 +584,12 @@ export function ComposerMobileControlsSheet(
     >
       <div class="composer-controls-sheet-header">
         <span class="composer-controls-sheet-title">
-          <T>Model & memory</T>
+          <T>Model &amp; reasoning</T>
         </span>
         <button
           type="button"
           class="composer-controls-sheet-close"
-          aria-label={t(msg("Close model and memory controls"))}
+          aria-label={t(msg("Close model and reasoning controls"))}
           tabindex={props.isOpen() ? 0 : -1}
           onClick={props.onClose}
         >
@@ -890,148 +689,22 @@ export function ComposerMobileControlsSheet(
         </Show>
 
         <div class="composer-controls-sheet-section">
-          <div class="composer-context-menu-label">
-            <T>Memory</T>
-          </div>
           <button
             type="button"
-            role="switch"
-            data-testid="composer-sheet-memory-toggle"
-            class="composer-context-menu-item composer-sheet-switch-row"
-            aria-checked={props.memoryRecallEnabled() ? "true" : "false"}
-            tabindex={props.isOpen() ? 0 : -1}
-            onClick={() =>
-              props.onRecallEnabledChange(!props.memoryRecallEnabled())
-            }
-          >
-            <span class="composer-sheet-switch-copy">
-              <span class="composer-sheet-switch-label">
-                <T>Automatic recall</T>
-              </span>
-              <Show when={!props.memoryRecallEnabled()}>
-                <span class="composer-sheet-switch-hint">
-                  <T>
-                    Recent chat stays available; ask Ditto to search anytime
-                  </T>
-                </span>
-              </Show>
-            </span>
-            <span
-              class={cn(
-                "composer-sheet-switch-track",
-                props.memoryRecallEnabled() && "is-on"
-              )}
-              aria-hidden="true"
-            >
-              <span class="composer-sheet-switch-thumb" />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="composer-sheet-spaces-disclosure"
+            data-testid="composer-sheet-agent-memory-link"
             class="composer-context-menu-item composer-sheet-disclosure-row"
-            aria-expanded={spacesExpanded() ? "true" : "false"}
-            aria-controls="v2-composer-sheet-spaces-panel"
             tabindex={props.isOpen() ? 0 : -1}
-            onClick={() => setSpacesExpanded((open) => !open)}
+            onClick={() => {
+              props.onClose()
+              props.onOpenAgentMemorySettings()
+            }}
           >
-            <span>
-              <T>Chats in other Spaces</T>
+            <span class="min-w-0 flex-1 truncate">
+              <T>Agent memory &amp; apps</T>
             </span>
-            <span class="composer-menu-value">{spacesSummary()}</span>
-            <ChevronDown
-              class={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform",
-                spacesExpanded() && "rotate-180"
-              )}
-              aria-hidden="true"
-            />
+            <span class="composer-menu-value">{memorySummary()}</span>
+            <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
           </button>
-
-          <Show when={spacesExpanded()}>
-            <div
-              id="v2-composer-sheet-spaces-panel"
-              data-testid="composer-sheet-spaces-panel"
-              class="composer-sheet-spaces-panel"
-            >
-              <button
-                type="button"
-                class="composer-context-menu-item"
-                aria-pressed={
-                  props.chatAppRecall().mode === "all" ? "true" : "false"
-                }
-                tabindex={props.isOpen() ? 0 : -1}
-                onClick={() =>
-                  props.onChatAppRecallChange({ mode: "all", providers: [] })
-                }
-              >
-                <span>
-                  <T>Use all connected chats</T>
-                </span>
-                <Show when={props.chatAppRecall().mode === "all"}>
-                  <Check class="ml-auto size-4" aria-hidden="true" />
-                </Show>
-              </button>
-              <button
-                type="button"
-                class="composer-context-menu-item"
-                aria-pressed={
-                  props.chatAppRecall().mode === "none" ? "true" : "false"
-                }
-                tabindex={props.isOpen() ? 0 : -1}
-                onClick={() =>
-                  props.onChatAppRecallChange({ mode: "none", providers: [] })
-                }
-              >
-                <span>
-                  <T>Don't use chats elsewhere</T>
-                </span>
-                <Show when={props.chatAppRecall().mode === "none"}>
-                  <Check class="ml-auto size-4" aria-hidden="true" />
-                </Show>
-              </button>
-              <Show
-                when={props.chatApps().length > 0}
-                fallback={
-                  <div class="composer-context-menu-note">
-                    <T>No chats connected</T>
-                  </div>
-                }
-              >
-                <For each={props.chatApps()}>
-                  {(app) => {
-                    const selected = () =>
-                      chatAppProviderIsSelected(
-                        props.chatAppRecall(),
-                        app.provider
-                      )
-                    return (
-                      <button
-                        type="button"
-                        role="checkbox"
-                        class="composer-context-menu-item"
-                        aria-label={app.label}
-                        aria-checked={selected() ? "true" : "false"}
-                        tabindex={props.isOpen() ? 0 : -1}
-                        onClick={() =>
-                          props.onToggleChatApp(app.provider, !selected())
-                        }
-                      >
-                        <span aria-hidden="true">
-                          <ConnectorLogo logoKey={app.logoKey} size={16} />
-                        </span>
-                        <span>{app.label}</span>
-                        <Show when={selected()}>
-                          <Check class="ml-auto size-4" aria-hidden="true" />
-                        </Show>
-                      </button>
-                    )
-                  }}
-                </For>
-              </Show>
-            </div>
-          </Show>
         </div>
       </div>
     </div>

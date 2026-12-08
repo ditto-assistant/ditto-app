@@ -29,11 +29,26 @@ const mocks = vi.hoisted(() => ({
   updateChatAgent: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  connectorConnections: [] as Array<{
+    provider: string
+    name: string
+    status: string
+  }>,
 }))
 
 vi.mock("@/lib/firebase", () => ({
   getActiveAuth: () => ({
     currentUser: mocks.activeUid ? { uid: mocks.activeUid } : null,
+  }),
+}))
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mocks.connectorConnections
+    },
+    isSuccess: true,
+    isPending: false,
   }),
 }))
 
@@ -390,5 +405,47 @@ describe("CustomizeAgentModal", () => {
     )
 
     expect(readAgentsHomeSnapshot("alice", "")).toBeNull()
+  })
+
+  it("saves per-agent automatic recall and connected app context settings", async () => {
+    mocks.connectorConnections = [
+      { provider: "whatsapp", name: "WhatsApp", status: "active" },
+      { provider: "telegram", name: "Telegram", status: "active" },
+    ]
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...customAgent,
+        metadata: {
+          ...customAgent.metadata,
+          memory: {
+            automaticRecall: true,
+            chatAppRecall: { mode: "custom", providers: ["whatsapp"] },
+          },
+        },
+      },
+      err: null,
+    })
+
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "WhatsApp" }))
+    flush()
+
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "agent-research",
+      {
+        memory: {
+          automaticRecall: true,
+          chatAppRecall: { mode: "custom", providers: ["whatsapp"] },
+        },
+      },
+      undefined
+    )
   })
 })

@@ -4,10 +4,18 @@ import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useConnectorConnections } from "@/hooks/useConnectorMessages"
 import {
   hasCustomMainAgentName,
   mainAgentDisplayName,
 } from "@/lib/mainAgentIdentity"
+import {
+  type AgentMemorySettings,
+  agentMemorySettingsEqual,
+  DEFAULT_AGENT_MEMORY_SETTINGS,
+  readAgentMemorySettings,
+} from "@/lib/memorySourcePreferences"
+import { queryData } from "@/lib/queryData"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import PixelAvatar, {
   type PixelColor,
@@ -15,6 +23,10 @@ import PixelAvatar, {
   type PixelShape,
   storedPixelLook,
 } from "@/components/shell/PixelAvatar"
+import {
+  AgentMemorySettingsFields,
+  type ConnectedChatAppOption,
+} from "./AgentMemorySettingsFields"
 import { PixelAvatarPicker } from "./PixelAvatarPicker"
 import {
   closeCustomizeAgentModal,
@@ -33,6 +45,26 @@ const RESERVED_MAIN_PLACEHOLDERS = new Set(["Main Agent", "New Chat"])
 export function CustomizeAgentModal() {
   const t = useT()
   const updateAgent = useUpdateChatAgent()
+  const connections = useConnectorConnections()
+
+  const chatApps = createMemo<ConnectedChatAppOption[]>(() => {
+    const seen = new Set<string>()
+    const out: ConnectedChatAppOption[] = []
+    for (const connection of queryData(connections) ?? []) {
+      if (connection.status !== "active") continue
+      const provider = connection.provider.trim().toLowerCase()
+      if (!provider || seen.has(provider)) continue
+      seen.add(provider)
+      out.push({
+        provider,
+        label:
+          connection.name ||
+          provider.charAt(0).toUpperCase() + provider.slice(1),
+        logoKey: connection.logoKey || provider,
+      })
+    }
+    return out
+  })
 
   const target = () => customizeAgentTarget()
   const isOpen = () => target() !== null
@@ -50,6 +82,11 @@ export function CustomizeAgentModal() {
   const [shape, setShape] = createSignal<PixelShape>("round")
   const [initialColor, setInitialColor] = createSignal<PixelColor>("tide")
   const [initialShape, setInitialShape] = createSignal<PixelShape>("round")
+  const [memorySettings, setMemorySettings] = createSignal<AgentMemorySettings>(
+    DEFAULT_AGENT_MEMORY_SETTINGS
+  )
+  const [initialMemorySettings, setInitialMemorySettings] =
+    createSignal<AgentMemorySettings>(DEFAULT_AGENT_MEMORY_SETTINGS)
   const [saving, setSaving] = createSignal(false)
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -84,6 +121,9 @@ export function CustomizeAgentModal() {
       setShape(look.shape)
       setInitialColor(look.color)
       setInitialShape(look.shape)
+      const seedMemory = readAgentMemorySettings(agent.metadata)
+      setMemorySettings(seedMemory)
+      setInitialMemorySettings(seedMemory)
       setSaving(false)
 
       if (focusField === "name") {
@@ -128,10 +168,14 @@ export function CustomizeAgentModal() {
     const avatarChanged =
       isPixelAgent() &&
       (color() !== initialColor() || shape() !== initialShape())
+    const memoryChanged = !agentMemorySettingsEqual(
+      memorySettings(),
+      initialMemorySettings()
+    )
 
     // Only send fields the user actually edited so concurrent updates to
     // untouched fields on another surface are never overwritten.
-    if (!nameChanged && !avatarChanged) {
+    if (!nameChanged && !avatarChanged && !memoryChanged) {
       closeCustomizeAgentModal()
       return
     }
@@ -151,6 +195,7 @@ export function CustomizeAgentModal() {
           ...(avatarChanged
             ? { avatar: { color: color(), shape: shape() } }
             : {}),
+          ...(memoryChanged ? { memory: memorySettings() } : {}),
         },
       })
       toast.success(
@@ -234,6 +279,15 @@ export function CustomizeAgentModal() {
               disabled={saving()}
             />
           </Show>
+
+          <AgentMemorySettingsFields
+            idPrefix="customize-agent"
+            compact
+            value={memorySettings}
+            onChange={setMemorySettings}
+            chatApps={chatApps}
+            disabled={saving}
+          />
 
           <div class="customize-agent-modal__footer">
             <Button
