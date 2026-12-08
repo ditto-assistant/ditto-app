@@ -871,6 +871,66 @@ describe("LocalComputerTabContent", () => {
     )
   })
 
+  it("uses standalone launch instead of docking before the saved dock preference finishes loading", async () => {
+    installDesktopMock()
+    const origMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    try {
+      const launch = vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          browserName: "Google Chrome",
+          running: true,
+          dockEnabled: false,
+        },
+      })
+      const dockOpen = vi.fn().mockResolvedValue({
+        ok: true,
+        value: { dockEnabled: true, mode: "docked", docked: true },
+      })
+      // Keep both initial status snapshots unresolved to simulate clicking
+      // Open Ditto Browser before the persisted dockEnabled=false setting loads.
+      window.dittoDesktop!.localBrowser = {
+        status: vi.fn(() => new Promise(() => {})),
+        dockStatus: vi.fn(() => new Promise(() => {})),
+        setDockEnabled: vi.fn(),
+        dockOpen,
+        launch,
+        close: vi.fn(),
+        onStatus: vi.fn(() => () => {}),
+        onDockStatus: vi.fn(() => () => {}),
+      } as unknown as NonNullable<Window["dittoDesktop"]>["localBrowser"]
+
+      mocks.features = {
+        obsidian: true,
+        ditto_edge: true,
+        local_computers: true,
+      }
+      render(() => <LocalComputerTabContent />)
+      flush()
+
+      fireEvent.click(await screen.findByTestId("local-computer-open-browser"))
+      const launchBtn = await screen.findByTestId("local-browser-drawer-launch")
+      fireEvent.click(launchBtn)
+
+      await waitFor(() =>
+        expect(launch).toHaveBeenCalledWith({ appMode: false })
+      )
+      expect(dockOpen).not.toHaveBeenCalled()
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
+  })
+
   it("hides Video Studio on web, where the bridge is absent", () => {
     mocks.features = { video_studio: true }
     render(() => <LocalComputerTabContent />)

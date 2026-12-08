@@ -269,6 +269,32 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toHaveTextContent("Screen Recording permission needed")
   })
 
+  it("shows Accessibility permissions_needed heading and fallback copy on live.status accessibility_missing", async () => {
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({
+      type: "live.status",
+      status: "permissions_needed",
+      code: "accessibility_missing",
+    })
+
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toBeVisible()
+    expect(notice).toHaveTextContent("Accessibility permission needed")
+    expect(notice).toHaveTextContent(
+      "Accessibility permission is turned off on this Mac."
+    )
+    expect(notice.textContent).not.toContain("Screen Recording")
+  })
+
   it("evaluates drag threshold in CSS pixels rather than streamed frame pixels", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
 
@@ -474,6 +500,76 @@ describe("LocalComputerLiveView", () => {
 
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
+    expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(FakeWebSocket.instances).toHaveLength(0)
+  })
+
+  it("reports accessibility_missing via the simulator live-view socket stub without blaming Screen Recording", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const simWsPath =
+      "simulator://computers/live-view/host%3A11111111-1111-4111-8111-111111111111?status=permissions_needed&code=accessibility_missing"
+    mocks.mintToken.mockResolvedValueOnce({
+      token: "sim-tok-3",
+      streamId: "sim-stream-3",
+      viewerSessionId: "vs-sim-3",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      source: "screen",
+      controlState: "agent",
+      pausedReason: "",
+      relayConnected: true,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      wsPath: simWsPath,
+    })
+    mocks.buildWSUrl.mockReturnValueOnce(simWsPath)
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toBeVisible()
+    expect(notice).toHaveTextContent("Accessibility permission needed")
+    expect(notice).toHaveTextContent(
+      "Accessibility permission is turned off on this Mac."
+    )
+    expect(notice.textContent).not.toContain("Screen Recording")
+    expect(FakeWebSocket.instances).toHaveLength(0)
+  })
+
+  it("reports both permissions missing when simulator socket receives permissions_missing", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const simWsPath =
+      "simulator://computers/live-view/host%3A11111111-1111-4111-8111-111111111111?status=permissions_needed&code=permissions_missing"
+    mocks.mintToken.mockResolvedValueOnce({
+      token: "sim-tok-4",
+      streamId: "sim-stream-4",
+      viewerSessionId: "vs-sim-4",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      source: "screen",
+      controlState: "agent",
+      pausedReason: "",
+      relayConnected: true,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      wsPath: simWsPath,
+    })
+    mocks.buildWSUrl.mockReturnValueOnce(simWsPath)
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toBeVisible()
+    expect(notice).toHaveTextContent("Permissions needed")
+    expect(notice).toHaveTextContent(
+      "Screen Recording and Accessibility permissions are turned off on this Mac."
+    )
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
 })

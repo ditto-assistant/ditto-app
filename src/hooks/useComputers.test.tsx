@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush, Loading, NotReadyError, untrack } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComputerActionRecord, ComputersList } from "@/api/computers"
+import { queryData } from "@/lib/queryData"
 import {
   computersQueryKey,
   useChatComputerActions,
@@ -148,6 +149,250 @@ describe("useComputers (real QueryClientProvider)", () => {
     setThreadId("thread-2")
     await waitFor(() =>
       expect(api.actions().map((a) => a.id)).toEqual(["t2-a1"])
+    )
+  })
+
+  it("retains older pages when loadOlder resolves or starts while the thread query is mid-refetch", async () => {
+    let firstPageCall = 0
+    let resolveRefetch!: (value: {
+      actions: ComputerActionRecord[]
+      nextBefore?: string
+    }) => void
+    let resolveOlderPage1!: (value: {
+      actions: ComputerActionRecord[]
+      nextBefore?: string
+    }) => void
+    let resolveOlderPage2!: (value: {
+      actions: ComputerActionRecord[]
+      nextBefore?: string
+    }) => void
+
+    mocks.fetchDittoAPIOrThrow.mockImplementation((url: string) => {
+      if (url.includes("before=a3")) {
+        return new Promise((resolve) => {
+          resolveOlderPage1 = resolve
+        })
+      }
+      if (url.includes("before=a1")) {
+        return new Promise((resolve) => {
+          resolveOlderPage2 = resolve
+        })
+      }
+      firstPageCall += 1
+      if (firstPageCall === 1) {
+        return Promise.resolve({
+          actions: [makeAction("a4"), makeAction("a3")],
+          nextBefore: "a3",
+        })
+      }
+      return new Promise((resolve) => {
+        resolveRefetch = resolve
+      })
+    })
+
+    let api!: ReturnType<typeof useChatComputerActions>
+    function Harness() {
+      api = useChatComputerActions(() => "thread-1")
+      return <div data-count={api.actions().length} />
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Loading fallback="loading">
+          <Harness />
+        </Loading>
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(api.actions().map((a) => a.id)).toEqual(["a4", "a3"])
+    )
+    expect(api.nextBefore()).toBe("a3")
+
+    // Start loading older page 1, then invalidate the thread query so a
+    // concurrent refetch is in flight while older page 1 resolves.
+    const loadOlder1 = api.loadOlder()
+    await waitFor(() => expect(resolveOlderPage1).toBeDefined())
+
+    const refetchPromise = queryClient.invalidateQueries({
+      queryKey: ["computerActions"],
+    })
+    await waitFor(() => expect(resolveRefetch).toBeDefined())
+
+    resolveOlderPage1({
+      actions: [makeAction("a2"), makeAction("a1")],
+      nextBefore: "a1",
+    })
+    await expect(loadOlder1).resolves.toBeUndefined()
+
+    // Finish the concurrent refetch and verify page 1 + older page 1 were retained.
+    resolveRefetch({
+      actions: [makeAction("a6"), makeAction("a5")],
+      nextBefore: "a5",
+    })
+    await refetchPromise
+    flush()
+
+    await waitFor(() =>
+      expect(api.actions().map((a) => a.id)).toEqual([
+        "a6",
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "a1",
+      ])
+    )
+    expect(api.nextBefore()).toBe("a1")
+
+    // Load a second older page while another concurrent refetch is in flight.
+    const loadOlder2 = api.loadOlder()
+    await waitFor(() => expect(resolveOlderPage2).toBeDefined())
+    const refetchPromise2 = queryClient.invalidateQueries({
+      queryKey: ["computerActions"],
+    })
+    resolveOlderPage2({
+      actions: [makeAction("a0")],
+    })
+    await expect(loadOlder2).resolves.toBeUndefined()
+    resolveRefetch({
+      actions: [makeAction("a8"), makeAction("a7")],
+      nextBefore: "a7",
+    })
+    await refetchPromise2
+    flush()
+
+    await waitFor(() =>
+      expect(api.actions().map((a) => a.id)).toEqual([
+        "a8",
+        "a7",
+        "a6",
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "a1",
+        "a0",
+      ])
+    )
+    expect(api.nextBefore()).toBeUndefined()
+  })
+
+  it("retains fetched older pages when queryData throws NotReadyError during loadOlder", async () => {
+    let firstPageCall = 0
+    let resolveOlderPage1!: (value: {
+      actions: ComputerActionRecord[]
+      nextBefore?: string
+    }) => void
+    let resolveOlderPage2!: (value: {
+      actions: ComputerActionRecord[]
+      nextBefore?: string
+    }) => void
+
+    mocks.fetchDittoAPIOrThrow.mockImplementation((url: string) => {
+      if (url.includes("before=a3")) {
+        return new Promise((resolve) => {
+          resolveOlderPage1 = resolve
+        })
+      }
+      if (url.includes("before=a1")) {
+        return new Promise((resolve) => {
+          resolveOlderPage2 = resolve
+        })
+      }
+      firstPageCall += 1
+      if (firstPageCall === 1) {
+        return Promise.resolve({
+          actions: [
+            makeAction("a4", "thread-pending"),
+            makeAction("a3", "thread-pending"),
+          ],
+          nextBefore: "a3",
+        })
+      }
+      return Promise.resolve({
+        actions: [
+          makeAction("a6", "thread-pending"),
+          makeAction("a5", "thread-pending"),
+        ],
+        nextBefore: "a5",
+      })
+    })
+
+    let api!: ReturnType<typeof useChatComputerActions>
+    function Harness() {
+      api = useChatComputerActions(() => "thread-pending")
+      return (
+        <Loading fallback="loading">
+          <div data-count={api.actions().length} />
+        </Loading>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(api.actions().map((a) => a.id)).toEqual(["a4", "a3"])
+    )
+
+    const loadOlder1 = api.loadOlder()
+    await waitFor(() => expect(resolveOlderPage1).toBeDefined())
+
+    // Simulate the thread query's reactive data getter throwing NotReadyError
+    // while loadOlder is awaiting fetchAllComputerActions (post-fetch read)
+    // and again when a second loadOlder starts (pre-fetch read).
+    const origDataDesc = Object.getOwnPropertyDescriptor(api.query, "data")
+    Object.defineProperty(api.query, "data", {
+      configurable: true,
+      get() {
+        throw new NotReadyError(undefined)
+      },
+    })
+    try {
+      expect(() => untrack(() => queryData(api.query)?.actions)).toThrow(
+        NotReadyError
+      )
+
+      resolveOlderPage1({
+        actions: [
+          makeAction("a2", "thread-pending"),
+          makeAction("a1", "thread-pending"),
+        ],
+        nextBefore: "a1",
+      })
+      await expect(loadOlder1).resolves.toBeUndefined()
+      expect(api.nextBefore()).toBe("a1")
+
+      const loadOlder2 = api.loadOlder()
+      await waitFor(() => expect(resolveOlderPage2).toBeDefined())
+      resolveOlderPage2({
+        actions: [makeAction("a0", "thread-pending")],
+      })
+      await expect(loadOlder2).resolves.toBeUndefined()
+      expect(api.nextBefore()).toBeUndefined()
+    } finally {
+      if (origDataDesc) {
+        Object.defineProperty(api.query, "data", origDataDesc)
+      } else {
+        delete (api.query as { data?: unknown }).data
+      }
+    }
+
+    await api.query.refetch()
+    await waitFor(() =>
+      expect(api.actions().map((a) => a.id)).toEqual([
+        "a6",
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "a1",
+        "a0",
+      ])
     )
   })
 

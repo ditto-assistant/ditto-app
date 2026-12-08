@@ -585,7 +585,14 @@ function parseBinaryPlist(buf) {
             );
           }
           const secondsSinceAppleEpoch = buf.readDoubleBE(offset + 1);
-          const dt = new Date((APPLE_EPOCH_TO_UNIX_SECONDS + secondsSinceAppleEpoch) * 1000);
+          const epochMs = (APPLE_EPOCH_TO_UNIX_SECONDS + secondsSinceAppleEpoch) * 1000;
+          if (!Number.isFinite(epochMs) || Math.abs(epochMs) > 8.64e15) {
+            throw createCodedError(
+              "invalid_safari_bookmarks",
+              "Safari Bookmarks.plist date value is out of range.",
+            );
+          }
+          const dt = new Date(epochMs);
           objectCache.set(objIdx, dt);
           return dt;
         }

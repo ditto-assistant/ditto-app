@@ -457,6 +457,45 @@ test("parseXmlPlist handles XML plists and entities, and parsePlistBuffer reject
   const parsedDag = parseBinaryPlist(dagBuf);
   assert.equal(Array.isArray(parsedDag), true);
   assert.equal(parsedDag[0], parsedDag[1], "shared containers should reuse cached references");
+
+  // Out-of-range or non-finite binary plist date values must throw invalid_safari_bookmarks
+  // instead of caching/returning an Invalid Date.
+  const makeSingleDateBplist = (rawDoubleBuf) => {
+    const header = Buffer.from("bplist00", "ascii");
+    const dateObj = Buffer.concat([Buffer.from([0x33]), rawDoubleBuf]);
+    const offsetTable = Buffer.from([header.length]);
+    const bplistTrailer = Buffer.alloc(32);
+    bplistTrailer[6] = 1; // offsetIntSize
+    bplistTrailer[7] = 1; // objectRefSize
+    bplistTrailer.writeBigUInt64BE(1n, 8); // numObjects
+    bplistTrailer.writeBigUInt64BE(0n, 16); // topObject
+    bplistTrailer.writeBigUInt64BE(BigInt(header.length + dateObj.length), 24);
+    return Buffer.concat([header, dateObj, offsetTable, bplistTrailer]);
+  };
+
+  const doubleBuf = (val) => {
+    const b = Buffer.alloc(8);
+    b.writeDoubleBE(val, 0);
+    return b;
+  };
+
+  for (const [label, payload] of [
+    ["MAX_VALUE overflow (0x7fefffffffffffff)", Buffer.from("7fefffffffffffff", "hex")],
+    ["above JS Date max (+1e13 s)", doubleBuf(1e13)],
+    ["below JS Date min (-1e13 s)", doubleBuf(-1e13)],
+    ["NaN", Buffer.from("7ff8000000000000", "hex")],
+    ["-Infinity", Buffer.from("fff0000000000000", "hex")],
+  ]) {
+    assert.throws(
+      () => parseBinaryPlist(makeSingleDateBplist(payload)),
+      (err) => err.code === "invalid_safari_bookmarks" && /out of range/i.test(err.message),
+      `expected invalid_safari_bookmarks for out-of-range binary plist date (${label})`,
+    );
+  }
+
+  const validEpochDate = parseBinaryPlist(makeSingleDateBplist(doubleBuf(0)));
+  assert.ok(validEpochDate instanceof Date);
+  assert.equal(validEpochDate.toISOString(), "2001-01-01T00:00:00.000Z");
 });
 
 test("Safari bookmarks + WAL History.db import end-to-end into Ditto Chrome profile, idempotent re-import, and undo", async (t) => {

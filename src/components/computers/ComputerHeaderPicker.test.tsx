@@ -66,6 +66,9 @@ describe("ComputerHeaderPicker", () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
+    queryClient.setQueryData(["features", "user-1"], {
+      features: { local_computers: true },
+    })
   })
 
   afterEach(() => {
@@ -153,5 +156,193 @@ describe("ComputerHeaderPicker", () => {
     })) as HTMLInputElement
     expect(primarySwitch.checked).toBe(true)
     expect(primarySwitch.disabled).toBe(false)
+  })
+
+  it("does not start a local live view if local_computers is disabled while selection mutation is pending", async () => {
+    const cloudId = "cloud:0f4d8c3a-51be-4a62-9a14-27c68b11e301"
+    const macId = "host:11111111-1111-4111-8111-111111111111"
+
+    const list: ComputersList = {
+      threadId: "thread-alpha",
+      kgId: "",
+      selectedComputerId: cloudId,
+      primaryComputerId: cloudId,
+      defaultComputerId: cloudId,
+      computers: [
+        {
+          id: cloudId,
+          kind: "cloud",
+          name: "Cloud computer",
+          displayName: "Cloud computer",
+          platform: "linux",
+          presence: "running",
+          online: true,
+          enabled: true,
+          selected: true,
+          capabilities: {
+            screen: true,
+            input: true,
+            browserCdp: true,
+            shell: true,
+          },
+        },
+        {
+          id: macId,
+          hostId: "11111111-1111-4111-8111-111111111111",
+          kind: "local",
+          name: "MacBook Pro",
+          displayName: "MacBook Pro",
+          platform: "darwin",
+          presence: "online",
+          online: true,
+          enabled: true,
+          selected: false,
+          capabilities: {
+            screen: true,
+            input: true,
+            browserCdp: true,
+            shell: false,
+          },
+        },
+      ],
+    }
+
+    let resolveSelection!: (value: {
+      threadId: string
+      kgId: string
+      selectedComputerId: string
+      defaultComputerId: string
+    }) => void
+
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      (url: string, _schema: unknown, opts?: { method?: string }) => {
+        if (url.startsWith("/api/v5/computers?")) {
+          return Promise.resolve(list)
+        }
+        if (url === "/api/v5/computers/selection" && opts?.method === "PUT") {
+          return new Promise((resolve) => {
+            resolveSelection = resolve
+          })
+        }
+        return Promise.reject(new Error(`unexpected url ${url}`))
+      }
+    )
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ComputerHeaderPicker />
+      </QueryClientProvider>
+    ))
+
+    const trigger = await screen.findByTestId("browser-computer-picker")
+    await waitFor(() => expect(trigger).toHaveTextContent("Cloud computer"))
+    fireEvent.click(trigger)
+
+    const macBtn = await screen.findByRole("button", { name: /^MacBook Pro/ })
+    fireEvent.click(macBtn)
+
+    await waitFor(() => expect(resolveSelection).toBeDefined())
+
+    // Disable local_computers while the selection mutation is still in flight.
+    queryClient.setQueryData(["features", "user-1"], {
+      features: { local_computers: false },
+    })
+
+    resolveSelection({
+      threadId: "thread-alpha",
+      kgId: "",
+      selectedComputerId: macId,
+      defaultComputerId: cloudId,
+    })
+
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled())
+    expect(mocks.requestLocalComputerLiveView).not.toHaveBeenCalled()
+  })
+
+  it("starts a local live view after selection when local_computers remains enabled", async () => {
+    const cloudId = "cloud:0f4d8c3a-51be-4a62-9a14-27c68b11e301"
+    const macId = "host:11111111-1111-4111-8111-111111111111"
+
+    const list: ComputersList = {
+      threadId: "thread-alpha",
+      kgId: "",
+      selectedComputerId: cloudId,
+      primaryComputerId: cloudId,
+      defaultComputerId: cloudId,
+      computers: [
+        {
+          id: cloudId,
+          kind: "cloud",
+          name: "Cloud computer",
+          displayName: "Cloud computer",
+          platform: "linux",
+          presence: "running",
+          online: true,
+          enabled: true,
+          selected: true,
+          capabilities: {
+            screen: true,
+            input: true,
+            browserCdp: true,
+            shell: true,
+          },
+        },
+        {
+          id: macId,
+          hostId: "11111111-1111-4111-8111-111111111111",
+          kind: "local",
+          name: "MacBook Pro",
+          displayName: "MacBook Pro",
+          platform: "darwin",
+          presence: "online",
+          online: true,
+          enabled: true,
+          selected: false,
+          capabilities: {
+            screen: true,
+            input: true,
+            browserCdp: true,
+            shell: false,
+          },
+        },
+      ],
+    }
+
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      (url: string, _schema: unknown, opts?: { method?: string }) => {
+        if (url.startsWith("/api/v5/computers?")) {
+          return Promise.resolve(list)
+        }
+        if (url === "/api/v5/computers/selection" && opts?.method === "PUT") {
+          return Promise.resolve({
+            threadId: "thread-alpha",
+            kgId: "",
+            selectedComputerId: macId,
+            defaultComputerId: cloudId,
+          })
+        }
+        return Promise.reject(new Error(`unexpected url ${url}`))
+      }
+    )
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ComputerHeaderPicker />
+      </QueryClientProvider>
+    ))
+
+    const trigger = await screen.findByTestId("browser-computer-picker")
+    await waitFor(() => expect(trigger).toHaveTextContent("Cloud computer"))
+    fireEvent.click(trigger)
+
+    const macBtn = await screen.findByRole("button", { name: /^MacBook Pro/ })
+    fireEvent.click(macBtn)
+
+    await waitFor(() =>
+      expect(mocks.requestLocalComputerLiveView).toHaveBeenCalledWith({
+        computerId: macId,
+        computerName: "MacBook Pro",
+      })
+    )
   })
 })

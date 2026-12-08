@@ -426,7 +426,7 @@ export function registerLocalBrowser(
         companion.updateRelayStatus(lastRelayStatus)
       }
     }
-    if (!dock) {
+    if (!dock && !revoking) {
       const { DockController } = options.nativeRequire(
         runtimeModulePath("browser-dock-controller.cjs")
       ) as {
@@ -461,6 +461,27 @@ export function registerLocalBrowser(
     }
     return { runtime, driver, importer, companion, dock }
   }
+
+  const inactiveDockStatus = () => ({
+    dockEnabled: false,
+    mode: "idle",
+    docked: false,
+    chromeWindowId: null,
+    contentRect: null,
+    lastAppliedBounds: null,
+    hostMinimized: false,
+    hostFullScreen: false,
+    hostFocused: false,
+    displayId: null,
+    scaleFactor: 1,
+    platform: process.platform,
+    tabs: [],
+    activeTargetId: "",
+    canGoBack: false,
+    canGoForward: false,
+    userClosedAt: null,
+    error: "",
+  })
 
   // If this Mac was revoked earlier (or crashed mid-wipe), complete profile wipe on boot.
   const runPendingWipeIfNeeded = () => {
@@ -731,14 +752,14 @@ export function registerLocalBrowser(
             const policy = options.getLocalPolicy() as {
               status?: () => { browserControlEnabled?: boolean }
             }
-            const dockSnap = dk.status()
+            const dockSnap = dk ? dk.status() : inactiveDockStatus()
             return {
               ok: true,
               value: {
                 ...base,
                 browserControlEnabled:
                   policy?.status?.()?.browserControlEnabled === true,
-                dockEnabled: dk.getPreference().dockEnabled,
+                dockEnabled: dk ? dk.getPreference().dockEnabled : false,
                 docked: dockSnap.docked === true,
               },
             }
@@ -784,8 +805,8 @@ export function registerLocalBrowser(
             return { ok: true, value: rt.status() }
           }
           case "close": {
-            const dockMode = dk.status().mode
-            if (dockMode === "docked" || dockMode === "docking") {
+            const dockMode = dk?.status().mode
+            if (dk && (dockMode === "docked" || dockMode === "docking")) {
               await Promise.allSettled(Array.from(activeDockOps))
               const settledMode = dk.status().mode
               if (settledMode === "docked" || settledMode === "docking") {
@@ -845,11 +866,14 @@ export function registerLocalBrowser(
             }
           }
           case "dock-status": {
+            if (!dk) {
+              return { ok: true, value: inactiveDockStatus() }
+            }
             attachHostWindowFromEvent(event, dk)
             return { ok: true, value: dk.status() }
           }
           case "dock-set-enabled": {
-            if (revoking) {
+            if (revoking || !dk) {
               return {
                 ok: false,
                 code: "device_revoked",
@@ -864,7 +888,7 @@ export function registerLocalBrowser(
             }
           }
           case "dock-open": {
-            if (revoking) {
+            if (revoking || !dk) {
               return {
                 ok: false,
                 code: "device_revoked",
@@ -918,7 +942,7 @@ export function registerLocalBrowser(
             }
           }
           case "dock-undock": {
-            if (revoking) {
+            if (revoking || !dk) {
               return {
                 ok: false,
                 code: "device_revoked",
@@ -941,9 +965,25 @@ export function registerLocalBrowser(
             }
           }
           case "dock-close": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             return { ok: true, value: await trackDockOp(dk.closeDocked()) }
           }
           case "dock-set-rect": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             attachHostWindowFromEvent(event, dk)
             const raw =
               args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
@@ -963,18 +1003,50 @@ export function registerLocalBrowser(
             }
           }
           case "dock-set-input-focus": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const suppressed = Boolean(args[0])
             dk.setInputFocusSuppressed(suppressed)
             return { ok: true, value: { suppressed } }
           }
           case "dock-tabs": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             return { ok: true, value: await trackDockOp(dk.refreshTabs()) }
           }
           case "dock-tab-new": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const url = typeof args[0] === "string" ? args[0] : ""
             return { ok: true, value: await trackDockOp(dk.newTab(url)) }
           }
           case "dock-tab-activate": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const targetId = typeof args[0] === "string" ? args[0] : ""
             return {
               ok: true,
@@ -982,6 +1054,14 @@ export function registerLocalBrowser(
             }
           }
           case "dock-tab-close": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const targetId = typeof args[0] === "string" ? args[0] : ""
             return {
               ok: true,
@@ -989,6 +1069,14 @@ export function registerLocalBrowser(
             }
           }
           case "dock-navigate": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const url = typeof args[0] === "string" ? args[0] : ""
             const targetId = typeof args[1] === "string" ? args[1] : ""
             return {
@@ -997,10 +1085,26 @@ export function registerLocalBrowser(
             }
           }
           case "dock-back": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const targetId = typeof args[0] === "string" ? args[0] : ""
             return { ok: true, value: await trackDockOp(dk.goBack(targetId)) }
           }
           case "dock-forward": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const targetId = typeof args[0] === "string" ? args[0] : ""
             return {
               ok: true,
@@ -1008,6 +1112,14 @@ export function registerLocalBrowser(
             }
           }
           case "dock-reload": {
+            if (!dk) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot use the docked browser while this device is being revoked.",
+              }
+            }
             const targetId = typeof args[0] === "string" ? args[0] : ""
             return { ok: true, value: await trackDockOp(dk.reload(targetId)) }
           }
@@ -1261,6 +1373,7 @@ export function registerLocalBrowser(
     const currentDriver = driver
     const currentRuntime = runtime
     const currentCompanion = companion
+    const pendingDockOps = Array.from(activeDockOps)
     closePromise = (async () => {
       if (currentCompanion) {
         await currentCompanion.close().catch(() => {})
@@ -1274,6 +1387,26 @@ export function registerLocalBrowser(
           }),
         ])
       }
+      if (pendingDockOps.length > 0) {
+        let dockDrainSettled = false
+        const dockDrain = Promise.allSettled(pendingDockOps).finally(() => {
+          dockDrainSettled = true
+        })
+        await Promise.race([
+          dockDrain,
+          new Promise<void>((resolveTimer) => {
+            const t = setTimeout(resolveTimer, 12_000)
+            t.unref?.()
+          }),
+        ])
+        if (!dockDrainSettled && currentRuntime) {
+          void dockDrain.finally(() => {
+            if (closed || currentRuntime !== runtime) {
+              void currentRuntime.close("app_quit").catch(() => {})
+            }
+          })
+        }
+      }
       if (currentRuntime) {
         await currentRuntime.close("app_quit").catch(() => {})
       }
@@ -1282,14 +1415,19 @@ export function registerLocalBrowser(
   }
 
   app.on("before-quit", (event) => {
-    if (allowQuit || (!driver && !runtime && !companion && !dock)) return
+    if (
+      allowQuit ||
+      (!driver && !runtime && !companion && !dock && activeDockOps.size === 0)
+    )
+      return
     event.preventDefault()
     if (quitDrainScheduled) return
     quitDrainScheduled = true
+    const quitTimeoutMs = activeDockOps.size > 0 ? 15_000 : 5_000
     void Promise.race([
       close(),
       new Promise<void>((resolveTimer) => {
-        const t = setTimeout(resolveTimer, 5_000)
+        const t = setTimeout(resolveTimer, quitTimeoutMs)
         t.unref?.()
       }),
     ]).finally(() => {

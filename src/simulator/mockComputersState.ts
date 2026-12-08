@@ -919,6 +919,23 @@ export function resumeSimulatorComputerControl(computerId: string) {
   }
 }
 
+export function setSimulatorLocalHostPermissions(
+  hostId: string,
+  permissions: Partial<
+    Pick<SimComputerPermissions, "screenRecording" | "accessibility">
+  >
+) {
+  const host = findSimHostByComputerId(hostId)
+  if (!host) return null
+  if (typeof permissions.screenRecording === "boolean") {
+    host.permissions.screenRecording = permissions.screenRecording
+  }
+  if (typeof permissions.accessibility === "boolean") {
+    host.permissions.accessibility = permissions.accessibility
+  }
+  return { ...host.permissions }
+}
+
 export function mintSimulatorComputerLiveViewToken(
   computerId: string,
   viewerSessionId: string
@@ -928,10 +945,18 @@ export function mintSimulatorComputerLiveViewToken(
   const nowMs = Date.now()
   const streamId = `sim-stream-${nowMs}`
   const encodedComputerId = encodeURIComponent(`host:${host.id}`)
-  const statusQuery =
-    host.online && host.enabled && !host.permissions.screenRecording
-      ? "?status=permissions_needed"
-      : ""
+  let statusQuery = ""
+  if (host.online && host.enabled) {
+    const missingScreen = !host.permissions.screenRecording
+    const missingAccessibility = !host.permissions.accessibility
+    if (missingScreen && missingAccessibility) {
+      statusQuery = "?status=permissions_needed&code=permissions_missing"
+    } else if (missingScreen) {
+      statusQuery = "?status=permissions_needed&code=screen_recording_missing"
+    } else if (missingAccessibility) {
+      statusQuery = "?status=permissions_needed&code=accessibility_missing"
+    }
+  }
   return {
     token: `sim-live-token-${viewerSessionId}-${nowMs}`,
     streamId,

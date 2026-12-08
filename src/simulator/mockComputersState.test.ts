@@ -11,6 +11,7 @@ import {
   mintSimulatorComputerLiveViewToken,
   resetSimulatorComputers,
   revokeSimulatorComputerGrant,
+  setSimulatorLocalHostPermissions,
   stopAllSimulatorComputers,
   takeOverSimulatorComputer,
   updateSimulatorLocalHost,
@@ -220,7 +221,44 @@ describe("mockComputersState P2 grants and actions", () => {
     )
     expect(noPermToken).not.toBeNull()
     expect(noPermToken!.relayConnected).toBe(true)
-    expect(noPermToken!.wsPath).toContain("?status=permissions_needed")
+    expect(noPermToken!.wsPath).toContain(
+      "?status=permissions_needed&code=screen_recording_missing"
+    )
+
+    // Online, enabled host with screen recording granted but accessibility missing
+    // must report permissions_needed with accessibility_missing rather than streaming.
+    const hostId = "11111111-1111-4111-8111-111111111111"
+    setSimulatorLocalHostPermissions(hostId, {
+      screenRecording: true,
+      accessibility: false,
+    })
+    const accessibilityOnly = getSimulatorComputersList("main", "").computers
+    expect(
+      accessibilityOnly.find((c) => c.id === `host:${hostId}`)?.presence
+    ).toBe("permissions_needed")
+    const noAccessibilityToken = mintSimulatorComputerLiveViewToken(
+      `host:${hostId}`,
+      "viewer-2b"
+    )
+    expect(noAccessibilityToken).not.toBeNull()
+    expect(noAccessibilityToken!.relayConnected).toBe(true)
+    expect(noAccessibilityToken!.wsPath).toContain(
+      "?status=permissions_needed&code=accessibility_missing"
+    )
+
+    // Missing both permissions emits permissions_missing.
+    setSimulatorLocalHostPermissions(hostId, {
+      screenRecording: false,
+      accessibility: false,
+    })
+    const neitherPermToken = mintSimulatorComputerLiveViewToken(
+      `host:${hostId}`,
+      "viewer-2c"
+    )
+    expect(neitherPermToken).not.toBeNull()
+    expect(neitherPermToken!.wsPath).toContain(
+      "?status=permissions_needed&code=permissions_missing"
+    )
 
     const asleepToken = mintSimulatorComputerLiveViewToken(
       "host:22222222-2222-4222-8222-222222222222",
