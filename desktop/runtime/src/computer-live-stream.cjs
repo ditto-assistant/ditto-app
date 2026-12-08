@@ -73,7 +73,6 @@ class ComputerLiveStreamManager {
     this.sources = new Map()
     this.streams = new Map() // streamId -> state
     this.controlState = "agent"
-    this.activeSyntheticCalls = 0
     this.activeSyntheticCallsMap = new Map()
     this._nextSyntheticCallToken = 0
     this.prevSyntheticInputAt = 0
@@ -149,6 +148,10 @@ class ComputerLiveStreamManager {
     this.lastSyntheticInputAt = this.now()
   }
 
+  get activeSyntheticCalls() {
+    return this.activeSyntheticCallsMap.size
+  }
+
   beginSyntheticInput() {
     const nowMs = this.now()
     if (this.activeSyntheticCallsMap.size === 0) {
@@ -156,7 +159,6 @@ class ComputerLiveStreamManager {
     }
     const token = ++this._nextSyntheticCallToken
     this.activeSyntheticCallsMap.set(token, nowMs)
-    this.activeSyntheticCalls = this.activeSyntheticCallsMap.size
     this.lastSyntheticInputAt = nowMs
     return token
   }
@@ -164,17 +166,25 @@ class ComputerLiveStreamManager {
   endSyntheticInput({ applied = true, token = null } = {}) {
     const nowMs = this.now()
     let startedAt = 0
-    if (token !== null && token !== undefined && this.activeSyntheticCallsMap.has(token)) {
+    let endedTrackedCall = false
+    if (token !== null && token !== undefined) {
+      if (!this.activeSyntheticCallsMap.has(token)) {
+        return
+      }
       startedAt = this.activeSyntheticCallsMap.get(token) || 0
       this.activeSyntheticCallsMap.delete(token)
+      endedTrackedCall = true
     } else if (this.activeSyntheticCallsMap.size > 0) {
       const oldestKey = this.activeSyntheticCallsMap.keys().next().value
       startedAt = this.activeSyntheticCallsMap.get(oldestKey) || 0
       this.activeSyntheticCallsMap.delete(oldestKey)
+      endedTrackedCall = true
+    }
+    if (!endedTrackedCall) {
+      return
     }
     const wasLongCall =
       startedAt > 0 && nowMs - startedAt >= MAX_SYNTHETIC_CALL_SUPPRESS_MS
-    this.activeSyntheticCalls = this.activeSyntheticCallsMap.size
     if (applied === false) {
       if (this.activeSyntheticCallsMap.size === 0) {
         this.lastSyntheticInputAt = this.prevSyntheticInputAt || 0
@@ -423,7 +433,6 @@ class ComputerLiveStreamManager {
 
   stopAll(reason = "stopped") {
     this.stopLocalInputMonitor()
-    this.activeSyntheticCalls = 0
     this.activeSyntheticCallsMap.clear()
     this.prevSyntheticInputAt = 0
     const ids = [...this.streams.keys()]

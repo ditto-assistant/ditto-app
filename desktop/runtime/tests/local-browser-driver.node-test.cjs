@@ -974,6 +974,19 @@ test("LocalBrowserDriver redacts query strings, fragments, and userinfo in model
   assert.equal(closeRes.isError, false);
   assert.equal(JSON.stringify(closeRes).includes("SECRET_OAUTH_123"), false);
 
+  // Press and scroll results must also redact query/fragment/userinfo from tab URL.
+  const pressRes = await driver.call("computer_browser", { action: "press", key: "Enter" });
+  assert.equal(pressRes.isError, false);
+  assert.equal(pressRes.structuredContent.url, "https://portal.example.com/home");
+  assert.equal(JSON.stringify(pressRes).includes("TopSecretPass"), false);
+  assert.equal(JSON.stringify(pressRes).includes("SECRET_SESS_789"), false);
+
+  const scrollRes = await driver.call("computer_browser", { action: "scroll", direction: "down", amount: 200 });
+  assert.equal(scrollRes.isError, false);
+  assert.equal(scrollRes.structuredContent.url, "https://portal.example.com/home");
+  assert.equal(JSON.stringify(scrollRes).includes("TopSecretPass"), false);
+  assert.equal(JSON.stringify(scrollRes).includes("SECRET_SESS_789"), false);
+
   // Paused navigation under human control must also redact query/fragment/userinfo from returned URL.
   driver.setHumanControl(false);
   const origSend = mockRuntime.sendCdp;

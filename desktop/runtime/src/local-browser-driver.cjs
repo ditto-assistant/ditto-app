@@ -2104,7 +2104,7 @@ class LocalBrowserDriver {
     this._throwIfHumanControlActive();
     await this._dispatchKey(sessionId, args.key, modifiers);
     return makeMcpResult(
-      { ok: true, key: args.key, modifiers, url: target.url || "" },
+      { ok: true, key: args.key, modifiers, url: redactTabUrl(target.url || "") },
       `Pressed ${args.key}.`,
     );
   }
@@ -2142,7 +2142,7 @@ class LocalBrowserDriver {
       );
     }
     return makeMcpResult(
-      { ok: true, direction, amount, url: target.url || "" },
+      { ok: true, direction, amount, url: redactTabUrl(target.url || "") },
       `Scrolled ${direction} (${amount}px).`,
     );
   }

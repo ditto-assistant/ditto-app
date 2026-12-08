@@ -1390,6 +1390,7 @@ function parseWebStoreExtensions(tempPrefsPaths, targetProfileDir) {
 function emptyManifest() {
   return {
     version: MANIFEST_VERSION,
+    cookieHashesIncludePartitionKey: true,
     lastImportedAt: null,
     lastSource: null,
     lastCounts: null,
@@ -1411,6 +1412,7 @@ function readImportManifest(profileDir) {
   return {
     ...emptyManifest(),
     ...parsed,
+    cookieHashesIncludePartitionKey: parsed.cookieHashesIncludePartitionKey === true,
     cookieHashes: Array.isArray(parsed.cookieHashes) ? parsed.cookieHashes : [],
     bookmarkGuids: Array.isArray(parsed.bookmarkGuids) ? parsed.bookmarkGuids : [],
     historyUrlHashes: Array.isArray(parsed.historyUrlHashes) ? parsed.historyUrlHashes : [],
@@ -2181,12 +2183,18 @@ class BrowserProfileImporter {
       // 1. Clear imported cookies over CDP if any cookie hashes are tracked.
       if (manifest.cookieHashes.length > 0) {
         const cookieHashSet = new Set(manifest.cookieHashes);
+        // Legacy manifests written before CHIPS partitionKey hashing only stored unpartitioned hashes.
+        const allowLegacyUnpartitionedFallback = manifest.cookieHashesIncludePartitionKey !== true;
         if (this.runtime.isRunning()) {
           const allRes = await this.runtime.sendCdp("Storage.getCookies", {});
           const currentCookies = Array.isArray(allRes?.cookies) ? allRes.cookies : [];
           const toDelete = currentCookies.filter((c) => {
             const bare = String(c.domain || "").replace(/^\./, "");
-            return partitionKeyMatchVariants(c.partitionKey).some(
+            const variants = partitionKeyMatchVariants(c.partitionKey);
+            if (allowLegacyUnpartitionedFallback && c.partitionKey) {
+              variants.push(null);
+            }
+            return variants.some(
               (pk) =>
                 cookieHashSet.has(cookieKeyHash(c.domain, c.name, c.path, pk)) ||
                 cookieHashSet.has(cookieKeyHash(`.${bare}`, c.name, c.path, pk)) ||
@@ -2241,7 +2249,11 @@ class BrowserProfileImporter {
                   }
                   cleared.cookies += 1;
                   const bare = String(c.domain || "").replace(/^\./, "");
-                  for (const pk of partitionKeyMatchVariants(c.partitionKey)) {
+                  const delVariants = partitionKeyMatchVariants(c.partitionKey);
+                  if (allowLegacyUnpartitionedFallback && c.partitionKey) {
+                    delVariants.push(null);
+                  }
+                  for (const pk of delVariants) {
                     deletedHashes.add(cookieKeyHash(c.domain, c.name, c.path, pk));
                     deletedHashes.add(cookieKeyHash(`.${bare}`, c.name, c.path, pk));
                     deletedHashes.add(cookieKeyHash(bare, c.name, c.path, pk));
@@ -2305,7 +2317,14 @@ class BrowserProfileImporter {
                         hasCrossSiteAncestor: Boolean(Number(row.has_cross_site_ancestor)),
                       }
                     : null;
-                  if (cookieHashSet.has(cookieKeyHash(row.host_key, row.name, row.path, pk))) {
+                  const matchesPartitioned = cookieHashSet.has(
+                    cookieKeyHash(row.host_key, row.name, row.path, pk),
+                  );
+                  const matchesLegacy =
+                    allowLegacyUnpartitionedFallback &&
+                    pk !== null &&
+                    cookieHashSet.has(cookieKeyHash(row.host_key, row.name, row.path, null));
+                  if (matchesPartitioned || matchesLegacy) {
                     del.run(row._rowid);
                     cleared.cookies += 1;
                   }

@@ -309,4 +309,29 @@ test("ComputerLiveStreamManager detects local takeover during and after long or 
   mgrQueued.pollLocalInput()
   assert.equal(sentQueued.length, 0, "short call B completion must re-arm post-call suppression even if stalled call A is older")
   mgrQueued.endSyntheticInput({ applied: true, token: tokenA })
+
+  // 6. Stale token after stopAll() must NOT end a newer call B or re-arm suppression.
+  const sentStale = []
+  nowMs = 60_000
+  idleSec = 6
+  const mgrStale = new ComputerLiveStreamManager({
+    hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    send: (msg) => sentStale.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrStale.lastIdleSeconds = 6
+
+  const staleTok = mgrStale.beginSyntheticInput()
+  mgrStale.stopAll("reset")
+  const freshTok = mgrStale.beginSyntheticInput()
+  // Ending the stale token must be a no-op and leave freshTok tracked.
+  mgrStale.endSyntheticInput({ applied: false, token: staleTok })
+  assert.equal(mgrStale.activeSyntheticCalls, 1, "stale token must not delete newer active call")
+  nowMs += 100
+  idleSec = 0
+  mgrStale.pollLocalInput()
+  assert.equal(sentStale.length, 0, "newer call suppression must remain active after stale token end")
+  mgrStale.endSyntheticInput({ applied: true, token: freshTok })
+  assert.equal(mgrStale.activeSyntheticCalls, 0)
 })

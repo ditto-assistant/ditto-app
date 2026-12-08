@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -1372,4 +1373,35 @@ test("reconciles cookie values by SHA-256, tracks CHIPS partitionKey in readback
   const spCleared = await spImporter.clearImportedData();
   assert.equal(spCleared.cleared.cookies, 1, "string partitionKey cookie must undo cleanly");
   assert.equal(spRuntime.storedCookies.length, 0);
+
+  // 5. Legacy manifest written before partitionKey hashing still undoes partitioned cookies.
+  const legacyTarget = path.join(tmpDir, "ditto-legacy-manifest");
+  const legacyRuntime = makePartitionAwareRuntime(legacyTarget);
+  await legacyRuntime.ensureRunning();
+  legacyRuntime.storedCookies.push({
+    domain: "embed.example.com",
+    name: "__Host-legacy",
+    value: "legacy-val",
+    path: "/",
+    secure: true,
+    httpOnly: true,
+    partitionKey: { topLevelSite: "https://top.example.org", hasCrossSiteAncestor: true },
+  });
+  fs.mkdirSync(legacyTarget, { recursive: true, mode: 0o700 });
+  const legacyHash = crypto
+    .createHash("sha256")
+    .update("embed.example.com\0__Host-legacy\0/")
+    .digest("hex");
+  fs.writeFileSync(
+    path.join(legacyTarget, MANIFEST_FILENAME),
+    JSON.stringify({ version: 1, cookieHashes: [legacyHash] }),
+    { mode: 0o600 },
+  );
+  const legacyImporter = new BrowserProfileImporter({
+    runtime: legacyRuntime,
+    platform: "darwin",
+  });
+  const legacyCleared = await legacyImporter.clearImportedData();
+  assert.equal(legacyCleared.cleared.cookies, 1, "legacy manifest without partitionKey hashes must still undo partitioned cookies");
+  assert.equal(legacyRuntime.storedCookies.length, 0);
 });
