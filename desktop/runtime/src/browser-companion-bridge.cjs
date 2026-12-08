@@ -23,6 +23,10 @@ const {
 // CWS developer account (see docs/ditto-companion-chrome-web-store.md).
 // Remains empty until CWS upload; developers/QA can configure a local unpacked ID
 // via DITTO_COMPANION_EXTENSION_ID or the Local Browser drawer.
+// TODO(DITTO-3656): When pinning PUBLISHED_COMPANION_EXTENSION_ID here, also
+// tighten `frame-ancestors 'self' chrome-extension:` in firebase.json,
+// firebase.v2.json, and public/_headers to
+// `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>`.
 const PUBLISHED_COMPANION_EXTENSION_ID = "";
 
 const COMPANION_DIRNAME = "companion";

@@ -89,6 +89,7 @@ Ditto Companion requests **only three** narrow permissions in `manifest.json`:
    - Upload store graphics (128×128 icon from `extensions/ditto-companion/icons/icon-128.png` + 1280×800 side-panel screenshot).
    - Record the **32-character Chrome Web Store Extension ID** assigned to the item (visible in the dashboard URL immediately after upload, even while in Draft).
 3. **Submit for CWS review** (recommend `Unlisted` first for internal dogfooding, then `Public` when `local_computers` launches).
-4. **Pin the published Extension ID in Ditto Desktop:**
+4. **Pin the published Extension ID in Ditto Desktop and Hosting CSP (`DITTO-3656`):**
    - Set `PUBLISHED_COMPANION_EXTENSION_ID` in `desktop/runtime/src/browser-companion-bridge.cjs` to the 32-character CWS ID in a small follow-up PR.
+   - In the same follow-up PR, tighten `Content-Security-Policy: frame-ancestors 'self' chrome-extension:` in `firebase.json`, `firebase.v2.json`, and `public/_headers` to `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>` (keep `X-Frame-Options` absent so Chrome does not block the side-panel iframe).
    - Until that PR merges, developers and QA can configure a local unpacked extension ID via the `DITTO_COMPANION_EXTENSION_ID` environment variable or the **Developer / unpacked extension ID** field inside **Settings › On this computer › Local browser**.
