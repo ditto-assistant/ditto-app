@@ -359,8 +359,14 @@ const WebBillingTabContent: Component<{
   // "revenuecat" (or status "native" with nativeStore) for every App Store
   // or Google Play subscription. A paid legacy tier with no recorded
   // provider is not a native store subscription.
-  const nativeBillingStore = () =>
-    queryData(resourceSubscriptionQuery)?.nativeStore
+  const nativeBillingStore = (): "apple" | "google_play" | "unknown" => {
+    const resourceSub = queryData(resourceSubscriptionQuery)
+    if (resourceSub?.nativeStore === "google_play") return "google_play"
+    if (resourceSub?.nativeStore === "apple") return "apple"
+    if (resourceSub?.status === "native") return "unknown"
+    // Legacy RevenueCat tiers (Spark/Strong/Hero) and TestFlight were iOS-only.
+    return "apple"
+  }
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
     (hasPaidSubscription() && user()?.billingProvider === "revenuecat") ||
@@ -1048,29 +1054,33 @@ const WebBillingTabContent: Component<{
           >
             <SettingsRow
               title={
-                <Show
-                  when={nativeBillingStore() === "google_play"}
-                  fallback={<T>Managed through Apple</T>}
-                >
+                nativeBillingStore() === "google_play" ? (
                   <T>Managed through Google Play</T>
-                </Show>
+                ) : nativeBillingStore() === "apple" ? (
+                  <T>Managed through Apple</T>
+                ) : (
+                  <T>Managed through mobile app store</T>
+                )
               }
               description={
-                <Show
-                  when={nativeBillingStore() === "google_play"}
-                  fallback={
-                    <T>
-                      You chose to manage billing through Apple. Open Ditto on
-                      iOS or Apple Subscriptions to make changes to this plan.
-                    </T>
-                  }
-                >
+                nativeBillingStore() === "google_play" ? (
                   <T>
                     You chose to manage billing through Google Play. Open Ditto
                     on Android or Google Play Subscriptions to make changes to
                     this plan.
                   </T>
-                </Show>
+                ) : nativeBillingStore() === "apple" ? (
+                  <T>
+                    You chose to manage billing through Apple. Open Ditto on iOS
+                    or Apple Subscriptions to make changes to this plan.
+                  </T>
+                ) : (
+                  <T>
+                    You chose to manage billing through your mobile app store.
+                    Open Ditto on that device or your app store subscriptions to
+                    make changes to this plan.
+                  </T>
+                )
               }
               role="status"
             />

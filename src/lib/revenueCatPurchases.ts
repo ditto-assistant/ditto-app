@@ -1141,7 +1141,7 @@ export async function purchaseRevenueCatPlan(
   const useAndroidProductChange =
     isNativeAndroidPlatform() &&
     Boolean(oldProductId) &&
-    !revenueCatProductIdsMatch(oldProductId, aPackage.product.identifier)
+    oldProductId !== aPackage.product.identifier.trim()
   const replacementMode = (
     options?.replacementMode === "deferred"
       ? "DEFERRED"

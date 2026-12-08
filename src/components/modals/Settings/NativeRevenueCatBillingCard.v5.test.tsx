@@ -1026,4 +1026,54 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
       })
     )
   })
+
+  it("refuses to replace an ambiguous active Google Play subscription when multiple unrelated Play subscriptions are active", async () => {
+    mocks.platform = "android"
+    vi.stubEnv("VITE_REVENUECAT_GOOGLE_API_KEY", "goog_test_key")
+    resetRevenueCatPurchasesForTests()
+
+    mocks.userQuery.data = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      planTier: 0,
+      subscriptionStatus: "active",
+    }
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["legacy_play_sub_a", "legacy_play_sub_b"],
+      entitlements: { active: {} },
+      managementURL: null,
+      subscriptionsByProductIdentifier: {},
+    }
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Pro monthly access",
+        id: "v5_default:pro_monthly:ditto_v5_pro_monthly:monthly",
+        packageIdentifier: "pro_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "pro",
+        price: 97.0,
+        priceText: "$97.00",
+        productId: "ditto_v5_pro_monthly:monthly",
+        tierNumber: 0,
+        title: "Ditto Pro",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Switch plan/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "Multiple Google Play subscriptions are active on this account. Manage plan changes directly in Google Play Subscriptions."
+      )
+    )
+    expect(mocks.purchases.purchasePackage).not.toHaveBeenCalled()
+  })
 })

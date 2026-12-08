@@ -1251,11 +1251,33 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         }
       }
 
-      const currentActiveProductId = isAndroid
-        ? (currentPlan()?.productId ??
-          displayCustomerInfo()?.activeSubscriptions?.[0] ??
-          null)
-        : null
+      let currentActiveProductId: string | null = null
+      if (isAndroid) {
+        const activeIds = (displayCustomerInfo()?.activeSubscriptions ?? [])
+          .map((id) => id.trim())
+          .filter(Boolean)
+        const currentProductId = currentPlan()?.productId?.trim() || null
+        if (currentProductId) {
+          const matched = activeIds.filter((id) =>
+            revenueCatProductIdsMatch(id, currentProductId)
+          )
+          if (matched.length === 1) {
+            currentActiveProductId = matched[0]!
+          } else if (activeIds.length === 0) {
+            currentActiveProductId = currentProductId
+          } else {
+            throw new Error(
+              "Multiple Google Play subscriptions are active on this account. Manage plan changes directly in Google Play Subscriptions."
+            )
+          }
+        } else if (activeIds.length === 1) {
+          currentActiveProductId = activeIds[0]!
+        } else if (activeIds.length > 1) {
+          throw new Error(
+            "Multiple Google Play subscriptions are active on this account. Manage plan changes directly in Google Play Subscriptions."
+          )
+        }
+      }
       const purchase = currentActiveProductId
         ? await purchaseRevenueCatPlan(appUserID, plan.id, {
             oldProductIdentifier: currentActiveProductId,

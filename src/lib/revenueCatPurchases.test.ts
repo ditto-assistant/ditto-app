@@ -905,5 +905,49 @@ describe("revenueCatPurchases", () => {
         replacementMode: "CHARGE_PRORATED_PRICE",
       },
     })
+
+    // Base-only old ID switching to a suffixed base plan on the same subscription ID
+    // must still include storeProductChangeInfo (not be suppressed by base-ID matching).
+    const playPlusYearlyPackage = makePackage({
+      identifier: "plus_yearly",
+      packageType: "ANNUAL",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_v5_plus_monthly:yearly",
+        price: 190.0,
+        priceString: "$190.00",
+        subscriptionPeriod: "P1Y",
+        title: "Ditto Plus Yearly (Ditto)",
+      },
+    })
+    mocks.purchases.getOfferings.mockResolvedValueOnce({
+      all: {
+        default: {
+          availablePackages: [playPlusYearlyPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockClear()
+    mocks.purchases.purchasePackage.mockResolvedValueOnce({
+      customerInfo: makeCustomerInfo(
+        {},
+        { activeSubscriptions: ["ditto_v5_plus_monthly:yearly"] }
+      ),
+      productIdentifier: "ditto_v5_plus_monthly:yearly",
+      transaction: {},
+    })
+    const [yearlyPlan] = await loadRevenueCatPlans("user-1")
+    await purchaseRevenueCatPlan("user-1", yearlyPlan.id, {
+      oldProductIdentifier: "ditto_v5_plus_monthly",
+      replacementMode: "deferred",
+    })
+    expect(mocks.purchases.purchasePackage).toHaveBeenCalledWith({
+      aPackage: playPlusYearlyPackage,
+      storeProductChangeInfo: {
+        oldProductIdentifier: "ditto_v5_plus_monthly",
+        replacementMode: "DEFERRED",
+      },
+    })
   })
 })
