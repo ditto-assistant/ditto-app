@@ -1319,7 +1319,7 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
       expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
       expect(
-        surface.getByText("On-demand only (default — stays on this device)")
+        surface.getByText("On-demand only (default; stays on this device)")
       ).toBeTruthy()
       expect(
         surface.getByText("Vault-encrypted cloud memory (opt-in)")
