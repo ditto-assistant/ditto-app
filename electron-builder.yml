@@ -68,6 +68,24 @@ mac:
       arch:
         - arm64
         - x64
+dmg:
+  title: Ditto
+  format: ULFO
+  iconSize: 128
+  iconTextSize: 13
+  badgeIcon: public/icons/desktop/icon.icns
+  background: desktop/installer/dmg-background.png
+  window:
+    width: 660
+    height: 400
+  contents:
+    - x: 180
+      y: 216
+      type: file
+    - x: 480
+      y: 216
+      type: link
+      path: /Applications
 win:
   icon: public/icons/desktop/icon.ico
   target:

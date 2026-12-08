@@ -96,7 +96,12 @@ persistence for `Ditto Computer Use.app`, or user-triggered `/Applications`
 install for `Ditto Browser.app`; DITTO-3255, DITTO-3617).
 
 The DMG is signed, notarized and stapled as well as the app inside it
-(`scripts/desktop/notarize-dmg.mjs`). The DMG is the file people download, and
+(`scripts/desktop/notarize-dmg.mjs`). The DMG uses LZFSE compression (`ULFO`),
+a badged macOS volume icon (`public/icons/desktop/icon.icns`, generated with
+macOS HIG squircle geometry via `bun run generate:desktop-icons`), and a Retina
+`660×400` (`1320×800` `@2x`) Tide Light brand-kit background generated from
+`public/assets/brand-kit/` via `bun run generate:desktop-dmg-assets` into
+`desktop/installer/`. The DMG is the file people download, and
 Gatekeeper assesses that quarantined disk image before anyone reaches the app.
 An unsigned DMG is refused with "Apple could not verify … is free of malware"
 even when the app inside is notarized (DITTO-2435). Check a DMG with

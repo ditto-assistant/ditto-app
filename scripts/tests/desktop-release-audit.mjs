@@ -82,6 +82,19 @@ for (const [snippet, reason] of [
     'join(root, "scripts/desktop/notarize-dmg.mjs")',
     "notarize and staple the DMG after electron-builder (DITTO-2435)",
   ],
+  [
+    'copy("desktop/installer", installer)',
+    "stage branded DMG installer assets inside the immutable snapshot",
+  ],
+  [
+    'background: join(installer, "dmg-background.png")',
+    "point dmg.background at the immutable snapshot installer artwork",
+  ],
+  [
+    'badgeIcon: join(app, "public/icons/desktop/icon.icns")',
+    "point dmg.badgeIcon at the staged macOS app icon",
+  ],
+  ["inventory(installer)", "record installer assets in snapshot.json"],
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
@@ -122,6 +135,18 @@ check(
         entry.CFBundleURLSchemes.includes("ditto")
     ),
   "electron-builder.yml must register the ditto:// URL scheme for Ditto Browser.app handoff (DITTO-3617)"
+)
+check(
+  builder.dmg?.title === "Ditto" &&
+    builder.dmg?.format === "ULFO" &&
+    builder.dmg?.background === "desktop/installer/dmg-background.png" &&
+    builder.dmg?.badgeIcon === "public/icons/desktop/icon.icns" &&
+    Array.isArray(builder.dmg?.contents) &&
+    builder.dmg.contents.some((entry) => entry?.type === "file") &&
+    builder.dmg.contents.some(
+      (entry) => entry?.type === "link" && entry?.path === "/Applications"
+    ),
+  "electron-builder.yml must configure the branded ULFO macOS DMG layout, Retina background, badge icon, and Applications drop link"
 )
 
 const entitlements = read("desktop/entitlements.mac.plist")
