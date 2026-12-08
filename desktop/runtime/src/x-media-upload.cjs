@@ -282,7 +282,7 @@ function validateXMediaSet(items, { action = "post", accountTier = "default" } =
         if (typeof item.durationSec !== "number" || !Number.isFinite(item.durationSec) || item.durationSec < 0) {
           throw new XMediaError("x_media_duration_invalid", `"${fileName}" durationSec must be a non-negative number.`);
         }
-        if (item.durationSec > 0 && item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec) {
+        if (item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec) {
           throw new XMediaError(
             "x_media_duration_too_short",
             `"${fileName}" duration ${item.durationSec}s is below X's 0.5s minimum.`,
@@ -809,7 +809,11 @@ class XMediaUploader {
     return { approvalId, cloudDescriptors, warnings };
   }
 
-  translateAuthError(err, signal) {
+  translateAuthError(
+    err,
+    signal,
+    { fallbackCode = "x_media_network_error", fallbackMessage = "Network error talking to X." } = {},
+  ) {
     if (signal?.aborted) {
       return new XMediaError("x_auth_revoked", "Local X connection was disconnected; upload aborted.");
     }
@@ -826,7 +830,7 @@ class XMediaUploader {
     if (code === "disallowed_host") {
       return new XMediaError("x_media_forbidden_host", "Refused to send X credentials to a non-X host.");
     }
-    return new XMediaError("x_media_network_error", scrubSecrets(err?.message || "Network error talking to X."));
+    return new XMediaError(fallbackCode, scrubSecrets(err?.message || fallbackMessage));
   }
 
   async xRequest(session, pathname, { method = "POST", headers = {}, body, mutating = true, presenceReason } = {}) {
@@ -1117,7 +1121,10 @@ class XMediaUploader {
             presenceReason: presenceReason || defaultReason,
           });
         } catch (err) {
-          throw this.translateAuthError(err, controller.signal);
+          throw this.translateAuthError(err, controller.signal, {
+            fallbackCode: "x_media_local_auth_error",
+            fallbackMessage: "Local X authentication failed.",
+          });
         }
       }
 

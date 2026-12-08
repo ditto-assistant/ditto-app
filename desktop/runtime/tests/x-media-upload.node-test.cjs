@@ -464,6 +464,10 @@ test("validates verified limits and classifies separate post-time 403 video dura
     () => validateXMediaSet([{ fileName: "nan.mp4", mimeType: "video/mp4", sizeBytes: 1000, durationSec: Number.NaN }]),
     (err) => err.code === "x_media_duration_invalid",
   );
+  assert.throws(
+    () => validateXMediaSet([{ fileName: "zero.mp4", mimeType: "video/mp4", sizeBytes: 1000, durationSec: 0 }]),
+    (err) => err.code === "x_media_duration_too_short",
+  );
 });
 
 test("pins a single O_NOFOLLOW file descriptor across verification and upload (defends against post-approval symlink and mid-upload path swaps)", async (t) => {
@@ -677,4 +681,25 @@ test("acquires one session-scoped presence grant per uploadApprovedTicket and re
   assert.equal(grantReleases, 1);
   assert.ok(seenGrants.length >= 8);
   assert.ok(seenGrants.every((g) => g !== null && g === seenGrants[0]));
+});
+
+test("classifies unrecognized local presence-session failures as x_media_local_auth_error instead of x_media_network_error", async () => {
+  const baseAuth = makeFakeXLocalAuth({ handler: async () => jsonResponse({}) });
+  const xLocalAuth = {
+    ...baseAuth,
+    async beginMediaUploadPresenceSession() {
+      throw new Error(`keychain locked ${SENTINEL_COOKIE}`);
+    },
+  };
+  const uploader = new XMediaUploader({ xLocalAuth, isEnabled: () => true });
+  const prep = await uploader.prepareApproval({
+    items: [{ bytes: Buffer.from("img"), fileName: "a.png", mimeType: "image/png" }],
+  });
+  await assert.rejects(
+    () => uploader.uploadApprovedTicket(prep.approvalId, { userApproved: true }),
+    (err) =>
+      err.code === "x_media_local_auth_error" &&
+      !err.message.includes("sentinel_secret_cookie_99887766") &&
+      err.message.includes("keychain locked"),
+  );
 });

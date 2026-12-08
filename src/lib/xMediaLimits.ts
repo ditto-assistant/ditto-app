@@ -370,17 +370,14 @@ export function validateXMediaAttachments(
           `${name} (${formatMediaBytes(item.sizeBytes)}) exceeds X's ${formatMediaBytes(maxBytes)} video limit.`
         )
       }
-      if (item.durationSec !== undefined) {
+      if (item.durationSec !== undefined && item.durationSec !== null) {
         if (
           typeof item.durationSec !== "number" ||
           !Number.isFinite(item.durationSec) ||
           item.durationSec < 0
         ) {
           errors.push(`${name}: video duration must be a non-negative number.`)
-        } else if (
-          item.durationSec > 0 &&
-          item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec
-        ) {
+        } else if (item.durationSec < X_MEDIA_LIMITS.minVideoDurationSec) {
           errors.push(
             `${name} is shorter than X's 0.5s minimum video duration.`
           )

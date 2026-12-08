@@ -345,5 +345,32 @@ describe("xMediaLimits", () => {
       "post"
     )
     expect(nanDuration.valid).toBe(false)
+
+    const zeroDuration = validateXMediaAttachments(
+      [
+        {
+          fileName: "zero.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: 1024,
+          durationSec: 0,
+        },
+      ],
+      "post"
+    )
+    expect(zeroDuration.valid).toBe(false)
+    expect(zeroDuration.errors[0]).toContain("0.5s minimum")
+
+    const nullDuration = validateXMediaAttachments(
+      [
+        {
+          fileName: "unknown.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: 1024,
+          durationSec: null as unknown as number | undefined,
+        },
+      ],
+      "post"
+    )
+    expect(nullDuration.valid).toBe(true)
   })
 })
