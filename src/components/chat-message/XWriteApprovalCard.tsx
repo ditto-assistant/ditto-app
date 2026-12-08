@@ -829,8 +829,8 @@ export const XWriteApprovalCard: Component<{
                   />
                   <span>
                     <T>
-                      Media attachments aren’t uploaded from this card yet —
-                      sending is disabled so this post does not go out
+                      Media attachments aren’t uploaded from this card yet.
+                      Sending is disabled so this post does not go out
                       text-only.
                     </T>
                   </span>

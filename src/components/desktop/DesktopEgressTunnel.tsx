@@ -113,14 +113,14 @@ export default function DesktopEgressTunnel() {
                       fallback={<T>Disconnected · retrying automatically</T>}
                     >
                       <T>
-                        Device authentication failed — turn off and back on to
+                        Device authentication failed. Turn off and back on to
                         retry.
                       </T>
                     </Show>
                   }
                 >
                   <T>
-                    Revoked — re-enroll this computer, then turn off and back on
+                    Revoked. Re-enroll this computer, then turn off and back on
                     to reconnect.
                   </T>
                 </Show>

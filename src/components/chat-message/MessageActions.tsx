@@ -11,7 +11,7 @@ import {
   Trash,
   Volume2,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import { Component, createMemo, createSignal, onSettled, Show } from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
@@ -46,6 +46,7 @@ import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
 import MemoryShareDialog from "./MemoryShareDialog"
 import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
+import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
 import { usageCostLabel } from "./TokenUsageDisplay"
 import UsageDetailsDialog from "./UsageDetailsDialog"
@@ -79,6 +80,15 @@ interface MessageActionsProps {
   canEvaluate?: boolean
   /** Assistant default: Copy + More. */
   compact?: boolean
+  /**
+   * Report lives in this overflow menu on web and desktop. The phone action
+   * sheet has its own Report response row, so the sheet hides this duplicate.
+   */
+  reportInMenu?: boolean
+  /** Opens the report dialog from the phone action sheet, which stays mounted. */
+  onBindReport?: (open: () => void) => void
+  /** The phone sheet closes once a report is stored. */
+  onReportSubmitted?: () => void
   /** Whether this row currently contains rendered Markdown that can be flattened. */
   canCopyUnformatted?: boolean
   /** Canonical final-answer Markdown, used even when its disclosure is collapsed. */
@@ -197,6 +207,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     isOptimistic: props.isOptimistic,
   }))
   const [copied, setCopied] = createSignal(false)
+  const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
   const [usageDialogOpen, setUsageDialogOpen] = createSignal(false)
   // Every reply carries these menus, but few are ever opened: mount each
@@ -207,6 +218,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   }
   const shareDialogMounted = openedOnce(shareDialogOpen)
   const usageDialogMounted = openedOnce(usageDialogOpen)
+  const flagDialogMounted = openedOnce(flagDialogOpen)
   // The model that answered, named as the model picker names it, and the price.
   const readModelName = modelNameReader(useOptionalQueryClient())
   const usageSummary = () => {
@@ -383,6 +395,32 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
     feedback.toggleFeedback(type)
+  }
+
+  const canReport = () =>
+    !props.isUser && !props.hideActions.feedback && isWritable()
+
+  const openReportDialog = () => {
+    triggerLightHaptic()
+    setFlagDialogOpen(true)
+  }
+  // Bound after mount so the phone sheet can open this dialog without a
+  // second feedback hook. onSettled is a write location; setup is not.
+  onSettled(() => {
+    props.onBindReport?.(openReportDialog)
+  })
+
+  const handleFlagSubmit = async (
+    reason: Parameters<typeof feedback.submitFlag>[0],
+    details?: string
+  ) => {
+    const success = await feedback.submitFlag(reason, details)
+    if (success) {
+      setFlagDialogOpen(false)
+      props.onReportSubmitted?.()
+      toast.success(t(msg("Report submitted. Thank you.")))
+    }
+    return success
   }
 
   const handleReadAloud = () => {
@@ -576,8 +614,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
-              // The dialog or composer owns focus after its menu item is selected.
+              // The report dialog or composer owns focus after its menu item is selected.
               if (
+                flagDialogOpen() ||
                 shareDialogOpen() ||
                 usageDialogOpen() ||
                 editFromMenu ||
@@ -806,6 +845,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               />
             </Show>
 
+            {/* Play AI-Generated Content policy: every assistant reply must
+                be reportable from this menu (DITTO-3674). */}
+            <Show when={canReport() && props.reportInMenu !== false}>
+              <DropdownMenuItem
+                class="gap-2"
+                data-testid="message-report-menu-item"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={openReportDialog}
+              >
+                <ResponseActionIcon name="flag" />
+                <span>
+                  <T>Report response</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
             <Show
               when={
                 !props.hideActions.delete &&
@@ -886,6 +941,20 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           pairID={props.pairID}
           onClose={() => setShareDialogOpen(false)}
           returnFocus={() => moreActionsTrigger}
+        />
+      </Show>
+      <Show when={flagDialogMounted()}>
+        <FeedbackFlagDialog
+          open={flagDialogOpen()}
+          onSubmit={handleFlagSubmit}
+          onClose={() => setFlagDialogOpen(false)}
+          returnFocus={() => {
+            const sheetReport = document.querySelector<HTMLElement>(
+              "[data-testid='message-action-sheet-report']"
+            )
+            if (sheetReport?.isConnected) return sheetReport
+            return moreActionsTrigger
+          }}
         />
       </Show>
       <Show when={usageDialogMounted() && props.usage}>

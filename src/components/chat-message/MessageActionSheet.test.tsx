@@ -9,10 +9,19 @@ import { flush } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const beginMessageReply = vi.fn()
-const focusMainInput = vi.fn()
-const triggerHapticMock = vi.fn()
-const trackMock = vi.fn()
+const {
+  beginMessageReply,
+  focusMainInput,
+  triggerHapticMock,
+  trackMock,
+  submitFlagMock,
+} = vi.hoisted(() => ({
+  beginMessageReply: vi.fn(),
+  focusMainInput: vi.fn(),
+  triggerHapticMock: vi.fn(),
+  trackMock: vi.fn(),
+  submitFlagMock: vi.fn(async () => true),
+}))
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
@@ -59,7 +68,7 @@ vi.mock("@/hooks/usePairFeedback", () => ({
     isSubmitting: () => false,
     submitFeedback: vi.fn(),
     addComment: vi.fn(),
-    submitFlag: vi.fn(async () => true),
+    submitFlag: submitFlagMock,
     removeFeedback: vi.fn(),
     toggleFeedback: vi.fn(),
   }),
@@ -199,7 +208,13 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     const sheet = screen.getByTestId("message-action-sheet")
     const labels = within(sheet).getAllByRole("button").map(buttonLabel)
 
-    expect(labels).toEqual(["Reply", "Copy", "Select text", "More actions"])
+    expect(labels).toEqual([
+      "Reply",
+      "Copy",
+      "Select text",
+      "Report response",
+      "More actions",
+    ])
     expect(new Set(labels).size).toBe(labels.length)
     expect(
       within(sheet).queryByRole("button", { name: "Reply to message" })
@@ -221,15 +236,18 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
         hidden: true,
       })
     ).toBeInTheDocument()
-    for (const removed of [
-      "Helpful response",
-      "Unhelpful response",
-      "Report response",
-    ]) {
+    for (const removed of ["Helpful response", "Unhelpful response"]) {
       expect(
         within(menu).queryByRole("menuitem", { name: removed, hidden: true })
       ).toBeNull()
     }
+    // The sheet row is the report entry. More does not repeat it.
+    expect(
+      within(menu).queryByRole("menuitem", {
+        name: "Report response",
+        hidden: true,
+      })
+    ).toBeNull()
     expect(within(menu).queryByTestId("message-reply-menu-item")).toBeNull()
     expect(
       within(menu).queryByRole("menuitem", { name: /^Reply$/i, hidden: true })
@@ -275,7 +293,42 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
 
     const sheet = screen.getByTestId("message-action-sheet")
     const labels = within(sheet).getAllByRole("button").map(buttonLabel)
-    expect(labels).toEqual(["Copy", "Select text", "More actions"])
+    expect(labels).toEqual([
+      "Copy",
+      "Select text",
+      "Report response",
+      "More actions",
+    ])
+  })
+
+  it("opens Report response from the action sheet and submits the chosen reason", async () => {
+    setPhone(true)
+    submitFlagMock.mockClear()
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Hello from **Ditto**" }]}
+        timestamp={new Date("2026-11-09T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "pair-1" }}
+        kgID="app_1_user"
+      />
+    ))
+
+    screen.getByTestId("message-action-sheet-trigger").click()
+    await settle()
+
+    const sheet = screen.getByTestId("message-action-sheet")
+    within(sheet).getByTestId("message-action-sheet-report").click()
+    await settle()
+
+    const dialog = screen.getByRole("dialog", { name: "Report response" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Harmful" }))
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Submit report" })
+    )
+    await settle()
+    expect(submitFlagMock).toHaveBeenCalledWith("harmful", "")
   })
 
   it("keeps one inline Reply button on desktop without duplicating it", () => {

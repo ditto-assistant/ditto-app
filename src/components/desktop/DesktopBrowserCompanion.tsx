@@ -195,8 +195,8 @@ export default function DesktopBrowserCompanion() {
               <T>
                 Adds Ditto chat to Chrome&apos;s side panel with live agent tab
                 indicators and Take over, Hand back, and STOP controls. Native
-                messaging carries state and control only — never cookies or page
-                contents.
+                messaging carries state and control only. It never carries
+                cookies or page contents.
               </T>
             </p>
           </div>
