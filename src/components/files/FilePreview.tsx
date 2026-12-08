@@ -36,11 +36,14 @@ import type {
   AgentArtifactAttachment,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import type { ShareVisibility } from "@/api/artifactShares"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
@@ -293,6 +296,7 @@ export default function FilePreview(props: {
   const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const linkRefreshEnabled = useFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const allAgentIds = () => sessions().map((session) => session.id)
 
   const readQuery = useAgentArtifactRead(
@@ -325,6 +329,28 @@ export default function FilePreview(props: {
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
   )
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled()) return undefined
+    const file = artifact()
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (!file || kg === undefined || !uid) return undefined
+    const agentId = file.agentId || "main"
+    const artifactId = file.id
+
+    return async (signal: AbortSignal): Promise<Blob> => {
+      if (authUser()?.uid !== uid || activeKgID() !== kg) {
+        throw new DOMException("The file workspace changed", "AbortError")
+      }
+      const response = await fetchAgentArtifactContent(agentId, artifactId, {
+        kg,
+        signal,
+      })
+      return response.blob()
+    }
+  })
   const shareURL = createMemo(() => queryData(shareQuery)?.publicUrl || "")
 
   const displayKind = createMemo(() => {
@@ -2812,6 +2838,10 @@ export default function FilePreview(props: {
                 onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
+                linkRefreshEnabled={linkRefreshEnabled()}
+                loadPdfFallback={loadPdfFallback()}
+                downloading={fileDownload.downloading(file().id)}
+                onDownload={() => void download()}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2970,11 +3000,18 @@ function ArtifactPreview(props: {
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
+  linkRefreshEnabled?: boolean
+  loadPdfFallback?: (signal: AbortSignal) => Promise<Blob>
+  downloading?: boolean
+  onDownload?: () => void
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
   const androidRenderingStability = useAndroidRenderingStability()
-  const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const openURL = () =>
+    artifactOpenURL(props.artifact, props.attachment, {
+      preferSigned: props.linkRefreshEnabled,
+    })
   const storedHtml = () =>
     props.displayKind === "html" && props.content.trim()
       ? extractHtmlDocument(props.content)
@@ -3199,7 +3236,12 @@ function ArtifactPreview(props: {
           </Show>
         </div>
       </Match>
-      <Match when={props.displayKind === "pdf" && !!openURL()}>
+      <Match
+        when={
+          props.displayKind === "pdf" &&
+          (!!openURL() || (props.linkRefreshEnabled && !!props.loadPdfFallback))
+        }
+      >
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
         <Loading
@@ -3212,6 +3254,10 @@ function ArtifactPreview(props: {
           <PdfPreview
             url={openURL()}
             filename={props.artifact.title || props.artifact.path}
+            loadFallback={props.loadPdfFallback}
+            downloading={props.downloading}
+            onDownload={props.onDownload}
+            preferDownloadRecovery={props.linkRefreshEnabled}
             class="pdf-preview"
           />
         </Loading>

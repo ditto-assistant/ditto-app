@@ -1,14 +1,20 @@
 import { createSignal, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
-import { getArtifactKindLabel, isAudioArtifact } from "@/lib/artifactTypes"
+import {
+  artifactActionCapabilities,
+  getArtifactKindLabel,
+  isAudioArtifact,
+} from "@/lib/artifactTypes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
@@ -72,6 +78,7 @@ export default function FileRowMenu(props: {
 }) {
   const t = useT()
   const activeGraph = useActiveGraphState()
+  const linkRefreshEnabled = useCachedFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const fileDownload = useArtifactFileDownload({ entry: "file_row_menu" })
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
@@ -83,13 +90,17 @@ export default function FileRowMenu(props: {
   const isAudio = (): boolean => isAudioArtifact(props.artifact)
   const canDownloadAudio = (): boolean =>
     isAudio() && activeGraph().canAdminister === true
+  const useAuthenticatedDownload = (): boolean =>
+    linkRefreshEnabled() &&
+    !isAudio() &&
+    artifactActionCapabilities(props.artifact).canDownloadFile
   const downloadURL = (): string =>
     isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>
-    canDownloadAudio() || Boolean(downloadURL())
+    canDownloadAudio() || useAuthenticatedDownload() || Boolean(downloadURL())
 
   const handleDownload = (): void => {
-    if (canDownloadAudio()) {
+    if (canDownloadAudio() || useAuthenticatedDownload()) {
       void fileDownload.download(props.artifact)
       return
     }

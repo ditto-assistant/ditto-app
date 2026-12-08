@@ -298,6 +298,11 @@ export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
 // takeover handoff. Ships OFF globally; fails closed while unresolved.
 export const FLAG_MOBILE_CLOUD_BROWSER = "mobile_cloud_browser"
 
+// Proactive S3 presigned link expiry margin, authenticated PDF preview and
+// download fallback, and on-demand owner-scoped storage URL refresh
+// (backend#1886). Ships OFF globally; fails closed while unresolved.
+export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
