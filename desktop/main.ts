@@ -59,6 +59,7 @@ import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
+import { registerXLocalAuth } from "./xLocalAuth"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -111,6 +112,7 @@ import {
   getDesktopContentSecurityPolicy,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
+  isXSignInPopupURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
@@ -152,6 +154,7 @@ const desktopAppOrigin = getDesktopURLOrigin(desktopAppURL)
 const authNavigationWebContents = new WeakSet<WebContents>()
 const connectionPopupWebContents = new WeakSet<WebContents>()
 const googleMessagesSignInWebContents = new WeakSet<WebContents>()
+const xSignInWebContents = new WeakSet<WebContents>()
 const discordCaptchaWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
@@ -908,6 +911,26 @@ async function clearPlaidLocalForSignOut(): Promise<void> {
   }
 }
 
+const xLocalAuthManager = registerXLocalAuth({
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+  registerSignInWebContents: (contents) => {
+    xSignInWebContents.add(contents)
+  },
+  getParentWindow: () =>
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+    null,
+})
+
+async function clearXLocalAuthForSignOut(): Promise<void> {
+  try {
+    await xLocalAuthManager.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear local X auth session", error)
+  }
+}
 desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -963,6 +986,7 @@ desktopIdentityHandle = registerDesktopIdentity({
       )
     } finally {
       await clearPlaidLocalForSignOut()
+      await clearXLocalAuthForSignOut()
     }
   },
 })
@@ -979,6 +1003,7 @@ app.on("before-quit", (event) => {
   } catch (error) {
     logDesktopError("Failed to shut down Plaid local service", error)
   }
+  xLocalAuthManager.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1239,6 +1264,21 @@ function installNavigationGuards(contents: WebContents): void {
   guardedWebContents.add(contents)
 
   contents.setWindowOpenHandler(({ url, disposition }) => {
+    if (xSignInWebContents.has(contents)) {
+      if (!isXSignInPopupURL(url)) {
+        return { action: "deny" as const }
+      }
+      return {
+        action: "allow" as const,
+        overrideBrowserWindowOptions: {
+          ...secureChildWindowOptions(),
+          webPreferences: {
+            ...createSecureWebPreferences({ devTools: !app.isPackaged }),
+            session: contents.session,
+          },
+        },
+      }
+    }
     if (
       googleMessagesSignInWebContents.has(contents) ||
       discordCaptchaWebContents.has(contents)
@@ -1249,6 +1289,10 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("did-create-window", (window, details) => {
+    if (xSignInWebContents.has(contents)) {
+      xSignInWebContents.add(window.webContents)
+      return
+    }
     const decision = classifyWindowOpenFrom(
       contents,
       details.url,
@@ -1266,6 +1310,7 @@ function installNavigationGuards(contents: WebContents): void {
       allowAuthNavigation: authNavigationWebContents.has(contents),
       allowConnectionNavigation: connectionPopupWebContents.has(contents),
       allowGoogleMessagesSignIn: googleMessagesSignInWebContents.has(contents),
+      allowXSignIn: xSignInWebContents.has(contents),
       allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
     })
 
@@ -1542,6 +1587,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     return { error: "Failed to clear desktop auth session", ok: false }
   } finally {
     await clearPlaidLocalForSignOut()
+    await clearXLocalAuthForSignOut()
   }
 })
 

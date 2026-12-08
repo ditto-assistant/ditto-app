@@ -13,6 +13,8 @@ import {
   isDesktopClipboardReadConsentRequest,
   isDiscordCaptchaNavigationURL,
   isTrustedAppURL,
+  isXSignInNavigationURL,
+  isXSignInPopupURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
@@ -1093,5 +1095,39 @@ describe("desktop security policy", () => {
         bundledOrigin
       )
     ).toBe("open-external")
+  })
+
+  it("allows X and regional Google account hosts in X sign-in while blocking unrelated hosts", () => {
+    for (const url of [
+      "https://x.com/i/flow/login",
+      "https://accounts.google.com/o/oauth2/auth",
+      "https://accounts.google.co.uk/signin/v2/identifier",
+      "https://accounts.google.de/ServiceLogin",
+      "https://appleid.apple.com/auth/authorize",
+    ]) {
+      expect(isXSignInNavigationURL(url)).toBe(true)
+      expect(isXSignInPopupURL(url)).toBe(true)
+      expect(
+        classifyNavigationURL(url, bundledOrigin, {
+          allowXSignIn: true,
+        })
+      ).toBe("allow-in-app")
+    }
+    expect(isXSignInPopupURL("about:blank")).toBe(true)
+
+    for (const url of [
+      "https://mail.google.com/mail/u/0/",
+      "https://evil.example.com/login",
+      "http://accounts.google.co.uk/signin",
+      "https://user:pass@x.com/login",
+    ]) {
+      expect(isXSignInNavigationURL(url)).toBe(false)
+      expect(isXSignInPopupURL(url)).toBe(false)
+      expect(
+        classifyNavigationURL(url, bundledOrigin, {
+          allowXSignIn: true,
+        })
+      ).toBe("block")
+    }
   })
 })

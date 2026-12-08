@@ -187,6 +187,17 @@ export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 // closed while unresolved.
 export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
 
+// Google Search Console connector recovery flow: opens Desktop OAuth in the
+// system browser so OS passkey prompts work, and cancels/resets unfinished
+// pending attempts when closing the connector panel. Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
+
+// Device-only local x.com browser-session connection: session cookies are
+// sealed strictly in the device OS keychain (never transmitted to or stored in
+// Ditto cloud). Ships OFF globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_AUTH = "x_local_auth"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
