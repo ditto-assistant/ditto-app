@@ -21,8 +21,10 @@ const APPLE_EPOCH_TO_CHROME_SECONDS = CHROME_EPOCH_OFFSET_SECONDS + BigInt(APPLE
 
 const MAX_PLIST_BYTES = 64 * 1024 * 1024;
 const MAX_PLIST_OBJECTS = 500_000;
+const MAX_PLIST_VISITS = 2_000_000;
 const MAX_PLIST_DEPTH = 128;
 const MAX_BOOKMARK_DEPTH = 64;
+const MAX_BOOKMARK_NODES = 200_000;
 const DEFAULT_MAX_HISTORY_URLS = 25_000;
 const DEFAULT_MAX_HISTORY_VISITS = 50_000;
 const BPLIST_MAGIC = "bplist00";
@@ -487,18 +489,26 @@ function parseBinaryPlist(buf) {
     return objOffset;
   };
 
-  const primitiveCache = new Map();
+  const objectCache = new Map();
   const visiting = new Set();
+  let totalVisits = 0;
 
   const parseObject = (objIdx, depth) => {
+    totalVisits += 1;
+    if (totalVisits > MAX_PLIST_VISITS) {
+      throw createCodedError(
+        "invalid_safari_bookmarks",
+        "Safari Bookmarks.plist traversal budget exceeded.",
+      );
+    }
     if (depth > MAX_PLIST_DEPTH) {
       throw createCodedError(
         "invalid_safari_bookmarks",
         "Safari Bookmarks.plist nesting depth exceeds limit.",
       );
     }
-    if (primitiveCache.has(objIdx)) {
-      return primitiveCache.get(objIdx);
+    if (objectCache.has(objIdx)) {
+      return objectCache.get(objIdx);
     }
     if (visiting.has(objIdx)) {
       throw createCodedError(
@@ -516,9 +526,18 @@ function parseBinaryPlist(buf) {
 
       switch (type) {
         case 0x0: {
-          if (info === 0x0 || info === 0x0f) return null;
-          if (info === 0x8) return false;
-          if (info === 0x9) return true;
+          if (info === 0x0 || info === 0x0f) {
+            objectCache.set(objIdx, null);
+            return null;
+          }
+          if (info === 0x8) {
+            objectCache.set(objIdx, false);
+            return false;
+          }
+          if (info === 0x9) {
+            objectCache.set(objIdx, true);
+            return true;
+          }
           throw createCodedError(
             "invalid_safari_bookmarks",
             "Safari Bookmarks.plist contains an unknown singleton marker.",
@@ -526,7 +545,7 @@ function parseBinaryPlist(buf) {
         }
         case 0x1: {
           const parsed = readBinaryPlistIntObject(buf, offset).value;
-          primitiveCache.set(objIdx, parsed);
+          objectCache.set(objIdx, parsed);
           return parsed;
         }
         case 0x2: {
@@ -548,7 +567,7 @@ function parseBinaryPlist(buf) {
               "Safari Bookmarks.plist has an unsupported real byte width.",
             );
           }
-          primitiveCache.set(objIdx, val);
+          objectCache.set(objIdx, val);
           return val;
         }
         case 0x3: {
@@ -559,7 +578,9 @@ function parseBinaryPlist(buf) {
             );
           }
           const secondsSinceAppleEpoch = buf.readDoubleBE(offset + 1);
-          return new Date((APPLE_EPOCH_TO_UNIX_SECONDS + secondsSinceAppleEpoch) * 1000);
+          const dt = new Date((APPLE_EPOCH_TO_UNIX_SECONDS + secondsSinceAppleEpoch) * 1000);
+          objectCache.set(objIdx, dt);
+          return dt;
         }
         case 0x4: {
           const { length, dataOffset } = readLengthAndDataOffset(buf, offset, info);
@@ -569,7 +590,9 @@ function parseBinaryPlist(buf) {
               "Safari Bookmarks.plist data value is truncated.",
             );
           }
-          return Buffer.from(buf.subarray(dataOffset, dataOffset + length));
+          const bytes = Buffer.from(buf.subarray(dataOffset, dataOffset + length));
+          objectCache.set(objIdx, bytes);
+          return bytes;
         }
         case 0x5: {
           const { length, dataOffset } = readLengthAndDataOffset(buf, offset, info);
@@ -580,7 +603,7 @@ function parseBinaryPlist(buf) {
             );
           }
           const str = buf.subarray(dataOffset, dataOffset + length).toString("latin1");
-          primitiveCache.set(objIdx, str);
+          objectCache.set(objIdx, str);
           return str;
         }
         case 0x6: {
@@ -595,7 +618,7 @@ function parseBinaryPlist(buf) {
           const copy = Buffer.from(buf.subarray(dataOffset, dataOffset + byteLen));
           copy.swap16();
           const str = copy.toString("utf16le");
-          primitiveCache.set(objIdx, str);
+          objectCache.set(objIdx, str);
           return str;
         }
         case 0x7: {
@@ -607,7 +630,7 @@ function parseBinaryPlist(buf) {
             );
           }
           const str = buf.subarray(dataOffset, dataOffset + length).toString("utf8");
-          primitiveCache.set(objIdx, str);
+          objectCache.set(objIdx, str);
           return str;
         }
         case 0x8: {
@@ -619,7 +642,7 @@ function parseBinaryPlist(buf) {
             );
           }
           const uid = readUnsignedBE(buf, offset + 1, byteCount);
-          primitiveCache.set(objIdx, uid);
+          objectCache.set(objIdx, uid);
           return uid;
         }
         case 0xa:
@@ -636,6 +659,7 @@ function parseBinaryPlist(buf) {
             const refIdx = readUnsignedBE(buf, dataOffset + i * objectRefSize, objectRefSize);
             out.push(parseObject(refIdx, depth + 1));
           }
+          objectCache.set(objIdx, out);
           return out;
         }
         case 0xd: {
@@ -661,6 +685,7 @@ function parseBinaryPlist(buf) {
               dict[key] = val;
             }
           }
+          objectCache.set(objIdx, dict);
           return dict;
         }
         default:
@@ -968,10 +993,17 @@ function extractSafariBookmarkTitle(node, fallbackUrl) {
   return fallbackUrl;
 }
 
-function convertSafariBookmarkChildren(children, depth = 0) {
+function convertSafariBookmarkChildren(children, depth = 0, budget = { visited: 0 }) {
   if (!Array.isArray(children) || depth > MAX_BOOKMARK_DEPTH) return [];
   const out = [];
   for (const node of children) {
+    budget.visited += 1;
+    if (budget.visited > MAX_BOOKMARK_NODES) {
+      throw createCodedError(
+        "invalid_safari_bookmarks",
+        "Safari Bookmarks.plist bookmark tree exceeds maximum node limit.",
+      );
+    }
     if (!node || typeof node !== "object") continue;
     const bmType = node.WebBookmarkType;
     if (bmType === "WebBookmarkTypeProxy") continue;
@@ -1004,7 +1036,7 @@ function convertSafariBookmarkChildren(children, depth = 0) {
         date_added: "0",
         date_last_used: "0",
         date_modified: "0",
-        children: convertSafariBookmarkChildren(node.Children, depth + 1),
+        children: convertSafariBookmarkChildren(node.Children, depth + 1, budget),
       });
     }
   }
@@ -1026,6 +1058,7 @@ function safariBookmarksPlistToChromiumDoc(plistObj) {
 
   const bookmarkBarChildren = [];
   const otherChildren = [];
+  const budget = { visited: 0 };
 
   for (const child of plistObj.Children) {
     if (!child || typeof child !== "object") continue;
@@ -1033,11 +1066,11 @@ function safariBookmarksPlistToChromiumDoc(plistObj) {
 
     const title = typeof child.Title === "string" ? child.Title : "";
     if (title === "BookmarksBar" && Array.isArray(child.Children)) {
-      bookmarkBarChildren.push(...convertSafariBookmarkChildren(child.Children, 1));
+      bookmarkBarChildren.push(...convertSafariBookmarkChildren(child.Children, 1, budget));
     } else if (title === "BookmarksMenu" && Array.isArray(child.Children)) {
-      otherChildren.push(...convertSafariBookmarkChildren(child.Children, 1));
+      otherChildren.push(...convertSafariBookmarkChildren(child.Children, 1, budget));
     } else if (title === "com.apple.ReadingList" && Array.isArray(child.Children)) {
-      const readingListItems = convertSafariBookmarkChildren(child.Children, 1);
+      const readingListItems = convertSafariBookmarkChildren(child.Children, 1, budget);
       if (readingListItems.length > 0) {
         otherChildren.push({
           type: "folder",
@@ -1049,7 +1082,7 @@ function safariBookmarksPlistToChromiumDoc(plistObj) {
         });
       }
     } else {
-      otherChildren.push(...convertSafariBookmarkChildren([child], 1));
+      otherChildren.push(...convertSafariBookmarkChildren([child], 1, budget));
     }
   }
 
@@ -1136,35 +1169,6 @@ function readSafariHistorySnapshot(tempHistoryPath, options = {}) {
     const hasVisitTitle = visitCols.has("title");
     const hasVisitCount = itemCols.has("visit_count");
 
-    const latestTitleByItem = new Map();
-    const srcVisits = [];
-
-    if (hasVisitsTable) {
-      const visitRows = db
-        .prepare(
-          `SELECT history_item, visit_time, ${hasVisitTitle ? "title" : "'' AS title"}
-           FROM history_visits
-           ORDER BY visit_time DESC
-           LIMIT ?`,
-        )
-        .all(maxVisits);
-
-      for (const row of visitRows) {
-        const itemIdKey = String(row.history_item);
-        const title = typeof row.title === "string" ? row.title.trim() : "";
-        if (title && !latestTitleByItem.has(itemIdKey)) {
-          latestTitleByItem.set(itemIdKey, title);
-        }
-        const visitTime = appleSecondsToWebkitMicros(row.visit_time);
-        srcVisits.push({
-          url: row.history_item,
-          visit_time: visitTime,
-          transition: 0n,
-          visit_duration: 0n,
-        });
-      }
-    }
-
     const itemRows = hasVisitsTable
       ? db
           .prepare(
@@ -1187,6 +1191,38 @@ function readSafariHistorySnapshot(tempHistoryPath, options = {}) {
              LIMIT ?`,
           )
           .all(maxUrls);
+
+    const selectedItemIds = new Set(itemRows.map((row) => String(row.id)));
+    const latestTitleByItem = new Map();
+    const srcVisits = [];
+
+    if (hasVisitsTable && selectedItemIds.size > 0) {
+      const visitRows = db
+        .prepare(
+          `SELECT history_item, visit_time, ${hasVisitTitle ? "title" : "'' AS title"}
+           FROM history_visits
+           ORDER BY visit_time DESC`,
+        )
+        .all();
+
+      for (const row of visitRows) {
+        const itemIdKey = String(row.history_item);
+        if (!selectedItemIds.has(itemIdKey)) continue;
+        const title = typeof row.title === "string" ? row.title.trim() : "";
+        if (title && !latestTitleByItem.has(itemIdKey)) {
+          latestTitleByItem.set(itemIdKey, title);
+        }
+        if (srcVisits.length < maxVisits) {
+          const visitTime = appleSecondsToWebkitMicros(row.visit_time);
+          srcVisits.push({
+            url: row.history_item,
+            visit_time: visitTime,
+            transition: 0n,
+            visit_duration: 0n,
+          });
+        }
+      }
+    }
 
     const srcUrls = itemRows.map((row) => ({
       id: row.id,

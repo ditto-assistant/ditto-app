@@ -194,8 +194,9 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
 
       if (discSettled.status === "fulfilled" && discSettled.value?.ok) {
         const discVal = discSettled.value.value
-        setDiscovery(discVal)
         const currentId = selectedProfileId()
+        const prevMatch = discovery()?.profiles.find((p) => p.id === currentId)
+        setDiscovery(discVal)
         const existingMatch = discVal.profiles.find((p) => p.id === currentId)
         if (!existingMatch) {
           const first = discVal.profiles[0]
@@ -206,19 +207,31 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
             setConsentChecked(false)
             setCategories({ ...DEFAULT_CATEGORIES })
           }
+        } else if (
+          prevMatch?.requiresFullDiskAccess &&
+          !existingMatch.requiresFullDiskAccess
+        ) {
+          selectProfile(existingMatch)
         } else {
-          // Re-sync available category defaults when permissions change (e.g., Full Disk Access granted).
-          setCategories((prev) => ({
-            cookies: existingMatch.available.cookies && prev.cookies,
-            bookmarks:
-              existingMatch.available.bookmarks &&
-              (prev.bookmarks || existingMatch.browserId === "safari"),
-            history:
-              existingMatch.available.history &&
-              (prev.history || existingMatch.browserId === "safari"),
-            passwords: existingMatch.available.passwords && prev.passwords,
-            extensions: existingMatch.available.extensions && prev.extensions,
-          }))
+          const prevCats = categories()
+          const nextCats: DesktopBrowserImportCategories = {
+            cookies: existingMatch.available.cookies && prevCats.cookies,
+            bookmarks: existingMatch.available.bookmarks && prevCats.bookmarks,
+            history: existingMatch.available.history && prevCats.history,
+            passwords: existingMatch.available.passwords && prevCats.passwords,
+            extensions:
+              existingMatch.available.extensions && prevCats.extensions,
+          }
+          const changed =
+            nextCats.cookies !== prevCats.cookies ||
+            nextCats.bookmarks !== prevCats.bookmarks ||
+            nextCats.history !== prevCats.history ||
+            nextCats.passwords !== prevCats.passwords ||
+            nextCats.extensions !== prevCats.extensions
+          if (changed) {
+            setCategories(nextCats)
+            setConsentChecked(false)
+          }
         }
       } else {
         setDiscovery(null)

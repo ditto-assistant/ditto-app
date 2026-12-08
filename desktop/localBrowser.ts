@@ -635,6 +635,14 @@ export function registerLocalBrowser(
             }
           }
           case "import-open-full-disk-access": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot open System Settings while this device is being revoked.",
+              }
+            }
             if (process.platform !== "darwin") {
               return {
                 ok: false,

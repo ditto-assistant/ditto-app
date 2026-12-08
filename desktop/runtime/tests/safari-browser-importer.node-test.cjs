@@ -10,7 +10,6 @@ const { DatabaseSync } = require("node:sqlite");
 const {
   APPLE_EPOCH_TO_UNIX_SECONDS,
   SAFARI_PROFILE_ID,
-  appleSecondsToWebkitMicros,
   discoverSafariProfile,
   parseBinaryPlist,
   parsePlistBuffer,
@@ -431,6 +430,33 @@ test("parseXmlPlist handles XML plists and entities, and parsePlistBuffer reject
     () => parseBinaryPlist(circular),
     (err) => err.code === "invalid_safari_bookmarks" && /circular/i.test(err.message),
   );
+
+  // Hand-crafted DAG bomb: 24-level binary DAG of arrays where each level holds
+  // 2 references to the next level (2^24 = 16.7M paths if container caching were absent).
+  const levels = 24;
+  const objBuffers = [];
+  for (let i = 0; i < levels; i += 1) {
+    objBuffers.push(Buffer.from([0xa2, i + 1, i + 1]));
+  }
+  objBuffers.push(Buffer.from([0x51, 0x78])); // leaf ASCII string "x" at index `levels`
+  const dagHeader = Buffer.from("bplist00", "ascii");
+  const dagOffsets = [];
+  let dagCursor = dagHeader.length;
+  for (const b of objBuffers) {
+    dagOffsets.push(dagCursor);
+    dagCursor += b.length;
+  }
+  const dagOffsetTable = Buffer.from(dagOffsets);
+  const dagTrailer = Buffer.alloc(32);
+  dagTrailer[6] = 1;
+  dagTrailer[7] = 1;
+  dagTrailer.writeBigUInt64BE(BigInt(objBuffers.length), 8);
+  dagTrailer.writeBigUInt64BE(0n, 16);
+  dagTrailer.writeBigUInt64BE(BigInt(dagCursor), 24);
+  const dagBuf = Buffer.concat([dagHeader, ...objBuffers, dagOffsetTable, dagTrailer]);
+  const parsedDag = parseBinaryPlist(dagBuf);
+  assert.equal(Array.isArray(parsedDag), true);
+  assert.equal(parsedDag[0], parsedDag[1], "shared containers should reuse cached references");
 });
 
 test("Safari bookmarks + WAL History.db import end-to-end into Ditto Chrome profile, idempotent re-import, and undo", async (t) => {
@@ -566,10 +592,12 @@ test("Safari bookmarks + WAL History.db import end-to-end into Ditto Chrome prof
   assert.equal(histRows[0].url, "https://heyditto.ai/");
   assert.equal(histRows[0].title, "Ditto AI");
   assert.equal(histRows[0].visit_count, 7n);
-  const expectedWebkit1 = appleSecondsToWebkitMicros(
-    Date.UTC(2026, 10, 20, 18, 0, 0, 500) / 1000 - APPLE_EPOCH_TO_UNIX_SECONDS,
-  );
+  // Independent oracle: 2026-11-20T18:00:00.500Z = 1795197600500ms since 1970-01-01;
+  // plus 11644473600s between 1601-01-01 and 1970-01-01 = 13439671200500000 WebKit micros.
+  const unixMs1 = BigInt(Date.UTC(2026, 10, 20, 18, 0, 0, 500));
+  const expectedWebkit1 = (unixMs1 + 11644473600000n) * 1000n;
   assert.equal(histRows[0].last_visit_time, expectedWebkit1);
+  assert.equal(histRows[0].last_visit_time, 13439671200500000n);
   assert.equal(histRows[1].url, "https://webkit.org/");
   assert.equal(histRows[1].title, "WebKit Engine");
   assert.equal(visitCountRow.c, 3n);

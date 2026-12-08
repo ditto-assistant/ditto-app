@@ -485,6 +485,46 @@ describe("DesktopBrowserImport", () => {
     expect(screen.getByTestId("browser-import-cat-passwords")).toBeDisabled()
     expect(screen.getByTestId("browser-import-cat-extensions")).toBeDisabled()
 
+    // Unchecking History and rescanning must preserve the user's opt-out.
+    await fireEvent.click(screen.getByTestId("browser-import-cat-history"))
+    expect(screen.getByTestId("browser-import-cat-history")).not.toBeChecked()
+    mockApi.discoverImportProfiles.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        safariNote: "",
+        syncDisclosure: "Google Sync stays off unless you enable it in Chrome.",
+        profiles: [
+          {
+            id: "safari:Default",
+            browserId: "safari",
+            browserName: "Safari",
+            keychainService: "",
+            profileDirName: "Default",
+            displayName: "Safari",
+            email: "",
+            avatarDataUrl: null,
+            requiresFullDiskAccess: false,
+            available: {
+              cookies: false,
+              bookmarks: true,
+              history: true,
+              passwords: false,
+              extensions: false,
+            },
+          },
+        ],
+      },
+    })
+    await fireEvent.click(screen.getByTestId("browser-import-rescan"))
+    await waitFor(() => {
+      expect(mockApi.discoverImportProfiles).toHaveBeenCalledTimes(3)
+    })
+    expect(screen.getByTestId("browser-import-cat-history")).not.toBeChecked()
+    await fireEvent.click(screen.getByTestId("browser-import-cat-history"))
+    expect(screen.getByTestId("browser-import-cat-history")).toBeChecked()
+
     mockApi.runImport.mockResolvedValueOnce({
       ok: true,
       value: {
@@ -593,6 +633,17 @@ describe("DesktopBrowserImport", () => {
     await fireEvent.click(screen.getByTestId("browser-import-start"))
 
     await waitFor(() => {
+      expect(mockApi.runImport).toHaveBeenCalledWith({
+        profileId: "safari:Default",
+        consentConfirmed: true,
+        categories: {
+          cookies: false,
+          bookmarks: true,
+          history: true,
+          passwords: false,
+          extensions: false,
+        },
+      })
       expect(screen.getByTestId("browser-import-error")).toHaveTextContent(
         "Full Disk Access"
       )

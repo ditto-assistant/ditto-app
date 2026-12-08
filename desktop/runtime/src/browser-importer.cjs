@@ -31,8 +31,6 @@ const MAX_HISTORY_VISITS = 50_000;
 const MAX_AVATAR_BYTES = 256 * 1024;
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 const CWS_DETAIL_BASE = "https://chromewebstore.google.com/detail/";
-const SAFARI_DEFERRED_NOTE =
-  "Safari import requires Full Disk Access and is planned for a follow-up phase. Chrome, Brave, Arc, and Edge are supported now.";
 
 const SOURCE_BROWSERS = Object.freeze([
   {
@@ -1563,6 +1561,7 @@ class BrowserProfileImporter {
         Boolean(this.safariDir),
       platform: this.platform,
       profiles: rawProfiles.map(toPublicProfile),
+      // Kept for IPC payload compatibility now that Safari import (P4e) is supported directly.
       safariNote: "",
       syncDisclosure: SYNC_DISCLOSURE,
     };
@@ -2373,7 +2372,6 @@ module.exports = {
   CWS_DETAIL_BASE,
   EXTENSION_ID_PATTERN,
   MANIFEST_FILENAME,
-  SAFARI_DEFERRED_NOTE,
   SOURCE_BROWSERS,
   clearImportedBookmarks,
   clearImportedHistory,
