@@ -2944,6 +2944,47 @@ describe("MessagePartsRenderer attachments", () => {
     }
   )
 
+  it("routes materialized PDF chat parts to viewArtifact only when artifact_link_refresh is enabled", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "application/pdf",
+        content:
+          "https://s3.hippius.com/ditto/u1/report.pdf?X-Amz-Signature=expired",
+        originalFilename: "report.pdf",
+        artifactId: "art-pdf-42",
+      },
+    ]
+
+    setTestFlags({})
+    mockHandleImageClick.mockClear()
+    mockViewArtifact.mockClear()
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pdf-artifact-off" />
+    ))
+    fireEvent.click(screen.getByLabelText("Open PDF: report.pdf"))
+    flush()
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+    expect(mockHandleImageClick).toHaveBeenCalledWith(parts[0]!.content, {
+      contentType: "application/pdf",
+      filename: "report.pdf",
+    })
+
+    cleanup()
+    setTestFlags({ artifact_link_refresh: true })
+    mockHandleImageClick.mockClear()
+    mockViewArtifact.mockClear()
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pdf-artifact-on" />
+    ))
+    fireEvent.click(screen.getByLabelText("Open PDF: report.pdf"))
+    flush()
+    expect(mockViewArtifact).toHaveBeenCalledExactlyOnceWith("art-pdf-42")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+    setTestFlags({})
+  })
+
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
       {

@@ -1,0 +1,113 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
+import FileRowMenu from "./FileRowMenu"
+
+const mocks = vi.hoisted(() => ({
+  canAdminister: false,
+  flags: {} as Record<string, boolean>,
+  download: vi.fn(),
+  downloading: vi.fn(() => false),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    canAdminister: mocks.canAdminister,
+    canWrite: mocks.canAdminister,
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: (key: string) => () => mocks.flags[key] === true,
+}))
+
+vi.mock("@/hooks/useArtifactFileDownload", () => ({
+  useArtifactFileDownload: () => ({
+    download: mocks.download,
+    downloading: mocks.downloading,
+    downloadingId: () => null,
+  }),
+}))
+
+vi.mock("@/components/artifacts/ArtifactDetailsDialog", () => ({
+  ArtifactDetailsDialog: () => null,
+}))
+
+const pdfArtifact = {
+  id: "art-pdf-row-1",
+  agentId: "main",
+  title: "Quarterly Report",
+  path: "reports/quarterly.pdf",
+  artifactType: "attachment",
+  fileType: "pdf",
+  contentType: "application/pdf",
+  storageKey: "u1/attachments/quarterly.pdf",
+  downloadURL:
+    "https://s3.hippius.com/ditto/u1/quarterly.pdf?X-Amz-Signature=expired",
+  fileURL: "https://s3.hippius.com/ditto/u1/quarterly.pdf",
+  createdAt: "2026-08-01T12:00:00Z",
+  updatedAt: "2026-08-02T12:00:00Z",
+} as AgentArtifact
+
+async function openRowMenu(name: RegExp) {
+  const trigger = screen.getByRole("button", { name })
+  await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+  await fireEvent.click(trigger)
+  await waitFor(() =>
+    expect(screen.getByRole("menuitem", { name: /^open$/i })).toBeVisible()
+  )
+}
+
+describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
+  beforeEach(() => {
+    mocks.canAdminister = false
+    mocks.flags = {}
+    mocks.download.mockReset()
+    mocks.downloading.mockReturnValue(false)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it("keeps window.open behavior when artifact_link_refresh is off", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = false
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+
+    render(() => <FileRowMenu artifact={pdfArtifact} onOpen={vi.fn()} />)
+    await openRowMenu(/file actions for quarterly report/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+    expect(mocks.download).not.toHaveBeenCalled()
+    expect(openSpy).toHaveBeenCalledWith(
+      pdfArtifact.downloadURL,
+      "_blank",
+      "noopener,noreferrer"
+    )
+  })
+
+  it("uses authenticated content download for PDFs when artifact_link_refresh is on", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+
+    render(() => (
+      <FileRowMenu
+        artifact={{ ...pdfArtifact, downloadURL: "", fileURL: "" }}
+        onOpen={vi.fn()}
+      />
+    ))
+    await openRowMenu(/file actions for quarterly report/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+    expect(mocks.download).toHaveBeenCalledOnce()
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+})

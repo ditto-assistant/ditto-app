@@ -1,4 +1,4 @@
-import { AlertCircle, ExternalLink, Loader2 } from "lucide-solid"
+import { AlertCircle, Download, ExternalLink, Loader2 } from "lucide-solid"
 import * as pdfjs from "pdfjs-dist"
 // oxlint-disable-next-line import/default -- Vite ?url imports resolve to a URL string at build time.
 import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
@@ -30,6 +30,10 @@ const MAX_RENDER_WIDTH = 1400
 const PdfPreview: Component<{
   url: string
   filename: string
+  loadFallback?: (signal: AbortSignal) => Promise<Blob>
+  onDownload?: () => Promise<void> | void
+  downloading?: boolean
+  preferDownloadRecovery?: boolean
   class?: string
 }> = (props) => {
   const t = useT()
@@ -58,11 +62,16 @@ const PdfPreview: Component<{
   })
 
   createEffect(
-    () => ({ sourceURL: props.url, width: containerWidth() }),
-    ({ sourceURL, width }) => {
-      if (!sourceURL || width <= 0) return
+    () => ({
+      sourceURL: props.url,
+      width: containerWidth(),
+      loadFallback: props.loadFallback,
+    }),
+    ({ sourceURL, width, loadFallback }) => {
+      if ((!sourceURL && !loadFallback) || width <= 0) return
 
       let disposed = false
+      const controller = new AbortController()
       let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
       const objectURLs: string[] = []
 
@@ -73,10 +82,33 @@ const PdfPreview: Component<{
       setIsLoading(true)
 
       const render = async () => {
-        const blob = await fetchPdfPreviewBlob(sourceURL)
-        const bytes = new Uint8Array(await blob.arrayBuffer())
-        loadingTask = pdfjs.getDocument({ data: bytes })
-        const pdf = await loadingTask.promise
+        const loadPdfDocument = async (blob: Blob) => {
+          const bytes = new Uint8Array(await blob.arrayBuffer())
+          loadingTask = pdfjs.getDocument({ data: bytes })
+          return loadingTask.promise
+        }
+
+        let pdf: pdfjs.PDFDocumentProxy
+        if (sourceURL) {
+          try {
+            const blob = await fetchPdfPreviewBlob(sourceURL, controller.signal)
+            pdf = await loadPdfDocument(blob)
+          } catch (primaryError) {
+            if (!loadFallback || disposed || controller.signal.aborted) {
+              throw primaryError
+            }
+            await loadingTask?.destroy()
+            loadingTask = undefined
+            const fallbackBlob = await loadFallback(controller.signal)
+            if (disposed || controller.signal.aborted) return
+            pdf = await loadPdfDocument(fallbackBlob)
+          }
+        } else {
+          if (!loadFallback) throw new Error("No PDF source is available")
+          const fallbackBlob = await loadFallback(controller.signal)
+          if (disposed || controller.signal.aborted) return
+          pdf = await loadPdfDocument(fallbackBlob)
+        }
         if (disposed) return
 
         setPageCount(pdf.numPages)
@@ -131,7 +163,7 @@ const PdfPreview: Component<{
 
       void render()
         .catch((renderError: unknown) => {
-          if (disposed) return
+          if (disposed || controller.signal.aborted) return
           const nextError =
             renderError instanceof Error
               ? renderError
@@ -145,6 +177,7 @@ const PdfPreview: Component<{
 
       return () => {
         disposed = true
+        controller.abort()
         void loadingTask?.destroy()
         for (const objectURL of objectURLs) {
           URL.revokeObjectURL(objectURL)
@@ -154,6 +187,7 @@ const PdfPreview: Component<{
   )
 
   const openPDF = () => {
+    if (!props.url) return
     window.open(props.url, "_blank", "noopener,noreferrer")
   }
 
@@ -180,16 +214,46 @@ const PdfPreview: Component<{
                   <T>PDF preview unavailable</T>
                 </p>
                 <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                  <T>
-                    Ditto could not render this PDF inline. You can still open
-                    the file directly.
-                  </T>
+                  <Show
+                    when={props.preferDownloadRecovery && props.onDownload}
+                    fallback={
+                      <T>
+                        Ditto could not render this PDF inline. You can still
+                        open the file directly.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Ditto could not render this PDF inline. You can download
+                      the original file instead.
+                    </T>
+                  </Show>
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={openPDF}>
-                <ExternalLink class="h-4 w-4" />
-                <T>Open PDF</T>
-              </Button>
+              <Show
+                when={props.preferDownloadRecovery && props.onDownload}
+                fallback={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!props.url}
+                    onClick={openPDF}
+                  >
+                    <ExternalLink class="h-4 w-4" />
+                    <T>Open PDF</T>
+                  </Button>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={props.downloading}
+                  onClick={() => void props.onDownload?.()}
+                >
+                  <Download class="h-4 w-4" />
+                  <T>Download PDF</T>
+                </Button>
+              </Show>
             </Show>
           </div>
         }
