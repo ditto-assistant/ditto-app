@@ -856,8 +856,20 @@ export async function loadRevenueCatPlans(
       discoveredOfferingProductPlans[prodId] = pkgPlan
     }
   }
-  latestOfferingV5ProductPlans = discoveredOfferingProductPlans
-  latestOfferingV5EntitlementPlans = offeringMaps.entitlementPlans
+  const loadedPreferredOffering =
+    !!preferredOffering && preferredOffering === offering
+  if (
+    loadedPreferredOffering ||
+    Object.keys(discoveredOfferingProductPlans).length > 0
+  ) {
+    latestOfferingV5ProductPlans = discoveredOfferingProductPlans
+  }
+  if (
+    loadedPreferredOffering ||
+    Object.keys(offeringMaps.entitlementPlans).length > 0
+  ) {
+    latestOfferingV5EntitlementPlans = offeringMaps.entitlementPlans
+  }
 
   const v5ProductPlans = getRevenueCatV5ProductPlanMap()
   const v5PackagePlans = offeringMaps.packagePlans

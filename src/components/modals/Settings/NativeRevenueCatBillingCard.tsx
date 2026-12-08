@@ -278,6 +278,23 @@ function refreshShowsActiveTestFlight(
   )
 }
 
+function v5StateFromRefresh(refresh: RevenueCatRefreshResponse | null): {
+  planKey?: NativeV5PlanKey
+  testPlanKey?: NativeV5PlanKey
+  testProductId?: string
+} {
+  const testActive = refreshShowsActiveTestFlight(refresh)
+  return {
+    planKey: refresh?.active
+      ? normalizeNativeV5PlanKey(refresh.planKey)
+      : undefined,
+    testPlanKey: testActive
+      ? normalizeNativeV5PlanKey(refresh?.testPlanKey)
+      : undefined,
+    testProductId: testActive ? refresh?.testProductId : undefined,
+  }
+}
+
 type ReconcileAccountOptions = {
   expectedPlanKey?: NativeV5PlanKey
   expectedPlanTier?: number
@@ -1016,17 +1033,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
-          setRefreshV5State({
-            planKey: latestRefresh?.active
-              ? normalizeNativeV5PlanKey(latestRefresh.planKey)
-              : undefined,
-            testPlanKey: latestRefresh?.testActive
-              ? normalizeNativeV5PlanKey(latestRefresh.testPlanKey)
-              : undefined,
-            testProductId: latestRefresh?.testActive
-              ? latestRefresh.testProductId
-              : undefined,
-          })
+          setRefreshV5State(v5StateFromRefresh(latestRefresh))
           sawSuccessfulRefresh = true
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
@@ -1086,17 +1093,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
-          setRefreshV5State({
-            planKey: refresh?.active
-              ? normalizeNativeV5PlanKey(refresh.planKey)
-              : undefined,
-            testPlanKey: refresh?.testActive
-              ? normalizeNativeV5PlanKey(refresh.testPlanKey)
-              : undefined,
-            testProductId: refresh?.testActive
-              ? refresh.testProductId
-              : undefined,
-          })
+          setRefreshV5State(v5StateFromRefresh(refresh))
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
@@ -1187,17 +1184,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             ...preflightPatch,
           }))
         }
-        setRefreshV5State({
-          planKey: preflightRefresh?.active
-            ? normalizeNativeV5PlanKey(preflightRefresh.planKey)
-            : undefined,
-          testPlanKey: preflightRefresh?.testActive
-            ? normalizeNativeV5PlanKey(preflightRefresh.testPlanKey)
-            : undefined,
-          testProductId: preflightRefresh?.testActive
-            ? preflightRefresh.testProductId
-            : undefined,
-        })
+        setRefreshV5State(v5StateFromRefresh(preflightRefresh))
 
         const preflightAccount = applyAccountPatch(
           startingAccount,

@@ -1056,4 +1056,64 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
       screen.queryByRole("button", { name: /Subscribe with Apple/i })
     ).not.toBeInTheDocument()
   })
+
+  it("preserves restored TestFlight v5 plan details when preflight refresh omits testActive", async () => {
+    mocks.storeEnvironment = "sandbox"
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      active: false,
+      planTier: 0,
+      testSubscriptionStatus: "active",
+      testPlanTier: 0,
+      testPlanKey: "pro",
+      testPlanVersion: "2026_10_actual_usage_v5",
+      testProductId: "ditto_v5_pro_monthly",
+    })
+    mocks.userQuery.refetch.mockResolvedValue({
+      data: {
+        balance: 0,
+        billingProvider: "revenuecat",
+        planTier: 0,
+        testSubscriptionStatus: "active",
+        testPlanTier: 0,
+        testProductId: "ditto_v5_pro_monthly",
+      },
+    })
+    mocks.billingResourcesQuery.refetch.mockResolvedValue({
+      data: makeV5ResourceSnapshot("free"),
+    })
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus_monthly:ditto_v5_plus_monthly",
+        packageIdentifier: "plus_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.99,
+        priceText: "$19.99",
+        productId: "ditto_v5_plus_monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith(
+        "Existing Apple subscription restored"
+      )
+    )
+    expect(mocks.purchases.purchasePackage).not.toHaveBeenCalled()
+    expect(screen.getAllByText(/Pro/i).length).toBeGreaterThan(0)
+  })
 })
