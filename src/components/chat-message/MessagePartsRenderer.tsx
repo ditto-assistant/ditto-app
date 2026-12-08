@@ -163,7 +163,7 @@ import {
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
-import { FLAG_TWEET_CARD } from "@/api/features"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
   type TweetDraftCardProposal,
@@ -1247,6 +1247,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const androidRenderingStability = useAndroidRenderingStability()
   const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
   const imageRecoveryAgentId = () => props.agentId
+  const artifactLinkRefreshEnabled = useCachedFeature(
+    FLAG_ARTIFACT_LINK_REFRESH
+  )
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file
@@ -4088,10 +4091,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? "document.csv"
             : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
-        // when the backend links it (part.artifactId), open it in the artifact
-        // editor rather than the download-only media viewer.
-        const editableArtifactId =
-          (isMarkdownDocument || isCsvDocument) && part.artifactId
+        // when artifact_link_refresh is enabled, materialized PDFs also open
+        // in the artifact previewer so previews and downloads use authenticated
+        // content instead of a presigned URL that can expire in chat history.
+        const resolveArtifactTargetId = () =>
+          part.artifactId &&
+          (isMarkdownDocument ||
+            isCsvDocument ||
+            (part.type === "application/pdf" && artifactLinkRefreshEnabled()))
             ? part.artifactId
             : null
         return (
@@ -4101,8 +4108,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              if (editableArtifactId) {
-                viewArtifact(editableArtifactId)
+              const targetId = resolveArtifactTargetId()
+              if (targetId) {
+                viewArtifact(targetId)
               } else {
                 handleImageClick(part.content, {
                   contentType: part.type,
