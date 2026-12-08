@@ -117,7 +117,11 @@ function revenueCatBillingErrorMessage(error: unknown, fallback: string) {
 }
 
 function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
-  return (user?.planTier ?? 0) > 0 || user?.subscriptionStatus === "active"
+  return (
+    (user?.planTier ?? 0) > 0 ||
+    user?.subscriptionStatus === "active" ||
+    user?.subscriptionStatus === "trialing"
+  )
 }
 
 function hasVisibleTestBalance(
@@ -1178,20 +1182,43 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             ...preflightPatch,
           }))
         }
+        setRefreshV5State({
+          planKey: preflightRefresh?.active
+            ? normalizeNativeV5PlanKey(preflightRefresh.planKey)
+            : undefined,
+          testPlanKey: preflightRefresh?.testActive
+            ? normalizeNativeV5PlanKey(preflightRefresh.testPlanKey)
+            : undefined,
+          testProductId: preflightRefresh?.testActive
+            ? preflightRefresh.testProductId
+            : undefined,
+        })
 
         const preflightAccount = applyAccountPatch(
           startingAccount,
           preflightPatch
         )
+        const hasPreflightV5Subscription =
+          (preflightRefresh?.active === true &&
+            normalizeNativeV5PlanKey(preflightRefresh.planKey) !== undefined) ||
+          (isTestEnvironment() &&
+            refreshShowsActiveTestFlight(preflightRefresh) &&
+            normalizeNativeV5PlanKey(preflightRefresh?.testPlanKey) !==
+              undefined)
         if (
           isSubscribed(preflightAccount) ||
           hasActiveTestFlightSubscription(
             preflightAccount,
             billingEnvironment()
-          )
+          ) ||
+          hasPreflightV5Subscription
         ) {
           clearRevenueCatOwnershipConflict(appUserID)
-          await Promise.all([customerInfoQuery.refetch(), userQuery.refetch()])
+          await Promise.all([
+            customerInfoQuery.refetch(),
+            userQuery.refetch(),
+            personalBilling.query.refetch().catch(() => undefined),
+          ])
           toast.success(t(msg("Existing Apple subscription restored")))
           return
         }
@@ -1254,7 +1281,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         return
       }
 
-      if (!purchase.purchaseActive || !purchase.entitlementActive) {
+      if (v5Purchase) {
+        if (!purchase.purchaseActive) {
+          throw new Error(
+            "Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription yet. Tap Restore purchases or try again in a moment."
+          )
+        }
+      } else if (!purchase.purchaseActive || !purchase.entitlementActive) {
         throw new Error(
           `Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription for the ${getRevenueCatEntitlementId()} entitlement yet. Tap Restore purchases or try again in a moment.`
         )

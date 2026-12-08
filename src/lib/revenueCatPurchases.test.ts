@@ -1,6 +1,7 @@
 import type { CustomerInfo } from "@revenuecat/purchases-capacitor"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  hasActiveRevenueCatEntitlement,
   hasRevenueCatCancelledRenewal,
   initRevenueCatPurchases,
   isRevenueCatOwnershipConflict,
@@ -14,6 +15,7 @@ import {
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
   resolveActiveNativeV5Plan,
+  resolveNativeV5PlanKeyForProduct,
   revenueCatPurchaseErrorSummary,
   syncRevenueCatCustomerInfo,
 } from "./revenueCatPurchases"
@@ -410,6 +412,97 @@ describe("revenueCatPurchases", () => {
       planKey: "pro",
       productId: "ditto_v5_pro_custom",
     })
+  })
+
+  it("caches offering metadata v5 product/entitlement maps for active-plan and entitlement lookups", async () => {
+    vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "v5_default")
+    vi.stubEnv("VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP", "")
+    vi.stubEnv("VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP", "")
+
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          metadata: {
+            v5ProductPlans: {
+              ditto_v5_plus_custom: "solo",
+            },
+            v5EntitlementPlans: {
+              v5_plus_custom: "solo",
+            },
+          },
+          availablePackages: [
+            makePackage({
+              identifier: "plus_monthly",
+              offeringIdentifier: "v5_default",
+              product: {
+                ...makePackage().product,
+                identifier: "ditto_v5_plus_custom",
+                price: 19.99,
+                priceString: "$19.99",
+                title: "Ditto Plus (Ditto)",
+              },
+            }),
+          ],
+        },
+      },
+      current: null,
+    })
+
+    const plans = await loadRevenueCatPlans("user-1")
+    expect(plans).toHaveLength(1)
+    expect(plans[0]).toMatchObject({
+      catalog: "v5",
+      planKey: "solo",
+      productId: "ditto_v5_plus_custom",
+    })
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_plus_custom")).toBe(
+      "solo"
+    )
+
+    const customer = makeCustomerInfo(
+      { v5_plus_custom: { productIdentifier: "ditto_v5_plus_custom" } },
+      { activeSubscriptions: ["ditto_v5_plus_custom"] }
+    )
+    expect(resolveActiveNativeV5Plan(customer)).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_custom",
+    })
+    expect(hasActiveRevenueCatEntitlement(customer)).toBe(true)
+  })
+
+  it("falls back to offerings.current when the preferred v5 offering is absent or empty", async () => {
+    vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "v5_default")
+
+    const fallbackPackage = makePackage({
+      identifier: "spark_monthly",
+      offeringIdentifier: "default",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_spark_monthly",
+        title: "Ditto Spark (Ditto)",
+      },
+    })
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          availablePackages: [],
+        },
+        default: {
+          identifier: "default",
+          availablePackages: [fallbackPackage],
+        },
+      },
+      current: {
+        identifier: "default",
+        availablePackages: [fallbackPackage],
+      },
+    })
+
+    const plans = await loadRevenueCatPlans("user-1")
+    expect(plans).toHaveLength(1)
+    expect(plans[0]?.productId).toBe("ditto_spark_monthly")
   })
 
   it("purchases the cached package and detects the active entitlement", async () => {
