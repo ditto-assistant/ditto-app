@@ -22,6 +22,7 @@ const SubscriptionTierSchema = z.object({
 const SubscriptionStatusSchema = z.enum([
   "free",
   "active",
+  "trialing",
   "incomplete",
   "incomplete_expired",
   "past_due",

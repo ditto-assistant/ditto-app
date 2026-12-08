@@ -1,6 +1,7 @@
 import type { CustomerInfo } from "@revenuecat/purchases-capacitor"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  hasActiveRevenueCatEntitlement,
   hasRevenueCatCancelledRenewal,
   initRevenueCatPurchases,
   isRevenueCatOwnershipConflict,
@@ -14,6 +15,7 @@ import {
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
   resolveActiveNativeV5Plan,
+  resolveNativeV5PlanKeyForProduct,
   revenueCatPurchaseErrorSummary,
   syncRevenueCatCustomerInfo,
 } from "./revenueCatPurchases"
@@ -166,6 +168,7 @@ describe("revenueCatPurchases", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllEnvs()
   })
 
   it("recognizes RevenueCat receipt-already-in-use errors as ownership conflicts", () => {
@@ -410,6 +413,97 @@ describe("revenueCatPurchases", () => {
       planKey: "pro",
       productId: "ditto_v5_pro_custom",
     })
+  })
+
+  it("caches offering metadata v5 product/entitlement maps for active-plan and entitlement lookups", async () => {
+    vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "v5_default")
+    vi.stubEnv("VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP", "")
+    vi.stubEnv("VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP", "")
+
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          metadata: {
+            v5ProductPlans: {
+              ditto_v5_plus_custom: "solo",
+            },
+            v5EntitlementPlans: {
+              v5_plus_custom: "solo",
+            },
+          },
+          availablePackages: [
+            makePackage({
+              identifier: "plus_monthly",
+              offeringIdentifier: "v5_default",
+              product: {
+                ...makePackage().product,
+                identifier: "ditto_v5_plus_custom",
+                price: 19.99,
+                priceString: "$19.99",
+                title: "Ditto Plus (Ditto)",
+              },
+            }),
+          ],
+        },
+      },
+      current: null,
+    })
+
+    const plans = await loadRevenueCatPlans("user-1")
+    expect(plans).toHaveLength(1)
+    expect(plans[0]).toMatchObject({
+      catalog: "v5",
+      planKey: "solo",
+      productId: "ditto_v5_plus_custom",
+    })
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_plus_custom")).toBe(
+      "solo"
+    )
+
+    const customer = makeCustomerInfo(
+      { v5_plus_custom: { productIdentifier: "ditto_v5_plus_custom" } },
+      { activeSubscriptions: ["ditto_v5_plus_custom"] }
+    )
+    expect(resolveActiveNativeV5Plan(customer)).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_custom",
+    })
+    expect(hasActiveRevenueCatEntitlement(customer)).toBe(true)
+  })
+
+  it("falls back to offerings.current when the preferred v5 offering is absent or empty", async () => {
+    vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "v5_default")
+
+    const fallbackPackage = makePackage({
+      identifier: "spark_monthly",
+      offeringIdentifier: "default",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_spark_monthly",
+        title: "Ditto Spark (Ditto)",
+      },
+    })
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          availablePackages: [],
+        },
+        default: {
+          identifier: "default",
+          availablePackages: [fallbackPackage],
+        },
+      },
+      current: {
+        identifier: "default",
+        availablePackages: [fallbackPackage],
+      },
+    })
+
+    const plans = await loadRevenueCatPlans("user-1")
+    expect(plans).toHaveLength(1)
+    expect(plans[0]?.productId).toBe("ditto_spark_monthly")
   })
 
   it("purchases the cached package and detects the active entitlement", async () => {
@@ -771,5 +865,225 @@ describe("revenueCatPurchases", () => {
         userCancelled: true,
       })
     ).toBe("Store reported purchase cancelled (code 1).")
+  })
+
+  it("keeps configured env v5 maps authoritative over conflicting offering metadata", async () => {
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP",
+      JSON.stringify({ ditto_v5_plus_monthly: "solo" })
+    )
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP",
+      JSON.stringify({ v5_plus: "solo" })
+    )
+
+    const v5Offering = {
+      identifier: "v5_default",
+      metadata: {
+        v5ProductPlans: {
+          ditto_v5_plus_monthly: "pro",
+          ditto_v5_pro_monthly: "pro",
+        },
+        v5EntitlementPlans: {
+          v5_plus: "pro",
+          v5_pro: "pro",
+        },
+      },
+      availablePackages: [
+        makePackage({
+          identifier: "plus_monthly",
+          offeringIdentifier: "v5_default",
+          product: {
+            ...makePackage().product,
+            identifier: "ditto_v5_plus_monthly",
+            title: "Ditto Plus",
+            price: 19.99,
+            priceString: "$19.99",
+          },
+        }),
+      ],
+    }
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: v5Offering,
+      },
+      current: v5Offering,
+    })
+
+    await loadRevenueCatPlans("user-1")
+
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_plus_monthly")).toBe(
+      "solo"
+    )
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_pro_monthly")).toBe("pro")
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_plus: { productIdentifier: "ditto_v5_plus_monthly" },
+        })
+      )
+    ).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_monthly",
+    })
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_pro: { productIdentifier: "ditto_v5_pro_monthly" },
+        })
+      )
+    ).toEqual({
+      planKey: "pro",
+      productId: "ditto_v5_pro_monthly",
+    })
+  })
+
+  it("retains cached v5 offering metadata when a subsequent fallback offering omits metadata", async () => {
+    const v5Offering = {
+      identifier: "default",
+      metadata: {
+        v5ProductPlans: {
+          ditto_v5_plus_cached: "solo",
+        },
+        v5EntitlementPlans: {
+          v5_plus_cached: "solo",
+        },
+      },
+      availablePackages: [
+        makePackage({
+          identifier: "plus_monthly",
+          offeringIdentifier: "default",
+          product: {
+            ...makePackage().product,
+            identifier: "ditto_v5_plus_cached",
+            title: "Ditto Plus",
+            price: 19.99,
+            priceString: "$19.99",
+          },
+        }),
+      ],
+    }
+    mocks.purchases.getOfferings
+      .mockResolvedValueOnce({
+        all: { default: v5Offering },
+        current: v5Offering,
+      })
+      .mockResolvedValueOnce({
+        all: {
+          default: {
+            identifier: "default",
+            availablePackages: [],
+          },
+        },
+        current: {
+          identifier: "fallback_legacy",
+          availablePackages: [
+            makePackage({
+              identifier: "spark_monthly",
+              offeringIdentifier: "fallback_legacy",
+              product: {
+                ...makePackage().product,
+                identifier: "ditto_spark_monthly",
+                title: "Ditto Spark",
+                price: 4.99,
+                priceString: "$4.99",
+              },
+            }),
+          ],
+        },
+      })
+
+    await loadRevenueCatPlans("user-1")
+    await loadRevenueCatPlans("user-1")
+
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_plus_cached")).toBe(
+      "solo"
+    )
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_plus_cached: { productIdentifier: "ditto_v5_plus_cached" },
+        })
+      )
+    ).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_cached",
+    })
+  })
+
+  it("updates offering product and entitlement caches atomically when a fallback supplies only one map", async () => {
+    const v5Offering = {
+      identifier: "default",
+      metadata: {
+        v5ProductPlans: {
+          ditto_v5_plus_old: "solo",
+        },
+        v5EntitlementPlans: {
+          v5_plus_old: "solo",
+        },
+      },
+      availablePackages: [
+        makePackage({
+          identifier: "plus_monthly",
+          offeringIdentifier: "default",
+          product: {
+            ...makePackage().product,
+            identifier: "ditto_v5_plus_old",
+            title: "Ditto Plus",
+            price: 19.99,
+            priceString: "$19.99",
+          },
+        }),
+      ],
+    }
+    mocks.purchases.getOfferings
+      .mockResolvedValueOnce({
+        all: { default: v5Offering },
+        current: v5Offering,
+      })
+      .mockResolvedValueOnce({
+        all: {
+          default: {
+            identifier: "default",
+            availablePackages: [],
+          },
+        },
+        current: {
+          identifier: "fallback_v5",
+          metadata: {
+            v5ProductPlans: {
+              ditto_v5_pro_new: "pro",
+            },
+          },
+          availablePackages: [
+            makePackage({
+              identifier: "pro_monthly",
+              offeringIdentifier: "fallback_v5",
+              product: {
+                ...makePackage().product,
+                identifier: "ditto_v5_pro_new",
+                title: "Ditto Pro",
+                price: 99.99,
+                priceString: "$99.99",
+              },
+            }),
+          ],
+        },
+      })
+
+    await loadRevenueCatPlans("user-1")
+    await loadRevenueCatPlans("user-1")
+
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_pro_new")).toBe("pro")
+    expect(
+      resolveNativeV5PlanKeyForProduct("ditto_v5_plus_old")
+    ).toBeUndefined()
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_plus_old: { productIdentifier: "ditto_v5_plus_old" },
+        })
+      )
+    ).toBeNull()
   })
 })

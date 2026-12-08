@@ -116,8 +116,17 @@ function revenueCatBillingErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
+function isActiveSubscriptionStatus(
+  status: string | null | undefined
+): boolean {
+  return status === "active" || status === "trialing"
+}
+
 function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
-  return (user?.planTier ?? 0) > 0 || user?.subscriptionStatus === "active"
+  return (
+    (user?.planTier ?? 0) > 0 ||
+    isActiveSubscriptionStatus(user?.subscriptionStatus)
+  )
 }
 
 function hasVisibleTestBalance(
@@ -267,6 +276,28 @@ function refreshShowsActiveTestFlight(
     refresh?.testSubscriptionStatus === "trialing" ||
     (refresh?.testPlanTier ?? 0) > 0
   )
+}
+
+function v5StateFromRefresh(
+  refresh: RevenueCatRefreshResponse | null,
+  isTestEnvironment: boolean
+): {
+  planKey?: NativeV5PlanKey
+  testPlanKey?: NativeV5PlanKey
+  testProductId?: string
+} {
+  const testActive =
+    refresh?.testActive === true ||
+    (isTestEnvironment && refreshShowsActiveTestFlight(refresh))
+  return {
+    planKey: refresh?.active
+      ? normalizeNativeV5PlanKey(refresh.planKey)
+      : undefined,
+    testPlanKey: testActive
+      ? normalizeNativeV5PlanKey(refresh?.testPlanKey)
+      : undefined,
+    testProductId: testActive ? refresh?.testProductId : undefined,
+  }
 }
 
 type ReconcileAccountOptions = {
@@ -502,7 +533,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const hasActiveWebBilling = () =>
     (hasStripeCustomer() &&
       account()?.billingProvider === "stripe" &&
-      account()?.subscriptionStatus === "active") ||
+      isActiveSubscriptionStatus(account()?.subscriptionStatus)) ||
     (!!activeV5PlanKey() &&
       !!account() &&
       account()?.billingProvider !== "revenuecat" &&
@@ -650,7 +681,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const hasAppleManagedSubscription = () =>
     hasSubscription() ||
     hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
-    !!refreshV5State().testPlanKey ||
+    (isTestEnvironment() && !!refreshV5State().testPlanKey) ||
     activeProductIds().size > 0
   const shouldShowExternalSubscribeOption = () =>
     canShowExternalWebBilling() && !hasAppleManagedSubscription()
@@ -1007,17 +1038,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
-          setRefreshV5State({
-            planKey: latestRefresh?.active
-              ? normalizeNativeV5PlanKey(latestRefresh.planKey)
-              : undefined,
-            testPlanKey: latestRefresh?.testActive
-              ? normalizeNativeV5PlanKey(latestRefresh.testPlanKey)
-              : undefined,
-            testProductId: latestRefresh?.testActive
-              ? latestRefresh.testProductId
-              : undefined,
-          })
+          setRefreshV5State(
+            v5StateFromRefresh(latestRefresh, isTestEnvironment())
+          )
           sawSuccessfulRefresh = true
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
@@ -1077,17 +1100,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
-          setRefreshV5State({
-            planKey: refresh?.active
-              ? normalizeNativeV5PlanKey(refresh.planKey)
-              : undefined,
-            testPlanKey: refresh?.testActive
-              ? normalizeNativeV5PlanKey(refresh.testPlanKey)
-              : undefined,
-            testProductId: refresh?.testActive
-              ? refresh.testProductId
-              : undefined,
-          })
+          setRefreshV5State(v5StateFromRefresh(refresh, isTestEnvironment()))
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
@@ -1178,20 +1191,35 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             ...preflightPatch,
           }))
         }
+        setRefreshV5State(
+          v5StateFromRefresh(preflightRefresh, isTestEnvironment())
+        )
 
         const preflightAccount = applyAccountPatch(
           startingAccount,
           preflightPatch
         )
+        const hasPreflightV5Subscription =
+          (preflightRefresh?.active === true &&
+            normalizeNativeV5PlanKey(preflightRefresh.planKey) !== undefined) ||
+          (isTestEnvironment() &&
+            refreshShowsActiveTestFlight(preflightRefresh) &&
+            normalizeNativeV5PlanKey(preflightRefresh?.testPlanKey) !==
+              undefined)
         if (
           isSubscribed(preflightAccount) ||
           hasActiveTestFlightSubscription(
             preflightAccount,
             billingEnvironment()
-          )
+          ) ||
+          hasPreflightV5Subscription
         ) {
           clearRevenueCatOwnershipConflict(appUserID)
-          await Promise.all([customerInfoQuery.refetch(), userQuery.refetch()])
+          await Promise.all([
+            customerInfoQuery.refetch(),
+            userQuery.refetch(),
+            personalBilling.query.refetch().catch(() => undefined),
+          ])
           toast.success(t(msg("Existing Apple subscription restored")))
           return
         }
@@ -1254,7 +1282,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         return
       }
 
-      if (!purchase.purchaseActive || !purchase.entitlementActive) {
+      if (v5Purchase) {
+        if (!purchase.purchaseActive) {
+          throw new Error(
+            t(
+              msg(
+                "Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription yet. Tap Restore purchases or try again in a moment."
+              )
+            )
+          )
+        }
+      } else if (!purchase.purchaseActive || !purchase.entitlementActive) {
         throw new Error(
           `Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription for the ${getRevenueCatEntitlementId()} entitlement yet. Tap Restore purchases or try again in a moment.`
         )

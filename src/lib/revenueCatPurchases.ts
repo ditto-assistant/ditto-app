@@ -96,6 +96,8 @@ let configuredAppUserID: string | null = null
 let configurePromise: Promise<void> | null = null
 let latestPackagesByPlanId = new Map<string, PurchasesPackage>()
 let latestCreditProductsByProductId = new Map<string, PurchasesStoreProduct>()
+let latestOfferingV5ProductPlans: Record<string, NativeV5PlanKey> = {}
+let latestOfferingV5EntitlementPlans: Record<string, NativeV5PlanKey> = {}
 let revenueCatModulePromise: Promise<
   typeof import("@revenuecat/purchases-capacitor")
 > | null = null
@@ -204,6 +206,7 @@ export function getRevenueCatV5ProductPlanMap(): Record<
     map[id] = "pro"
   }
   return {
+    ...latestOfferingV5ProductPlans,
     ...map,
     ...parseV5PlanMapJSON(import.meta.env.VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP),
   }
@@ -217,9 +220,12 @@ export function getRevenueCatV5EntitlementPlanMap(): Record<
   string,
   NativeV5PlanKey
 > {
-  return parseV5PlanMapJSON(
-    import.meta.env.VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP
-  )
+  return {
+    ...latestOfferingV5EntitlementPlans,
+    ...parseV5PlanMapJSON(
+      import.meta.env.VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP
+    ),
+  }
 }
 
 export function getRevenueCatLegacyProductTierMap(): Record<string, number> {
@@ -590,6 +596,8 @@ export async function logOutRevenueCatPurchases(): Promise<void> {
   configurePromise = null
   latestPackagesByPlanId = new Map()
   latestCreditProductsByProductId = new Map()
+  latestOfferingV5ProductPlans = {}
+  latestOfferingV5EntitlementPlans = {}
 }
 
 function cleanProductTitle(title: string): string {
@@ -700,6 +708,7 @@ function planIdForPackage(aPackage: PurchasesPackage): string {
 function extractOfferingV5PlanMaps(offering: unknown): {
   productPlans: Record<string, NativeV5PlanKey>
   packagePlans: Record<string, NativeV5PlanKey>
+  entitlementPlans: Record<string, NativeV5PlanKey>
 } {
   const metadata = objectRecord(objectRecord(offering)?.metadata)
   const parseRecord = (candidate: unknown): Record<string, NativeV5PlanKey> => {
@@ -723,6 +732,10 @@ function extractOfferingV5PlanMaps(offering: unknown): {
     packagePlans: {
       ...parseRecord(metadata?.packagePlans),
       ...parseRecord(metadata?.v5PackagePlans),
+    },
+    entitlementPlans: {
+      ...parseRecord(metadata?.entitlementPlans),
+      ...parseRecord(metadata?.v5EntitlementPlans),
     },
   }
 }
@@ -813,9 +826,12 @@ export async function loadRevenueCatPlans(
   const { Purchases } = await getRevenueCatModule()
   const offerings = await Purchases.getOfferings()
   const defaultOfferingIdentifier = getDefaultOfferingIdentifier()
+  const preferredOffering = defaultOfferingIdentifier
+    ? offerings.all[defaultOfferingIdentifier]
+    : undefined
   const offering =
-    (defaultOfferingIdentifier
-      ? offerings.all[defaultOfferingIdentifier]
+    (preferredOffering && preferredOffering.availablePackages.length > 0
+      ? preferredOffering
       : undefined) ?? offerings.current
   const packages = offering?.availablePackages ?? []
 
@@ -830,10 +846,27 @@ export async function loadRevenueCatPlans(
   }
 
   const offeringMaps = extractOfferingV5PlanMaps(offering)
-  const v5ProductPlans = {
+  const discoveredOfferingProductPlans: Record<string, NativeV5PlanKey> = {
     ...offeringMaps.productPlans,
-    ...getRevenueCatV5ProductPlanMap(),
   }
+  for (const aPackage of packages) {
+    const pkgPlan = offeringMaps.packagePlans[aPackage.identifier.trim()]
+    const prodId = aPackage.product.identifier.trim()
+    if (pkgPlan && prodId && !discoveredOfferingProductPlans[prodId]) {
+      discoveredOfferingProductPlans[prodId] = pkgPlan
+    }
+  }
+  const loadedPreferredOffering =
+    !!preferredOffering && preferredOffering === offering
+  const hasDiscoveredV5Maps =
+    Object.keys(discoveredOfferingProductPlans).length > 0 ||
+    Object.keys(offeringMaps.entitlementPlans).length > 0
+  if (loadedPreferredOffering || hasDiscoveredV5Maps) {
+    latestOfferingV5ProductPlans = discoveredOfferingProductPlans
+    latestOfferingV5EntitlementPlans = offeringMaps.entitlementPlans
+  }
+
+  const v5ProductPlans = getRevenueCatV5ProductPlanMap()
   const v5PackagePlans = offeringMaps.packagePlans
   const legacyProductTiers = getRevenueCatLegacyProductTierMap()
 
@@ -1193,5 +1226,7 @@ export function resetRevenueCatPurchasesForTests(): void {
   configurePromise = null
   latestPackagesByPlanId = new Map()
   latestCreditProductsByProductId = new Map()
+  latestOfferingV5ProductPlans = {}
+  latestOfferingV5EntitlementPlans = {}
   revenueCatModulePromise = null
 }
