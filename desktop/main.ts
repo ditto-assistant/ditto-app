@@ -1698,9 +1698,19 @@ ipcMain.handle("desktop:update", (event, method: unknown) => {
 function forwardBrowserLaunchUrl(rawUrl: string): void {
   if (!parseDittoBrowserLaunchUrl(rawUrl).ok) return
   const run = () => {
-    void localBrowserHandle.handleOpenBrowserUrl(rawUrl).catch((error) => {
-      logDesktopError("Failed to handle ditto://open-browser handoff", error)
-    })
+    void localBrowserHandle
+      .handleOpenBrowserUrl(rawUrl)
+      .then((result) => {
+        if (!result.ok && result.code !== "ignored") {
+          logDesktopError(
+            `Ditto Browser launch handoff did not complete (${result.code})`,
+            result.error
+          )
+        }
+      })
+      .catch((error) => {
+        logDesktopError("Failed to handle ditto://open-browser handoff", error)
+      })
   }
   if (app.isReady()) {
     run()

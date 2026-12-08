@@ -586,6 +586,12 @@ export function createBrowserLauncherInstaller(options: {
       if (destStat) {
         await fsp.rename(destination, backupApp)
         movedExistingToBackup = true
+        if (!(await hasExpectedBundleIdentifier(backupApp))) {
+          throw makeCodedError(
+            "destination_conflict",
+            `Another app already exists at ${destination}.`
+          )
+        }
       }
       await fsp.rename(stagedApp, destination)
       movedExistingToBackup = false

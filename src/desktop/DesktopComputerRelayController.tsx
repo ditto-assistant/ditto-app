@@ -28,6 +28,11 @@ export default function DesktopComputerRelayController() {
     () => Boolean(flag() && auth.user()),
     (enabled) => {
       void localBrowserApi?.setAvailable?.(enabled)?.catch(() => {})
+      return () => {
+        if (enabled) {
+          void localBrowserApi?.setAvailable?.(false)?.catch(() => {})
+        }
+      }
     }
   )
 
