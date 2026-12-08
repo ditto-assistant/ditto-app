@@ -16,6 +16,8 @@ const ALLOWED_OAUTH_REDIRECT_HOSTS = new Set([
 ])
 
 const PREVIEW_OAUTH_REDIRECT_HOST = /^(pr|be|br)-[1-9][0-9]*-app\.heyditto\.ai$/
+const FIREBASE_PREVIEW_OAUTH_REDIRECT_HOST =
+  /^(?:ditto-app-dev|ditto-v2)(?:--pr-?[1-9]\d*-[a-z0-9-]+)?\.web\.app$/
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 const ALLOWED_OAUTH_CALLBACK_PATHS = new Set([
@@ -26,6 +28,8 @@ const ALLOWED_OAUTH_CALLBACK_PATHS = new Set([
 ])
 
 const CONNECTOR_OAUTH_CALLBACK_PATH = /^\/connect\/oauth\/[a-z0-9_-]+$/i
+const COMPOSIO_CALLBACK_PATH = "/settings/apps"
+const COMPOSIO_CALLBACK_PARAM = "composio_connection"
 
 export type DesktopOAuthAuthorizeResult =
   | { ok: true; callbackUrl: string }
@@ -43,6 +47,25 @@ function normalizeCallbackPath(pathname: string): string {
   return pathname
 }
 
+function isAllowedDesktopOAuthHost(
+  url: URL,
+  { allowLoopback = false }: { allowLoopback?: boolean } = {}
+): boolean {
+  if (url.protocol === "https:" && !url.port) {
+    return (
+      ALLOWED_OAUTH_REDIRECT_HOSTS.has(url.hostname) ||
+      PREVIEW_OAUTH_REDIRECT_HOST.test(url.hostname) ||
+      FIREBASE_PREVIEW_OAUTH_REDIRECT_HOST.test(url.hostname)
+    )
+  }
+
+  if (allowLoopback && url.protocol === "http:") {
+    return LOOPBACK_HOSTS.has(url.hostname)
+  }
+
+  return false
+}
+
 export function isAllowedDesktopOAuthRedirectUri(
   value: string,
   { allowLoopback = false }: { allowLoopback?: boolean } = {}
@@ -58,26 +81,17 @@ export function isAllowedDesktopOAuthRedirectUri(
   const path = normalizeCallbackPath(url.pathname)
   const validPath =
     ALLOWED_OAUTH_CALLBACK_PATHS.has(path) ||
-    CONNECTOR_OAUTH_CALLBACK_PATH.test(path)
+    CONNECTOR_OAUTH_CALLBACK_PATH.test(path) ||
+    path === COMPOSIO_CALLBACK_PATH
   if (!validPath) return false
 
-  if (url.protocol === "https:" && !url.port) {
-    return (
-      ALLOWED_OAUTH_REDIRECT_HOSTS.has(url.hostname) ||
-      PREVIEW_OAUTH_REDIRECT_HOST.test(url.hostname)
-    )
-  }
-
-  if (allowLoopback && url.protocol === "http:") {
-    return LOOPBACK_HOSTS.has(url.hostname)
-  }
-
-  return false
+  return isAllowedDesktopOAuthHost(url, { allowLoopback })
 }
 
 export function matchesDesktopOAuthRedirect(
   candidateUrl: string,
-  redirectUri: string
+  redirectUri: string,
+  { allowLoopback = false }: { allowLoopback?: boolean } = {}
 ): boolean {
   let candidate: URL
   let expected: URL
@@ -89,12 +103,25 @@ export function matchesDesktopOAuthRedirect(
   }
   if (candidate.username || candidate.password) return false
 
+  const expectedPath = normalizeCallbackPath(expected.pathname)
+  const candidatePath = normalizeCallbackPath(candidate.pathname)
+
+  // Composio's callback origin comes from the backend's AppBaseURL() rather
+  // than a client-supplied redirect_uri, so match any allowlisted Ditto host
+  // carrying the explicit completion query marker.
+  if (expectedPath === COMPOSIO_CALLBACK_PATH) {
+    return (
+      candidatePath === COMPOSIO_CALLBACK_PATH &&
+      candidate.searchParams.get(COMPOSIO_CALLBACK_PARAM) === "complete" &&
+      isAllowedDesktopOAuthHost(candidate, { allowLoopback })
+    )
+  }
+
   return (
     candidate.protocol === expected.protocol &&
     candidate.hostname === expected.hostname &&
     candidate.port === expected.port &&
-    normalizeCallbackPath(candidate.pathname) ===
-      normalizeCallbackPath(expected.pathname)
+    candidatePath === expectedPath
   )
 }
 
@@ -129,13 +156,14 @@ export interface StartDesktopOAuthAuthorizeOptions {
 export function startDesktopOAuthAuthorize(
   options: StartDesktopOAuthAuthorizeOptions
 ): DesktopOAuthAuthorizeHandle {
+  const allowLoopback = options.allowLoopbackRedirect ?? !options.isPackaged
   if (
     !isConnectionPopupNavigationURL(
       options.authorizationUrl,
       options.desktopAppOrigin
     ) ||
     !isAllowedDesktopOAuthRedirectUri(options.redirectUri, {
-      allowLoopback: options.allowLoopbackRedirect ?? !options.isPackaged,
+      allowLoopback,
     })
   ) {
     return {
@@ -201,7 +229,11 @@ export function startDesktopOAuthAuthorize(
     url: string
   ): boolean => {
     if (settled) return true
-    if (!matchesDesktopOAuthRedirect(url, options.redirectUri)) return false
+    if (
+      !matchesDesktopOAuthRedirect(url, options.redirectUri, { allowLoopback })
+    ) {
+      return false
+    }
     event?.preventDefault?.()
     settle({ ok: true, callbackUrl: url })
     return true
@@ -223,7 +255,9 @@ export function startDesktopOAuthAuthorize(
       // Ignore subframe load errors so a broken third-party iframe cannot kill
       // an otherwise working OAuth authorization page.
       if (settled || !isMainFrame || code === -3) return
-      if (matchesDesktopOAuthRedirect(url, options.redirectUri)) {
+      if (
+        matchesDesktopOAuthRedirect(url, options.redirectUri, { allowLoopback })
+      ) {
         settle({ ok: true, callbackUrl: url })
         return
       }

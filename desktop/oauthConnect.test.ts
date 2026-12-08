@@ -59,6 +59,9 @@ describe("desktop OAuth connector helper", () => {
       "https://assistant.heyditto.ai/connect/oauth/slack",
       "https://staging-app.heyditto.ai/connect/oauth/discord",
       "https://pr-4870-app.heyditto.ai/connect/oauth/slack",
+      "https://app.heyditto.ai/settings/apps",
+      "https://assistant.heyditto.ai/settings/apps",
+      "https://ditto-app-dev--pr4870-feat.web.app/settings/apps",
     ]) {
       expect(isAllowedDesktopOAuthRedirectUri(uri), uri).toBe(true)
     }
@@ -109,6 +112,34 @@ describe("desktop OAuth connector helper", () => {
       matchesDesktopOAuthRedirect(
         "https://evil.example/google/callback?code=abc",
         redirectUri
+      )
+    ).toBe(false)
+
+    // Composio callbacks may land on any allowlisted Ditto host configured as
+    // the backend's AppBaseURL(), and must carry composio_connection=complete.
+    const composioRedirect = "https://app.heyditto.ai/settings/apps"
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://assistant.heyditto.ai/settings/apps?composio_connection=complete",
+        composioRedirect
+      )
+    ).toBe(true)
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://staging-app.heyditto.ai/settings/apps?composio_connection=complete&composio_reconnect_id=ca-1",
+        composioRedirect
+      )
+    ).toBe(true)
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://app.heyditto.ai/settings/apps",
+        composioRedirect
+      )
+    ).toBe(false)
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://evil.example/settings/apps?composio_connection=complete",
+        composioRedirect
       )
     ).toBe(false)
   })

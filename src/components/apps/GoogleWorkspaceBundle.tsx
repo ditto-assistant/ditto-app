@@ -21,12 +21,14 @@ import {
   type ComposioBundleRun,
   type ComposioBundleStepState,
   composioBundleStepStates,
+  type ComposioConnectWindow,
   type ComposioLinkNavigator,
   onComposioConnectionComplete,
   openComposioConnectPopup,
   readComposioBundleRun,
   resumeNativeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 import { isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -123,6 +125,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
     return current ? composioBundleStepStates(current) : {}
   }
   let finishedRunAt = 0
+  let activePopup: ComposioConnectWindow | null = null
   onCleanup(onComposioConnectionComplete(() => setRun(readComposioBundleRun())))
 
   // A run ends in another window, so completion is observed rather than
@@ -212,12 +215,13 @@ export const GoogleWorkspaceBundleDialog: Component<{
     // The window has to be created inside this click, or the browser treats
     // step one as an unsolicited popup.
     //
-    // In the native app there is no popup to drive itself between steps: each
-    // step is its own browser sheet on a different origin, whose callback page
-    // cannot see this run. This window advances it when a sheet returns, and
-    // only once the backend confirms that step connected.
-    const native = isNativePlatform()
-    const nativeOptions = native
+    // In the native app and bundled Desktop (`ditto-desktop://app`), the
+    // Composio callback lands on a hosted origin whose localStorage cannot see
+    // this run. This window advances the run when each step returns, and only
+    // once the backend confirms that step connected.
+    const bundledDesktop = isBundledDesktopOrigin()
+    const openerDriven = isNativePlatform() || bundledDesktop
+    const openerOptions = openerDriven
       ? {
           closeButtonText: t(msg("Done")),
           onReturn: () => {
@@ -230,11 +234,16 @@ export const GoogleWorkspaceBundleDialog: Component<{
           },
         }
       : undefined
-    let popup = openComposioConnectPopup("google-workspace", nativeOptions)
+    let popup = openComposioConnectPopup("google-workspace", openerOptions)
     if (!popup) {
-      toast.error(t(msg("Allow pop-ups to connect your Google apps.")))
+      toast.error(
+        bundledDesktop
+          ? t(msg("Couldn't open the Google sign-in window."))
+          : t(msg("Allow pop-ups to connect your Google apps."))
+      )
       return
     }
+    activePopup = popup
     const navigator: ComposioLinkNavigator = {
       mintLink: async (slug, run) => {
         const { redirectUrl } = await connect.mutate({
@@ -244,11 +253,17 @@ export const GoogleWorkspaceBundleDialog: Component<{
         return redirectUrl
       },
       navigate: (url) => {
-        if (native && popup?.closed)
-          popup = openComposioConnectPopup("google-workspace", nativeOptions)
-        if (popup) popup.location.href = url
+        if (openerDriven && popup?.closed) {
+          popup = openComposioConnectPopup("google-workspace", openerOptions)
+          activePopup = popup
+        }
+        if (!popup) throw new Error("Unable to open Google sign-in window")
+        popup.location.href = url
       },
-      close: () => popup?.close(),
+      close: () => {
+        popup?.close()
+        if (activePopup === popup) activePopup = null
+      },
     }
     track("apps", {
       action: "google_workspace_bundle_connect",
@@ -275,6 +290,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
       return
     }
     cancelComposioBundleRun()
+    activePopup?.close()
+    activePopup = null
     // This window never sees the Google window close, so stopping is the
     // person's word that its consent screen is abandoned. Without releasing
     // it, connecting the same service again was refused as an overlapping

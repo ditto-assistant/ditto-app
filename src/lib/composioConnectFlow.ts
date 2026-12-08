@@ -20,7 +20,11 @@
  */
 
 import { closeConnectionWindow } from "@/lib/connectionWindow"
-import { openDesktopExternalComposioConnectWindow } from "@/lib/desktopComposioConnect"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
+import {
+  openDesktopBundledComposioConnectWindow,
+  openDesktopExternalComposioConnectWindow,
+} from "@/lib/desktopComposioConnect"
 import {
   type ComposioConnectWindow,
   type NativeComposioConnectOptions,
@@ -244,9 +248,14 @@ export function openComposioConnectPopup(
   options?: ComposioConnectPopupOptions
 ): ComposioConnectWindow | null {
   if (isNativePlatform()) return openNativeComposioConnectWindow(scope, options)
-  if (isDesktopApp() && options?.useDesktopSystemBrowser) {
+  if (options?.useDesktopSystemBrowser && isDesktopApp()) {
     return openDesktopExternalComposioConnectWindow({
       onOpenFailed: options.onDesktopOpenFailed,
+    })
+  }
+  if (isBundledDesktopOrigin()) {
+    return openDesktopBundledComposioConnectWindow({
+      onReturn: options?.onReturn,
     })
   }
   const popup = window.open(
