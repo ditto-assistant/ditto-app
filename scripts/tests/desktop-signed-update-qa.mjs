@@ -230,6 +230,14 @@ try {
   // (`ditto-desktop://app`) intentionally does not read old-origin storage
   // (one-time sign-out, documented in docs/desktop-release.md), while
   // bundled-to-bundled upgrades on the same origin preserve storage above.
+  if (child && child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGTERM")
+    await waitFor(
+      "1.0.1 app exit before cutover probe",
+      () => child.exitCode !== null || child.signalCode !== null,
+      60_000
+    )
+  }
   const cutoverProbe = spawn(join(dir, "Ditto.app/Contents/MacOS/Ditto"), [], {
     env: {
       PATH: process.env.PATH,
