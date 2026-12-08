@@ -373,7 +373,10 @@ test("DockController persists 'Dock browser inside Ditto' default ON and support
   assert.equal(dock.getPreference().dockEnabled, false);
   assert.equal(dock.status().mode, "undocked");
   assert.equal(rt.status().appMode, false);
-  assert.ok(rt.calls.some((c) => c.op === "relaunch" && c.opts.appMode === false));
+  const undockRelaunch = rt.calls.find((c) => c.op === "relaunch" && c.opts.appMode === false);
+  assert.ok(undockRelaunch);
+  assert.equal(undockRelaunch.opts.windowBounds, undefined);
+  assert.equal("windowBounds" in undockRelaunch.opts, true);
 
   // Reloading a fresh DockController reads persisted preference.
   const dockReloaded = new DockController({ runtime: rt, userDataDir: tmpDir });

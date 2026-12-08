@@ -530,62 +530,181 @@ describe("LocalComputerTabContent", () => {
 
   it("keeps browser drawer controls busy while docked launch is pending", async () => {
     installDesktopMock()
-    let emitDockStatus: ((next: unknown) => void) | undefined
+    const origMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    try {
+      let emitDockStatus: ((next: unknown) => void) | undefined
+      window.dittoDesktop!.localBrowser = {
+        status: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            browserName: "Google Chrome",
+            running: false,
+            dockEnabled: true,
+          },
+        }),
+        dockStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { dockEnabled: true, mode: "idle", docked: false },
+        }),
+        setDockEnabled: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { dockEnabled: false, mode: "undocked", docked: false },
+        }),
+        dockOpen: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { dockEnabled: true, mode: "docked", docked: true },
+        }),
+        launch: vi.fn(),
+        close: vi.fn(),
+        onStatus: vi.fn(() => () => {}),
+        onDockStatus: vi.fn((cb) => {
+          emitDockStatus = cb as (next: unknown) => void
+          return () => {}
+        }),
+      } as unknown as NonNullable<Window["dittoDesktop"]>["localBrowser"]
+
+      mocks.features = {
+        obsidian: true,
+        ditto_edge: true,
+        local_computers: true,
+      }
+      render(() => <LocalComputerTabContent />)
+      flush()
+
+      fireEvent.click(await screen.findByTestId("local-computer-open-browser"))
+      const launchBtn = await screen.findByTestId("local-browser-drawer-launch")
+      fireEvent.click(launchBtn)
+      flush()
+
+      // Reopening the drawer while docked launch is still in flight keeps controls disabled.
+      fireEvent.click(screen.getByTestId("local-computer-open-browser"))
+      const reopenedToggle = await screen.findByRole("switch", {
+        name: "Dock browser inside Ditto",
+      })
+      expect(reopenedToggle).toBeDisabled()
+      expect(screen.getByTestId("local-browser-drawer-launch")).toBeDisabled()
+
+      // Once main-process dock status transitions out of docking, controls re-enable.
+      emitDockStatus?.({ dockEnabled: true, mode: "docked", docked: true })
+      await waitFor(() => {
+        expect(reopenedToggle).not.toBeDisabled()
+        expect(
+          screen.getByTestId("local-browser-drawer-launch")
+        ).not.toBeDisabled()
+      })
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
+  })
+
+  it("installs and removes Ditto Browser.app only on explicit user click when local_computers is enabled", async () => {
+    installDesktopMock()
+    const launcherStatus = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        bundled: true,
+        installed: false,
+        needsUpdate: false,
+        bundleId: "ai.heyditto.browser",
+        installedPath: null,
+        targetDir: "/Applications",
+      },
+    })
+    const installLauncher = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        bundled: true,
+        installed: true,
+        needsUpdate: false,
+        bundleId: "ai.heyditto.browser",
+        installedPath: "/Applications/Ditto Browser.app",
+        targetDir: "/Applications",
+      },
+    })
+    const uninstallLauncher = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "darwin",
+        bundled: true,
+        installed: false,
+        needsUpdate: false,
+        bundleId: "ai.heyditto.browser",
+        installedPath: null,
+        targetDir: "/Applications",
+      },
+    })
+    const setAvailable = vi.fn().mockResolvedValue({ ok: true, value: true })
     window.dittoDesktop!.localBrowser = {
+      setAvailable,
       status: vi.fn().mockResolvedValue({
         ok: true,
-        value: {
-          browserName: "Google Chrome",
-          running: false,
-          dockEnabled: true,
-        },
+        value: { browserName: "Google Chrome", running: false },
       }),
-      dockStatus: vi.fn().mockResolvedValue({
+      launch: vi.fn().mockResolvedValue({
         ok: true,
-        value: { dockEnabled: true, mode: "idle", docked: false },
+        value: { browserName: "Google Chrome", running: true },
       }),
-      setDockEnabled: vi.fn().mockResolvedValue({
+      close: vi.fn().mockResolvedValue({
         ok: true,
-        value: { dockEnabled: false, mode: "undocked", docked: false },
+        value: { browserName: "Google Chrome", running: false },
       }),
-      dockOpen: vi.fn().mockResolvedValue({
-        ok: true,
-        value: { dockEnabled: true, mode: "docked", docked: true },
-      }),
-      launch: vi.fn(),
-      close: vi.fn(),
+      launcherStatus,
+      installLauncher,
+      uninstallLauncher,
       onStatus: vi.fn(() => () => {}),
-      onDockStatus: vi.fn((cb) => {
-        emitDockStatus = cb as (next: unknown) => void
-        return () => {}
-      }),
     } as unknown as NonNullable<Window["dittoDesktop"]>["localBrowser"]
 
     mocks.features = { obsidian: true, ditto_edge: true, local_computers: true }
     render(() => <LocalComputerTabContent />)
     flush()
 
-    fireEvent.click(await screen.findByTestId("local-computer-open-browser"))
-    const launchBtn = await screen.findByTestId("local-browser-drawer-launch")
-    fireEvent.click(launchBtn)
-    flush()
-
-    // Reopening the drawer while docked launch is still in flight keeps controls disabled.
-    fireEvent.click(screen.getByTestId("local-computer-open-browser"))
-    const reopenedToggle = await screen.findByRole("switch", {
-      name: "Dock browser inside Ditto",
-    })
-    expect(reopenedToggle).toBeDisabled()
-    expect(screen.getByTestId("local-browser-drawer-launch")).toBeDisabled()
-
-    // Once main-process dock status transitions out of docking, controls re-enable.
-    emitDockStatus?.({ dockEnabled: true, mode: "docked", docked: true })
     await waitFor(() => {
-      expect(reopenedToggle).not.toBeDisabled()
       expect(
-        screen.getByTestId("local-browser-drawer-launch")
-      ).not.toBeDisabled()
+        screen.getByTestId("local-computer-open-browser")
+      ).toBeInTheDocument()
     })
+    // Never installs silently on mount or drawer open.
+    expect(installLauncher).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId("local-computer-open-browser"))
+    const installBtn = await screen.findByTestId(
+      "local-browser-launcher-install"
+    )
+    expect(installBtn).toHaveTextContent("Add Ditto Browser to Applications")
+    expect(installLauncher).not.toHaveBeenCalled()
+
+    fireEvent.click(installBtn)
+    await waitFor(() => {
+      expect(installLauncher).toHaveBeenCalledTimes(1)
+      expect(
+        screen.getByTestId("local-browser-launcher-installed-badge")
+      ).toHaveTextContent("In Applications")
+    })
+
+    fireEvent.click(screen.getByTestId("local-browser-launcher-uninstall"))
+    await waitFor(() => {
+      expect(uninstallLauncher).toHaveBeenCalledTimes(1)
+      expect(
+        screen.getByTestId("local-browser-launcher-install")
+      ).toBeInTheDocument()
+    })
+    // Availability remains owned by DesktopComputerRelayController, never mutated by Settings.
+    expect(setAvailable).not.toHaveBeenCalled()
   })
 
   it("shows Video Studio only with the video_studio flag and the Desktop bridge", async () => {

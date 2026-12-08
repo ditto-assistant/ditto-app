@@ -1168,8 +1168,29 @@ export interface DesktopLocalBrowserCompanionControlResult {
   error?: string
 }
 
+export interface DesktopLocalBrowserLauncherStatus {
+  supported: boolean
+  platform: string
+  bundled: boolean
+  installed: boolean
+  needsUpdate: boolean
+  bundleId: string
+  installedPath: string | null
+  targetDir: string | null
+}
+
 export interface DittoDesktopLocalBrowserAPI {
+  setAvailable?(available: boolean): Promise<DesktopLocalBrowserResult<boolean>>
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  launcherStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserLauncherStatus>
+  >
+  installLauncher?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserLauncherStatus>
+  >
+  uninstallLauncher?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserLauncherStatus>
+  >
   setEnabled(
     enabled: boolean
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>

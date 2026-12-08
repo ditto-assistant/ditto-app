@@ -31,6 +31,15 @@ if (
   )
 if (
   process.platform === "darwin" &&
+  !existsSync(
+    "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser"
+  )
+)
+  throw new Error(
+    "Ditto Browser launcher is missing. Run bun run desktop:build:browser-launcher before packaging."
+  )
+if (
+  process.platform === "darwin" &&
   !existsSync("desktop/runtime/native/bin/ditto-device-key")
 )
   throw new Error(

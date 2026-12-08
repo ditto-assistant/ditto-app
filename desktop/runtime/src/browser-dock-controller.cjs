@@ -813,6 +813,7 @@ class DockController {
             : undefined;
         await this.runtime.relaunch({
           appMode: false,
+          windowBounds: undefined,
           ...(safeUrl ? { initialUrl: safeUrl } : {}),
         });
       } catch (err) {
@@ -887,6 +888,9 @@ class DockController {
         this.lastError = ""
         this._emitChange()
       }
+      if (this.mode === "docked") {
+        void this._attachCdpTargetListeners().catch(() => {});
+      }
       return
     }
     if (this.mode !== "docked" && this.mode !== "docking") return
@@ -900,9 +904,19 @@ class DockController {
       return
     }
 
+    // During an in-flight dock(), let missing_browser propagate through dock()'s
+    // own catch path so it enters error mode with the install prompt instead of
+    // being misclassified as closed_by_user.
+    if (this.mode === "docking" && rtStatus.state === "missing_browser") {
+      return
+    }
+
     const reason =
-      rtStatus.state === "crashed"
-        ? rtStatus.error || "Chrome exited unexpectedly."
+      rtStatus.state === "crashed" || rtStatus.state === "missing_browser"
+        ? rtStatus.error ||
+          (rtStatus.state === "missing_browser"
+            ? "Google Chrome is not installed."
+            : "Chrome exited unexpectedly.")
         : ""
     this._markClosedByUser(reason)
   }

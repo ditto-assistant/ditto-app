@@ -22,15 +22,30 @@ function createFixtureApp(root) {
   const app = path.join(root, "Ditto.app")
   const sidecars = path.join(app, "Contents/Resources/channel-sidecars")
   const helper = path.join(sidecars, "Ditto Computer Use.app")
+  const browserLauncher = path.join(sidecars, "Ditto Browser.app")
   mkdirSync(path.join(app, "Contents/MacOS"), { recursive: true })
   mkdirSync(path.join(helper, "Contents/MacOS"), { recursive: true })
+  mkdirSync(path.join(browserLauncher, "Contents/MacOS"), { recursive: true })
+  mkdirSync(path.join(browserLauncher, "Contents/Resources"), {
+    recursive: true,
+  })
   writeFileSync(path.join(app, "Contents/Info.plist"), "plist")
   writeFileSync(path.join(helper, "Contents/Info.plist"), "plist")
+  writeFileSync(path.join(browserLauncher, "Contents/Info.plist"), "plist")
+  writeFileSync(
+    path.join(browserLauncher, "Contents/Resources/DittoBrowser.icns"),
+    "icns"
+  )
   writeFileSync(
     path.join(helper, "Contents/MacOS/DittoComputerUse"),
     "#!/bin/sh\n"
   )
   chmodSync(path.join(helper, "Contents/MacOS/DittoComputerUse"), 0o755)
+  writeFileSync(
+    path.join(browserLauncher, "Contents/MacOS/DittoBrowser"),
+    "#!/bin/sh\n"
+  )
+  chmodSync(path.join(browserLauncher, "Contents/MacOS/DittoBrowser"), 0o755)
   for (const name of [
     "ditto-computer-launcher",
     "ditto-computer-use",
@@ -73,6 +88,7 @@ case "$*" in
     id="$base"
     if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
+    if [ "$base" = "Ditto Browser.app" ]; then id="ai.heyditto.browser"; fi
     team="\${OVERRIDE_TEAM:-${TEAM}}"
     flags="\${OVERRIDE_FLAGS:-0x10000(runtime)}"
     if [ "\${NO_RUNTIME:-}" = "$base" ]; then flags="0x0(none)"; fi
@@ -90,6 +106,7 @@ EOF
     id="$base"
     if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
+    if [ "$base" = "Ditto Browser.app" ]; then id="ai.heyditto.browser"; fi
     team="\${OVERRIDE_DR_TEAM:-${TEAM}}"
     if [ "\${QUOTED_DR_TEAM:-}" = "1" ]; then
       echo "designated => identifier \\"$id\\" and anchor apple generic and certificate leaf[subject.OU] = \\"$team\\""
@@ -155,6 +172,12 @@ if [[ "$plist" == *"Ditto Computer Use.app"* ]]; then
     *NSScreenCaptureUsageDescription) echo "Capture apps" ;;
     *LSUIElement) echo "true" ;;
   esac
+elif [[ "$plist" == *"Ditto Browser.app"* ]]; then
+  case "$cmd" in
+    *CFBundleIdentifier) echo "ai.heyditto.browser" ;;
+    *CFBundleIconFile) echo "DittoBrowser.icns" ;;
+    *LSUIElement) echo "true" ;;
+  esac
 else
   case "$cmd" in
     *CFBundleIdentifier) echo "\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}" ;;
@@ -194,7 +217,7 @@ test("verify-signatures.sh passes when app, helper, and all sidecars are properl
     assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`)
     assert.match(
       res.stdout,
-      /verified_app=1 verified_helper=1 verified_sidecars=6/
+      /verified_app=1 verified_helper=1 verified_browser_launcher=1 verified_sidecars=6/
     )
 
     const quoted = runVerifier(root, app, { QUOTED_DR_TEAM: "1" })
@@ -265,6 +288,43 @@ test("verify-signatures.sh fails on leaked sidecar entitlement, missing helper s
       FAIL_VERIFY: "Ditto Computer Use.app",
     })
     assert.notEqual(failedVerify.status, 0)
+
+    const leakedBrowser = runVerifier(root, app, {
+      LEAK_ENTITLEMENT: "Ditto Browser.app",
+    })
+    assert.notEqual(leakedBrowser.status, 0)
+    assert.match(
+      leakedBrowser.stderr,
+      /Ditto Browser\.app must not carry hardened-runtime relaxation entitlements/
+    )
+
+    const unstapledBrowser = runVerifier(root, app, {
+      FAIL_STAPLER: "Ditto Browser.app",
+    })
+    assert.notEqual(unstapledBrowser.status, 0)
+    assert.match(unstapledBrowser.stderr, /does not have a ticket stapled/)
+
+    const noRuntimeBrowser = runVerifier(root, app, {
+      NO_RUNTIME: "Ditto Browser.app",
+    })
+    assert.notEqual(noRuntimeBrowser.status, 0)
+    assert.match(noRuntimeBrowser.stderr, /missing hardened runtime/)
+
+    const failedVerifyBrowser = runVerifier(root, app, {
+      FAIL_VERIFY: "Ditto Browser.app",
+    })
+    assert.notEqual(failedVerifyBrowser.status, 0)
+
+    rmSync(
+      path.join(app, "Contents/Resources/channel-sidecars/Ditto Browser.app"),
+      { recursive: true, force: true }
+    )
+    const missingBrowser = runVerifier(root, app)
+    assert.notEqual(missingBrowser.status, 0)
+    assert.match(
+      missingBrowser.stderr,
+      /Missing bundled Ditto Browser launcher/
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
