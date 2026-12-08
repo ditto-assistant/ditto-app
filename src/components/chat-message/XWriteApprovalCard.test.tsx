@@ -363,4 +363,50 @@ describe("XWriteApprovalCard", () => {
     expect(reported).not.toContain(secretDM)
     expect(reported).not.toContain("4829")
   })
+
+  it("keeps approval disabled while async settlement check is pending and settles superseded/executed proposals", async () => {
+    let resolveLedger!: (val: {
+      ok: true
+      status: { proposalId: string; executed: boolean }
+    }) => void
+    const deferredLedger = new Promise<{
+      ok: true
+      status: { proposalId: string; executed: boolean }
+    }>((resolve) => {
+      resolveLedger = resolve
+    })
+
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      execute: vi.fn(),
+      getProposalStatus: () => deferredLedger,
+    }
+
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({ proposalId: "prop-deferred-1" })}
+        toolCallId="tc-deferred-1"
+        executeOptions={{ adapter }}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: vi.fn(async () => {}),
+        }}
+      />
+    ))
+
+    // While ledger settlement is still resolving, approve button must stay disabled
+    const btn = screen.getByTestId(
+      "x-write-approve-button"
+    ) as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+
+    resolveLedger({
+      ok: true,
+      status: { proposalId: "prop-deferred-1", executed: true },
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("x-write-approve-button")).toBeNull()
+    )
+  })
 })

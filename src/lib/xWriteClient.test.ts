@@ -220,8 +220,8 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
       text: "Edited tweet text!",
     })
 
-    const secretDm = "PRIVATE_DM_BODY_NEVER_LEAK"
-    const secretPin = "7391"
+    const secretDm = "ok"
+    const secretPin = " 7391 "
     let caught: unknown
     try {
       await executeXWriteAction(
@@ -240,8 +240,8 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
     }
 
     expect(caught).toBeInstanceOf(XWriteError)
-    expect((caught as Error).message).not.toContain(secretDm)
-    expect((caught as Error).message).not.toContain(secretPin)
+    expect((caught as Error).message).not.toContain("ok")
+    expect((caught as Error).message).not.toContain("7391")
   })
 
   it("computes X weighted character length and validates safe X web URLs", () => {

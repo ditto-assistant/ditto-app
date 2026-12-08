@@ -111,6 +111,7 @@ function initialStateForProposalStatus(status: string): CardState {
     case "dismissed":
     case "rejected":
     case "cancelled":
+    case "superseded":
       return "dismissed"
     default:
       return "pending"
@@ -183,6 +184,9 @@ export const XWriteApprovalCard: Component<{
   )
   const [status, setStatus] = createSignal<XLocalStatus>(DISCONNECTED_STATUS)
   const [statusLoaded, setStatusLoaded] = createSignal(false)
+  const [settledProposalId, setSettledProposalId] = createSignal<string | null>(
+    null
+  )
 
   let lastProposalId = spec().proposalId
   // Solid 2 createEffect(compute, effect) tracks proposalId changes cleanly.
@@ -195,6 +199,7 @@ export const XWriteApprovalCard: Component<{
         setLocalPin("")
         setPinPrompted(false)
         setCardState(initialStateForProposalStatus(props.proposal.status))
+        setSettledProposalId(null)
         setErrorMsg("")
         setReceipt(null)
       }
@@ -207,75 +212,93 @@ export const XWriteApprovalCard: Component<{
     const currentToolCallId = resolvedToolCallId()
 
     try {
-      const next = await activeAdapter.getStatus()
-      setStatus(next)
-    } catch {
-      setStatus(DISCONNECTED_STATUS)
-    } finally {
-      setStatusLoaded(true)
-    }
-
-    // Check Desktop capabilities (whether local encrypted DM executor exists).
-    try {
-      if (activeAdapter.getCapabilities) {
-        const capRes = await activeAdapter.getCapabilities()
-        if (capRes.ok) {
-          setEncryptedDmSupported(capRes.capabilities.encryptedDmSupported)
-        }
-      }
-    } catch {
-      setEncryptedDmSupported(false)
-    }
-
-    // Check main-process durable proposal ledger first (authoritative on device).
-    try {
-      if (activeAdapter.getProposalStatus) {
-        const ledgerRes =
-          await activeAdapter.getProposalStatus(currentProposalId)
-        if (
-          ledgerRes.ok &&
-          ledgerRes.status.executed &&
-          spec().proposalId === currentProposalId
-        ) {
-          if (ledgerRes.status.receipt) {
-            setReceipt(ledgerRes.status.receipt)
-          }
-          setCardState("sent")
-          return
-        }
-      }
-    } catch {
-      // Best-effort; fall through to backend status check.
-    }
-
-    // Check backend persisted chat-card decision so reloads & second surfaces
-    // never re-arm an already-applied or dismissed card.
-    if (currentToolCallId && cardState() === "pending") {
       try {
-        let persistedStatus: "pending" | "applied" | "dismissed" = "pending"
-        if (props.persistence?.loadStatus) {
-          persistedStatus =
-            await props.persistence.loadStatus(currentToolCallId)
-        } else {
-          const uid = getUserId()
-          if (uid) {
-            const res = await getChatCardStatus(uid, currentToolCallId)
-            if (res.ok) {
-              if (res.ok.status === "applied") persistedStatus = "applied"
-              else if (res.ok.status === "dismissed")
-                persistedStatus = "dismissed"
-            }
-          }
-        }
+        const next = await activeAdapter.getStatus()
         if (spec().proposalId === currentProposalId) {
-          if (persistedStatus === "applied") {
-            setCardState("sent")
-          } else if (persistedStatus === "dismissed") {
-            setCardState("dismissed")
+          setStatus(next)
+        }
+      } catch {
+        if (spec().proposalId === currentProposalId) {
+          setStatus(DISCONNECTED_STATUS)
+        }
+      } finally {
+        if (spec().proposalId === currentProposalId) {
+          setStatusLoaded(true)
+        }
+      }
+
+      // Check Desktop capabilities (whether local encrypted DM executor exists).
+      try {
+        if (activeAdapter.getCapabilities) {
+          const capRes = await activeAdapter.getCapabilities()
+          if (capRes.ok && spec().proposalId === currentProposalId) {
+            setEncryptedDmSupported(capRes.capabilities.encryptedDmSupported)
           }
         }
       } catch {
-        // Best-effort; main-process ledger still guards execution.
+        if (spec().proposalId === currentProposalId) {
+          setEncryptedDmSupported(false)
+        }
+      }
+
+      // Check main-process durable proposal ledger first (authoritative on device).
+      try {
+        if (activeAdapter.getProposalStatus) {
+          const ledgerRes =
+            await activeAdapter.getProposalStatus(currentProposalId)
+          if (
+            ledgerRes.ok &&
+            ledgerRes.status.executed &&
+            spec().proposalId === currentProposalId
+          ) {
+            if (ledgerRes.status.receipt) {
+              setReceipt(ledgerRes.status.receipt)
+            }
+            setCardState("sent")
+            return
+          }
+        }
+      } catch {
+        // Best-effort; fall through to backend status check.
+      }
+
+      // Check backend persisted chat-card decision so reloads & second surfaces
+      // never re-arm an already-applied, dismissed, or superseded card.
+      if (currentToolCallId && cardState() === "pending") {
+        try {
+          let persistedStatus: "pending" | "applied" | "dismissed" = "pending"
+          if (props.persistence?.loadStatus) {
+            persistedStatus =
+              await props.persistence.loadStatus(currentToolCallId)
+          } else {
+            const uid = getUserId()
+            if (uid) {
+              const res = await getChatCardStatus(uid, currentToolCallId)
+              if (res.ok) {
+                if (res.ok.status === "applied") persistedStatus = "applied"
+                else if (
+                  res.ok.status === "dismissed" ||
+                  res.ok.status === "superseded"
+                ) {
+                  persistedStatus = "dismissed"
+                }
+              }
+            }
+          }
+          if (spec().proposalId === currentProposalId) {
+            if (persistedStatus === "applied") {
+              setCardState("sent")
+            } else if (persistedStatus === "dismissed") {
+              setCardState("dismissed")
+            }
+          }
+        } catch {
+          // Best-effort; main-process ledger still guards execution.
+        }
+      }
+    } finally {
+      if (spec().proposalId === currentProposalId) {
+        setSettledProposalId(currentProposalId)
       }
     }
   }
@@ -368,6 +391,7 @@ export const XWriteApprovalCard: Component<{
   const canApprove = createMemo(
     () =>
       props.proposal.status === "awaiting_confirmation" &&
+      settledProposalId() === spec().proposalId &&
       cardState() !== "submitting" &&
       cardState() !== "sent" &&
       cardState() !== "dismissed" &&

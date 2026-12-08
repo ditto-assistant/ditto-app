@@ -485,12 +485,32 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({ code: "x_dm_encrypted_protocol_required" })
 
-    // With encryptedDmExecutor configured, requires valid PIN first
+    // With encryptedDmExecutor configured, requires valid PIN first and routes
+    // network calls through authManager (enforcing Touch ID + disconnect abort, never raw cookies)
+    const promptSpy = vi.fn(async () => {})
+    const encFetchSpy = vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+    )
+    const encAuthManager = makeSeededAuthManager({
+      fetchImpl: encFetchSpy as unknown as XLocalAuthFetch,
+      writeApprovalMode: "allow_autonomous",
+      requireUserPresence: true,
+      promptUserPresence: promptSpy,
+    })
+    const sendEncryptedDMSpy = vi.fn(async (input) => {
+      expect("cookies" in input).toBe(false)
+      await input.executeAuthorizedRequest({
+        url: "https://x.com/i/api/1.1/dm/new2.json",
+        method: "POST",
+        body: "{}",
+      })
+      return { dmEventId: "enc-1" }
+    })
     const serviceWithEnc = new XWriteService({
-      authManager,
+      authManager: encAuthManager,
       confirmWriteAction: async () => true,
       encryptedDmExecutor: {
-        sendEncryptedDM: vi.fn(async () => ({ dmEventId: "enc-1" })),
+        sendEncryptedDM: sendEncryptedDMSpy,
       },
     })
     expect(serviceWithEnc.getCapabilities().encryptedDmSupported).toBe(true)
@@ -503,7 +523,83 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({ code: "x_dm_pin_required" })
 
+    const encReceipt = await serviceWithEnc.execute({
+      proposalId: "prop-enc-1",
+      action: "send_dm",
+      recipientHandle: "@bob",
+      text: "Encrypted message",
+      encryptedDm: true,
+      localDmPin: DM_PIN_SECRET,
+    })
+    expect(encReceipt.dmEventId).toBe("enc-1")
+    expect(promptSpy).toHaveBeenCalledTimes(1)
+    expect(encFetchSpy).toHaveBeenCalledTimes(1)
+
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("blocks proposal replay on uncertain 200 responses, rejects >4 media IDs, and logs ledger persistence failures", async () => {
+    const fetchSpy = vi.fn(
+      async () => new Response(JSON.stringify({ data: {} }), { status: 200 })
+    )
+    const authManager = makeSeededAuthManager({
+      fetchImpl: fetchSpy as unknown as XLocalAuthFetch,
+    })
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+    })
+
+    // Reject >4 media IDs instead of silently dropping the 5th attachment
+    await expect(
+      service.execute({
+        proposalId: "prop-media-cap",
+        action: "create_post",
+        text: "Too many attachments",
+        mediaIds: ["1", "2", "3", "4", "5"],
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // HTTP 200 without postId throws x_api_error AND keeps proposalId marked in
+    // ledger so retrying never risks a duplicate post
+    await expect(
+      service.execute({
+        proposalId: "prop-uncertain-1",
+        action: "create_post",
+        text: "Ambiguous outcome",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    await expect(
+      service.execute({
+        proposalId: "prop-uncertain-1",
+        action: "create_post",
+        text: "Ambiguous outcome",
+      })
+    ).rejects.toMatchObject({ code: "already_executed" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Ledger persistence failure is logged instead of silently swallowed
+    const logSpy = vi.fn()
+    const badPath = join(makeTempDir(), "not-a-dir")
+    // Create a file at badPath so treating badPath/ledger.json as a nested file fails
+    const fs = await import("node:fs")
+    fs.writeFileSync(badPath, "blocker", "utf8")
+    const failingLedger = new FileXWriteProposalLedger(
+      join(badPath, "ledger.json"),
+      logSpy
+    )
+    failingLedger.record({
+      proposalId: "prop-fail-disk",
+      receipt: { action: "create_post", postId: "1" },
+      executedAt: new Date().toISOString(),
+    })
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Failed to persist X write proposal ledger"),
+      expect.anything()
+    )
   })
 
   it("aborts in-flight X writes immediately on disconnect and redacts cookies, PIN, and DM text from errors/logs", async () => {

@@ -249,12 +249,29 @@ export function defaultDesktopXWriteAdapter(): XWriteBridgeAdapter {
     async getStatus(): Promise<XLocalStatus> {
       const res = await xLocalAuthClient.status()
       if (res.ok) return res.value
+      if (res.code === "requires_desktop") {
+        return {
+          supported: false,
+          platform: "unsupported",
+          connected: false,
+          vaultAvailable: false,
+          storageBackend: "requires_desktop",
+          pendingAuth: false,
+          userPresenceSupported: false,
+          account: null,
+          connectedAt: null,
+          policy: {
+            requireUserPresence: false,
+            writeApprovalMode: "always_ask",
+          },
+        }
+      }
       return {
-        supported: false,
-        platform: "unsupported",
+        supported: true,
+        platform: "desktop",
         connected: false,
         vaultAvailable: false,
-        storageBackend: "requires_desktop",
+        storageBackend: "unavailable",
         pendingAuth: false,
         userPresenceSupported: false,
         account: null,
@@ -309,8 +326,9 @@ function scrubSecrets(
 ): string {
   let out = message
   for (const s of secrets) {
-    if (s && s.length >= 3) {
-      out = out.split(s).join("[REDACTED]")
+    const secret = s?.trim()
+    if (secret) {
+      out = out.split(secret).join("[REDACTED]")
     }
   }
   return out
@@ -355,7 +373,7 @@ function defaultMessageForCode(code: XWriteErrorCode): string {
     case "cancelled":
       return "X action stopped because your local X connection was closed or disconnected."
     case "x_dm_pin_required":
-      return "Enter your X DM PIN (4 or more digits) on this computer. Your PIN never leaves your device."
+      return "Enter your X DM PIN (4 to 16 digits) on this computer. Your PIN never leaves your device."
     case "x_dm_encrypted_protocol_required":
       return "X's encrypted DM protocol requires X's end-to-end encrypted session with your PIN. Open X directly so this message is never downgraded to plaintext."
     default:
