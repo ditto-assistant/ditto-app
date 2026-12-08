@@ -770,8 +770,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const currentActivePlan = activePlan()
     if (currentActivePlan) return currentActivePlan
 
+    // Like isCurrentPlan: Android resolves its current plan from the active Play
+    // product, never from sandbox (license-tester) test-plan state.
     const currentTestV5Key = testV5PlanKey()
     if (
+      !isAndroid &&
       (hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
         !!currentTestV5Key) &&
       !hasSubscription()
