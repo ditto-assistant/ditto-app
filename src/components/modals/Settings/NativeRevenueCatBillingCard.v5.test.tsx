@@ -1339,4 +1339,129 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
       })
     )
   })
+
+  it("omits oldProductIdentifier on Android when resuming an ending Play subscription for the same plan", async () => {
+    mocks.platform = "android"
+    vi.stubEnv("VITE_REVENUECAT_GOOGLE_API_KEY", "goog_test_key")
+    resetRevenueCatPurchasesForTests()
+
+    const playPlusPackage = {
+      identifier: "plus_monthly",
+      offeringIdentifier: "v5_default",
+      packageType: "MONTHLY",
+      product: {
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        identifier: "ditto_v5_plus_monthly:monthly",
+        introPrice: null,
+        price: 19.0,
+        priceString: "$19.00",
+        subscriptionPeriod: "P1M",
+        title: "Ditto Plus (Ditto)",
+      },
+    }
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          availablePackages: [playPlusPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockResolvedValue({
+      productIdentifier: "ditto_v5_plus_monthly:monthly",
+      customerInfo: {
+        activeSubscriptions: ["ditto_v5_plus_monthly:monthly"],
+        allPurchasedProductIdentifiers: ["ditto_v5_plus_monthly:monthly"],
+        entitlements: {
+          active: {
+            v5_plus: { productIdentifier: "ditto_v5_plus_monthly:monthly" },
+          },
+          all: {},
+          verification: "NOT_REQUESTED",
+        },
+        managementURL: null,
+        nonSubscriptionTransactions: [],
+        subscriptionsByProductIdentifier: {
+          "ditto_v5_plus_monthly:monthly": { willRenew: true },
+        },
+      },
+    })
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      active: true,
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planKey: "solo",
+      planTier: 0,
+      planVersion: "2026_10_actual_usage_v5",
+      productId: "ditto_v5_plus_monthly:monthly",
+      subscriptionStatus: "active",
+    })
+    mocks.userQuery.refetch.mockResolvedValue({
+      data: {
+        balance: 0,
+        billingProvider: "revenuecat",
+        cancelAtPeriodEnd: false,
+        planTier: 0,
+        subscriptionStatus: "active",
+      },
+    })
+    mocks.billingResourcesQuery.refetch.mockResolvedValue({
+      data: makeV5ResourceSnapshot("solo"),
+    })
+    mocks.userQuery.data = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: true,
+      planTier: 0,
+      subscriptionStatus: "active",
+    }
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("solo")
+    // Active subscription reported as bare product ID while target package carries `:monthly`.
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_v5_plus_monthly"],
+      entitlements: {
+        active: {
+          v5_plus: { productIdentifier: "ditto_v5_plus_monthly" },
+        },
+      },
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_v5_plus_monthly: { willRenew: false },
+      },
+    }
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus_monthly:ditto_v5_plus_monthly:monthly",
+        packageIdentifier: "plus_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.0,
+        priceText: "$19.00",
+        productId: "ditto_v5_plus_monthly:monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Resume subscription/i })
+    )
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.purchases.purchasePackage).toHaveBeenCalledWith({
+        aPackage: playPlusPackage,
+      })
+    )
+  })
 })

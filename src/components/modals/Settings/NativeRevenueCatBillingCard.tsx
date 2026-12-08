@@ -1251,13 +1251,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         }
       }
 
+      const resumingCurrentPlan = isCurrentPlan(plan) && isPlanEnding(plan)
       let currentActiveProductId: string | null = null
-      if (isAndroid) {
+      if (isAndroid && !resumingCurrentPlan) {
         const activeIds = (displayCustomerInfo()?.activeSubscriptions ?? [])
           .map((id) => id.trim())
           .filter(Boolean)
         if (activeIds.length === 1) {
-          currentActiveProductId = activeIds[0]!
+          const activeId = activeIds[0]!
+          if (!revenueCatProductIdsMatch(activeId, plan.productId)) {
+            currentActiveProductId = activeId
+          }
         } else if (activeIds.length > 1) {
           const currentProductId = currentPlan()?.productId?.trim() || null
           const matched = currentProductId
@@ -1266,7 +1270,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               )
             : []
           if (matched.length === 1) {
-            currentActiveProductId = matched[0]!
+            if (!revenueCatProductIdsMatch(matched[0]!, plan.productId)) {
+              currentActiveProductId = matched[0]!
+            }
           } else {
             throw new Error(
               "Multiple Google Play subscriptions are active on this account. Manage plan changes directly in Google Play Subscriptions."
