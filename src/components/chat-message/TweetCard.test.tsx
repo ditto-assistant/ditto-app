@@ -611,6 +611,70 @@ describe("TweetCard", () => {
     })
     expect(document.querySelector("[data-tweet-send]")).toBeNull()
     expect(onSubmitDraft).toHaveBeenCalledTimes(1)
+
+    // 3. Remounting the card with the same draftId preserves the uncertain-send
+    // lock across same-tab reloads so it cannot re-submit until checked.
+    cleanup()
+    const onSubmitAfterReload = vi.fn()
+    const onCheckAfterReload = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "not_sent" as const })
+    render(() => (
+      <TweetDraftCard
+        proposal={proposal}
+        onSubmitDraft={onSubmitAfterReload}
+        onCheckAttemptStatus={onCheckAfterReload}
+      />
+    ))
+    expect(document.querySelector("[data-tweet-send]")).toBeNull()
+    expect(screen.getByText(/Check X before retrying/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /Check again/i }))
+    await waitFor(() => {
+      expect(onCheckAfterReload).toHaveBeenCalledWith(
+        "draft-remount-and-fail-closed-1"
+      )
+    })
+    await waitFor(() => {
+      expect(document.querySelector("[data-tweet-send]")).toBeTruthy()
+    })
+    expect(onSubmitAfterReload).not.toHaveBeenCalled()
+    sessionStorage.clear()
+  })
+
+  it("resets standalone draft text when proposal draftId changes without overwriting the new draft's saved text", () => {
+    sessionStorage.clear()
+    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Saved edit for A")
+    sessionStorage.setItem("ditto:tweet-draft:draft-b", "Saved edit for B")
+
+    const makeDraft = (
+      draftId: string,
+      text: string
+    ): TweetDraftCardProposal => ({
+      kind: "tweet_draft_card",
+      draftId,
+      action: "post",
+      text,
+      account: "@heyditto",
+      media: [],
+      status: "draft",
+    })
+
+    const [proposal, setProposal] = createSignal(makeDraft("draft-a", "Base A"))
+    render(() => <TweetDraftCard proposal={proposal()} />)
+
+    const textarea = () =>
+      document.querySelector("textarea[data-tweet-text]") as HTMLTextAreaElement
+    expect(textarea().value).toBe("Saved edit for A")
+
+    setProposal(makeDraft("draft-b", "Base B"))
+    flush()
+    expect(textarea().value).toBe("Saved edit for B")
+    expect(sessionStorage.getItem("ditto:tweet-draft:draft-b")).toBe(
+      "Saved edit for B"
+    )
+    expect(sessionStorage.getItem("ditto:tweet-draft:draft-a")).toBe(
+      "Saved edit for A"
+    )
     sessionStorage.clear()
   })
 

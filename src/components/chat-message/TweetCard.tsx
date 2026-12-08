@@ -1170,44 +1170,98 @@ export const TweetDraftCard: Component<{
   >
 }> = (props) => {
   const t = useT()
-  const draftStorageKey = () => `ditto:tweet-draft:${props.proposal.draftId}`
-  const readStoredDraft = (): string | undefined => {
+  const draftKeyFor = (id: string) => `ditto:tweet-draft:${id}`
+  const uncertainKeyFor = (id: string) =>
+    `ditto:tweet-draft:${id}:attempt-uncertain`
+  const readStoredDraft = (id: string): string | undefined => {
     try {
       return typeof sessionStorage !== "undefined"
-        ? (sessionStorage.getItem(draftStorageKey()) ?? undefined)
+        ? (sessionStorage.getItem(draftKeyFor(id)) ?? undefined)
         : undefined
     } catch {
       return undefined
     }
   }
-  const [draftText, setDraftText] = createSignal<string | undefined>(
-    readStoredDraft()
+  const readStoredAttemptUncertain = (id: string): boolean => {
+    try {
+      return (
+        typeof sessionStorage !== "undefined" &&
+        sessionStorage.getItem(uncertainKeyFor(id)) === "true"
+      )
+    } catch {
+      return false
+    }
+  }
+  const writeStoredDraft = (id: string, value: string | undefined) => {
+    try {
+      if (typeof sessionStorage === "undefined") return
+      if (value === undefined) sessionStorage.removeItem(draftKeyFor(id))
+      else sessionStorage.setItem(draftKeyFor(id), value)
+    } catch {
+      // Keep editing available when session storage is unavailable.
+    }
+  }
+  const writeStoredAttemptUncertain = (id: string, uncertain: boolean) => {
+    try {
+      if (typeof sessionStorage === "undefined") return
+      if (uncertain) sessionStorage.setItem(uncertainKeyFor(id), "true")
+      else sessionStorage.removeItem(uncertainKeyFor(id))
+    } catch {
+      // Keep state transitions available when session storage is unavailable.
+    }
+  }
+  const clearStoredDraftState = (id: string) => {
+    writeStoredDraft(id, undefined)
+    writeStoredAttemptUncertain(id, false)
+  }
+
+  const initialId = props.proposal.draftId
+  const initialUncertain = readStoredAttemptUncertain(initialId)
+  const [draftText, setDraftTextSignal] = createSignal<string | undefined>(
+    readStoredDraft(initialId)
   )
+  const [attemptUncertain, setAttemptUncertainSignal] =
+    createSignal(initialUncertain)
   const [status, setStatus] = createSignal<TweetCardStatus>(
-    props.proposal.status
+    initialUncertain ? "failed" : props.proposal.status
   )
   const [result, setResult] = createSignal<unknown>(undefined)
-  const [errorText, setErrorText] = createSignal("")
-  const [attemptUncertain, setAttemptUncertain] = createSignal(false)
+  const [errorText, setErrorText] = createSignal(
+    initialUncertain
+      ? t(msg("Couldn't confirm this post on X. Check X before retrying."))
+      : ""
+  )
   const [checkingAttempt, setCheckingAttempt] = createSignal(false)
 
+  const setDraftText = (value: string | undefined) => {
+    setDraftTextSignal(value)
+    writeStoredDraft(props.proposal.draftId, value)
+  }
+  const setAttemptUncertain = (
+    uncertain: boolean,
+    id = props.proposal.draftId
+  ) => {
+    setAttemptUncertainSignal(uncertain)
+    writeStoredAttemptUncertain(id, uncertain)
+  }
+
+  let loadedDraftId = initialId
   createEffect(
-    () => [draftStorageKey(), draftText(), status()] as const,
-    ([key, draft, currentStatus]) => {
-      try {
-        if (typeof sessionStorage === "undefined") return
-        if (
-          draft === undefined ||
-          currentStatus === "sent" ||
-          currentStatus === "discarded"
-        ) {
-          sessionStorage.removeItem(key)
-        } else {
-          sessionStorage.setItem(key, draft)
-        }
-      } catch {
-        // Keep editing available when session storage is unavailable.
-      }
+    () => [props.proposal.draftId, props.proposal.status] as const,
+    ([nextId, nextProposalStatus]) => {
+      if (nextId === loadedDraftId) return
+      loadedDraftId = nextId
+      const uncertain = readStoredAttemptUncertain(nextId)
+      setDraftTextSignal(readStoredDraft(nextId))
+      setAttemptUncertainSignal(uncertain)
+      setStatus(uncertain ? "failed" : nextProposalStatus)
+      setResult(undefined)
+      setErrorText(
+        uncertain
+          ? t(msg("Couldn't confirm this post on X. Check X before retrying."))
+          : ""
+      )
+      setCheckingAttempt(false)
     }
   )
 
@@ -1280,12 +1334,13 @@ export const TweetDraftCard: Component<{
       setStatus("failed")
       return
     }
+    const submitDraftId = props.proposal.draftId
     const text = (draftText() ?? props.proposal.text).trim()
     setStatus("sending")
     setErrorText("")
     void props
       .onSubmitDraft({
-        draftId: props.proposal.draftId,
+        draftId: submitDraftId,
         action: props.proposal.action,
         text,
         account: normalizeXHandle(props.proposal.account),
@@ -1295,21 +1350,29 @@ export const TweetDraftCard: Component<{
       })
       .then((res) => {
         if (res.ok) {
-          setAttemptUncertain(false)
+          clearStoredDraftState(submitDraftId)
+          if (props.proposal.draftId !== submitDraftId) return
+          setAttemptUncertainSignal(false)
           setResult(res.result)
           setStatus("sent")
         } else {
           // Fail closed: only an explicit confirmedNotSent === true may unlock
           // a retry without checking authoritative status first.
-          setAttemptUncertain(res.confirmedNotSent !== true)
+          const uncertain = res.confirmedNotSent !== true
+          writeStoredAttemptUncertain(submitDraftId, uncertain)
+          if (props.proposal.draftId !== submitDraftId) return
+          setAttemptUncertainSignal(uncertain)
           setErrorText(res.error)
           setStatus("failed")
         }
       })
       .catch(() => {
         // Lost confirmation: the post may already have been published on X.
-        // Lock retries until an authoritative lookup proves it was not sent.
-        setAttemptUncertain(true)
+        // Lock retries across remounts/reloads until an authoritative lookup
+        // proves it was not sent.
+        writeStoredAttemptUncertain(submitDraftId, true)
+        if (props.proposal.draftId !== submitDraftId) return
+        setAttemptUncertainSignal(true)
         setErrorText(
           t(msg("Couldn't confirm this post on X. Check X before retrying."))
         )
@@ -1324,31 +1387,40 @@ export const TweetDraftCard: Component<{
       return
     }
     if (!props.onCheckAttemptStatus || checkingAttempt()) return
+    const checkDraftId = props.proposal.draftId
     setCheckingAttempt(true)
     void props
-      .onCheckAttemptStatus(props.proposal.draftId)
+      .onCheckAttemptStatus(checkDraftId)
       .then((checked) => {
         if (checked.status === "sent") {
-          setAttemptUncertain(false)
+          clearStoredDraftState(checkDraftId)
+          if (props.proposal.draftId !== checkDraftId) return
+          setAttemptUncertainSignal(false)
           setErrorText("")
           setResult(checked.result)
           setStatus("sent")
         } else if (checked.status === "not_sent") {
-          setAttemptUncertain(false)
+          writeStoredAttemptUncertain(checkDraftId, false)
+          if (props.proposal.draftId !== checkDraftId) return
+          setAttemptUncertainSignal(false)
           setErrorText("")
           setStatus("pending_approval")
         } else {
+          if (props.proposal.draftId !== checkDraftId) return
           setErrorText(
             t(msg("Couldn't confirm this post on X. Check X before retrying."))
           )
         }
       })
       .catch(() => {
+        if (props.proposal.draftId !== checkDraftId) return
         setErrorText(
           t(msg("Couldn't confirm this post on X. Check X before retrying."))
         )
       })
-      .finally(() => setCheckingAttempt(false))
+      .finally(() => {
+        if (props.proposal.draftId === checkDraftId) setCheckingAttempt(false)
+      })
   }
 
   return (
@@ -1366,7 +1438,11 @@ export const TweetDraftCard: Component<{
       localSessionConnected={props.localSessionConnected}
       xLocalStatus={props.xLocalStatus}
       onSend={handleSend}
-      onDiscard={() => setStatus("discarded")}
+      onDiscard={() => {
+        clearStoredDraftState(props.proposal.draftId)
+        setAttemptUncertainSignal(false)
+        setStatus("discarded")
+      }}
       onReload={
         !attemptUncertain() || props.onCheckAttemptStatus
           ? handleReload
