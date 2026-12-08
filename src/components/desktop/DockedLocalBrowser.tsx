@@ -29,7 +29,9 @@ import {
   DOCKED_BROWSER_MIN_WIDTH,
   dockedBrowserInitialUrl,
   dockedBrowserOpen,
+  dockedBrowserOpenRequest,
   dockedBrowserWidth,
+  persistDockedBrowserWidth,
   setDockedBrowserPending,
   setDockedBrowserWidth,
 } from "@/lib/dockedBrowserState"
@@ -93,6 +95,7 @@ export default function DockedLocalBrowser() {
   let urlInputRef: HTMLInputElement | undefined
   const tabButtonRefs = new Map<string, HTMLButtonElement>()
   let lastReportedRect: DesktopLocalBrowserDockRect | null = null
+  let lastHandledOpenRequest = 0
   let resizeStartX = 0
   let resizeStartWidth = untrack(dockedBrowserWidth)
 
@@ -398,7 +401,7 @@ export default function DockedLocalBrowser() {
   const updateResize = (event: PointerEvent) => {
     if (!resizing()) return
     const delta = resizeStartX - event.clientX
-    setDockedBrowserWidth(resizeStartWidth + delta)
+    setDockedBrowserWidth(resizeStartWidth + delta, { persist: false })
     pushStageRect()
   }
 
@@ -408,8 +411,36 @@ export default function DockedLocalBrowser() {
     if (!resizing()) return
     setResizing(false)
     event.currentTarget.releasePointerCapture?.(event.pointerId)
+    persistDockedBrowserWidth(dockedBrowserWidth())
     pushStageRect(true)
   }
+
+  const handleResizerKeyDown = (event: KeyboardEvent) => {
+    const step = event.shiftKey ? 64 : 16
+    if (event.key === "ArrowLeft") {
+      setDockedBrowserWidth(dockedBrowserWidth() + step)
+    } else if (event.key === "ArrowRight") {
+      setDockedBrowserWidth(dockedBrowserWidth() - step)
+    } else if (event.key === "Home") {
+      setDockedBrowserWidth(DOCKED_BROWSER_MIN_WIDTH)
+    } else if (event.key === "End") {
+      setDockedBrowserWidth(clampDockedBrowserWidth(Number.MAX_SAFE_INTEGER))
+    } else {
+      return
+    }
+    event.preventDefault()
+    pushStageRect(true)
+  }
+
+  createEffect(
+    () => (isVisible() ? dockedBrowserOpenRequest() : 0),
+    (requestSeq) => {
+      if (requestSeq > 0 && requestSeq !== lastHandledOpenRequest) {
+        lastHandledOpenRequest = requestSeq
+        void openOrReopenDocked(untrack(dockedBrowserInitialUrl))
+      }
+    }
+  )
 
   onSettled(() => {
     const browserApi = api()
@@ -428,7 +459,9 @@ export default function DockedLocalBrowser() {
     }
 
     const onWindowResize = () => {
-      setDockedBrowserWidth(clampDockedBrowserWidth(dockedBrowserWidth()))
+      setDockedBrowserWidth(clampDockedBrowserWidth(dockedBrowserWidth()), {
+        persist: false,
+      })
       pushStageRect(true)
     }
     window.addEventListener("resize", onWindowResize)
@@ -440,8 +473,6 @@ export default function DockedLocalBrowser() {
       observer.observe(stageRef)
       cleanups.push(() => observer?.disconnect())
     }
-
-    void openOrReopenDocked(dockedBrowserInitialUrl())
 
     return () => {
       void browserApi.dockSetInputFocus?.(false)?.catch(() => {})
@@ -476,13 +507,16 @@ export default function DockedLocalBrowser() {
         data-testid="docked-local-browser"
       >
         <div
-          class="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize hover:bg-primary/25"
+          class="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize hover:bg-primary/25 focus-visible:bg-primary/40 focus-visible:outline-none"
           role="separator"
           aria-orientation="vertical"
           aria-label={t(msg("Resize docked browser"))}
           aria-valuemin={DOCKED_BROWSER_MIN_WIDTH}
+          aria-valuemax={clampDockedBrowserWidth(Number.MAX_SAFE_INTEGER)}
           aria-valuenow={dockedBrowserWidth()}
+          tabindex={0}
           data-testid="docked-browser-resizer"
+          onKeyDown={handleResizerKeyDown}
           onPointerDown={beginResize}
           onPointerMove={updateResize}
           onPointerUp={finishResize}
@@ -504,6 +538,9 @@ export default function DockedLocalBrowser() {
                 const isActive = () =>
                   tab.targetId === dockStatus()?.activeTargetId || tab.active
                 const label = () => formatTabLabel(tab, t(msg("New Tab")))
+                onCleanup(() => {
+                  tabButtonRefs.delete(tab.targetId)
+                })
                 return (
                   <div
                     class={`group flex max-w-[180px] min-w-[96px] shrink-0 items-center gap-0.5 rounded-md border px-1.5 py-1 text-xs transition-colors ${
@@ -515,11 +552,6 @@ export default function DockedLocalBrowser() {
                     <button
                       ref={(el) => {
                         tabButtonRefs.set(tab.targetId, el)
-                        onCleanup(() => {
-                          if (tabButtonRefs.get(tab.targetId) === el) {
-                            tabButtonRefs.delete(tab.targetId)
-                          }
-                        })
                       }}
                       type="button"
                       role="tab"

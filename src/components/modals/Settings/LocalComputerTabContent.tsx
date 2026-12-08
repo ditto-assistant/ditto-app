@@ -190,12 +190,15 @@ const LocalComputerTabContent: Component = () => {
       localBrowserStatus()?.dockEnabled ??
       true
   )
-  const isLocalBrowserBusy = createMemo(
-    () =>
+  const isLocalBrowserBusy = createMemo(() => {
+    const mode = localBrowserDockStatus()?.mode
+    return (
       localBrowserBusy() ||
       dockedBrowserPending() ||
-      localBrowserDockStatus()?.mode === "docking"
-  )
+      mode === "docking" ||
+      mode === "undocking"
+    )
+  })
 
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
@@ -209,7 +212,10 @@ const LocalComputerTabContent: Component = () => {
     }
     if (dockRes.status === "fulfilled" && dockRes.value?.ok) {
       setLocalBrowserDockStatus(dockRes.value.value)
-      if (dockRes.value.value.mode !== "docking") {
+      if (
+        dockRes.value.value.mode !== "docking" &&
+        dockRes.value.value.mode !== "undocking"
+      ) {
         setDockedBrowserPending(false)
       }
     }
@@ -447,7 +453,7 @@ const LocalComputerTabContent: Component = () => {
         cleanups.push(
           d.localBrowser.onDockStatus((next) => {
             setLocalBrowserDockStatus(next)
-            if (next.mode !== "docking") {
+            if (next.mode !== "docking" && next.mode !== "undocking") {
               setDockedBrowserPending(false)
             }
           })

@@ -4,26 +4,6 @@ const DOCKED_BROWSER_WIDTH_KEY = "ditto.desktop.dockedBrowserWidth"
 export const DOCKED_BROWSER_MIN_WIDTH = 380
 export const DOCKED_BROWSER_DEFAULT_WIDTH = 620
 
-function loadInitialWidth(): number {
-  if (typeof window === "undefined") return DOCKED_BROWSER_DEFAULT_WIDTH
-  try {
-    const raw = window.localStorage.getItem(DOCKED_BROWSER_WIDTH_KEY)
-    const parsed = raw ? Number(raw) : NaN
-    if (Number.isFinite(parsed) && parsed >= DOCKED_BROWSER_MIN_WIDTH) {
-      return Math.round(parsed)
-    }
-  } catch {
-    // Ignore storage read failures in restricted environments.
-  }
-  return DOCKED_BROWSER_DEFAULT_WIDTH
-}
-
-const [dockedBrowserOpen, setDockedBrowserOpen] = createSignal(false)
-const [dockedBrowserInitialUrl, setDockedBrowserInitialUrl] = createSignal("")
-const [dockedBrowserPending, setDockedBrowserPending] = createSignal(false)
-const [dockedBrowserWidth, setDockedBrowserWidthSignal] =
-  createSignal<number>(loadInitialWidth())
-
 export function clampDockedBrowserWidth(
   width: number,
   viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280
@@ -38,9 +18,31 @@ export function clampDockedBrowserWidth(
   )
 }
 
-export function setDockedBrowserWidth(width: number): void {
+function loadInitialWidth(): number {
+  if (typeof window === "undefined") return DOCKED_BROWSER_DEFAULT_WIDTH
+  try {
+    const raw = window.localStorage.getItem(DOCKED_BROWSER_WIDTH_KEY)
+    const parsed = raw ? Number(raw) : NaN
+    if (Number.isFinite(parsed) && parsed >= DOCKED_BROWSER_MIN_WIDTH) {
+      return clampDockedBrowserWidth(Math.round(parsed))
+    }
+  } catch {
+    // Ignore storage read failures in restricted environments.
+  }
+  return clampDockedBrowserWidth(DOCKED_BROWSER_DEFAULT_WIDTH)
+}
+
+const [dockedBrowserOpen, setDockedBrowserOpen] = createSignal(false)
+const [dockedBrowserInitialUrl, setDockedBrowserInitialUrl] = createSignal("")
+const [dockedBrowserPending, setDockedBrowserPending] = createSignal(false)
+const [dockedBrowserOpenRequest, setDockedBrowserOpenRequest] = createSignal(0)
+const [dockedBrowserWidth, setDockedBrowserWidthSignal] =
+  createSignal<number>(loadInitialWidth())
+
+export function persistDockedBrowserWidth(
+  width = dockedBrowserWidth()
+): void {
   const clamped = clampDockedBrowserWidth(width)
-  setDockedBrowserWidthSignal(clamped)
   try {
     window.localStorage.setItem(DOCKED_BROWSER_WIDTH_KEY, String(clamped))
   } catch {
@@ -48,9 +50,21 @@ export function setDockedBrowserWidth(width: number): void {
   }
 }
 
+export function setDockedBrowserWidth(
+  width: number,
+  options: { persist?: boolean } = {}
+): void {
+  const clamped = clampDockedBrowserWidth(width)
+  setDockedBrowserWidthSignal(clamped)
+  if (options.persist !== false) {
+    persistDockedBrowserWidth(clamped)
+  }
+}
+
 export function openDockedBrowser(initialUrl = ""): void {
   setDockedBrowserInitialUrl(initialUrl.trim())
   setDockedBrowserOpen(true)
+  setDockedBrowserOpenRequest((n) => n + 1)
 }
 
 export function closeDockedBrowser(): void {
@@ -62,6 +76,7 @@ export function closeDockedBrowser(): void {
 export {
   dockedBrowserInitialUrl,
   dockedBrowserOpen,
+  dockedBrowserOpenRequest,
   dockedBrowserPending,
   dockedBrowserWidth,
   setDockedBrowserPending,

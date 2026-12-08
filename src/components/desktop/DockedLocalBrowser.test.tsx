@@ -375,5 +375,33 @@ describe("DockedLocalBrowser", () => {
       expect(mocks.toastError).toHaveBeenCalledWith("Chrome refused to close.")
       expect(screen.getByTestId("docked-local-browser")).toBeInTheDocument()
     })
+
+    // Separator is keyboard-operable (ArrowLeft widens, Home jumps to min).
+    const resizer = screen.getByTestId("docked-browser-resizer")
+    expect(resizer.getAttribute("tabindex")).toBe("0")
+    const beforeWidth = Number(resizer.getAttribute("aria-valuenow"))
+    fireEvent.keyDown(resizer, { key: "ArrowLeft" })
+    flush()
+    expect(Number(resizer.getAttribute("aria-valuenow"))).toBeGreaterThan(
+      beforeWidth
+    )
+
+    // Re-calling openDockedBrowser while mounted in closed_by_user re-triggers dockOpen.
+    api.emitDockStatus(
+      makeDockStatus({
+        mode: "closed_by_user",
+        docked: false,
+        tabs: [],
+        userClosedAt: Date.now(),
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("docked-browser-closed-card")
+      ).toBeInTheDocument()
+    )
+    openDockedBrowser()
+    flush()
+    await waitFor(() => expect(api.dockOpen).toHaveBeenCalledTimes(2))
   })
 })

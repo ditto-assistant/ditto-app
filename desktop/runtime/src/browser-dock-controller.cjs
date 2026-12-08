@@ -49,7 +49,7 @@ function normalizeOmniboxInput(raw) {
     const rest = schemeMatch[2] || "";
     const looksLikeHostPort =
       !rest.startsWith("//") &&
-      /^\d+(?:\/.*)?$/.test(rest) &&
+      /^\d+(?:[/?#].*)?$/.test(rest) &&
       (schemeMatch[1].toLowerCase() === "localhost" ||
         schemeMatch[1].includes("."));
 
@@ -72,7 +72,7 @@ function normalizeOmniboxInput(raw) {
 
   // Hostname / IP / localhost without scheme (no whitespace).
   const isLocalHost =
-    /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/.*)?$/i.test(trimmed);
+    /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#].*)?$/i.test(trimmed);
   const looksLikeDomain =
     !/\s/.test(trimmed) &&
     /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/.test(trimmed);
@@ -327,7 +327,7 @@ class DockController {
     this.logError = typeof logError === "function" ? logError : () => {};
 
     this.dockEnabled = this._loadDockPreference();
-    this.mode = "idle"; // "idle" | "docking" | "docked" | "undocked" | "closed_by_user" | "error"
+    this.mode = "idle"; // "idle" | "docking" | "docked" | "undocking" | "undocked" | "closed_by_user" | "error"
     this.chromeWindowId = null;
     this.contentRect = null;
     this.lastAppliedBounds = null;
@@ -745,6 +745,7 @@ class DockController {
       return this.status();
     } catch (err) {
       if (gen === this.dockGeneration) {
+        this._detachCdpListeners();
         this.mode = "error";
         this.lastError = err instanceof Error ? err.message : String(err);
         this._emitChange();
@@ -775,6 +776,8 @@ class DockController {
     this.pendingSync = false;
     this.pendingForce = false;
     this.pendingStateOp = null;
+    this.mode = "undocking";
+    this._emitChange();
 
     if (persistPreference && this.dockEnabled) {
       this.dockEnabled = false;
@@ -888,8 +891,12 @@ class DockController {
     }
     if (this.mode !== "docked" && this.mode !== "docking") return
 
-    // Pausing automation disconnects the CDP driver without closing Chrome.
-    if (rtStatus.automationPaused === true && rtStatus.state !== "crashed") {
+    // Pausing automation disconnects the CDP driver without closing Chrome,
+    // and relaunching emits a transient non-running "starting" status.
+    if (
+      (rtStatus.automationPaused === true && rtStatus.state !== "crashed") ||
+      rtStatus.state === "starting"
+    ) {
       return
     }
 
@@ -1020,7 +1027,7 @@ class DockController {
     }
   }
 
-  async _drainSyncQueue() {
+  async _drainSyncQueue({ ignoreThrottle = false } = {}) {
     if (this.disposed || this.syncInFlight) return;
     const run = (async () => {
       while (!this.disposed && this.mode === "docked") {
@@ -1061,6 +1068,15 @@ class DockController {
         }
 
         if (!this.pendingSync || this.hostMinimized) {
+          break;
+        }
+        const elapsed = this.now() - this.lastSyncAt;
+        if (
+          !ignoreThrottle &&
+          !this.pendingForce &&
+          this.syncThrottleMs > 0 &&
+          elapsed < this.syncThrottleMs
+        ) {
           break;
         }
         const force = this.pendingForce;
@@ -1249,7 +1265,7 @@ class DockController {
       await this.syncInFlight;
     }
     if (this.pendingStateOp !== null || (this.pendingSync && !this.hostMinimized)) {
-      await this._drainSyncQueue();
+      await this._drainSyncQueue({ ignoreThrottle: true });
     }
     if (this.syncInFlight) {
       await this.syncInFlight;

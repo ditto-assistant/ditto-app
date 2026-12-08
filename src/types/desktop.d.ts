@@ -962,6 +962,7 @@ export type DesktopLocalBrowserDockMode =
   | "idle"
   | "docking"
   | "docked"
+  | "undocking"
   | "undocked"
   | "closed_by_user"
   | "error"

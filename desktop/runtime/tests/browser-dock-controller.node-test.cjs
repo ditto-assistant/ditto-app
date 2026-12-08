@@ -264,7 +264,9 @@ test("normalizeOmniboxInput handles URLs, bare domains, localhost, searches, and
   assert.equal(normalizeOmniboxInput("https://github.com/ditto-assistant"), "https://github.com/ditto-assistant");
   assert.equal(normalizeOmniboxInput("about:blank"), "about:blank");
   assert.equal(normalizeOmniboxInput("github.com/ditto"), "https://github.com/ditto");
+  assert.equal(normalizeOmniboxInput("example.com:8080?tab=1"), "https://example.com:8080/?tab=1");
   assert.equal(normalizeOmniboxInput("localhost:3000/app"), "http://localhost:3000/app");
+  assert.equal(normalizeOmniboxInput("localhost:3000#top"), "http://localhost:3000/#top");
   assert.equal(normalizeOmniboxInput("127.0.0.1:8080"), "http://127.0.0.1:8080/");
   assert.equal(
     normalizeOmniboxInput("solid js signals"),
@@ -693,7 +695,7 @@ test("DockController handles error transitions, paused automation, host window c
     windowState: "normal",
   });
 
-  // Pausing automation without crashing must not mark Chrome closed_by_user.
+  // Pausing automation or transient "starting" status must not mark Chrome closed_by_user.
   dock.handleRuntimeStatusChange({
     running: false,
     state: "paused",
@@ -702,13 +704,25 @@ test("DockController handles error transitions, paused automation, host window c
     error: "",
   });
   assert.equal(dock.status().mode, "docked");
+  dock.handleRuntimeStatusChange({
+    running: false,
+    state: "starting",
+    automationPaused: false,
+    appMode: true,
+    error: "",
+  });
+  assert.equal(dock.status().mode, "docked");
 
-  // Failed undock relaunch transitions to error instead of leaving mode === "docked".
+  // Undocking enters "undocking" during relaunch so host moves cannot race it.
   const origRelaunch = rt.relaunch;
+  let observedModeDuringUndock = "";
   rt.relaunch = async () => {
+    observedModeDuringUndock = dock.status().mode;
+    win.emit("move");
     throw new Error("relaunch exploded");
   };
   await assert.rejects(() => dock.undock(), /relaunch exploded/);
+  assert.equal(observedModeDuringUndock, "undocking");
   assert.equal(dock.status().mode, "error");
   assert.equal(dock.status().error, "relaunch exploded");
   rt.relaunch = origRelaunch;

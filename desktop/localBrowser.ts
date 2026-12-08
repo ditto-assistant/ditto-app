@@ -202,9 +202,10 @@ export function registerLocalBrowser(
 
   const trackDockOp = <T>(promise: Promise<T>): Promise<T> => {
     activeDockOps.add(promise)
-    void promise.finally(() => {
-      activeDockOps.delete(promise)
-    })
+    void promise.then(
+      () => activeDockOps.delete(promise),
+      () => activeDockOps.delete(promise)
+    )
     return promise
   }
 
@@ -562,6 +563,19 @@ export function registerLocalBrowser(
       if (closed || !options.trustedSender(event)) {
         return { ok: false, code: "unauthorized" }
       }
+      if (
+        revoking &&
+        typeof operation === "string" &&
+        operation.startsWith("dock-") &&
+        operation !== "dock-status"
+      ) {
+        return {
+          ok: false,
+          code: "device_revoked",
+          error:
+            "Cannot use the docked browser while this device is being revoked.",
+        }
+      }
       try {
         const {
           runtime: rt,
@@ -805,36 +819,48 @@ export function registerLocalBrowser(
             return { ok: true, value: { suppressed } }
           }
           case "dock-tabs": {
-            return { ok: true, value: await dk.refreshTabs() }
+            return { ok: true, value: await trackDockOp(dk.refreshTabs()) }
           }
           case "dock-tab-new": {
             const url = typeof args[0] === "string" ? args[0] : ""
-            return { ok: true, value: await dk.newTab(url) }
+            return { ok: true, value: await trackDockOp(dk.newTab(url)) }
           }
           case "dock-tab-activate": {
             const targetId = typeof args[0] === "string" ? args[0] : ""
-            return { ok: true, value: await dk.activateTab(targetId) }
+            return {
+              ok: true,
+              value: await trackDockOp(dk.activateTab(targetId)),
+            }
           }
           case "dock-tab-close": {
             const targetId = typeof args[0] === "string" ? args[0] : ""
-            return { ok: true, value: await dk.closeTab(targetId) }
+            return {
+              ok: true,
+              value: await trackDockOp(dk.closeTab(targetId)),
+            }
           }
           case "dock-navigate": {
             const url = typeof args[0] === "string" ? args[0] : ""
             const targetId = typeof args[1] === "string" ? args[1] : ""
-            return { ok: true, value: await dk.navigate(url, targetId) }
+            return {
+              ok: true,
+              value: await trackDockOp(dk.navigate(url, targetId)),
+            }
           }
           case "dock-back": {
             const targetId = typeof args[0] === "string" ? args[0] : ""
-            return { ok: true, value: await dk.goBack(targetId) }
+            return { ok: true, value: await trackDockOp(dk.goBack(targetId)) }
           }
           case "dock-forward": {
             const targetId = typeof args[0] === "string" ? args[0] : ""
-            return { ok: true, value: await dk.goForward(targetId) }
+            return {
+              ok: true,
+              value: await trackDockOp(dk.goForward(targetId)),
+            }
           }
           case "dock-reload": {
             const targetId = typeof args[0] === "string" ? args[0] : ""
-            return { ok: true, value: await dk.reload(targetId) }
+            return { ok: true, value: await trackDockOp(dk.reload(targetId)) }
           }
           case "import-discover":
             return { ok: true, value: imp.discoverProfiles() }
