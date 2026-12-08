@@ -126,7 +126,13 @@ export const SendPresentationSchema = z.object({
   signature: z.boolean().nullish(),
   reply: z.string().nullish(),
   attachments: z.number().int().nonnegative().nullish(),
-  media: z.array(TweetMediaAttachmentSchema).nullish().catch(undefined),
+  media: z
+    .array(TweetMediaAttachmentSchema.optional().catch(undefined))
+    .transform((items) =>
+      items.filter((item): item is TweetMediaAttachment => item !== undefined)
+    )
+    .nullish()
+    .catch(undefined),
   targetPost: ToolApprovalTargetPostSchema.nullish().catch(undefined),
   targetPostId: z.string().nullish(),
   targetAuthor: z.string().nullish(),

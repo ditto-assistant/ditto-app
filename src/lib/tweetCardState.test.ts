@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { SendPresentationSchema } from "@/api/sendPresentation"
 import {
   containsSensitiveToken,
   countXWeightedChars,
@@ -182,5 +183,18 @@ describe("tweetCardState", () => {
     })
     expect(parsed?.draftId).toBe("draft-1")
     expect(parsed?.status).toBe("draft")
+
+    // Malformed media item is dropped individually without hiding valid siblings.
+    const pres = SendPresentationSchema.parse({
+      kind: "tweet_send",
+      provider: "x",
+      editable: true,
+      media: [
+        { fileName: "valid.png", mediaType: "image", sizeBytes: 1024 },
+        { fileName: "broken.png", mediaType: "image", sizeBytes: -5 },
+      ],
+    })
+    expect(pres.media).toHaveLength(1)
+    expect(pres.media?.[0]?.fileName).toBe("valid.png")
   })
 })

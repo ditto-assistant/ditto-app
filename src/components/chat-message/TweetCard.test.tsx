@@ -554,6 +554,66 @@ describe("TweetCard", () => {
     expect(onSubmitDraft).toHaveBeenCalledTimes(1)
   })
 
+  it("fails closed when onSubmitDraft returns { ok: false } without confirmedNotSent and preserves draft edits across remount", async () => {
+    sessionStorage.clear()
+    const proposal: TweetDraftCardProposal = {
+      kind: "tweet_draft_card",
+      draftId: "draft-remount-and-fail-closed-1",
+      action: "post",
+      text: "Original draft",
+      account: "@heyditto",
+      media: [],
+      status: "pending_approval",
+    }
+
+    // 1. Edit draft, unmount, remount: edit persists via sessionStorage.
+    const firstRender = render(() => <TweetDraftCard proposal={proposal} />)
+    const textarea = document.querySelector(
+      "textarea[data-tweet-text]"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Persisted edit!" } })
+    flush()
+    firstRender.unmount()
+
+    const onSubmitDraft = vi.fn().mockResolvedValueOnce({
+      ok: false as const,
+      error: "Upstream timeout",
+    })
+    const onCheckAttemptStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "unknown" as const })
+
+    render(() => (
+      <TweetDraftCard
+        proposal={proposal}
+        onSubmitDraft={onSubmitDraft}
+        onCheckAttemptStatus={onCheckAttemptStatus}
+      />
+    ))
+    const remountedTextarea = document.querySelector(
+      "textarea[data-tweet-text]"
+    ) as HTMLTextAreaElement
+    expect(remountedTextarea.value).toBe("Persisted edit!")
+
+    // 2. Submit returns { ok: false } without confirmedNotSent -> must NOT
+    // unlock retry directly when Check again returns unknown.
+    fireEvent.click(
+      document.querySelector("[data-tweet-send]") as HTMLButtonElement
+    )
+    await waitFor(() => {
+      expect(screen.getByText(/Upstream timeout/i)).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole("button", { name: /Check again/i }))
+    await waitFor(() => {
+      expect(onCheckAttemptStatus).toHaveBeenCalledWith(
+        "draft-remount-and-fail-closed-1"
+      )
+    })
+    expect(document.querySelector("[data-tweet-send]")).toBeNull()
+    expect(onSubmitDraft).toHaveBeenCalledTimes(1)
+    sessionStorage.clear()
+  })
+
   it("renders proposal-only x_write_proposal result as device handoff instead of Failed", () => {
     const [draft, setDraft] = createSignal<string | undefined>(undefined)
 

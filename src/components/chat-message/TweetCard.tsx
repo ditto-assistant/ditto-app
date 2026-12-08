@@ -1170,7 +1170,19 @@ export const TweetDraftCard: Component<{
   >
 }> = (props) => {
   const t = useT()
-  const [draftText, setDraftText] = createSignal<string | undefined>(undefined)
+  const draftStorageKey = () => `ditto:tweet-draft:${props.proposal.draftId}`
+  const readStoredDraft = (): string | undefined => {
+    try {
+      return typeof sessionStorage !== "undefined"
+        ? (sessionStorage.getItem(draftStorageKey()) ?? undefined)
+        : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const [draftText, setDraftText] = createSignal<string | undefined>(
+    readStoredDraft()
+  )
   const [status, setStatus] = createSignal<TweetCardStatus>(
     props.proposal.status
   )
@@ -1178,6 +1190,26 @@ export const TweetDraftCard: Component<{
   const [errorText, setErrorText] = createSignal("")
   const [attemptUncertain, setAttemptUncertain] = createSignal(false)
   const [checkingAttempt, setCheckingAttempt] = createSignal(false)
+
+  createEffect(
+    () => [draftStorageKey(), draftText(), status()] as const,
+    ([key, draft, currentStatus]) => {
+      try {
+        if (typeof sessionStorage === "undefined") return
+        if (
+          draft === undefined ||
+          currentStatus === "sent" ||
+          currentStatus === "discarded"
+        ) {
+          sessionStorage.removeItem(key)
+        } else {
+          sessionStorage.setItem(key, draft)
+        }
+      } catch {
+        // Keep editing available when session storage is unavailable.
+      }
+    }
+  )
 
   const presentation = createMemo<SendPresentation>(() => ({
     kind: "tweet_send",
@@ -1267,7 +1299,9 @@ export const TweetDraftCard: Component<{
           setResult(res.result)
           setStatus("sent")
         } else {
-          setAttemptUncertain(res.confirmedNotSent === false)
+          // Fail closed: only an explicit confirmedNotSent === true may unlock
+          // a retry without checking authoritative status first.
+          setAttemptUncertain(res.confirmedNotSent !== true)
           setErrorText(res.error)
           setStatus("failed")
         }
