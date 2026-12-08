@@ -341,9 +341,10 @@ describe("DockedLocalBrowser", () => {
     render(() => <DockedLocalBrowser />)
     flush()
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(screen.getByTestId("docked-tab-tab-1")).toBeInTheDocument()
-    )
+      expect(screen.getByTestId("docked-browser-close")).not.toBeDisabled()
+    })
 
     const tab1 = screen.getByTestId("docked-tab-tab-1")
     const tab2 = screen.getByTestId("docked-tab-tab-2")
@@ -356,6 +357,10 @@ describe("DockedLocalBrowser", () => {
     expect(document.activeElement).toBe(tab2)
     await waitFor(() => {
       expect(api.dockActivateTab).toHaveBeenCalledWith("tab-2")
+      expect(screen.getByTestId("docked-tab-tab-2")).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
       expect(screen.getByTestId("docked-browser-close")).not.toBeDisabled()
     })
 
