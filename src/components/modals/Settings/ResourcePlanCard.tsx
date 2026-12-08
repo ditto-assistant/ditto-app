@@ -958,12 +958,13 @@ const WebResourcePlanCard: Component<{
                             when={current().status === "native"}
                             fallback={<T>Price unavailable</T>}
                           >
-                            <Show
-                              when={current().nativeStore === "google_play"}
-                              fallback={<T>Managed through Apple</T>}
-                            >
+                            {current().nativeStore === "google_play" ? (
                               <T>Managed through Google Play</T>
-                            </Show>
+                            ) : current().nativeStore === "apple" ? (
+                              <T>Managed through Apple</T>
+                            ) : (
+                              <T>Managed through mobile app store</T>
+                            )}
                           </Show>
                         }
                       >
@@ -998,21 +999,24 @@ const WebResourcePlanCard: Component<{
               </Show>
               <Show when={current().status === "native"}>
                 <p role="status" class="text-sm">
-                  <Show
-                    when={current().nativeStore === "google_play"}
-                    fallback={
-                      <T>
-                        You chose to manage billing through Apple. Open Ditto on
-                        iOS or Apple Subscriptions to make changes to this plan.
-                      </T>
-                    }
-                  >
+                  {current().nativeStore === "google_play" ? (
                     <T>
                       You chose to manage billing through Google Play. Open
                       Ditto on Android or Google Play Subscriptions to make
                       changes to this plan.
                     </T>
-                  </Show>
+                  ) : current().nativeStore === "apple" ? (
+                    <T>
+                      You chose to manage billing through Apple. Open Ditto on
+                      iOS or Apple Subscriptions to make changes to this plan.
+                    </T>
+                  ) : (
+                    <T>
+                      You chose to manage billing through your mobile app store.
+                      Open Ditto on that device or your app store subscriptions
+                      to make changes to this plan.
+                    </T>
+                  )}
                 </p>
               </Show>
               <Show when={current().pendingChange}>

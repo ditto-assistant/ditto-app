@@ -363,9 +363,11 @@ const WebBillingTabContent: Component<{
     const resourceSub = queryData(resourceSubscriptionQuery)
     if (resourceSub?.nativeStore === "google_play") return "google_play"
     if (resourceSub?.nativeStore === "apple") return "apple"
-    if (resourceSub?.status === "native") return "unknown"
-    // Legacy RevenueCat tiers (Spark/Strong/Hero) and TestFlight were iOS-only.
-    return "apple"
+    // TestFlight and legacy numeric tiers (Spark/Strong/Hero) are iOS-only.
+    if (hasTestFlightSubscription() || (user()?.planTier ?? 0) > 0) {
+      return "apple"
+    }
+    return "unknown"
   }
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||

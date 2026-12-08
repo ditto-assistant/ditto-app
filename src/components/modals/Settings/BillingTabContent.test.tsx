@@ -1459,6 +1459,30 @@ describe("BillingTabContent versioned plan status", () => {
     expect(screen.queryByText("Managed through Google Play")).toBeNull()
   })
 
+  it("shows generic mobile app store guidance on web when RevenueCat v5 subscriber has unresolved resourceSubscription", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "active",
+    }
+    mocks.resourceSubscription = undefined
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "solo",
+      planName: "Plus",
+      status: "active",
+    }
+    render(() => <BillingTabContent />)
+    flush()
+    expect(
+      screen.getByText("Managed through mobile app store")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+  })
+
   it("keeps Android billing inert on Browser handoff until VITE_REVENUECAT_GOOGLE_API_KEY is set", () => {
     mocks.isNative = true
     mocks.isNativeAndroid = true

@@ -2380,6 +2380,7 @@ describe("resource plans and voluntary migrations", () => {
         billingModel: "flexible_credits",
         includedSeats: 1,
         legacy: false,
+        nativeStore: "apple",
         paidSeats: 1,
         planKey: "solo",
         planVersion: "2026_10_actual_usage_v5",
@@ -2429,6 +2430,7 @@ describe("resource plans and voluntary migrations", () => {
         fundingOwnerUID: "me",
         includedSeats: 4,
         legacy: false,
+        nativeStore: "apple",
         paidSeats: 4,
         planKey: "pro",
         planVersion: "2026_10_actual_usage_v5",
@@ -2479,5 +2481,33 @@ describe("resource plans and voluntary migrations", () => {
     expect(
       screen.queryByRole("button", { name: "Continue to Stripe" })
     ).toBeNull()
+  })
+
+  it("shows neutral mobile app store copy when nativeStore is omitted", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through mobile app store/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through your mobile app store\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(screen.queryByText(/Managed through Google Play/)).toBeNull()
   })
 })

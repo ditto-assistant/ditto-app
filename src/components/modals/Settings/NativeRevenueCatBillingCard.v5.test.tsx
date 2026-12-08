@@ -1076,4 +1076,137 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
     )
     expect(mocks.purchases.purchasePackage).not.toHaveBeenCalled()
   })
+
+  it("uses the sole active Google Play subscription as oldProductIdentifier even when it differs from currentPlan", async () => {
+    mocks.platform = "android"
+    vi.stubEnv("VITE_REVENUECAT_GOOGLE_API_KEY", "goog_test_key")
+    resetRevenueCatPurchasesForTests()
+
+    const playProPackage = {
+      identifier: "pro_monthly",
+      offeringIdentifier: "v5_default",
+      packageType: "MONTHLY",
+      product: {
+        currencyCode: "USD",
+        description: "Pro monthly access",
+        identifier: "ditto_v5_pro_monthly:monthly",
+        introPrice: null,
+        price: 97.0,
+        priceString: "$97.00",
+        subscriptionPeriod: "P1M",
+        title: "Ditto Pro (Ditto)",
+      },
+    }
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          availablePackages: [playProPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockResolvedValue({
+      productIdentifier: "ditto_v5_pro_monthly:monthly",
+      customerInfo: {
+        activeSubscriptions: ["ditto_v5_pro_monthly:monthly"],
+        allPurchasedProductIdentifiers: ["ditto_v5_pro_monthly:monthly"],
+        entitlements: {
+          active: {
+            v5_pro: { productIdentifier: "ditto_v5_pro_monthly:monthly" },
+          },
+          all: {},
+          verification: "NOT_REQUESTED",
+        },
+        managementURL: null,
+        nonSubscriptionTransactions: [],
+        subscriptionsByProductIdentifier: {},
+      },
+    })
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      active: true,
+      balance: 0,
+      billingProvider: "revenuecat",
+      planKey: "pro",
+      planTier: 0,
+      planVersion: "2026_10_actual_usage_v5",
+      productId: "ditto_v5_pro_monthly:monthly",
+      subscriptionStatus: "active",
+    })
+    mocks.userQuery.refetch.mockResolvedValue({
+      data: {
+        balance: 0,
+        billingProvider: "revenuecat",
+        planTier: 0,
+        subscriptionStatus: "active",
+      },
+    })
+    mocks.billingResourcesQuery.refetch.mockResolvedValue({
+      data: makeV5ResourceSnapshot("pro"),
+    })
+    mocks.userQuery.data = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      planTier: 0,
+      subscriptionStatus: "active",
+    }
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("solo")
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_v5_plus_legacy:monthly"],
+      entitlements: { active: {} },
+      managementURL: null,
+      subscriptionsByProductIdentifier: {},
+    }
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus_monthly:ditto_v5_plus_monthly:monthly",
+        packageIdentifier: "plus_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.0,
+        priceText: "$19.00",
+        productId: "ditto_v5_plus_monthly:monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Pro monthly access",
+        id: "v5_default:pro_monthly:ditto_v5_pro_monthly:monthly",
+        packageIdentifier: "pro_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "pro",
+        price: 97.0,
+        priceText: "$97.00",
+        productId: "ditto_v5_pro_monthly:monthly",
+        tierNumber: 0,
+        title: "Ditto Pro",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Pro/i }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Upgrade plan/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.purchases.purchasePackage).toHaveBeenCalledWith({
+        aPackage: playProPackage,
+        storeProductChangeInfo: {
+          oldProductIdentifier: "ditto_v5_plus_legacy",
+          replacementMode: "CHARGE_PRORATED_PRICE",
+        },
+      })
+    )
+  })
 })
