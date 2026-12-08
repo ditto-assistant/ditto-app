@@ -115,6 +115,8 @@ import {
   writeFileDraft,
 } from "@/lib/fileDrafts"
 import { useFeature } from "@/hooks/useFeatures"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { RecoverableArtifactImagePreview } from "@/components/files/RecoverableArtifactImagePreview"
 import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
@@ -2971,6 +2973,7 @@ function ArtifactPreview(props: {
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
+  const androidRenderingStability = useAndroidRenderingStability()
   const openURL = () => artifactOpenURL(props.artifact, props.attachment)
   const storedHtml = () =>
     props.displayKind === "html" && props.content.trim()
@@ -3098,17 +3101,32 @@ function ArtifactPreview(props: {
         </div>
       </Match>
       <Match when={props.displayKind === "image" && !!openURL()}>
-        {/* Click-to-zoom matches the legacy viewer: the image lightbox owns
-            zoom, pan and pinch, which no inline preview provides. */}
-        <div class="media-preview">
-          <button
-            type="button"
-            aria-label="Open image viewer"
-            onClick={() => props.onOpenImage(openURL())}
-          >
-            <img src={openURL()} alt={props.artifact.title || "File preview"} />
-          </button>
-        </div>
+        <Show
+          when={androidRenderingStability()}
+          fallback={
+            /* Click-to-zoom matches the legacy viewer: the image lightbox owns
+                zoom, pan and pinch, which no inline preview provides. */
+            <div class="media-preview">
+              <button
+                type="button"
+                aria-label="Open image viewer"
+                onClick={() => props.onOpenImage(openURL())}
+              >
+                <img
+                  src={openURL()}
+                  alt={props.artifact.title || "File preview"}
+                />
+              </button>
+            </div>
+          }
+        >
+          <RecoverableArtifactImagePreview
+            artifact={props.artifact}
+            attachment={props.attachment}
+            kg={props.kg}
+            onOpenImage={props.onOpenImage}
+          />
+        </Show>
       </Match>
       <Match when={props.displayKind === "video" && !!openURL()}>
         <div class="media-preview">

@@ -1,0 +1,115 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { ContentV2 } from "@/api/getMemories"
+
+const apiMocks = vi.hoisted(() => ({
+  fetchAgentArtifactContent: vi.fn(),
+  readAgentArtifact: vi.fn(),
+}))
+
+vi.mock("@/api/agentArtifacts", () => ({
+  fetchAgentArtifactContent: apiMocks.fetchAgentArtifactContent,
+  readAgentArtifact: apiMocks.readAgentArtifact,
+}))
+
+import { ChatImageSlot } from "./ChatImageSlot"
+
+afterEach(() => {
+  cleanup()
+  apiMocks.fetchAgentArtifactContent.mockReset()
+  apiMocks.readAgentArtifact.mockReset()
+  vi.restoreAllMocks()
+})
+
+describe("ChatImageSlot", () => {
+  it("recovers an expired artifact-backed chat image URL and opens with the fresh URL", async () => {
+    apiMocks.readAgentArtifact.mockResolvedValue({
+      artifact: { previewURL: "https://storage.example.com/fresh.png" },
+    })
+    const onImageClick = vi.fn()
+    const image: ContentV2 = {
+      type: "image",
+      content: "https://storage.example.com/expired.png",
+      artifactId: "art-chat-1",
+      alt: "Chart",
+    }
+
+    render(() => (
+      <ChatImageSlot
+        image={image}
+        alt="Chart"
+        kgID="main"
+        agentId="main"
+        onImageClick={onImageClick}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe(
+        "https://storage.example.com/fresh.png"
+      )
+    )
+
+    fireEvent.click(screen.getByRole("img"))
+    expect(onImageClick).toHaveBeenCalledWith({
+      ...image,
+      content: "https://storage.example.com/fresh.png",
+    })
+  })
+
+  it("renders a clickable unavailable fallback when a non-artifact image breaks", async () => {
+    const onImageClick = vi.fn()
+    const image: ContentV2 = {
+      type: "image",
+      content: "https://storage.example.com/dead.png",
+    }
+
+    render(() => (
+      <ChatImageSlot
+        image={image}
+        alt="Broken photo"
+        onImageClick={onImageClick}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+    const fallback = await screen.findByTestId("chat-image-unavailable")
+    expect(screen.queryByRole("img")).toBeNull()
+
+    fireEvent.click(fallback)
+    expect(onImageClick).toHaveBeenCalledWith(image)
+  })
+
+  it("resets error state when the slot receives a new image URL", async () => {
+    const [image, setImage] = createSignal<ContentV2>({
+      type: "image",
+      content: "https://storage.example.com/broken-1.png",
+    })
+
+    render(() => (
+      <ChatImageSlot image={image()} alt="Slot" onImageClick={vi.fn()} />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+    await screen.findByTestId("chat-image-unavailable")
+
+    setImage({
+      type: "image",
+      content: "https://storage.example.com/working-2.png",
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe(
+        "https://storage.example.com/working-2.png"
+      )
+    )
+  })
+})

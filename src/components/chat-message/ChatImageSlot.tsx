@@ -1,0 +1,174 @@
+import { Image as ImageIcon } from "@/components/shell/AppIcons"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  Show,
+} from "solid-js"
+import type { ContentV2 } from "@/api/getMemories"
+import { msg, T, useT } from "@/i18n"
+import {
+  fetchRecoveredArtifactImage,
+  recoverChatArtifactImage,
+} from "@/lib/artifactImagePreviewRecovery"
+import { cn } from "@/lib/utils"
+import { CHAT_IMAGE_OBJECT_CLASS } from "./chatImageLayout"
+
+export interface ChatImageSlotProps {
+  image: ContentV2
+  alt: string
+  kgID?: string
+  agentId?: string
+  onImageClick: (image: ContentV2) => void
+}
+
+/**
+ * Renders a chat image inside an already-sized frame with automatic expired-URL
+ * recovery and a fixed-geometry unavailable fallback so broken images never
+ * leave raw broken-image icons or shift the surrounding chat feed.
+ */
+export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
+  const t = useT()
+  const [overrideSrc, setOverrideSrc] = createSignal("")
+  const [status, setStatus] = createSignal<"ready" | "recovering" | "error">(
+    "ready"
+  )
+  const activeSrc = createMemo(() => overrideSrc() || props.image.content)
+
+  let recoveryStage: "none" | "refreshed-url" | "authenticated-blob" = "none"
+  let requestSeq = 0
+  let activeController: AbortController | undefined
+  let objectURL: string | undefined
+
+  const revokeObjectURL = () => {
+    if (objectURL) {
+      URL.revokeObjectURL(objectURL)
+      objectURL = undefined
+    }
+  }
+
+  const cancelPending = () => {
+    requestSeq += 1
+    activeController?.abort()
+    activeController = undefined
+  }
+
+  onCleanup(() => {
+    cancelPending()
+    revokeObjectURL()
+  })
+
+  createEffect(
+    () => [props.image.content, props.image.artifactId, props.kgID] as const,
+    ([content]) => {
+      cancelPending()
+      revokeObjectURL()
+      recoveryStage = "none"
+      setOverrideSrc("")
+      setStatus(content ? "ready" : "error")
+    }
+  )
+
+  const handleError = () => {
+    const artifactId = props.image.artifactId
+    if (!artifactId) {
+      setStatus("error")
+      return
+    }
+    if (recoveryStage === "authenticated-blob") {
+      setStatus("error")
+      return
+    }
+
+    const request = ++requestSeq
+    activeController?.abort()
+    const controller = new AbortController()
+    activeController = controller
+    const failedURL = activeSrc()
+    const nextStage =
+      recoveryStage === "none" ? "refreshed-url" : "authenticated-blob"
+    recoveryStage = nextStage
+    setStatus("recovering")
+
+    const agentId = props.agentId || "main"
+    const run =
+      nextStage === "refreshed-url"
+        ? recoverChatArtifactImage({
+            agentId,
+            artifactId,
+            kg: props.kgID,
+            failedURL,
+            signal: controller.signal,
+          })
+        : fetchRecoveredArtifactImage({
+            agentId,
+            artifactId,
+            kg: props.kgID,
+            signal: controller.signal,
+          })
+
+    void run
+      .then((recovered) => {
+        if (request !== requestSeq || controller.signal.aborted) {
+          if (recovered.revoke) URL.revokeObjectURL(recovered.url)
+          return
+        }
+        if (recovered.revoke) {
+          revokeObjectURL()
+          objectURL = recovered.url
+          recoveryStage = "authenticated-blob"
+        }
+        setOverrideSrc(recovered.url)
+        setStatus("ready")
+      })
+      .catch(() => {
+        if (request !== requestSeq || controller.signal.aborted) return
+        setStatus("error")
+      })
+  }
+
+  return (
+    <Show
+      when={status() !== "error" && activeSrc()}
+      fallback={
+        <button
+          type="button"
+          class="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
+          data-testid="chat-image-unavailable"
+          aria-label={t(msg("Image preview unavailable"))}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onImageClick(props.image)
+          }}
+        >
+          <ImageIcon class="h-5 w-5 opacity-70" aria-hidden="true" />
+          <span>
+            <T>Image preview unavailable</T>
+          </span>
+        </button>
+      }
+    >
+      {(src) => (
+        <img
+          src={src()}
+          alt={props.alt}
+          loading="lazy"
+          draggable={false}
+          class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+          onError={handleError}
+          onClick={(event) => {
+            event.stopPropagation()
+            const currentSrc = src()
+            props.onImageClick(
+              currentSrc === props.image.content
+                ? props.image
+                : { ...props.image, content: currentSrc }
+            )
+          }}
+        />
+      )}
+    </Show>
+  )
+}

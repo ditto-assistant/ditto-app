@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest"
+import {
+  ANDROID_KEYBOARD_THRESHOLD_PX,
+  createAndroidViewportKeyboardTracker,
+} from "./androidViewportKeyboard"
+
+describe("createAndroidViewportKeyboardTracker", () => {
+  it("detects a soft keyboard open and close at constant width", () => {
+    const tracker = createAndroidViewportKeyboardTracker(390, 844)
+
+    const opened = tracker.update({ width: 390, height: 520 })
+    expect(opened.keyboardOpen).toBe(true)
+    expect(opened.baselineHeight).toBe(844)
+    expect(opened.baselineReset).toBe(false)
+
+    const closed = tracker.update({ width: 390, height: 844 })
+    expect(closed.keyboardOpen).toBe(false)
+    expect(closed.baselineHeight).toBe(844)
+  })
+
+  it("resets baseline on portrait-to-landscape rotation instead of latching kb-open", () => {
+    const tracker = createAndroidViewportKeyboardTracker(390, 844)
+
+    // Portrait (390x844) rotated to landscape (844x390): height shrank by 454px
+    // (> 150px), which a height-only tracker misclassifies as an open keyboard.
+    const rotated = tracker.update({
+      width: 844,
+      height: 390,
+      orientationChanged: true,
+    })
+    expect(rotated.keyboardOpen).toBe(false)
+    expect(rotated.baselineReset).toBe(true)
+    expect(rotated.baselineWidth).toBe(844)
+    expect(rotated.baselineHeight).toBe(390)
+
+    // Subsequent resize event without orientationChanged flag keeps landscape baseline.
+    const settled = tracker.update({ width: 844, height: 390 })
+    expect(settled.keyboardOpen).toBe(false)
+
+    // Opening the keyboard in landscape still triggers kb-open accurately.
+    const landscapeKeyboard = tracker.update({
+      width: 844,
+      height: 390 - ANDROID_KEYBOARD_THRESHOLD_PX - 20,
+    })
+    expect(landscapeKeyboard.keyboardOpen).toBe(true)
+  })
+
+  it("resets baseline on width-driven split-screen or foldable resize without orientationchange", () => {
+    const tracker = createAndroidViewportKeyboardTracker(390, 844)
+
+    const split = tracker.update({ width: 520, height: 600 })
+    expect(split.keyboardOpen).toBe(false)
+    expect(split.baselineReset).toBe(true)
+    expect(split.baselineWidth).toBe(520)
+    expect(split.baselineHeight).toBe(600)
+  })
+
+  it("raises baseline when browser chrome hides without triggering keyboard state", () => {
+    const tracker = createAndroidViewportKeyboardTracker(390, 800)
+    const expanded = tracker.update({ width: 390, height: 860 })
+    expect(expanded.keyboardOpen).toBe(false)
+    expect(expanded.baselineHeight).toBe(860)
+  })
+})

@@ -8,10 +8,12 @@ import {
 } from "solid-js"
 import "../ChatFeed.css"
 import { ChevronDown } from "@/components/shell/AppIcons"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
+import { nextJumpToLatestVisible } from "@/lib/chat/jumpLatestVisibility"
 import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import {
   type ChatScrollController,
@@ -73,6 +75,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let contentRef!: HTMLDivElement
   const prefersReducedMotion = useReducedMotion()
+  const androidRenderingStability = useAndroidRenderingStability()
   const [awayFromLatest, setAwayFromLatest] = createSignal(false)
   const [atTop, setAtTop] = createSignal(false)
   let controller: ChatScrollController | undefined
@@ -100,7 +103,17 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     const away = metrics.maxScroll > 0 && !metrics.atLatest
     if (wasAwayFromLatest && !away) props.onReturnedToLatest?.()
     wasAwayFromLatest = away
-    setAwayFromLatest(away)
+    setAwayFromLatest((current) =>
+      androidRenderingStability()
+        ? nextJumpToLatestVisible({
+            currentlyVisible: current,
+            fromLatest: metrics.fromLatest,
+            maxScroll: metrics.maxScroll,
+            clientHeight: metrics.clientHeight,
+            isStreaming: !!props.isStreaming,
+          })
+        : away
+    )
     const underfilled =
       metrics.maxScroll === 0 &&
       !!contentRef.querySelector(".message-pair[data-message-id]")
@@ -164,6 +177,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       lastFromLatest = 0
       // Opening another feed at its latest message is not a return to it.
       wasAwayFromLatest = false
+      if (androidRenderingStability()) setAwayFromLatest(false)
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
       queueMicrotask(flushOpen)
@@ -193,18 +207,47 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     const el = scrollRef
     let startX = 0
     let startY = 0
+    let lastX = 0
+    let lastY = 0
     let cleared = false
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) return
       startX = event.touches[0].clientX
       startY = event.touches[0].clientY
+      lastX = startX
+      lastY = startY
       cleared = false
     }
     const onTouchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || cleared) return
-      const dy = Math.abs(event.touches[0].clientY - startY)
-      const dx = Math.abs(event.touches[0].clientX - startX)
-      if (event.touches[0].clientY - startY > 8 && dy > dx) noteOlderIntent()
+      if (event.touches.length !== 1) return
+      const touch = event.touches[0]
+      if (androidRenderingStability()) {
+        const stepY = touch.clientY - lastY
+        const stepX = touch.clientX - lastX
+        if (stepY > 8 && Math.abs(stepY) > Math.abs(stepX)) {
+          noteOlderIntent()
+          lastX = touch.clientX
+          lastY = touch.clientY
+        } else if (Math.abs(stepY) > 8 || Math.abs(stepX) > 8) {
+          lastX = touch.clientX
+          lastY = touch.clientY
+        }
+        if (cleared) return
+        const dy = Math.abs(touch.clientY - startY)
+        const dx = Math.abs(touch.clientX - startX)
+        if (dy > 8 && dy > dx) {
+          const selection = window.getSelection()
+          if (selection && selection.toString().length > 0) {
+            selection.removeAllRanges()
+          }
+          cleared = true
+        }
+        return
+      }
+      if (cleared) return
+      const dy = Math.abs(touch.clientY - startY)
+      const dx = Math.abs(touch.clientX - startX)
+      if (touch.clientY - startY > 8 && dy > dx) noteOlderIntent()
       if (dy > 8 && dy > dx) {
         const selection = window.getSelection()
         if (selection && selection.toString().length > 0) {

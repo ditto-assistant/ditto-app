@@ -9,6 +9,7 @@ import {
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
@@ -106,6 +107,7 @@ import {
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
+import { ChatImageSlot } from "./ChatImageSlot"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
@@ -959,6 +961,10 @@ interface MessagePartsRendererProps {
    * (the Router activity browser); `earlier` marks parts loaded by "Show N
    * earlier items", which draw neither Details nor another such control.
    */
+  /** Optional active knowledge graph id for recovering expired image previews. */
+  kgID?: string
+  /** Optional owning agent/session id for recovering expired image previews. */
+  agentId?: string
   feed?: {
     address: FeedPairAddress
     summary: FeedSummary
@@ -1217,6 +1223,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
+  const androidRenderingStability = useAndroidRenderingStability()
+  const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
+  const imageRecoveryAgentId = () =>
+    props.agentId ?? props.feed?.address.session
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file
@@ -4109,19 +4119,35 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       class={CHAT_ATTACHMENT_IMAGE_FRAME_CLASS}
       style={CHAT_ATTACHMENT_IMAGE_FRAME_STYLE}
     >
-      <img
-        src={image.content}
-        alt={
-          image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+      <Show
+        when={androidRenderingStability()}
+        fallback={
+          <img
+            src={image.content}
+            alt={
+              image.alt ||
+              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+            }
+            loading="lazy"
+            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+            draggable={false}
+            onClick={(e) => {
+              e.stopPropagation()
+              openImagePart(image)
+            }}
+          />
         }
-        loading="lazy"
-        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-        draggable={false}
-        onClick={(e) => {
-          e.stopPropagation()
-          openImagePart(image)
-        }}
-      />
+      >
+        <ChatImageSlot
+          image={image}
+          alt={
+            image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+          }
+          kgID={imageRecoveryKgID()}
+          agentId={imageRecoveryAgentId()}
+          onImageClick={openImagePart}
+        />
+      </Show>
     </div>
   )
 
@@ -4825,6 +4851,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <ImageCarousel
                 images={imageParts()}
                 keyPrefix={props.keyPrefix}
+                kgID={imageRecoveryKgID()}
+                agentId={imageRecoveryAgentId()}
                 onImageClick={openImagePart}
               />
             </Show>
