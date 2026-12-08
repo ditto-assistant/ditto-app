@@ -38,7 +38,10 @@ function makeStatus(overrides: Partial<XLocalStatus> = {}): XLocalStatus {
   }
 }
 
-function fixture(overrides: Partial<XWriteProposal["spec"]>): XWriteProposal {
+function fixture(
+  overrides: Partial<XWriteProposal["spec"]>,
+  envelopeOverrides: Partial<Omit<XWriteProposal, "spec">> = {}
+): XWriteProposal {
   const parsed = parseXWriteProposal({
     ok: true,
     kind: "x_write_proposal",
@@ -47,8 +50,10 @@ function fixture(overrides: Partial<XWriteProposal["spec"]>): XWriteProposal {
     neverAutoPost: true,
     requiresExplicitApproval: true,
     message: "Draft ready",
+    ...envelopeOverrides,
     spec: {
       proposalId: "prop-ui-1",
+      toolCallId: "tc-ui-1",
       toolName: "x_create_post",
       action: "create_post",
       editable: true,
@@ -66,23 +71,137 @@ describe("XWriteApprovalCard", () => {
     outcomeMock.mockReset()
   })
 
-  it("renders editable tweet draft card, never auto-posts, and sends edited text via Desktop IPC on click", async () => {
-    const executeSpy = vi.fn(async () => ({
-      ok: true as const,
-      value: {
-        action: "create_post" as const,
-        postId: "777000111",
-        postUrl: "https://x.com/i/web/status/777000111",
-      },
-    }))
+  it("renders editable tweet draft card, sends edited text with proposalId, persists applied status, and blocks re-execution on remount", async () => {
+    const executedIds = new Set<string>()
+    const saveStatus = vi.fn(async () => {})
+    const executeSpy = vi.fn(async (req: { proposalId?: string }) => {
+      if (req.proposalId && executedIds.has(req.proposalId)) {
+        return {
+          ok: false as const,
+          code: "already_executed",
+          message: "Already sent",
+        }
+      }
+      if (req.proposalId) executedIds.add(req.proposalId)
+      return {
+        ok: true as const,
+        value: {
+          action: "create_post" as const,
+          postId: "777000111",
+          postUrl: "https://x.com/i/web/status/777000111",
+        },
+      }
+    })
     const adapter: XWriteBridgeAdapter = {
       getStatus: async () => makeStatus(),
       execute: executeSpy,
+      getProposalStatus: async (proposalId) => ({
+        ok: true,
+        status: {
+          proposalId,
+          executed: executedIds.has(proposalId),
+          ...(executedIds.has(proposalId)
+            ? {
+                receipt: {
+                  action: "create_post" as const,
+                  postId: "777000111",
+                  postUrl: "https://x.com/i/web/status/777000111",
+                },
+              }
+            : {}),
+        },
+      }),
     }
 
+    const firstRender = render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({})}
+        toolCallId="tc-ui-1"
+        executeOptions={{ adapter }}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus,
+        }}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+    )
+    // Never auto-posts on render
+    expect(executeSpy).not.toHaveBeenCalled()
+    expect(screen.getByText(/@founder/)).toBeTruthy()
+
+    const textarea = screen.getByTestId(
+      "x-write-draft-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("Draft tweet before edit")
+    expect(textarea.readOnly).toBe(false)
+
+    fireEvent.input(textarea, {
+      target: { value: "Final user-edited tweet!" },
+    })
+    flush()
+    expect(screen.getByTestId("x-write-char-count").textContent).toBe(
+      "24 / 280"
+    )
+
+    fireEvent.click(screen.getByTestId("x-write-approve-button"))
+    flush()
+
+    await waitFor(() => expect(executeSpy).toHaveBeenCalledTimes(1))
+    expect(executeSpy).toHaveBeenCalledWith({
+      proposalId: "prop-ui-1",
+      action: "create_post",
+      text: "Final user-edited tweet!",
+    })
+    await waitFor(() =>
+      expect(saveStatus).toHaveBeenCalledWith("tc-ui-1", {
+        status: "applied",
+        postId: "777000111",
+      })
+    )
+    await waitFor(() => expect(outcomeMock).toHaveBeenCalledTimes(1))
+
+    // Remounting the same proposal must NOT re-arm the Post button
+    firstRender.unmount()
     render(() => (
       <XWriteApprovalCard
+        proposal={fixture({})}
+        toolCallId="tc-ui-1"
+        executeOptions={{ adapter }}
+        persistence={{
+          loadStatus: async () => "applied",
+          saveStatus,
+        }}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("x-write-approve-button")).toBeNull()
+    )
+    expect(executeSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("blocks approval for unuploaded media attachments, makes non-editable drafts read-only, and shows exact Post ID", async () => {
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      execute: vi.fn(),
+    }
+
+    const r1 = render(() => (
+      <XWriteApprovalCard
         proposal={fixture({
+          proposalId: "prop-media-1",
+          action: "reply_post",
+          toolName: "x_reply_post",
+          editable: false,
+          targetPostId: "189900112233",
+          targetPostUrl: "https://x.com/i/web/status/189900112233",
+          targetAuthor: "@spoofed",
           mediaAttachments: [
             {
               name: "launch.png",
@@ -97,42 +216,26 @@ describe("XWriteApprovalCard", () => {
     ))
 
     await waitFor(() =>
-      expect(
-        (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
-          .disabled
-      ).toBe(false)
+      expect(screen.getByTestId("x-write-unuploaded-media-notice")).toBeTruthy()
     )
-    // Never auto-posts on render
-    expect(executeSpy).not.toHaveBeenCalled()
-    expect(screen.getByText("launch.png")).toBeTruthy()
-    expect(screen.getByText(/@founder/)).toBeTruthy()
-
+    // Shows exact Post ID rather than untrusted author label
+    expect(screen.getByTestId("x-write-target-post").textContent).toContain(
+      "Post #189900112233"
+    )
+    expect(screen.getByTestId("x-write-target-post").textContent).not.toContain(
+      "@spoofed"
+    )
+    // Non-editable textarea is strictly readOnly
     const textarea = screen.getByTestId(
       "x-write-draft-textarea"
     ) as HTMLTextAreaElement
-    expect(textarea.value).toBe("Draft tweet before edit")
-
-    fireEvent.input(textarea, {
-      target: { value: "Final user-edited tweet!" },
-    })
-    flush()
-    expect(screen.getByTestId("x-write-char-count").textContent).toBe(
-      "24 / 280"
-    )
-
-    fireEvent.click(screen.getByTestId("x-write-approve-button"))
-    flush()
-
-    await waitFor(() => expect(executeSpy).toHaveBeenCalledTimes(1))
-    expect(executeSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "create_post",
-        text: "Final user-edited tweet!",
-        userApproved: true,
-      })
-    )
-
-    await waitFor(() => expect(outcomeMock).toHaveBeenCalledTimes(1))
+    expect(textarea.readOnly).toBe(true)
+    // Approve button stays disabled while unuploaded media is attached
+    expect(
+      (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    r1.unmount()
   })
 
   it("disables posting when Desktop local X session is disconnected and shows Touch ID badge when enabled", async () => {
@@ -150,7 +253,10 @@ describe("XWriteApprovalCard", () => {
     }
 
     render(() => (
-      <XWriteApprovalCard proposal={fixture({})} executeOptions={{ adapter }} />
+      <XWriteApprovalCard
+        proposal={fixture({ proposalId: "prop-disc-1" })}
+        executeOptions={{ adapter }}
+      />
     ))
 
     await waitFor(() =>
@@ -165,35 +271,74 @@ describe("XWriteApprovalCard", () => {
     expect(screen.getByText(/Touch ID/i)).toBeTruthy()
   })
 
-  it("shows exact DM target, local-only PIN input for encrypted DM, and never reports DM text or PIN to cloud", async () => {
+  it("hides PIN input and blocks Send when encrypted DM executor is unavailable, and supports PIN flow when available without leaking secrets", async () => {
+    // 1. Default Desktop build without encrypted DM executor: no PIN input, Send disabled, Open X Messages shown
+    const unsupportedAdapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      execute: vi.fn(),
+      getCapabilities: async () => ({
+        ok: true,
+        capabilities: { encryptedDmSupported: false },
+      }),
+    }
+
+    const r1 = render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({
+          proposalId: "prop-dm-unsup",
+          toolName: "x_send_dm",
+          action: "send_dm",
+          recipientHandle: "@alice",
+          text: "Secret encrypted text",
+          encryptedDm: true,
+        })}
+        executeOptions={{ adapter: unsupportedAdapter }}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("x-dm-encrypted-unsupported")).toBeTruthy()
+    )
+    expect(screen.queryByTestId("x-dm-pin-input")).toBeNull()
+    expect(
+      (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    r1.unmount()
+
+    // 2. When encrypted DM executor is available: PIN input appears, clears on submit, never leaks DM/PIN
     const executeSpy = vi.fn(async () => ({
       ok: false as const,
       code: "x_dm_encrypted_protocol_required",
-      message:
-        "X's encrypted DM protocol requires X's end-to-end encrypted session with your PIN.",
+      message: "Encrypted DM session required.",
     }))
-    const adapter: XWriteBridgeAdapter = {
+    const supportedAdapter: XWriteBridgeAdapter = {
       getStatus: async () => makeStatus(),
       execute: executeSpy,
+      getCapabilities: async () => ({
+        ok: true,
+        capabilities: { encryptedDmSupported: true },
+      }),
     }
 
     const secretDM = "PRIVATE_DM_NEVER_LEAVE_DEVICE"
     render(() => (
       <XWriteApprovalCard
         proposal={fixture({
-          proposalId: "prop-dm-1",
+          proposalId: "prop-dm-sup",
           toolName: "x_send_dm",
           action: "send_dm",
           recipientHandle: "@alice",
           text: secretDM,
           encryptedDm: true,
         })}
-        executeOptions={{ adapter }}
+        executeOptions={{ adapter: supportedAdapter }}
       />
     ))
 
-    expect(screen.getByText(/@alice/)).toBeTruthy()
-    const pinInput = screen.getByTestId("x-dm-pin-input") as HTMLInputElement
+    const pinInput = (await screen.findByTestId(
+      "x-dm-pin-input"
+    )) as HTMLInputElement
     const approveBtn = () =>
       screen.getByTestId("x-write-approve-button") as HTMLButtonElement
 
@@ -207,9 +352,8 @@ describe("XWriteApprovalCard", () => {
     flush()
 
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toMatch(/encrypted DM/i)
+      expect(screen.getByRole("alert").textContent).toMatch(/Encrypted DM/i)
     )
-    // PIN input cleared immediately after submit
     expect(pinInput.value).toBe("")
 
     fireEvent.click(screen.getByTestId("x-write-cancel-button"))

@@ -20,13 +20,18 @@ import {
   For,
   Show,
 } from "solid-js"
+import { getChatCardStatus, setChatCardStatus } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
+import * as authHooks from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
-import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import { type XLocalStatus } from "@/lib/xLocalAuth"
 import {
+  countDmRecipientIdentifiers,
   countXWeightedLength,
+  defaultDesktopXWriteAdapter,
   executeXWriteAction,
   type ExecuteXWriteOptions,
+  isSafeXWebUrl,
   X_DM_MAX_LENGTH,
   X_STANDARD_POST_LIMIT,
   type XWriteAction,
@@ -95,6 +100,42 @@ const DISCONNECTED_STATUS: XLocalStatus = {
   },
 }
 
+type CardState = "pending" | "submitting" | "sent" | "dismissed" | "error"
+
+function initialStateForProposalStatus(status: string): CardState {
+  switch (status) {
+    case "applied":
+    case "approved":
+    case "sent":
+      return "sent"
+    case "dismissed":
+    case "rejected":
+    case "cancelled":
+      return "dismissed"
+    default:
+      return "pending"
+  }
+}
+
+function useOptionalUserId(): () => string | undefined {
+  try {
+    const auth = authHooks.useAuth()
+    return () => auth?.user()?.uid
+  } catch {
+    return () => undefined
+  }
+}
+
+export interface XWriteCardPersistence {
+  loadStatus?: (
+    toolCallId: string
+  ) => Promise<"pending" | "applied" | "dismissed">
+  saveStatus?: (
+    toolCallId: string,
+    decision: { status: "applied" | "dismissed"; postId?: string }
+  ) => Promise<void>
+}
+
 /**
  * Approval-gated card for device-local X writes (create post, reply, repost,
  * quote post, send DM) backed by Ditto Desktop's keychain-sealed `x.com`
@@ -102,32 +143,40 @@ const DISCONNECTED_STATUS: XLocalStatus = {
  *
  * Security invariants:
  * - Never auto-posts on render: execution occurs only when the user clicks the
- *   approval button (`approvedByUserClick: true`).
+ *   approval button, and under `always_ask` Electron main process displays a
+ *   native confirmation dialog with the resolved target and exact text.
  * - Raw session cookies stay inside Electron main process and never cross IPC
  *   or touch Ditto cloud.
- * - DM drafts and PINs stay strictly in volatile component memory (never
- *   persisted to browser storage or sent to Ditto cloud).
+ * - Settled decisions persist durably in both Electron main process (keyed by
+ *   `proposalId`) and backend `chat_card_sources` (keyed by `toolCallId`), so
+ *   remounts and reloads never re-arm an already-sent action.
  */
 export const XWriteApprovalCard: Component<{
   proposal: XWriteProposal
+  toolCallId?: string
   executeOptions?: ExecuteXWriteOptions
+  persistence?: XWriteCardPersistence
 }> = (props) => {
   const t = useT()
   const reportOutcome = useCardOutcome()
+  const getUserId = useOptionalUserId()
 
   const spec = () => props.proposal.spec
+  const resolvedToolCallId = () =>
+    (props.toolCallId ?? spec().toolCallId ?? "").trim()
   const isDM = () => spec().action === "send_dm"
   const isRepost = () => spec().action === "repost"
+  const adapter = () =>
+    props.executeOptions?.adapter ?? defaultDesktopXWriteAdapter()
 
   // Draft text & PIN live in volatile reactive state only (never web storage).
   const [draftText, setDraftText] = createSignal(spec().text ?? "")
   const [localPin, setLocalPin] = createSignal("")
-  const [pinPrompted, setPinPrompted] = createSignal(
-    Boolean(spec().encryptedDm)
+  const [pinPrompted, setPinPrompted] = createSignal(false)
+  const [encryptedDmSupported, setEncryptedDmSupported] = createSignal(false)
+  const [cardState, setCardState] = createSignal<CardState>(
+    initialStateForProposalStatus(props.proposal.status)
   )
-  const [cardState, setCardState] = createSignal<
-    "pending" | "submitting" | "sent" | "dismissed" | "error"
-  >("pending")
   const [errorMsg, setErrorMsg] = createSignal("")
   const [receipt, setReceipt] = createSignal<XWriteExecutionReceipt | null>(
     null
@@ -136,6 +185,7 @@ export const XWriteApprovalCard: Component<{
   const [statusLoaded, setStatusLoaded] = createSignal(false)
 
   let lastProposalId = spec().proposalId
+  // Solid 2 createEffect(compute, effect) tracks proposalId changes cleanly.
   createEffect(
     () => spec().proposalId,
     (id) => {
@@ -143,38 +193,102 @@ export const XWriteApprovalCard: Component<{
         lastProposalId = id
         setDraftText(spec().text ?? "")
         setLocalPin("")
-        setPinPrompted(Boolean(spec().encryptedDm))
-        setCardState("pending")
+        setPinPrompted(false)
+        setCardState(initialStateForProposalStatus(props.proposal.status))
         setErrorMsg("")
         setReceipt(null)
       }
     }
   )
 
-  const refreshStatus = async () => {
+  const refreshStatusAndSettlement = async () => {
+    const activeAdapter = adapter()
+    const currentProposalId = spec().proposalId
+    const currentToolCallId = resolvedToolCallId()
+
     try {
-      if (props.executeOptions?.adapter) {
-        const next = await props.executeOptions.adapter.getStatus()
-        setStatus(next)
-      } else {
-        const res = await xLocalAuthClient.status()
-        setStatus(res.ok ? res.value : DISCONNECTED_STATUS)
-      }
+      const next = await activeAdapter.getStatus()
+      setStatus(next)
     } catch {
       setStatus(DISCONNECTED_STATUS)
     } finally {
       setStatusLoaded(true)
     }
+
+    // Check Desktop capabilities (whether local encrypted DM executor exists).
+    try {
+      if (activeAdapter.getCapabilities) {
+        const capRes = await activeAdapter.getCapabilities()
+        if (capRes.ok) {
+          setEncryptedDmSupported(capRes.capabilities.encryptedDmSupported)
+        }
+      }
+    } catch {
+      setEncryptedDmSupported(false)
+    }
+
+    // Check main-process durable proposal ledger first (authoritative on device).
+    try {
+      if (activeAdapter.getProposalStatus) {
+        const ledgerRes =
+          await activeAdapter.getProposalStatus(currentProposalId)
+        if (
+          ledgerRes.ok &&
+          ledgerRes.status.executed &&
+          spec().proposalId === currentProposalId
+        ) {
+          if (ledgerRes.status.receipt) {
+            setReceipt(ledgerRes.status.receipt)
+          }
+          setCardState("sent")
+          return
+        }
+      }
+    } catch {
+      // Best-effort; fall through to backend status check.
+    }
+
+    // Check backend persisted chat-card decision so reloads & second surfaces
+    // never re-arm an already-applied or dismissed card.
+    if (currentToolCallId && cardState() === "pending") {
+      try {
+        let persistedStatus: "pending" | "applied" | "dismissed" = "pending"
+        if (props.persistence?.loadStatus) {
+          persistedStatus =
+            await props.persistence.loadStatus(currentToolCallId)
+        } else {
+          const uid = getUserId()
+          if (uid) {
+            const res = await getChatCardStatus(uid, currentToolCallId)
+            if (res.ok) {
+              if (res.ok.status === "applied") persistedStatus = "applied"
+              else if (res.ok.status === "dismissed")
+                persistedStatus = "dismissed"
+            }
+          }
+        }
+        if (spec().proposalId === currentProposalId) {
+          if (persistedStatus === "applied") {
+            setCardState("sent")
+          } else if (persistedStatus === "dismissed") {
+            setCardState("dismissed")
+          }
+        }
+      } catch {
+        // Best-effort; main-process ledger still guards execution.
+      }
+    }
   }
 
+  // Solid 2 createEffect(compute, effect): effect returns cleanup directly.
   createEffect(
-    () => props.executeOptions?.adapter ?? null,
+    () => [props.executeOptions?.adapter ?? null, spec().proposalId] as const,
     () => {
       let active = true
-      void refreshStatus()
+      void refreshStatusAndSettlement()
 
       const onFocus = () => {
-        if (active) void refreshStatus()
+        if (active) void refreshStatusAndSettlement()
       }
       if (typeof window !== "undefined") {
         window.addEventListener("focus", onFocus)
@@ -188,6 +302,29 @@ export const XWriteApprovalCard: Component<{
       }
     }
   )
+
+  const persistCardDecision = async (decision: {
+    status: "applied" | "dismissed"
+    postId?: string
+  }) => {
+    const currentToolCallId = resolvedToolCallId()
+    if (!currentToolCallId) return
+    try {
+      if (props.persistence?.saveStatus) {
+        await props.persistence.saveStatus(currentToolCallId, decision)
+        return
+      }
+      const uid = getUserId()
+      if (!uid) return
+      await setChatCardStatus(uid, currentToolCallId, {
+        status: decision.status,
+        kind: "x_write_proposal",
+        ...(decision.postId ? { postId: decision.postId } : {}),
+      })
+    } catch {
+      // Best-effort; Desktop ledger already recorded executed proposals locally.
+    }
+  }
 
   const maxLength = createMemo(() => {
     if (isDM()) return spec().maxLength ?? X_DM_MAX_LENGTH
@@ -206,8 +343,23 @@ export const XWriteApprovalCard: Component<{
     () => !isRepost() && draftText().trim().length === 0
   )
   const isConnected = createMemo(() => status().supported && status().connected)
+  const dmRecipientCount = createMemo(() =>
+    isDM() ? countDmRecipientIdentifiers(spec()) : 1
+  )
+  const hasAmbiguousDmRecipient = createMemo(
+    () => isDM() && dmRecipientCount() !== 1
+  )
+  const hasUnuploadedMedia = createMemo(
+    () => (spec().mediaAttachments?.length ?? 0) > 0
+  )
+  const isEncryptedDmUnsupported = createMemo(
+    () => isDM() && Boolean(spec().encryptedDm) && !encryptedDmSupported()
+  )
   const needsPinInput = createMemo(
-    () => isDM() && (Boolean(spec().encryptedDm) || pinPrompted())
+    () =>
+      isDM() &&
+      encryptedDmSupported() &&
+      (Boolean(spec().encryptedDm) || pinPrompted())
   )
   const pinValid = createMemo(
     () => !needsPinInput() || /^[0-9]{4,16}$/.test(localPin().trim())
@@ -215,21 +367,41 @@ export const XWriteApprovalCard: Component<{
 
   const canApprove = createMemo(
     () =>
+      props.proposal.status === "awaiting_confirmation" &&
       cardState() !== "submitting" &&
       cardState() !== "sent" &&
       cardState() !== "dismissed" &&
       isConnected() &&
+      !hasAmbiguousDmRecipient() &&
+      !hasUnuploadedMedia() &&
+      !isEncryptedDmUnsupported() &&
       !isOverLimit() &&
       !isEmptyText() &&
       pinValid()
   )
 
+  const dmRecipientDisplay = createMemo(() => {
+    if (spec().recipientHandle) return spec().recipientHandle!
+    if (spec().recipientUserId) return `User ID ${spec().recipientUserId}`
+    if (spec().dmConversationId)
+      return `Conversation ${spec().dmConversationId}`
+    return ""
+  })
+
+  const safeTargetPostUrl = createMemo(() => {
+    const url = spec().targetPostUrl
+    return isSafeXWebUrl(url) ? url : undefined
+  })
+
+  const safeReceiptPostUrl = createMemo(() => {
+    const url = receipt()?.postUrl
+    return isSafeXWebUrl(url) ? url : undefined
+  })
+
   const safeOutcomeTitle = () => {
     const actionLabel = t(ACTION_TITLES[spec().action])
-    if (isDM()) {
-      return spec().recipientHandle
-        ? `${actionLabel} (${spec().recipientHandle})`
-        : actionLabel
+    if (isDM() && dmRecipientDisplay()) {
+      return `${actionLabel} (${dmRecipientDisplay()})`
     }
     return actionLabel
   }
@@ -255,6 +427,10 @@ export const XWriteApprovalCard: Component<{
       }
       setReceipt(result)
       setCardState("sent")
+      void persistCardDecision({
+        status: "applied",
+        ...(result.postId ? { postId: result.postId } : {}),
+      })
       // Report only non-secret decision & safe action label; never cookies/PIN/DM text.
       reportOutcome("approved", safeOutcomeTitle())
     } catch (err) {
@@ -263,11 +439,16 @@ export const XWriteApprovalCard: Component<{
         err && typeof err === "object" && "code" in err
           ? String((err as { code?: unknown }).code)
           : ""
-      if (code === "x_dm_pin_required") {
+      if (code === "already_executed") {
+        setCardState("sent")
+        void persistCardDecision({ status: "applied" })
+        return
+      }
+      if (code === "x_dm_pin_required" && encryptedDmSupported()) {
         setPinPrompted(true)
       }
       if (code === "not_connected" || code === "stopped") {
-        void refreshStatus()
+        void refreshStatusAndSettlement()
       }
       setCardState("error")
       setErrorMsg(
@@ -284,6 +465,7 @@ export const XWriteApprovalCard: Component<{
       setDraftText("")
     }
     setCardState("dismissed")
+    void persistCardDecision({ status: "dismissed" })
     reportOutcome("dismissed", safeOutcomeTitle())
   }
 
@@ -322,14 +504,14 @@ export const XWriteApprovalCard: Component<{
           fallback={<T>Cancelled — nothing was sent to X</T>}
         >
           <Show when={isDM()} fallback={<T>Sent from this device via X</T>}>
-            <T>DM sent from this device (content not stored in Ditto cloud)</T>
+            <T>DM sent from this device via X</T>
           </Show>
         </Show>
       }
     >
-      <Show when={cardState() === "sent" && receipt()?.postUrl && !isDM()}>
+      <Show when={cardState() === "sent" && safeReceiptPostUrl() && !isDM()}>
         <a
-          href={receipt()?.postUrl}
+          href={safeReceiptPostUrl()}
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
@@ -395,7 +577,10 @@ export const XWriteApprovalCard: Component<{
               <div class="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs">
                 <Show when={spec().targetPostId}>
                   <div class="flex flex-wrap items-center justify-between gap-1">
-                    <span class="font-medium text-foreground">
+                    <span
+                      class="font-medium text-foreground"
+                      data-testid="x-write-target-post"
+                    >
                       <Show when={spec().action === "reply_post"}>
                         <T>Replying to</T>{" "}
                       </Show>
@@ -405,11 +590,11 @@ export const XWriteApprovalCard: Component<{
                       <Show when={spec().action === "quote_post"}>
                         <T>Quoting</T>{" "}
                       </Show>
-                      {spec().targetAuthor || `post ${spec().targetPostId}`}
+                      {`Post #${spec().targetPostId}`}
                     </span>
-                    <Show when={spec().targetPostUrl}>
+                    <Show when={safeTargetPostUrl()}>
                       <a
-                        href={spec().targetPostUrl}
+                        href={safeTargetPostUrl()}
                         target="_blank"
                         rel="noopener noreferrer"
                         class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
@@ -428,18 +613,32 @@ export const XWriteApprovalCard: Component<{
 
                 <Show when={isDM()}>
                   <div class="space-y-1">
-                    <p class="font-medium text-foreground">
-                      <T>Recipient:</T>{" "}
-                      {spec().recipientHandle ||
-                        (spec().recipientUserId
-                          ? `User ${spec().recipientUserId}`
-                          : `Conversation ${spec().dmConversationId}`)}
-                    </p>
+                    <Show
+                      when={!hasAmbiguousDmRecipient()}
+                      fallback={
+                        <p
+                          class="font-medium text-destructive"
+                          data-testid="x-dm-ambiguous-recipient"
+                        >
+                          <T>
+                            Blocked: this DM proposal lists multiple recipient
+                            identifiers and cannot be sent safely.
+                          </T>
+                        </p>
+                      }
+                    >
+                      <p
+                        class="font-medium text-foreground"
+                        data-testid="x-dm-recipient-target"
+                      >
+                        <T>Recipient:</T> {dmRecipientDisplay()}
+                      </p>
+                    </Show>
                     <p class="text-[11px] text-muted-foreground">
                       {spec().dmProtocolNotice ||
                         t(
                           msg(
-                            "DM content stays on this device and is never stored in Ditto cloud or ingested into memory."
+                            "Sent directly from Ditto Desktop through your local x.com session. Ditto redacts DM draft text from X tool records and skips memory embeddings for DM turns."
                           )
                         )}
                     </p>
@@ -453,8 +652,8 @@ export const XWriteApprovalCard: Component<{
               <Show when={spec().contentRedacted && draftText().length === 0}>
                 <div class="rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
                   <T>
-                    DM content was not stored in Ditto cloud. Type your message
-                    below to send directly from this device.
+                    DM draft text was redacted from X tool records. Type your
+                    message below to send directly from this device.
                   </T>
                 </div>
               </Show>
@@ -468,8 +667,13 @@ export const XWriteApprovalCard: Component<{
                   aria-label={t(msg("Draft message text"))}
                   class="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
                   value={draftText()}
+                  readonly={!spec().editable}
                   disabled={cardState() === "submitting"}
-                  onInput={(e) => setDraftText(e.currentTarget.value)}
+                  onInput={(e) => {
+                    if (spec().editable) {
+                      setDraftText(e.currentTarget.value)
+                    }
+                  }}
                 />
                 <div class="flex items-center justify-between text-xs">
                   <span class="text-muted-foreground">
@@ -491,44 +695,91 @@ export const XWriteApprovalCard: Component<{
               </div>
             </Show>
 
-            {/* Media attachment metadata preview */}
-            <Show
-              when={
-                spec().mediaAttachments &&
-                (spec().mediaAttachments?.length ?? 0) > 0
-              }
-            >
-              <ul class="space-y-1 text-xs text-muted-foreground">
-                <For each={spec().mediaAttachments}>
-                  {(media) => (
-                    <li class="flex flex-wrap items-center gap-1.5 rounded border border-border/60 bg-muted/20 px-2.5 py-1.5">
-                      <Paperclip size={12} aria-hidden="true" />
-                      <span class="font-medium text-foreground">
-                        {media.name}
-                      </span>
-                      <span>({media.mimeType})</span>
-                      <Show when={media.sizeBytes !== undefined}>
-                        <span>· {formatSize(media.sizeBytes ?? 0)}</span>
-                      </Show>
-                      <Show when={media.altText}>
-                        <span class="w-full text-[11px]">
-                          <T>Alt:</T> {media.altText}
+            {/* Media attachment metadata preview — blocks approval until upload is wired */}
+            <Show when={hasUnuploadedMedia()}>
+              <div
+                class="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs"
+                data-testid="x-write-unuploaded-media-notice"
+              >
+                <ul class="space-y-1 text-muted-foreground">
+                  <For each={spec().mediaAttachments}>
+                    {(media) => (
+                      <li class="flex flex-wrap items-center gap-1.5 rounded border border-border/60 bg-background/60 px-2.5 py-1.5">
+                        <Paperclip size={12} aria-hidden="true" />
+                        <span class="font-medium text-foreground">
+                          {media.name}
                         </span>
-                      </Show>
-                    </li>
-                  )}
-                </For>
-              </ul>
+                        <span>({media.mimeType})</span>
+                        <Show when={media.sizeBytes !== undefined}>
+                          <span>· {formatSize(media.sizeBytes ?? 0)}</span>
+                        </Show>
+                        <Show when={media.altText}>
+                          <span class="w-full text-[11px]">
+                            <T>Alt:</T> {media.altText}
+                          </span>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+                <p class="flex items-start gap-1.5 text-foreground">
+                  <ShieldAlert
+                    size={13}
+                    class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <T>
+                      Media attachments aren’t uploaded from this card yet —
+                      sending is disabled so this post does not go out
+                      text-only.
+                    </T>
+                  </span>
+                </p>
+              </div>
             </Show>
 
-            {/* Local-only X DM PIN field when encrypted/PIN-gated */}
+            {/* Encrypted DM unsupported notice — avoids collecting a PIN unnecessarily */}
+            <Show when={isEncryptedDmUnsupported()}>
+              <div
+                class="flex flex-wrap items-start justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+                data-testid="x-dm-encrypted-unsupported"
+                role="status"
+              >
+                <div class="flex items-start gap-2">
+                  <ShieldAlert
+                    size={14}
+                    class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <T>
+                      Encrypted X DMs require X’s native end-to-end encrypted
+                      session and cannot be sent from this card (Ditto never
+                      downgrades encrypted DMs to plaintext).
+                    </T>
+                  </span>
+                </div>
+                <a
+                  href="https://x.com/messages"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  <ExternalLink size={12} aria-hidden="true" />
+                  <T>Open X Messages</T>
+                </a>
+              </div>
+            </Show>
+
+            {/* Local-only X DM PIN field shown ONLY when encrypted DM executor is available */}
             <Show when={needsPinInput()}>
               <div class="space-y-1.5 rounded-md border border-border/70 bg-muted/20 p-3">
                 <label
                   for={`x-dm-pin-${spec().proposalId}`}
                   class="block text-xs font-medium text-foreground"
                 >
-                  <T>X DM PIN (device-only, never sent to Ditto cloud)</T>
+                  <T>X DM PIN (stays in device memory only)</T>
                 </label>
                 <input
                   id={`x-dm-pin-${spec().proposalId}`}

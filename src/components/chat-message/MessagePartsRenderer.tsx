@@ -3101,7 +3101,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           xWriteToolsEnabled()
         ) {
           const proposal = parseXWriteProposal(interactiveOutput)
-          if (proposal) {
+          if (proposal?.status === "awaiting_confirmation") {
             return (
               <CardOutcomeProvider
                 scope={{
@@ -3109,7 +3109,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   toolCallId: part.toolCallResponse?.id,
                 }}
               >
-                <XWriteApprovalCard proposal={proposal} />
+                <XWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
               </CardOutcomeProvider>
             )
           }

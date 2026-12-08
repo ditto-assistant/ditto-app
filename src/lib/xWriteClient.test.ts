@@ -5,6 +5,7 @@ import {
   countXWeightedLength,
   executeXWriteAction,
   isAutonomousWriteAllowed,
+  isSafeXWebUrl,
   parseXWriteProposal,
   type XWriteBridgeAdapter,
   XWriteError,
@@ -35,7 +36,8 @@ function makeStatus(overrides: Partial<XLocalStatus> = {}): XLocalStatus {
 }
 
 function makeProposal(
-  overrides: Partial<XWriteProposal["spec"]>
+  overrides: Partial<XWriteProposal["spec"]>,
+  envelopeOverrides: Partial<Omit<XWriteProposal, "spec">> = {}
 ): XWriteProposal {
   const parsed = parseXWriteProposal({
     ok: true,
@@ -45,6 +47,7 @@ function makeProposal(
     neverAutoPost: true,
     requiresExplicitApproval: true,
     message: "Ready for approval",
+    ...envelopeOverrides,
     spec: {
       proposalId: "prop-1",
       toolName: "x_create_post",
@@ -82,8 +85,8 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
     expect(executeSpy).not.toHaveBeenCalled()
   })
 
-  it("refuses autonomous execution under always_ask and allows it under opt-in allow_autonomous", async () => {
-    const executeSpy = vi.fn(async () => ({
+  it("refuses autonomous execution under always_ask and allows it under opt-in allow_autonomous without sending userApproved", async () => {
+    const executeSpy = vi.fn(async (_req: DesktopXWriteRequest) => ({
       ok: true as const,
       value: {
         action: "create_post" as const,
@@ -130,16 +133,59 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
       }
     )
     expect(receipt.postId).toBe("999888777")
-    expect(executeSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "create_post",
-        text: "Initial draft",
-        userApproved: false,
-      })
-    )
+    expect(executeSpy).toHaveBeenCalledWith({
+      proposalId: "prop-1",
+      action: "create_post",
+      text: "Initial draft",
+    })
+    expect("userApproved" in (executeSpy.mock.calls[0]?.[0] ?? {})).toBe(false)
   })
 
-  it("forwards edited tweet text, reply/repost/quote targets, and redacts PIN + DM text on errors", async () => {
+  it("blocks settled proposals, ambiguous multi-recipient DMs, and unuploaded media attachments", async () => {
+    const executeSpy = vi.fn()
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      execute: executeSpy,
+    }
+
+    await expect(
+      executeXWriteAction(
+        makeProposal({}, { status: "applied" }),
+        { approvedByUserClick: true },
+        { adapter }
+      )
+    ).rejects.toMatchObject({ code: "already_executed" })
+
+    await expect(
+      executeXWriteAction(
+        makeProposal({
+          toolName: "x_send_dm",
+          action: "send_dm",
+          recipientHandle: "@alice",
+          dmConversationId: "attacker-conv",
+          text: "Hello",
+        }),
+        { approvedByUserClick: true },
+        { adapter }
+      )
+    ).rejects.toMatchObject({ code: "invalid_draft" })
+
+    await expect(
+      executeXWriteAction(
+        makeProposal({
+          mediaAttachments: [
+            { name: "clip.mp4", mimeType: "video/mp4", sizeBytes: 4096 },
+          ],
+        }),
+        { approvedByUserClick: true },
+        { adapter }
+      )
+    ).rejects.toMatchObject({ code: "invalid_draft" })
+
+    expect(executeSpy).not.toHaveBeenCalled()
+  })
+
+  it("forwards edited tweet text with proposalId and redacts PIN + DM text on errors", async () => {
     const executeSpy = vi.fn(async (req: DesktopXWriteRequest) => {
       if (req.action === "send_dm") {
         return {
@@ -168,13 +214,11 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
       { adapter }
     )
     expect(receipt.postId).toBe("123456")
-    expect(executeSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "create_post",
-        text: "Edited tweet text!",
-        userApproved: true,
-      })
-    )
+    expect(executeSpy).toHaveBeenCalledWith({
+      proposalId: "prop-1",
+      action: "create_post",
+      text: "Edited tweet text!",
+    })
 
     const secretDm = "PRIVATE_DM_BODY_NEVER_LEAK"
     const secretPin = "7391"
@@ -200,12 +244,19 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
     expect((caught as Error).message).not.toContain(secretPin)
   })
 
-  it("computes X weighted character length with 23-char URLs", () => {
+  it("computes X weighted character length and validates safe X web URLs", () => {
     expect(countXWeightedLength("hello")).toBe(5)
     expect(
       countXWeightedLength(
         "Read https://example.com/a/very/long/path/with/query?x=1234567890"
       )
     ).toBe(5 + 23)
+    expect(isSafeXWebUrl("https://x.com/i/web/status/123")).toBe(true)
+    expect(isSafeXWebUrl("https://twitter.com/alice/status/123")).toBe(true)
+    expect(isSafeXWebUrl("javascript:alert(1)")).toBe(false)
+    expect(isSafeXWebUrl("https://evil.example.com/alice/status/123")).toBe(
+      false
+    )
+    expect(isSafeXWebUrl("http://x.com/i/web/status/123")).toBe(false)
   })
 })

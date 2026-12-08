@@ -6,22 +6,28 @@
  * Security invariants (Option 2 — zero X Developer App, zero cloud custody):
  * - Raw cookies (`auth_token`, `ct0`, `twid`, `kdt`, etc.) NEVER leave Electron
  *   main process and NEVER cross IPC to the renderer or reach Ditto cloud.
+ * - Under `writeApprovalMode: "always_ask"` (default), approval is owned by
+ *   Electron main process via a native OS confirmation dialog showing the
+ *   action, resolved target/recipient, and exact text. The renderer CANNOT
+ *   self-assert `userApproved: true` to bypass `always_ask`.
  * - Every HTTP request flows through `XLocalAuthManager.executeAuthorizedXRequest`
  *   which enforces:
  *   1. Strict HTTPS host allowlist (`x.com`, `api.x.com`, `upload.x.com`, `upload.twitter.com`).
- *   2. `writeApprovalMode`: `"always_ask"` (default) requires `userApproved: true`
- *      from an explicit user click; opt-in `"allow_autonomous"` permits unattended
- *      agent posting while Ditto Desktop is open.
+ *   2. `writeApprovalMode` (`"always_ask"` vs opt-in `"allow_autonomous"`).
  *   3. Optional `requireUserPresence` (Touch ID on macOS).
  *   4. Immediate disconnect / sign-out / quit `AbortSignal` kill switch.
+ * - Durable proposal-ID dedupe ledger (non-sensitive receipts only; zero DM
+ *   text, zero cookies, zero PINs) prevents duplicate execution across reloads.
  * - Direct Messages honor X's PIN & encrypted DM protocol:
  *   - Encrypted/PIN-gated DMs NEVER silently downgrade to plaintext REST.
  *   - DM text and PINs are NEVER logged, NEVER persisted to disk, and NEVER
  *     echoed in receipts or error messages.
  */
-import { ipcMain } from "electron"
-import type { IpcMainInvokeEvent } from "electron"
+import { app, dialog, ipcMain } from "electron"
+import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import {
   XLocalAuthError,
   type XLocalAuthErrorCode,
@@ -41,11 +47,13 @@ const X_STANDARD_POST_LIMIT = 280
 const X_LONG_POST_LIMIT = 25_000
 const X_DM_MAX_LENGTH = 10_000
 const X_WEIGHTED_URL_LENGTH = 23
+const LEDGER_MAX_ENTRIES = 500
 
 const URL_TOKEN_REGEX = /https?:\/\/[^\s<>"]+/g
 const NUMERIC_ID_REGEX = /^[0-9]{1,24}$/
 const HANDLE_REGEX = /^[A-Za-z0-9_]{1,15}$/
 const PIN_REGEX = /^[0-9]{4,16}$/
+const PROPOSAL_ID_REGEX = /^[A-Za-z0-9_.:-]{1,128}$/
 
 const FORBIDDEN_CREDENTIAL_KEYS = new Set([
   "auth_token",
@@ -81,6 +89,7 @@ export type XReplySettings =
   | "verified"
 
 export interface XWriteExecuteRequest {
+  readonly proposalId?: string
   readonly action: XWriteActionType
   readonly text?: string
   readonly targetPostId?: string
@@ -95,13 +104,6 @@ export interface XWriteExecuteRequest {
    * never persisted, never sent to Ditto cloud.
    */
   readonly localDmPin?: string
-  /**
-   * True ONLY when triggered by an explicit user approval click on an approval
-   * card. Under `writeApprovalMode: "always_ask"` (default), `XLocalAuthManager`
-   * refuses mutating writes unless `userApproved === true`. Under user-opted-in
-   * `writeApprovalMode: "allow_autonomous"`, unattended writes may pass `false`.
-   */
-  readonly userApproved?: boolean
 }
 
 export interface XWriteReceipt {
@@ -115,9 +117,30 @@ export interface XWriteReceipt {
   readonly dmContentOmitted?: boolean
 }
 
+export interface XWriteProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly receipt?: XWriteReceipt
+  readonly executedAt?: string
+}
+
+export interface XWriteCapabilities {
+  readonly encryptedDmSupported: boolean
+}
+
+export interface XWriteConfirmationSummary {
+  readonly action: XWriteActionType
+  readonly accountHandle?: string
+  readonly targetLabel?: string
+  readonly targetUrl?: string
+  readonly text?: string
+  readonly mediaCount: number
+}
+
 export type XWriteServiceErrorCode =
   | XLocalAuthErrorCode
   | "invalid_request"
+  | "already_executed"
   | "x_dm_pin_required"
   | "x_dm_encrypted_protocol_required"
   | "x_api_error"
@@ -144,6 +167,137 @@ export interface XEncryptedDMExecutor {
   }): Promise<{ dmEventId: string; dmConversationId?: string }>
 }
 
+export interface XWriteLedgerEntry {
+  readonly proposalId: string
+  readonly receipt: XWriteReceipt
+  readonly executedAt: string
+}
+
+export interface XWriteProposalLedger {
+  get(proposalId: string): XWriteLedgerEntry | null
+  record(entry: XWriteLedgerEntry): void
+}
+
+/**
+ * In-memory proposal ledger (used by unit tests or as a fallback when no file
+ * path is configured). Never stores DM text, PINs, or session cookies.
+ */
+export class MemoryXWriteProposalLedger implements XWriteProposalLedger {
+  private readonly entries = new Map<string, XWriteLedgerEntry>()
+
+  get(proposalId: string): XWriteLedgerEntry | null {
+    return this.entries.get(proposalId) ?? null
+  }
+
+  record(entry: XWriteLedgerEntry): void {
+    this.entries.set(entry.proposalId, entry)
+    if (this.entries.size > LEDGER_MAX_ENTRIES) {
+      const oldest = this.entries.keys().next().value
+      if (oldest) this.entries.delete(oldest)
+    }
+  }
+}
+
+/**
+ * Durable file-backed ledger of executed X write proposal IDs stored under
+ * Electron's userData directory. Stores ONLY sanitized non-sensitive receipts
+ * (never DM text, never PINs, never cookies).
+ */
+export class FileXWriteProposalLedger implements XWriteProposalLedger {
+  private readonly filePath: string
+  private readonly cache = new Map<string, XWriteLedgerEntry>()
+  private loaded = false
+
+  constructor(filePath: string) {
+    this.filePath = filePath
+  }
+
+  private ensureLoaded(): void {
+    if (this.loaded) return
+    this.loaded = true
+    try {
+      if (!fs.existsSync(this.filePath)) return
+      const raw = fs.readFileSync(this.filePath, "utf8")
+      const parsed = JSON.parse(raw) as unknown
+      if (!Array.isArray(parsed)) return
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") continue
+        const rec = item as Record<string, unknown>
+        if (
+          typeof rec.proposalId === "string" &&
+          PROPOSAL_ID_REGEX.test(rec.proposalId) &&
+          typeof rec.executedAt === "string" &&
+          rec.receipt &&
+          typeof rec.receipt === "object"
+        ) {
+          const r = rec.receipt as Record<string, unknown>
+          if (typeof r.action === "string" && VALID_ACTIONS.has(r.action)) {
+            this.cache.set(rec.proposalId, {
+              proposalId: rec.proposalId,
+              executedAt: rec.executedAt,
+              receipt: sanitizeReceiptForLedger(r),
+            })
+          }
+        }
+      }
+    } catch {
+      // Corrupt or unreadable ledger starts empty rather than crashing startup.
+    }
+  }
+
+  get(proposalId: string): XWriteLedgerEntry | null {
+    this.ensureLoaded()
+    return this.cache.get(proposalId) ?? null
+  }
+
+  record(entry: XWriteLedgerEntry): void {
+    this.ensureLoaded()
+    const sanitized: XWriteLedgerEntry = {
+      proposalId: entry.proposalId,
+      executedAt: entry.executedAt,
+      receipt: sanitizeReceiptForLedger(
+        entry.receipt as unknown as Record<string, unknown>
+      ),
+    }
+    this.cache.set(sanitized.proposalId, sanitized)
+    while (this.cache.size > LEDGER_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value
+      if (!oldest) break
+      this.cache.delete(oldest)
+    }
+    try {
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
+      const tmp = `${this.filePath}.tmp.${process.pid}`
+      fs.writeFileSync(
+        tmp,
+        JSON.stringify(Array.from(this.cache.values()), null, 2),
+        { encoding: "utf8", mode: 0o600 }
+      )
+      fs.renameSync(tmp, this.filePath)
+    } catch {
+      // Best-effort flush; in-memory cache still blocks duplicate replay.
+    }
+  }
+}
+
+function sanitizeReceiptForLedger(raw: Record<string, unknown>): XWriteReceipt {
+  const action = raw.action as XWriteActionType
+  return {
+    action,
+    ...(typeof raw.postId === "string" ? { postId: raw.postId } : {}),
+    ...(typeof raw.postUrl === "string" ? { postUrl: raw.postUrl } : {}),
+    ...(typeof raw.targetPostId === "string"
+      ? { targetPostId: raw.targetPostId }
+      : {}),
+    ...(typeof raw.reposted === "boolean" ? { reposted: raw.reposted } : {}),
+    ...(typeof raw.dmEventId === "string" ? { dmEventId: raw.dmEventId } : {}),
+    ...(typeof raw.dmConversationId === "string"
+      ? { dmConversationId: raw.dmConversationId }
+      : {}),
+    ...(raw.dmContentOmitted === true ? { dmContentOmitted: true } : {}),
+  }
+}
+
 export interface XWriteServiceOptions {
   readonly authManager: Pick<
     XLocalAuthManager,
@@ -152,12 +306,24 @@ export interface XWriteServiceOptions {
     | "getSessionPolicy"
     | "status"
   >
+  /**
+   * Main-process-owned confirmation callback used whenever
+   * `policy.writeApprovalMode === "always_ask"`. Receives the exact action,
+   * resolved target/recipient, and exact text to be sent. Must return `true`
+   * only after out-of-renderer user confirmation (e.g. native OS dialog).
+   * Fails closed if omitted under `always_ask`.
+   */
+  readonly confirmWriteAction?: (
+    summary: XWriteConfirmationSummary
+  ) => Promise<boolean>
+  readonly ledger?: XWriteProposalLedger
   readonly encryptedDmExecutor?: XEncryptedDMExecutor
   readonly createTweetUrl?: string
   readonly createRetweetUrl?: string
   readonly userShowUrl?: string
   readonly dmNewUrl?: string
   readonly logError?: (message: string) => void
+  readonly now?: () => number
 }
 
 export function countXWeightedPostLength(text: string): number {
@@ -200,6 +366,7 @@ function extractErrorDetail(parsed: unknown): string {
       const m = (first as { message?: unknown }).message
       if (typeof m === "string" && m.trim()) return m.trim()
     }
+    return "X returned an API error."
   }
   if (typeof rec.detail === "string" && rec.detail.trim())
     return rec.detail.trim()
@@ -208,7 +375,9 @@ function extractErrorDetail(parsed: unknown): string {
 }
 
 function isXPinOrEncryptedDMError(status: number, detail: string): boolean {
-  if (status !== 400 && status !== 403 && status !== 428) return false
+  if (status !== 200 && status !== 400 && status !== 403 && status !== 428) {
+    return false
+  }
   const lower = detail.toLowerCase()
   return (
     lower.includes("pin") ||
@@ -282,6 +451,71 @@ function presenceReasonForAction(action: XWriteActionType): string {
   }
 }
 
+function actionConfirmLabel(action: XWriteActionType): {
+  title: string
+  message: string
+  button: string
+} {
+  switch (action) {
+    case "create_post":
+      return {
+        title: "Confirm X Post",
+        message: "Publish this post to X from your local session?",
+        button: "Post",
+      }
+    case "reply_post":
+      return {
+        title: "Confirm X Reply",
+        message: "Publish this reply on X from your local session?",
+        button: "Reply",
+      }
+    case "repost":
+      return {
+        title: "Confirm X Repost",
+        message: "Repost this post on X from your local session?",
+        button: "Repost",
+      }
+    case "quote_post":
+      return {
+        title: "Confirm X Quote Post",
+        message: "Publish this quote post on X from your local session?",
+        button: "Quote Post",
+      }
+    case "send_dm":
+      return {
+        title: "Confirm X Direct Message",
+        message: "Send this direct message on X from your local session?",
+        button: "Send DM",
+      }
+  }
+}
+
+function formatConfirmationDetail(summary: XWriteConfirmationSummary): string {
+  const lines: string[] = []
+  if (summary.accountHandle) {
+    lines.push(`Account: @${summary.accountHandle.replace(/^@/, "")}`)
+  }
+  if (summary.targetLabel) {
+    lines.push(`Target: ${summary.targetLabel}`)
+  }
+  if (summary.targetUrl) {
+    lines.push(`URL: ${summary.targetUrl}`)
+  }
+  if (summary.mediaCount > 0) {
+    lines.push(
+      `Attachments: ${summary.mediaCount} uploaded media item${summary.mediaCount === 1 ? "" : "s"}`
+    )
+  }
+  if (summary.text) {
+    const clipped =
+      summary.text.length > 600
+        ? `${summary.text.slice(0, 600)}…`
+        : summary.text
+    lines.push("", clipped)
+  }
+  return lines.join("\n")
+}
+
 function containsForbiddenCredentialKey(raw: unknown): boolean {
   if (!raw || typeof raw !== "object") return false
   if (Array.isArray(raw)) {
@@ -300,21 +534,51 @@ function containsForbiddenCredentialKey(raw: unknown): boolean {
 
 export class XWriteService {
   private readonly authManager: XWriteServiceOptions["authManager"]
+  private readonly confirmWriteAction?: XWriteServiceOptions["confirmWriteAction"]
+  private readonly ledger: XWriteProposalLedger
   private readonly encryptedDmExecutor?: XEncryptedDMExecutor
   private readonly createTweetUrl: string
   private readonly createRetweetUrl: string
   private readonly userShowUrl: string
   private readonly dmNewUrl: string
   private readonly logError: (message: string) => void
+  private readonly now: () => number
+  private readonly inFlightProposals = new Set<string>()
 
   constructor(options: XWriteServiceOptions) {
     this.authManager = options.authManager
+    this.confirmWriteAction = options.confirmWriteAction
+    this.ledger = options.ledger ?? new MemoryXWriteProposalLedger()
     this.encryptedDmExecutor = options.encryptedDmExecutor
     this.createTweetUrl = options.createTweetUrl ?? X_WEB_CREATE_TWEET_URL
     this.createRetweetUrl = options.createRetweetUrl ?? X_WEB_CREATE_RETWEET_URL
     this.userShowUrl = options.userShowUrl ?? X_WEB_USER_SHOW_URL
     this.dmNewUrl = options.dmNewUrl ?? X_WEB_DM_NEW_URL
     this.logError = options.logError ?? (() => {})
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  getCapabilities(): XWriteCapabilities {
+    return {
+      encryptedDmSupported: Boolean(this.encryptedDmExecutor),
+    }
+  }
+
+  getProposalStatus(proposalId: string): XWriteProposalStatus {
+    const trimmed = proposalId.trim()
+    if (!trimmed || !PROPOSAL_ID_REGEX.test(trimmed)) {
+      return { proposalId: trimmed, executed: false }
+    }
+    const existing = this.ledger.get(trimmed)
+    if (!existing) {
+      return { proposalId: trimmed, executed: false }
+    }
+    return {
+      proposalId: trimmed,
+      executed: true,
+      receipt: existing.receipt,
+      executedAt: existing.executedAt,
+    }
   }
 
   private collectSecretsToRedact(request: XWriteExecuteRequest): string[] {
@@ -332,6 +596,53 @@ export class XWriteService {
     return secrets
   }
 
+  /**
+   * Enforces main-process-owned confirmation under `always_ask`. Returns the
+   * boolean to pass as `userApproved` into `XLocalAuthManager`:
+   * - Under `always_ask`: requires out-of-renderer confirmation via
+   *   `confirmWriteAction`, returning `true` ONLY if confirmed (throws
+   *   `approval_required` otherwise).
+   * - Under `allow_autonomous`: returns `false` so `XLocalAuthManager` enforces
+   *   the vault policy directly (including Touch ID & abort checks).
+   */
+  private async authorizeInMainProcess(
+    summary: XWriteConfirmationSummary
+  ): Promise<boolean> {
+    const status = this.authManager.status()
+    if (!status.connected) {
+      throw new XWriteServiceError(
+        "not_connected",
+        "Connect your X account in Ditto Desktop first."
+      )
+    }
+    const policy = this.authManager.getSessionPolicy()
+    if (policy.writeApprovalMode === "allow_autonomous") {
+      return false
+    }
+    if (!this.confirmWriteAction) {
+      throw new XWriteServiceError(
+        "approval_required",
+        "Native X write confirmation is required under always_ask mode."
+      )
+    }
+    let confirmed = false
+    try {
+      confirmed = await this.confirmWriteAction({
+        ...summary,
+        accountHandle: status.account?.username ?? summary.accountHandle,
+      })
+    } catch {
+      confirmed = false
+    }
+    if (!confirmed) {
+      throw new XWriteServiceError(
+        "approval_required",
+        "X write action was cancelled — nothing was sent."
+      )
+    }
+    return true
+  }
+
   private async requestJson(
     url: string,
     init: {
@@ -339,6 +650,7 @@ export class XWriteService {
       mutating: boolean
       userApproved: boolean
       presenceReason: string
+      isDM: boolean
       body?: Record<string, unknown>
     },
     secretsToRedact: readonly string[]
@@ -384,9 +696,10 @@ export class XWriteService {
       }
     }
 
-    if (!response.ok) {
-      const detail = extractErrorDetail(parsed) || `HTTP ${response.status}`
-      if (isXPinOrEncryptedDMError(response.status, detail)) {
+    const apiErrorDetail = extractErrorDetail(parsed)
+    if (!response.ok || apiErrorDetail) {
+      const detail = apiErrorDetail || `HTTP ${response.status}`
+      if (init.isDM && isXPinOrEncryptedDMError(response.status, detail)) {
         throw new XWriteServiceError(
           "x_dm_pin_required",
           "X requires your DM PIN or encrypted DM session for this conversation. Complete PIN verification on X directly — Ditto will never store your PIN or downgrade an encrypted DM."
@@ -406,7 +719,46 @@ export class XWriteService {
   }
 
   async execute(request: XWriteExecuteRequest): Promise<XWriteReceipt> {
-    const userApproved = request.userApproved === true
+    const proposalId = (request.proposalId ?? "").trim()
+    if (proposalId && !PROPOSAL_ID_REGEX.test(proposalId)) {
+      throw new XWriteServiceError("invalid_request", "Invalid proposal ID.")
+    }
+    if (proposalId) {
+      if (this.ledger.get(proposalId)) {
+        throw new XWriteServiceError(
+          "already_executed",
+          "This X action was already sent."
+        )
+      }
+      if (this.inFlightProposals.has(proposalId)) {
+        throw new XWriteServiceError(
+          "already_executed",
+          "This X action is already in progress."
+        )
+      }
+      this.inFlightProposals.add(proposalId)
+    }
+
+    try {
+      const receipt = await this.executeValidated(request)
+      if (proposalId) {
+        this.ledger.record({
+          proposalId,
+          receipt,
+          executedAt: new Date(this.now()).toISOString(),
+        })
+      }
+      return receipt
+    } finally {
+      if (proposalId) {
+        this.inFlightProposals.delete(proposalId)
+      }
+    }
+  }
+
+  private async executeValidated(
+    request: XWriteExecuteRequest
+  ): Promise<XWriteReceipt> {
     const presenceReason = presenceReasonForAction(request.action)
     const secretsToRedact = this.collectSecretsToRedact(request)
 
@@ -431,6 +783,11 @@ export class XWriteService {
             `Post text exceeds maximum supported length (${X_LONG_POST_LIMIT} characters).`
           )
         }
+        const userApproved = await this.authorizeInMainProcess({
+          action: "create_post",
+          text,
+          mediaCount: mediaEntities.length,
+        })
         const variables: Record<string, unknown> = {
           tweet_text: text,
           dark_request: false,
@@ -450,15 +807,22 @@ export class XWriteService {
             mutating: true,
             userApproved,
             presenceReason,
+            isDM: false,
             body: { variables },
           },
           secretsToRedact
         )
         const postId = extractCreatedTweetId(parsed)
+        if (!postId) {
+          throw new XWriteServiceError(
+            "x_api_error",
+            "X did not confirm a created post ID; treat this post as not published."
+          )
+        }
         return {
           action: "create_post",
           postId,
-          postUrl: postId ? `https://x.com/i/web/status/${postId}` : undefined,
+          postUrl: `https://x.com/i/web/status/${postId}`,
         }
       }
 
@@ -483,6 +847,14 @@ export class XWriteService {
             `Reply text exceeds maximum supported length (${X_LONG_POST_LIMIT} characters).`
           )
         }
+        const targetUrl = `https://x.com/i/web/status/${targetPostId}`
+        const userApproved = await this.authorizeInMainProcess({
+          action: "reply_post",
+          targetLabel: `Post #${targetPostId}`,
+          targetUrl,
+          text,
+          mediaCount: mediaEntities.length,
+        })
         const parsed = await this.requestJson(
           this.createTweetUrl,
           {
@@ -490,6 +862,7 @@ export class XWriteService {
             mutating: true,
             userApproved,
             presenceReason,
+            isDM: false,
             body: {
               variables: {
                 tweet_text: text,
@@ -509,11 +882,17 @@ export class XWriteService {
           secretsToRedact
         )
         const postId = extractCreatedTweetId(parsed)
+        if (!postId) {
+          throw new XWriteServiceError(
+            "x_api_error",
+            "X did not confirm a created reply ID; treat this reply as not published."
+          )
+        }
         return {
           action: "reply_post",
           postId,
           targetPostId,
-          postUrl: postId ? `https://x.com/i/web/status/${postId}` : undefined,
+          postUrl: `https://x.com/i/web/status/${postId}`,
         }
       }
 
@@ -525,6 +904,13 @@ export class XWriteService {
             "Repost requires a valid numeric target post ID."
           )
         }
+        const targetUrl = `https://x.com/i/web/status/${targetPostId}`
+        const userApproved = await this.authorizeInMainProcess({
+          action: "repost",
+          targetLabel: `Post #${targetPostId}`,
+          targetUrl,
+          mediaCount: 0,
+        })
         await this.requestJson(
           this.createRetweetUrl,
           {
@@ -532,6 +918,7 @@ export class XWriteService {
             mutating: true,
             userApproved,
             presenceReason,
+            isDM: false,
             body: {
               variables: {
                 tweet_id: targetPostId,
@@ -544,7 +931,7 @@ export class XWriteService {
         return {
           action: "repost",
           targetPostId,
-          postUrl: `https://x.com/i/web/status/${targetPostId}`,
+          postUrl: targetUrl,
           reposted: true,
         }
       }
@@ -570,6 +957,14 @@ export class XWriteService {
             `Quote post text exceeds maximum supported length (${X_LONG_POST_LIMIT} characters).`
           )
         }
+        const targetUrl = `https://x.com/i/web/status/${targetPostId}`
+        const userApproved = await this.authorizeInMainProcess({
+          action: "quote_post",
+          targetLabel: `Post #${targetPostId}`,
+          targetUrl,
+          text,
+          mediaCount: mediaEntities.length,
+        })
         const parsed = await this.requestJson(
           this.createTweetUrl,
           {
@@ -577,10 +972,11 @@ export class XWriteService {
             mutating: true,
             userApproved,
             presenceReason,
+            isDM: false,
             body: {
               variables: {
                 tweet_text: text,
-                attachment_url: `https://x.com/i/web/status/${targetPostId}`,
+                attachment_url: targetUrl,
                 dark_request: false,
                 media: {
                   media_entities: mediaEntities,
@@ -593,11 +989,17 @@ export class XWriteService {
           secretsToRedact
         )
         const postId = extractCreatedTweetId(parsed)
+        if (!postId) {
+          throw new XWriteServiceError(
+            "x_api_error",
+            "X did not confirm a created quote post ID; treat this post as not published."
+          )
+        }
         return {
           action: "quote_post",
           postId,
           targetPostId,
-          postUrl: postId ? `https://x.com/i/web/status/${postId}` : undefined,
+          postUrl: `https://x.com/i/web/status/${postId}`,
         }
       }
 
@@ -616,16 +1018,54 @@ export class XWriteService {
           )
         }
 
-        // Enforce approval policy before any encrypted or standard DM execution.
-        const policy = this.authManager.getSessionPolicy()
-        if (policy.writeApprovalMode === "always_ask" && !userApproved) {
+        // Enforce single unambiguous DM recipient identifier so a displayed
+        // handle can never disagree with a hidden user or conversation ID.
+        const rawHandle = (request.recipientHandle ?? "").trim()
+        const handle = normalizeHandle(rawHandle)
+        if (rawHandle && !handle) {
           throw new XWriteServiceError(
-            "approval_required",
-            "X write approval is required before sending a direct message."
+            "invalid_request",
+            "Invalid X recipient handle."
+          )
+        }
+        let recipientUserId = (request.recipientUserId ?? "").trim()
+        if (recipientUserId && !NUMERIC_ID_REGEX.test(recipientUserId)) {
+          throw new XWriteServiceError(
+            "invalid_request",
+            "recipientUserId must be a numeric X user ID."
+          )
+        }
+        const dmConversationId = (request.dmConversationId ?? "").trim()
+        if (dmConversationId && dmConversationId.length > 64) {
+          throw new XWriteServiceError(
+            "invalid_request",
+            "dmConversationId is too long."
+          )
+        }
+        const providedRecipientCount =
+          (handle ? 1 : 0) +
+          (recipientUserId ? 1 : 0) +
+          (dmConversationId ? 1 : 0)
+        if (providedRecipientCount === 0) {
+          throw new XWriteServiceError(
+            "invalid_request",
+            "DM requires exactly one of recipientHandle, recipientUserId, or dmConversationId."
+          )
+        }
+        if (providedRecipientCount > 1) {
+          throw new XWriteServiceError(
+            "invalid_request",
+            "DM accepts only one recipient identifier (provide exactly one of recipientHandle, recipientUserId, or dmConversationId)."
           )
         }
 
         if (request.encryptedDm) {
+          if (!this.encryptedDmExecutor) {
+            throw new XWriteServiceError(
+              "x_dm_encrypted_protocol_required",
+              "X's encrypted DM protocol requires X's end-to-end encrypted session with your PIN and cannot be sent over standard unencrypted DM endpoints. Open X directly so this message is never downgraded to plaintext."
+            )
+          }
           const pin = (request.localDmPin ?? "").trim()
           if (!PIN_REGEX.test(pin)) {
             throw new XWriteServiceError(
@@ -633,6 +1073,17 @@ export class XWriteService {
               "Enter your X DM PIN (4 or more digits) on this computer. Your PIN stays in volatile device memory and is never sent to Ditto cloud."
             )
           }
+          const targetLabel = handle
+            ? `@${handle} (encrypted DM)`
+            : recipientUserId
+              ? `User ID ${recipientUserId} (encrypted DM)`
+              : `Conversation ${dmConversationId} (encrypted DM)`
+          await this.authorizeInMainProcess({
+            action: "send_dm",
+            targetLabel,
+            text,
+            mediaCount: mediaEntities.length,
+          })
           const cookies = this.authManager.readSessionCookiesForMainProcess()
           if (!cookies) {
             throw new XWriteServiceError(
@@ -640,18 +1091,11 @@ export class XWriteService {
               "Connect your X account in Ditto Desktop first."
             )
           }
-          if (!this.encryptedDmExecutor) {
-            throw new XWriteServiceError(
-              "x_dm_encrypted_protocol_required",
-              "X's encrypted DM protocol requires X's end-to-end encrypted session with your PIN and cannot be sent over standard unencrypted DM endpoints. Open X directly so this message is never downgraded to plaintext."
-            )
-          }
           const encRes = await this.encryptedDmExecutor.sendEncryptedDM({
             cookies,
-            recipientUserId: request.recipientUserId,
-            recipientHandle:
-              normalizeHandle(request.recipientHandle) || undefined,
-            dmConversationId: request.dmConversationId,
+            recipientUserId: recipientUserId || undefined,
+            recipientHandle: handle || undefined,
+            dmConversationId: dmConversationId || undefined,
             text,
             pin,
           })
@@ -659,28 +1103,25 @@ export class XWriteService {
             action: "send_dm",
             dmEventId: encRes.dmEventId,
             dmConversationId:
-              encRes.dmConversationId ?? request.dmConversationId,
+              encRes.dmConversationId ?? (dmConversationId || undefined),
             dmContentOmitted: true,
           }
         }
 
-        let recipientUserId = (request.recipientUserId ?? "").trim()
-        const dmConversationId = (request.dmConversationId ?? "").trim()
-        if (!dmConversationId && !recipientUserId) {
-          const handle = normalizeHandle(request.recipientHandle)
-          if (!handle) {
-            throw new XWriteServiceError(
-              "invalid_request",
-              "DM requires recipient_handle, recipient_user_id, or dm_conversation_id."
-            )
-          }
+        // Resolve handle to numeric user ID BEFORE native confirmation so the
+        // confirmation dialog displays the exact resolved recipient.
+        let resolvedTargetLabel = dmConversationId
+          ? `Conversation ${dmConversationId}`
+          : `User ID ${recipientUserId}`
+        if (handle) {
           const lookup = (await this.requestJson(
             `${this.userShowUrl}?screen_name=${encodeURIComponent(handle)}`,
             {
               method: "GET",
               mutating: false,
-              userApproved,
+              userApproved: false,
               presenceReason,
+              isDM: true,
             },
             secretsToRedact
           )) as Record<string, unknown> | null
@@ -697,7 +1138,15 @@ export class XWriteService {
             )
           }
           recipientUserId = resolvedId
+          resolvedTargetLabel = `@${handle} (User ID ${resolvedId})`
         }
+
+        const userApproved = await this.authorizeInMainProcess({
+          action: "send_dm",
+          targetLabel: resolvedTargetLabel,
+          text,
+          mediaCount: mediaEntities.length,
+        })
 
         const dmBody: Record<string, unknown> = {
           text,
@@ -721,6 +1170,7 @@ export class XWriteService {
             mutating: true,
             userApproved,
             presenceReason,
+            isDM: true,
             body: dmBody,
           },
           secretsToRedact
@@ -740,6 +1190,8 @@ export class XWriteService {
 
 export type XWriteIpcResult =
   | { ok: true; value: XWriteReceipt }
+  | { ok: true; status: XWriteProposalStatus }
+  | { ok: true; capabilities: XWriteCapabilities }
   | { ok: false; code: XWriteServiceErrorCode; message?: string }
 
 export interface RegisterXWriteServiceOptions {
@@ -747,6 +1199,11 @@ export interface RegisterXWriteServiceOptions {
   readonly trustedSender: (event: IpcMainInvokeEvent) => boolean
   readonly isQuitting: () => boolean
   readonly logError: (message: string, error?: unknown) => void
+  readonly getParentWindow?: () => BrowserWindow | null
+  readonly confirmWriteAction?: (
+    summary: XWriteConfirmationSummary
+  ) => Promise<boolean>
+  readonly ledger?: XWriteProposalLedger
   readonly encryptedDmExecutor?: XEncryptedDMExecutor
 }
 
@@ -769,8 +1226,42 @@ const VALID_REPLY_SETTINGS = new Set<string>([
 export function registerXWriteService(
   options: RegisterXWriteServiceOptions
 ): XWriteService {
+  const defaultConfirmWriteAction = async (
+    summary: XWriteConfirmationSummary
+  ): Promise<boolean> => {
+    const labels = actionConfirmLabel(summary.action)
+    const parent = options.getParentWindow?.() ?? null
+    const dialogOptions = {
+      type: "question" as const,
+      buttons: ["Cancel", labels.button],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: labels.title,
+      message: labels.message,
+      detail: formatConfirmationDetail(summary),
+    }
+    const result =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, dialogOptions)
+        : await dialog.showMessageBox(dialogOptions)
+    return result.response === 1
+  }
+
+  const defaultLedger = (() => {
+    try {
+      return new FileXWriteProposalLedger(
+        path.join(app.getPath("userData"), "x-write-executed-proposals.json")
+      )
+    } catch {
+      return new MemoryXWriteProposalLedger()
+    }
+  })()
+
   const service = new XWriteService({
     authManager: options.authManager,
+    confirmWriteAction: options.confirmWriteAction ?? defaultConfirmWriteAction,
+    ledger: options.ledger ?? defaultLedger,
     encryptedDmExecutor: options.encryptedDmExecutor,
     logError: (msg) => options.logError(msg),
   })
@@ -785,6 +1276,25 @@ export function registerXWriteService(
       if (options.isQuitting() || !options.trustedSender(event)) {
         return { ok: false, code: "unauthorized" }
       }
+
+      if (method === "capabilities") {
+        return { ok: true, capabilities: service.getCapabilities() }
+      }
+
+      if (method === "status") {
+        const proposalId =
+          payload &&
+          typeof payload === "object" &&
+          !Array.isArray(payload) &&
+          typeof (payload as Record<string, unknown>).proposalId === "string"
+            ? ((payload as Record<string, unknown>).proposalId as string)
+            : ""
+        if (!proposalId || !PROPOSAL_ID_REGEX.test(proposalId.trim())) {
+          return { ok: false, code: "invalid_request" }
+        }
+        return { ok: true, status: service.getProposalStatus(proposalId) }
+      }
+
       if (
         method !== "execute" ||
         !payload ||
@@ -817,7 +1327,11 @@ export function registerXWriteService(
           : undefined
 
       try {
+        // Note: renderer-supplied `userApproved` is intentionally ignored.
+        // Main process owns confirmation under `always_ask`.
         const receipt = await service.execute({
+          proposalId:
+            typeof raw.proposalId === "string" ? raw.proposalId : undefined,
           action: raw.action as XWriteActionType,
           text: typeof raw.text === "string" ? raw.text : undefined,
           targetPostId:
@@ -839,7 +1353,6 @@ export function registerXWriteService(
           encryptedDm: raw.encryptedDm === true,
           localDmPin:
             typeof raw.localDmPin === "string" ? raw.localDmPin : undefined,
-          userApproved: raw.userApproved === true,
         })
         return { ok: true, value: receipt }
       } catch (err) {

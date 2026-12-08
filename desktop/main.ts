@@ -930,6 +930,10 @@ registerXWriteService({
   trustedSender,
   isQuitting: () => quitting,
   logError: logDesktopError,
+  getParentWindow: () =>
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+    null,
 })
 
 async function clearXLocalAuthForSignOut(): Promise<void> {

@@ -1479,6 +1479,7 @@ export type DesktopXReplySettings =
   | "verified"
 
 export interface DesktopXWriteRequest {
+  readonly proposalId?: string
   readonly action: DesktopXWriteAction
   readonly text?: string
   readonly targetPostId?: string
@@ -1489,7 +1490,6 @@ export interface DesktopXWriteRequest {
   readonly dmConversationId?: string
   readonly encryptedDm?: boolean
   readonly localDmPin?: string
-  readonly userApproved?: boolean
 }
 
 export interface DesktopXWriteReceipt {
@@ -1503,12 +1503,33 @@ export interface DesktopXWriteReceipt {
   readonly dmContentOmitted?: boolean
 }
 
+export interface DesktopXWriteProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly receipt?: DesktopXWriteReceipt
+  readonly executedAt?: string
+}
+
+export interface DesktopXWriteCapabilities {
+  readonly encryptedDmSupported: boolean
+}
+
 export interface DittoDesktopXWriteAPI {
   execute(
     request: DesktopXWriteRequest
   ): Promise<
     | { ok: true; value: DesktopXWriteReceipt }
     | { ok: false; code: string; message?: string }
+  >
+  getProposalStatus?(
+    proposalId: string
+  ): Promise<
+    | { ok: true; status: DesktopXWriteProposalStatus }
+    | { ok: false; code: string; message?: string }
+  >
+  getCapabilities?(): Promise<
+    | { ok: true; capabilities: DesktopXWriteCapabilities }
+    | { ok: false; code: string }
   >
 }
 

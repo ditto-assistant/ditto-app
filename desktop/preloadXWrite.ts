@@ -17,6 +17,7 @@ export type DesktopXReplySettings =
   | "verified"
 
 export interface DesktopXWriteRequest {
+  readonly proposalId?: string
   readonly action: DesktopXWriteAction
   readonly text?: string
   readonly targetPostId?: string
@@ -27,7 +28,6 @@ export interface DesktopXWriteRequest {
   readonly dmConversationId?: string
   readonly encryptedDm?: boolean
   readonly localDmPin?: string
-  readonly userApproved?: boolean
 }
 
 export interface DesktopXWriteReceipt {
@@ -41,9 +41,28 @@ export interface DesktopXWriteReceipt {
   readonly dmContentOmitted?: boolean
 }
 
+export interface DesktopXWriteProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly receipt?: DesktopXWriteReceipt
+  readonly executedAt?: string
+}
+
+export interface DesktopXWriteCapabilities {
+  readonly encryptedDmSupported: boolean
+}
+
 export type DesktopXWriteResult =
   | { ok: true; value: DesktopXWriteReceipt }
   | { ok: false; code: string; message?: string }
+
+export type DesktopXWriteStatusResult =
+  | { ok: true; status: DesktopXWriteProposalStatus }
+  | { ok: false; code: string; message?: string }
+
+export type DesktopXWriteCapabilitiesResult =
+  | { ok: true; capabilities: DesktopXWriteCapabilities }
+  | { ok: false; code: string }
 
 const VALID_ACTIONS = new Set<string>([
   "create_post",
@@ -95,6 +114,63 @@ export const xWritePreload = Object.freeze({
       ok: false,
       code: typeof raw?.code === "string" ? raw.code : "failed",
       ...(typeof raw?.message === "string" ? { message: raw.message } : {}),
+    }
+  },
+  async getProposalStatus(
+    proposalId: string
+  ): Promise<DesktopXWriteStatusResult> {
+    const raw = (await ipcRenderer.invoke(CHANNEL, "status", {
+      proposalId,
+    })) as {
+      ok?: unknown
+      status?: unknown
+      code?: unknown
+      message?: unknown
+    } | null
+    if (raw?.ok === true && raw.status && typeof raw.status === "object") {
+      const s = raw.status as Record<string, unknown>
+      const receipt = sanitizeReceipt(s.receipt) ?? undefined
+      return {
+        ok: true,
+        status: {
+          proposalId:
+            typeof s.proposalId === "string" ? s.proposalId : proposalId,
+          executed: s.executed === true,
+          ...(receipt ? { receipt } : {}),
+          ...(typeof s.executedAt === "string"
+            ? { executedAt: s.executedAt }
+            : {}),
+        },
+      }
+    }
+    return {
+      ok: false,
+      code: typeof raw?.code === "string" ? raw.code : "failed",
+      ...(typeof raw?.message === "string" ? { message: raw.message } : {}),
+    }
+  },
+  async getCapabilities(): Promise<DesktopXWriteCapabilitiesResult> {
+    const raw = (await ipcRenderer.invoke(CHANNEL, "capabilities")) as {
+      ok?: unknown
+      capabilities?: unknown
+      code?: unknown
+    } | null
+    if (
+      raw?.ok === true &&
+      raw.capabilities &&
+      typeof raw.capabilities === "object"
+    ) {
+      const c = raw.capabilities as Record<string, unknown>
+      return {
+        ok: true,
+        capabilities: {
+          encryptedDmSupported: c.encryptedDmSupported === true,
+        },
+      }
+    }
+    return {
+      ok: false,
+      code: typeof raw?.code === "string" ? raw.code : "failed",
     }
   },
 })

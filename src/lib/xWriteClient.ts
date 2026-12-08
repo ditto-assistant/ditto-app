@@ -1,5 +1,7 @@
 import { z } from "zod"
 import type {
+  DesktopXWriteCapabilities,
+  DesktopXWriteProposalStatus,
   DesktopXWriteReceipt,
   DesktopXWriteRequest,
 } from "@/types/desktop"
@@ -18,11 +20,10 @@ import {
  * - Zero X Developer App, zero OAuth `client_id`, zero cloud token custody.
  * - Raw session cookies (`auth_token`, `ct0`, etc.) never cross IPC to the
  *   renderer and never reach Ditto cloud.
- * - Supports both default `"always_ask"` approval cards (`approvedByUserClick: true`)
- *   and opt-in `"allow_autonomous"` mode (re-verified against the OS keychain
- *   policy inside Electron main process).
- * - DM text and local PINs are never logged or stored in browser storage or
- *   Ditto cloud.
+ * - Under `always_ask` (default), Electron main process owns final confirmation
+ *   via a native OS dialog displaying the action, resolved target, and exact
+ *   text; the renderer cannot self-assert approval over IPC.
+ * - DM text and local PINs are never logged or stored in browser storage.
  */
 
 export const X_STANDARD_POST_LIMIT = 280
@@ -33,6 +34,32 @@ export const X_WEIGHTED_URL_LENGTH = 23
 const URL_TOKEN_REGEX = /https?:\/\/[^\s<>"]+/g
 const NUMERIC_ID_REGEX = /^[0-9]{1,24}$/
 const PIN_REGEX = /^[0-9]{4,16}$/
+
+const SAFE_X_WEB_HOSTS = new Set([
+  "x.com",
+  "www.x.com",
+  "mobile.x.com",
+  "twitter.com",
+  "www.twitter.com",
+  "mobile.twitter.com",
+])
+
+/**
+ * Validates that a URL is an HTTPS link strictly on x.com or twitter.com
+ * before rendering it as an outbound anchor `href`.
+ */
+export function isSafeXWebUrl(raw?: string | null): boolean {
+  if (!raw) return false
+  try {
+    const parsed = new URL(raw.trim())
+    return (
+      parsed.protocol === "https:" &&
+      SAFE_X_WEB_HOSTS.has(parsed.hostname.toLowerCase())
+    )
+  } catch {
+    return false
+  }
+}
 
 export const XWriteActionSchema = z.enum([
   "create_post",
@@ -102,6 +129,24 @@ export function parseXWriteProposal(value: unknown): XWriteProposal | null {
 }
 
 /**
+ * Counts how many distinct DM recipient identifiers a proposal carries.
+ * Valid DM proposals carry exactly 1 identifier so displayed target and
+ * executed recipient can never disagree.
+ */
+export function countDmRecipientIdentifiers(
+  spec: Pick<
+    XWriteProposalSpec,
+    "recipientHandle" | "recipientUserId" | "dmConversationId"
+  >
+): number {
+  let count = 0
+  if (spec.recipientHandle?.trim()) count += 1
+  if (spec.recipientUserId?.trim()) count += 1
+  if (spec.dmConversationId?.trim()) count += 1
+  return count
+}
+
+/**
  * Counts post length using X's standard URL weighting (every http(s) URL
  * counts as 23 characters regardless of length).
  */
@@ -154,6 +199,7 @@ export type XWriteErrorCode =
   | "requires_desktop"
   | "not_connected"
   | "approval_required"
+  | "already_executed"
   | "user_presence_unavailable"
   | "user_presence_denied"
   | "invalid_draft"
@@ -182,13 +228,23 @@ export interface XWriteBridgeAdapter {
     | { ok: true; value: DesktopXWriteReceipt }
     | { ok: false; code: string; message?: string }
   >
+  getProposalStatus?(
+    proposalId: string
+  ): Promise<
+    | { ok: true; status: DesktopXWriteProposalStatus }
+    | { ok: false; code: string; message?: string }
+  >
+  getCapabilities?(): Promise<
+    | { ok: true; capabilities: DesktopXWriteCapabilities }
+    | { ok: false; code: string }
+  >
 }
 
 export interface ExecuteXWriteOptions {
   adapter?: XWriteBridgeAdapter
 }
 
-function defaultDesktopAdapter(): XWriteBridgeAdapter {
+export function defaultDesktopXWriteAdapter(): XWriteBridgeAdapter {
   return {
     async getStatus(): Promise<XLocalStatus> {
       const res = await xLocalAuthClient.status()
@@ -222,6 +278,28 @@ function defaultDesktopAdapter(): XWriteBridgeAdapter {
       }
       return bridge.execute(request)
     },
+    async getProposalStatus(proposalId: string) {
+      const bridge =
+        typeof window !== "undefined" ? window.dittoDesktop?.xWrite : null
+      if (!bridge?.getProposalStatus) {
+        return {
+          ok: true,
+          status: { proposalId, executed: false },
+        }
+      }
+      return bridge.getProposalStatus(proposalId)
+    },
+    async getCapabilities() {
+      const bridge =
+        typeof window !== "undefined" ? window.dittoDesktop?.xWrite : null
+      if (!bridge?.getCapabilities) {
+        return {
+          ok: true,
+          capabilities: { encryptedDmSupported: false },
+        }
+      }
+      return bridge.getCapabilities()
+    },
   }
 }
 
@@ -243,6 +321,7 @@ function mapErrorCode(raw: string): XWriteErrorCode {
     case "requires_desktop":
     case "not_connected":
     case "approval_required":
+    case "already_executed":
     case "user_presence_unavailable":
     case "user_presence_denied":
     case "x_dm_pin_required":
@@ -265,7 +344,9 @@ function defaultMessageForCode(code: XWriteErrorCode): string {
     case "not_connected":
       return "Connect your X account in Ditto Desktop settings first. Session cookies stay in your device keychain."
     case "approval_required":
-      return "Explicit approval on the card is required before this X action can run."
+      return "Explicit confirmation is required before this X action can run."
+    case "already_executed":
+      return "This X action was already sent."
     case "user_presence_denied":
       return "Touch ID / user presence confirmation was cancelled; nothing was sent to X."
     case "user_presence_unavailable":
@@ -301,17 +382,24 @@ export function isAutonomousWriteAllowed(
  * `XWriteService` -> `XLocalAuthManager`.
  *
  * - Never sends X cookies, tokens, DM text, or PINs to Ditto cloud.
- * - Enforces `always_ask` (requires explicit `approvedByUserClick: true`) and
- *   supports opt-in `allow_autonomous` (`autonomous: true` when Desktop policy
- *   allows it, re-verified against OS keychain inside main process).
+ * - Never self-asserts approval over IPC: under `always_ask`, main process
+ *   presents a native OS confirmation dialog showing the resolved target and
+ *   exact text.
  */
 export async function executeXWriteAction(
   proposal: XWriteProposal,
   approval: XWriteUserApproval,
   options: ExecuteXWriteOptions = {}
 ): Promise<XWriteExecutionReceipt> {
-  const adapter = options.adapter ?? defaultDesktopAdapter()
+  const adapter = options.adapter ?? defaultDesktopXWriteAdapter()
   const spec = proposal.spec
+
+  if (proposal.status !== "awaiting_confirmation") {
+    throw new XWriteError(
+      "already_executed",
+      "This X proposal is already settled and cannot be executed again."
+    )
+  }
 
   const status = await adapter.getStatus()
   if (!status.supported) {
@@ -339,6 +427,18 @@ export async function executeXWriteAction(
     )
   }
 
+  // Refuse sending a post whose listed media attachments have not been uploaded
+  // so the user never approves a post expecting media and sends text-only.
+  if (
+    (spec.mediaAttachments?.length ?? 0) > 0 &&
+    !(approval.uploadedMediaIds && approval.uploadedMediaIds.length > 0)
+  ) {
+    throw new XWriteError(
+      "invalid_draft",
+      "Media attachments cannot be posted from this card until uploaded on your device."
+    )
+  }
+
   const resolvedText = (
     spec.editable && approval.editedText !== undefined
       ? approval.editedText
@@ -356,9 +456,17 @@ export async function executeXWriteAction(
           `DM exceeds X's ${X_DM_MAX_LENGTH}-character limit.`
         )
       }
+      const recipientCount = countDmRecipientIdentifiers(spec)
+      if (recipientCount !== 1) {
+        throw new XWriteError(
+          "invalid_draft",
+          "DM requires exactly one recipient identifier (handle, user ID, or conversation ID)."
+        )
+      }
       if (
         spec.encryptedDm &&
-        !PIN_REGEX.test((approval.localDmPin ?? "").trim())
+        approval.localDmPin !== undefined &&
+        !PIN_REGEX.test(approval.localDmPin.trim())
       ) {
         throw new XWriteError(
           "x_dm_pin_required",
@@ -390,7 +498,10 @@ export async function executeXWriteAction(
     spec.action === "send_dm" ? resolvedText : undefined,
   ]
 
+  // Note: `userApproved` is NOT sent from renderer to main. Electron main
+  // process owns confirmation under `always_ask` via native OS dialog.
   const result = await adapter.execute({
+    proposalId: spec.proposalId,
     action: spec.action,
     ...(spec.action !== "repost" ? { text: resolvedText } : {}),
     ...(spec.targetPostId ? { targetPostId: spec.targetPostId } : {}),
@@ -405,7 +516,6 @@ export async function executeXWriteAction(
       : {}),
     ...(spec.encryptedDm ? { encryptedDm: true } : {}),
     ...(approval.localDmPin ? { localDmPin: approval.localDmPin.trim() } : {}),
-    userApproved: explicitClick,
   })
 
   if (!result.ok) {
