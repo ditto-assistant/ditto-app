@@ -95,6 +95,7 @@ interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
   allowConnectionNavigation?: boolean
   allowGoogleMessagesSignIn?: boolean
+  allowXSignIn?: boolean
   allowDiscordCaptcha?: boolean
 }
 
@@ -496,6 +497,40 @@ export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
   return GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname)
 }
 
+const X_SIGN_IN_EXACT_HOSTS = new Set([
+  "x.com",
+  "www.x.com",
+  "mobile.x.com",
+  "api.x.com",
+  "twitter.com",
+  "www.twitter.com",
+  "mobile.twitter.com",
+  "api.twitter.com",
+  ...Array.from(GOOGLE_MESSAGES_SIGN_IN_HOSTS).filter((host) =>
+    host.startsWith("accounts.google.")
+  ),
+  "appleid.apple.com",
+  "challenges.cloudflare.com",
+])
+
+export function isXSignInNavigationURL(value: string): boolean {
+  const url = parseURL(value)
+  if (!url || url.protocol !== "https:") return false
+  if (url.username || url.password) return false
+  const host = url.hostname.toLowerCase()
+  return (
+    X_SIGN_IN_EXACT_HOSTS.has(host) ||
+    host.endsWith(".x.com") ||
+    host.endsWith(".twitter.com") ||
+    host.endsWith(".arkoselabs.com") ||
+    host.endsWith(".funcaptcha.com")
+  )
+}
+
+export function isXSignInPopupURL(value: string): boolean {
+  return isBlankPopupURL(value) || isXSignInNavigationURL(value)
+}
+
 export function isDiscordCaptchaNavigationURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
@@ -554,6 +589,7 @@ export function classifyNavigationURL(
     allowAuthNavigation = false,
     allowConnectionNavigation = false,
     allowGoogleMessagesSignIn = false,
+    allowXSignIn = false,
     allowDiscordCaptcha = false,
   }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
@@ -563,6 +599,10 @@ export function classifyNavigationURL(
 
   if (allowGoogleMessagesSignIn) {
     return isGoogleMessagesSignInNavigationURL(value) ? "allow-in-app" : "block"
+  }
+
+  if (allowXSignIn) {
+    return isXSignInNavigationURL(value) ? "allow-in-app" : "block"
   }
 
   if (allowConnectionNavigation) {

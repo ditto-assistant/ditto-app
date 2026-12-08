@@ -278,6 +278,7 @@ export interface DittoDesktopAPI {
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   plaidLocal?: DittoDesktopPlaidLocalAPI
+  xLocalAuth?: DittoDesktopXLocalAuthAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -1379,6 +1380,72 @@ export interface DittoDesktopSecurityKeyBridgeAPI {
   onStatus(
     callback: (status: DesktopSecurityKeyBridgeStatus) => void
   ): () => void
+}
+
+export type DesktopXLocalAuthErrorCode =
+  | "unavailable"
+  | "cancelled"
+  | "timeout"
+  | "not_connected"
+  | "disallowed_host"
+  | "already_in_progress"
+  | "approval_required"
+  | "user_presence_unavailable"
+  | "user_presence_denied"
+  | "stopped"
+  | "unauthorized"
+  | "failed"
+
+export type DesktopXStorageBackend =
+  | "macos_keychain"
+  | "windows_dpapi"
+  | "linux_secret_service"
+  | "unavailable"
+
+export type DesktopXWriteApprovalMode = "always_ask" | "allow_autonomous"
+
+export interface DesktopXLocalPolicy {
+  readonly requireUserPresence: boolean
+  readonly writeApprovalMode: DesktopXWriteApprovalMode
+}
+
+export interface DesktopXLocalAccount {
+  readonly id: string
+  readonly username: string
+  readonly name: string
+  readonly profileImageUrl?: string
+}
+
+export interface DesktopXLocalStatus {
+  readonly connected: boolean
+  readonly vaultAvailable: boolean
+  readonly storageBackend: DesktopXStorageBackend
+  readonly pendingAuth: boolean
+  readonly userPresenceSupported: boolean
+  readonly account: DesktopXLocalAccount | null
+  readonly connectedAt: string | null
+  readonly policy: DesktopXLocalPolicy
+}
+
+export interface DesktopXLocalDisconnect {
+  readonly disconnected: true
+  readonly revokedRemotely: boolean
+  readonly revokeErrorCode?: string
+}
+
+export type DesktopXLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DesktopXLocalAuthErrorCode }
+
+export interface DittoDesktopXLocalAuthAPI {
+  status(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+  connect(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+  cancel(): Promise<DesktopXLocalResult<boolean>>
+  disconnect(): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
+  updatePolicy(patch: {
+    requireUserPresence?: boolean
+    writeApprovalMode?: DesktopXWriteApprovalMode
+  }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
 }
 
 declare global {
