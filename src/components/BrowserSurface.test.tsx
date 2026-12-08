@@ -232,16 +232,17 @@ describe("BrowserSurface connection failures", () => {
     )
     render(() => <BrowserSurface />)
     flush()
-    expect(screen.getByText("Starting up the desktop…")).toBeInTheDocument()
-    expect(
-      screen.getByText(/a fresh computer can take up to a minute/)
-    ).toBeInTheDocument()
+    // "Take control" names a computer that is already running: it connects,
+    // it does not boot a fresh one.
+    expect(screen.getByText("Connecting to your computer…")).toBeInTheDocument()
+    expect(screen.queryByText(/a fresh computer/)).toBeNull()
+    expect(screen.queryByText("Starting up the desktop…")).toBeNull()
 
     resolve(desktopSession)
     const iframe = (await screen.findByTitle(
       "Remote computer desktop"
     )) as HTMLIFrameElement
-    expect(screen.queryByText("Starting up the desktop…")).toBeNull()
+    expect(screen.queryByText("Connecting to your computer…")).toBeNull()
     expect(screen.getByText("Connecting to the desktop…")).toBeInTheDocument()
 
     fireEvent(
@@ -1171,7 +1172,7 @@ describe("BrowserSurface computer desktop mode", () => {
     expect(fbBadge.textContent).toBe("Cloud egress")
   })
 
-  it("shows Saving feedback and pauses tab polling while handing control back to Ditto", async () => {
+  it("closes the window at once and saves in the background when handing control back to Ditto", async () => {
     vi.useFakeTimers()
     try {
       let resolveSuspend!: () => void
@@ -1204,6 +1205,8 @@ describe("BrowserSurface computer desktop mode", () => {
       fireEvent.click(handBackBtn)
       flush()
 
+      // The window leaves the chat box on the click, not when the save ends.
+      expect(closeBrowser).toHaveBeenCalledTimes(1)
       expect(handBackBtn.disabled).toBe(true)
       expect(handBackBtn.getAttribute("aria-busy")).toBe("true")
       expect(handBackBtn.textContent).toContain("Saving…")

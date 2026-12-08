@@ -279,6 +279,10 @@ export default function BrowserSurface() {
     browserOpen?.() !== false &&
     !viewSession() &&
     !connectionError()
+  // A card's "Take control" or an agent's tool result names a computer that
+  // already exists; only a request with no computer id may boot a new one.
+  const connectingToExistingComputer = () =>
+    isDesktop() && !!requestedBrowserSession?.()?.id
   const [startingSeconds, setStartingSeconds] = createSignal(0)
   createEffect(startingComputer, (starting) => {
     if (!starting) return
@@ -624,8 +628,13 @@ export default function BrowserSurface() {
     if (handingBack()) return
     setHandingBack(true)
     const scopeRev = getNotificationScopeRevision()
+    const scope = sessionScope()
+    // Control is Ditto's from the click: get the window off the chat box now
+    // and let the save finish in the background. Waiting for the save kept a
+    // "Saving…" window over the composer until someone closed it by hand.
+    closeBrowser()
     try {
-      await suspendBrowserSession(sessionScope())
+      await suspendBrowserSession(scope)
       clipboardNotice("Session saved — Ditto can continue", scopeRev, {
         status: "success",
       })
@@ -637,7 +646,6 @@ export default function BrowserSurface() {
       })
     } finally {
       setHandingBack(false)
-      closeBrowser()
     }
   }
 
@@ -1297,12 +1305,17 @@ export default function BrowserSurface() {
           <Loader2 size={28} class="animate-spin text-muted-foreground" />
           <div>
             <div class="font-medium">
-              {isDesktop()
-                ? "Starting up the desktop…"
-                : "Opening the browser…"}
+              {connectingToExistingComputer()
+                ? "Connecting to your computer…"
+                : isDesktop()
+                  ? "Starting up the desktop…"
+                  : "Opening the browser…"}
             </div>
             <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-              {startingSeconds()}s · a fresh computer can take up to a minute
+              {startingSeconds()}s ·{" "}
+              {connectingToExistingComputer()
+                ? "waking it can take up to a minute if it was asleep"
+                : "a fresh computer can take up to a minute"}
             </div>
           </div>
         </div>
