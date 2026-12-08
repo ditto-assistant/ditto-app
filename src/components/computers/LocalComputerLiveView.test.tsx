@@ -5,8 +5,12 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { LocalComputerLiveView } from "./LocalComputerLiveView"
+import {
+  LIVE_VIEW_STARTUP_TIMEOUT_MS,
+  LocalComputerLiveView,
+} from "./LocalComputerLiveView"
 
 const mocks = vi.hoisted(() => ({
   mintToken: vi.fn(),
@@ -22,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/api/computers", () => ({
   COMPUTER_LIVE_VIEW_SUBPROTOCOL: "ditto-computer-live-v1",
+  SIMULATOR_LIVE_VIEW_WS_PREFIX: "simulator://computers/live-view/",
   mintComputerLiveViewToken: (...args: unknown[]) => mocks.mintToken(...args),
   buildComputerLiveViewWSUrl: (...args: unknown[]) => mocks.buildWSUrl(...args),
   takeOverComputer: (...args: unknown[]) => mocks.takeOver(...args),
@@ -138,6 +143,8 @@ describe("LocalComputerLiveView", () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
     ;(globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket =
       originalWebSocket
   })
@@ -260,5 +267,213 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+  })
+
+  it("evaluates drag threshold in CSS pixels rather than streamed frame pixels", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({
+      type: "ready",
+      controlState: "human",
+      pausedReason: "",
+      relayConnected: true,
+    })
+    ws.emitMessage({
+      type: "live.frame",
+      seq: 1,
+      mimeType: "image/jpeg",
+      data: "ZmFrZQ==",
+      width: 1280,
+      height: 800,
+    })
+
+    const img = await screen.findByTestId("live-view-frame")
+    // Render at half the streamed frame dimensions (2x frame-to-CSS scale).
+    vi.spyOn(img, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 400,
+      width: 640,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    const stage = screen.getByTestId("live-view-stage")
+
+    // A 10 CSS-pixel move maps to 20 frame pixels (> 18 frame px, <= 18 CSS px),
+    // so it must register as a click rather than a drag.
+    fireEvent.pointerDown(stage, { clientX: 100, clientY: 100, button: 0 })
+    fireEvent.pointerUp(stage, { clientX: 110, clientY: 100, button: 0 })
+    await vi.advanceTimersByTimeAsync(350)
+
+    const inputsAfterTap = ws.sent
+      .map((s) => JSON.parse(s) as Record<string, unknown>)
+      .filter((m) => m.type === "input")
+    expect(inputsAfterTap).toHaveLength(1)
+    expect(inputsAfterTap[0]).toMatchObject({
+      action: "click",
+      args: { x: 220, y: 200 },
+    })
+
+    // A 20 CSS-pixel move (> 18 CSS px) must register as a drag immediately.
+    fireEvent.pointerDown(stage, { clientX: 100, clientY: 100, button: 0 })
+    fireEvent.pointerUp(stage, { clientX: 120, clientY: 100, button: 0 })
+
+    const inputsAfterDrag = ws.sent
+      .map((s) => JSON.parse(s) as Record<string, unknown>)
+      .filter((m) => m.type === "input")
+    expect(inputsAfterDrag).toHaveLength(2)
+    expect(inputsAfterDrag[1]).toMatchObject({
+      action: "drag",
+      args: { from_x: 200, from_y: 200, to_x: 240, to_y: 200 },
+    })
+  })
+
+  it("times out to error state and closes the socket when no live.status or frame arrives", async () => {
+    vi.useFakeTimers()
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({
+      type: "ready",
+      controlState: "agent",
+      pausedReason: "",
+      relayConnected: true,
+    })
+
+    const root = screen.getByTestId("local-computer-live-view")
+    expect(root.getAttribute("data-stream-state")).toBe("connecting")
+
+    await vi.advanceTimersByTimeAsync(LIVE_VIEW_STARTUP_TIMEOUT_MS - 1)
+    expect(root.getAttribute("data-stream-state")).toBe("connecting")
+    expect(ws.readyState).toBe(FakeWebSocket.OPEN)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(root.getAttribute("data-stream-state")).toBe("error")
+    expect(ws.readyState).toBe(FakeWebSocket.CLOSED)
+    expect(screen.getByTestId("live-view-disconnected")).toBeVisible()
+    expect(
+      screen.getByText("Timed out waiting for the Mac to start streaming.")
+    ).toBeVisible()
+  })
+
+  it("clears the startup deadline once a frame arrives", async () => {
+    vi.useFakeTimers()
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    await Promise.resolve()
+    await Promise.resolve()
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({
+      type: "live.frame",
+      seq: 1,
+      mimeType: "image/jpeg",
+      data: "ZmFrZQ==",
+      width: 960,
+      height: 600,
+    })
+    flush()
+
+    const root = screen.getByTestId("local-computer-live-view")
+    expect(root.getAttribute("data-stream-state")).toBe("streaming")
+
+    await vi.advanceTimersByTimeAsync(LIVE_VIEW_STARTUP_TIMEOUT_MS + 1000)
+    flush()
+    expect(root.getAttribute("data-stream-state")).toBe("streaming")
+    expect(ws.readyState).toBe(FakeWebSocket.OPEN)
+  })
+
+  it("streams via the simulator live-view socket stub without opening a network WebSocket", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const simWsPath =
+      "simulator://computers/live-view/host%3A11111111-1111-4111-8111-111111111111"
+    mocks.mintToken.mockResolvedValueOnce({
+      token: "sim-tok-1",
+      streamId: "sim-stream-1",
+      viewerSessionId: "vs-sim-1",
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      source: "screen",
+      controlState: "agent",
+      pausedReason: "",
+      relayConnected: true,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      wsPath: simWsPath,
+    })
+    mocks.buildWSUrl.mockReturnValueOnce(simWsPath)
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    const img = await screen.findByTestId("live-view-frame")
+    expect(img.getAttribute("src")).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(
+      screen
+        .getByTestId("local-computer-live-view")
+        .getAttribute("data-stream-state")
+    ).toBe("streaming")
+    expect(FakeWebSocket.instances).toHaveLength(0)
+  })
+
+  it("reports permissions_needed via the simulator live-view socket stub when screen recording is off", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const simWsPath =
+      "simulator://computers/live-view/host%3A33333333-3333-4333-8333-333333333333?status=permissions_needed"
+    mocks.mintToken.mockResolvedValueOnce({
+      token: "sim-tok-2",
+      streamId: "sim-stream-2",
+      viewerSessionId: "vs-sim-2",
+      computerId: "host:33333333-3333-4333-8333-333333333333",
+      source: "screen",
+      controlState: "agent",
+      pausedReason: "",
+      relayConnected: true,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      wsPath: simWsPath,
+    })
+    mocks.buildWSUrl.mockReturnValueOnce(simWsPath)
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:33333333-3333-4333-8333-333333333333"
+        computerName="Office iMac"
+      />
+    ))
+
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toBeVisible()
+    expect(FakeWebSocket.instances).toHaveLength(0)
   })
 })

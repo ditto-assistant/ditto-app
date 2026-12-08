@@ -394,6 +394,7 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                                 name: label(),
                               })}
                               onClick={() => {
+                                if (!localComputersEnabled()) return
                                 requestLocalComputerLiveView({
                                   computerId: computer.id,
                                   computerName: label(),

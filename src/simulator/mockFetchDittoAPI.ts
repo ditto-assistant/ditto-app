@@ -6168,6 +6168,7 @@ const handleSimulatorRequest = (
       body: listSimulatorAllComputerActions({
         threadId: parsedUrl.searchParams.get("threadId") || undefined,
         computerId: parsedUrl.searchParams.get("computerId") || undefined,
+        before: parsedUrl.searchParams.get("before") || undefined,
         limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
       }),
     }
@@ -6228,10 +6229,16 @@ const handleSimulatorRequest = (
   )
   if (computerActionsMatch && method === "GET") {
     const computerId = decodeURIComponent(computerActionsMatch[1] || "")
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const limitParam = parsedUrl.searchParams.get("limit")
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : undefined
     return {
       handled: true,
       status: 200,
-      body: listSimulatorComputerActions(computerId),
+      body: listSimulatorComputerActions(computerId, {
+        before: parsedUrl.searchParams.get("before") || undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      }),
     }
   }
 

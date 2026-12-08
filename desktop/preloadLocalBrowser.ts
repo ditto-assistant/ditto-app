@@ -62,6 +62,7 @@ export const localBrowserPreload = Object.freeze({
   clearImportedData: () => invoke("import-clear"),
   openExtensionInstallPage: (extensionId: string) =>
     invoke("import-open-extension", extensionId),
+  openFullDiskAccessSettings: () => invoke("import-open-full-disk-access"),
   companionStatus: () => invoke("companion-status"),
   registerCompanionHost: (extensionId?: string) =>
     invoke("companion-register", extensionId ?? ""),

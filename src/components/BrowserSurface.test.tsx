@@ -25,6 +25,14 @@ import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 const browserOpenState = vi.hoisted(() => ({ current: true }))
 const browserMinimizedState = vi.hoisted(() => ({ current: false }))
 const [minimizedSig, setMinimizedSig] = createSignal(false)
+const [requestedLocalComputerSig, setRequestedLocalComputerSig] = createSignal<
+  | {
+      computerId: string
+      computerName?: string
+    }
+  | undefined
+>(undefined)
+const [localComputersFlagSig, setLocalComputersFlagSig] = createSignal(false)
 
 const requestedSessionState = vi.hoisted(() => ({
   current: undefined as
@@ -93,7 +101,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   }),
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
-  requestedLocalComputer: () => undefined,
+  requestedLocalComputer: () => requestedLocalComputerSig(),
   consumeRequestedBrowserSessionFresh: () => {
     if (!requestedSessionState.fresh) return false
     requestedSessionState.fresh = false
@@ -109,7 +117,21 @@ vi.mock("@/components/ui/button", () => ({
 const localComputersFlagState = vi.hoisted(() => ({ enabled: false }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => localComputersFlagState.enabled,
+  useFeature: () => () =>
+    localComputersFlagSig() || localComputersFlagState.enabled,
+}))
+vi.mock("@/components/computers/LocalComputerLiveView", () => ({
+  LocalComputerLiveView: (props: {
+    computerId: string
+    computerName?: string
+  }) => (
+    <div
+      data-testid="local-computer-live-view-stub"
+      data-computer-id={props.computerId}
+    >
+      {props.computerName || "Local Mac"}
+    </div>
+  ),
 }))
 vi.mock("@/components/computers/ComputerHeaderPicker", () => ({
   ComputerHeaderPicker: () => (
@@ -151,6 +173,9 @@ afterEach(() => {
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
   localComputersFlagState.enabled = false
+  setLocalComputersFlagSig(false)
+  setRequestedLocalComputerSig(undefined)
+  flush()
 })
 
 describe("BrowserSurface connection failures", () => {
@@ -1452,5 +1477,53 @@ describe("BrowserSurface computer desktop mode", () => {
     render(() => <BrowserSurface />)
     flush()
     expect(screen.getByTestId("browser-computer-picker")).toBeVisible()
+  })
+
+  it("keeps an already-requested local computer live view mounted when local_computers turns off and names its region", () => {
+    setLocalComputersFlagSig(true)
+    setRequestedLocalComputerSig({
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      computerName: "MacBook Pro",
+    })
+    flush()
+
+    render(() => <BrowserSurface />)
+    flush()
+
+    const region = screen.getByRole("region", { name: "MacBook Pro live view" })
+    expect(region).toBeVisible()
+    expect(region.id).toBe("local-computer-panel")
+    const stub = screen.getByTestId("local-computer-live-view-stub")
+    expect(stub.getAttribute("data-computer-id")).toBe(
+      "host:11111111-1111-4111-8111-111111111111"
+    )
+    expect(createBrowserSession).not.toHaveBeenCalled()
+
+    // Turning the feature flag off mid-session must keep the active local view
+    // mounted instead of unmounting it into an empty window.
+    setLocalComputersFlagSig(false)
+    flush()
+
+    expect(screen.getByRole("region", { name: "MacBook Pro live view" })).toBe(
+      region
+    )
+    expect(screen.getByTestId("local-computer-live-view-stub")).toBe(stub)
+    expect(screen.queryByTestId("browser-computer-picker")).toBeNull()
+    expect(createBrowserSession).not.toHaveBeenCalled()
+  })
+
+  it("uses Local Mac fallback in the local-computer region label when computerName is absent", () => {
+    setLocalComputersFlagSig(true)
+    setRequestedLocalComputerSig({
+      computerId: "host:22222222-2222-4222-8222-222222222222",
+    })
+    flush()
+
+    render(() => <BrowserSurface />)
+    flush()
+
+    expect(
+      screen.getByRole("region", { name: "Local Mac live view" })
+    ).toBeVisible()
   })
 })

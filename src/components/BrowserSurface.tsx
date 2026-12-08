@@ -118,9 +118,10 @@ export default function BrowserSurface() {
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const [localStreamState, setLocalStreamState] =
     createSignal<LocalStreamState>("connecting")
-  const pendingLocalComputerRequest = () => requestedLocalComputer?.()
-  const localComputer = () =>
-    localComputersEnabled() ? pendingLocalComputerRequest() : undefined
+  // Keep an already-requested local view rendered even if `local_computers`
+  // turns off mid-session; new local-view requests are gated at their entry
+  // points instead.
+  const localComputer = () => requestedLocalComputer?.()
   const activeComputerSessionID = () => {
     const req = requestedBrowserSession?.()
     if (req) return isDesktopBrowserSession(req) ? req.id : undefined
@@ -142,7 +143,7 @@ export default function BrowserSurface() {
     const seq = ++sessionRequestSeq
     // Never fall through to provisioning a cloud browser session when a local
     // Mac view was requested, even if the feature flag is off or turned off.
-    if (browserOpen?.() === false || pendingLocalComputerRequest()) {
+    if (browserOpen?.() === false || localComputer()) {
       return Promise.resolve({
         seq,
         value: undefined,
@@ -208,7 +209,7 @@ export default function BrowserSurface() {
   // connects, so say what is happening rather than showing an empty window.
   const startingComputer = () =>
     !minimized() &&
-    !pendingLocalComputerRequest() &&
+    !localComputer() &&
     browserOpen?.() !== false &&
     !viewSession() &&
     !connectionError()
@@ -804,7 +805,24 @@ export default function BrowserSurface() {
                   <Show
                     when={isDesktop()}
                     fallback={
-                      <Show when={localComputersEnabled()}>
+                      <Show
+                        when={localComputersEnabled()}
+                        fallback={
+                          <Show when={localComputer()}>
+                            {(req) => (
+                              <>
+                                <span
+                                  class={desktopStatusDotClass()}
+                                  aria-hidden="true"
+                                />
+                                <span class="truncate text-xs font-medium text-foreground/90">
+                                  {req().computerName || "Local Mac"}
+                                </span>
+                              </>
+                            )}
+                          </Show>
+                        }
+                      >
                         <ComputerHeaderPicker
                           streamStatusDotClass={desktopStatusDotClass()}
                         />
@@ -994,6 +1012,8 @@ export default function BrowserSurface() {
             id="local-computer-panel"
             class="relative min-h-0 flex-1"
             style={{ display: minimized() ? "none" : undefined }}
+            role="region"
+            aria-label={`${req.computerName || "Local Mac"} live view`}
           >
             <LocalComputerLiveView
               computerId={req.computerId}
