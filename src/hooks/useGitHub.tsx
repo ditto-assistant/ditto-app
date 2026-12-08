@@ -31,7 +31,7 @@ import {
   parseGitHubCallbackMessage,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
-import { usesDesktopOAuthBridge } from "@/lib/connectorOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 type UseGitHubStatusOptions = {
@@ -528,12 +528,12 @@ export function useGitHubOAuth() {
   }
 
   const connectDesktop = async (uid: string) => {
-    const redirectUri = GITHUB_NATIVE_HTTPS_CALLBACK_URL
-    const { url, state } = await getGitHubAuthURL(uid, redirectUri)
     const oauthBridge = window.dittoDesktop?.oauth
-    if (!oauthBridge) {
+    if (!oauthBridge?.authorize) {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
+    const redirectUri = GITHUB_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getGitHubAuthURL(uid, redirectUri)
 
     const result = await oauthBridge.authorize({
       authorizationUrl: url,
@@ -598,7 +598,7 @@ export function useGitHubOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
-      } else if (usesDesktopOAuthBridge()) {
+      } else if (isBundledDesktopOrigin()) {
         await connectDesktop(uid)
       } else {
         await connectWeb(uid)

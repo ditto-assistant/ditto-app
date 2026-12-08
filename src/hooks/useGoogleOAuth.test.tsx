@@ -194,4 +194,27 @@ describe("useGoogleOAuth", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it("fails visibly without opening a web popup when bundled ditto-desktop://app lacks the OAuth bridge", async () => {
+    mocks.state.isNativePlatform = false
+    const originalLocation = window.location
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    delete window.dittoDesktop
+
+    try {
+      const oauth = renderOAuth()
+      await oauth().connect()
+
+      expect(mocks.getGoogleAuthURL).not.toHaveBeenCalled()
+      expect(window.open).not.toHaveBeenCalled()
+      expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
+      expect(oauth().isConnecting()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

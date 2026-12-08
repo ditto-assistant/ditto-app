@@ -26,10 +26,10 @@ import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
 import {
   connectorOAuthRedirectUri,
+  isBundledDesktopOrigin,
   savePendingConnectorOAuth,
   savePendingNativeConnectorOAuth,
   savePopupConnectorOAuth,
-  usesDesktopOAuthBridge,
   usesNativeConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
@@ -304,9 +304,13 @@ export function useChatApps(
     }
     let outcome = result.ok
     let challenge = outcome.challenge
-    if (challenge?.kind === "oauth" && usesDesktopOAuthBridge()) {
+    if (challenge?.kind === "oauth" && isBundledDesktopOrigin()) {
       const oauthBridge = window.dittoDesktop?.oauth
-      if (!oauthBridge) return { kind: "error" }
+      if (!oauthBridge?.authorize) {
+        track("connectors", { action: "connect_failed", provider })
+        toast.error(t(msg("Couldn't finish connecting.")))
+        return { kind: "error" }
+      }
       if (signal?.aborted) return { kind: "error" }
       const flowId =
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -356,7 +360,18 @@ export function useChatApps(
       }
       const code = callbackParams.get("code")
       const oauthState = callbackParams.get("state") ?? ""
-      if (!code) {
+      let authorizeState: string | null = null
+      try {
+        authorizeState = new URL(challenge.prompt).searchParams.get("state")
+      } catch {
+        // A malformed authorization URL cannot be matched to this callback.
+      }
+      if (
+        !code ||
+        !oauthState ||
+        !authorizeState ||
+        oauthState !== authorizeState
+      ) {
         track("connectors", { action: "connect_failed", provider })
         toast.error(t(msg("Couldn't finish connecting.")))
         return { kind: "error" }

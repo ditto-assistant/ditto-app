@@ -165,6 +165,29 @@ describe("the pop-out window", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it("refuses blank web popups on bundled ditto-desktop://app even when the OAuth bridge is missing", () => {
+    const originalLocation = window.location
+    const open = vi.spyOn(window, "open")
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    delete window.dittoDesktop
+    try {
+      expect(connectorOAuthRedirectUri("slack")).toBe(
+        "https://assistant.heyditto.ai/slack/callback"
+      )
+      expect(connectorOAuthRedirectUri("discord")).toBe(
+        "https://assistant.heyditto.ai/discord/callback"
+      )
+      expect(openConnectorOAuthPopup("slack")).toBeNull()
+      expect(open).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("the pop-out reporting back", () => {

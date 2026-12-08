@@ -262,7 +262,7 @@ export type ConnectorOAuthPopupOutcome = "connected" | "failed"
  * browser blocked it.
  */
 export function openConnectorOAuthPopup(provider: string): Window | null {
-  if (Capacitor.isNativePlatform() || usesDesktopOAuthBridge()) return null
+  if (Capacitor.isNativePlatform() || isBundledDesktopOrigin()) return null
   const popup = window.open(
     "",
     `ditto-connector-oauth-${window.location.host}-${provider}`,

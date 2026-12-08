@@ -22,7 +22,7 @@ import {
   getDiscordRedirectUri,
   parseDiscordOAuthCallbackURL,
 } from "@/lib/discordOAuth"
-import { usesDesktopOAuthBridge } from "@/lib/connectorOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 
 export function useDiscordStatus() {
   const { user } = useAuth()
@@ -275,12 +275,12 @@ export function useDiscordOAuth() {
   }
 
   const connectDesktop = async (uid: string) => {
-    const redirectUri = DISCORD_NATIVE_HTTPS_CALLBACK_URL
-    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
     const oauthBridge = window.dittoDesktop?.oauth
-    if (!oauthBridge) {
+    if (!oauthBridge?.authorize) {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
+    const redirectUri = DISCORD_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
 
     const result = await oauthBridge.authorize({
       authorizationUrl: url,
@@ -343,7 +343,7 @@ export function useDiscordOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
-      } else if (usesDesktopOAuthBridge()) {
+      } else if (isBundledDesktopOrigin()) {
         await connectDesktop(uid)
       } else {
         await connectWeb(uid)

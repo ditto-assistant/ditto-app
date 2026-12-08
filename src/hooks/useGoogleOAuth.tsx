@@ -14,7 +14,7 @@ import {
   GOOGLE_WORKSPACE_CONNECT_SCOPES,
   parseGoogleOAuthCallbackURL,
 } from "@/lib/googleOAuth"
-import { usesDesktopOAuthBridge } from "@/lib/connectorOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 import { signInWithNativeGoogleWorkspace } from "@/lib/nativeGoogleWorkspaceAuth"
 
 /**
@@ -147,12 +147,13 @@ export function useGoogleOAuth() {
   }
 
   const connectDesktop = async (uid: string) => {
-    const redirectUri = GOOGLE_NATIVE_HTTPS_CALLBACK_URL
-    const authURL = await getGoogleAuthURL(uid, redirectUri)
     const oauthBridge = window.dittoDesktop?.oauth
-    if (!oauthBridge) {
+    if (!oauthBridge?.authorize) {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
+    const redirectUri = GOOGLE_NATIVE_HTTPS_CALLBACK_URL
+    const authURL = await getGoogleAuthURL(uid, redirectUri)
+    const expectedState = googleOAuthStateFromURL(authURL)
 
     const result = await oauthBridge.authorize({
       authorizationUrl: authURL,
@@ -174,6 +175,10 @@ export function useGoogleOAuth() {
       toast.error(
         t(msg("Google sign-in failed: {{error}}"), { error: callback.error })
       )
+      return
+    }
+    if (!expectedState || callback.state !== expectedState) {
+      toast.error(t(msg("Google sign-in failed: invalid OAuth state")))
       return
     }
     if (!callback.code) {
@@ -205,7 +210,7 @@ export function useGoogleOAuth() {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
         setIsConnecting(false)
-      } else if (usesDesktopOAuthBridge()) {
+      } else if (isBundledDesktopOrigin()) {
         await connectDesktop(uid)
         setIsConnecting(false)
       } else {

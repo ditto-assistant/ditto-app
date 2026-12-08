@@ -25,7 +25,7 @@ import {
   SLACK_NATIVE_HTTPS_CALLBACK_URL,
   SLACK_OAUTH_CALLBACK_MESSAGE_TYPE,
 } from "@/lib/slackOAuth"
-import { usesDesktopOAuthBridge } from "@/lib/connectorOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 
 export function useSlackStatus() {
   const { user } = useAuth()
@@ -280,12 +280,12 @@ export function useSlackOAuth() {
   }
 
   const connectDesktop = async (uid: string) => {
-    const redirectUri = SLACK_NATIVE_HTTPS_CALLBACK_URL
-    const { url, state } = await getSlackAuthURL(uid, redirectUri)
     const oauthBridge = window.dittoDesktop?.oauth
-    if (!oauthBridge) {
+    if (!oauthBridge?.authorize) {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
+    const redirectUri = SLACK_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getSlackAuthURL(uid, redirectUri)
 
     const result = await oauthBridge.authorize({
       authorizationUrl: url,
@@ -348,7 +348,7 @@ export function useSlackOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
-      } else if (usesDesktopOAuthBridge()) {
+      } else if (isBundledDesktopOrigin()) {
         await connectDesktop(uid)
       } else {
         await connectWeb(uid)
