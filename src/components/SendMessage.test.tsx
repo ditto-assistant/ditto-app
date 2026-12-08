@@ -14422,6 +14422,10 @@ describe("SendMessage", () => {
       try {
         mockMessage[1]("do not leak memory")
         renderSendMessage()
+        const trailing = within(screen.getByTestId("composer-trailing-actions"))
+        expect(
+          trailing.queryByRole("button", { name: /Memory recall/i })
+        ).not.toBeInTheDocument()
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() => {
           expect(mockPrompt).toHaveBeenCalled()

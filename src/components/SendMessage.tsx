@@ -10818,7 +10818,8 @@ export default function SendMessage(props: SendMessageProps) {
                         when={
                           !codeChromeActive() &&
                           !compactMobileComposer() &&
-                          !activeAgentHasServerMemory()
+                          !activeAgentHasServerMemory() &&
+                          !composerAgentsPolicyUnavailable()
                         }
                       >
                         <div>

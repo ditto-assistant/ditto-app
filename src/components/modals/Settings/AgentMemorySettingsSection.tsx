@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "@/components/shell/AppIcons"
 import {
   AgentMemorySettingsFields,
   type ConnectedChatAppOption,
+  isInitialConnectionsFetch,
 } from "@/components/agents/AgentMemorySettingsFields"
 import { useChatAgents, useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useConnectorConnections } from "@/hooks/useConnectorMessages"
@@ -169,8 +170,7 @@ export function AgentMemorySettingsSection() {
                         value={settings}
                         chatApps={chatApps}
                         chatAppsPending={() =>
-                          connections.isPending &&
-                          queryData(connections) === undefined
+                          isInitialConnectionsFetch(connections)
                         }
                         disabled={() => savingId() === agent.id}
                         onChange={(next) => {

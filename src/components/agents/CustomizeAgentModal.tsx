@@ -28,6 +28,7 @@ import PixelAvatar, {
 import {
   AgentMemorySettingsFields,
   type ConnectedChatAppOption,
+  isInitialConnectionsFetch,
 } from "./AgentMemorySettingsFields"
 import { PixelAvatarPicker } from "./PixelAvatarPicker"
 import {
@@ -291,9 +292,7 @@ export function CustomizeAgentModal() {
             value={memorySettings}
             onChange={setMemorySettings}
             chatApps={chatApps}
-            chatAppsPending={() =>
-              connections.isPending && queryData(connections) === undefined
-            }
+            chatAppsPending={() => isInitialConnectionsFetch(connections)}
             disabled={saving}
           />
 

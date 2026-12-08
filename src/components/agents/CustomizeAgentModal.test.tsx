@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
       }>
     | undefined,
   connectorConnectionsPending: false,
+  connectorConnectionsFetching: false,
   connectorConnectionsSuccess: true,
 }))
 
@@ -59,6 +60,9 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
     },
     get isPending() {
       return mocks.connectorConnectionsPending
+    },
+    get isFetching() {
+      return mocks.connectorConnectionsFetching
     },
   }),
 }))
@@ -120,6 +124,7 @@ describe("CustomizeAgentModal", () => {
     mocks.activeUid = "alice"
     mocks.connectorConnections = []
     mocks.connectorConnectionsPending = false
+    mocks.connectorConnectionsFetching = false
     mocks.connectorConnectionsSuccess = true
     closeCustomizeAgentModal()
   })
@@ -466,6 +471,7 @@ describe("CustomizeAgentModal", () => {
   it("does not show the empty connected-apps message while the initial connections fetch is pending", () => {
     mocks.connectorConnections = undefined
     mocks.connectorConnectionsPending = true
+    mocks.connectorConnectionsFetching = true
     mocks.connectorConnectionsSuccess = false
 
     mountModal()
@@ -474,5 +480,19 @@ describe("CustomizeAgentModal", () => {
 
     expect(screen.getByTestId("customize-agent-chat-apps-loading")).toBeTruthy()
     expect(screen.queryByText(/No chat apps connected yet/i)).toBeNull()
+  })
+
+  it("shows the empty connected-apps state when the connections query is disabled and idle", () => {
+    mocks.connectorConnections = undefined
+    mocks.connectorConnectionsPending = true
+    mocks.connectorConnectionsFetching = false
+    mocks.connectorConnectionsSuccess = false
+
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+
+    expect(screen.queryByTestId("customize-agent-chat-apps-loading")).toBeNull()
+    expect(screen.getByText(/No chat apps connected yet/i)).toBeTruthy()
   })
 })

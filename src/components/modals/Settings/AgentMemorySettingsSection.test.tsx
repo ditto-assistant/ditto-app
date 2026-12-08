@@ -45,7 +45,9 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       return mocks.connections
     },
     isPending: false,
+    isFetching: false,
     isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 

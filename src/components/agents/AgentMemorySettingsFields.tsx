@@ -7,6 +7,17 @@ import {
   chatAppProviderIsSelected,
   toggleChatAppProvider,
 } from "@/lib/memorySourcePreferences"
+import { queryData } from "@/lib/queryData"
+
+export function isInitialConnectionsFetch(query: {
+  readonly isPending: boolean
+  readonly isFetching: boolean
+  readonly data: unknown
+  readonly isSuccess: boolean
+  readonly isRefetchError: boolean
+}): boolean {
+  return query.isPending && query.isFetching && queryData(query) === undefined
+}
 
 export interface ConnectedChatAppOption {
   provider: string
