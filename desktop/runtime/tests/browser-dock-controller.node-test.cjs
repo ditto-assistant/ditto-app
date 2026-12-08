@@ -268,6 +268,20 @@ test("normalizeOmniboxInput handles URLs, bare domains, localhost, searches, and
   assert.equal(normalizeOmniboxInput("localhost:3000/app"), "http://localhost:3000/app");
   assert.equal(normalizeOmniboxInput("localhost:3000#top"), "http://localhost:3000/#top");
   assert.equal(normalizeOmniboxInput("127.0.0.1:8080"), "http://127.0.0.1:8080/");
+  assert.equal(normalizeOmniboxInput("192.168.1.5:3000"), "http://192.168.1.5:3000/");
+  assert.equal(
+    normalizeOmniboxInput("10.0.0.42/admin?tab=1#top"),
+    "http://10.0.0.42/admin?tab=1#top",
+  );
+  assert.equal(normalizeOmniboxInput("192.168.1.5"), "http://192.168.1.5/");
+  assert.equal(
+    normalizeOmniboxInput("https://192.168.1.5:8443/panel"),
+    "https://192.168.1.5:8443/panel",
+  );
+  assert.equal(
+    normalizeOmniboxInput("999.999.999.999"),
+    "https://www.google.com/search?q=999.999.999.999",
+  );
   assert.equal(
     normalizeOmniboxInput("solid js signals"),
     "https://www.google.com/search?q=solid%20js%20signals",
@@ -785,4 +799,69 @@ test("DockController coalesces concurrent _ensureTabSession attaches and retries
   const s3 = await dock._ensureTabSession("tab-1");
   assert.equal(s3, "retry-sess-2");
   assert.equal(attachCount, 3);
+});
+
+test("DockController.dock waits for Chrome to create its first page target before reading window bounds (DITTO-3578)", async (t) => {
+  let fakeNow = 1000;
+  const fakeSetTimeout = (fn, ms) => {
+    fakeNow += ms;
+    queueMicrotask(fn);
+    return { unref() {} };
+  };
+
+  // 1. First two getWindowBounds calls throw the missing-target error, third succeeds.
+  const rt = createFakeRuntime();
+  rt.readyTimeoutMs = 500;
+  let attempts = 0;
+  const origGetWindowBounds = rt.getWindowBounds.bind(rt);
+  rt.getWindowBounds = async () => {
+    attempts += 1;
+    if (attempts <= 2) {
+      throw new Error("No active browser window target found.");
+    }
+    return origGetWindowBounds();
+  };
+
+  const win = createFakeHostWindow();
+  const dock = new DockController({
+    runtime: rt,
+    syncThrottleMs: 0,
+    now: () => fakeNow,
+    setTimeoutFn: fakeSetTimeout,
+    clearTimeoutFn: () => {},
+  });
+  t.after(() => dock.dispose());
+  dock.attachHostWindow(win);
+
+  const status = await dock.dock({ contentRect: { x: 400, y: 80, width: 600, height: 500 } });
+  assert.equal(status.mode, "docked");
+  assert.equal(status.docked, true);
+  assert.equal(attempts, 3);
+
+  // 2. Non-target errors propagate immediately without retrying.
+  let otherAttempts = 0;
+  rt.getWindowBounds = async () => {
+    otherAttempts += 1;
+    throw new Error("CDP transport disconnected");
+  };
+  await assert.rejects(
+    () => dock.dock({ contentRect: { x: 400, y: 80, width: 600, height: 500 } }),
+    /CDP transport disconnected/,
+  );
+  assert.equal(otherAttempts, 1);
+  assert.equal(dock.status().mode, "error");
+
+  // 3. Persistent missing-target error fails once readyTimeoutMs expires.
+  let timeoutAttempts = 0;
+  rt.readyTimeoutMs = 250;
+  rt.getWindowBounds = async () => {
+    timeoutAttempts += 1;
+    throw new Error("No active browser window target found.");
+  };
+  await assert.rejects(
+    () => dock.dock({ contentRect: { x: 400, y: 80, width: 600, height: 500 } }),
+    /No active browser window target found/,
+  );
+  assert.ok(timeoutAttempts >= 3, `expected retries before deadline, got ${timeoutAttempts}`);
+  assert.equal(dock.status().mode, "error");
 });

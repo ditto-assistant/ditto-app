@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
 const { randomUUID } = require("node:crypto");
+const vm = require("node:vm");
 const { WebSocketServer } = require("ws");
 const { ComputerLocalPolicy } = require("../src/computer-local-policy.cjs");
 const { ComputerLiveStreamManager } = require("../src/computer-live-stream.cjs");
@@ -1284,4 +1285,289 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
   assert.equal(redirectedProbe.sensitivePageKind, "payment");
   assert.equal(redirectedProbe.isSecureField, true);
   assert.match(seenLocalPointExpr, /elementFromPoint\(45,\s*35\)/, "redirected iframe must receive translated local coordinates");
+});
+
+test("LocalBrowserDriver iframe probe never exposes input value attribute, never maps DOM frameIndex to BFS order, and never attaches OOPIF targets by URL across tabs (DITTO-3589)", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-iframe-sec-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+
+  const attachedTargets = [];
+  const capturedExprByContext = new Map();
+  let scenario = "value-redaction";
+
+  const mockRuntime = {
+    isRunning: () => true,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome" } }),
+    ensureRunning: async () => ({ running: true }),
+    stopAutomation: async () => ({ running: false }),
+    onCdpEvent: () => () => {},
+    sendCdp: async (method, params = {}, opts = {}) => {
+      switch (method) {
+        case "Target.getTargets": {
+          const targets = [
+            { targetId: "tab-current", type: "page", url: "https://app.example.com/form", title: "Form" },
+          ];
+          if (scenario === "cross-tab-oopif") {
+            targets.push({
+              targetId: "frame-other-tab-oopif",
+              type: "iframe",
+              url: "https://shared.example.net/widget",
+              title: "Other Tab Widget",
+            });
+          }
+          return { targetInfos: targets };
+        }
+        case "Target.getTargetInfo":
+          return {
+            targetInfo: {
+              targetId: "tab-current",
+              type: "page",
+              url: "https://app.example.com/form",
+              title: "Form",
+            },
+          };
+        case "Target.attachToTarget":
+          attachedTargets.push(params.targetId);
+          return { sessionId: `sess-${params.targetId}` };
+        case "Target.detachFromTarget":
+          return {};
+        case "Page.getFrameTree": {
+          if (scenario === "value-redaction") {
+            return {
+              frameTree: {
+                frame: { id: "frame-main", url: "https://app.example.com/form" },
+                childFrames: [
+                  {
+                    frame: { id: "frame-child-1", url: "https://partner.example.org/embed" },
+                    childFrames: [],
+                  },
+                ],
+              },
+            };
+          }
+          if (scenario === "nested-srcdoc") {
+            return {
+              frameTree: {
+                frame: { id: "frame-main", url: "https://app.example.com/form" },
+                childFrames: [
+                  {
+                    frame: { id: "frame-sibling", url: "https://widgets.example.org/banner", name: "banner" },
+                    childFrames: [
+                      {
+                        frame: { id: "frame-nested-srcdoc", url: "about:srcdoc", name: "" },
+                        childFrames: [],
+                      },
+                    ],
+                  },
+                ],
+              },
+            };
+          }
+          if (scenario === "cross-tab-oopif") {
+            return {
+              frameTree: {
+                frame: { id: "frame-main", url: "https://app.example.com/form" },
+                childFrames: [
+                  {
+                    frame: { id: "frame-same-proc-failed", url: "https://shared.example.net/widget" },
+                    childFrames: [],
+                  },
+                ],
+              },
+            };
+          }
+          return { frameTree: { frame: { id: "frame-main", url: "https://app.example.com/form" }, childFrames: [] } };
+        }
+        case "Page.createIsolatedWorld": {
+          if (params.frameId === "frame-main") return { executionContextId: 100 };
+          if (params.frameId === "frame-child-1") return { executionContextId: 101 };
+          if (params.frameId === "frame-sibling") return { executionContextId: 102 };
+          if (params.frameId === "frame-nested-srcdoc") return { executionContextId: 103 };
+          if (params.frameId === "frame-same-proc-failed") {
+            throw new Error("No frame for given id found");
+          }
+          if (opts.sessionId === "sess-frame-other-tab-oopif") {
+            return { executionContextId: 199 };
+          }
+          throw new Error(`Unexpected frameId ${params.frameId}`);
+        }
+        case "Runtime.evaluate": {
+          const expr = String(params.expression || "");
+          capturedExprByContext.set(params.contextId, expr);
+
+          if (scenario === "value-redaction") {
+            const makeFakeDocument = (inputAttrs) => {
+              const fakeInput = {
+                tagName: "INPUT",
+                innerText: "",
+                getAttribute: (k) => (Object.prototype.hasOwnProperty.call(inputAttrs, k) ? inputAttrs[k] : null),
+                getBoundingClientRect: () => ({ left: 0, top: 0 }),
+              };
+              return {
+                title: "Form",
+                body: {},
+                documentElement: {},
+                activeElement: fakeInput,
+                elementFromPoint: () => fakeInput,
+                querySelector: () => null,
+                querySelectorAll: () => [],
+              };
+            };
+            if (params.contextId === 100) {
+              const res = vm.runInNewContext(expr, {
+                document: makeFakeDocument({ type: "text", value: "4111-1111-1111-1111" }),
+                CSS: { escape: (s) => s },
+              });
+              return { result: { value: res } };
+            }
+            if (params.contextId === 101) {
+              const res = vm.runInNewContext(expr, {
+                document: makeFakeDocument({ type: "text", value: "4242-4242-4242-4242" }),
+              });
+              return { result: { value: res } };
+            }
+          }
+
+          if (scenario === "nested-srcdoc") {
+            if (params.contextId === 100) {
+              return {
+                result: {
+                  value: {
+                    title: "Form",
+                    elementLabel: "",
+                    elementRole: "iframe",
+                    isSecureField: false,
+                    sensitivePageKind: "",
+                    // Nested srcdoc iframe has empty src/name and DOM frameIndex 0,
+                    // which would collide with BFS childFrames[0] (frame-sibling).
+                    targetedIframe: {
+                      src: "",
+                      name: "",
+                      title: "",
+                      frameIndex: 0,
+                      left: 100,
+                      top: 200,
+                    },
+                  },
+                },
+              };
+            }
+            if (params.contextId === 102) {
+              return {
+                result: {
+                  value: {
+                    elementLabel: "Sibling banner",
+                    elementRole: "div",
+                    isSecureField: false,
+                    sensitivePageKind: "login",
+                  },
+                },
+              };
+            }
+            if (params.contextId === 103) {
+              return {
+                result: {
+                  value: {
+                    elementLabel: "",
+                    elementRole: "",
+                    isSecureField: false,
+                    sensitivePageKind: "",
+                  },
+                },
+              };
+            }
+          }
+
+          if (scenario === "cross-tab-oopif") {
+            if (params.contextId === 100) {
+              return {
+                result: {
+                  value: {
+                    title: "Form",
+                    elementLabel: "Continue",
+                    elementRole: "button",
+                    isSecureField: false,
+                    sensitivePageKind: "",
+                    targetedIframe: null,
+                  },
+                },
+              };
+            }
+            if (params.contextId === 199) {
+              return {
+                result: {
+                  value: {
+                    elementLabel: "Other tab OTP",
+                    elementRole: "input",
+                    isSecureField: true,
+                    sensitivePageKind: "2fa",
+                  },
+                },
+              };
+            }
+          }
+
+          return { result: { value: null } };
+        }
+        default:
+          return {};
+      }
+    },
+  };
+
+  const driver = new LocalBrowserDriver({ runtime: mockRuntime, localPolicy: policy });
+
+  // 1. Neither main-frame nor cross-origin iframe probe exposes input `value` attributes in elementLabel.
+  scenario = "value-redaction";
+  const valueProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 10, y: 10 });
+  assert.equal(valueProbe.elementLabel, "", "input value attribute must never leak into elementLabel");
+  assert.equal(JSON.stringify(valueProbe).includes("4111-1111"), false);
+  assert.equal(JSON.stringify(valueProbe).includes("4242-4242"), false);
+  // Sanity check: placeholder label is still returned by the iframe probe expression.
+  const iframeExpr = capturedExprByContext.get(101);
+  assert.ok(iframeExpr, "expected iframe probe expression to be evaluated");
+  const placeholderResult = vm.runInNewContext(iframeExpr, {
+    document: {
+      body: {},
+      activeElement: {
+        tagName: "INPUT",
+        innerText: "",
+        getAttribute: (k) => (k === "placeholder" ? "Card number" : k === "value" ? "4242-secret" : null),
+      },
+      querySelector: () => null,
+    },
+  });
+  assert.equal(placeholderResult.elementLabel, "Card number");
+
+  // 2. Nested srcdoc iframe with empty src/name must NOT map DOM frameIndex onto BFS childFrames[0].
+  scenario = "nested-srcdoc";
+  capturedExprByContext.clear();
+  const srcdocProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 145, y: 235 });
+  const siblingExpr = capturedExprByContext.get(102) || "";
+  assert.doesNotMatch(
+    siblingExpr,
+    /elementFromPoint\(45,\s*35\)/,
+    "ambiguous srcdoc iframe must not pass translated coordinates to unrelated BFS sibling frame",
+  );
+  assert.equal(
+    srcdocProbe.isSecureField,
+    false,
+    "unrelated sibling frame must not be treated as targetedIframe to promote isSecureField",
+  );
+
+  // 3. Failed child-frame probe must NOT attach to another tab's OOPIF target by URL match alone.
+  scenario = "cross-tab-oopif";
+  attachedTargets.length = 0;
+  const crossTabProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 20, y: 20 });
+  assert.equal(
+    attachedTargets.includes("frame-other-tab-oopif"),
+    false,
+    "must not attach to another tab's OOPIF target when targetId does not match child.id",
+  );
+  assert.equal(crossTabProbe.sensitivePageKind, "");
+  assert.equal(crossTabProbe.isSecureField, false);
+  assert.equal(crossTabProbe.elementLabel, "Continue");
 });

@@ -10,6 +10,7 @@ import {
 } from "node:fs"
 import os from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   BROWSER_LAUNCHER_APP_NAME,
@@ -446,5 +447,36 @@ describe("createBrowserLauncherInstaller", () => {
     } finally {
       chmodSync(readonlyApps, 0o755)
     }
+  })
+})
+
+describe("browser-launcher native Swift watchdog", () => {
+  it("shows a timeout alert before exiting and guards against concurrent completion", () => {
+    const swiftSource = readFileSync(
+      fileURLToPath(
+        new URL(
+          "./runtime/native-src/browser-launcher/main.swift",
+          import.meta.url
+        )
+      ),
+      "utf8"
+    )
+
+    const watchdogMatch = swiftSource.match(
+      /let watchdog = DispatchWorkItem \{([\s\S]*?)\n\}/
+    )
+    expect(watchdogMatch).not.toBeNull()
+    const watchdogBody = watchdogMatch![1]!
+
+    const alertIdx = watchdogBody.indexOf("showAlert(")
+    const exitIdx = watchdogBody.indexOf("exit(1)")
+    expect(alertIdx).toBeGreaterThan(-1)
+    expect(exitIdx).toBeGreaterThan(alertIdx)
+    expect(watchdogBody).toContain('title: "Could not open Ditto Browser"')
+    expect(watchdogBody).toContain("timed out")
+    expect(watchdogBody).toContain("guard !didFinish else { return }")
+    expect(swiftSource).toContain(
+      "DispatchQueue.main.asyncAfter(deadline: .now() + 10.0, execute: watchdog)"
+    )
   })
 })

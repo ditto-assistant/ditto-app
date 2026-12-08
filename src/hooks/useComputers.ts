@@ -29,6 +29,7 @@ import {
 } from "@/api/computers"
 import { revokeHost, updateHostSettings } from "@/api/sessionControl"
 import { queryData } from "@/lib/queryData"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const COMPUTERS_QUERY_KEY = "computers"
@@ -437,12 +438,12 @@ export function useChatComputerActions(
   })
 
   const loadOlder = async () => {
-    const cursor = untrack(nextBefore)
+    const cursor = untrackedSettled(nextBefore)
     if (!cursor || untrack(loadingOlder)) return
     const gen = loadGeneration
     const currentThread = untrack(normalizedThread)
     const firstPageBeforeLoad = snapshot(
-      untrack(() => queryData(query)?.actions) ?? []
+      untrackedSettled(() => queryData(query)?.actions) ?? []
     )
     setLoadingOlder(true)
     try {
@@ -453,7 +454,7 @@ export function useChatComputerActions(
       })
       if (gen !== loadGeneration) return
       const latestFirstPage = snapshot(
-        untrack(() => queryData(query)?.actions) ?? []
+        untrackedSettled(() => queryData(query)?.actions) ?? []
       )
       setOlderState((prev) => {
         const prior = prev.thread === currentThread ? prev.actions : []

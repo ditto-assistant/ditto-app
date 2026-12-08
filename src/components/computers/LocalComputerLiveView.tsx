@@ -118,10 +118,12 @@ function createSimulatorLiveViewSocket(
   }
 
   let requestedStatus = ""
+  let requestedCode = ""
   const queryStart = wsUrl.indexOf("?")
   if (queryStart >= 0) {
-    requestedStatus =
-      new URLSearchParams(wsUrl.slice(queryStart + 1)).get("status") ?? ""
+    const params = new URLSearchParams(wsUrl.slice(queryStart + 1))
+    requestedStatus = params.get("status") ?? ""
+    requestedCode = params.get("code") ?? ""
   }
 
   schedule(() => {
@@ -172,12 +174,30 @@ function createSimulatorLiveViewSocket(
           })
           if (!minted.relayConnected) return
           if (requestedStatus === "permissions_needed") {
-            sendServerFrame({
-              type: "live.status",
-              status: "permissions_needed",
-              code: "screen_recording_missing",
-              message: "Screen Recording permission is turned off on this Mac.",
-            })
+            if (requestedCode === "accessibility_missing") {
+              sendServerFrame({
+                type: "live.status",
+                status: "permissions_needed",
+                code: "accessibility_missing",
+                message: "Accessibility permission is turned off on this Mac.",
+              })
+            } else if (requestedCode === "permissions_missing") {
+              sendServerFrame({
+                type: "live.status",
+                status: "permissions_needed",
+                code: "permissions_missing",
+                message:
+                  "Screen Recording and Accessibility permissions are turned off on this Mac.",
+              })
+            } else {
+              sendServerFrame({
+                type: "live.status",
+                status: "permissions_needed",
+                code: "screen_recording_missing",
+                message:
+                  "Screen Recording permission is turned off on this Mac.",
+              })
+            }
             return
           }
           sendServerFrame({ type: "live.status", status: "streaming" })
@@ -241,6 +261,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   const [streamState, setStreamState] =
     createSignal<LocalStreamState>("connecting")
   const [statusMessage, setStatusMessage] = createSignal("")
+  const [permissionCode, setPermissionCode] = createSignal("")
   const [controlState, setControlState] =
     createSignal<ComputerControlState>("agent")
   const [pausedReason, setPausedReason] = createSignal("")
@@ -353,6 +374,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       twoFingerGestureActive = false
       setStreamState("connecting")
       setStatusMessage("")
+      setPermissionCode("")
       setFrameSrc("")
 
       const connect = async () => {
@@ -464,6 +486,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 setFrameMetrics({ width, height, scaleFactor, seq })
                 setStreamState("streaming")
                 setStatusMessage("")
+                setPermissionCode("")
                 if (seq > 0) {
                   sendWS({ type: "ack", seq })
                 }
@@ -472,31 +495,48 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             }
             if (type === "live.status" || type === "status") {
               const status = String(msgData.status ?? "")
+              const code = String(msgData.code ?? "")
               const message = String(msgData.message ?? "")
               if (status === "streaming") {
                 clearStartupTimer()
                 setStreamState("streaming")
                 setStatusMessage("")
+                setPermissionCode("")
               } else if (status === "permissions_needed") {
                 clearStartupTimer()
                 setStreamState("permissions_needed")
+                setPermissionCode(code)
                 setStatusMessage(
                   message ||
-                    t(
-                      msg(
-                        "Screen Recording permission is turned off on this Mac."
-                      )
-                    )
+                    (code === "accessibility_missing"
+                      ? t(
+                          msg(
+                            "Accessibility permission is turned off on this Mac."
+                          )
+                        )
+                      : code === "permissions_missing"
+                        ? t(
+                            msg(
+                              "Screen Recording and Accessibility permissions are turned off on this Mac."
+                            )
+                          )
+                        : t(
+                            msg(
+                              "Screen Recording permission is turned off on this Mac."
+                            )
+                          ))
                 )
               } else if (status === "offline") {
                 clearStartupTimer()
                 setStreamState("offline")
+                setPermissionCode("")
                 setStatusMessage(
                   message || t(msg("This Mac is currently offline."))
                 )
               } else if (status === "stopped") {
                 clearStartupTimer()
                 setStreamState("stopped")
+                setPermissionCode("")
                 setStatusMessage(message || t(msg("Live view stopped.")))
               }
               return
@@ -533,6 +573,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             ws = null
             if (ev.code === 4412) {
               setStreamState("permissions_needed")
+              setPermissionCode("")
               setStatusMessage(
                 ev.reason ||
                   t(
@@ -1152,7 +1193,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
           </div>
         </Show>
 
-        {/* Permissions needed overlay (Screen Recording lapsed) */}
+        {/* Permissions needed overlay (Screen Recording / Accessibility lapsed) */}
         <Show when={streamState() === "permissions_needed"}>
           <div
             class="flex max-w-sm flex-col items-center gap-3 px-6 text-center"
@@ -1161,15 +1202,31 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
           >
             <ShieldAlert size={28} class="text-amber-400" />
             <div class="text-sm font-medium text-white">
-              <T>Screen Recording permission needed</T>
+              {permissionCode() === "accessibility_missing"
+                ? t(msg("Accessibility permission needed"))
+                : permissionCode() === "permissions_missing"
+                  ? t(msg("Permissions needed"))
+                  : t(msg("Screen Recording permission needed"))}
             </div>
             <p class="text-xs text-zinc-300">
               {statusMessage() ||
-                t(
-                  msg(
-                    "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security."
-                  )
-                )}
+                (permissionCode() === "accessibility_missing"
+                  ? t(
+                      msg(
+                        "Enable Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                      )
+                    )
+                  : permissionCode() === "permissions_missing"
+                    ? t(
+                        msg(
+                          "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security."
+                        )
+                      ))}
             </p>
             <Button
               size="sm"

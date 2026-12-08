@@ -73,12 +73,19 @@ function normalizeOmniboxInput(raw) {
   // Hostname / IP / localhost without scheme (no whitespace).
   const isLocalHost =
     /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#].*)?$/i.test(trimmed);
+  const ipv4Match =
+    /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::\d+)?(?:[/?#].*)?$/.exec(
+      trimmed,
+    );
+  const isBareIpv4 =
+    Boolean(ipv4Match) &&
+    ipv4Match.slice(1, 5).every((octet) => Number(octet) <= 255);
   const looksLikeDomain =
     !/\s/.test(trimmed) &&
     /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/.test(trimmed);
 
-  if (isLocalHost || looksLikeDomain) {
-    const prefix = isLocalHost ? "http://" : "https://";
+  if (isLocalHost || isBareIpv4 || looksLikeDomain) {
+    const prefix = isLocalHost || isBareIpv4 ? "http://" : "https://";
     try {
       const parsed = new URL(`${prefix}${trimmed}`);
       if (parsed.protocol === "http:" || parsed.protocol === "https:") {
@@ -727,7 +734,35 @@ class DockController {
       }
 
       await this._attachCdpTargetListeners();
-      const winInfo = await this.runtime.getWindowBounds();
+      let winInfo;
+      const readyTimeoutMs =
+        Number.isFinite(this.runtime.readyTimeoutMs) && this.runtime.readyTimeoutMs > 0
+          ? this.runtime.readyTimeoutMs
+          : 10000;
+      const targetDeadline = this.now() + readyTimeoutMs;
+      while (!winInfo) {
+        if (gen !== this.dockGeneration || this.disposed) {
+          return this.status();
+        }
+        try {
+          winInfo = await this.runtime.getWindowBounds();
+        } catch (err) {
+          if (gen !== this.dockGeneration || this.disposed) {
+            return this.status();
+          }
+          const remainingMs = targetDeadline - this.now();
+          if (
+            !/no active browser window target/i.test(String(err?.message || err)) ||
+            remainingMs <= 0
+          ) {
+            throw err;
+          }
+          await new Promise((resolve) => {
+            const handle = this.setTimeoutFn(resolve, Math.min(100, remainingMs));
+            handle?.unref?.();
+          });
+        }
+      }
       if (gen !== this.dockGeneration || this.disposed) {
         return this.status();
       }

@@ -178,7 +178,6 @@ function buildIframeProbeExpression({ localX = null, localY = null } = {}) {
         node.innerText ||
         node.getAttribute("placeholder") ||
         node.getAttribute("title") ||
-        node.getAttribute("value") ||
         ""
       ).trim().slice(0, 120);
       isSecureField = isSecureInput(node);
@@ -736,12 +735,6 @@ class LocalBrowserDriver {
           targetedChildId = sameOriginMatches[0].id;
         } else if (childFrames.length === 1) {
           targetedChildId = childFrames[0].id;
-        } else if (
-          Number.isInteger(targetedIframe.frameIndex) &&
-          targetedIframe.frameIndex >= 0 &&
-          targetedIframe.frameIndex < childFrames.length
-        ) {
-          targetedChildId = childFrames[targetedIframe.frameIndex].id;
         }
       }
     }
@@ -767,9 +760,7 @@ class LocalBrowserDriver {
       } catch {
         // Cross-origin OOPIF frames live in their own CDP iframe target.
         const iframeTargets = await getIframeTargets();
-        const oopif =
-          iframeTargets.find((t) => t.targetId === child.id) ||
-          (childUrl ? iframeTargets.find((t) => t.url === childUrl) : null);
+        const oopif = iframeTargets.find((t) => t.targetId === child.id);
         if (oopif) {
           let iframeSessionId = "";
           try {
@@ -996,18 +987,15 @@ class LocalBrowserDriver {
                 node.innerText ||
                 node.getAttribute("placeholder") ||
                 node.getAttribute("title") ||
-                node.getAttribute("value") ||
                 ""
               ).trim().slice(0, 120);
               nodeSecure = isSecureInput(node);
               if (tagLower === "iframe") {
                 const r = typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
-                const allIframes = [...document.querySelectorAll("iframe")];
                 targetedIframe = {
                   src: String(node.src || node.getAttribute("src") || ""),
                   name: String(node.getAttribute("name") || ""),
                   title: String(node.getAttribute("title") || ""),
-                  frameIndex: allIframes.indexOf(node),
                   left: r ? r.left : null,
                   top: r ? r.top : null,
                 };

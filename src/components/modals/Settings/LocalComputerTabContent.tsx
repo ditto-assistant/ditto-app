@@ -194,7 +194,7 @@ const LocalComputerTabContent: Component = () => {
     () =>
       localBrowserDockStatus()?.dockEnabled ??
       localBrowserStatus()?.dockEnabled ??
-      true
+      false
   )
   const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const canMountDockedBrowser = createMemo(
@@ -228,16 +228,20 @@ const LocalComputerTabContent: Component = () => {
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
     if (!browserApi) return
-    const [statusRes, dockRes] = await Promise.allSettled([
-      browserApi.status(),
-      browserApi.dockStatus ? browserApi.dockStatus() : undefined,
+    await Promise.allSettled([
+      Promise.resolve(browserApi.status()).then((res) => {
+        if (res?.ok) {
+          setLocalBrowserStatus(res.value)
+        }
+      }),
+      browserApi.dockStatus
+        ? Promise.resolve(browserApi.dockStatus()).then((res) => {
+            if (res?.ok) {
+              applyDockStatusSnapshot(res.value)
+            }
+          })
+        : Promise.resolve(),
     ])
-    if (statusRes.status === "fulfilled" && statusRes.value?.ok) {
-      setLocalBrowserStatus(statusRes.value.value)
-    }
-    if (dockRes.status === "fulfilled" && dockRes.value?.ok) {
-      applyDockStatusSnapshot(dockRes.value.value)
-    }
   }
 
   const handleToggleDockBrowser = async (nextEnabled: boolean) => {
