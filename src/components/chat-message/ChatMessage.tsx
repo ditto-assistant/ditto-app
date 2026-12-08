@@ -538,6 +538,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const usesActionSheet = () =>
     usesPhoneLayout() && !props.isOptimistic && !isStreaming()
   const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
+  // The report dialog lives in MessageActions, which only exists while the
+  // sheet is open. A setter function would be treated as an updater, so the
+  // opener is stored by returning it from one.
+  const [reportOpener, setReportOpener] = createSignal<
+    (() => void) | undefined
+  >()
+  const canReportResponse = () =>
+    !props.isUser && !rawProps.hideActions?.feedback && isWritable()
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
   let swallowNextClick = false
@@ -983,6 +991,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               onEdit={onEdit}
               canReply={!utility.inSheet && canReply()}
               onReply={utility.inSheet ? undefined : onReply}
+              reportInMenu={!utility.inSheet}
+              onBindReport={(open) => {
+                setReportOpener(() => open)
+              }}
+              onReportSubmitted={() => setActionSheetOpen(false)}
             />
           </Show>
         </Show>
@@ -1578,6 +1591,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           onCopy={copyMessage}
           canReply={canReply()}
           onReply={onReply}
+          canReport={canReportResponse()}
+          onReport={() => reportOpener()?.()}
           text={isAndroidExplicitContentHidden() ? "" : getMessageText()}
         >
           <MessageUtility inSheet />
