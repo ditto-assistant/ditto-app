@@ -20,10 +20,23 @@ type ExternalOpenResult = { ok: true } | { error: string; ok: false }
 type AuthSessionClearResult = { ok: true } | { error: string; ok: false }
 type SmokeHookResult = { ok: true } | { error: string; ok: false }
 
+declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
+
+const desktopReleaseChannel =
+  (typeof process !== "undefined"
+    ? (process.env?.DITTO_DESKTOP_RELEASE_CHANNEL ??
+      process.env?.DITTO_DESKTOP_CHANNEL)
+    : undefined) ||
+  (typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
+    ? __DITTO_DESKTOP_RELEASE_CHANNEL__
+    : "") ||
+  "production"
+
 const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  releaseChannel: desktopReleaseChannel,
   capabilities: capabilitiesBridge,
   identity: identityBridge,
   channels: {

@@ -261,6 +261,7 @@ export interface DittoDesktopPlaidLocalAPI {
 
 export interface DittoDesktopAPI {
   platform: "electron"
+  releaseChannel?: string
   updates?: DittoDesktopUpdatesAPI
   bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge

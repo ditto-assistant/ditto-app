@@ -1,6 +1,7 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs"
-import { readFile } from "node:fs/promises"
+import { createReadStream, existsSync, lstatSync, realpathSync } from "node:fs"
+import { stat } from "node:fs/promises"
 import { extname, join, resolve, sep } from "node:path"
+import { Readable } from "node:stream"
 
 export const BUNDLED_APP_SCHEME = "ditto-desktop"
 export const BUNDLED_APP_HOST = "app"
@@ -331,15 +332,21 @@ export function createBundledRendererHandler({
     }
 
     try {
-      const bytes = await readFile(targetPath)
+      const info = await stat(targetPath)
       const isHtml = contentType.startsWith("text/html")
       const headers = buildFileHeaders(
         contentType,
         isHtml,
         contentSecurityPolicy
       )
-      headers.set("Content-Length", String(bytes.byteLength))
-      return new Response(request.method === "HEAD" ? null : bytes, {
+      headers.set("Content-Length", String(info.size))
+      const body =
+        request.method === "HEAD"
+          ? null
+          : (Readable.toWeb(
+              createReadStream(targetPath)
+            ) as unknown as BodyInit)
+      return new Response(body, {
         headers,
         status: 200,
       })

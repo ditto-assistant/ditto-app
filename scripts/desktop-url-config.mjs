@@ -69,14 +69,16 @@ export function assertAllowedDesktopWrappedURL(value) {
   try {
     const url = new URL(value)
     if (
-      url.protocol === "https:" &&
-      TRUSTED_DESKTOP_APP_HOSTS.has(url.hostname)
+      url.protocol === "ditto-desktop:" &&
+      url.hostname === "app" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === "" || url.pathname === "/") &&
+      !url.search &&
+      !url.hash
     ) {
-      if (url.pathname === "/" && !url.search && !url.hash) {
-        return url.origin
-      }
-
-      return url.toString()
+      return DEFAULT_DESKTOP_WRAPPED_URL
     }
   } catch {
     // Report the original value below.

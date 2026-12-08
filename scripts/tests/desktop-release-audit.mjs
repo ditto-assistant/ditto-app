@@ -7,6 +7,10 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { parse } from "yaml"
+import {
+  assertAllowedDesktopWrappedURL,
+  DEFAULT_DESKTOP_WRAPPED_URL,
+} from "../desktop-url-config.mjs"
 
 const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n")
 const failures = []
@@ -309,6 +313,33 @@ check(
   (publish.match(/"\$dmg" SHA256SUMS\.txt/g) ?? []).length === 2,
   "the publisher must bind the DMG and checksums to GitHub's recorded bytes before and after rechecking"
 )
+
+check(
+  assertAllowedDesktopWrappedURL("ditto-desktop://app") ===
+    DEFAULT_DESKTOP_WRAPPED_URL &&
+    assertAllowedDesktopWrappedURL("ditto-desktop://app/") ===
+      DEFAULT_DESKTOP_WRAPPED_URL,
+  "desktop-url-config.mjs must accept the canonical bundled origin with or without trailing slash"
+)
+for (const rejectedURL of [
+  "https://assistant.heyditto.ai",
+  "https://staging-app.heyditto.ai/",
+  "ditto-desktop://evil/",
+  "ditto-desktop://app:8080/",
+  "ditto-desktop://app/chat",
+  "ditto-desktop://app/?foo=bar",
+]) {
+  let threw = false
+  try {
+    assertAllowedDesktopWrappedURL(rejectedURL)
+  } catch {
+    threw = true
+  }
+  check(
+    threw,
+    `desktop-url-config.mjs must reject unsupported wrapped URL override: ${rejectedURL}`
+  )
+}
 
 if (failures.length) {
   for (const failure of failures) console.error(`✗ ${failure}`)

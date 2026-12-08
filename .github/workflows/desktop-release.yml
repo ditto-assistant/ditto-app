@@ -194,14 +194,12 @@ jobs:
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
         run: |
           set -euo pipefail
-          if [ "$DITTO_DESKTOP_REQUIRE_SIGNING" = "true" ]; then
-            for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
-              if [ -z "${!name:-}" ]; then
-                echo "::error::Missing required secret $name for bundled Desktop renderer build."
-                exit 1
-              fi
-            done
-          fi
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required secret $name for bundled Desktop renderer build."
+              exit 1
+            fi
+          done
           bun run desktop:dist
 
       - name: Verify artifacts
