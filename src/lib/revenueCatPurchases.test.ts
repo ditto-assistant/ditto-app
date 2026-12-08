@@ -1011,6 +1011,55 @@ describe("revenueCatPurchases", () => {
     })
   })
 
+  it("retains cached v5 offering metadata when the preferred offering is republished without metadata", async () => {
+    const plusPackage = makePackage({
+      identifier: "plus_monthly",
+      offeringIdentifier: "default",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_v5_plus_cached",
+        title: "Ditto Plus",
+        price: 19.99,
+        priceString: "$19.99",
+      },
+    })
+    const withMetadata = {
+      identifier: "default",
+      metadata: {
+        v5ProductPlans: { ditto_v5_plus_cached: "solo" },
+        v5EntitlementPlans: { v5_plus_cached: "solo" },
+      },
+      availablePackages: [plusPackage],
+    }
+    const withoutMetadata = {
+      identifier: "default",
+      availablePackages: [plusPackage],
+    }
+    mocks.purchases.getOfferings
+      .mockResolvedValueOnce({
+        all: { default: withMetadata },
+        current: withMetadata,
+      })
+      .mockResolvedValueOnce({
+        all: { default: withoutMetadata },
+        current: withoutMetadata,
+      })
+
+    await loadRevenueCatPlans("user-1")
+    await loadRevenueCatPlans("user-1")
+
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_plus_cached: { productIdentifier: "ditto_v5_plus_cached" },
+        })
+      )
+    ).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_cached",
+    })
+  })
+
   it("updates offering product and entitlement caches atomically when a fallback supplies only one map", async () => {
     const v5Offering = {
       identifier: "default",

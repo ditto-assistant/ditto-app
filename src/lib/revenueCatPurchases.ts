@@ -856,12 +856,13 @@ export async function loadRevenueCatPlans(
       discoveredOfferingProductPlans[prodId] = pkgPlan
     }
   }
-  const loadedPreferredOffering =
-    !!preferredOffering && preferredOffering === offering
+  // Keep the last discovered maps when a reload (preferred or fallback) carries
+  // no v5 metadata, so an active entitlement known only through that metadata
+  // stays recognized. The cache is per session; env maps remain authoritative.
   const hasDiscoveredV5Maps =
     Object.keys(discoveredOfferingProductPlans).length > 0 ||
     Object.keys(offeringMaps.entitlementPlans).length > 0
-  if (loadedPreferredOffering || hasDiscoveredV5Maps) {
+  if (hasDiscoveredV5Maps) {
     latestOfferingV5ProductPlans = discoveredOfferingProductPlans
     latestOfferingV5EntitlementPlans = offeringMaps.entitlementPlans
   }
