@@ -117,4 +117,36 @@ describe("FileDirectoryRow broken thumbnail recovery", () => {
       ).toBe(false)
     })
   })
+
+  it("ignores stale error events fired on a superseded thumbnail image after URL refresh", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    const [previewURL, setPreviewURL] = createSignal(
+      "https://storage.example.com/old-thumb.png"
+    )
+
+    const { container } = render(() => (
+      <FileDirectoryRow
+        detail="Main Ditto · PNG · 24 KB"
+        icon="image"
+        kind="PNG"
+        previewURL={previewURL()}
+        title="Screenshot"
+        onClick={vi.fn()}
+      />
+    ))
+
+    const oldImg = container.querySelector("img")!
+    setPreviewURL("https://storage.example.com/new-thumb.png")
+    await waitFor(() =>
+      expect(container.querySelector("img")?.getAttribute("src")).toBe(
+        "https://storage.example.com/new-thumb.png"
+      )
+    )
+
+    // A late error from the old <img> must not hide the refreshed thumbnail.
+    fireEvent.error(oldImg)
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://storage.example.com/new-thumb.png"
+    )
+  })
 })

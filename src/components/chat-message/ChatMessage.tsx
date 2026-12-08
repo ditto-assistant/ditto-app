@@ -1484,6 +1484,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.inputParts!}
                         keyPrefix="in"
                         genUIEnabled={props.genUIEnabled}
+                        kgID={props.kgID}
+                        agentId={props.respondingAgent?.id}
                       />
                     </Show>
                     <Show
@@ -1497,6 +1499,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
+                        kgID={props.kgID}
+                        agentId={props.respondingAgent?.id}
                         isMessageStreaming={isStreaming()}
                       />
                     </Show>
@@ -1545,6 +1549,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
+                    kgID={props.kgID}
+                    agentId={props.respondingAgent?.id}
                     isMessageStreaming={isStreaming()}
                     compactAssistant
                     header={

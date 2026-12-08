@@ -134,4 +134,24 @@ describe("artifactImagePreviewRecovery", () => {
     expect(recovered).toEqual({ url: "blob:fallback-image", revoke: true })
     expect(apiMocks.fetchAgentArtifactContent).toHaveBeenCalledTimes(1)
   })
+
+  it("rejects unsafe refreshed URLs from readAgentArtifact and falls back to authenticated content", async () => {
+    apiMocks.readAgentArtifact.mockResolvedValue({
+      artifact: { previewURL: "javascript:alert(1)" },
+    })
+    apiMocks.fetchAgentArtifactContent.mockResolvedValue({
+      blob: async () => new Blob(["png-bytes"], { type: "image/png" }),
+    })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:safe-fallback")
+
+    const recovered = await recoverChatArtifactImage({
+      agentId: "main",
+      artifactId: "art-4",
+      kg: "main",
+      failedURL: "https://cdn.example.com/expired.png",
+    })
+
+    expect(recovered).toEqual({ url: "blob:safe-fallback", revoke: true })
+    expect(apiMocks.fetchAgentArtifactContent).toHaveBeenCalledTimes(1)
+  })
 })

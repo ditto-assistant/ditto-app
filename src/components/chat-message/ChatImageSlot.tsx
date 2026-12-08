@@ -29,6 +29,8 @@ export interface ChatImageSlotProps {
  * recovery and a fixed-geometry unavailable fallback so broken images never
  * leave raw broken-image icons or shift the surrounding chat feed.
  */
+const RECOVERY_TIMEOUT_MS = 10_000
+
 export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
   const t = useT()
   const [overrideSrc, setOverrideSrc] = createSignal("")
@@ -40,6 +42,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
   let recoveryStage: "none" | "refreshed-url" | "authenticated-blob" = "none"
   let requestSeq = 0
   let activeController: AbortController | undefined
+  let recoveryTimeout: ReturnType<typeof setTimeout> | undefined
   let objectURL: string | undefined
 
   const revokeObjectURL = () => {
@@ -49,8 +52,16 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
     }
   }
 
+  const clearRecoveryTimeout = () => {
+    if (recoveryTimeout !== undefined) {
+      clearTimeout(recoveryTimeout)
+      recoveryTimeout = undefined
+    }
+  }
+
   const cancelPending = () => {
     requestSeq += 1
+    clearRecoveryTimeout()
     activeController?.abort()
     activeController = undefined
   }
@@ -92,6 +103,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
     }
 
     const request = ++requestSeq
+    clearRecoveryTimeout()
     activeController?.abort()
     const controller = new AbortController()
     activeController = controller
@@ -100,6 +112,13 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
       recoveryStage === "none" ? "refreshed-url" : "authenticated-blob"
     recoveryStage = nextStage
     setStatus("recovering")
+    recoveryTimeout = setTimeout(() => {
+      if (request !== requestSeq) return
+      controller.abort()
+      if (activeController === controller) activeController = undefined
+      recoveryTimeout = undefined
+      setStatus("error")
+    }, RECOVERY_TIMEOUT_MS)
 
     const agentId = props.agentId || "main"
     const run =
@@ -124,6 +143,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
           if (recovered.revoke) URL.revokeObjectURL(recovered.url)
           return
         }
+        clearRecoveryTimeout()
         if (recovered.revoke) {
           revokeObjectURL()
           objectURL = recovered.url
@@ -134,6 +154,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
       })
       .catch(() => {
         if (request !== requestSeq || controller.signal.aborted) return
+        clearRecoveryTimeout()
         setStatus("error")
       })
   }
@@ -163,24 +184,28 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
             </button>
           }
         >
-          <div
-            class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-muted-foreground"
-            role="status"
+          <button
+            type="button"
+            class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
             data-testid="chat-image-recovering"
+            aria-label={t(msg("Recovering image preview..."))}
+            onClick={(event) => {
+              event.stopPropagation()
+              props.onImageClick(props.image)
+            }}
           >
-            <T>Recovering image preview...</T>
-          </div>
+            <span role="status">
+              <T>Recovering image preview...</T>
+            </span>
+          </button>
         </Show>
       }
     >
       {(src) => (
-        <img
-          src={src}
-          alt={props.alt}
-          loading="lazy"
-          draggable={false}
-          class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-          onError={() => handleError(src)}
+        <button
+          type="button"
+          class="block h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring"
+          aria-label={props.alt}
           onClick={(event) => {
             event.stopPropagation()
             props.onImageClick(
@@ -189,7 +214,16 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
                 : { ...props.image, content: src }
             )
           }}
-        />
+        >
+          <img
+            src={src}
+            alt={props.alt}
+            loading="lazy"
+            draggable={false}
+            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+            onError={() => handleError(src)}
+          />
+        </button>
       )}
     </Show>
   )

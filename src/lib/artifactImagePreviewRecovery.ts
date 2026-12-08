@@ -123,8 +123,10 @@ export async function recoverChatArtifactImage(
     if (target.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError")
     }
-    const freshURL = artifactOpenURL(readResult.artifact, readResult.attachment)
-    if (freshURL && freshURL !== target.failedURL) {
+    const freshURL = safeBrowserURL(
+      artifactOpenURL(readResult.artifact, readResult.attachment)
+    )
+    if (freshURL && freshURL !== safeBrowserURL(target.failedURL)) {
       return { url: freshURL, revoke: false }
     }
   } catch (error) {

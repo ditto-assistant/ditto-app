@@ -921,15 +921,16 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
       >
         <Show
           when={previewURL()}
+          keyed
           fallback={<LibraryGlyph entry={props.entry} />}
         >
           {(url) => (
             <span class="library-thumb" aria-hidden="true">
               <img
-                src={url()}
+                src={url}
                 alt=""
                 loading="lazy"
-                onError={() => markFailed(url())}
+                onError={() => markFailed(url)}
               />
             </span>
           )}
@@ -1006,14 +1007,15 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
         <span class="library-card-art" aria-hidden="true">
           <Show
             when={previewURL()}
+            keyed
             fallback={<LibraryGlyph entry={props.entry} large />}
           >
             {(url) => (
               <img
-                src={url()}
+                src={url}
                 alt=""
                 loading="lazy"
-                onError={() => markFailed(url())}
+                onError={() => markFailed(url)}
               />
             )}
           </Show>

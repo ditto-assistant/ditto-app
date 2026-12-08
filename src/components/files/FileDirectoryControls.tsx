@@ -596,6 +596,7 @@ export function FileDirectoryRow(props: {
       >
         <Show
           when={activePreviewURL()}
+          keyed
           fallback={
             <>
               <BrandIcon name={props.icon ?? "doc"} />
@@ -607,9 +608,9 @@ export function FileDirectoryRow(props: {
         >
           {(previewURL) => (
             <img
-              src={previewURL()}
+              src={previewURL}
               alt=""
-              onError={() => markPreviewFailed(previewURL())}
+              onError={() => markPreviewFailed(previewURL)}
             />
           )}
         </Show>

@@ -11,6 +11,7 @@ export interface AndroidViewportSample {
   width: number
   height: number
   orientationChanged?: boolean
+  availableHeight?: number
 }
 
 export interface AndroidViewportKeyboardState {
@@ -61,8 +62,23 @@ export function createAndroidViewportKeyboardTracker(
         baselineWidth > 0 &&
         Math.abs(width - baselineWidth) > ANDROID_VIEWPORT_WIDTH_RESET_PX
 
-      // If `orientationChanged` is reported before visualViewport updates its
-      // width, do not reset the baseline to the stale pre-rotation dimensions.
+      // Orientation can arrive with an updated height before visualViewport
+      // updates its width. Preserve the previous state instead of comparing
+      // the new height against the old orientation's baseline.
+      if (
+        sample.orientationChanged &&
+        baselineWidth > 0 &&
+        width > 0 &&
+        Math.abs(width - baselineWidth) <= ANDROID_VIEWPORT_WIDTH_RESET_PX
+      ) {
+        return {
+          keyboardOpen: lastKeyboardOpen,
+          baselineWidth,
+          baselineHeight,
+          baselineReset: false,
+        }
+      }
+
       const rotated =
         widthShifted ||
         baselineHeight <= 0 ||
@@ -74,23 +90,37 @@ export function createAndroidViewportKeyboardTracker(
         const prevBaselineHeight = baselineHeight
         const wasKeyboardOpen = lastKeyboardOpen
         if (width > 0) baselineWidth = width
-        // When rotating 90 degrees with the soft keyboard still open, the new
-        // no-keyboard full height is close to the previous viewport width and
-        // the new width is close to the previous baseline height. Preserve
-        // kb-open until the keyboard actually closes.
+        // When rotating 90 degrees with the soft keyboard still open, determine
+        // the target orientation's full height (preferring screen available
+        // height for that axis when present so wide tablets with shorter
+        // landscape viewports do not misclassify a dismissed keyboard as open).
         const isAxisSwap =
           sample.orientationChanged === true ||
           (prevBaselineHeight > 0 &&
             width > 0 &&
             Math.abs(width - prevBaselineHeight) <=
               ANDROID_KEYBOARD_THRESHOLD_PX)
+        const screenAvailWidth =
+          typeof window !== "undefined" ? (window.screen?.availWidth ?? 0) : 0
+        const screenAvailHeight =
+          typeof window !== "undefined" ? (window.screen?.availHeight ?? 0) : 0
+        const inferredAxisHeight =
+          sample.availableHeight && sample.availableHeight > 0
+            ? sample.availableHeight
+            : screenAvailWidth > 0 && screenAvailHeight > 0
+              ? width >= height
+                ? Math.min(screenAvailWidth, screenAvailHeight)
+                : Math.max(screenAvailWidth, screenAvailHeight)
+              : 0
+        const rotationBaselineHeight =
+          inferredAxisHeight > 0 ? inferredAxisHeight : prevBaselineWidth
         if (
           isAxisSwap &&
           wasKeyboardOpen &&
           prevBaselineWidth > 0 &&
-          prevBaselineWidth - height > ANDROID_KEYBOARD_THRESHOLD_PX
+          rotationBaselineHeight - height > ANDROID_KEYBOARD_THRESHOLD_PX
         ) {
-          baselineHeight = prevBaselineWidth
+          baselineHeight = rotationBaselineHeight
           lastKeyboardOpen = true
           return {
             keyboardOpen: true,

@@ -15,14 +15,17 @@ let androidRenderingStabilityEnabled = false
 const listeners = new Set<(enabled: boolean) => void>()
 
 export function useAndroidRenderingStability(): Accessor<boolean> {
+  let reader: typeof featureHooks.useCachedFeature | undefined
   try {
-    const reader = featureHooks.useCachedFeature
-    if (typeof reader === "function") {
-      return reader(FLAG_ANDROID_RENDERING_STABILITY)
-    }
+    reader = featureHooks.useCachedFeature
   } catch {
-    // Partial test mocks of `@/hooks/useFeatures` that omit `useCachedFeature`
-    // fail closed so unrelated test suites retain default-off behavior.
+    // Partial Vitest mocks of `@/hooks/useFeatures` throw when reading an
+    // omitted export; fail closed so unrelated test suites keep default-off
+    // behavior while runtime errors from `useCachedFeature` itself propagate.
+    return () => false
+  }
+  if (typeof reader === "function") {
+    return reader(FLAG_ANDROID_RENDERING_STABILITY)
   }
   return () => false
 }

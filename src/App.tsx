@@ -166,13 +166,21 @@ function App() {
       document.body.classList.toggle("kb-open", isKeyboardOpen)
     }
     let orientationPending = false
+    let orientationPendingTimer: number | undefined
     const handleAndroidKeyboard = () => {
       const orientationChanged = orientationPending
       orientationPending = false
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = undefined
       updateAndroidKeyboard(orientationChanged)
     }
     const handleAndroidOrientation = () => {
       orientationPending = true
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = window.setTimeout(() => {
+        orientationPending = false
+        orientationPendingTimer = undefined
+      }, 1000)
     }
     if (isAndroid) {
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
@@ -189,6 +197,8 @@ function App() {
 
     return () => {
       if (isAndroid) {
+        window.clearTimeout(orientationPendingTimer)
+        orientationPendingTimer = undefined
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard

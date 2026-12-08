@@ -147,4 +147,31 @@ describe("ChatImageSlot", () => {
     await screen.findByTestId("chat-image-unavailable")
     expect(revokeURL).toHaveBeenCalledWith("blob:bad-chat-image")
   })
+
+  it("keeps the image keyboard-activatable via button semantics and clickable while recovery is pending", async () => {
+    apiMocks.readAgentArtifact.mockReturnValueOnce(new Promise(() => {}))
+    const onImageClick = vi.fn()
+    const image: ContentV2 = {
+      type: "image",
+      content: "https://storage.example.com/slow.png",
+      artifactId: "art-slow",
+    }
+
+    render(() => (
+      <ChatImageSlot
+        image={image}
+        alt="Slow chart"
+        onImageClick={onImageClick}
+      />
+    ))
+
+    const readyButton = screen.getByRole("button", { name: "Slow chart" })
+    fireEvent.click(readyButton)
+    expect(onImageClick).toHaveBeenCalledWith(image)
+
+    fireEvent.error(screen.getByRole("img"))
+    const recoveringButton = await screen.findByTestId("chat-image-recovering")
+    fireEvent.click(recoveringButton)
+    expect(onImageClick).toHaveBeenCalledTimes(2)
+  })
 })

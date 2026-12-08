@@ -119,4 +119,32 @@ describe("createAndroidViewportKeyboardTracker", () => {
     expect(rotated.baselineReset).toBe(true)
     expect(rotated.baselineHeight).toBe(412)
   })
+
+  it("preserves closed keyboard state if orientationchange updates height before width", () => {
+    const tracker = createAndroidViewportKeyboardTracker(412, 915)
+    const partial = tracker.update({
+      width: 412,
+      height: 412,
+      orientationChanged: true,
+    })
+    expect(partial.keyboardOpen).toBe(false)
+    expect(partial.baselineReset).toBe(false)
+  })
+
+  it("uses landscape available height on wide devices so a dismissed keyboard stays closed", () => {
+    const tracker = createAndroidViewportKeyboardTracker(800, 1280)
+    expect(tracker.update({ width: 800, height: 850 }).keyboardOpen).toBe(true)
+
+    const rotatedClosed = tracker.update({
+      width: 1280,
+      height: 600,
+      orientationChanged: true,
+      availableHeight: 600,
+    })
+    expect(rotatedClosed.keyboardOpen).toBe(false)
+    expect(rotatedClosed.baselineHeight).toBe(600)
+
+    const settled = tracker.update({ width: 1280, height: 600 })
+    expect(settled.keyboardOpen).toBe(false)
+  })
 })
