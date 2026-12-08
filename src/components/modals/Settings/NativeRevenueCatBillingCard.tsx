@@ -51,9 +51,12 @@ import {
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
 import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
+import { isNativeAndroidPlatform } from "@/lib/platform"
 import { v5PlanDisplayName } from "@/lib/planTierNames"
 import {
   getRevenueCatEntitlementId,
+  getRevenueCatOwnershipConflictMessage,
+  getRevenueCatStoreName,
   hasRevenueCatCancelledRenewal,
   isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
@@ -67,7 +70,7 @@ import {
   resolveActiveNativeV5Plan,
   resolveNativeV5PlanKeyForProduct,
   restoreRevenueCatPurchases,
-  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
+  revenueCatProductIdsMatch,
   syncRevenueCatCustomerInfo,
 } from "@/lib/revenueCatPurchases"
 import { formatSubscriptionTokenGrant } from "@/lib/subscriptionTokenGrants"
@@ -111,7 +114,7 @@ function wait(ms: number) {
 
 function revenueCatBillingErrorMessage(error: unknown, fallback: string) {
   if (isRevenueCatOwnershipConflict(error)) {
-    return REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+    return getRevenueCatOwnershipConflictMessage()
   }
   return error instanceof Error ? error.message : fallback
 }
@@ -321,44 +324,76 @@ function tokenGrantHeading(billingPeriod: NativeBillingPeriod) {
   return msg("Credits")
 }
 
-const ApplePurchaseLegalCopy: Component<{ includePlanManagement?: boolean }> = (
-  props
-) => (
-  <p class="text-xs leading-5 text-muted-foreground">
-    {props.includePlanManagement ? (
-      <T>Apple handles payment, plan changes, and cancellation.</T>
-    ) : (
-      <T>Apple handles payment.</T>
-    )}{" "}
-    <T>By purchasing, you agree to Apple's standard</T>{" "}
-    <a
-      href={APPLE_STANDARD_EULA_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
-    >
-      <T>EULA</T>
-    </a>{" "}
-    <T>for iOS apps as well as Ditto's</T>{" "}
-    <a
-      href={TERMS_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
-    >
-      <T>Terms</T>
-    </a>{" "}
-    <T>and</T>{" "}
-    <a
-      href={PRIVACY_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
-    >
-      <T>Privacy Policy</T>
-    </a>
-    .
-  </p>
+const NativePurchaseLegalCopy: Component<{
+  includePlanManagement?: boolean
+}> = (props) => (
+  <Show
+    when={isNativeAndroidPlatform()}
+    fallback={
+      <p class="text-xs leading-5 text-muted-foreground">
+        {props.includePlanManagement ? (
+          <T>Apple handles payment, plan changes, and cancellation.</T>
+        ) : (
+          <T>Apple handles payment.</T>
+        )}{" "}
+        <T>By purchasing, you agree to Apple's standard</T>{" "}
+        <a
+          href={APPLE_STANDARD_EULA_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
+        >
+          <T>EULA</T>
+        </a>{" "}
+        <T>for iOS apps as well as Ditto's</T>{" "}
+        <a
+          href={TERMS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
+        >
+          <T>Terms</T>
+        </a>{" "}
+        <T>and</T>{" "}
+        <a
+          href={PRIVACY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
+        >
+          <T>Privacy Policy</T>
+        </a>
+        .
+      </p>
+    }
+  >
+    <p class="text-xs leading-5 text-muted-foreground">
+      {props.includePlanManagement ? (
+        <T>Google Play handles payment, plan changes, and cancellation.</T>
+      ) : (
+        <T>Google Play handles payment.</T>
+      )}{" "}
+      <T>By purchasing, you agree to Ditto's</T>{" "}
+      <a
+        href={TERMS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
+      >
+        <T>Terms</T>
+      </a>{" "}
+      <T>and</T>{" "}
+      <a
+        href={PRIVACY_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
+      >
+        <T>Privacy Policy</T>
+      </a>
+      .
+    </p>
+  </Show>
 )
 
 function accountMatchesReconciliation(
@@ -533,8 +568,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (!catalog) return hasV5Contract()
     return catalog.enabled || hasV5Contract()
   }
-  const isTestEnvironment = () => isTestBillingEnvironment(billingEnvironment())
-  const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
+  const isAndroid = isNativeAndroidPlatform()
+  const storeName = getRevenueCatStoreName()
+  const isTestEnvironment = () =>
+    !isAndroid && isTestBillingEnvironment(billingEnvironment())
+  const canShowExternalWebBilling = () =>
+    !isAndroid && appStorefront.isUSAppStorefront()
   const shouldShowTokenBalances = () => !hasActiveWebBilling()
   const balanceLabel = () =>
     shouldShowTokenBalances() ? t(msg("Credits")) : t(msg("Balance"))
@@ -647,18 +686,24 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (!info) return new Set<string>()
     return new Set(info.activeSubscriptions ?? [])
   })
+  const hasActiveProductMatch = (productId: string) => {
+    for (const activeId of activeProductIds()) {
+      if (revenueCatProductIdsMatch(activeId, productId)) return true
+    }
+    return false
+  }
   const hasAppleManagedSubscription = () =>
     hasSubscription() ||
-    hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
+    (!isAndroid &&
+      hasActiveTestFlightSubscription(account(), billingEnvironment())) ||
     !!refreshV5State().testPlanKey ||
     activeProductIds().size > 0
   const shouldShowExternalSubscribeOption = () =>
     canShowExternalWebBilling() && !hasAppleManagedSubscription()
   const activePlan = createMemo<NativePurchasePlan | null>(() => {
-    const activeProducts = activeProductIds()
     return (
-      plans().find((plan) => activeProducts.has(plan.productId)) ??
-      rawPlans().find((plan) => activeProducts.has(plan.productId)) ??
+      plans().find((plan) => hasActiveProductMatch(plan.productId)) ??
+      rawPlans().find((plan) => hasActiveProductMatch(plan.productId)) ??
       null
     )
   })
@@ -784,10 +829,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const isScheduledPlan = (plan: NativePurchasePlan) =>
     scheduledPlan()?.id === plan.id
   const isCurrentPlan = (plan: NativePurchasePlan) => {
-    const activeProducts = activeProductIds()
-    if (activeProducts.has(plan.productId)) return true
+    if (hasActiveProductMatch(plan.productId)) return true
     if (
-      (hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
+      ((!isAndroid &&
+        hasActiveTestFlightSubscription(account(), billingEnvironment())) ||
         !!testV5PlanKey()) &&
       !hasSubscription()
     ) {
@@ -810,11 +855,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   }
   const subscriptionInfoForPlan = (plan: NativePurchasePlan | null) => {
     if (!plan) return null
-    return (
-      displayCustomerInfo()?.subscriptionsByProductIdentifier?.[
-        plan.productId
-      ] ?? null
-    )
+    const subs = displayCustomerInfo()?.subscriptionsByProductIdentifier
+    if (!subs) return null
+    if (subs[plan.productId]) return subs[plan.productId]
+    for (const [productId, info] of Object.entries(subs)) {
+      if (revenueCatProductIdsMatch(productId, plan.productId)) return info
+    }
+    return null
   }
   const backendSubscriptionIsEnding = () =>
     account()?.cancelAtPeriodEnd === true ||
@@ -916,7 +963,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       !hasTestFlightOnlySubscription() &&
       !hasRevenueCatOnlySubscription()
     ) {
-      return t(msg("Subscribe with Apple"))
+      return isAndroid
+        ? t(msg("Subscribe with Google Play"))
+        : t(msg("Subscribe with Apple"))
     }
 
     const current = currentPlan()
@@ -968,7 +1017,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       return (
         !!plan &&
         (!hasAppleManagedSubscription() ||
-          activeProductIds().has(plan.productId))
+          hasActiveProductMatch(plan.productId))
       )
     },
     (clearScheduled) => {
@@ -1185,19 +1234,36 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         )
         if (
           isSubscribed(preflightAccount) ||
-          hasActiveTestFlightSubscription(
-            preflightAccount,
-            billingEnvironment()
-          )
+          (!isAndroid &&
+            hasActiveTestFlightSubscription(
+              preflightAccount,
+              billingEnvironment()
+            ))
         ) {
           clearRevenueCatOwnershipConflict(appUserID)
           await Promise.all([customerInfoQuery.refetch(), userQuery.refetch()])
-          toast.success(t(msg("Existing Apple subscription restored")))
+          toast.success(
+            isAndroid
+              ? t(msg("Existing Google Play subscription restored"))
+              : t(msg("Existing Apple subscription restored"))
+          )
           return
         }
       }
 
-      const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
+      const currentActiveProductId = isAndroid
+        ? (currentPlan()?.productId ??
+          displayCustomerInfo()?.activeSubscriptions?.[0] ??
+          null)
+        : null
+      const purchase = currentActiveProductId
+        ? await purchaseRevenueCatPlan(appUserID, plan.id, {
+            oldProductIdentifier: currentActiveProductId,
+            replacementMode: potentialScheduledPlanChange
+              ? "deferred"
+              : "immediate",
+          })
+        : await purchaseRevenueCatPlan(appUserID, plan.id)
       const scheduledPlanChange = potentialScheduledPlanChange
       if (scheduledPlanChange) setScheduledPlanId(plan.id)
       await customerInfoQuery.refetch()
@@ -1256,7 +1322,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
       if (!purchase.purchaseActive || !purchase.entitlementActive) {
         throw new Error(
-          `Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription for the ${getRevenueCatEntitlementId()} entitlement yet. Tap Restore purchases or try again in a moment.`
+          `${storeName} completed the purchase, but Ditto could not confirm an active RevenueCat subscription for the ${getRevenueCatEntitlementId()} entitlement yet. Tap Restore purchases or try again in a moment.`
         )
       }
 
@@ -1310,7 +1376,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
     setIsManaging(true)
     try {
-      await showNativeSubscriptionManagement()
+      await showNativeSubscriptionManagement({
+        managementURL: displayCustomerInfo()?.managementURL,
+      })
       setIsConfirmingCancellation(false)
       const syncedCustomerInfo = await syncRevenueCatCustomerInfo(
         appUserID,
@@ -1326,11 +1394,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           toast.success(t(msg("Subscription cancellation synced")))
         } else {
           toast.info(
-            t(
-              msg(
-                "Apple confirmed cancellation. Ditto is still syncing your subscription status."
-              )
-            )
+            isAndroid
+              ? t(
+                  msg(
+                    "Google Play confirmed cancellation. Ditto is still syncing your subscription status."
+                  )
+                )
+              : t(
+                  msg(
+                    "Apple confirmed cancellation. Ditto is still syncing your subscription status."
+                  )
+                )
           )
         }
       }
@@ -1364,10 +1438,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           <Show
             when={hasActiveWebBilling()}
             fallback={
-              <T>
-                Subscribe with your Apple account, change plans, or manage
-                cancellation through Apple.
-              </T>
+              <Show
+                when={isAndroid}
+                fallback={
+                  <T>
+                    Subscribe with your Apple account, change plans, or manage
+                    cancellation through Apple.
+                  </T>
+                }
+              >
+                <T>
+                  Subscribe with your Google Play account, change plans, or
+                  manage cancellation through Google Play.
+                </T>
+              </Show>
             }
           >
             <T>Your current balance is shown below.</T>
@@ -1380,10 +1464,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             role="alert"
             title={<T>Billing profile unavailable</T>}
             description={
-              <T>
-                Ditto could not verify your current Apple plan or balance.
-                Purchases stay disabled until the profile loads.
-              </T>
+              <Show
+                when={isAndroid}
+                fallback={
+                  <T>
+                    Ditto could not verify your current Apple plan or balance.
+                    Purchases stay disabled until the profile loads.
+                  </T>
+                }
+              >
+                <T>
+                  Ditto could not verify your current Google Play plan or
+                  balance. Purchases stay disabled until the profile loads.
+                </T>
+              </Show>
             }
             action={
               <Button
@@ -1432,6 +1526,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         />
         <Show
           when={
+            !isAndroid &&
             !hasActiveWebBilling() &&
             canShowTestFlightBillingFields(account(), billingEnvironment())
           }
@@ -1446,6 +1541,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         </Show>
         <Show
           when={
+            !isAndroid &&
             !hasActiveWebBilling() &&
             hasVisibleTestBalance(account(), billingEnvironment())
           }
@@ -1560,12 +1656,24 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           <T>Subscription scheduled</T>
                         </div>
                         <div class="mt-0.5 text-muted-foreground">
-                          <T>
-                            You'll switch to{" "}
-                            <Var>{nativePlanDisplayName(plan())}</Var> -{" "}
-                            <Var>{plan().periodText}</Var> when your current
-                            Apple subscription period ends.
-                          </T>
+                          <Show
+                            when={isAndroid}
+                            fallback={
+                              <T>
+                                You'll switch to{" "}
+                                <Var>{nativePlanDisplayName(plan())}</Var> -{" "}
+                                <Var>{plan().periodText}</Var> when your current
+                                Apple subscription period ends.
+                              </T>
+                            }
+                          >
+                            <T>
+                              You'll switch to{" "}
+                              <Var>{nativePlanDisplayName(plan())}</Var> -{" "}
+                              <Var>{plan().periodText}</Var> when your current
+                              Google Play subscription period ends.
+                            </T>
+                          </Show>
                         </div>
                       </div>
                     </div>
@@ -1817,6 +1925,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                       <Loader2 class="h-4 w-4 animate-spin" />
                       {isReconciling() ? (
                         <T>Finishing setup</T>
+                      ) : isAndroid ? (
+                        <T>Opening Google Play</T>
                       ) : (
                         <T>Opening Apple</T>
                       )}
@@ -1847,10 +1957,22 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           <T>Cancel subscription?</T>
                         </div>
                         <div class="mt-1 text-muted-foreground">
-                          <T>
-                            Apple will open a subscription sheet next. Your plan
-                            remains active until Apple confirms cancellation.
-                          </T>
+                          <Show
+                            when={isAndroid}
+                            fallback={
+                              <T>
+                                Apple will open a subscription sheet next. Your
+                                plan remains active until Apple confirms
+                                cancellation.
+                              </T>
+                            }
+                          >
+                            <T>
+                              Google Play Subscriptions will open next. Your
+                              plan remains active until Google Play confirms
+                              cancellation.
+                            </T>
+                          </Show>
                         </div>
                         <div class="mt-3 flex flex-col gap-2 sm:flex-row">
                           <Button
@@ -1868,7 +1990,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           >
                             <Show
                               when={isManaging()}
-                              fallback={<T>Continue to Apple</T>}
+                              fallback={
+                                <Show
+                                  when={isAndroid}
+                                  fallback={<T>Continue to Apple</T>}
+                                >
+                                  <T>Continue to Google Play</T>
+                                </Show>
+                              }
                             >
                               <Loader2 class="h-4 w-4 animate-spin" />
                               <T>Opening</T>
@@ -1913,7 +2042,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                   </Button>
                 </Show>
 
-                <ApplePurchaseLegalCopy includePlanManagement />
+                <NativePurchaseLegalCopy includePlanManagement />
               </>
             }
           >
@@ -1946,7 +2075,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         <NativeCreditTopUpSection
           onPurchaseConfirmed={handleCreditTopUpConfirmed}
           showWebPurchaseLink={canShowExternalWebBilling()}
-          footer={<ApplePurchaseLegalCopy />}
+          footer={<NativePurchaseLegalCopy />}
         />
       </SettingsGroup>
     </div>

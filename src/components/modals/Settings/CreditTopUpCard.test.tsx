@@ -124,11 +124,15 @@ vi.mock("@/hooks/useUser", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
+  isNativeAndroidPlatform: () => false,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
   isNativePlatform: () => mocks.isNative,
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
+  getRevenueCatOwnershipConflictMessage: () =>
+    "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
+  getRevenueCatStoreName: () => "Apple",
   isRevenueCatOwnershipConflict: (error: unknown) => {
     const candidate = error as {
       code?: string

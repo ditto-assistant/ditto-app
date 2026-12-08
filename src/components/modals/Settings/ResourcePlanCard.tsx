@@ -958,7 +958,12 @@ const WebResourcePlanCard: Component<{
                             when={current().status === "native"}
                             fallback={<T>Price unavailable</T>}
                           >
-                            <T>Managed through Apple</T>
+                            <Show
+                              when={current().nativeStore === "google_play"}
+                              fallback={<T>Managed through Apple</T>}
+                            >
+                              <T>Managed through Google Play</T>
+                            </Show>
                           </Show>
                         }
                       >
@@ -993,10 +998,21 @@ const WebResourcePlanCard: Component<{
               </Show>
               <Show when={current().status === "native"}>
                 <p role="status" class="text-sm">
-                  <T>
-                    You chose to manage billing through Apple. Open Ditto on iOS
-                    or Apple Subscriptions to make changes to this plan.
-                  </T>
+                  <Show
+                    when={current().nativeStore === "google_play"}
+                    fallback={
+                      <T>
+                        You chose to manage billing through Apple. Open Ditto on
+                        iOS or Apple Subscriptions to make changes to this plan.
+                      </T>
+                    }
+                  >
+                    <T>
+                      You chose to manage billing through Google Play. Open
+                      Ditto on Android or Google Play Subscriptions to make
+                      changes to this plan.
+                    </T>
+                  </Show>
                 </p>
               </Show>
               <Show when={current().pendingChange}>

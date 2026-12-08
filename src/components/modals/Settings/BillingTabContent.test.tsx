@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   isDesktop: false,
   revision: (() => 0) as () => number,
   isNative: false,
+  isNativeAndroid: false,
   isNativeIOS: false,
   userData: {
     balance: 0,
@@ -82,6 +83,7 @@ vi.mock("@/lib/platform", () => ({
   isDesktopApp: () => mocks.isDesktop,
   getPlatformInfo: () => ({ isPWA: mocks.isPWA }),
   isNativePlatform: () => mocks.isNative,
+  isNativeAndroidPlatform: () => mocks.isNativeAndroid,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
 }))
 
@@ -248,6 +250,7 @@ describe("BillingTabContent", () => {
     mocks.isDesktop = false
     delete window.dittoDesktop
     mocks.isNative = false
+    mocks.isNativeAndroid = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
     mocks.resourceCatalogEnabled = false
@@ -1393,5 +1396,55 @@ describe("BillingTabContent versioned plan status", () => {
     expect(
       within(billing).getByText("Pro · Payment needed")
     ).toBeInTheDocument()
+  })
+
+  it("shows Managed through Google Play on web when resourceSubscription reports nativeStore google_play", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "active",
+    }
+    mocks.resourceSubscription = {
+      available: true,
+      legacy: false,
+      nativeStore: "google_play",
+      planKey: "solo",
+      status: "native",
+    }
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "solo",
+      planName: "Plus",
+      status: "active",
+    }
+    render(() => <BillingTabContent />)
+    flush()
+    expect(screen.getByText("Managed through Google Play")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Open Ditto on Android or Google Play Subscriptions/i)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+  })
+
+  it("keeps Android billing inert on Browser handoff until VITE_REVENUECAT_GOOGLE_API_KEY is set", () => {
+    mocks.isNative = true
+    mocks.isNativeAndroid = true
+    mocks.isNativeIOS = false
+    vi.stubEnv("VITE_REVENUECAT_GOOGLE_API_KEY", "")
+
+    const { unmount } = render(() => <BillingTabContent />)
+    flush()
+    expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
+    expect(screen.queryByText("RevenueCat billing")).toBeNull()
+    unmount()
+
+    vi.stubEnv("VITE_REVENUECAT_GOOGLE_API_KEY", "goog_test_key")
+    render(() => <BillingTabContent />)
+    flush()
+    expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
+    expect(screen.queryByText("Browser handoff billing")).toBeNull()
   })
 })

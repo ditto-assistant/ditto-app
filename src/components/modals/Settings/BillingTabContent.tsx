@@ -54,12 +54,8 @@ import {
   getInitialBillingStoreEnvironment,
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
-import {
-  getPlatformInfo,
-  isDesktopApp,
-  isNativeIOSPlatform,
-  isNativePlatform,
-} from "@/lib/platform"
+import { getPlatformInfo, isDesktopApp, isNativePlatform } from "@/lib/platform"
+import { isRevenueCatNativeAvailable } from "@/lib/revenueCatPurchases"
 import { notifyError } from "@/lib/errors"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import {
@@ -359,12 +355,16 @@ const WebBillingTabContent: Component<{
       testFlightTier()?.name,
       testFlightTierNumber()
     )
-  // Apple management needs positive evidence: the server reports
-  // "revenuecat" for every App Store subscription. A paid legacy tier with no
-  // recorded provider is not an Apple subscription.
+  // Native store management needs positive evidence: the server reports
+  // "revenuecat" (or status "native" with nativeStore) for every App Store
+  // or Google Play subscription. A paid legacy tier with no recorded
+  // provider is not a native store subscription.
+  const nativeBillingStore = () =>
+    queryData(resourceSubscriptionQuery)?.nativeStore
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
-    (hasPaidSubscription() && user()?.billingProvider === "revenuecat")
+    (hasPaidSubscription() && user()?.billingProvider === "revenuecat") ||
+    queryData(resourceSubscriptionQuery)?.status === "native"
   // Retained like the profile above: a query reset or refetch must not hide
   // and re-show the billing group (it moved the Usage scroll position).
   let retainedPlanUserID = untrack(() => authUser()?.uid)
@@ -1047,12 +1047,30 @@ const WebBillingTabContent: Component<{
             }
           >
             <SettingsRow
-              title={<T>Managed through Apple</T>}
+              title={
+                <Show
+                  when={nativeBillingStore() === "google_play"}
+                  fallback={<T>Managed through Apple</T>}
+                >
+                  <T>Managed through Google Play</T>
+                </Show>
+              }
               description={
-                <T>
-                  You chose to manage billing through Apple. Open Ditto on iOS
-                  or Apple Subscriptions to make changes to this plan.
-                </T>
+                <Show
+                  when={nativeBillingStore() === "google_play"}
+                  fallback={
+                    <T>
+                      You chose to manage billing through Apple. Open Ditto on
+                      iOS or Apple Subscriptions to make changes to this plan.
+                    </T>
+                  }
+                >
+                  <T>
+                    You chose to manage billing through Google Play. Open Ditto
+                    on Android or Google Play Subscriptions to make changes to
+                    this plan.
+                  </T>
+                </Show>
               }
               role="status"
             />
@@ -1068,7 +1086,7 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     <>
       <ReferralInviteNote />
       <Show
-        when={isNativeIOSPlatform()}
+        when={isRevenueCatNativeAvailable()}
         fallback={
           <>
             <CreditTopUpCard />

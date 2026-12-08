@@ -269,6 +269,9 @@ vi.mock("@/lib/nativeSubscriptionManagement", () => ({
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
   getRevenueCatEntitlementId: () => "pro",
+  getRevenueCatOwnershipConflictMessage: () =>
+    "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
+  getRevenueCatStoreName: () => "Apple",
   hasRevenueCatCancelledRenewal: mocks.hasRevenueCatCancelledRenewal,
   isRevenueCatOwnershipConflict: (error: unknown) => {
     const candidate = error as {
@@ -295,6 +298,8 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
   REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE:
     "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
   restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
+  revenueCatProductIdsMatch: (left?: string | null, right?: string | null) =>
+    Boolean(left && right && left.trim() === right.trim()),
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
 }))
 

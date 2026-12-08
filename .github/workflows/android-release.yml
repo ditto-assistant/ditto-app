@@ -278,6 +278,13 @@ jobs:
           # package.json at the release commit can lag the tag; bake the
           # released version into the bundled web app as the deploy does.
           VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
+          # Optional RevenueCat Google Play Billing configuration. Leaving
+          # VITE_REVENUECAT_GOOGLE_API_KEY unset keeps Android Play Billing
+          # inert on the existing web-billing fallback until Play products exist.
+          VITE_REVENUECAT_GOOGLE_API_KEY: ${{ secrets.VITE_REVENUECAT_GOOGLE_API_KEY }}
+          VITE_REVENUECAT_DEFAULT_OFFERING: ${{ vars.ANDROID_REVENUECAT_DEFAULT_OFFERING }}
+          VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP: ${{ vars.ANDROID_REVENUECAT_V5_PRODUCT_PLAN_MAP }}
+          VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP: ${{ vars.ANDROID_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP }}
         run: bun run cap:build:android
 
       - name: Decode signing keystore
