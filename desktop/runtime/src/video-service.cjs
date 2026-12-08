@@ -703,6 +703,7 @@ class VideoService {
     this.delivered = new Map(); // delivery key -> Map(Library path -> artifact id), kept until the delivery finishes
     this.deliveringScopes = new Map(); // repo#slug -> running deliveries; edits wait for them
     this.editingScopes = new Map(); // repo#slug -> running scene/manifest edits; deliveries wait for them
+    this.captionInFlight = new Map(); // repo#slug -> in-flight caption generation promise for resolveXMediaPair
     this.refreshCredentials = null;
     this.jobs = new Map();
     this.jobsByKey = new Map();
@@ -2339,6 +2340,79 @@ class VideoService {
       postCopyArtifactId,
       visibility,
       flagAudit,
+    };
+  }
+
+  // Resolves a built Video Studio cut (MP4 + SRT) for device-local X media
+  // upload. If the SRT sidecar is missing, generates it locally via
+  // `video-engine captions`. Returns local file paths ONLY for the on-device
+  // main-process uploader and a separate cloud-safe descriptor (no raw host
+  // paths) for the approval card.
+  async resolveXMediaPair({ slug, repo, languageCode = "EN", displayName = "English" } = {}) {
+    const project = await this.project({ slug, repo }, { create: false });
+    let { mp4, srt } = builtCut(project);
+    if (!mp4) fail("video_input_missing", "Build the cut with video_cut_build before attaching it to an X post.");
+    if (!srt) {
+      const scope = `${project.repo}#${project.slug}`;
+      let pending = this.captionInFlight.get(scope);
+      if (!pending) {
+        this.requireDeps(["video-engine", "uv"]);
+        const run = (async () => {
+          try {
+            const generated = await this.quickEngine("captions", {
+              project: project.projectDir,
+              work: project.workDir,
+            });
+            const resolvedSrt = insideRoots(generated?.srt, [project.workDir]);
+            if (!resolvedSrt) fail("video_tool_failed", "The engine did not write the SRT file inside the work dir.");
+            return resolvedSrt;
+          } finally {
+            if (this.captionInFlight.get(scope) === run) {
+              this.captionInFlight.delete(scope);
+            }
+          }
+        })();
+        this.captionInFlight.set(scope, run);
+        pending = run;
+      }
+      srt = await pending;
+    }
+    const [mp4Stat, srtStat] = await Promise.all([fsp.stat(mp4), fsp.stat(srt)]);
+    let durationSec = null;
+    try {
+      const built = JSON.parse(fs.readFileSync(path.join(project.workDir, "build", "result.json"), "utf8"));
+      if (typeof built?.durationSec === "number" && Number.isFinite(built.durationSec)) durationSec = built.durationSec;
+    } catch {
+      /* optional duration metadata */
+    }
+    const normLang = String(languageCode || "EN")
+      .trim()
+      .split(/[-_]/)[0]
+      .toUpperCase();
+    return {
+      workDir: project.workDir,
+      mp4Path: mp4,
+      srtPath: srt,
+      descriptor: {
+        fileId: `video_studio:${project.repo}:${project.slug}:mp4`,
+        fileName: `${project.slug}.mp4`,
+        mimeType: "video/mp4",
+        sizeBytes: mp4Stat.size,
+        origin: "video_studio",
+        videoSlug: project.slug,
+        mediaCategory: "tweet_video",
+        ...(durationSec !== null ? { durationSec } : {}),
+        captionTrack: {
+          fileId: `video_studio:${project.repo}:${project.slug}:srt`,
+          fileName: `${project.slug}.srt`,
+          mimeType: "text/srt",
+          sizeBytes: srtStat.size,
+          languageCode: normLang,
+          displayName: String(displayName || "English").trim() || "English",
+          origin: "video_studio",
+          videoSlug: project.slug,
+        },
+      },
     };
   }
 }

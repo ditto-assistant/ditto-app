@@ -530,4 +530,125 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     // Release pending background fetch cleanly so no dangling timers remain.
     releaseLogout()
   })
+
+  it("scopes media upload presence grants to upload.x.com /i/media/*, prompts once per session, and invalidates on release or disconnect", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: {
+        writeApprovalMode: "always_ask",
+        requireUserPresence: true,
+      },
+    })
+
+    const presencePrompts: string[] = []
+    const fetchedUrls: string[] = []
+    const manager = new XLocalAuthManager({
+      vault,
+      canPromptUserPresence: () => true,
+      promptUserPresence: async (reason) => {
+        presencePrompts.push(reason)
+      },
+      fetchImpl: async (input) => {
+        fetchedUrls.push(String(input))
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      },
+    })
+
+    // 1. Mint one presence grant for a multi-chunk media upload session.
+    const grant = await manager.beginMediaUploadPresenceSession({
+      userApproved: true,
+      presenceReason: "upload launch-demo.mp4 to X",
+    })
+    expect(presencePrompts).toEqual(["upload launch-demo.mp4 to X"])
+
+    // 2. INIT, multiple APPEND chunks, FINALIZE, and subtitles all reuse the single grant.
+    for (const url of [
+      "https://upload.x.com/i/media/upload.json?command=INIT",
+      "https://upload.x.com/i/media/upload.json?command=APPEND&segment_index=0",
+      "https://upload.x.com/i/media/upload.json?command=APPEND&segment_index=1",
+      "https://upload.x.com/i/media/upload.json?command=FINALIZE",
+      "https://upload.x.com/i/media/subtitles/create.json",
+    ]) {
+      const res = await manager.executeAuthorizedXRequest({
+        url,
+        method: "POST",
+        mutating: true,
+        userApproved: true,
+        presenceGrant: grant,
+      })
+      expect(res.ok).toBe(true)
+    }
+    expect(presencePrompts).toHaveLength(1)
+
+    // 3. The media grant MUST NOT bypass Touch ID for unrelated x.com write endpoints.
+    await manager.executeAuthorizedXRequest({
+      url: "https://x.com/i/api/graphql/CreateTweet",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      presenceGrant: grant,
+      presenceReason: "post tweet",
+    })
+    expect(presencePrompts).toEqual([
+      "upload launch-demo.mp4 to X",
+      "post tweet",
+    ])
+
+    // 4. After release, media upload requests prompt again.
+    grant.release()
+    await manager.executeAuthorizedXRequest({
+      url: "https://upload.x.com/i/media/upload.json?command=INIT",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      presenceGrant: grant,
+      presenceReason: "second upload",
+    })
+    expect(presencePrompts).toHaveLength(3)
+    expect(fetchedUrls).toHaveLength(7)
+  })
+
+  it("does not allow a grant minted while requireUserPresence is false to bypass a later-enabled presence policy", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: {
+        writeApprovalMode: "always_ask",
+        requireUserPresence: false,
+      },
+    })
+
+    let promptCount = 0
+    const manager = new XLocalAuthManager({
+      vault,
+      canPromptUserPresence: () => true,
+      promptUserPresence: async () => {
+        promptCount++
+      },
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    })
+
+    const unpromptedGrant = await manager.beginMediaUploadPresenceSession({
+      userApproved: true,
+    })
+    expect(promptCount).toBe(0)
+
+    // User enables requireUserPresence after the grant was obtained.
+    await manager.updatePolicy({ requireUserPresence: true })
+
+    await manager.executeAuthorizedXRequest({
+      url: "https://upload.x.com/i/media/upload.json?command=INIT",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      presenceGrant: unpromptedGrant,
+    })
+    expect(promptCount).toBe(1)
+  })
 })

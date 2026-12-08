@@ -74,6 +74,25 @@ describe("parseArgs", () => {
       "--manifest needs a value"
     )
   })
+
+  test("parses standalone captions SRT command with optional --out", () => {
+    const a = parseArgs([
+      "captions",
+      "/p/demo",
+      "--work",
+      "/w",
+      "--out",
+      "/w/out/demo.srt",
+      "--json",
+    ])
+    expect(a).toMatchObject({
+      command: "captions",
+      project: "/p/demo",
+      work: "/w",
+      json: true,
+      values: { "--out": "/w/out/demo.srt" },
+    })
+  })
 })
 
 describe("--json", () => {

@@ -397,6 +397,7 @@ const ENGINE_ARGS = {
     work,
     ...(manifest ? ["--manifest", manifest] : []),
   ],
+  captions: ({ project, work, out }) => ["captions", project, "--work", work, ...(out ? ["--out", out] : [])],
   reframe: ({ project, work, aspect }) => ["reframe", project, "--work", work, "--aspect", aspect],
   thumbnail: ({ project, work, at }) => [
     "thumbnail",

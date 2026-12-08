@@ -141,6 +141,15 @@ export interface XLocalAuthManagerOptions {
   readonly logoutUrl?: string
 }
 
+export interface XMediaPresenceGrant {
+  readonly release: () => void
+}
+
+export interface XMediaPresenceSessionOptions {
+  readonly userApproved?: boolean
+  readonly presenceReason?: string
+}
+
 export interface XAuthorizedRequestOptions {
   readonly url: string
   readonly method?: string
@@ -156,6 +165,27 @@ export interface XAuthorizedRequestOptions {
   readonly userApproved?: boolean
   /** Reason displayed by OS biometric prompt when `requireUserPresence` is enabled. */
   readonly presenceReason?: string
+  /**
+   * Main-process-only presence grant minted by `beginMediaUploadPresenceSession()`
+   * so a single multi-chunk media upload prompts hardware user presence once
+   * instead of once per chunk. Strictly scoped to `upload.x.com` /
+   * `upload.twitter.com` `/i/media/` endpoints and invalidated on release or
+   * disconnect/sign-out/shutdown.
+   */
+  readonly presenceGrant?: XMediaPresenceGrant
+}
+
+const MEDIA_UPLOAD_PRESENCE_HOSTS = new Set([
+  "upload.x.com",
+  "upload.twitter.com",
+])
+
+function isMediaUploadPresenceEndpoint(targetUrl: URL): boolean {
+  return (
+    targetUrl.protocol === "https:" &&
+    MEDIA_UPLOAD_PRESENCE_HOSTS.has(targetUrl.hostname.toLowerCase()) &&
+    targetUrl.pathname.startsWith("/i/media/")
+  )
 }
 
 export function assertAllowedXWebUrl(rawUrl: string): URL {
@@ -218,6 +248,10 @@ export class XLocalAuthManager {
   private pendingSignIn = false
   private sessionGeneration = 0
   private activeAbortController = new AbortController()
+  private readonly activeMediaPresenceGrants = new Map<
+    XMediaPresenceGrant,
+    number
+  >()
   private stopped = false
 
   constructor(options: XLocalAuthManagerOptions) {
@@ -249,6 +283,7 @@ export class XLocalAuthManager {
 
   private resetActionKillSwitch(reason: string): void {
     this.sessionGeneration += 1
+    this.activeMediaPresenceGrants.clear()
     const previous = this.activeAbortController
     this.activeAbortController = new AbortController()
     previous.abort(new Error(reason))
@@ -561,6 +596,65 @@ export class XLocalAuthManager {
   }
 
   /**
+   * Main-process-only helper that prompts hardware user presence once for a
+   * single multi-chunk X media upload session (INIT / APPEND* / FINALIZE /
+   * metadata / subtitles). The returned grant is valid ONLY for
+   * `upload.x.com` / `upload.twitter.com` `/i/media/*` endpoints during the
+   * current session generation and MUST be released in a `finally` block.
+   */
+  async beginMediaUploadPresenceSession(
+    options: XMediaPresenceSessionOptions = {}
+  ): Promise<XMediaPresenceGrant> {
+    if (this.stopped) {
+      throw new XLocalAuthError("stopped")
+    }
+    const generation = this.sessionGeneration
+    const record = this.vault.read()
+    if (!record) {
+      throw new XLocalAuthError("not_connected")
+    }
+    if (
+      record.policy.writeApprovalMode === "always_ask" &&
+      !options.userApproved
+    ) {
+      throw new XLocalAuthError(
+        "approval_required",
+        "X write approval is required before this request can run."
+      )
+    }
+
+    if (!record.policy.requireUserPresence) {
+      // Do not register an unprompted grant: if requireUserPresence is turned
+      // on mid-upload, subsequent requests must still prompt.
+      return Object.freeze({ release: () => undefined })
+    }
+
+    if (!this.safeCanPromptUserPresence()) {
+      throw new XLocalAuthError("user_presence_unavailable")
+    }
+    try {
+      await this.promptUserPresence(
+        options.presenceReason ?? "upload media to X from Ditto"
+      )
+    } catch (err) {
+      if (err instanceof XLocalAuthError) throw err
+      throw new XLocalAuthError("user_presence_denied")
+    }
+
+    if (this.stopped || generation !== this.sessionGeneration) {
+      throw new XLocalAuthError("cancelled")
+    }
+
+    const grant: XMediaPresenceGrant = Object.freeze({
+      release: () => {
+        this.activeMediaPresenceGrants.delete(grant)
+      },
+    })
+    this.activeMediaPresenceGrants.set(grant, generation)
+    return grant
+  }
+
+  /**
    * Main-process-only boundary for sibling local X write/media/DM actions.
    * Never exposed over IPC: session cookies stay inside Electron main process,
    * requests are strictly restricted to allowed X hosts, optional hardware user
@@ -597,16 +691,24 @@ export class XLocalAuthManager {
     }
 
     if (isMutating && record.policy.requireUserPresence) {
-      if (!this.safeCanPromptUserPresence()) {
-        throw new XLocalAuthError("user_presence_unavailable")
-      }
-      try {
-        await this.promptUserPresence(
-          options.presenceReason ?? "approve an X action from Ditto"
-        )
-      } catch (err) {
-        if (err instanceof XLocalAuthError) throw err
-        throw new XLocalAuthError("user_presence_denied")
+      const hasValidMediaGrant =
+        options.presenceGrant !== undefined &&
+        this.activeMediaPresenceGrants.get(options.presenceGrant) ===
+          generation &&
+        isMediaUploadPresenceEndpoint(targetUrl)
+
+      if (!hasValidMediaGrant) {
+        if (!this.safeCanPromptUserPresence()) {
+          throw new XLocalAuthError("user_presence_unavailable")
+        }
+        try {
+          await this.promptUserPresence(
+            options.presenceReason ?? "approve an X action from Ditto"
+          )
+        } catch (err) {
+          if (err instanceof XLocalAuthError) throw err
+          throw new XLocalAuthError("user_presence_denied")
+        }
       }
     }
 
