@@ -1,5 +1,14 @@
 import { useSearchParams } from "@solidjs/router"
-import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
+import {
+  cancelPendingComposioAppConnection,
+  pendingComposioAppConnect,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
+import { FLAG_GSC_CONNECTOR_RECOVERY } from "@/api/features"
+import {
+  bindDesktopComposioConnection,
+  GSC_CONNECTOR_SLUG,
+} from "@/lib/desktopComposioConnect"
 import ConnectionAccountIdentity, {
   connectionAccountName,
   maskEmail,
@@ -82,6 +91,7 @@ import {
 } from "@/hooks/useComposioApps"
 import {
   clearComposioCallbackParam,
+  type ComposioConnectWindow,
   isComposioCallbackPage,
   matchesComposioConnectSlug,
   normalizeConnectSlug,
@@ -252,6 +262,7 @@ type ActiveConnectionPopup = {
   connectionId: string
   slug: string
   pollTimer: number
+  popup?: ComposioConnectWindow
   verifyReconnect?: () => void
 }
 
@@ -499,6 +510,7 @@ export const AppCatalog: Component<{
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
   const recommendationsEnabled = useFeature("app_recommendations")
+  const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
   const [suggestedSelection, setSuggested] = createSignal(false)
   createEffect(recommendationsEnabled, (enabled) => {
     if (!enabled) setSuggested(false)
@@ -564,6 +576,43 @@ export const AppCatalog: Component<{
   let routeOpenedReviewSlug = ""
   let dismissedRouteReviewSlug = ""
   const closeReview = () => {
+    const currentReview = reviewApp()
+    const uid = authUser()?.uid
+    if (gscRecovery() && uid && currentReview?.slug === GSC_CONNECTOR_SLUG) {
+      let pendingId: string | undefined
+      if (activeConnectionPopup?.slug === GSC_CONNECTOR_SLUG) {
+        pendingId = activeConnectionPopup.connectionId
+        window.clearInterval(activeConnectionPopup.pollTimer)
+        activeConnectionPopup.popup?.close()
+        activeConnectionPopup = undefined
+      }
+      pendingId ??=
+        pendingComposioAppConnect(uid, GSC_CONNECTOR_SLUG)?.id ??
+        currentReview.connections.find(
+          (connection) =>
+            connection.status === "INITIATED" ||
+            connection.status === "INITIALIZING"
+        )?.id
+      if (pendingId) {
+        void cancelPendingComposioAppConnection(
+          uid,
+          GSC_CONNECTOR_SLUG,
+          pendingId
+        ).then((outcome) => {
+          if (outcome === "failed") {
+            toast.error(
+              t(
+                msg(
+                  "Couldn't cancel the pending {{name}} connection. Try again."
+                ),
+                { name: currentReview.name }
+              )
+            )
+          }
+          refreshCatalogs()
+        })
+      }
+    }
     dismissConnectRequest()
     if (routeOpenedReviewSlug) {
       dismissedRouteReviewSlug = routeOpenedReviewSlug
@@ -1424,6 +1473,17 @@ export const AppCatalog: Component<{
     const initiatingUID = authUser()?.uid
     const popup = openComposioConnectPopup(app.slug, {
       closeButtonText: t(msg("Cancel")),
+      ...(gscRecovery() && app.slug === GSC_CONNECTOR_SLUG && !connection
+        ? {
+            useDesktopSystemBrowser: true,
+            onDesktopOpenFailed: () =>
+              toast.error(
+                t(msg("Couldn't open {{name}} in your browser to sign in."), {
+                  name: app.name,
+                })
+              ),
+          }
+        : {}),
     })
     if (!popup) {
       toast.error(
@@ -1439,12 +1499,14 @@ export const AppCatalog: Component<{
         ...(alias.trim() ? { alias: alias.trim() } : {}),
       })
       .then(({ redirectUrl, connectedAccountId }) => {
+        bindDesktopComposioConnection(popup, connectedAccountId)
         popup.location.href = redirectUrl
 
         const flow: ActiveConnectionPopup = {
           connectionId: connectedAccountId,
           slug: app.slug,
           pollTimer: 0,
+          popup,
           verifyReconnect:
             connection && app.slug === "confluence"
               ? () => {
@@ -1453,8 +1515,9 @@ export const AppCatalog: Component<{
                 }
               : undefined,
         }
+        const deadline = Date.now() + 15 * 60_000
         flow.pollTimer = window.setInterval(() => {
-          if (!popup.closed) return
+          if (!popup.closed && Date.now() < deadline) return
 
           window.clearInterval(flow.pollTimer)
           releaseComposioAuthorization(
