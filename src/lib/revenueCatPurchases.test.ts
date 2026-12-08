@@ -168,6 +168,7 @@ describe("revenueCatPurchases", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllEnvs()
   })
 
   it("recognizes RevenueCat receipt-already-in-use errors as ownership conflicts", () => {

@@ -278,12 +278,17 @@ function refreshShowsActiveTestFlight(
   )
 }
 
-function v5StateFromRefresh(refresh: RevenueCatRefreshResponse | null): {
+function v5StateFromRefresh(
+  refresh: RevenueCatRefreshResponse | null,
+  isTestEnvironment: boolean
+): {
   planKey?: NativeV5PlanKey
   testPlanKey?: NativeV5PlanKey
   testProductId?: string
 } {
-  const testActive = refreshShowsActiveTestFlight(refresh)
+  const testActive =
+    refresh?.testActive === true ||
+    (isTestEnvironment && refreshShowsActiveTestFlight(refresh))
   return {
     planKey: refresh?.active
       ? normalizeNativeV5PlanKey(refresh.planKey)
@@ -676,7 +681,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const hasAppleManagedSubscription = () =>
     hasSubscription() ||
     hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
-    !!refreshV5State().testPlanKey ||
+    (isTestEnvironment() && !!refreshV5State().testPlanKey) ||
     activeProductIds().size > 0
   const shouldShowExternalSubscribeOption = () =>
     canShowExternalWebBilling() && !hasAppleManagedSubscription()
@@ -1033,7 +1038,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
-          setRefreshV5State(v5StateFromRefresh(latestRefresh))
+          setRefreshV5State(
+            v5StateFromRefresh(latestRefresh, isTestEnvironment())
+          )
           sawSuccessfulRefresh = true
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
@@ -1093,7 +1100,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
-          setRefreshV5State(v5StateFromRefresh(refresh))
+          setRefreshV5State(v5StateFromRefresh(refresh, isTestEnvironment()))
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
@@ -1184,7 +1191,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             ...preflightPatch,
           }))
         }
-        setRefreshV5State(v5StateFromRefresh(preflightRefresh))
+        setRefreshV5State(
+          v5StateFromRefresh(preflightRefresh, isTestEnvironment())
+        )
 
         const preflightAccount = applyAccountPatch(
           startingAccount,
@@ -1276,7 +1285,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       if (v5Purchase) {
         if (!purchase.purchaseActive) {
           throw new Error(
-            "Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription yet. Tap Restore purchases or try again in a moment."
+            t(
+              msg(
+                "Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription yet. Tap Restore purchases or try again in a moment."
+              )
+            )
           )
         }
       } else if (!purchase.purchaseActive || !purchase.entitlementActive) {

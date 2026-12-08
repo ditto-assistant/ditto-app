@@ -1116,4 +1116,85 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
     expect(mocks.purchases.purchasePackage).not.toHaveBeenCalled()
     expect(screen.getAllByText(/Pro/i).length).toBeGreaterThan(0)
   })
+
+  it("ignores stale TestFlight fields with omitted testActive in production billing environment", async () => {
+    mocks.storeEnvironment = "production"
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      active: false,
+      planTier: 0,
+      testSubscriptionStatus: "active",
+      testPlanTier: 0,
+      testPlanKey: "pro",
+      testPlanVersion: "2026_10_actual_usage_v5",
+      testProductId: "ditto_v5_pro_monthly",
+    })
+    mocks.purchases.purchasePackage.mockRejectedValue({
+      code: "1",
+      userCancelled: true,
+    })
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus_monthly:ditto_v5_plus_monthly",
+        packageIdentifier: "plus_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.99,
+        priceText: "$19.99",
+        productId: "ditto_v5_plus_monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+    ]
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        v5_default: {
+          identifier: "v5_default",
+          availablePackages: [
+            {
+              identifier: "plus_monthly",
+              packageType: "MONTHLY",
+              offeringIdentifier: "v5_default",
+              product: {
+                currencyCode: "USD",
+                description: "Plus monthly access",
+                identifier: "ditto_v5_plus_monthly",
+                introPrice: null,
+                price: 19.99,
+                priceString: "$19.99",
+                subscriptionPeriod: "P1M",
+                title: "Ditto Plus",
+              },
+            },
+          ],
+        },
+      },
+      current: null,
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.purchases.purchasePackage).toHaveBeenCalledOnce()
+    )
+    expect(mocks.toast.success).not.toHaveBeenCalledWith(
+      "Existing Apple subscription restored"
+    )
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Cancel subscription/i })
+    ).not.toBeInTheDocument()
+  })
 })
