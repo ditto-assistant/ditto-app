@@ -157,7 +157,7 @@ import {
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
-import { FLAG_TWEET_CARD, FLAG_X_LOCAL_AUTH } from "@/api/features"
+import { FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
   type TweetDraftCardProposal,
