@@ -8,20 +8,32 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { FLAG_AGENT_PANEL_WORKFLOWS } from "@/api/features"
+import { featuresQueryKey } from "@/hooks/useFeatures"
 import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { AgentConnectionSchema, type ChatAgent } from "@/api/chatAgents"
+import type { Automation } from "@/api/automations"
+import type { Recipe } from "@/api/recipes"
 import type { Session } from "@/api/sessions"
 import ChatContactsSidebar from "./ChatContactsSidebar"
 import type { MobileChatNavigationRequest } from "./mobileChatNavigation"
 import type { JSX } from "@solidjs/web"
 
-function render(component: () => JSX.Element) {
+function render(
+  component: () => JSX.Element,
+  options?: { features?: Record<string, boolean> }
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  if (options?.features) {
+    client.setQueryData(featuresQueryKey("user"), {
+      features: options.features,
+    })
+  }
   return testingRender(() => (
     <QueryClientProvider client={client}>{component()}</QueryClientProvider>
   ))
@@ -122,6 +134,9 @@ const mocks = vi.hoisted(() => ({
   scopedAgentCalls: [] as string[],
   openNewChat: vi.fn(),
   scopedSearch: (() => "") as () => string,
+  recipes: [] as Recipe[],
+  automations: [] as Automation[],
+  openWorkflowTarget: vi.fn(),
 }))
 
 vi.mock("./ShellNavigationContext", () => ({
@@ -377,10 +392,50 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
 }))
 
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return { recipes: mocks.recipes }
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return { automations: mocks.automations }
+    },
+  }),
+  useMainAutomationsList: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return { automations: mocks.automations }
+    },
+  }),
+}))
+
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: (...args: unknown[]) => mocks.openWorkflowTarget(...args),
+}))
+
 describe("ChatContactsSidebar", () => {
   beforeEach(() => {
     sessionStorage.clear()
     mocks.setContactContext.mockReset()
+    mocks.recipes = []
+    mocks.automations = []
+    mocks.openWorkflowTarget.mockReset()
     mocks.desktop = true
     clearPendingAgentThread()
     flush()
@@ -2897,5 +2952,248 @@ describe("ChatContactsSidebar", () => {
     } finally {
       sessions.splice(sessions.length - added.length, added.length)
     }
+  })
+
+  it("hides Workflows in the agent details panel when agent_panel_workflows is off by default", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+
+    render(() => (
+      <ChatContactsSidebar
+        detailContactId="agent:agent-research"
+        embeddedDetails
+      />
+    ))
+
+    await screen.findByText("Assistant files", { selector: "summary" })
+    expect(
+      screen.queryByText("Workflows", { selector: "summary" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows read-only owned workflows in the embedded agent details panel when agent_panel_workflows is enabled", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+    mocks.recipes = [
+      {
+        id: "rec-owned",
+        userId: "user",
+        name: "Daily digest",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: "2026-12-07T09:00:00Z",
+        lastRunStatus: "completed",
+        lastRunOutcome: "ok",
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "agent-research" },
+      },
+      {
+        id: "rec-other",
+        userId: "user",
+        name: "Main agent routine",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunOutcome: null,
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "main" },
+      },
+    ]
+    mocks.automations = [
+      {
+        id: "auto-owned",
+        userId: "user",
+        kgId: "",
+        name: "Daily digest",
+        description: "",
+        enabled: true,
+        status: "active",
+        triggerType: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "UTC",
+        runAt: null,
+        nextRunAt: "2026-12-08T09:00:00Z",
+        lastRunAt: "2026-12-07T09:00:00Z",
+        lastRunStatus: "completed",
+        attention: "",
+        attentionDetail: "",
+        failingSince: null,
+        executionMode: "recipe",
+        goal: "",
+        script: "",
+        model: "",
+        recipeId: "rec-owned",
+        allowedTools: [],
+        autoApproveTools: [],
+        maxCostMillicents: 0,
+        timeoutSeconds: 180,
+        maxToolCalls: 64,
+        maxTurns: 8,
+        budgetMillicents: 0,
+        spentMillicents: 0,
+        maxRuns: 0,
+        runCount: 2,
+        consecutiveFailures: 0,
+        disableOnFailureCount: 0,
+        startAt: null,
+        expiresAt: null,
+        concurrencyPolicy: "skip",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+      },
+    ]
+
+    render(
+      () => (
+        <ChatContactsSidebar
+          detailContactId="agent:agent-research"
+          embeddedDetails
+          onNavigate={mocks.onNavigate}
+        />
+      ),
+      { features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true } }
+    )
+
+    const summary = await screen.findByText("Workflows", {
+      selector: "summary",
+    })
+    const files = screen.getByText("Assistant files", { selector: "summary" })
+    const images = screen.getByText("Images", { selector: "summary" })
+    expect(
+      summary.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      files.compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.click(summary)
+    flush()
+
+    const link = await screen.findByTestId("agent-panel-workflow-rec-owned")
+    expect(link).toHaveTextContent("Daily digest")
+    expect(link).toHaveTextContent("Active")
+    expect(link).toHaveTextContent("Daily at 9:00 AM (UTC)")
+    expect(link).toHaveTextContent("Completed")
+    expect(screen.queryByText("Main agent routine")).not.toBeInTheDocument()
+
+    await fireEvent.click(link)
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      automationId: "auto-owned",
+    })
+    expect(mocks.onNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not show Workflows disclosure on non-agent contacts even when agent_panel_workflows is enabled", async () => {
+    render(
+      () => (
+        <ChatContactsSidebar detailContactId="app:telegram" embeddedDetails />
+      ),
+      { features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true } }
+    )
+
+    await screen.findByText("Connection files", { selector: "summary" })
+    expect(
+      screen.queryByText("Workflows", { selector: "summary" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the Workflows tab in non-embedded agent details only when agent_panel_workflows is enabled", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+    mocks.recipes = [
+      {
+        id: "rec-tab",
+        userId: "user",
+        name: "Weekly brief",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunOutcome: null,
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "agent-research" },
+      },
+    ]
+
+    render(
+      () => <ChatContactsSidebar detailContactId="agent:agent-research" />,
+      { features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true } }
+    )
+
+    const tab = await screen.findByRole("tab", { name: "Workflows" })
+    await fireEvent.click(tab)
+    flush()
+
+    const link = await screen.findByTestId("agent-panel-workflow-rec-tab")
+    expect(link).toHaveTextContent("Weekly brief")
+    expect(link).toHaveTextContent("Runs on demand")
+    expect(link).toHaveTextContent("Not run yet")
   })
 })

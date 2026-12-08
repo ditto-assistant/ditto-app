@@ -1,4 +1,4 @@
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import { FLAG_AGENT_PANEL_WORKFLOWS, FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
 import { localServices, localServiceName } from "@/desktop/local-chat-state"
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import {
   Archive,
+  CalendarClock,
   FileText,
   Image as ImageIcon,
   MessageCircle,
@@ -31,6 +32,7 @@ import {
   UserRound,
   X,
 } from "lucide-solid"
+import { AgentPanelWorkflows } from "@/components/workflows/AgentPanelWorkflows"
 import { useShellNavigation } from "./ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
@@ -109,7 +111,7 @@ import {
 import type { JSX } from "@solidjs/web"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 
-type ContactTab = "chats" | "files" | "images"
+type ContactTab = "chats" | "files" | "images" | "workflows"
 
 const CONTACT_TABS: ReadonlyArray<{
   id: ContactTab
@@ -119,7 +121,18 @@ const CONTACT_TABS: ReadonlyArray<{
   { id: "chats", label: "Chats", icon: MessageCircle },
   { id: "files", label: "Files", icon: FileText },
   { id: "images", label: "Images", icon: ImageIcon },
+  { id: "workflows", label: "Workflows", icon: CalendarClock },
 ]
+
+const isWorkflowAgentContact = (contact: ChatContact | undefined): boolean =>
+  Boolean(
+    contact &&
+    (contact.kind === "ditto" || contact.kind === "agent") &&
+    (contact.agentId || contact.resourceAgentId)
+  )
+
+const workflowAgentIdForContact = (contact: ChatContact): string =>
+  (contact.agentId || contact.resourceAgentId || "").trim()
 
 /** Only meaningful context belongs under a chat title; dates stay out of navigation. */
 const conversationSubtitle = (conversation: ChatContactConversation): string =>
@@ -161,6 +174,7 @@ export default function ChatContactsSidebar(props: {
   const t = useT()
   // One chat per agent under `fold_threads` (DITTO-2110): no "New chat".
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const agentPanelWorkflowsEnabled = useFeature(FLAG_AGENT_PANEL_WORKFLOWS)
   // Configure opens the agent's settings, which wait for setup to finish
   // (DITTO-2778), like every other way into Settings.
   const chrome = useShellChrome()
@@ -1084,15 +1098,56 @@ export default function ChatContactsSidebar(props: {
           activeThreadId={activeThreadId()}
         />
       </Match>
+      <Match
+        when={
+          resourceProps.tab === "workflows" &&
+          agentPanelWorkflowsEnabled() &&
+          isWorkflowAgentContact(resourceProps.contact)
+        }
+      >
+        <AgentPanelWorkflows
+          agentId={workflowAgentIdForContact(resourceProps.contact)}
+          isMain={resourceProps.contact.kind === "ditto"}
+          onNavigate={props.onNavigate}
+        />
+      </Match>
     </Switch>
   )
+  const visibleContactTabs = (contact: ChatContact) =>
+    CONTACT_TABS.filter(
+      (tab) =>
+        tab.id !== "workflows" ||
+        (agentPanelWorkflowsEnabled() && isWorkflowAgentContact(contact))
+    )
+  const embeddedResourceTabs = (contact: ChatContact) => {
+    const base = CONTACT_TABS.filter(
+      (tab) => tab.id === "files" || tab.id === "images"
+    )
+    if (agentPanelWorkflowsEnabled() && isWorkflowAgentContact(contact)) {
+      const workflowsTab = CONTACT_TABS.find((tab) => tab.id === "workflows")!
+      return [workflowsTab, ...base]
+    }
+    return base
+  }
   const embeddedResourceLabel = (tab: ContactTab): string => {
+    if (tab === "workflows") return t(msg("Workflows"))
     if (tab === "images") return t(msg("Images"))
     return selectedContact()?.kind === "ditto" ||
       selectedContact()?.kind === "agent"
       ? t(msg("Assistant files"))
       : t(msg("Connection files"))
   }
+  createEffect(
+    () => ({
+      tab: selectedTab(),
+      enabled: agentPanelWorkflowsEnabled(),
+      contact: selectedContact(),
+    }),
+    ({ tab, enabled, contact }) => {
+      if (tab === "workflows" && (!enabled || !isWorkflowAgentContact(contact)))
+        setSelectedTab("chats")
+    }
+  )
   return (
     <section
       class={[
@@ -1118,7 +1173,7 @@ export default function ChatContactsSidebar(props: {
             <Show when={selectedContact()}>
               {(contact) => (
                 <div>
-                  <For each={CONTACT_TABS.filter((tab) => tab.id !== "chats")}>
+                  <For each={embeddedResourceTabs(contact())}>
                     {(tab) => (
                       <ContactResourceDisclosure
                         label={embeddedResourceLabel(tab.id)}
@@ -1598,7 +1653,7 @@ export default function ChatContactsSidebar(props: {
                 role="tablist"
                 aria-label={`${contact().name} resources`}
               >
-                <For each={CONTACT_TABS}>
+                <For each={visibleContactTabs(contact())}>
                   {(tab) => (
                     <button
                       type="button"
@@ -1612,23 +1667,24 @@ export default function ChatContactsSidebar(props: {
                       class={{ "is-active": selectedTab() === tab.id }}
                       onClick={() => setSelectedTab(tab.id)}
                       onKeyDown={(event) => {
-                        const index = CONTACT_TABS.findIndex(
+                        const available = visibleContactTabs(contact())
+                        const index = available.findIndex(
                           (item) => item.id === tab.id
                         )
                         const next =
                           event.key === "ArrowRight"
-                            ? (index + 1) % CONTACT_TABS.length
+                            ? (index + 1) % available.length
                             : event.key === "ArrowLeft"
-                              ? (index + CONTACT_TABS.length - 1) %
-                                CONTACT_TABS.length
+                              ? (index + available.length - 1) %
+                                available.length
                               : event.key === "Home"
                                 ? 0
                                 : event.key === "End"
-                                  ? CONTACT_TABS.length - 1
+                                  ? available.length - 1
                                   : null
                         if (next === null) return
                         event.preventDefault()
-                        setSelectedTab(CONTACT_TABS[next].id)
+                        setSelectedTab(available[next].id)
                         const tabs =
                           event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
                             '[role="tab"]'

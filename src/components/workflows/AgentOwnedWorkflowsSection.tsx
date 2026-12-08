@@ -1,16 +1,10 @@
 import { CalendarClock } from "lucide-solid"
 import { Component, createMemo, For, Show } from "solid-js"
-import type { Recipe } from "@/api/recipes"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
+import { isWorkflowOwnedByAgent } from "./agentOwnedWorkflows"
 import { openWorkflowTarget } from "./workflowNavigation"
-
-function effectiveOwnerAgentId(recipe: Recipe): string {
-  return (
-    recipe.owner?.agentId?.trim() || recipe.author?.agentId?.trim() || "main"
-  )
-}
 
 /**
  * Compact "Owned workflows" list rendered inside an agent's drill-in panel in
@@ -27,14 +21,12 @@ export const AgentOwnedWorkflowsSection: Component<{
 
   const owned = createMemo(() => {
     const list = queryData(recipesQ)?.recipes ?? []
-    return list.filter((recipe) => {
-      if (recipe.status === "draft") return false
-      const ownerId = effectiveOwnerAgentId(recipe)
-      if (props.isMain) {
-        return ownerId === "main" || ownerId === props.agentId
-      }
-      return ownerId === props.agentId
-    })
+    return list.filter((recipe) =>
+      isWorkflowOwnedByAgent(recipe, {
+        agentId: props.agentId,
+        isMain: props.isMain,
+      })
+    )
   })
 
   return (

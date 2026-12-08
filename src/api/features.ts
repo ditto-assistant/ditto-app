@@ -213,6 +213,11 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Read-only Workflows section in the agent details panel showing workflows
+// owned by that agent (name, state, schedule, last run status, and link).
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_AGENT_PANEL_WORKFLOWS = "agent_panel_workflows"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
