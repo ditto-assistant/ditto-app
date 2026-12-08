@@ -11,6 +11,7 @@ import {
   artifactActionCapabilities,
   getArtifactKindLabel,
   isAudioArtifact,
+  isHtmlWrappedArtifact,
 } from "@/lib/artifactTypes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
@@ -93,9 +94,8 @@ export default function FileRowMenu(props: {
   const useAuthenticatedDownload = (): boolean =>
     linkRefreshEnabled() &&
     !isAudio() &&
-    artifactActionCapabilities(props.artifact, {
-      content: props.artifact.content,
-    }).canDownloadFile
+    (artifactActionCapabilities(props.artifact).canDownloadFile ||
+      isHtmlWrappedArtifact(props.artifact, props.artifact.content ?? ""))
   const downloadURL = (): string =>
     isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>
