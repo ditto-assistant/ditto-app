@@ -30,6 +30,7 @@ import {
   dockedBrowserInitialUrl,
   dockedBrowserOpen,
   dockedBrowserWidth,
+  setDockedBrowserPending,
   setDockedBrowserWidth,
 } from "@/lib/dockedBrowserState"
 import { toast } from "@/lib/toast"
@@ -90,6 +91,7 @@ export default function DockedLocalBrowser() {
 
   let stageRef: HTMLDivElement | undefined
   let urlInputRef: HTMLInputElement | undefined
+  const tabButtonRefs = new Map<string, HTMLButtonElement>()
   let lastReportedRect: DesktopLocalBrowserDockRect | null = null
   let resizeStartX = 0
   let resizeStartWidth = untrack(dockedBrowserWidth)
@@ -155,8 +157,12 @@ export default function DockedLocalBrowser() {
 
   const openOrReopenDocked = async (initialUrl = "") => {
     const browserApi = api()
-    if (!browserApi?.dockOpen) return
+    if (!browserApi?.dockOpen) {
+      setDockedBrowserPending(false)
+      return
+    }
     setBusy(true)
+    setDockedBrowserPending(true)
     setErrorMessage(null)
     try {
       const contentRect = measureStageRect() ?? undefined
@@ -179,6 +185,7 @@ export default function DockedLocalBrowser() {
       toast.error(msgText)
     } finally {
       setBusy(false)
+      setDockedBrowserPending(false)
     }
   }
 
@@ -209,14 +216,30 @@ export default function DockedLocalBrowser() {
   const handleClose = async () => {
     const browserApi = api()
     if (busy()) return
+    if (!browserApi?.dockClose) {
+      const msgText = t(msg("Could not close Ditto Browser."))
+      setErrorMessage(msgText)
+      toast.error(msgText)
+      return
+    }
     setBusy(true)
+    setErrorMessage(null)
     try {
-      if (browserApi?.dockClose) {
-        await browserApi.dockClose().catch(() => {})
+      const res = await browserApi.dockClose()
+      if (!res?.ok) {
+        const msgText = res?.error || t(msg("Could not close Ditto Browser."))
+        setErrorMessage(msgText)
+        toast.error(msgText)
+        return
       }
+      setDockStatus(res.value)
+      closeDockedBrowser()
+    } catch {
+      const msgText = t(msg("Could not close Ditto Browser."))
+      setErrorMessage(msgText)
+      toast.error(msgText)
     } finally {
       setBusy(false)
-      closeDockedBrowser()
     }
   }
 
@@ -304,6 +327,30 @@ export default function DockedLocalBrowser() {
       () => browserApi.dockActivateTab!(targetId),
       t(msg("Could not switch tab."))
     )
+  }
+
+  const handleTabKeyDown = (event: KeyboardEvent, currentIndex: number) => {
+    const tabs = dockStatus()?.tabs ?? []
+    if (tabs.length === 0) return
+    let nextIndex = -1
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % tabs.length
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length
+    } else if (event.key === "Home") {
+      nextIndex = 0
+    } else if (event.key === "End") {
+      nextIndex = tabs.length - 1
+    } else {
+      return
+    }
+    event.preventDefault()
+    const nextTab = tabs[nextIndex]
+    if (!nextTab) return
+    tabButtonRefs.get(nextTab.targetId)?.focus()
+    if (nextTab.targetId !== dockStatus()?.activeTargetId) {
+      handleActivateTab(nextTab.targetId)
+    }
   }
 
   const handleCloseTab = (event: MouseEvent, targetId: string) => {
@@ -403,6 +450,7 @@ export default function DockedLocalBrowser() {
   })
 
   onCleanup(() => {
+    setDockedBrowserPending(false)
     void api()
       ?.dockSetInputFocus?.(false)
       ?.catch(() => {})
@@ -452,35 +500,43 @@ export default function DockedLocalBrowser() {
             aria-label={t(msg("Browser tabs"))}
           >
             <For each={dockStatus()?.tabs ?? []}>
-              {(tab) => {
+              {(tab, index) => {
                 const isActive = () =>
                   tab.targetId === dockStatus()?.activeTargetId || tab.active
                 const label = () => formatTabLabel(tab, t(msg("New Tab")))
                 return (
                   <div
-                    role="tab"
-                    tabindex={isActive() ? 0 : -1}
-                    aria-selected={isActive() ? "true" : "false"}
-                    data-testid={`docked-tab-${tab.targetId}`}
-                    class={`group flex max-w-[180px] min-w-[96px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
+                    class={`group flex max-w-[180px] min-w-[96px] shrink-0 items-center gap-0.5 rounded-md border px-1.5 py-1 text-xs transition-colors ${
                       isActive()
                         ? "border-border bg-background font-medium text-foreground shadow-2xs"
                         : "border-transparent bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                     }`}
-                    title={tab.title || tab.url || label()}
-                    onClick={() => handleActivateTab(tab.targetId)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault()
-                        handleActivateTab(tab.targetId)
-                      }
-                    }}
                   >
-                    <Globe
-                      class="h-3.5 w-3.5 shrink-0 opacity-70"
-                      aria-hidden="true"
-                    />
-                    <span class="min-w-0 flex-1 truncate">{label()}</span>
+                    <button
+                      ref={(el) => {
+                        tabButtonRefs.set(tab.targetId, el)
+                        onCleanup(() => {
+                          if (tabButtonRefs.get(tab.targetId) === el) {
+                            tabButtonRefs.delete(tab.targetId)
+                          }
+                        })
+                      }}
+                      type="button"
+                      role="tab"
+                      tabindex={isActive() ? 0 : -1}
+                      aria-selected={isActive() ? "true" : "false"}
+                      data-testid={`docked-tab-${tab.targetId}`}
+                      class="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      title={tab.title || tab.url || label()}
+                      onClick={() => handleActivateTab(tab.targetId)}
+                      onKeyDown={(e) => handleTabKeyDown(e, index())}
+                    >
+                      <Globe
+                        class="h-3.5 w-3.5 shrink-0 opacity-70"
+                        aria-hidden="true"
+                      />
+                      <span class="min-w-0 flex-1 truncate">{label()}</span>
+                    </button>
                     <button
                       type="button"
                       class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground hover:opacity-100"

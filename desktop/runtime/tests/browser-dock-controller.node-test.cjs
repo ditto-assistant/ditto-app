@@ -652,3 +652,73 @@ test("DockController wires tab strip and toolbar actions (new/activate/close tab
   await assert.rejects(() => dock.navigate("javascript:alert(1)"), /Only http\(s\)/);
   await assert.rejects(() => dock.newTab("chrome://settings"), /Only http\(s\)/);
 });
+
+test("DockController handles error transitions, paused automation, host window close, and win32 physical coords", async (t) => {
+  const rt = createFakeRuntime();
+  const win = createFakeHostWindow({ x: 100, y: 80, width: 1200, height: 800 });
+  const screen = createFakeScreen([
+    {
+      id: "win-150",
+      bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+      workArea: { x: 0, y: 0, width: 2560, height: 1400 },
+      scaleFactor: 1.5,
+    },
+  ]);
+  const statuses = [];
+  const dock = new DockController({
+    runtime: rt,
+    platform: "win32",
+    syncThrottleMs: 0,
+    onChange: (st) => statuses.push(st),
+  });
+  t.after(() => dock.dispose());
+  dock.attachHostWindow(win, screen);
+
+  // Rejected initial URL sets error state instead of getting stuck in "docking".
+  await assert.rejects(
+    () => dock.dock({ initialUrl: "chrome://settings", contentRect: { x: 400, y: 72, width: 700, height: 700 } }),
+    /Only http\(s\)/,
+  );
+  assert.equal(dock.status().mode, "error");
+  assert.equal(statuses.at(-1).mode, "error");
+
+  // Valid dock on win32 defaults to physical pixel conversion (1.5x scaleFactor).
+  await dock.dock({ initialUrl: "https://example.com", contentRect: { x: 400, y: 80, width: 600, height: 500 } });
+  assert.equal(dock.status().mode, "docked");
+  assert.deepEqual(dock.status().lastAppliedBounds, {
+    left: 750, // (100 + 400) * 1.5
+    top: 240, // (80 + 80) * 1.5
+    width: 900, // 600 * 1.5
+    height: 750, // 500 * 1.5
+    windowState: "normal",
+  });
+
+  // Pausing automation without crashing must not mark Chrome closed_by_user.
+  dock.handleRuntimeStatusChange({
+    running: false,
+    state: "paused",
+    automationPaused: true,
+    appMode: true,
+    error: "",
+  });
+  assert.equal(dock.status().mode, "docked");
+
+  // Failed undock relaunch transitions to error instead of leaving mode === "docked".
+  const origRelaunch = rt.relaunch;
+  rt.relaunch = async () => {
+    throw new Error("relaunch exploded");
+  };
+  await assert.rejects(() => dock.undock(), /relaunch exploded/);
+  assert.equal(dock.status().mode, "error");
+  assert.equal(dock.status().error, "relaunch exploded");
+  rt.relaunch = origRelaunch;
+
+  // Re-dock, then closing the host Electron window emits an idle status change.
+  await dock.dock({ contentRect: { x: 400, y: 80, width: 600, height: 500 } });
+  assert.equal(dock.status().mode, "docked");
+  const countBeforeHostClose = statuses.length;
+  win.emit("closed");
+  assert.equal(dock.status().mode, "idle");
+  assert.equal(statuses.length, countBeforeHostClose + 1);
+  assert.equal(statuses.at(-1).mode, "idle");
+});

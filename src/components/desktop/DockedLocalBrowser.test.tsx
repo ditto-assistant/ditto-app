@@ -333,4 +333,41 @@ describe("DockedLocalBrowser", () => {
       expect(screen.queryByTestId("docked-local-browser")).toBeNull()
     )
   })
+
+  it("supports keyboard tab switching via arrow keys and keeps pane open when dockClose fails", async () => {
+    mocks.localComputersEnabled = true
+    const api = installLocalBrowserMock()
+    openDockedBrowser()
+    render(() => <DockedLocalBrowser />)
+    flush()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("docked-tab-tab-1")).toBeInTheDocument()
+    )
+
+    const tab1 = screen.getByTestId("docked-tab-tab-1")
+    const tab2 = screen.getByTestId("docked-tab-tab-2")
+    const closeTab1 = screen.getByTestId("docked-tab-close-tab-1")
+    // Close button must not be nested inside role="tab".
+    expect(tab1.contains(closeTab1)).toBe(false)
+
+    tab1.focus()
+    fireEvent.keyDown(tab1, { key: "ArrowRight" })
+    await waitFor(() => {
+      expect(api.dockActivateTab).toHaveBeenCalledWith("tab-2")
+      expect(document.activeElement).toBe(tab2)
+    })
+
+    // Failed dockClose reports an error and keeps the pane visible.
+    api.dockClose.mockResolvedValueOnce({
+      ok: false,
+      code: "close_failed",
+      error: "Chrome refused to close.",
+    })
+    fireEvent.click(screen.getByTestId("docked-browser-close"))
+    await waitFor(() => {
+      expect(mocks.toastError).toHaveBeenCalledWith("Chrome refused to close.")
+      expect(screen.getByTestId("docked-local-browser")).toBeInTheDocument()
+    })
+  })
 })

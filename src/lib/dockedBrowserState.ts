@@ -20,6 +20,7 @@ function loadInitialWidth(): number {
 
 const [dockedBrowserOpen, setDockedBrowserOpen] = createSignal(false)
 const [dockedBrowserInitialUrl, setDockedBrowserInitialUrl] = createSignal("")
+const [dockedBrowserPending, setDockedBrowserPending] = createSignal(false)
 const [dockedBrowserWidth, setDockedBrowserWidthSignal] =
   createSignal<number>(loadInitialWidth())
 
@@ -55,6 +56,13 @@ export function openDockedBrowser(initialUrl = ""): void {
 export function closeDockedBrowser(): void {
   setDockedBrowserOpen(false)
   setDockedBrowserInitialUrl("")
+  setDockedBrowserPending(false)
 }
 
-export { dockedBrowserInitialUrl, dockedBrowserOpen, dockedBrowserWidth }
+export {
+  dockedBrowserInitialUrl,
+  dockedBrowserOpen,
+  dockedBrowserPending,
+  dockedBrowserWidth,
+  setDockedBrowserPending,
+}

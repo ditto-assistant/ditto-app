@@ -50,7 +50,12 @@ import { useFeature } from "@/hooks/useFeatures"
 import { requestCode } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { desktopIdentity, unwrapIdentity } from "@/lib/desktopIdentity"
-import { closeDockedBrowser, openDockedBrowser } from "@/lib/dockedBrowserState"
+import {
+  closeDockedBrowser,
+  dockedBrowserPending,
+  openDockedBrowser,
+  setDockedBrowserPending,
+} from "@/lib/dockedBrowserState"
 import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
@@ -185,6 +190,12 @@ const LocalComputerTabContent: Component = () => {
       localBrowserStatus()?.dockEnabled ??
       true
   )
+  const isLocalBrowserBusy = createMemo(
+    () =>
+      localBrowserBusy() ||
+      dockedBrowserPending() ||
+      localBrowserDockStatus()?.mode === "docking"
+  )
 
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
@@ -198,12 +209,15 @@ const LocalComputerTabContent: Component = () => {
     }
     if (dockRes.status === "fulfilled" && dockRes.value?.ok) {
       setLocalBrowserDockStatus(dockRes.value.value)
+      if (dockRes.value.value.mode !== "docking") {
+        setDockedBrowserPending(false)
+      }
     }
   }
 
   const handleToggleDockBrowser = async (nextEnabled: boolean) => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi?.setDockEnabled || localBrowserBusy()) return
+    if (!browserApi?.setDockEnabled || isLocalBrowserBusy()) return
     setLocalBrowserBusy(true)
     try {
       const res = await browserApi.setDockEnabled(nextEnabled)
@@ -228,8 +242,9 @@ const LocalComputerTabContent: Component = () => {
 
   const handleLaunchLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi || localBrowserBusy()) return
+    if (!browserApi || isLocalBrowserBusy()) return
     if (dockBrowserEnabled() && browserApi.dockOpen) {
+      setDockedBrowserPending(true)
       setOpenDrawer(null)
       openDockedBrowser()
       return
@@ -253,7 +268,7 @@ const LocalComputerTabContent: Component = () => {
 
   const handleUndockLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi?.dockUndock || localBrowserBusy()) return
+    if (!browserApi?.dockUndock || isLocalBrowserBusy()) return
     setLocalBrowserBusy(true)
     try {
       const res = await browserApi.dockUndock({ persistPreference: false })
@@ -274,13 +289,13 @@ const LocalComputerTabContent: Component = () => {
 
   const handleCloseLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi || localBrowserBusy()) return
+    if (!browserApi || isLocalBrowserBusy()) return
     setLocalBrowserBusy(true)
     try {
       const res = await browserApi.close()
-      closeDockedBrowser()
       if (res?.ok) {
         setLocalBrowserStatus(res.value)
+        closeDockedBrowser()
       } else {
         toast.error(res?.error || t(msg("Could not close Ditto Browser.")))
         void refreshLocalBrowser()
@@ -430,7 +445,12 @@ const LocalComputerTabContent: Component = () => {
       )
       if (d.localBrowser.onDockStatus) {
         cleanups.push(
-          d.localBrowser.onDockStatus((next) => setLocalBrowserDockStatus(next))
+          d.localBrowser.onDockStatus((next) => {
+            setLocalBrowserDockStatus(next)
+            if (next.mode !== "docking") {
+              setDockedBrowserPending(false)
+            }
+          })
         )
       }
     }
@@ -1083,7 +1103,7 @@ const LocalComputerTabContent: Component = () => {
                         <ToggleSwitch
                           checked={dockBrowserEnabled()}
                           disabled={
-                            localBrowserBusy() ||
+                            isLocalBrowserBusy() ||
                             !desktop()?.localBrowser?.setDockEnabled
                           }
                           aria-label={t(msg("Dock browser inside Ditto"))}
@@ -1097,7 +1117,7 @@ const LocalComputerTabContent: Component = () => {
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={localBrowserBusy()}
+                          disabled={isLocalBrowserBusy()}
                           data-testid="local-browser-drawer-launch"
                           onClick={() => void handleLaunchLocalBrowser()}
                         >
@@ -1117,7 +1137,7 @@ const LocalComputerTabContent: Component = () => {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={localBrowserBusy()}
+                            disabled={isLocalBrowserBusy()}
                             data-testid="local-browser-drawer-undock"
                             onClick={() => void handleUndockLocalBrowser()}
                           >
@@ -1129,7 +1149,7 @@ const LocalComputerTabContent: Component = () => {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            disabled={localBrowserBusy()}
+                            disabled={isLocalBrowserBusy()}
                             onClick={() => void handleCloseLocalBrowser()}
                           >
                             <T>Close browser</T>

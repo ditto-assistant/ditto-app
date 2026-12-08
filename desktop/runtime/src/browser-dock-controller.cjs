@@ -289,7 +289,7 @@ class DockController {
     runtime,
     userDataDir = "",
     platform = process.platform,
-    coordinateSpace = "dip",
+    coordinateSpace = null,
     syncThrottleMs = DEFAULT_SYNC_THROTTLE_MS,
     focusCooldownMs = DEFAULT_FOCUS_COOLDOWN_MS,
     now = () => Date.now(),
@@ -308,7 +308,14 @@ class DockController {
       ? path.join(this.userDataDir, DOCK_PREFS_FILENAME)
       : "";
     this.platform = platform;
-    this.coordinateSpace = coordinateSpace === "physical" ? "physical" : "dip";
+    // Windows CDP window bounds use physical pixels while Electron content
+    // bounds are DIP; default win32 to physical conversion unless overridden.
+    this.coordinateSpace =
+      coordinateSpace === "physical" || coordinateSpace === "dip"
+        ? coordinateSpace
+        : platform === "win32"
+          ? "physical"
+          : "dip";
     this.syncThrottleMs = Math.max(0, Number(syncThrottleMs) || 0);
     this.focusCooldownMs = Math.max(0, Number(focusCooldownMs) || 0);
     this.now = typeof now === "function" ? now : () => Date.now();
@@ -650,15 +657,15 @@ class DockController {
       this.displayId = computed.displayId;
     }
 
-    const cleanInitialUrl = initialUrl ? normalizeOmniboxInput(initialUrl) : "";
-    const launchOpts = {
-      appMode: cleanInitialUrl || true,
-      ...(cleanInitialUrl ? { initialUrl: cleanInitialUrl } : {}),
-      ...(initialBounds ? { windowBounds: initialBounds } : {}),
-      ...(binaryPath ? { binaryPath } : {}),
-    };
-
     try {
+      const cleanInitialUrl = initialUrl ? normalizeOmniboxInput(initialUrl) : "";
+      const launchOpts = {
+        appMode: cleanInitialUrl || true,
+        ...(cleanInitialUrl ? { initialUrl: cleanInitialUrl } : {}),
+        ...(initialBounds ? { windowBounds: initialBounds } : {}),
+        ...(binaryPath ? { binaryPath } : {}),
+      };
+
       const rtStatus = this.runtime.status?.() || {};
       const alreadyRunning =
         typeof this.runtime.isRunning === "function"
@@ -727,7 +734,9 @@ class DockController {
 
       this.mode = "docked";
       if (this.hostMinimized) {
-        await this.runtime.setWindowState("minimized").catch(() => {});
+        await this.runtime
+          .setWindowState("minimized", this.activeTargetId || undefined)
+          .catch(() => {});
       } else if (computed.valid) {
         await this._applyBoundsNow({ force: true });
       }
@@ -803,6 +812,15 @@ class DockController {
           appMode: false,
           ...(safeUrl ? { initialUrl: safeUrl } : {}),
         });
+      } catch (err) {
+        this.mode = "error";
+        this.tabs = [];
+        this.activeTargetId = "";
+        this.canGoBack = false;
+        this.canGoForward = false;
+        this.lastError = err instanceof Error ? err.message : String(err);
+        this._emitChange();
+        throw err;
       } finally {
         this.expectingRuntimeTransition = false;
       }
@@ -824,6 +842,17 @@ class DockController {
     this.expectingRuntimeTransition = true;
     try {
       await this.runtime.close("dock_closed");
+    } catch (err) {
+      this.mode = "error";
+      this.chromeWindowId = null;
+      this.lastAppliedBounds = null;
+      this.tabs = [];
+      this.activeTargetId = "";
+      this.canGoBack = false;
+      this.canGoForward = false;
+      this.lastError = err instanceof Error ? err.message : String(err);
+      this._emitChange();
+      throw err;
     } finally {
       this.expectingRuntimeTransition = false;
     }
@@ -858,6 +887,11 @@ class DockController {
       return
     }
     if (this.mode !== "docked" && this.mode !== "docking") return
+
+    // Pausing automation disconnects the CDP driver without closing Chrome.
+    if (rtStatus.automationPaused === true && rtStatus.state !== "crashed") {
+      return
+    }
 
     const reason =
       rtStatus.state === "crashed"
@@ -995,7 +1029,10 @@ class DockController {
           this.pendingSync = false;
           this.pendingForce = false;
           try {
-            await this.runtime.setWindowState("minimized");
+            await this.runtime.setWindowState(
+              "minimized",
+              this.activeTargetId || undefined,
+            );
             if (this.lastAppliedBounds) {
               this.lastAppliedBounds = {
                 ...this.lastAppliedBounds,
@@ -1076,7 +1113,10 @@ class DockController {
 
     this.lastSyncAt = this.now();
     try {
-      const result = await this.runtime.setWindowBounds(targetBounds);
+      const result = await this.runtime.setWindowBounds(
+        targetBounds,
+        this.activeTargetId || undefined,
+      );
       if (this.mode !== "docked") return;
       if (typeof result?.windowId === "number") {
         this.chromeWindowId = result.windowId;
@@ -1191,6 +1231,11 @@ class DockController {
       this.mode = "idle";
       this.chromeWindowId = null;
       this.lastAppliedBounds = null;
+      this.tabs = [];
+      this.activeTargetId = "";
+      this.canGoBack = false;
+      this.canGoForward = false;
+      this._emitChange();
     }
   }
 

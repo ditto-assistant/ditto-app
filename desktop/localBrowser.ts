@@ -196,8 +196,17 @@ export function registerLocalBrowser(
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
   let activeImportOp: Promise<unknown> | null = null
+  const activeDockOps = new Set<Promise<unknown>>()
   let revoking = false
   let closed = false
+
+  const trackDockOp = <T>(promise: Promise<T>): Promise<T> => {
+    activeDockOps.add(promise)
+    void promise.finally(() => {
+      activeDockOps.delete(promise)
+    })
+    return promise
+  }
 
   const pendingWipePath = () =>
     join(app.getPath("userData"), PENDING_WIPE_MARKER)
@@ -460,11 +469,12 @@ export function registerLocalBrowser(
     unsubscribeSpaceChanges()
     dock?.dispose()
     dock = undefined
-    // Wait for any in-flight import/clear operation to settle before wiping the
-    // profile so revocation cannot race active writes or leave recreated files.
+    // Wait for any in-flight import/clear/dock operation to settle before wiping
+    // the profile so revocation cannot race active writes or leave recreated files.
     const waitForImport = activeImportOp
       ? activeImportOp.catch(() => {})
       : Promise.resolve()
+    const waitForDock = Promise.allSettled(Array.from(activeDockOps))
     const unregisterCompanion = comp
       .unregisterNativeHost({ clearCustomExtensionId: true })
       .catch(() => {})
@@ -478,7 +488,12 @@ export function registerLocalBrowser(
       )
       stopPromise = Promise.resolve()
     }
-    void Promise.allSettled([stopPromise, waitForImport, unregisterCompanion])
+    void Promise.allSettled([
+      stopPromise,
+      waitForImport,
+      waitForDock,
+      unregisterCompanion,
+    ])
       .then(() => rt.wipeProfile())
       .then(() => {
         try {
@@ -614,8 +629,9 @@ export function registerLocalBrowser(
             return { ok: true, value: rt.status() }
           }
           case "close": {
-            if (dk.status().docked) {
-              await dk.closeDocked()
+            const dockMode = dk.status().mode
+            if (dockMode === "docked" || dockMode === "docking") {
+              await trackDockOp(dk.closeDocked())
               return { ok: true, value: rt.status() }
             }
             return { ok: true, value: await rt.close("user_closed") }
@@ -629,12 +645,12 @@ export function registerLocalBrowser(
                   "A revocation profile wipe is already in progress for this device.",
               }
             }
-            if (activeImportOp) {
+            if (activeImportOp || activeDockOps.size > 0) {
               return {
                 ok: false,
                 code: "import_in_progress",
                 error:
-                  "Wait for the active browser import to finish before wiping the profile.",
+                  "Wait for the active browser operation to finish before wiping the profile.",
               }
             }
             const op = rt.wipeProfile()
@@ -670,10 +686,18 @@ export function registerLocalBrowser(
             return { ok: true, value: dk.status() }
           }
           case "dock-set-enabled": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change the docked browser setting while this device is being revoked.",
+              }
+            }
             attachHostWindowFromEvent(event, dk)
             return {
               ok: true,
-              value: await dk.setDockEnabled(Boolean(args[0])),
+              value: await trackDockOp(dk.setDockEnabled(Boolean(args[0]))),
             }
           }
           case "dock-open": {
@@ -720,15 +744,25 @@ export function registerLocalBrowser(
                 : undefined
             return {
               ok: true,
-              value: await dk.dock({
-                initialUrl:
-                  typeof raw.initialUrl === "string" ? raw.initialUrl : "",
-                contentRect,
-                binaryPath: sanitizedBinary.value.binaryPath,
-              }),
+              value: await trackDockOp(
+                dk.dock({
+                  initialUrl:
+                    typeof raw.initialUrl === "string" ? raw.initialUrl : "",
+                  contentRect,
+                  binaryPath: sanitizedBinary.value.binaryPath,
+                })
+              ),
             }
           }
           case "dock-undock": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change the docked browser while this device is being revoked.",
+              }
+            }
             attachHostWindowFromEvent(event, dk)
             const raw =
               args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
@@ -736,13 +770,15 @@ export function registerLocalBrowser(
                 : {}
             return {
               ok: true,
-              value: await dk.undock({
-                persistPreference: raw.persistPreference === true,
-              }),
+              value: await trackDockOp(
+                dk.undock({
+                  persistPreference: raw.persistPreference === true,
+                })
+              ),
             }
           }
           case "dock-close": {
-            return { ok: true, value: await dk.closeDocked() }
+            return { ok: true, value: await trackDockOp(dk.closeDocked()) }
           }
           case "dock-set-rect": {
             attachHostWindowFromEvent(event, dk)
