@@ -1445,7 +1445,11 @@ describe("BrowserSurface computer desktop mode", () => {
     await vi.advanceTimersByTimeAsync(9_500)
     expect(listBrowserTabs).toHaveBeenCalledTimes(2)
 
-    // Reconnecting starts a fresh session request and resumes tab polling.
+    // The automatic reconnect starts a fresh session request and resumes tab
+    // polling, with no click.
+    vi.mocked(listBrowserTabs).mockResolvedValue([
+      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+    ])
     fireEvent(
       window,
       new MessageEvent("message", {
@@ -1454,13 +1458,7 @@ describe("BrowserSurface computer desktop mode", () => {
         source: iframe.contentWindow,
       })
     )
-    const reconnectBtn = await screen.findByRole("button", {
-      name: "Reconnect",
-    })
-    vi.mocked(listBrowserTabs).mockResolvedValue([
-      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
-    ])
-    fireEvent.click(reconnectBtn)
+    await vi.advanceTimersByTimeAsync(1_300)
     await waitFor(() => expect(createBrowserSession).toHaveBeenCalledTimes(1))
     await vi.advanceTimersByTimeAsync(3_100)
     expect(listBrowserTabs).toHaveBeenCalledTimes(3)
