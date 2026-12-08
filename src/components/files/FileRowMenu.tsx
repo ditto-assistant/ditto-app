@@ -93,7 +93,9 @@ export default function FileRowMenu(props: {
   const useAuthenticatedDownload = (): boolean =>
     linkRefreshEnabled() &&
     !isAudio() &&
-    artifactActionCapabilities(props.artifact).canDownloadFile
+    artifactActionCapabilities(props.artifact, {
+      content: props.artifact.content,
+    }).canDownloadFile
   const downloadURL = (): string =>
     isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>

@@ -110,4 +110,36 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     expect(mocks.download).toHaveBeenCalledOnce()
     expect(openSpy).not.toHaveBeenCalled()
   })
+
+  it("passes artifact content to artifactActionCapabilities so wrapped .html.md matches modal download classification", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    const htmlWrappedArtifact = {
+      id: "art-html-md-1",
+      agentId: "main",
+      title: "Landing Draft",
+      path: "pages/landing.html.md",
+      artifactType: "html",
+      fileType: "html",
+      contentType: "text/html",
+      content: "```html\n<!doctype html><html><body>Hi</body></html>\n```",
+      downloadURL:
+        "https://s3.hippius.com/ditto/u1/landing.html.md?X-Amz-Signature=old",
+      createdAt: "2026-08-01T12:00:00Z",
+      updatedAt: "2026-08-02T12:00:00Z",
+    } as AgentArtifact
+
+    render(() => (
+      <FileRowMenu artifact={htmlWrappedArtifact} onOpen={vi.fn()} />
+    ))
+    await openRowMenu(/file actions for landing draft/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+    expect(mocks.download).not.toHaveBeenCalled()
+    expect(openSpy).toHaveBeenCalledWith(
+      htmlWrappedArtifact.downloadURL,
+      "_blank",
+      "noopener,noreferrer"
+    )
+  })
 })

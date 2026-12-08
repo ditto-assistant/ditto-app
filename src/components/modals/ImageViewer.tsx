@@ -411,18 +411,19 @@ function MediaViewer(props: MediaViewerProps) {
       if (props.onDownload) {
         await props.onDownload()
       } else {
+        const sourceURL = props.url
         const filename = props.filename || "file"
         try {
-          await saveRemoteFile(props.url, filename)
+          await saveRemoteFile(sourceURL, filename)
         } catch (primaryError) {
           if (
             !linkRefreshEnabled() ||
-            !isRefreshableStorageURL(props.url) ||
+            !isRefreshableStorageURL(sourceURL) ||
             !isExpiredStorageDownloadError(primaryError)
           ) {
             throw primaryError
           }
-          const refreshed = await refreshStorageURL(props.url)
+          const refreshed = await refreshStorageURL(sourceURL)
           await saveRemoteFile(refreshed.url, filename)
         }
       }
