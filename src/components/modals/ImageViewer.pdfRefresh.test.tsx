@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +11,10 @@ import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
 import { RemoteFileHTTPError } from "@/lib/artifactFileDownload"
 import { AppTranslationProvider } from "@/i18n"
 import ImageViewer from "./ImageViewer"
+
+const [mediaUrlSignal, setMediaUrlSignal] = createSignal(
+  "https://s3.hippius.com/ditto/u1/attachments/chat.pdf?X-Amz-Signature=expired"
+)
 
 const mocks = vi.hoisted(() => ({
   mediaUrl:
@@ -29,7 +34,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useImageViewer", () => ({
   useImageViewer: () => ({
-    mediaUrl: () => mocks.mediaUrl,
+    mediaUrl: () => mediaUrlSignal(),
     mediaMetadata: () => mocks.mediaMetadata,
     setMediaUrl: vi.fn(),
     mediaGallery: () => [],
@@ -101,6 +106,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
     )
     mocks.mediaUrl =
       "https://s3.hippius.com/ditto/u1/attachments/chat.pdf?X-Amz-Signature=expired"
+    setMediaUrlSignal(mocks.mediaUrl)
     mocks.mediaMetadata = {
       contentType: "application/pdf",
       filename: "chat.pdf",
@@ -250,6 +256,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
   it("keeps Open PDF recovery for URL-only PDFs without an artifact fallback", () => {
     mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
     mocks.mediaUrl = "https://example.com/public.pdf"
+    setMediaUrlSignal(mocks.mediaUrl)
 
     render(() => (
       <AppTranslationProvider>
@@ -258,5 +265,51 @@ describe("ImageViewer PDF link expiry recovery", () => {
     ))
 
     expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(false)
+  })
+
+  it("refreshes the originally requested URL when viewer navigates during a pending download", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    const originalURL =
+      "https://s3.hippius.com/ditto/u1/attachments/first.pdf?X-Amz-Signature=expired"
+    const nextURL =
+      "https://s3.hippius.com/ditto/u1/attachments/second.pdf?X-Amz-Signature=valid"
+    const refreshedOriginalURL =
+      "https://s3.hippius.com/ditto/u1/attachments/first.pdf?X-Amz-Signature=fresh"
+    mocks.mediaUrl = originalURL
+    setMediaUrlSignal(originalURL)
+
+    let rejectFirstSave!: (error: unknown) => void
+    mocks.saveRemoteFile
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirstSave = reject
+          })
+      )
+      .mockResolvedValueOnce(undefined)
+    mocks.refreshStorageURL.mockResolvedValueOnce({
+      url: refreshedOriginalURL,
+      expiresAt: "2026-12-09T12:00:00Z",
+    })
+
+    render(() => (
+      <AppTranslationProvider>
+        <ImageViewer />
+      </AppTranslationProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Download file" }))
+    await waitFor(() => expect(mocks.saveRemoteFile).toHaveBeenCalledOnce())
+
+    setMediaUrlSignal(nextURL)
+    rejectFirstSave(new RemoteFileHTTPError(403))
+
+    await waitFor(() => expect(mocks.saveRemoteFile).toHaveBeenCalledTimes(2))
+    expect(mocks.refreshStorageURL).toHaveBeenCalledExactlyOnceWith(originalURL)
+    expect(mocks.saveRemoteFile).toHaveBeenNthCalledWith(
+      2,
+      refreshedOriginalURL,
+      "chat.pdf"
+    )
   })
 })
