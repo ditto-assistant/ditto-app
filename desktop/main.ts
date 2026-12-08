@@ -972,7 +972,7 @@ updateIdentityComputerUseCapabilities =
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
-  pendingDesktopOAuth?.cancel()
+  pendingDesktopOAuth?.handle.cancel()
   cancelGoogleMessagesSignIn("closed")
   try {
     plaidLocalHandle.shutdown()
@@ -1547,7 +1547,10 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 
 let pendingBrowserSignIn: BrowserSignInHandle | null = null
 let pendingDittoSignIn: DittoAuthSignInHandle | null = null
-let pendingDesktopOAuth: DesktopOAuthAuthorizeHandle | null = null
+let pendingDesktopOAuth: {
+  flowId: string | null
+  handle: DesktopOAuthAuthorizeHandle
+} | null = null
 
 ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
   if (quitting || !trustedSender(event)) {
@@ -1555,7 +1558,11 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
   }
   const request =
     typeof options === "object" && options !== null
-      ? (options as { authorizationUrl?: unknown; redirectUri?: unknown })
+      ? (options as {
+          authorizationUrl?: unknown
+          redirectUri?: unknown
+          flowId?: unknown
+        })
       : {}
   if (
     typeof request.authorizationUrl !== "string" ||
@@ -1563,8 +1570,12 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
   ) {
     return { ok: false, code: "invalid" }
   }
+  const flowId =
+    typeof request.flowId === "string" && request.flowId.trim()
+      ? request.flowId.trim()
+      : null
 
-  pendingDesktopOAuth?.cancel()
+  pendingDesktopOAuth?.handle.cancel()
   const parent = BrowserWindow.fromWebContents(event.sender)
   const handle = startDesktopOAuthAuthorize({
     authorizationUrl: request.authorizationUrl,
@@ -1578,9 +1589,10 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
     },
     logError: logDesktopError,
   })
-  pendingDesktopOAuth = handle
+  const entry = { flowId, handle }
+  pendingDesktopOAuth = entry
   const result = await handle.result
-  if (pendingDesktopOAuth === handle) pendingDesktopOAuth = null
+  if (pendingDesktopOAuth === entry) pendingDesktopOAuth = null
 
   if (result.ok && parent && !parent.isDestroyed()) {
     if (parent.isMinimized()) parent.restore()
@@ -1590,9 +1602,15 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
   return result
 })
 
-ipcMain.handle("desktop:oauth-authorize-cancel", (event) => {
+ipcMain.handle("desktop:oauth-authorize-cancel", (event, flowId?: unknown) => {
   if (!trustedSender(event)) return { ok: false }
-  pendingDesktopOAuth?.cancel()
+  if (!pendingDesktopOAuth) return { ok: true }
+  if (typeof flowId === "string" && flowId.trim()) {
+    if (pendingDesktopOAuth.flowId !== flowId.trim()) {
+      return { ok: true }
+    }
+  }
+  pendingDesktopOAuth.handle.cancel()
   return { ok: true }
 })
 

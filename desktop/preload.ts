@@ -285,9 +285,13 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   securityKeyBridge: securityKeyBridgePreload,
   plaidLocal: plaidLocalPreload,
   oauth: {
-    authorize: (options: { authorizationUrl: string; redirectUri: string }) =>
-      ipcRenderer.invoke("desktop:oauth-authorize", options),
-    cancel: () => ipcRenderer.invoke("desktop:oauth-authorize-cancel"),
+    authorize: (options: {
+      authorizationUrl: string
+      redirectUri: string
+      flowId?: string
+    }) => ipcRenderer.invoke("desktop:oauth-authorize", options),
+    cancel: (flowId?: string) =>
+      ipcRenderer.invoke("desktop:oauth-authorize-cancel", flowId),
   },
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>

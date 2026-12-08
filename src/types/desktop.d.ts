@@ -267,8 +267,9 @@ export interface DittoDesktopOAuthAPI {
   authorize(options: {
     authorizationUrl: string
     redirectUri: string
+    flowId?: string
   }): Promise<DittoDesktopOAuthAuthorizeResult>
-  cancel(): Promise<{ ok: boolean }>
+  cancel(flowId?: string): Promise<{ ok: boolean }>
 }
 
 export interface DittoDesktopAPI {

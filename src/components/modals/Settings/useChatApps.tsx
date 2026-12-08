@@ -308,8 +308,12 @@ export function useChatApps(
       const oauthBridge = window.dittoDesktop?.oauth
       if (!oauthBridge) return { kind: "error" }
       if (signal?.aborted) return { kind: "error" }
+      const flowId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
       const cancelOAuth = () => {
-        void oauthBridge.cancel()
+        void oauthBridge.cancel(flowId)
       }
       signal?.addEventListener("abort", cancelOAuth, { once: true })
       let authResult: Awaited<ReturnType<typeof oauthBridge.authorize>>
@@ -317,6 +321,7 @@ export function useChatApps(
         authResult = await oauthBridge.authorize({
           authorizationUrl: challenge.prompt,
           redirectUri: connectorOAuthRedirectUri(provider),
+          flowId,
         })
       } finally {
         signal?.removeEventListener("abort", cancelOAuth)
