@@ -111,7 +111,7 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     expect(openSpy).not.toHaveBeenCalled()
   })
 
-  it("passes artifact content to artifactActionCapabilities so wrapped .html.md matches modal download classification", async () => {
+  it("keeps wrapped .html.md artifacts on the authenticated download path when flag is on", async () => {
     mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
     const htmlWrappedArtifact = {
@@ -135,11 +135,7 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     await openRowMenu(/file actions for landing draft/i)
     await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
 
-    expect(mocks.download).not.toHaveBeenCalled()
-    expect(openSpy).toHaveBeenCalledWith(
-      htmlWrappedArtifact.downloadURL,
-      "_blank",
-      "noopener,noreferrer"
-    )
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(htmlWrappedArtifact)
+    expect(openSpy).not.toHaveBeenCalled()
   })
 })
