@@ -282,4 +282,31 @@ test("ComputerLiveStreamManager detects local takeover during and after long or 
   mgrOverlap.pollLocalInput()
   assert.equal(sentOverlap.length, 0, "unapplied overlapping call must not erase sibling call suppression")
   assert.equal(mgrOverlap.controlState, "agent")
+
+  // 5. Overlapping queued calls track per-call start timestamps independently so a stalled call A
+  //    does not expire a newly started call B's suppression window.
+  const sentQueued = []
+  nowMs = 50_000
+  idleSec = 6
+  const mgrQueued = new ComputerLiveStreamManager({
+    hostId: "99999999-9999-4999-8999-999999999999",
+    send: (msg) => sentQueued.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrQueued.lastIdleSeconds = 6
+
+  const tokenA = mgrQueued.beginSyntheticInput()
+  nowMs += 2500
+  const tokenB = mgrQueued.beginSyntheticInput()
+  nowMs += 200
+  idleSec = 0
+  mgrQueued.pollLocalInput()
+  assert.equal(sentQueued.length, 0, "newly started call B must keep its own bounded suppression window")
+  mgrQueued.endSyntheticInput({ applied: true, token: tokenB })
+  nowMs += 200
+  idleSec = 0
+  mgrQueued.pollLocalInput()
+  assert.equal(sentQueued.length, 0, "short call B completion must re-arm post-call suppression even if stalled call A is older")
+  mgrQueued.endSyntheticInput({ applied: true, token: tokenA })
 })

@@ -802,6 +802,40 @@ test("LocalBrowserDriver rechecks humanControlActive before each agent CDP side 
     "mousePressed must not dispatch after takeover during mouseMoved",
   );
 
+  // Mid-click takeover right after mousePressed releases off-target (-1, -1) instead of activating click at (10, 20).
+  driver.setHumanControl(false);
+  dispatched.length = 0;
+  onCdpSend = (method, params) => {
+    if (method === "Input.dispatchMouseEvent" && params.type === "mousePressed") {
+      driver.setHumanControl(true);
+    }
+  };
+  const midPressRes = await driver.call("computer_browser", { action: "click", x: 10, y: 20 });
+  onCdpSend = null;
+  assert.equal(midPressRes.isError, true);
+  assert.equal(midPressRes.structuredContent?.code, "human_control_active");
+  assert.ok(
+    dispatched.some(
+      (d) =>
+        d.method === "Input.dispatchMouseEvent" &&
+        d.params.type === "mouseReleased" &&
+        d.params.x === -1 &&
+        d.params.y === -1,
+    ),
+    "mousePressed takeover must release off-target at (-1, -1) to avoid leaving page pressed",
+  );
+  assert.equal(
+    dispatched.some(
+      (d) =>
+        d.method === "Input.dispatchMouseEvent" &&
+        d.params.type === "mouseReleased" &&
+        d.params.x === 10 &&
+        d.params.y === 20,
+    ),
+    false,
+    "mousePressed takeover must never release on target (10, 20)",
+  );
+
   driver.setHumanControl(false);
   dispatched.length = 0;
   onCdpSend = (method, params) => {
@@ -1186,4 +1220,55 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
     callsBeforeRepeat,
     "repeated inspectTarget on same session/frame must reuse cached isolated world",
   );
+
+  // 6. Redirected unnamed iframe still matches targetedIframe for coordinate translation.
+  let seenLocalPointExpr = "";
+  const origMockSend = mockRuntime.sendCdp;
+  mockRuntime.sendCdp = async (method, params = {}, opts = {}) => {
+    if (method === "Runtime.evaluate" && params.contextId === 20) {
+      seenLocalPointExpr = String(params.expression || "");
+    }
+    if (method === "Runtime.evaluate" && params.contextId === 10 && mode === "redirected-iframe") {
+      return {
+        result: {
+          value: {
+            title: "Checkout",
+            elementLabel: "Card frame",
+            elementRole: "iframe",
+            isSecureField: false,
+            sensitivePageKind: "",
+            targetedIframe: {
+              src: "https://js.stripe.com/v3/initial-start.html",
+              name: "",
+              frameIndex: 0,
+              left: 100,
+              top: 200,
+            },
+          },
+        },
+      };
+    }
+    if (method === "Page.getFrameTree" && mode === "redirected-iframe") {
+      return {
+        frameTree: {
+          frame: { id: "frame-main", url: "https://shop.example.com/checkout" },
+          childFrames: [
+            {
+              frame: {
+                id: "frame-stripe-card",
+                url: "https://js.stripe.com/v3/redirected-card-input.html",
+              },
+              childFrames: [],
+            },
+          ],
+        },
+      };
+    }
+    return origMockSend(method, params, opts);
+  };
+  mode = "redirected-iframe";
+  const redirectedProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 145, y: 235 });
+  assert.equal(redirectedProbe.sensitivePageKind, "payment");
+  assert.equal(redirectedProbe.isSecureField, true);
+  assert.match(seenLocalPointExpr, /elementFromPoint\(45,\s*35\)/, "redirected iframe must receive translated local coordinates");
 });

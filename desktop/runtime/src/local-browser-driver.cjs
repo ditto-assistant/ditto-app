@@ -718,15 +718,39 @@ class LocalBrowserDriver {
       Number.isFinite(rawX) &&
       Number.isFinite(rawY);
 
+    let targetedChildId = "";
+    if (targetedIframe && childFrames.length > 0) {
+      const exactMatch = childFrames.find(
+        (c) =>
+          (targetedIframe.src && c.url && targetedIframe.src === c.url) ||
+          (targetedIframe.name && c.name && targetedIframe.name === c.name),
+      );
+      if (exactMatch) {
+        targetedChildId = exactMatch.id;
+      } else {
+        const declaredOrigin = normalizeWebOrigin(targetedIframe.src || "");
+        const sameOriginMatches = declaredOrigin
+          ? childFrames.filter((c) => normalizeWebOrigin(c.url || "") === declaredOrigin)
+          : [];
+        if (sameOriginMatches.length === 1) {
+          targetedChildId = sameOriginMatches[0].id;
+        } else if (childFrames.length === 1) {
+          targetedChildId = childFrames[0].id;
+        } else if (
+          Number.isInteger(targetedIframe.frameIndex) &&
+          targetedIframe.frameIndex >= 0 &&
+          targetedIframe.frameIndex < childFrames.length
+        ) {
+          targetedChildId = childFrames[targetedIframe.frameIndex].id;
+        }
+      }
+    }
+
     for (const child of childFrames) {
       const childUrl = child.url || "";
       if (childUrl && /^(?:chrome-extension|devtools):/i.test(childUrl)) continue;
 
-      const matchesTargetedIframe = Boolean(
-        targetedIframe &&
-          ((targetedIframe.src && childUrl && targetedIframe.src === childUrl) ||
-            (targetedIframe.name && child.name && targetedIframe.name === child.name)),
-      );
+      const matchesTargetedIframe = Boolean(targetedChildId && child.id === targetedChildId);
       const localX =
         matchesTargetedIframe && hasArgsPoint && Number.isFinite(targetedIframe.left)
           ? rawX - targetedIframe.left
@@ -978,10 +1002,12 @@ class LocalBrowserDriver {
               nodeSecure = isSecureInput(node);
               if (tagLower === "iframe") {
                 const r = typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
+                const allIframes = [...document.querySelectorAll("iframe")];
                 targetedIframe = {
                   src: String(node.src || node.getAttribute("src") || ""),
                   name: String(node.getAttribute("name") || ""),
                   title: String(node.getAttribute("title") || ""),
+                  frameIndex: allIframes.indexOf(node),
                   left: r ? r.left : null,
                   top: r ? r.top : null,
                 };
@@ -1477,8 +1503,8 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       const created = await this.runtime.sendCdp("Target.createTarget", { url });
       if (created?.targetId) {
-        this.activeTargetId = created.targetId;
         this._throwIfHumanControlActive();
+        this.activeTargetId = created.targetId;
         await this.runtime
           .sendCdp("Target.activateTarget", { targetId: created.targetId })
           .catch(() => {});
@@ -1576,17 +1602,18 @@ class LocalBrowserDriver {
     const sameOrigin = Boolean(authNorm && landedOrigin && landedOrigin.toLowerCase() === authNorm);
     if (!sameOrigin) {
       // Action crossed origins (e.g. redirect, history back/forward): return
-      // ONLY URL/origin/title without page text, DOM elements, or screenshots
+      // ONLY redacted URL/origin/title without page text, DOM elements, or screenshots
       // so the model must run a separately policy-checked observe call.
+      const safeUrl = redactTabUrl(cdpInfo.url);
       return makeMcpResult(
         {
           ok: true,
-          url: cdpInfo.url,
+          url: safeUrl,
           origin: landedOrigin,
           title: cdpInfo.title,
           navigatedCrossOrigin: true,
         },
-        `Navigated to ${landedOrigin || cdpInfo.url || "another page"}. Run snapshot or screenshot separately to inspect the new origin.`,
+        `Navigated to ${landedOrigin || safeUrl || "another page"}. Run snapshot or screenshot separately to inspect the new origin.`,
       );
     }
     return this._handleSnapshot(snapshotArgs, target.targetId);
@@ -1774,12 +1801,13 @@ class LocalBrowserDriver {
     );
     const sessionId = await this._ensureSession(target.targetId);
     const image = await this._captureScreenshotImage(sessionId, Boolean(args.full_page));
-    const url = target.url || "";
+    const rawUrl = target.url || "";
+    const url = redactTabUrl(rawUrl);
     return makeMcpResult(
       {
         ok: true,
         url,
-        origin: normalizeWebOrigin(url),
+        origin: normalizeWebOrigin(rawUrl),
         title: target.title || "",
       },
       `Captured screenshot of ${target.title || url || "browser tab"}.`,
@@ -1851,7 +1879,21 @@ class LocalBrowserDriver {
       { type: "mousePressed", x, y, button, clickCount },
       { sessionId },
     );
-    if (!allowDuringHumanControl) this._throwIfHumanControlActive();
+    if (!allowDuringHumanControl && this.humanControlActive) {
+      // Release off-target so the page is not left stuck in a pressed/dragging
+      // state while avoiding activating a click on the target element.
+      await this.runtime
+        .sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: -1, y: -1 }, { sessionId })
+        .catch(() => {});
+      await this.runtime
+        .sendCdp(
+          "Input.dispatchMouseEvent",
+          { type: "mouseReleased", x: -1, y: -1, button, clickCount: 0 },
+          { sessionId },
+        )
+        .catch(() => {});
+      this._throwIfHumanControlActive();
+    }
     await this.runtime.sendCdp(
       "Input.dispatchMouseEvent",
       { type: "mouseReleased", x, y, button, clickCount },
@@ -1871,7 +1913,7 @@ class LocalBrowserDriver {
     await this._dispatchMouseClick(sessionId, point.x, point.y);
     await new Promise((r) => setTimeout(r, 150));
     const cdpInfo = await this._readCdpTargetInfo(target);
-    const url = cdpInfo.url;
+    const url = redactTabUrl(cdpInfo.url);
     const landedOrigin = cdpInfo.origin;
     const title = cdpInfo.title;
     const sameOrigin =
@@ -1939,7 +1981,7 @@ class LocalBrowserDriver {
       await this._dispatchKey(sessionId, "Enter");
     }
     const cdpInfo = await this._readCdpTargetInfo(target);
-    const url = cdpInfo.url;
+    const url = redactTabUrl(cdpInfo.url);
     const landedOrigin = cdpInfo.origin;
     const sameOrigin =
       !authorizedOrigin ||
@@ -1987,7 +2029,23 @@ class LocalBrowserDriver {
       },
       { sessionId },
     );
-    if (!allowDuringHumanControl) this._throwIfHumanControlActive();
+    if (!allowDuringHumanControl && this.humanControlActive) {
+      // Release the pressed key so the page is not left with a stuck key/modifier.
+      await this.runtime
+        .sendCdp(
+          "Input.dispatchKeyEvent",
+          {
+            type: "keyUp",
+            key: spec.key,
+            code: spec.code,
+            modifiers,
+            ...(spec.windowsVirtualKeyCode ? { windowsVirtualKeyCode: spec.windowsVirtualKeyCode } : {}),
+          },
+          { sessionId },
+        )
+        .catch(() => {});
+      this._throwIfHumanControlActive();
+    }
     await this.runtime.sendCdp(
       "Input.dispatchKeyEvent",
       {
