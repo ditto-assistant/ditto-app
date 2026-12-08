@@ -10,6 +10,8 @@ const files = {
   main: "desktop/main.ts",
   menu: "desktop/menu.ts",
   menuTest: "desktop/menu.test.ts",
+  oauthConnect: "desktop/oauthConnect.ts",
+  oauthConnectTest: "desktop/oauthConnect.test.ts",
   mcpKeys: "src/components/modals/Settings/MCPKeysTabContent.tsx",
   openClawConnect: "src/screens/OpenClawConnect.tsx",
   smoke: "scripts/tests/desktop-smoke.mjs",
@@ -747,6 +749,26 @@ requireIncludes(
   "builder",
   "dist-renderer/**",
   "desktop app packages the locally built renderer inside the signed ASAR archive"
+)
+requireIncludes(
+  "main",
+  'ipcMain.handle("desktop:oauth-authorize"',
+  "desktop connector OAuth bridge must be registered behind trustedSender IPC"
+)
+requireIncludes(
+  "oauthConnect",
+  "isAllowedDesktopOAuthRedirectUri(",
+  "desktop connector OAuth bridge must restrict intercepted callback URIs to registered Ditto endpoints"
+)
+requireIncludes(
+  "oauthConnect",
+  "createSecureWebPreferences(",
+  "desktop connector OAuth popup must stay sandboxed and preload-free"
+)
+requireIncludes(
+  "oauthConnectTest",
+  "intercepts will-redirect before remote callback loads",
+  "desktop connector OAuth tests must cover redirect interception before remote callback execution"
 )
 
 console.log("Desktop security audit passed")

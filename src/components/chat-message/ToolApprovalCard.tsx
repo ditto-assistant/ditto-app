@@ -30,7 +30,11 @@ import {
 } from "@/api/chatToolApprovals"
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
-import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
+import {
+  formatPasskeyError,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { Button } from "@/components/ui/button"
@@ -814,10 +818,14 @@ export const ToolApprovalCard: Component<{
     setDeciding(decision)
     let passkeyProof: string | undefined
     if (decision !== "reject" && row()?.requiresPasskey) {
-      if (isNativePlatform()) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
         decisionInFlight = false
         setDecisionError(
-          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
         )
         setDeciding(null)
         return
@@ -859,10 +867,14 @@ export const ToolApprovalCard: Component<{
         getErrorCode(response.err) === "passkey_required" ||
         getErrorCode(response.err) === "passkey_always_not_allowed")
     ) {
-      if (isNativePlatform()) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
         decisionInFlight = false
         setDecisionError(
-          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
         )
         setDeciding(null)
         return

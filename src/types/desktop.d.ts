@@ -259,9 +259,22 @@ export interface DittoDesktopPlaidLocalAPI {
   disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
 }
 
+export type DittoDesktopOAuthAuthorizeResult =
+  | { ok: true; callbackUrl: string }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" | "invalid" }
+
+export interface DittoDesktopOAuthAPI {
+  authorize(options: {
+    authorizationUrl: string
+    redirectUri: string
+  }): Promise<DittoDesktopOAuthAuthorizeResult>
+  cancel(): Promise<{ ok: boolean }>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
   releaseChannel?: string
+  oauth?: DittoDesktopOAuthAPI
   updates?: DittoDesktopUpdatesAPI
   bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge

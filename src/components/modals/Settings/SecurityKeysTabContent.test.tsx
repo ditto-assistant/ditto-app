@@ -22,12 +22,16 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+const mockIsBundledDesktopPasskeyUnsupported = vi.fn(() => false)
+
 vi.mock("@/api/passkeys", () => ({
   listPasskeys: (...args: unknown[]) => mockListPasskeys(...args),
   registerNewPasskey: (...args: unknown[]) => mockRegisterNewPasskey(...args),
   renamePasskey: (...args: unknown[]) => mockRenamePasskey(...args),
   deletePasskey: (...args: unknown[]) => mockDeletePasskey(...args),
   removePasskeyWithStepUp: (...args: unknown[]) => mockDeletePasskey(...args),
+  isBundledDesktopPasskeyUnsupported: () =>
+    mockIsBundledDesktopPasskeyUnsupported(),
   formatPasskeyError: (err: unknown) => ({
     message: err instanceof Error ? err.message : "Error",
     isUnexpected: true,
@@ -112,6 +116,7 @@ function renderWithQueryClient() {
 describe("SecurityKeysTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockIsBundledDesktopPasskeyUnsupported.mockReturnValue(false)
     delete window.dittoDesktop
     mockListPasskeys.mockResolvedValue({ ok: { passkeys: [] } })
     mockGetServerStatus.mockResolvedValue({
@@ -215,6 +220,35 @@ describe("SecurityKeysTabContent", () => {
     fireEvent.click(getByLabelText("Remove Mac passkey"))
     await waitFor(() => {
       expect(mockDeletePasskey).toHaveBeenCalledWith("pk-1")
+    })
+  })
+
+  it("degrades passkey management gracefully in packaged Ditto Desktop and opens heyditto.ai", async () => {
+    mockIsBundledDesktopPasskeyUnsupported.mockReturnValue(true)
+    const openExternal = vi.fn(async () => ({ ok: true as const }))
+    window.dittoDesktop = {
+      platform: "electron",
+      releaseChannel: "production",
+      securityKeyBridge: makeDesktopBridge(makeDesktopStatus()),
+      clearAuthSession: vi.fn(),
+      openExternal,
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    const { getByTestId, getByText } = renderWithQueryClient()
+    expect((getByTestId("add-passkey-btn") as HTMLButtonElement).disabled).toBe(
+      true
+    )
+    expect(
+      getByText(/Passkeys are bound to heyditto\.ai and can't be added or used/)
+    ).toBeTruthy()
+
+    fireEvent.click(getByTestId("open-passkeys-in-browser-btn"))
+    await waitFor(() => {
+      expect(openExternal).toHaveBeenCalledWith(
+        expect.stringMatching(/\/settings\?id=passkeys$/)
+      )
     })
   })
 })

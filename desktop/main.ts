@@ -77,6 +77,10 @@ import {
   registerBundledRendererProtocol,
 } from "./bundledRenderer"
 import {
+  type DesktopOAuthAuthorizeHandle,
+  startDesktopOAuthAuthorize,
+} from "./oauthConnect"
+import {
   appendFileSync,
   existsSync,
   mkdirSync,
@@ -968,6 +972,7 @@ updateIdentityComputerUseCapabilities =
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  pendingDesktopOAuth?.cancel()
   cancelGoogleMessagesSignIn("closed")
   try {
     plaidLocalHandle.shutdown()
@@ -1542,6 +1547,54 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 
 let pendingBrowserSignIn: BrowserSignInHandle | null = null
 let pendingDittoSignIn: DittoAuthSignInHandle | null = null
+let pendingDesktopOAuth: DesktopOAuthAuthorizeHandle | null = null
+
+ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
+  if (quitting || !trustedSender(event)) {
+    return { ok: false, code: "failed" }
+  }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as { authorizationUrl?: unknown; redirectUri?: unknown })
+      : {}
+  if (
+    typeof request.authorizationUrl !== "string" ||
+    typeof request.redirectUri !== "string"
+  ) {
+    return { ok: false, code: "invalid" }
+  }
+
+  pendingDesktopOAuth?.cancel()
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const handle = startDesktopOAuthAuthorize({
+    authorizationUrl: request.authorizationUrl,
+    redirectUri: request.redirectUri,
+    desktopAppOrigin,
+    isPackaged: app.isPackaged,
+    allowLoopbackRedirect: !app.isPackaged || areSmokeHooksEnabled(),
+    parent,
+    registerWebContents: (contents) => {
+      connectionPopupWebContents.add(contents)
+    },
+    logError: logDesktopError,
+  })
+  pendingDesktopOAuth = handle
+  const result = await handle.result
+  if (pendingDesktopOAuth === handle) pendingDesktopOAuth = null
+
+  if (result.ok && parent && !parent.isDestroyed()) {
+    if (parent.isMinimized()) parent.restore()
+    parent.show()
+    app.focus({ steal: true })
+  }
+  return result
+})
+
+ipcMain.handle("desktop:oauth-authorize-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  pendingDesktopOAuth?.cancel()
+  return { ok: true }
+})
 
 // Single-button "Sign in with Ditto" runs through auth.heyditto.ai in the
 // default browser so Desktop never duplicates OAuth providers or login forms.

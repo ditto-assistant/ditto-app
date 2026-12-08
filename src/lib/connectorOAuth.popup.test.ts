@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_OAUTH_POPUP_DONE_KEY,
+  connectorOAuthRedirectUri,
   isConnectorOAuthPopupTab,
   onConnectorOAuthPopupDone,
   openConnectorOAuthPopup,
@@ -128,6 +129,41 @@ describe("the pop-out window", () => {
   it("is null when the browser blocks it", () => {
     vi.spyOn(window, "open").mockReturnValue(null)
     expect(openConnectorOAuthPopup("slack")).toBeNull()
+  })
+
+  it("uses registered HTTPS callbacks and skips blank popups on bundled ditto-desktop://app", () => {
+    const originalLocation = window.location
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      oauth: {
+        authorize: vi.fn(),
+        cancel: vi.fn(),
+      },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+    try {
+      expect(connectorOAuthRedirectUri("slack")).toBe(
+        "https://assistant.heyditto.ai/slack/callback"
+      )
+      expect(connectorOAuthRedirectUri("discord")).toBe(
+        "https://assistant.heyditto.ai/discord/callback"
+      )
+      expect(connectorOAuthRedirectUri("linear")).toBe(
+        "https://app.heyditto.ai/connect/oauth/linear"
+      )
+      expect(openConnectorOAuthPopup("slack")).toBeNull()
+    } finally {
+      delete window.dittoDesktop
+      vi.unstubAllGlobals()
+    }
   })
 })
 

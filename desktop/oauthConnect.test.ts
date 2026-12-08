@@ -1,0 +1,187 @@
+import { EventEmitter } from "node:events"
+import { describe, expect, it, vi } from "vitest"
+import {
+  type DesktopOAuthPopupWindowLike,
+  isAllowedDesktopOAuthRedirectUri,
+  matchesDesktopOAuthRedirect,
+  startDesktopOAuthAuthorize,
+} from "./oauthConnect"
+
+function createMockPopupWindow() {
+  const winEmitter = new EventEmitter()
+  const wcEmitter = new EventEmitter()
+  let destroyed = false
+  let loadedUrl = ""
+  let loadedUserAgent: string | undefined
+
+  const popup: DesktopOAuthPopupWindowLike = {
+    isDestroyed: () => destroyed,
+    close: vi.fn(() => {
+      if (destroyed) return
+      destroyed = true
+      winEmitter.emit("closed")
+    }),
+    show: vi.fn(),
+    focus: vi.fn(),
+    loadURL: vi.fn(async (url: string, options?: { userAgent?: string }) => {
+      loadedUrl = url
+      loadedUserAgent = options?.userAgent
+    }),
+    on: (event, listener) => {
+      winEmitter.on(event, listener)
+    },
+    webContents: {
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        wcEmitter.on(event, listener)
+        return wcEmitter as never
+      },
+      getUserAgent: () =>
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/136.0.0.0 Electron/43.0.0 Ditto/3.268.0 Safari/537.36",
+    },
+  }
+
+  return {
+    popup,
+    winEmitter,
+    wcEmitter,
+    getLoadedUrl: () => loadedUrl,
+    getLoadedUserAgent: () => loadedUserAgent,
+  }
+}
+
+describe("desktop OAuth connector helper", () => {
+  it("accepts only registered Ditto HTTPS OAuth callback redirect URIs", () => {
+    for (const uri of [
+      "https://assistant.heyditto.ai/google/callback",
+      "https://assistant.heyditto.ai/slack/callback",
+      "https://assistant.heyditto.ai/discord/callback",
+      "https://assistant.heyditto.ai/github/callback",
+      "https://assistant.heyditto.ai/connect/oauth/slack",
+      "https://staging-app.heyditto.ai/connect/oauth/discord",
+      "https://pr-4870-app.heyditto.ai/connect/oauth/slack",
+    ]) {
+      expect(isAllowedDesktopOAuthRedirectUri(uri), uri).toBe(true)
+    }
+
+    for (const uri of [
+      "ditto-desktop://app/google/callback",
+      "https://evil.example/google/callback",
+      "https://assistant.heyditto.ai/chat",
+      "https://assistant.heyditto.ai/google/callback?extra=1",
+      "https://user:pass@assistant.heyditto.ai/google/callback",
+      "http://assistant.heyditto.ai/google/callback",
+      "http://127.0.0.1:3000/google/callback",
+    ]) {
+      expect(isAllowedDesktopOAuthRedirectUri(uri), uri).toBe(false)
+    }
+
+    expect(
+      isAllowedDesktopOAuthRedirectUri(
+        "http://127.0.0.1:3000/google/callback",
+        {
+          allowLoopback: true,
+        }
+      )
+    ).toBe(true)
+  })
+
+  it("matches exact callback origin and pathname while preserving query params", () => {
+    const redirectUri = "https://assistant.heyditto.ai/google/callback"
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://assistant.heyditto.ai/google/callback?code=abc&state=xyz",
+        redirectUri
+      )
+    ).toBe(true)
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://assistant.heyditto.ai/google/callback/?code=abc",
+        redirectUri
+      )
+    ).toBe(true)
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://accounts.google.com/o/oauth2/v2/auth",
+        redirectUri
+      )
+    ).toBe(false)
+    expect(
+      matchesDesktopOAuthRedirect(
+        "https://evil.example/google/callback?code=abc",
+        redirectUri
+      )
+    ).toBe(false)
+  })
+
+  it("intercepts will-redirect before remote callback loads and strips Electron UA tokens", async () => {
+    const mock = createMockPopupWindow()
+    const registered = vi.fn()
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=s1",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      registerWebContents: registered,
+      createWindow: () => mock.popup,
+    })
+
+    expect(registered).toHaveBeenCalledTimes(1)
+    expect(mock.getLoadedUrl()).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth?state=s1"
+    )
+    expect(mock.getLoadedUserAgent()).not.toContain("Electron/")
+    expect(mock.getLoadedUserAgent()).not.toContain("Ditto/")
+
+    const preventDefault = vi.fn()
+    mock.wcEmitter.emit(
+      "will-redirect",
+      { preventDefault },
+      "https://assistant.heyditto.ai/google/callback?code=auth-code-1&state=s1"
+    )
+
+    const result = await handle.result
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(mock.popup.close).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({
+      ok: true,
+      callbackUrl:
+        "https://assistant.heyditto.ai/google/callback?code=auth-code-1&state=s1",
+    })
+  })
+
+  it("returns cancelled when the user closes the OAuth popup", async () => {
+    const mock = createMockPopupWindow()
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl: "https://slack.com/oauth/v2/authorize?state=s2",
+      redirectUri: "https://assistant.heyditto.ai/slack/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      createWindow: () => mock.popup,
+    })
+
+    mock.winEmitter.emit("closed")
+    expect(await handle.result).toEqual({ ok: false, code: "cancelled" })
+  })
+
+  it("rejects untrusted authorization URLs or non-allowlisted redirect URIs without creating a window", async () => {
+    const createWindow = vi.fn()
+    const badAuth = startDesktopOAuthAuthorize({
+      authorizationUrl: "javascript:alert(1)",
+      redirectUri: "https://assistant.heyditto.ai/slack/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      createWindow,
+    })
+    expect(await badAuth.result).toEqual({ ok: false, code: "invalid" })
+
+    const badRedirect = startDesktopOAuthAuthorize({
+      authorizationUrl: "https://slack.com/oauth/v2/authorize",
+      redirectUri: "https://evil.example/slack/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      createWindow,
+    })
+    expect(await badRedirect.result).toEqual({ ok: false, code: "invalid" })
+    expect(createWindow).not.toHaveBeenCalled()
+  })
+})

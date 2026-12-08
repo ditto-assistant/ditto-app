@@ -85,6 +85,7 @@ import {
   formatErrorDetails,
   userFacingErrorFromEntry,
 } from "@/lib/errors"
+import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
 
 const kindIcon = (entry: Notification) => {
@@ -215,8 +216,16 @@ export const NotificationApprovalActions: Component<{
   entry: Notification
 }> = (props) => {
   const t = useT()
+  const bundledDesktopPasskeyBlocked = () =>
+    Boolean(
+      props.entry.approvalRequiresPasskey &&
+      isBundledDesktopPasskeyUnsupported()
+    )
   const nativePasskeyBlocked = () =>
-    Boolean(props.entry.approvalRequiresPasskey && isNativePlatform())
+    Boolean(
+      props.entry.approvalRequiresPasskey &&
+      (isNativePlatform() || isBundledDesktopPasskeyUnsupported())
+    )
   return (
     <>
       <button
@@ -226,11 +235,15 @@ export const NotificationApprovalActions: Component<{
           isNotificationPending(props.entry.id) || nativePasskeyBlocked()
         }
         title={
-          nativePasskeyBlocked()
-            ? t(
-                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
-              )
-            : undefined
+          bundledDesktopPasskeyBlocked()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : nativePasskeyBlocked()
+              ? t(
+                  msg(
+                    "Approve this purchase on heyditto.ai or in Ditto Desktop."
+                  )
+                )
+              : undefined
         }
         aria-busy={
           isNotificationActionPending(props.entry.id, "approve")
@@ -238,19 +251,24 @@ export const NotificationApprovalActions: Component<{
             : "false"
         }
         aria-label={
-          nativePasskeyBlocked()
+          bundledDesktopPasskeyBlocked()
             ? t(
-                msg(
-                  "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
-                ),
+                msg("Allow {{tool}} (approve on heyditto.ai in your browser)"),
                 { tool: props.entry.approvalTool || props.entry.title }
               )
-            : t(
-                isNotificationActionPending(props.entry.id, "approve")
-                  ? msg("Allowing {{tool}}…")
-                  : msg("Allow {{tool}}"),
-                { tool: props.entry.approvalTool || props.entry.title }
-              )
+            : nativePasskeyBlocked()
+              ? t(
+                  msg(
+                    "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
+                  ),
+                  { tool: props.entry.approvalTool || props.entry.title }
+                )
+              : t(
+                  isNotificationActionPending(props.entry.id, "approve")
+                    ? msg("Allowing {{tool}}…")
+                    : msg("Allow {{tool}}"),
+                  { tool: props.entry.approvalTool || props.entry.title }
+                )
         }
         onClick={() => void runNotificationApproval(props.entry, "approve")}
       >

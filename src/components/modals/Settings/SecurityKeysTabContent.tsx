@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast"
 import {
   formatPasskeyError,
   getDesktopSecurityKeyServerStatus,
+  isBundledDesktopPasskeyUnsupported,
   listPasskeys,
   registerNewPasskey,
   removePasskeyWithStepUp,
@@ -14,6 +15,7 @@ import {
   type UserPasskey,
 } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 import { isWebAuthnSupported } from "@/lib/webauthn"
 import {
   SettingsGroup,
@@ -40,7 +42,7 @@ function CopyDeepLinkButton(props: { sectionId: string; label: string }) {
 
   const copyLink = async () => {
     if (typeof window === "undefined") return
-    const url = `${window.location.origin}/settings?id=${encodeURIComponent(props.sectionId)}`
+    const url = `${shareableAppOrigin()}/settings?id=${encodeURIComponent(props.sectionId)}`
     try {
       await navigator.clipboard?.writeText(url)
       setCopied(true)
@@ -83,7 +85,18 @@ export default function SecurityKeysTabContent() {
   const queryClient = useQueryClient()
   const desktopApi = window.dittoDesktop?.securityKeyBridge
   const nativeMobile = isNativePlatform()
-  const webAuthnAvailable = !nativeMobile && isWebAuthnSupported()
+  const bundledDesktopPasskeysUnsupported = isBundledDesktopPasskeyUnsupported()
+  const passkeyManagementDisabled =
+    nativeMobile || bundledDesktopPasskeysUnsupported
+  const webAuthnAvailable = !passkeyManagementDisabled && isWebAuthnSupported()
+  const openPasskeysInBrowser = () => {
+    const url = `${shareableAppOrigin()}/settings?id=passkeys`
+    if (window.dittoDesktop?.openExternal) {
+      void window.dittoDesktop.openExternal(url)
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer")
+    }
+  }
 
   // Desktop hardware security key bridge state (only when running inside Ditto Desktop).
   const [desktopStatus, setDesktopStatus] =
@@ -213,7 +226,7 @@ export default function SecurityKeysTabContent() {
   }
 
   const handleDeletePasskey = async (passkeyId: string) => {
-    if (mutatingId() || nativeMobile) return
+    if (mutatingId() || passkeyManagementDisabled) return
     setMutatingId(passkeyId)
     setPasskeyError("")
     try {
@@ -452,22 +465,46 @@ export default function SecurityKeysTabContent() {
           </Show>
 
           <Show when={!webAuthnAvailable}>
-            <p class="text-xs text-muted-foreground">
-              <Show
-                when={nativeMobile}
-                fallback={
+            <div class="space-y-2">
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={bundledDesktopPasskeysUnsupported}
+                  fallback={
+                    <Show
+                      when={nativeMobile}
+                      fallback={
+                        <T>
+                          Passkeys are not supported in this browser. Open Ditto
+                          in a WebAuthn-capable browser to add a passkey.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Passkeys can be added, removed, and used to approve
+                        purchases on heyditto.ai in a browser or in Ditto
+                        Desktop.
+                      </T>
+                    </Show>
+                  }
+                >
                   <T>
-                    Passkeys are not supported in this browser. Open Ditto in a
-                    WebAuthn-capable browser or Ditto Desktop to add a passkey.
+                    Passkeys are bound to heyditto.ai and can&apos;t be added or
+                    used inside Ditto Desktop. Open heyditto.ai in your browser
+                    to manage passkeys or approve purchases.
                   </T>
-                }
-              >
-                <T>
-                  Passkeys can be added, removed, and used to approve purchases
-                  on heyditto.ai in a browser or in Ditto Desktop.
-                </T>
+                </Show>
+              </p>
+              <Show when={bundledDesktopPasskeysUnsupported}>
+                <ModalButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={openPasskeysInBrowser}
+                  data-testid="open-passkeys-in-browser-btn"
+                >
+                  <T>Open heyditto.ai in browser</T>
+                </ModalButton>
               </Show>
-            </p>
+            </div>
           </Show>
 
           <Show when={webAuthnAvailable}>
@@ -572,27 +609,42 @@ export default function SecurityKeysTabContent() {
                         <button
                           type="button"
                           onClick={() => void handleDeletePasskey(pk.id)}
-                          disabled={mutatingId() !== null || nativeMobile}
+                          disabled={
+                            mutatingId() !== null || passkeyManagementDisabled
+                          }
                           title={
-                            nativeMobile
+                            bundledDesktopPasskeysUnsupported
                               ? t(
                                   msg(
-                                    "Remove passkeys on heyditto.ai or in Ditto Desktop."
+                                    "Remove passkeys on heyditto.ai in your browser."
                                   )
                                 )
-                              : undefined
+                              : nativeMobile
+                                ? t(
+                                    msg(
+                                      "Remove passkeys on heyditto.ai or in Ditto Desktop."
+                                    )
+                                  )
+                                : undefined
                           }
                           aria-label={
-                            nativeMobile
+                            bundledDesktopPasskeysUnsupported
                               ? t(
                                   msg(
-                                    "Remove {{name}} (available on heyditto.ai or Ditto Desktop)"
+                                    "Remove {{name}} (available on heyditto.ai in your browser)"
                                   ),
                                   { name: pk.name }
                                 )
-                              : t(msg("Remove {{name}}"), {
-                                  name: pk.name,
-                                })
+                              : nativeMobile
+                                ? t(
+                                    msg(
+                                      "Remove {{name}} (available on heyditto.ai or Ditto Desktop)"
+                                    ),
+                                    { name: pk.name }
+                                  )
+                                : t(msg("Remove {{name}}"), {
+                                    name: pk.name,
+                                  })
                           }
                           class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                         >

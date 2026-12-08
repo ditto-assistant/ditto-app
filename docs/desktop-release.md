@@ -29,6 +29,35 @@ or any other remote origin:
   the local Vite dev server (`http://localhost:3000`), and packaged smoke/QA
   harnesses can opt into a loopback fixture only when
   `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true`.
+- Third-party OAuth connectors (Google Workspace, Slack, Discord, GitHub, and
+  chat history connectors) run in a hardened, preload-free Electron popup
+  (`desktop/oauthConnect.ts`, `desktop:oauth-authorize`) using registered
+  `https://assistant.heyditto.ai/...` callback URIs; Electron intercepts the
+  redirect in main before any remote callback page loads and returns the
+  callback URL to the bundled renderer.
+- WebAuthn passkeys bound to `rpId: heyditto.ai` cannot be created or asserted
+  from the local `ditto-desktop://app` origin, so Settings → Security keys and
+  passkey-gated purchase approvals direct Desktop users to `heyditto.ai` in
+  their browser (while hardware security key passthrough for cloud browser
+  sessions stays active via the native `ditto-security-key` helper).
+- **Origin cutover & upgrade behavior (explicit one-time sign-out)**: Moving
+  packaged builds from `https://assistant.heyditto.ai` to `ditto-desktop://app`
+  intentionally isolates browser origin storage without loading remote code
+  from `https://assistant.heyditto.ai`. Users auto-updating from a pre-bundled
+  remote-wrapped release are signed out once and do not carry over old-origin
+  browser drafts or web preferences; they sign back in once via **Sign in with
+  Ditto**. Device-level state stored under Electron `userData` (window bounds,
+  local coding workspace, device keys/identity, local channel/Plaid vaults, and
+  Computer Use policy) is preserved across the cutover, and all subsequent
+  bundled-to-bundled updates (`ditto-desktop://app` → `ditto-desktop://app`)
+  preserve browser storage intact.
+- **Firebase API key & build mode**: Production Firebase Auth REST calls from
+  `ditto-desktop://app` rely on the production key having no browser HTTP
+  referrer allowlist (`allowMissingBrowserRestrictions: true` in
+  `scripts/firebase-api-key-referrers.json`). `desktop:build:renderer` builds in
+  Vite production mode by default (matching signed production releases in
+  `desktop-release.yml`); non-production builds must supply matching Vite mode
+  and `VITE_FIREBASE_*` settings explicitly.
 
 ## Build locally
 
