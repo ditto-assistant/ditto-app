@@ -457,6 +457,10 @@ export function isAllowedExternalURL(value: string): boolean {
     )
   if (url.protocol === "whatsapp:")
     return /^whatsapp:\/\/send\?phone=\d{7,15}$/.test(url.href)
+  // Strictly view-only X status deep link (never allow compose/write intents
+  // like twitter://post?message=...).
+  if (url.protocol === "twitter:")
+    return /^twitter:\/\/status\?id=\d{1,25}$/.test(url.href)
   if (url.protocol === "mailto:") return MAILTO_PATTERN.test(value)
   if (!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)) return false
   // user:pass@host links are a phishing shape ("https://bank.com@evil.example").

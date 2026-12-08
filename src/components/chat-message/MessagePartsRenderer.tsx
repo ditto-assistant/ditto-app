@@ -152,6 +152,49 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
+import { TweetDraftCard } from "./TweetCard"
+import { FLAG_TWEET_CARD, FLAG_X_LOCAL_AUTH } from "@/api/features"
+import {
+  parseTweetDraftCardProposal,
+  type TweetDraftCardProposal,
+} from "@/lib/tweetCardState"
+import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+
+const FlagGatedTweetDraftCard: Component<{
+  proposal: TweetDraftCardProposal
+}> = (props) => {
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const xLocalAuthEnabled = useCachedFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<
+    XLocalStatus | undefined
+  >(undefined)
+
+  createEffect(
+    () => [tweetCardEnabled(), xLocalAuthEnabled()] as const,
+    ([enabled, localAuthOn]) => {
+      if (!enabled || !localAuthOn || !xLocalAuthClient.isDesktopSupported()) {
+        setXLocalStatus(undefined)
+        return
+      }
+      let cancelled = false
+      void xLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!cancelled && res.ok) setXLocalStatus(res.value)
+        })
+        .catch(() => {})
+      return () => {
+        cancelled = true
+      }
+    }
+  )
+
+  return (
+    <Show when={tweetCardEnabled()}>
+      <TweetDraftCard proposal={props.proposal} xLocalStatus={xLocalStatus} />
+    </Show>
+  )
+}
 import {
   normalizeChatAppProvider,
   resolveChatAppLink,
@@ -279,6 +322,31 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
+  },
+  x_create_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X post..."),
+    doneLabel: msg("Drafted X post"),
+  },
+  x_reply_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X reply..."),
+    doneLabel: msg("Drafted X reply"),
+  },
+  x_quote_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X quote..."),
+    doneLabel: msg("Drafted X quote"),
+  },
+  x_repost: {
+    icon: AtSign,
+    activeLabel: msg("Preparing X repost..."),
+    doneLabel: msg("Prepared X repost"),
+  },
+  x_send_dm: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X DM..."),
+    doneLabel: msg("Drafted X DM"),
   },
   discord_bot_setup: {
     icon: Hash,
@@ -3025,6 +3093,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseToolApprovalProposal(interactiveOutput)
           if (proposal) {
             return <ToolApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "tweet_draft_card") {
+          const draftProposal = parseTweetDraftCardProposal(interactiveOutput)
+          if (draftProposal) {
+            return <FlagGatedTweetDraftCard proposal={draftProposal} />
           }
         }
 
