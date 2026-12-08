@@ -7,7 +7,8 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { Readable } from "node:stream"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   BUNDLED_APP_ORIGIN,
   BUNDLED_APP_SCHEME,
@@ -277,5 +278,30 @@ describe("bundled desktop renderer protocol", () => {
     expect(head.headers.get("content-type")).toBe("text/html; charset=utf-8")
     expect(Number(head.headers.get("content-length"))).toBeGreaterThan(0)
     expect(await head.text()).toBe("")
+  })
+
+  it("logs stream read failures that occur after stat succeeds", async () => {
+    const streamError = new Error("simulated disk read failure")
+    const logError = vi.fn()
+    const handler = createBundledRendererHandler({
+      contentSecurityPolicy: getDesktopContentSecurityPolicy(),
+      createFileStream: () =>
+        new Readable({
+          read() {
+            this.destroy(streamError)
+          },
+        }),
+      logError,
+      rendererRoot: root,
+    })
+
+    const response = await handler(
+      new Request("ditto-desktop://app/assets/app.js")
+    )
+    await expect(response.text()).rejects.toThrow("simulated disk read failure")
+    expect(logError).toHaveBeenCalledWith(
+      "Failed to serve bundled renderer asset",
+      streamError
+    )
   })
 })

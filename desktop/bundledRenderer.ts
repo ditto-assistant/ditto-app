@@ -228,6 +228,7 @@ function shouldFallbackToSpaIndex(
 
 export interface BundledRendererHandlerOptions {
   contentSecurityPolicy?: string
+  createFileStream?: (path: string) => Readable
   logError?: (message: string, error?: unknown) => void
   rendererRoot: string
 }
@@ -250,6 +251,7 @@ function buildFileHeaders(
 
 export function createBundledRendererHandler({
   contentSecurityPolicy,
+  createFileStream = createReadStream,
   logError,
   rendererRoot,
 }: BundledRendererHandlerOptions): (request: Request) => Promise<Response> {
@@ -340,12 +342,14 @@ export function createBundledRendererHandler({
         contentSecurityPolicy
       )
       headers.set("Content-Length", String(info.size))
-      const body =
-        request.method === "HEAD"
-          ? null
-          : (Readable.toWeb(
-              createReadStream(targetPath)
-            ) as unknown as BodyInit)
+      const stream =
+        request.method === "HEAD" ? null : createFileStream(targetPath)
+      stream?.on("error", (error) => {
+        logError?.("Failed to serve bundled renderer asset", error)
+      })
+      const body = stream
+        ? (Readable.toWeb(stream) as unknown as BodyInit)
+        : null
       return new Response(body, {
         headers,
         status: 200,
