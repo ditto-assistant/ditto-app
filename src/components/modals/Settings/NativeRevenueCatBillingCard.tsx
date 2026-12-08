@@ -861,9 +861,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     scheduledPlan()?.id === plan.id
   const isCurrentPlan = (plan: NativePurchasePlan) => {
     if (hasActiveProductMatch(plan.productId)) return true
+    // TestFlight test-plan state is iOS-only. Play license-tester purchases are
+    // sandbox too, but Android must identify its current plan from the active
+    // Play product so a plan change replaces the subscription.
     if (
-      ((!isAndroid &&
-        hasActiveTestFlightSubscription(account(), billingEnvironment())) ||
+      !isAndroid &&
+      (hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
         !!testV5PlanKey()) &&
       !hasSubscription()
     ) {
@@ -1377,8 +1380,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           throw new Error(
             t(
               msg(
-                "Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription yet. Tap Restore purchases or try again in a moment."
-              )
+                "{{store}} completed the purchase, but Ditto could not confirm an active RevenueCat subscription yet. Tap Restore purchases or try again in a moment."
+              ),
+              { store: storeName }
             )
           )
         }

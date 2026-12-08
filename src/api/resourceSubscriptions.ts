@@ -16,7 +16,9 @@ export const ResourceSubscriptionSchema = z.object({
   ),
   includedSeats: z.number().int().nonnegative().optional(),
   fundingOwnerUID: z.string().optional(),
-  nativeStore: z.enum(["apple", "google_play"]).optional(),
+  // An unknown store from a newer backend must not reject the whole
+  // subscription; callers fall back to the generic-store path.
+  nativeStore: z.enum(["apple", "google_play"]).optional().catch(undefined),
   planKey: z.string(),
   legacy: z.boolean(),
   status: z.string(),
