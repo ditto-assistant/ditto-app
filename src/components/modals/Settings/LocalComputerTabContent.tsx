@@ -37,6 +37,7 @@ import {
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
+import { Switch as ToggleSwitch } from "@/components/ui/switch"
 import {
   Dialog,
   DialogContent,
@@ -47,15 +48,24 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestCode } from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { desktopIdentity, unwrapIdentity } from "@/lib/desktopIdentity"
+import {
+  closeDockedBrowser,
+  dockedBrowserPending,
+  openDockedBrowser,
+  setDockedBrowserPending,
+} from "@/lib/dockedBrowserState"
 import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import type {
   DesktopEdgeNodeStatus,
   DesktopEgressTunnelStatus,
   DesktopIdentityStatus,
+  DesktopLocalBrowserDockStatus,
   DesktopLocalBrowserLauncherStatus,
   DesktopLocalBrowserStatus,
   DesktopLocalStatus,
@@ -173,16 +183,86 @@ const LocalComputerTabContent: Component = () => {
   const [edge, setEdge] = createSignal<DesktopEdgeNodeStatus>()
   const [localBrowserStatus, setLocalBrowserStatus] =
     createSignal<DesktopLocalBrowserStatus>()
+  const [localBrowserDockStatus, setLocalBrowserDockStatus] =
+    createSignal<DesktopLocalBrowserDockStatus>()
   const [localBrowserBusy, setLocalBrowserBusy] = createSignal(false)
   const [browserLauncherStatus, setBrowserLauncherStatus] =
     createSignal<DesktopLocalBrowserLauncherStatus>()
   const [browserLauncherBusy, setBrowserLauncherBusy] = createSignal(false)
 
+  const dockBrowserEnabled = createMemo(
+    () =>
+      localBrowserDockStatus()?.dockEnabled ??
+      localBrowserStatus()?.dockEnabled ??
+      true
+  )
+  const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const canMountDockedBrowser = createMemo(
+    () =>
+      localComputersFlag() &&
+      isDesktopViewport() &&
+      Boolean(desktop()?.localBrowser?.dockOpen)
+  )
+  const isLocalBrowserBusy = createMemo(() => {
+    const mode = localBrowserDockStatus()?.mode
+    return (
+      localBrowserBusy() ||
+      dockedBrowserPending() ||
+      mode === "docking" ||
+      mode === "undocking"
+    )
+  })
+
+  const applyDockStatusSnapshot = (next: DesktopLocalBrowserDockStatus) => {
+    // While a docked launch is pending, a stale "idle" snapshot from an earlier
+    // refresh or pre-launch event must not overwrite status or clear pending.
+    if (dockedBrowserPending() && next.mode === "idle") {
+      return
+    }
+    setLocalBrowserDockStatus(next)
+    if (next.mode !== "docking" && next.mode !== "undocking") {
+      setDockedBrowserPending(false)
+    }
+  }
+
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
     if (!browserApi) return
-    const result = await browserApi.status().catch(() => undefined)
-    if (result?.ok) setLocalBrowserStatus(result.value)
+    const [statusRes, dockRes] = await Promise.allSettled([
+      browserApi.status(),
+      browserApi.dockStatus ? browserApi.dockStatus() : undefined,
+    ])
+    if (statusRes.status === "fulfilled" && statusRes.value?.ok) {
+      setLocalBrowserStatus(statusRes.value.value)
+    }
+    if (dockRes.status === "fulfilled" && dockRes.value?.ok) {
+      applyDockStatusSnapshot(dockRes.value.value)
+    }
+  }
+
+  const handleToggleDockBrowser = async (nextEnabled: boolean) => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi?.setDockEnabled || isLocalBrowserBusy()) return
+    setLocalBrowserBusy(true)
+    try {
+      const res = await browserApi.setDockEnabled(nextEnabled)
+      if (res?.ok) {
+        setLocalBrowserDockStatus(res.value)
+        if (!nextEnabled) {
+          closeDockedBrowser()
+        }
+      } else {
+        toast.error(
+          res?.error || t(msg("Could not update docked browser setting."))
+        )
+        void refreshLocalBrowser()
+      }
+    } catch {
+      toast.error(t(msg("Could not update docked browser setting.")))
+      void refreshLocalBrowser()
+    } finally {
+      setLocalBrowserBusy(false)
+    }
   }
 
   const refreshBrowserLauncher = async () => {
@@ -261,10 +341,16 @@ const LocalComputerTabContent: Component = () => {
 
   const handleLaunchLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi || localBrowserBusy()) return
+    if (!browserApi || isLocalBrowserBusy()) return
+    if (dockBrowserEnabled() && canMountDockedBrowser()) {
+      setDockedBrowserPending(true)
+      setOpenDrawer(null)
+      openDockedBrowser()
+      return
+    }
     setLocalBrowserBusy(true)
     try {
-      const res = await browserApi.launch()
+      const res = await browserApi.launch({ appMode: false })
       if (res?.ok) {
         setLocalBrowserStatus(res.value)
       } else {
@@ -279,14 +365,36 @@ const LocalComputerTabContent: Component = () => {
     }
   }
 
+  const handleUndockLocalBrowser = async () => {
+    const browserApi = desktop()?.localBrowser
+    if (!browserApi?.dockUndock || isLocalBrowserBusy()) return
+    setLocalBrowserBusy(true)
+    try {
+      const res = await browserApi.dockUndock({ persistPreference: false })
+      if (res?.ok) {
+        setLocalBrowserDockStatus(res.value)
+        closeDockedBrowser()
+      } else {
+        toast.error(res?.error || t(msg("Could not undock Ditto Browser.")))
+        void refreshLocalBrowser()
+      }
+    } catch {
+      toast.error(t(msg("Could not undock Ditto Browser.")))
+      void refreshLocalBrowser()
+    } finally {
+      setLocalBrowserBusy(false)
+    }
+  }
+
   const handleCloseLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
-    if (!browserApi || localBrowserBusy()) return
+    if (!browserApi || isLocalBrowserBusy()) return
     setLocalBrowserBusy(true)
     try {
       const res = await browserApi.close()
       if (res?.ok) {
         setLocalBrowserStatus(res.value)
+        closeDockedBrowser()
       } else {
         toast.error(res?.error || t(msg("Could not close Ditto Browser.")))
         void refreshLocalBrowser()
@@ -434,6 +542,13 @@ const LocalComputerTabContent: Component = () => {
       cleanups.push(
         d.localBrowser.onStatus((next) => setLocalBrowserStatus(next))
       )
+      if (d.localBrowser.onDockStatus) {
+        cleanups.push(
+          d.localBrowser.onDockStatus((next) => {
+            applyDockStatusSnapshot(next)
+          })
+        )
+      }
     }
 
     return () => {
@@ -644,7 +759,11 @@ const LocalComputerTabContent: Component = () => {
     }
     const parts = [
       current.browserName || t(msg("Chrome")),
-      current.running ? t(msg("Running")) : t(msg("Ready")),
+      current.running
+        ? localBrowserDockStatus()?.docked
+          ? t(msg("Running (Docked)"))
+          : t(msg("Running"))
+        : t(msg("Ready")),
     ]
     return parts.join(" · ")
   })
@@ -1096,12 +1215,40 @@ const LocalComputerTabContent: Component = () => {
                   </Match>
                   <Match when={openDrawer() === "browser"}>
                     <Show when={desktop()?.localBrowser}>
+                      <div
+                        class="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-card/60 p-3.5"
+                        data-testid="local-browser-dock-setting"
+                      >
+                        <div class="min-w-0 space-y-0.5">
+                          <div class="text-sm font-medium text-foreground">
+                            <T>Dock browser inside Ditto</T>
+                          </div>
+                          <p class="text-xs text-muted-foreground">
+                            <T>
+                              Keep Ditto Browser docked inside the Ditto window
+                              with Ditto&apos;s tab strip and toolbar. Turn off
+                              to open a standalone Chrome window instead.
+                            </T>
+                          </p>
+                        </div>
+                        <ToggleSwitch
+                          checked={dockBrowserEnabled()}
+                          disabled={
+                            isLocalBrowserBusy() ||
+                            !desktop()?.localBrowser?.setDockEnabled
+                          }
+                          aria-label={t(msg("Dock browser inside Ditto"))}
+                          onChange={(checked) =>
+                            void handleToggleDockBrowser(checked)
+                          }
+                        />
+                      </div>
                       <div class="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={localBrowserBusy()}
+                          disabled={isLocalBrowserBusy()}
                           data-testid="local-browser-drawer-launch"
                           onClick={() => void handleLaunchLocalBrowser()}
                         >
@@ -1111,12 +1258,29 @@ const LocalComputerTabContent: Component = () => {
                           />
                           <T>Open Ditto Browser</T>
                         </Button>
+                        <Show
+                          when={
+                            localBrowserDockStatus()?.docked &&
+                            desktop()?.localBrowser?.dockUndock
+                          }
+                        >
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isLocalBrowserBusy()}
+                            data-testid="local-browser-drawer-undock"
+                            onClick={() => void handleUndockLocalBrowser()}
+                          >
+                            <T>Undock window</T>
+                          </Button>
+                        </Show>
                         <Show when={localBrowserStatus()?.running}>
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            disabled={localBrowserBusy()}
+                            disabled={isLocalBrowserBusy()}
                             onClick={() => void handleCloseLocalBrowser()}
                           >
                             <T>Close browser</T>
