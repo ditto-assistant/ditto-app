@@ -94,4 +94,29 @@ describe("createAndroidViewportKeyboardTracker", () => {
     expect(rotatedClosed.baselineReset).toBe(true)
     expect(rotatedClosed.baselineHeight).toBe(360)
   })
+
+  it("ignores a stale pre-rotation sample and preserves kb-open when rotated resize arrives", () => {
+    const tracker = createAndroidViewportKeyboardTracker(412, 915)
+    expect(tracker.update({ width: 412, height: 560 }).keyboardOpen).toBe(true)
+
+    // Orientation event arrives before visualViewport has updated from portrait width.
+    const stale = tracker.update({
+      width: 412,
+      height: 560,
+      orientationChanged: true,
+    })
+    expect(stale.keyboardOpen).toBe(true)
+    expect(stale.baselineReset).toBe(false)
+    expect(stale.baselineHeight).toBe(915)
+
+    // Subsequent visualViewport resize delivers rotated landscape dimensions with keyboard open.
+    const rotated = tracker.update({
+      width: 915,
+      height: 210,
+      orientationChanged: false,
+    })
+    expect(rotated.keyboardOpen).toBe(true)
+    expect(rotated.baselineReset).toBe(true)
+    expect(rotated.baselineHeight).toBe(412)
+  })
 })

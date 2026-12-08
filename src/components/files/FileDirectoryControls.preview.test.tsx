@@ -91,4 +91,30 @@ describe("FileDirectoryRow broken thumbnail recovery", () => {
       container.querySelector(".file-kind")?.classList.contains("has-preview")
     ).toBe(true)
   })
+
+  it("applies recorded thumbnail failures if the stability flag resolves to true after the error", async () => {
+    const { container } = render(() => (
+      <FileDirectoryRow
+        detail="Main Ditto · PNG · 24 KB"
+        icon="image"
+        kind="PNG"
+        previewURL="https://storage.example.com/early-broken-thumb.png"
+        title="Screenshot"
+        onClick={vi.fn()}
+      />
+    ))
+
+    // Error occurs before the async feature flag resolves.
+    fireEvent.error(container.querySelector("img")!)
+    expect(container.querySelector("img")).not.toBeNull()
+
+    // Once the flag resolves to true, the broken thumbnail falls back cleanly.
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    await waitFor(() => {
+      expect(container.querySelector("img")).toBeNull()
+      expect(
+        container.querySelector(".file-kind")?.classList.contains("has-preview")
+      ).toBe(false)
+    })
+  })
 })

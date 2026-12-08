@@ -23,7 +23,7 @@ export function useSafePreviewURL(
   }
 
   const markFailed = (url: string) => {
-    if (!enabled() || url !== rawURL()) return
+    if (url !== rawURL()) return
     setFailedURL(url)
   }
 

@@ -112,4 +112,39 @@ describe("ChatImageSlot", () => {
       )
     )
   })
+
+  it("revokes the recovered blob URL immediately if decoding the blob image fails", async () => {
+    apiMocks.readAgentArtifact.mockRejectedValueOnce(new Error("gone"))
+    apiMocks.fetchAgentArtifactContent.mockResolvedValueOnce({
+      blob: async () => new Blob(["corrupt-png"], { type: "image/png" }),
+    })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:bad-chat-image")
+    const revokeURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+
+    render(() => (
+      <ChatImageSlot
+        image={{
+          type: "image",
+          content: "https://storage.example.com/expired.png",
+          artifactId: "art-corrupt",
+        }}
+        alt="Corrupt"
+        onImageClick={vi.fn()}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe(
+        "blob:bad-chat-image"
+      )
+    )
+
+    fireEvent.error(screen.getByRole("img"))
+    await screen.findByTestId("chat-image-unavailable")
+    expect(revokeURL).toHaveBeenCalledWith("blob:bad-chat-image")
+  })
 })

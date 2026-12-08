@@ -165,8 +165,15 @@ function App() {
       const isKeyboardOpen = keyboardHeight > 150
       document.body.classList.toggle("kb-open", isKeyboardOpen)
     }
-    const handleAndroidKeyboard = () => updateAndroidKeyboard(false)
-    const handleAndroidOrientation = () => updateAndroidKeyboard(true)
+    let orientationPending = false
+    const handleAndroidKeyboard = () => {
+      const orientationChanged = orientationPending
+      orientationPending = false
+      updateAndroidKeyboard(orientationChanged)
+    }
+    const handleAndroidOrientation = () => {
+      orientationPending = true
+    }
     if (isAndroid) {
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
       window.addEventListener("orientationchange", handleAndroidOrientation)

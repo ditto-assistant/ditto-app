@@ -56,9 +56,9 @@ export function nextJumpToLatestVisible(
   if (input.currentlyVisible) {
     return true
   }
-  const threshold = jumpLatestShowThresholdPx(
-    input.clientHeight,
-    input.isStreaming
+  const threshold = Math.min(
+    jumpLatestShowThresholdPx(input.clientHeight, input.isStreaming),
+    input.maxScroll
   )
   return input.fromLatest >= threshold
 }

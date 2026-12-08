@@ -255,4 +255,47 @@ describe("RecoverableArtifactImagePreview", () => {
     )
     expect(recoveryMocks.fetchAgentArtifactContent).not.toHaveBeenCalled()
   })
+
+  it("hides the broken image while authenticated recovery and retry are pending", async () => {
+    let resolveRetry!: (value: { blob: () => Promise<Blob> }) => void
+    recoveryMocks.fetchAgentArtifactContent
+      .mockRejectedValueOnce(new Error("transient 503"))
+      .mockReturnValueOnce(
+        new Promise<{ blob: () => Promise<Blob> }>((resolve) => {
+          resolveRetry = resolve
+        })
+      )
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:retry-ok")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+
+    render(() => (
+      <RecoverableArtifactImagePreview
+        artifact={makeArtifact({
+          previewURL: "https://storage.example.com/broken.png",
+          downloadURL: "",
+        })}
+        onOpenImage={vi.fn()}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+    const retryBtn = await screen.findByRole("button", {
+      name: "Retry preview",
+    })
+    fireEvent.click(retryBtn)
+
+    // While retry is in flight, neither the broken <img> nor the terminal unavailable state is shown.
+    await screen.findByTestId("artifact-image-preview-recovering")
+    expect(screen.queryByRole("img")).toBeNull()
+    expect(
+      screen.queryByTestId("artifact-image-preview-unavailable")
+    ).toBeNull()
+
+    resolveRetry({
+      blob: async () => new Blob(["png-bytes"], { type: "image/png" }),
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe("blob:retry-ok")
+    )
+  })
 })

@@ -410,4 +410,41 @@ describe("ChatScroller", () => {
     fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 170 }] })
     await waitFor(() => expect(approach).toHaveBeenCalledTimes(2))
   })
+
+  it("refreshes older-history intent during a continuous Android drag longer than 3 seconds", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    let now = 1000
+    vi.spyOn(performance, "now").mockImplementation(() => now)
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: -1000 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    fireEvent.touchStart(view, { touches: [{ clientX: 100, clientY: 100 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 120 }] })
+
+    // More than 3 seconds pass while the user keeps dragging toward older messages.
+    now = 5000
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 150 }] })
+    view.scrollTop = -3600
+    fireEvent.scroll(view)
+
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+  })
 })

@@ -124,8 +124,10 @@ export function RecoverableArtifactImagePreview(
   }
 
   const handleImageError = (failedSrc: string) => {
+    if (status() === "recovering") return
     if (failedSrc !== activeURL()) return
     if (recoveredURL()) {
+      revokeObjectURL()
       setStatus("error")
       return
     }
@@ -157,21 +159,34 @@ export function RecoverableArtifactImagePreview(
   return (
     <div class="media-preview">
       <Show
-        when={status() !== "error" ? activeURL() : false}
+        when={status() === "ready" ? activeURL() : false}
         keyed
         fallback={
-          <div
-            class="flex flex-col items-center justify-center gap-3 p-6 text-center"
-            role="status"
-            data-testid="artifact-image-preview-unavailable"
+          <Show
+            when={status() === "recovering"}
+            fallback={
+              <div
+                class="flex flex-col items-center justify-center gap-3 p-6 text-center"
+                role="status"
+                data-testid="artifact-image-preview-unavailable"
+              >
+                <p class="text-sm font-medium text-foreground">
+                  <T>Image preview unavailable</T>
+                </p>
+                <Button size="sm" variant="outline" onClick={handleRetry}>
+                  {t(msg("Retry preview"))}
+                </Button>
+              </div>
+            }
           >
-            <p class="text-sm font-medium text-foreground">
-              <T>Image preview unavailable</T>
-            </p>
-            <Button size="sm" variant="outline" onClick={handleRetry}>
-              {t(msg("Retry preview"))}
-            </Button>
-          </div>
+            <div
+              class="flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground"
+              role="status"
+              data-testid="artifact-image-preview-recovering"
+            >
+              <T>Recovering image preview...</T>
+            </div>
+          </Show>
         }
       >
         {(src) => (

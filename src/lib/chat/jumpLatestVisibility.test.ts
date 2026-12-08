@@ -102,4 +102,18 @@ describe("nextJumpToLatestVisible", () => {
       })
     ).toBe(false)
   })
+
+  it("clamps the show threshold to maxScroll on short scrollable feeds", () => {
+    // Streaming threshold for an 800px viewport is 200px, but maxScroll is 150px.
+    // Reaching the top of the short feed must still reveal the pill.
+    expect(
+      nextJumpToLatestVisible({
+        currentlyVisible: false,
+        fromLatest: 150,
+        maxScroll: 150,
+        clientHeight: 800,
+        isStreaming: true,
+      })
+    ).toBe(true)
+  })
 })

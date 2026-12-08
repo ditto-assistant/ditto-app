@@ -78,6 +78,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
   )
 
   const handleError = (failedSrc: string) => {
+    if (status() === "recovering") return
     if (failedSrc !== activeSrc()) return
     const artifactId = props.image.artifactId
     if (!artifactId) {
@@ -85,6 +86,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
       return
     }
     if (recoveryStage === "authenticated-blob") {
+      revokeObjectURL()
       setStatus("error")
       return
     }
@@ -138,24 +140,37 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
 
   return (
     <Show
-      when={status() !== "error" ? activeSrc() : false}
+      when={status() === "ready" ? activeSrc() : false}
       keyed
       fallback={
-        <button
-          type="button"
-          class="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
-          data-testid="chat-image-unavailable"
-          aria-label={t(msg("Image preview unavailable"))}
-          onClick={(event) => {
-            event.stopPropagation()
-            props.onImageClick(props.image)
-          }}
+        <Show
+          when={status() === "recovering"}
+          fallback={
+            <button
+              type="button"
+              class="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
+              data-testid="chat-image-unavailable"
+              aria-label={t(msg("Image preview unavailable"))}
+              onClick={(event) => {
+                event.stopPropagation()
+                props.onImageClick(props.image)
+              }}
+            >
+              <ImageIcon class="h-5 w-5 opacity-70" aria-hidden="true" />
+              <span>
+                <T>Image preview unavailable</T>
+              </span>
+            </button>
+          }
         >
-          <ImageIcon class="h-5 w-5 opacity-70" aria-hidden="true" />
-          <span>
-            <T>Image preview unavailable</T>
-          </span>
-        </button>
+          <div
+            class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-muted-foreground"
+            role="status"
+            data-testid="chat-image-recovering"
+          >
+            <T>Recovering image preview...</T>
+          </div>
+        </Show>
       }
     >
       {(src) => (

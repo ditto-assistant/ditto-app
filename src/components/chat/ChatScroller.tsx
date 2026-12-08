@@ -227,6 +227,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
         const stepY = touch.clientY - lastY
         const stepX = touch.clientX - lastX
         if (stepY > 8 && Math.abs(stepY) > Math.abs(stepX)) {
+          olderIntentUntil = performance.now() + 3000
           if (!olderIntentNoted) {
             noteOlderIntent()
             olderIntentNoted = true

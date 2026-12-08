@@ -61,22 +61,31 @@ export function createAndroidViewportKeyboardTracker(
         baselineWidth > 0 &&
         Math.abs(width - baselineWidth) > ANDROID_VIEWPORT_WIDTH_RESET_PX
 
-      if (
-        sample.orientationChanged ||
+      // If `orientationChanged` is reported before visualViewport updates its
+      // width, do not reset the baseline to the stale pre-rotation dimensions.
+      const rotated =
         widthShifted ||
         baselineHeight <= 0 ||
-        (baselineWidth <= 0 && width > 0)
-      ) {
+        (baselineWidth <= 0 && width > 0) ||
+        (sample.orientationChanged && baselineWidth <= 0)
+
+      if (rotated) {
         const prevBaselineWidth = baselineWidth
+        const prevBaselineHeight = baselineHeight
         const wasKeyboardOpen = lastKeyboardOpen
         if (width > 0) baselineWidth = width
         // When rotating 90 degrees with the soft keyboard still open, the new
-        // no-keyboard full height is close to the previous viewport width. If
-        // the post-rotation height is still more than the keyboard threshold
-        // below that swapped axis, keep the rotated baseline and kb-open state
-        // so the home hero does not expand behind the open keyboard.
+        // no-keyboard full height is close to the previous viewport width and
+        // the new width is close to the previous baseline height. Preserve
+        // kb-open until the keyboard actually closes.
+        const isAxisSwap =
+          sample.orientationChanged === true ||
+          (prevBaselineHeight > 0 &&
+            width > 0 &&
+            Math.abs(width - prevBaselineHeight) <=
+              ANDROID_KEYBOARD_THRESHOLD_PX)
         if (
-          sample.orientationChanged &&
+          isAxisSwap &&
           wasKeyboardOpen &&
           prevBaselineWidth > 0 &&
           prevBaselineWidth - height > ANDROID_KEYBOARD_THRESHOLD_PX

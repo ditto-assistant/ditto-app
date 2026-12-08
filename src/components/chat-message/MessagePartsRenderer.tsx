@@ -4667,6 +4667,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts={parts}
       keyPrefix={`${props.keyPrefix}-feed-detail`}
       genUIEnabled={props.genUIEnabled}
+      kgID={imageRecoveryKgID()}
+      agentId={imageRecoveryAgentId()}
     />
   )
   const renderFeedEarlierParts = (parts: ContentV2[]) => (
@@ -4674,6 +4676,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts={parts}
       keyPrefix={`${props.keyPrefix}-earlier-${parts[0]?.index ?? 0}`}
       genUIEnabled={props.genUIEnabled}
+      kgID={imageRecoveryKgID()}
+      agentId={imageRecoveryAgentId()}
       compactAssistant={props.compactAssistant}
       // Earlier parts of a chat reply are still the reply: tool detail stays
       // hidden there too (FB-113).
