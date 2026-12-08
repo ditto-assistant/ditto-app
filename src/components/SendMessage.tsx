@@ -325,12 +325,16 @@ import {
 } from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
+  type AgentMemorySettings,
   type ChatAppRecallPreference,
   pruneChatAppRecallPreference,
+  readAgentMemorySettings,
   readChatAppRecallPreference,
+  readMemoryRecallPreference,
   selectedChatAppProviders,
   toggleChatAppProvider,
   writeChatAppRecallPreference,
+  writeMemoryRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import {
@@ -403,12 +407,13 @@ import {
 } from "@/components/composer/AttachmentUploadStatus"
 import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
+import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import {
-  ComposerDesktopContextControls,
+  ComposerDesktopInlineModelControl,
   ComposerMobileControlsSheet,
-  ComposerMobilePrimaryControls,
+  ComposerMobileInlineModelTrigger,
   ComposerRecallMenuItems,
-  formatMobileControlsAttachSummary,
+  formatAgentMemorySettingsSummary,
 } from "@/components/composer/ComposerModelMemoryControls"
 import {
   captureComposerMorph,
@@ -786,30 +791,6 @@ const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 // and search: about 128px of sheet plus the 72px it keeps clear of the top bar.
 const MIN_MOBILE_PICKER_ROOM_PX = 200
 
-// Drops the click a touch tap sends after its pointerup, when the pointerup
-// already acted and moved something new under the finger. Only a click at
-// that tap's point counts, so a tap that sends no click cannot cost the next,
-// unrelated one.
-function swallowTapClick(
-  tap: { clientX: number; clientY: number },
-  windowMs = 400
-): void {
-  const stop = (event: MouseEvent) => {
-    if (
-      Math.abs(event.clientX - tap.clientX) > 10 ||
-      Math.abs(event.clientY - tap.clientY) > 10
-    )
-      return
-    event.preventDefault()
-    event.stopPropagation()
-    remove()
-  }
-  const remove = () =>
-    document.removeEventListener("click", stop, { capture: true })
-  document.addEventListener("click", stop, { capture: true })
-  setTimeout(remove, windowMs)
-}
-
 // The resolved env(safe-area-inset-top), which CSS custom properties cannot
 // resolve for script.
 function readSafeAreaTopPx(): number {
@@ -823,27 +804,10 @@ function readSafeAreaTopPx(): number {
   return inset
 }
 
-const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
 const MEMORY_RECALL_OFF_MESSAGE = msg(
   "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
 )
-
-function readMemoryRecallPreference(): boolean {
-  try {
-    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
-  } catch {
-    return true
-  }
-}
-
-function writeMemoryRecallPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
-  } catch {
-    // The current page can still honor the preference when storage is blocked.
-  }
-}
 
 /**
  * Resolve when the server ACKS an enqueue for `clientMessageID` (its `message`
@@ -1064,8 +1028,6 @@ export default function SendMessage(props: SendMessageProps) {
       if (next !== preference) setChatAppRecallPreference(next)
     }
   )
-  const memorySourceProviders = (): string[] =>
-    memoryRecallEnabled() ? selectedChatAppProviders(chatAppRecall()) : []
   const toggleChatAppRecall = (provider: string, enabled: boolean): void => {
     setChatAppRecallPreference(
       toggleChatAppProvider(
@@ -3565,6 +3527,76 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  const composerAgentsEnabled = (): boolean =>
+    Boolean(authUser()?.uid) &&
+    !temporaryComposerActive() &&
+    !codeChromeActive()
+  const composerAgentsQuery = useChatAgents({
+    enabled: composerAgentsEnabled,
+  })
+  const composerAgentsPolicyUnavailable = createMemo(() => {
+    if (!composerAgentsEnabled()) return false
+    return queryData(composerAgentsQuery) === undefined
+  })
+  const activeChatAgent = createMemo(() => {
+    const agents = queryData(composerAgentsQuery)?.agents ?? []
+    const currentId = pendingAgentThread()?.agentId ?? activeAgentId()
+    if (!currentId || currentId === MAIN_SESSION_ID) {
+      return (
+        agents.find((agent) => agent.kind === "main") ??
+        agents.find((agent) => agent.id === MAIN_SESSION_ID) ??
+        null
+      )
+    }
+    return (
+      agents.find(
+        (agent) => agent.id === currentId || agent.mainThreadId === currentId
+      ) ?? null
+    )
+  })
+  const activeAgentHasServerMemory = createMemo(() => {
+    const meta = activeChatAgent()?.metadata
+    return Boolean(
+      meta &&
+      typeof meta.memory === "object" &&
+      meta.memory &&
+      !Array.isArray(meta.memory)
+    )
+  })
+  const activeAgentMemorySettings = createMemo<AgentMemorySettings>(() => {
+    // Fail closed while an enabled agents query has no settled policy (pending
+    // or failed) so a global opt-in cannot override an agent's disabled recall.
+    if (composerAgentsPolicyUnavailable()) {
+      return {
+        automaticRecall: false,
+        chatAppRecall: { mode: "none", providers: [] },
+      }
+    }
+    const agent = activeChatAgent()
+    if (agent && activeAgentHasServerMemory()) {
+      return readAgentMemorySettings(agent.metadata)
+    }
+    return {
+      automaticRecall: memoryRecallEnabled(),
+      chatAppRecall: chatAppRecall(),
+    }
+  })
+  const effectiveMemoryRecallEnabled = (): boolean =>
+    activeAgentMemorySettings().automaticRecall
+  const effectiveChatAppRecall = (): ChatAppRecallPreference =>
+    activeAgentMemorySettings().chatAppRecall
+  const memorySourceProviders = (): string[] =>
+    effectiveMemoryRecallEnabled()
+      ? selectedChatAppProviders(effectiveChatAppRecall())
+      : []
+  const openActiveAgentMemorySettings = (): void => {
+    const agent = activeChatAgent()
+    if (agent) {
+      openCustomizeAgentModal(agent)
+      return
+    }
+    composerSurfaces.openSettings("apps")
+  }
   const composerScopeKey = (): string =>
     JSON.stringify([
       authUser()?.uid ?? "",
@@ -3904,24 +3936,13 @@ export default function SendMessage(props: SendMessageProps) {
   // "blocked" is the out-of-usage state: the composer's controls are swapped
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
-  // Which panel the deck shows at rest: the context chips while the
-  // composer is in use, else nothing.
+  // Which panel the deck shows at rest: only Ditto Code's workspace chip uses
+  // the deck. Chat model/reasoning controls live inline inside the single-row
+  // composer pill with zero focus/blur expand or collapse.
   const composerDeckPanel = createMemo<"idle" | "context" | "blocked">(() => {
     if (showUsageLimitCard()) return "blocked"
-    // Where a code task works is part of the task, not an option behind a
-    // focus: the workspace chip stays on the deck in Code mode.
     if (codeComposerActive()) return "context"
-    // On a phone the context chips are the composer's own action row, beside
-    // Add (DITTO-2180), so they are always there.
-    if (!isDesktopViewport()) return "context"
-    return composerHasText() ||
-      isTextareaFocused() ||
-      isContextFocused() ||
-      isControlsMenuOpen() ||
-      isModelSwitchOpen() ||
-      isMobileModelPickerOpen()
-      ? "context"
-      : "idle"
+    return "idle"
   })
   // The composer's in-flow shape. Only this decides the composer's height,
   // and nothing a focus does changes it (DITTO-2108): the context chips a
@@ -7007,7 +7028,7 @@ export default function SendMessage(props: SendMessageProps) {
               metadata: queuedPromptMetadata(
                 input,
                 target.kgID,
-                !memoryRecallEnabled(),
+                !effectiveMemoryRecallEnabled(),
                 submittedGenUIAction,
                 surfaceContext,
                 memorySourceProviders(),
@@ -7106,7 +7127,7 @@ export default function SendMessage(props: SendMessageProps) {
             sessionId: targetThreadId,
             kgID: target.kgID,
             clientMessageID: interactiveClientMessageID,
-            skipMemories: memoryRecallEnabled() ? undefined : true,
+            skipMemories: effectiveMemoryRecallEnabled() ? undefined : true,
             omitLegacyToolStream:
               !submittedCodeThreadID &&
               chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY),
@@ -8842,7 +8863,7 @@ export default function SendMessage(props: SendMessageProps) {
     selection: promptSelection,
     composing: promptComposing,
     newThread: () => !!pendingAgentThread(),
-    skipMemories: () => !memoryRecallEnabled(),
+    skipMemories: () => !effectiveMemoryRecallEnabled(),
     memorySourceProviders,
   })
   const pixelEmoteSessionId = () =>
@@ -9469,42 +9490,6 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
-  const contextPointerStarts = new Map<
-    number,
-    { clientX: number; clientY: number }
-  >()
-  const preserveComposerContextFocus = (
-    event: PointerEvent & { currentTarget: HTMLButtonElement }
-  ): void => {
-    if (event.button !== 0) return
-
-    // These controls live in a shelf whose visibility follows textarea focus.
-    // Moving focus on pointer-down collapses and disables the shelf before the
-    // pointer-up click can land. Keep an already-focused composer focused;
-    // keyboard navigation still gives the controls normal focus semantics.
-    if (document.activeElement === textAreaRef) event.preventDefault()
-    contextPointerStarts.set(event.pointerId, {
-      clientX: event.clientX,
-      clientY: event.clientY,
-    })
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    vibrateLight()
-  }
-  const completeComposerContextTap = (event: PointerEvent): boolean => {
-    const start = contextPointerStarts.get(event.pointerId)
-    contextPointerStarts.delete(event.pointerId)
-    if (!start) return false
-
-    return (
-      Math.hypot(
-        event.clientX - start.clientX,
-        event.clientY - start.clientY
-      ) <= 12
-    )
-  }
-  const cancelComposerContextTap = (event: PointerEvent): void => {
-    contextPointerStarts.delete(event.pointerId)
-  }
 
   // A factory: call it here, under the composer's owner, so the floating Live
   // orb measures this composer and lifts above Send (DITTO-1356, FB-3).
@@ -10390,149 +10375,26 @@ export default function SendMessage(props: SendMessageProps) {
                     data-platform={isDesktopViewport() ? "desktop" : "mobile"}
                     aria-hidden={composerLayout() === "idle" ? "true" : "false"}
                   >
-                    <div
-                      class="composer-deck-panel composer-context-panel"
-                      data-active={isContextPanelVisible() ? "true" : "false"}
-                      aria-hidden={!isContextPanelVisible() ? "true" : "false"}
-                      onFocusIn={() => setIsContextFocused(true)}
-                      onFocusOut={(event) => {
-                        const panel = event.currentTarget
-                        requestAnimationFrame(() =>
-                          setIsContextFocused(
-                            panel.contains(document.activeElement)
-                          )
-                        )
-                      }}
-                    >
-                      <Show
-                        when={!codeChromeActive()}
-                        fallback={
-                          <Show when={codeComposerActive()}>
-                            <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
-                          </Show>
+                    <Show when={codeComposerActive()}>
+                      <div
+                        class="composer-deck-panel composer-context-panel"
+                        data-active={isContextPanelVisible() ? "true" : "false"}
+                        aria-hidden={
+                          !isContextPanelVisible() ? "true" : "false"
                         }
+                        onFocusIn={() => setIsContextFocused(true)}
+                        onFocusOut={(event) => {
+                          const panel = event.currentTarget
+                          requestAnimationFrame(() =>
+                            setIsContextFocused(
+                              panel.contains(document.activeElement)
+                            )
+                          )
+                        }}
                       >
-                        <Show
-                          when={isDesktopViewport()}
-                          fallback={
-                            <ComposerMobilePrimaryControls
-                              isContextPanelVisible={isContextPanelVisible}
-                              isUploading={isUploading}
-                              isMobileModelPickerOpen={isMobileModelPickerOpen}
-                              isMobileControlsSheetOpen={
-                                isMobileControlsSheetOpen
-                              }
-                              modelTriggerRef={(el) => {
-                                modelContextTriggerRef = el
-                              }}
-                              controlsTriggerRef={(el) => {
-                                mobileControlsTriggerRef = el
-                              }}
-                              modelIcon={() =>
-                                getModelIcon(
-                                  currentModelDisplayName(),
-                                  currentModelDetails()?.provider as
-                                    | Vendor
-                                    | undefined,
-                                  "size-4",
-                                  currentModelName()
-                                ) ?? <Bot class="size-4" />
-                              }
-                              modelDisplayLabel={() =>
-                                fusionActive()
-                                  ? `Fusion · ${fusion.count()}`
-                                  : currentModelDisplayName()
-                              }
-                              modelAriaLabel={() =>
-                                `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
-                              }
-                              switchModelKeyShortcuts={() =>
-                                shortcutAriaKeyShortcuts(
-                                  keyboardShortcut("switch-model"),
-                                  isMac
-                                )
-                              }
-                              fusionActive={fusionActive}
-                              availableReasoningLevels={
-                                availableReasoningLevels
-                              }
-                              currentReasoningEffort={currentReasoningEffort}
-                              currentReasoningLabel={currentReasoningLabel}
-                              memoryRecallEnabled={memoryRecallEnabled}
-                              chatApps={chatApps}
-                              chatAppRecall={chatAppRecall}
-                              onToggleModelPicker={toggleMobileModelPicker}
-                              onToggleControlsSheet={toggleMobileControlsSheet}
-                              onPreserveFocus={preserveComposerContextFocus}
-                              onCompleteTap={completeComposerContextTap}
-                              onCancelTap={cancelComposerContextTap}
-                              onSwallowTapClick={swallowTapClick}
-                            />
-                          }
-                        >
-                          <ComposerDesktopContextControls
-                            isContextPanelVisible={isContextPanelVisible}
-                            isUploading={isUploading}
-                            isModelSwitchOpen={isModelSwitchOpen}
-                            isOptionsMenuOpen={() =>
-                              isControlsMenuOpen() && isDesktopViewport()
-                            }
-                            onOptionsMenuOpenChange={setIsControlsMenuOpen}
-                            onOptionsMenuEscape={() =>
-                              setIsContextFocused(true)
-                            }
-                            modelTriggerRef={(el) => {
-                              modelContextTriggerRef = el
-                            }}
-                            modelIcon={() =>
-                              getModelIcon(
-                                currentModelDisplayName(),
-                                currentModelDetails()?.provider as
-                                  | Vendor
-                                  | undefined,
-                                "size-4",
-                                currentModelName()
-                              ) ?? <Bot class="size-4" />
-                            }
-                            modelDisplayLabel={() =>
-                              fusionActive()
-                                ? `Fusion · ${fusion.count()}`
-                                : currentModelDisplayName()
-                            }
-                            modelAriaLabel={() =>
-                              `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
-                            }
-                            switchModelKeyShortcuts={() =>
-                              shortcutAriaKeyShortcuts(
-                                keyboardShortcut("switch-model"),
-                                isMac
-                              )
-                            }
-                            switchModelShortcutLabel={() =>
-                              shortcutDisplayParts(
-                                keyboardShortcut("switch-model"),
-                                isMac
-                              ).join(isMac ? "" : "+")
-                            }
-                            onOpenModelSwitch={openComposerModelSwitch}
-                            fusionActive={fusionActive}
-                            availableReasoningLevels={availableReasoningLevels}
-                            currentReasoningEffort={currentReasoningEffort}
-                            currentReasoningLabel={currentReasoningLabel}
-                            onReasoningEffortChange={updateReasoningEffort}
-                            memoryRecallEnabled={memoryRecallEnabled}
-                            memoryRecallOnHint={t(MEMORY_RECALL_ON_MESSAGE)}
-                            memoryRecallOffHint={t(MEMORY_RECALL_OFF_MESSAGE)}
-                            onRecallEnabledChange={setRecallEnabled}
-                            chatApps={chatApps}
-                            chatAppRecall={chatAppRecall}
-                            onChatAppRecallChange={setChatAppRecallPreference}
-                            onToggleChatApp={toggleChatAppRecall}
-                            onVibrateLight={vibrateLight}
-                          />
-                        </Show>
-                      </Show>
-                    </div>
+                        <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
+                      </div>
+                    </Show>
 
                     <ComposerMobileControlsSheet
                       isOpen={isMobileControlsSheetOpen}
@@ -10561,12 +10423,8 @@ export default function SendMessage(props: SendMessageProps) {
                       availableReasoningLevels={availableReasoningLevels}
                       currentReasoningEffort={currentReasoningEffort}
                       onReasoningEffortChange={updateReasoningEffort}
-                      memoryRecallEnabled={memoryRecallEnabled}
-                      onRecallEnabledChange={setRecallEnabled}
-                      chatApps={chatApps}
-                      chatAppRecall={chatAppRecall}
-                      onChatAppRecallChange={setChatAppRecallPreference}
-                      onToggleChatApp={toggleChatAppRecall}
+                      agentMemorySettings={activeAgentMemorySettings}
+                      onOpenAgentMemorySettings={openActiveAgentMemorySettings}
                     />
 
                     <div
@@ -10804,21 +10662,29 @@ export default function SendMessage(props: SendMessageProps) {
                               >
                                 <BrandIcon name="sliders" />
                                 <span>
-                                  <T>Memory & reasoning</T>
+                                  <T>Model &amp; reasoning</T>
                                 </span>
                                 <span class="composer-menu-value">
-                                  {formatMobileControlsAttachSummary(
-                                    {
-                                      reasoningEffort: currentReasoningEffort(),
-                                      reasoningLabel: currentReasoningLabel(),
-                                      hasReasoningLevels:
-                                        availableReasoningLevels().length > 0,
-                                      fusionActive: fusionActive(),
-                                      memoryRecallEnabled:
-                                        memoryRecallEnabled(),
-                                      chatAppRecall: chatAppRecall(),
-                                      chatApps: chatApps(),
-                                    },
+                                  {currentReasoningEffort()
+                                    ? currentReasoningLabel()
+                                    : t(msg("Auto"))}
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                data-testid="composer-attach-agent-memory-item"
+                                onSelect={() => {
+                                  compactAttachAction =
+                                    openActiveAgentMemorySettings
+                                }}
+                                class="composer-menu-item"
+                              >
+                                <Brain class="brand-icon" aria-hidden="true" />
+                                <span>
+                                  <T>Agent memory &amp; apps</T>
+                                </span>
+                                <span class="composer-menu-value">
+                                  {formatAgentMemorySettingsSummary(
+                                    activeAgentMemorySettings(),
                                     t
                                   )}
                                 </span>
@@ -10949,7 +10815,12 @@ export default function SendMessage(props: SendMessageProps) {
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
                       <Show
-                        when={!codeChromeActive() && !compactMobileComposer()}
+                        when={
+                          !codeChromeActive() &&
+                          !compactMobileComposer() &&
+                          !activeAgentHasServerMemory() &&
+                          !composerAgentsPolicyUnavailable()
+                        }
                       >
                         <div>
                           <DropdownMenu placement="top-end">
@@ -11103,6 +10974,111 @@ export default function SendMessage(props: SendMessageProps) {
                         class="composer-trailing-group"
                         data-testid="composer-trailing-group"
                       >
+                        <Show when={!codeChromeActive()}>
+                          <Show
+                            when={isDesktopViewport()}
+                            fallback={
+                              <ComposerMobileInlineModelTrigger
+                                isUploading={isUploading}
+                                isControlsSheetOpen={isMobileControlsSheetOpen}
+                                triggerRef={(el) => {
+                                  modelContextTriggerRef = el
+                                  mobileControlsTriggerRef = el
+                                }}
+                                modelIcon={() =>
+                                  getModelIcon(
+                                    currentModelDisplayName(),
+                                    currentModelDetails()?.provider as
+                                      | Vendor
+                                      | undefined,
+                                    "size-4",
+                                    currentModelName()
+                                  ) ?? <Bot class="size-4" />
+                                }
+                                modelDisplayLabel={() =>
+                                  fusionActive()
+                                    ? `Fusion · ${fusion.count()}`
+                                    : currentModelDisplayName()
+                                }
+                                modelAriaLabel={() =>
+                                  `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
+                                }
+                                switchModelKeyShortcuts={() =>
+                                  shortcutAriaKeyShortcuts(
+                                    keyboardShortcut("switch-model"),
+                                    isMac
+                                  )
+                                }
+                                fusionActive={fusionActive}
+                                availableReasoningLevels={
+                                  availableReasoningLevels
+                                }
+                                currentReasoningEffort={currentReasoningEffort}
+                                currentReasoningLabel={currentReasoningLabel}
+                                agentMemorySettings={activeAgentMemorySettings}
+                                onToggleControlsSheet={
+                                  toggleMobileControlsSheet
+                                }
+                                onVibrateLight={vibrateLight}
+                              />
+                            }
+                          >
+                            <ComposerDesktopInlineModelControl
+                              isUploading={isUploading}
+                              isMenuOpen={() =>
+                                isControlsMenuOpen() && isDesktopViewport()
+                              }
+                              onMenuOpenChange={setIsControlsMenuOpen}
+                              modelTriggerRef={(el) => {
+                                modelContextTriggerRef = el
+                              }}
+                              modelIcon={() =>
+                                getModelIcon(
+                                  currentModelDisplayName(),
+                                  currentModelDetails()?.provider as
+                                    | Vendor
+                                    | undefined,
+                                  "size-4",
+                                  currentModelName()
+                                ) ?? <Bot class="size-4" />
+                              }
+                              modelDisplayLabel={() =>
+                                fusionActive()
+                                  ? `Fusion · ${fusion.count()}`
+                                  : currentModelDisplayName()
+                              }
+                              modelAriaLabel={() =>
+                                `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
+                              }
+                              switchModelKeyShortcuts={() =>
+                                shortcutAriaKeyShortcuts(
+                                  keyboardShortcut("switch-model"),
+                                  isMac
+                                )
+                              }
+                              switchModelShortcutLabel={() =>
+                                shortcutDisplayParts(
+                                  keyboardShortcut("switch-model"),
+                                  isMac
+                                ).join(isMac ? "" : "+")
+                              }
+                              onOpenModelSwitch={openComposerModelSwitch}
+                              fusionActive={fusionActive}
+                              availableReasoningLevels={
+                                availableReasoningLevels
+                              }
+                              currentReasoningEffort={currentReasoningEffort}
+                              currentReasoningLabel={currentReasoningLabel}
+                              onReasoningEffortChange={updateReasoningEffort}
+                              agentMemorySettings={activeAgentMemorySettings}
+                              onOpenAgentMemorySettings={
+                                openActiveAgentMemorySettings
+                              }
+                              onVibrateLight={vibrateLight}
+                            />
+                          </Show>
+                        </Show>
+
                         <Show when={showDictationButton()}>
                           <Tooltip>
                             <TooltipTrigger

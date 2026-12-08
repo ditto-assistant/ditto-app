@@ -5,6 +5,115 @@ export interface ChatAppRecallPreference {
   providers: string[]
 }
 
+export interface AgentMemorySettings {
+  automaticRecall: boolean
+  chatAppRecall: ChatAppRecallPreference
+}
+
+export const DEFAULT_AGENT_MEMORY_SETTINGS: AgentMemorySettings = {
+  automaticRecall: true,
+  chatAppRecall: { mode: "none", providers: [] },
+}
+
+export function normalizeAgentMemorySettings(
+  input: Partial<AgentMemorySettings> | null | undefined
+): AgentMemorySettings {
+  const automaticRecall =
+    typeof input?.automaticRecall === "boolean" ? input.automaticRecall : true
+  const rawRecall = input?.chatAppRecall
+  if (rawRecall?.mode === "all") {
+    return {
+      automaticRecall,
+      chatAppRecall: { mode: "all", providers: [] },
+    }
+  }
+  if (rawRecall?.mode === "custom" && Array.isArray(rawRecall.providers)) {
+    const providers = [
+      ...new Set(
+        rawRecall.providers
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    ].sort()
+    if (providers.length > 0) {
+      return {
+        automaticRecall,
+        chatAppRecall: { mode: "custom", providers },
+      }
+    }
+  }
+  return {
+    automaticRecall,
+    chatAppRecall: { mode: "none", providers: [] },
+  }
+}
+
+export function hasServerAgentMemorySettings(
+  metadata: Record<string, unknown> | null | undefined
+): boolean {
+  const raw = metadata?.memory
+  return Boolean(raw && typeof raw === "object" && !Array.isArray(raw))
+}
+
+export function readAgentMemorySettings(
+  metadata: Record<string, unknown> | null | undefined
+): AgentMemorySettings {
+  if (!hasServerAgentMemorySettings(metadata)) {
+    return {
+      automaticRecall: DEFAULT_AGENT_MEMORY_SETTINGS.automaticRecall,
+      chatAppRecall: { mode: "none", providers: [] },
+    }
+  }
+  return normalizeAgentMemorySettings(
+    metadata?.memory as Partial<AgentMemorySettings>
+  )
+}
+
+export function resolveAgentMemorySettings(
+  metadata: Record<string, unknown> | null | undefined,
+  legacyFallback?: Partial<AgentMemorySettings>
+): AgentMemorySettings {
+  if (hasServerAgentMemorySettings(metadata)) {
+    return readAgentMemorySettings(metadata)
+  }
+  return normalizeAgentMemorySettings(legacyFallback)
+}
+
+export function agentMemorySettingsEqual(
+  a: AgentMemorySettings,
+  b: AgentMemorySettings
+): boolean {
+  const na = normalizeAgentMemorySettings(a)
+  const nb = normalizeAgentMemorySettings(b)
+  return (
+    na.automaticRecall === nb.automaticRecall &&
+    na.chatAppRecall.mode === nb.chatAppRecall.mode &&
+    na.chatAppRecall.providers.length === nb.chatAppRecall.providers.length &&
+    na.chatAppRecall.providers.every(
+      (provider, index) => provider === nb.chatAppRecall.providers[index]
+    )
+  )
+}
+
+export const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+
+export function readMemoryRecallPreference(): boolean {
+  try {
+    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
+  } catch {
+    return true
+  }
+}
+
+export function writeMemoryRecallPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
+  } catch {
+    // The current page can still honor the preference when storage is blocked.
+  }
+}
+
 export const CHAT_APP_RECALL_STORAGE_KEY = "ditto-memory-chat-apps"
 
 export function readChatAppRecallPreference(): ChatAppRecallPreference {

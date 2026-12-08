@@ -3,16 +3,20 @@ import { createContext, createSignal, flush, omit, useContext } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type ChatAppRecallOption,
-  ComposerDesktopContextControls,
+  ComposerDesktopInlineModelControl,
   ComposerMobileControlsSheet,
-  ComposerMobilePrimaryControls,
+  ComposerMobileInlineModelTrigger,
   type ComposerReasoningLevel,
+  formatAgentMemorySettingsSummary,
   formatChatAppRecallSummary,
-  formatMobileControlsAttachSummary,
-  formatOptionsTriggerSummary,
-  hasActiveControlOverrides,
+  formatInlineModelChipLabel,
+  hasInlineModelOverrides,
 } from "./ComposerModelMemoryControls"
-import type { ChatAppRecallPreference } from "@/lib/memorySourcePreferences"
+import { AgentMemorySettingsFields } from "@/components/agents/AgentMemorySettingsFields"
+import {
+  type AgentMemorySettings,
+  DEFAULT_AGENT_MEMORY_SETTINGS,
+} from "@/lib/memorySourcePreferences"
 import type { ReasoningEffort } from "@/types/llm"
 
 const RadioGroupValueContext = createContext<() => string | undefined>(
@@ -141,28 +145,35 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   ),
 }))
 
-const identityT = (
-  message: { id?: string; message?: string } | string,
-  values?: Record<string, string | number>
-) => {
-  let text =
-    typeof message === "string"
-      ? message
-      : (message.message ?? message.id ?? "")
-  if (values) {
-    for (const [key, value] of Object.entries(values)) {
-      text = text.replaceAll(`{{${key}}}`, String(value))
-    }
-  }
-  return text
-}
+vi.mock("@/components/ui/switch", () => ({
+  Switch: (props: {
+    checked?: boolean
+    disabled?: boolean
+    "aria-label"?: string
+    onChange?: (next: boolean) => void
+  }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-label={props["aria-label"]}
+      aria-checked={props.checked ? "true" : "false"}
+      disabled={props.disabled}
+      onClick={() => props.onChange?.(!props.checked)}
+    />
+  ),
+}))
 
-const SAMPLE_CHAT_APPS: readonly ChatAppRecallOption[] = [
+const identityT = (template: string, vars?: Record<string, unknown>) =>
+  template.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
+    String(vars?.[key] ?? "")
+  )
+
+const SAMPLE_CHAT_APPS: ChatAppRecallOption[] = [
   { provider: "telegram", label: "Telegram", logoKey: "telegram" },
   { provider: "slack", label: "Slack", logoKey: "slack" },
 ]
 
-const SAMPLE_REASONING_LEVELS: readonly ComposerReasoningLevel[] = [
+const SAMPLE_REASONING_LEVELS: ComposerReasoningLevel[] = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Med" },
   { value: "high", label: "High" },
@@ -172,64 +183,39 @@ afterEach(() => {
   cleanup()
 })
 
-describe("ComposerModelMemoryControls helpers", () => {
-  it("keeps desktop options trigger quiet at defaults and surfaces non-default overrides", () => {
+describe("ComposerModelMemoryControls Option C helpers", () => {
+  it("keeps the inline model chip quiet at defaults and surfaces active overrides", () => {
     const base = {
+      modelDisplayLabel: "Claude Sonnet 4",
       reasoningEffort: "" as ReasoningEffort,
       reasoningLabel: "Auto",
       hasReasoningLevels: true,
       fusionActive: false,
       memoryRecallEnabled: true,
-      chatAppRecall: { mode: "none", providers: [] } as ChatAppRecallPreference,
-      chatApps: SAMPLE_CHAT_APPS,
     }
-
-    expect(formatOptionsTriggerSummary(base, identityT as any)).toBe("")
-    expect(hasActiveControlOverrides(base)).toBe(false)
-
-    expect(
-      formatOptionsTriggerSummary(
-        { ...base, reasoningEffort: "high", reasoningLabel: "High" },
-        identityT as any
-      )
-    ).toBe("High")
+    expect(formatInlineModelChipLabel(base)).toBe("Claude Sonnet 4")
+    expect(hasInlineModelOverrides(base)).toBe(false)
 
     expect(
-      formatOptionsTriggerSummary(
-        {
-          ...base,
-          reasoningEffort: "high",
-          reasoningLabel: "High",
-          chatAppRecall: { mode: "custom", providers: ["telegram", "slack"] },
-        },
-        identityT as any
-      )
-    ).toBe("High · +2 chats")
-
+      formatInlineModelChipLabel({
+        ...base,
+        reasoningEffort: "high",
+        reasoningLabel: "High",
+      })
+    ).toBe("Claude Sonnet 4 · High")
     expect(
-      formatOptionsTriggerSummary(
-        { ...base, chatAppRecall: { mode: "all", providers: [] } },
-        identityT as any
-      )
-    ).toBe("All chats")
-
-    expect(
-      hasActiveControlOverrides({ ...base, memoryRecallEnabled: false })
+      hasInlineModelOverrides({
+        ...base,
+        reasoningEffort: "high",
+        reasoningLabel: "High",
+      })
     ).toBe(true)
     expect(
-      formatMobileControlsAttachSummary(
-        {
-          ...base,
-          memoryRecallEnabled: false,
-          reasoningEffort: "high",
-          reasoningLabel: "High",
-        },
-        identityT as any
-      )
-    ).toBe("Memory off · High")
+      hasInlineModelOverrides({ ...base, memoryRecallEnabled: false })
+    ).toBe(true)
   })
 
-  it("summarizes cross-Space chat recall accurately", () => {
+  it("summarizes per-agent memory and cross-Space chat recall accurately", () => {
     expect(
       formatChatAppRecallSummary(
         { mode: "none", providers: [] },
@@ -238,51 +224,48 @@ describe("ComposerModelMemoryControls helpers", () => {
       )
     ).toBe("None connected")
     expect(
-      formatChatAppRecallSummary(
-        { mode: "none", providers: [] },
-        SAMPLE_CHAT_APPS,
+      formatAgentMemorySettingsSummary(
+        DEFAULT_AGENT_MEMORY_SETTINGS,
         identityT as any
       )
-    ).toBe("Off")
+    ).toBe("Recall on")
     expect(
-      formatChatAppRecallSummary(
-        { mode: "all", providers: [] },
-        SAMPLE_CHAT_APPS,
+      formatAgentMemorySettingsSummary(
+        {
+          automaticRecall: false,
+          chatAppRecall: { mode: "all", providers: [] },
+        },
         identityT as any
       )
-    ).toBe("All")
+    ).toBe("Recall off")
     expect(
-      formatChatAppRecallSummary(
-        { mode: "custom", providers: ["telegram"] },
-        SAMPLE_CHAT_APPS,
+      formatAgentMemorySettingsSummary(
+        {
+          automaticRecall: true,
+          chatAppRecall: { mode: "custom", providers: ["slack", "telegram"] },
+        },
         identityT as any
       )
-    ).toBe("1 active")
+    ).toBe("Recall on · 2 apps")
   })
 })
 
-describe("ComposerDesktopContextControls layout and interactions", () => {
-  it("renders inline primary controls (Memory toggle, Model button) plus one progressive-disclosure Options menu", () => {
-    const [memoryOn, setMemoryOn] = createSignal(true)
+describe("ComposerDesktopInlineModelControl (Option C single-row pill)", () => {
+  it("renders a single inline Model chip with no Memory button and one clean popover", () => {
     const [reasoning, setReasoning] = createSignal<ReasoningEffort>("")
-    const [chatAppRecall, setChatAppRecall] =
-      createSignal<ChatAppRecallPreference>({
-        mode: "none",
-        providers: [],
-      })
-    const [optionsOpen, setOptionsOpen] = createSignal(false)
+    const [agentMemory, setAgentMemory] = createSignal<AgentMemorySettings>(
+      DEFAULT_AGENT_MEMORY_SETTINGS
+    )
+    const [menuOpen, setMenuOpen] = createSignal(false)
     const onOpenModelSwitch = vi.fn()
-    const onToggleChatApp = vi.fn()
+    const onOpenAgentMemorySettings = vi.fn()
 
-    const { container, getByTestId } = render(() => (
-      <div class="composer-context-panel" data-platform="desktop">
-        <ComposerDesktopContextControls
-          isContextPanelVisible={() => true}
+    const { getByTestId, queryByTestId } = render(() => (
+      <div class="composer-trailing-group" data-platform="desktop">
+        <ComposerDesktopInlineModelControl
           isUploading={() => false}
-          isModelSwitchOpen={() => false}
-          isOptionsMenuOpen={optionsOpen}
-          onOptionsMenuOpenChange={setOptionsOpen}
-          onOptionsMenuEscape={vi.fn()}
+          isMenuOpen={menuOpen}
+          onMenuOpenChange={setMenuOpen}
           modelTriggerRef={vi.fn()}
           modelIcon={() => <span data-testid="model-icon" />}
           modelDisplayLabel={() => "Claude Sonnet 4"}
@@ -301,190 +284,125 @@ describe("ComposerDesktopContextControls layout and interactions", () => {
                 : "Auto"
           }
           onReasoningEffortChange={setReasoning}
-          memoryRecallEnabled={memoryOn}
-          memoryRecallOnHint="Automatic memory recall is on"
-          memoryRecallOffHint="Automatic recall is off"
-          onRecallEnabledChange={setMemoryOn}
-          chatApps={() => SAMPLE_CHAT_APPS}
-          chatAppRecall={chatAppRecall}
-          onChatAppRecallChange={setChatAppRecall}
-          onToggleChatApp={onToggleChatApp}
+          agentMemorySettings={agentMemory}
+          onOpenAgentMemorySettings={onOpenAgentMemorySettings}
           onVibrateLight={vi.fn()}
         />
       </div>
     ))
 
-    const memoryBtn = getByTestId("composer-desktop-memory-toggle")
     const modelBtn = getByTestId("composer-desktop-model-trigger")
-    const optionsBtn = getByTestId("composer-desktop-options-trigger")
-    const optionsMenu = getByTestId("composer-desktop-options-menu")
+    const menu = getByTestId("composer-desktop-options-menu")
 
-    // Structural snapshot of desktop primary controls and progressive-disclosure menu
+    // No standalone Memory button in the composer pill
+    expect(queryByTestId("composer-desktop-memory-toggle")).toBeNull()
+    expect(queryByTestId("composer-desktop-memory-off-dot")).toBeNull()
+
     expect({
-      primaryControls: [
-        {
-          testId: memoryBtn.getAttribute("data-testid"),
-          text: memoryBtn.textContent,
-          ariaPressed: memoryBtn.getAttribute("aria-pressed"),
-        },
-        {
-          testId: modelBtn.getAttribute("data-testid"),
-          text: modelBtn.textContent,
-          ariaKeyShortcuts: modelBtn.getAttribute("aria-keyshortcuts"),
-        },
-        {
-          testId: optionsBtn.getAttribute("data-testid"),
-          text: optionsBtn.textContent,
-          hasOverrides: optionsBtn.getAttribute("data-has-overrides"),
-        },
-      ],
-      optionsMenuSections: Array.from(
-        optionsMenu.querySelectorAll(".composer-context-menu-label")
+      trigger: {
+        testId: modelBtn.getAttribute("data-testid"),
+        text: modelBtn.textContent,
+        ariaKeyShortcuts: modelBtn.getAttribute("aria-keyshortcuts"),
+        hasOverrides: modelBtn.getAttribute("data-has-overrides"),
+      },
+      menuItems: Array.from(menu.querySelectorAll('[role="menuitem"]')).map(
+        (el) => el.textContent
+      ),
+      reasoningRadios: Array.from(
+        menu.querySelectorAll('[role="menuitemradio"]')
       ).map((el) => el.textContent),
-      submenuTrigger: getByTestId("composer-memory-spaces-subtrigger")
-        .textContent,
-      shortcutHint:
-        within(optionsMenu).getByTestId("mock-shortcut").textContent,
+      shortcutHint: within(menu).getByTestId("mock-shortcut").textContent,
     }).toMatchInlineSnapshot(`
       {
-        "optionsMenuSections": [
-          "Reasoning effort",
-          "Memory",
-          "Chats in other Spaces",
+        "menuItems": [
+          "Choose model⌥M",
+          "Agent memory & appsRecall on",
         ],
-        "primaryControls": [
-          {
-            "ariaPressed": "true",
-            "testId": "composer-desktop-memory-toggle",
-            "text": "Memory",
-          },
-          {
-            "ariaKeyShortcuts": "Alt+M",
-            "testId": "composer-desktop-model-trigger",
-            "text": "Claude Sonnet 4",
-          },
-          {
-            "hasOverrides": null,
-            "testId": "composer-desktop-options-trigger",
-            "text": "",
-          },
+        "reasoningRadios": [
+          "Automatic",
+          "Low",
+          "Med",
+          "High",
         ],
         "shortcutHint": "⌥M",
-        "submenuTrigger": "Chats in other SpacesOff",
+        "trigger": {
+          "ariaKeyShortcuts": "Alt+M",
+          "hasOverrides": null,
+          "testId": "composer-desktop-model-trigger",
+          "text": "Claude Sonnet 4",
+        },
       }
     `)
 
-    // 1-click inline Memory toggle works directly without opening a menu
-    // and marks the desktop options trigger as having active overrides.
-    fireEvent.click(memoryBtn)
-    flush()
-    expect(memoryOn()).toBe(false)
-    expect(memoryBtn).toHaveAttribute("aria-pressed", "false")
-    expect(memoryBtn).toHaveTextContent("Memory off")
-    expect(optionsBtn).toHaveAttribute("data-has-overrides", "true")
-
-    // 1-click inline Model button opens the picker directly
-    fireEvent.click(modelBtn)
-    expect(onOpenModelSwitch).toHaveBeenCalledOnce()
-
-    // Changing reasoning from the single Options menu updates the quiet inline badge
-    fireEvent.click(
-      within(optionsMenu).getByRole("menuitemradio", { name: "High" })
-    )
+    // Selecting reasoning updates the inline chip suffix
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "High" }))
     flush()
     expect(reasoning()).toBe("high")
-    expect(optionsBtn).toHaveAttribute("data-has-overrides", "true")
-    expect(optionsBtn).toHaveTextContent("High")
+    expect(modelBtn).toHaveAttribute("data-has-overrides", "true")
+    expect(modelBtn).toHaveTextContent("Claude Sonnet 4 · High")
 
-    // An unsupported non-empty stored effort leaves no radio checked rather than
-    // falsely marking Automatic, and clicking Automatic clears the stored override.
+    // Unsupported non-empty stored effort does not falsely mark Automatic checked
     setReasoning("xhigh")
     flush()
-    const desktopAutoRadio = within(optionsMenu).getByRole("menuitemradio", {
+    const autoRadio = within(menu).getByRole("menuitemradio", {
       name: "Automatic",
     })
-    const desktopHighRadio = within(optionsMenu).getByRole("menuitemradio", {
-      name: "High",
-    })
-    expect(desktopAutoRadio).toHaveAttribute("aria-checked", "false")
-    expect(desktopHighRadio).toHaveAttribute("aria-checked", "false")
-    fireEvent.click(desktopAutoRadio)
+    const highRadio = within(menu).getByRole("menuitemradio", { name: "High" })
+    expect(autoRadio).toHaveAttribute("aria-checked", "false")
+    expect(highRadio).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(autoRadio)
     flush()
     expect(reasoning()).toBe("")
-    expect(desktopAutoRadio).toHaveAttribute("aria-checked", "true")
+    expect(autoRadio).toHaveAttribute("aria-checked", "true")
 
-    fireEvent.click(desktopHighRadio)
-    flush()
-    expect(reasoning()).toBe("high")
-
-    // Re-enabling memory and choosing all connected chats via radio item reflects in summary
-    fireEvent.click(memoryBtn)
-    const allChatsRadio = within(optionsMenu).getByRole("menuitemradio", {
-      name: "Use all connected chats",
+    // When agent's recall is off, chip surfaces a subtle warning dot
+    setAgentMemory({
+      automaticRecall: false,
+      chatAppRecall: { mode: "none", providers: [] },
     })
-    fireEvent.click(allChatsRadio)
     flush()
-    expect(chatAppRecall()).toEqual({ mode: "all", providers: [] })
-    expect(allChatsRadio.closest('[role="radiogroup"]')).toHaveAttribute(
-      "data-radio-value",
-      "all"
-    )
-    expect(optionsBtn).toHaveTextContent("High · All chats")
-    expect(container.querySelector(".composer-model-drawer-panel")).toBeNull()
+    expect(getByTestId("composer-desktop-memory-off-dot")).toBeInTheDocument()
+    expect(modelBtn).toHaveAttribute("data-memory-off", "true")
+
+    // Choose model and Agent memory & apps handoffs fire cleanly
+    fireEvent.click(getByTestId("composer-options-choose-model"))
+    expect(onOpenModelSwitch).toHaveBeenCalledOnce()
+
+    fireEvent.click(getByTestId("composer-options-agent-memory-link"))
+    expect(onOpenAgentMemorySettings).toHaveBeenCalledOnce()
   })
 })
 
-describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
-  it("renders a compact primary row and puts reasoning & memory progressive disclosure in a sheet", () => {
+describe("ComposerMobileInlineModelTrigger + ComposerMobileControlsSheet", () => {
+  it("renders a single compact inline model icon trigger and opens an anchored Model & reasoning sheet", () => {
     const [sheetOpen, setSheetOpen] = createSignal(false)
-    const [memoryOn, setMemoryOn] = createSignal(true)
     const [reasoning, setReasoning] = createSignal<ReasoningEffort>("")
-    const [chatAppRecall, setChatAppRecall] =
-      createSignal<ChatAppRecallPreference>({
-        mode: "none",
-        providers: [],
-      })
-    const onToggleModelPicker = vi.fn()
+    const [agentMemory, setAgentMemory] = createSignal<AgentMemorySettings>(
+      DEFAULT_AGENT_MEMORY_SETTINGS
+    )
     const onOpenModelPicker = vi.fn()
-    const onToggleChatApp = vi.fn((provider: string, enabled: boolean) => {
-      setChatAppRecall(
-        enabled
-          ? { mode: "custom", providers: [provider] }
-          : { mode: "none", providers: [] }
-      )
-    })
+    const onOpenAgentMemorySettings = vi.fn()
 
     const { getByTestId, queryByTestId } = render(() => (
-      <div class="composer-context-deck" data-platform="mobile">
-        <div class="composer-context-panel">
-          <ComposerMobilePrimaryControls
-            isContextPanelVisible={() => true}
-            isUploading={() => false}
-            isMobileModelPickerOpen={() => false}
-            isMobileControlsSheetOpen={sheetOpen}
-            modelTriggerRef={vi.fn()}
-            controlsTriggerRef={vi.fn()}
-            modelIcon={() => <span data-testid="model-icon" />}
-            modelDisplayLabel={() => "Claude Sonnet 4"}
-            modelAriaLabel={() => "Claude Sonnet 4, reasoning Auto"}
-            switchModelKeyShortcuts={() => "Alt+M"}
-            fusionActive={() => false}
-            availableReasoningLevels={() => SAMPLE_REASONING_LEVELS}
-            currentReasoningEffort={reasoning}
-            currentReasoningLabel={() =>
-              reasoning() === "high" ? "High" : "Auto"
-            }
-            memoryRecallEnabled={memoryOn}
-            chatApps={() => SAMPLE_CHAT_APPS}
-            chatAppRecall={chatAppRecall}
-            onToggleModelPicker={onToggleModelPicker}
-            onToggleControlsSheet={() => setSheetOpen((open) => !open)}
-            onPreserveFocus={vi.fn()}
-            onCompleteTap={() => true}
-            onCancelTap={vi.fn()}
-            onSwallowTapClick={vi.fn()}
-          />
-        </div>
+      <div data-platform="mobile">
+        <ComposerMobileInlineModelTrigger
+          isUploading={() => false}
+          isControlsSheetOpen={sheetOpen}
+          triggerRef={vi.fn()}
+          modelIcon={() => <span data-testid="model-icon" />}
+          modelDisplayLabel={() => "Claude Sonnet 4"}
+          modelAriaLabel={() => "Claude Sonnet 4, reasoning Auto"}
+          switchModelKeyShortcuts={() => "Alt+M"}
+          fusionActive={() => false}
+          availableReasoningLevels={() => SAMPLE_REASONING_LEVELS}
+          currentReasoningEffort={reasoning}
+          currentReasoningLabel={() =>
+            reasoning() === "high" ? "High" : "Auto"
+          }
+          agentMemorySettings={agentMemory}
+          onToggleControlsSheet={() => setSheetOpen((open) => !open)}
+          onVibrateLight={vi.fn()}
+        />
         <ComposerMobileControlsSheet
           isOpen={sheetOpen}
           sheetRef={vi.fn()}
@@ -493,80 +411,51 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
           isUploading={() => false}
           modelIcon={() => <span data-testid="sheet-model-icon" />}
           modelDisplayLabel={() => "Claude Sonnet 4"}
-          modelFullLabel={() => "Claude Sonnet 4"}
+          modelFullLabel={() => "Anthropic · Claude Sonnet 4"}
           onOpenModelPicker={onOpenModelPicker}
           fusionActive={() => false}
           availableReasoningLevels={() => SAMPLE_REASONING_LEVELS}
           currentReasoningEffort={reasoning}
           onReasoningEffortChange={setReasoning}
-          memoryRecallEnabled={memoryOn}
-          onRecallEnabledChange={setMemoryOn}
-          chatApps={() => SAMPLE_CHAT_APPS}
-          chatAppRecall={chatAppRecall}
-          onChatAppRecallChange={setChatAppRecall}
-          onToggleChatApp={onToggleChatApp}
+          agentMemorySettings={agentMemory}
+          onOpenAgentMemorySettings={onOpenAgentMemorySettings}
         />
       </div>
     ))
 
     const modelBtn = getByTestId("composer-mobile-model-trigger")
-    const controlsBtn = getByTestId("composer-mobile-controls-trigger")
     const sheet = getByTestId("composer-mobile-controls-sheet")
 
-    // Compact primary row has only two controls and no override dot at defaults
     expect({
-      primaryRow: [
-        {
-          testId: modelBtn.getAttribute("data-testid"),
-          text: modelBtn.textContent,
-          ariaControls: modelBtn.getAttribute("aria-controls"),
-          ariaKeyShortcuts: modelBtn.getAttribute("aria-keyshortcuts"),
-        },
-        {
-          testId: controlsBtn.getAttribute("data-testid"),
-          ariaLabel: controlsBtn.getAttribute("aria-label"),
-          ariaControls: controlsBtn.getAttribute("aria-controls"),
-          hasDot: queryByTestId("composer-mobile-controls-dot") !== null,
-        },
-      ],
+      trigger: {
+        testId: modelBtn.getAttribute("data-testid"),
+        ariaControls: modelBtn.getAttribute("aria-controls"),
+        ariaKeyShortcuts: modelBtn.getAttribute("aria-keyshortcuts"),
+        hasDot: queryByTestId("composer-mobile-controls-dot") !== null,
+      },
       sheetActiveInitially: sheet.getAttribute("data-active"),
     }).toMatchInlineSnapshot(`
       {
-        "primaryRow": [
-          {
-            "ariaControls": "v2-composer-model-picker",
-            "ariaKeyShortcuts": "Alt+M",
-            "testId": "composer-mobile-model-trigger",
-            "text": "Claude Sonnet 4",
-          },
-          {
-            "ariaControls": "v2-composer-controls-sheet",
-            "ariaLabel": "Model and memory controls",
-            "hasDot": false,
-            "testId": "composer-mobile-controls-trigger",
-          },
-        ],
         "sheetActiveInitially": "false",
+        "trigger": {
+          "ariaControls": "v2-composer-controls-sheet",
+          "ariaKeyShortcuts": "Alt+M",
+          "hasDot": false,
+          "testId": "composer-mobile-model-trigger",
+        },
       }
     `)
 
-    // Open the mobile sheet
-    fireEvent.click(controlsBtn)
+    fireEvent.click(modelBtn)
     flush()
     expect(sheet).toHaveAttribute("data-active", "true")
-    expect(controlsBtn).toHaveAttribute("aria-expanded", "true")
+    expect(modelBtn).toHaveAttribute("aria-expanded", "true")
 
-    // Chats in other Spaces starts collapsed inside the sheet
-    const disclosure = getByTestId("composer-sheet-spaces-disclosure")
-    expect(disclosure).toHaveAttribute("aria-expanded", "false")
-    expect(queryByTestId("composer-sheet-spaces-panel")).toBeNull()
-
-    // Reasoning radios expose a roving tab stop and support arrow-key navigation with wraparound
+    // Reasoning radios expose roving tabIndex & arrow-key navigation
     const autoRadio = within(sheet).getByRole("radio", { name: "Automatic" })
     const lowRadio = within(sheet).getByRole("radio", { name: "Low" })
     const highRadio = within(sheet).getByRole("radio", { name: "High" })
     expect(autoRadio).toHaveAttribute("tabindex", "0")
-    expect(lowRadio).toHaveAttribute("tabindex", "-1")
     expect(highRadio).toHaveAttribute("tabindex", "-1")
 
     autoRadio.focus()
@@ -574,85 +463,77 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
     flush()
     expect(reasoning()).toBe("high")
     expect(highRadio).toHaveFocus()
-    expect(highRadio).toHaveAttribute("tabindex", "0")
-    expect(autoRadio).toHaveAttribute("tabindex", "-1")
     expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
 
-    fireEvent.keyDown(highRadio, { key: "ArrowDown" })
-    flush()
-    expect(reasoning()).toBe("")
-    expect(autoRadio).toHaveFocus()
-
-    // Click selection still works too
-    fireEvent.click(highRadio)
-    flush()
-    expect(reasoning()).toBe("high")
-    expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
-
-    // Unavailable stored effort leaves no radio checked while keeping Automatic
-    // tabbable (WAI-ARIA radio-group pattern) so keyboard users can still reach it,
-    // and arrow navigation advances from that focused Automatic radio.
+    // Unavailable stored effort leaves no radio checked, keeps Automatic tabbable,
+    // and advances cleanly from Automatic on ArrowDown.
     setReasoning("xhigh")
     flush()
     expect(autoRadio).toHaveAttribute("aria-checked", "false")
     expect(autoRadio).toHaveAttribute("tabindex", "0")
-    expect(highRadio).toHaveAttribute("aria-checked", "false")
-    expect(highRadio).toHaveAttribute("tabindex", "-1")
-
     autoRadio.focus()
     fireEvent.keyDown(autoRadio, { key: "ArrowDown" })
     flush()
     expect(reasoning()).toBe("low")
     expect(lowRadio).toHaveFocus()
-    expect(lowRadio).toHaveAttribute("aria-checked", "true")
 
-    setReasoning("xhigh")
+    // Agent memory link closes sheet and hands off to agent settings
+    setAgentMemory({
+      automaticRecall: false,
+      chatAppRecall: { mode: "none", providers: [] },
+    })
     flush()
-    fireEvent.click(autoRadio)
-    flush()
-    expect(reasoning()).toBe("")
-    expect(autoRadio).toHaveAttribute("aria-checked", "true")
-
-    fireEvent.click(highRadio)
-    flush()
-    expect(reasoning()).toBe("high")
-
-    // Toggle Automatic recall switch inside the sheet
-    const memorySwitch = getByTestId("composer-sheet-memory-toggle")
-    fireEvent.click(memorySwitch)
-    flush()
-    expect(memoryOn()).toBe(false)
-    expect(memorySwitch).toHaveAttribute("aria-checked", "false")
-
-    // Expand progressive disclosure for Chats in other Spaces
-    fireEvent.click(disclosure)
-    flush()
-    expect(disclosure).toHaveAttribute("aria-expanded", "true")
-    const spacesPanel = getByTestId("composer-sheet-spaces-panel")
-    fireEvent.click(
-      within(spacesPanel).getByRole("checkbox", { name: "Telegram" })
+    expect(getByTestId("composer-sheet-agent-memory-link")).toHaveTextContent(
+      "Recall off"
     )
-    flush()
-    expect(onToggleChatApp).toHaveBeenCalledWith("telegram", true)
-    expect(chatAppRecall()).toEqual({ mode: "custom", providers: ["telegram"] })
-
-    // Model row inside sheet hands off to full picker
-    fireEvent.click(getByTestId("composer-sheet-choose-model"))
-    expect(onOpenModelPicker).toHaveBeenCalledOnce()
-
-    // Closing the sheet collapses the progressive disclosure for next open
-    fireEvent.click(
-      within(sheet).getByRole("button", {
-        name: "Close model and memory controls",
-      })
-    )
+    fireEvent.click(getByTestId("composer-sheet-agent-memory-link"))
     flush()
     expect(sheet).toHaveAttribute("data-active", "false")
-    fireEvent.click(controlsBtn)
+    expect(onOpenAgentMemorySettings).toHaveBeenCalledOnce()
+
+    // Model row hands off to full picker
+    fireEvent.click(modelBtn)
     flush()
-    expect(getByTestId("composer-sheet-spaces-disclosure")).toHaveAttribute(
-      "aria-expanded",
-      "false"
+    fireEvent.click(getByTestId("composer-sheet-choose-model"))
+    expect(onOpenModelPicker).toHaveBeenCalledOnce()
+  })
+})
+
+describe("AgentMemorySettingsFields (per-agent Customize & Settings UI)", () => {
+  it("toggles automatic recall and connected app context per agent", () => {
+    const [value, setValue] = createSignal<AgentMemorySettings>(
+      DEFAULT_AGENT_MEMORY_SETTINGS
     )
+
+    const { getByRole } = render(() => (
+      <AgentMemorySettingsFields
+        idPrefix="test-agent"
+        value={value}
+        onChange={setValue}
+        chatApps={() => SAMPLE_CHAT_APPS}
+      />
+    ))
+
+    const recallSwitch = getByRole("switch", {
+      name: "Automatic memory recall",
+    })
+    expect(recallSwitch).toHaveAttribute("aria-checked", "true")
+
+    const telegramBox = getByRole("checkbox", { name: "Telegram" })
+    fireEvent.click(telegramBox)
+    flush()
+    expect(value()).toEqual({
+      automaticRecall: true,
+      chatAppRecall: { mode: "custom", providers: ["telegram"] },
+    })
+
+    fireEvent.click(getByRole("radio", { name: "Use all connected chats" }))
+    flush()
+    expect(value().chatAppRecall).toEqual({ mode: "all", providers: [] })
+
+    fireEvent.click(recallSwitch)
+    flush()
+    expect(value().automaticRecall).toBe(false)
+    expect(telegramBox).toBeDisabled()
   })
 })

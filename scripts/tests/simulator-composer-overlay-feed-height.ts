@@ -76,15 +76,12 @@ export async function runComposerOverlayFeedHeight(
   page.setDefaultTimeout(15_000)
   const viewport = page.viewportSize()
   const composer = page.getByTestId("chat-composer-textarea")
-  const chip = page.locator(".composer-context-panel .composer-model-chip")
-  const controlsTrigger = page.locator(
-    ".composer-context-panel .composer-mobile-controls-trigger"
-  )
+  const controlsTrigger = page.getByTestId("composer-mobile-model-trigger")
   const controlsSheet = page.locator(".composer-controls-sheet-panel")
   const picker = page.locator(".composer-model-picker-panel")
   const results: Record<string, Stages> = {}
 
-  // Context row: the chips a focus reveals.
+  // Context row: focusing the composer no longer expands any context shelf.
   await composer.blur()
   const contextBefore = await settled(page)
   await composer.focus()
@@ -113,16 +110,18 @@ export async function runComposerOverlayFeedHeight(
     after: controlsAfter,
   }
 
-  // Full model picker: on a phone the model chip opens it in one tap.
+  // Full model picker: opens via the sheet's Change model row without shifting feed height.
   await composer.focus()
   const pickerBefore = await settled(page)
-  await chip.tap()
+  await controlsTrigger.tap()
+  await controlsSheet.waitFor({ state: "visible" })
+  await page.getByTestId("composer-sheet-choose-model").tap()
   await picker.waitFor({ state: "visible" })
   await picker.getByPlaceholder("Search models", { exact: true }).waitFor()
   const pickerOpen = await settled(page)
   if (await controlsSheet.isVisible())
     throw new Error(
-      "the model chip opened the controls sheet instead of picker"
+      "the controls sheet stayed visible after opening the model picker"
     )
   await page.keyboard.press("Escape")
   await picker.waitFor({ state: "hidden" })
@@ -134,16 +133,7 @@ export async function runComposerOverlayFeedHeight(
     after: pickerAfter,
   }
 
-  // Exercise the crowded combination: memory and an unusually long
-  // unbreakable model label beside the fixed add and send controls.
-  await composer.focus()
   const originalViewport = page.viewportSize()!
-  const originalModelLabel = await page
-    .locator(".composer-model-name")
-    .textContent()
-  await page.locator(".composer-model-name").evaluate((node) => {
-    node.textContent = "AnExceptionallyLongUnbreakableModelNameForTestingLayout"
-  })
   const crowded: unknown[] = []
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: originalViewport.height })
@@ -155,8 +145,7 @@ export async function runComposerOverlayFeedHeight(
       const selectors = [
         ".composer-form-body",
         ".composer-plus-slot",
-        ".composer-context-panel .composer-model-chip",
-        ".composer-context-panel .composer-mobile-controls-trigger",
+        '[data-testid="composer-mobile-model-trigger"]',
         ...(compact ? [".composer-dictation-button"] : []),
         ".composer-send-slot",
       ]
@@ -201,21 +190,12 @@ export async function runComposerOverlayFeedHeight(
         await page.screenshot({
           path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/composer-crowded-${viewportId}.png`,
         })
-      // A phone chip opens the picker itself; the controls sheet stays shut.
-      const openPicker = page.locator(
-        '.composer-model-picker-panel[data-active="true"]'
-      )
-      await chip.tap()
-      await openPicker.waitFor({ state: "visible" })
-      if (await controlsSheet.isVisible())
-        throw new Error("The phone chip opened the controls sheet")
+      await controlsTrigger.tap()
+      await controlsSheet.waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
-      await openPicker.waitFor({ state: "hidden" })
+      await controlsSheet.waitFor({ state: "hidden" })
     }
   }
-  await page.locator(".composer-model-name").evaluate((node, text) => {
-    node.textContent = text
-  }, originalModelLabel)
   await page.setViewportSize(originalViewport)
 
   // DITTO-2180: a growing draft rises over the bottom of the feed. The feed

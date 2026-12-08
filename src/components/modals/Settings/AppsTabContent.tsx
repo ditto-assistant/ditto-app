@@ -95,6 +95,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
 import { GoogleWorkspacePanel } from "./GoogleWorkspacePanel"
+import { AgentMemorySettingsSection } from "./AgentMemorySettingsSection"
 import {
   SettingsAppDialog,
   SettingsAppSection,
@@ -673,6 +674,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       >
         <GoogleWorkspacePanel />
       </SettingsAppDialog>
+
+      <AgentMemorySettingsSection />
     </SettingsPage>
   )
 }

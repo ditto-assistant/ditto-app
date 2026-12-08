@@ -5944,7 +5944,7 @@ describe("SendMessage", () => {
       })
     })
 
-    it("opens the V2 composer directly into live context with inline desktop controls and one options menu", () => {
+    it("keeps desktop composer single-row with an inline model chip and no expanding context deck", () => {
       const originalMatchMedia = window.matchMedia
       window.matchMedia = vi.fn((query: string) => ({
         ...originalMatchMedia(query),
@@ -5961,24 +5961,21 @@ describe("SendMessage", () => {
         fireEvent.focus(textarea)
         flush()
 
-        expect(deck).toHaveAttribute("data-layout", "context")
-        const contextDeck = within(deck as HTMLElement)
+        expect(deck).toHaveAttribute("data-layout", "idle")
         expect(
-          contextDeck.queryByRole("button", { name: "Plan" })
+          screen.queryByRole("button", { name: "Plan" })
         ).not.toBeInTheDocument()
         expect(
-          contextDeck.getByRole("button", { name: "Memory recall on" })
-        ).toBeEnabled()
-        expect(
-          contextDeck.getByRole("button", {
-            name: "Claude Sonnet 4, reasoning Auto",
-          })
-        ).toBeEnabled()
-        expect(
-          contextDeck.getByRole("button", {
-            name: "Model and memory options",
-          })
-        ).toBeEnabled()
+          screen.queryByTestId("composer-desktop-memory-toggle")
+        ).not.toBeInTheDocument()
+        const modelTrigger = screen.getByTestId(
+          "composer-desktop-model-trigger"
+        )
+        expect(modelTrigger).toBeEnabled()
+        expect(modelTrigger).toHaveAttribute(
+          "aria-label",
+          "Claude Sonnet 4, reasoning Auto"
+        )
       } finally {
         window.matchMedia = originalMatchMedia
       }
@@ -5997,17 +5994,17 @@ describe("SendMessage", () => {
         renderSendMessage()
         fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
         flush()
-        const deck = document.querySelector(
-          ".composer-context-deck"
+        const formBody = document.querySelector(
+          ".composer-form-body"
         ) as HTMLElement
-        const model = within(deck).getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
-        })
+        const model = within(formBody).getByTestId(
+          "composer-desktop-model-trigger"
+        )
         expect(model).toBeEnabled()
         expect(
-          within(deck).queryByRole("button", { name: /bittensor/i })
+          within(formBody).queryByRole("button", { name: /bittensor/i })
         ).not.toBeInTheDocument()
-        expect(deck.textContent ?? "").not.toMatch(/bittensor/i)
+        expect(formBody.textContent ?? "").not.toMatch(/bittensor/i)
       } finally {
         bittensorInference.enabled = false
         window.matchMedia = originalMatchMedia
@@ -6018,48 +6015,45 @@ describe("SendMessage", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
 
-      // DITTO-2180: on a phone the compact primary controls sit beside Add
-      // before any focus, and the composer's in-flow shape is still the idle one.
+      // Single-row phone composer keeps the inline model chip inside the pill
+      // and leaves the overlay deck idle at rest.
       const deck = document.querySelector(".composer-context-deck")
-      expect(deck).toHaveAttribute("data-layout", "context")
       expect(deck).toHaveAttribute("data-platform", "mobile")
-      expect(deck).toHaveAttribute("aria-hidden", "false")
+      expect(deck).toHaveAttribute("data-layout", "idle")
       expect(deck?.closest(".composer-form-body")).toHaveAttribute(
         "data-v2-composer-flow",
         "idle"
       )
-      const contextDeck = within(deck as HTMLElement)
       expect(
-        contextDeck.queryByRole("button", { name: "Memory recall on" })
+        screen.queryByTestId("composer-desktop-memory-toggle")
       ).not.toBeInTheDocument()
-      expect(
-        contextDeck.getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
-        })
-      ).toBeEnabled()
-      expect(
-        contextDeck.getByTestId("composer-mobile-controls-trigger")
-      ).toBeEnabled()
+      const mobileModelBtn = screen.getByTestId("composer-mobile-model-trigger")
+      expect(mobileModelBtn).toBeEnabled()
+      expect(mobileModelBtn).toHaveAttribute(
+        "aria-label",
+        "Claude Sonnet 4, reasoning Auto"
+      )
     })
 
-    it("keeps model controls reachable when keyboard focus leaves an empty prompt", () => {
+    it("keeps the inline model chip always available on desktop without expanding a context deck", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(
         ".composer-context-deck"
       ) as HTMLElement
+      // No expanding/collapsing shelf on focus or blur.
+      expect(deck).toHaveAttribute("data-layout", "idle")
       fireEvent.focus(textarea)
       flush()
-      const model = within(deck).getByRole("button", {
-        name: "Claude Sonnet 4, reasoning Auto",
-      })
-      fireEvent.focusIn(model)
+      expect(deck).toHaveAttribute("data-layout", "idle")
+      const model = screen.getByTestId("composer-desktop-model-trigger")
+      expect(model).toBeEnabled()
       fireEvent.blur(textarea)
-      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(deck).toHaveAttribute("data-layout", "idle")
       expect(model).toBeEnabled()
     })
 
-    it("keeps the V2 context shelf open while its model picker owns focus on mobile", () => {
+    it("opens the mobile Model & reasoning sheet on tap without changing composer flow", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
 
@@ -6068,58 +6062,20 @@ describe("SendMessage", () => {
 
       fireEvent.focus(textarea)
       flush()
-      // On a phone the chip opens the picker itself, in one tap.
-      fireEvent.click(
-        within(deck as HTMLElement).getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
-        })
-      )
+      fireEvent.click(screen.getByTestId("composer-mobile-model-trigger"))
       fireEvent.blur(textarea)
 
-      expect(deck).toHaveAttribute("data-layout", "picker")
-      // The picker is an overlay over the context row: the composer keeps its resting shape.
+      expect(deck).toHaveAttribute("data-layout", "controls")
       expect(deck?.closest(".composer-form-body")).toHaveAttribute(
         "data-v2-composer-flow",
         "idle"
       )
       expect(
-        within(deck as HTMLElement).queryByRole("button", {
-          name: "Memory recall on",
-        })
+        screen.queryByTestId("composer-desktop-memory-toggle")
       ).not.toBeInTheDocument()
     })
 
-    it("toggles automatic memory recall in one click on the desktop context shelf", () => {
-      const originalMatchMedia = window.matchMedia
-      window.matchMedia = vi.fn((query: string) => ({
-        ...originalMatchMedia(query),
-        matches: query === "(min-width: 1024px)",
-      }))
-      try {
-        renderSendMessage()
-
-        const textarea = screen.getByTestId("chat-composer-textarea")
-        const deck = document.querySelector(
-          ".composer-context-deck"
-        ) as HTMLElement
-
-        fireEvent.focus(textarea)
-        flush()
-        const recall = within(deck).getByTestId(
-          "composer-desktop-memory-toggle"
-        )
-        expect(recall).toHaveAttribute("aria-pressed", "true")
-        fireEvent.click(recall)
-        flush()
-        expect(recall).toHaveAttribute("aria-pressed", "false")
-        expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
-        expect(deck).toHaveAttribute("data-layout", "context")
-      } finally {
-        window.matchMedia = originalMatchMedia
-      }
-    })
-
-    describe("mobile model chip and controls sheet", () => {
+    describe("mobile inline model chip and anchored controls sheet", () => {
       const originalMatchMedia = window.matchMedia
 
       beforeEach(() => {
@@ -6146,42 +6102,35 @@ describe("SendMessage", () => {
         const deck = document.querySelector(
           ".composer-context-deck"
         ) as HTMLElement
-        textarea.focus()
-        flush()
-        const trigger = within(deck).getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
-        })
-        const controlsTrigger = within(deck).getByTestId(
-          "composer-mobile-controls-trigger"
-        )
-        return { textarea, deck, trigger, controlsTrigger }
+        const trigger = screen.getByTestId("composer-mobile-model-trigger")
+        return { textarea, deck, trigger }
       }
 
       it.each(["", "Keep this draft"])(
-        "opens the picker in one tap and hands focus back to the draft %j",
+        "opens the controls sheet and hands off to model picker preserving draft %j",
         async (draft) => {
           mockMessage[1](draft)
           const { textarea, deck, trigger } = renderChip()
-          const touch = {
-            button: 0,
-            pointerId: 11,
-            pointerType: "touch",
-            clientX: 100,
-            clientY: 100,
-          }
-          fireEvent.pointerDown(trigger, touch)
-          fireEvent.pointerUp(trigger, touch)
-          fireEvent.click(trigger, { detail: 1 })
+          fireEvent.click(trigger)
+          flush()
 
-          expect(deck).toHaveAttribute("data-layout", "picker")
+          expect(deck).toHaveAttribute("data-layout", "controls")
           expect(trigger).toHaveAttribute("aria-expanded", "true")
           expect(trigger).toHaveAttribute(
             "aria-controls",
-            "v2-composer-model-picker"
+            "v2-composer-controls-sheet"
           )
-          expect(
-            deck.querySelector("#v2-composer-controls-sheet")
-          ).toHaveAttribute("data-active", "false")
+          const sheet = within(deck).getByTestId(
+            "composer-mobile-controls-sheet"
+          )
+          expect(sheet).toHaveAttribute("data-active", "true")
+
+          fireEvent.click(
+            within(sheet).getByTestId("composer-sheet-choose-model")
+          )
+          flush()
+
+          expect(deck).toHaveAttribute("data-layout", "picker")
           expect(mockTrack).toHaveBeenCalledWith("settings", {
             action: "view",
             context: "model",
@@ -6191,16 +6140,14 @@ describe("SendMessage", () => {
           expect(picker).toHaveAttribute("data-open", "true")
           textarea.blur()
           fireEvent.click(picker)
-          expect(deck).toHaveAttribute("data-layout", "context")
-          // The chip is disabled once the composer collapses, so focus goes
-          // back to the draft rather than falling to the body.
+          expect(deck).toHaveAttribute("data-layout", "idle")
           await waitFor(() => expect(textarea).toHaveFocus())
           expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
           expect(textarea).toHaveValue(draft)
         }
       )
 
-      it("opens the mobile Model & memory sheet, adjusts reasoning & memory, and dismisses cleanly", async () => {
+      it("opens the mobile Model & reasoning sheet, adjusts reasoning, and dismisses cleanly", async () => {
         mockModelPreferences.reasoningEffort = "medium"
         mockModelDetailsData = {
           displayName: "GPT 5.2",
@@ -6218,8 +6165,8 @@ describe("SendMessage", () => {
         const deck = document.querySelector(
           ".composer-context-deck"
         ) as HTMLElement
-        const controlsTrigger = within(deck).getByTestId(
-          "composer-mobile-controls-trigger"
+        const controlsTrigger = screen.getByTestId(
+          "composer-mobile-model-trigger"
         )
 
         fireEvent.click(controlsTrigger)
@@ -6238,32 +6185,15 @@ describe("SendMessage", () => {
           reasoningEffort: "high",
         })
 
-        // Toggle automatic memory recall inside the sheet
-        const memorySwitch = within(sheet).getByTestId(
-          "composer-sheet-memory-toggle"
-        )
-        expect(memorySwitch).toHaveAttribute("aria-checked", "true")
-        fireEvent.click(memorySwitch)
-        flush()
-        expect(memorySwitch).toHaveAttribute("aria-checked", "false")
-        expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
-
-        // Expand progressive disclosure for Chats in other Spaces
-        const disclosure = within(sheet).getByTestId(
-          "composer-sheet-spaces-disclosure"
-        )
-        expect(disclosure).toHaveAttribute("aria-expanded", "false")
-        fireEvent.click(disclosure)
-        flush()
-        expect(disclosure).toHaveAttribute("aria-expanded", "true")
+        // Agent memory & apps link is present inside the sheet
         expect(
-          within(sheet).getByTestId("composer-sheet-spaces-panel")
+          within(sheet).getByTestId("composer-sheet-agent-memory-link")
         ).toBeInTheDocument()
 
         // Escape dismisses without losing the draft
         fireEvent.keyDown(document, { key: "Escape" })
         flush()
-        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(deck).toHaveAttribute("data-layout", "idle")
         expect(sheet).toHaveAttribute("data-active", "false")
         expect(textarea).toHaveValue("Keep this draft")
 
@@ -6285,6 +6215,10 @@ describe("SendMessage", () => {
           .mockReturnValue({ top: 150 } as DOMRect)
         try {
           fireEvent.click(trigger)
+          flush()
+          fireEvent.click(
+            within(deck).getByTestId("composer-sheet-choose-model")
+          )
           flush()
           expect(deck).toHaveAttribute("data-layout", "picker")
           expect(body).toHaveAttribute("data-picker-cramped", "true")
@@ -6314,40 +6248,15 @@ describe("SendMessage", () => {
         try {
           fireEvent.click(trigger)
           flush()
+          fireEvent.click(
+            within(deck).getByTestId("composer-sheet-choose-model")
+          )
+          flush()
           // 220px of room less a 59px notch is under the 200px it needs.
           expect(body).toHaveAttribute("data-picker-cramped", "true")
         } finally {
           style.mockRestore()
           rect.mockRestore()
-        }
-      })
-
-      it("drops only the click of the tap that opened the picker", () => {
-        const { deck, trigger } = renderChip()
-        const other = document.createElement("button")
-        const onOther = vi.fn()
-        other.addEventListener("click", onOther)
-        document.body.append(other)
-        try {
-          const tap = {
-            button: 0,
-            pointerId: 21,
-            pointerType: "touch",
-            clientX: 100,
-            clientY: 700,
-          }
-          fireEvent.pointerDown(trigger, tap)
-          fireEvent.pointerUp(trigger, tap)
-          flush()
-          expect(deck).toHaveAttribute("data-layout", "picker")
-          // The tap sent no click of its own; the next one, elsewhere, lands.
-          fireEvent.click(other, { clientX: 300, clientY: 200 })
-          expect(onOther).toHaveBeenCalledOnce()
-          // A click at the tap's own point is the tap's trailing click.
-          fireEvent.click(other, { clientX: 101, clientY: 699 })
-          expect(onOther).toHaveBeenCalledOnce()
-        } finally {
-          other.remove()
         }
       })
 
@@ -6373,24 +6282,24 @@ describe("SendMessage", () => {
         }
       })
 
-      it("closes the picker with Escape, a second tap or an outside pointer without losing the draft", async () => {
+      it("closes the controls sheet with Escape, a second tap or an outside pointer without losing the draft", async () => {
         mockMessage[1]("Keep this draft")
         const { textarea, deck, trigger } = renderChip()
         fireEvent.click(trigger)
-        expect(deck).toHaveAttribute("data-layout", "picker")
+        expect(deck).toHaveAttribute("data-layout", "controls")
         fireEvent.keyDown(document, { key: "Escape" })
-        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(deck).toHaveAttribute("data-layout", "idle")
         await waitFor(() => expect(textarea).toHaveFocus())
 
         fireEvent.click(trigger)
-        expect(deck).toHaveAttribute("data-layout", "picker")
+        expect(deck).toHaveAttribute("data-layout", "controls")
         fireEvent.click(trigger)
-        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(deck).toHaveAttribute("data-layout", "idle")
 
         fireEvent.click(trigger)
-        expect(deck).toHaveAttribute("data-layout", "picker")
+        expect(deck).toHaveAttribute("data-layout", "controls")
         fireEvent.pointerDown(document.body, { button: 0, pointerId: 12 })
-        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(deck).toHaveAttribute("data-layout", "idle")
         expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
         expect(textarea).toHaveValue("Keep this draft")
       })
@@ -6434,39 +6343,33 @@ describe("SendMessage", () => {
         const deck = document.querySelector(
           ".composer-context-deck"
         ) as HTMLElement
-        textarea.focus()
-        flush()
-        const modelTrigger = within(deck).getByTestId(
+        const modelTrigger = screen.getByTestId(
           "composer-desktop-model-trigger"
         )
-        const memoryToggle = within(deck).getByTestId(
-          "composer-desktop-memory-toggle"
-        )
-        const optionsTrigger = within(deck).getByTestId(
-          "composer-desktop-options-trigger"
-        )
-        const optionsMenu = within(deck).getByTestId(
-          "composer-desktop-options-menu"
-        )
+        const optionsMenu = screen.getByTestId("composer-desktop-options-menu")
         return {
           textarea,
           deck,
           modelTrigger,
-          memoryToggle,
-          optionsTrigger,
           optionsMenu,
         }
       }
 
       it.each(["", "Keep this draft"])(
-        "opens the model picker directly in one click and restores trigger focus with draft %j",
+        "opens the model picker from the inline chip menu and restores trigger focus with draft %j",
         async (draft) => {
           mockMessage[1](draft)
-          const { textarea, deck, modelTrigger } = renderDesktopControls()
-          expect(deck).toHaveAttribute("data-layout", "context")
+          const { textarea, deck, modelTrigger, optionsMenu } =
+            renderDesktopControls()
+          expect(deck).toHaveAttribute("data-layout", "idle")
           expect(deck.querySelector("#v2-composer-model-drawer")).toBeNull()
+          expect(
+            screen.queryByTestId("composer-desktop-memory-toggle")
+          ).toBeNull()
 
-          fireEvent.click(modelTrigger)
+          fireEvent.click(
+            within(optionsMenu).getByTestId("composer-options-choose-model")
+          )
           flush()
 
           expect(mockTrack).toHaveBeenCalledWith("settings", {
@@ -6485,68 +6388,24 @@ describe("SendMessage", () => {
         }
       )
 
-      it("surfaces reasoning effort and memory progressive disclosure in one options menu", () => {
-        const { deck, optionsTrigger, optionsMenu, memoryToggle } =
-          renderDesktopControls()
+      it("surfaces reasoning effort and agent memory link inside the single inline model popover", () => {
+        const { deck, modelTrigger, optionsMenu } = renderDesktopControls()
 
-        // Non-default reasoning effort shows as a concise quiet summary on the options trigger
-        expect(optionsTrigger).toHaveTextContent("Med")
+        // Non-default reasoning effort shows cleanly on the inline model chip
+        expect(modelTrigger).toHaveTextContent("GPT 5.2 · Med")
         expect(
-          within(optionsMenu).getByTestId("composer-memory-spaces-subtrigger")
+          within(optionsMenu).getByTestId("composer-options-agent-memory-link")
         ).toBeInTheDocument()
 
-        // Selecting a reasoning level from the single options menu updates preferences
+        // Selecting a reasoning level from the single popover updates preferences
         fireEvent.click(
           within(optionsMenu).getByRole("menuitemradio", { name: "High" })
         )
         expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
           reasoningEffort: "high",
         })
-
-        // Memory checkbox in the options menu stays synced with the inline toggle
-        fireEvent.click(
-          within(optionsMenu).getByRole("menuitemcheckbox", {
-            name: "Automatic recall",
-          })
-        )
-        flush()
-        expect(memoryToggle).toHaveAttribute("aria-pressed", "false")
-        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(deck).toHaveAttribute("data-layout", "idle")
       })
-    })
-
-    it("ignores dragged or cancelled mobile model touches", () => {
-      Object.assign(mockPlatformInfo, { isMobile: true })
-      renderSendMessage()
-      screen.getByTestId("chat-composer-textarea").focus()
-      flush()
-      const deck = document.querySelector(
-        ".composer-context-deck"
-      ) as HTMLElement
-      const trigger = within(deck).getByRole("button", {
-        name: "Claude Sonnet 4, reasoning Auto",
-      })
-      const touch = {
-        button: 0,
-        pointerId: 9,
-        pointerType: "touch",
-        clientX: 100,
-        clientY: 100,
-      }
-
-      fireEvent.pointerDown(trigger, touch)
-      fireEvent.pointerUp(trigger, { ...touch, clientX: 140 })
-      fireEvent.click(trigger, { detail: 1 })
-      expect(deck).toHaveAttribute("data-layout", "context")
-      expect(trigger).toHaveAttribute("aria-expanded", "false")
-
-      fireEvent.pointerDown(trigger, touch)
-      fireEvent.pointerCancel(trigger, touch)
-      fireEvent.pointerUp(trigger, touch)
-      fireEvent.click(trigger, { detail: 1 })
-      expect(deck).toHaveAttribute("data-layout", "context")
-      expect(trigger).toHaveAttribute("aria-expanded", "false")
-      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
     })
 
     it("renders the switch model button", () => {
@@ -14499,6 +14358,83 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(2)
       })
       expect(mockPrompt.mock.calls[1][0].skipMemories).toBe(true)
+    })
+
+    it("hides the legacy global recall toggle when the active agent has server memory settings", () => {
+      realComposerQueries.set("chatAgents", () => ({
+        data: {
+          agents: [
+            {
+              id: "main",
+              kind: "main",
+              name: "Main Ditto",
+              mainThreadId: "main",
+              kgId: "",
+              status: "active",
+              pinned: false,
+              threadCount: 1,
+              lastActivityAt: new Date("2026-12-01T00:00:00Z"),
+              metadata: {
+                memory: {
+                  automaticRecall: false,
+                  chatAppRecall: { mode: "none", providers: [] },
+                },
+              },
+              connections: [],
+            },
+          ],
+        },
+        isLoading: false,
+        isPending: false,
+        isError: false,
+        isRefetchError: false,
+        status: "success",
+        isSuccess: true,
+        refetch: vi.fn(),
+      }))
+      try {
+        renderSendMessage()
+        const trailing = within(screen.getByTestId("composer-trailing-actions"))
+        expect(
+          trailing.queryByRole("button", { name: /Memory recall/i })
+        ).not.toBeInTheDocument()
+      } finally {
+        realComposerQueries.delete("chatAgents")
+      }
+    })
+
+    it("fails closed on memory when the agents query has not settled or failed", async () => {
+      localStorage.setItem("ditto-memory-recall", "on")
+      localStorage.setItem(
+        "ditto-memory-chat-apps",
+        JSON.stringify({ mode: "all", providers: [] })
+      )
+      realComposerQueries.set("chatAgents", () => ({
+        data: undefined,
+        isLoading: false,
+        isPending: false,
+        isError: true,
+        isRefetchError: false,
+        status: "error",
+        isSuccess: false,
+        refetch: vi.fn(),
+      }))
+      try {
+        mockMessage[1]("do not leak memory")
+        renderSendMessage()
+        const trailing = within(screen.getByTestId("composer-trailing-actions"))
+        expect(
+          trailing.queryByRole("button", { name: /Memory recall/i })
+        ).not.toBeInTheDocument()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => {
+          expect(mockPrompt).toHaveBeenCalled()
+        })
+        expect(mockPrompt.mock.calls[0][0].skipMemories).toBe(true)
+        expect(mockPrompt.mock.calls[0][0].memorySourceProviders).toEqual([])
+      } finally {
+        realComposerQueries.delete("chatAgents")
+      }
     })
 
     it("hydrates the per-device recall preference after a reload", () => {

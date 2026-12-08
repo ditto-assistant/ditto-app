@@ -6,6 +6,10 @@ import {
   type PixelShape,
   storedPixelLook,
 } from "@/components/shell/PixelAvatar"
+import {
+  type AgentMemorySettings,
+  normalizeAgentMemorySettings,
+} from "@/lib/memorySourcePreferences"
 import type { SimulatorChatAgentRow } from "./mockChatState"
 
 const STORAGE_KEY = "ditto-simulator-agent-customizations"
@@ -14,6 +18,7 @@ type SavedAgentCustomization = {
   name?: string
   avatar?: PixelAvatarCustomization
   pinned?: boolean
+  memory?: AgentMemorySettings
 }
 
 export function normalizeSimulatorPixelAvatar(
@@ -59,11 +64,20 @@ function readCustomizations(): Record<string, SavedAgentCustomization> {
       const avatar = storedPixelLook(record.avatar)
       const pinned =
         typeof record.pinned === "boolean" ? record.pinned : undefined
-      if (name || avatar || pinned !== undefined) {
+      const memory =
+        record.memory &&
+        typeof record.memory === "object" &&
+        !Array.isArray(record.memory)
+          ? normalizeAgentMemorySettings(
+              record.memory as Partial<AgentMemorySettings>
+            )
+          : undefined
+      if (name || avatar || pinned !== undefined || memory) {
         out[id] = {
           ...(name ? { name } : {}),
           ...(avatar ? { avatar } : {}),
           ...(pinned !== undefined ? { pinned } : {}),
+          ...(memory ? { memory } : {}),
         }
       }
     }
@@ -98,6 +112,9 @@ export function restoreSimulatorAgentCustomizations(
     if (entry.avatar) {
       row.metadata = { ...(row.metadata ?? {}), avatar: entry.avatar }
     }
+    if (entry.memory) {
+      row.metadata = { ...(row.metadata ?? {}), memory: entry.memory }
+    }
   }
 }
 
@@ -113,6 +130,7 @@ export function persistSimulatorAgentCustomization(
       ...(update.name !== undefined ? { name: update.name } : {}),
       ...(update.avatar !== undefined ? { avatar: update.avatar } : {}),
       ...(update.pinned !== undefined ? { pinned: update.pinned } : {}),
+      ...(update.memory !== undefined ? { memory: update.memory } : {}),
     }
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(saved))
   } catch {

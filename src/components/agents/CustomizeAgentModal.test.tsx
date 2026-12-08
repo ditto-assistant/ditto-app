@@ -29,11 +29,41 @@ const mocks = vi.hoisted(() => ({
   updateChatAgent: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  connectorConnections: [] as
+    | Array<{
+        provider: string
+        name: string
+        status: string
+      }>
+    | undefined,
+  connectorConnectionsPending: false,
+  connectorConnectionsFetching: false,
+  connectorConnectionsSuccess: true,
 }))
 
 vi.mock("@/lib/firebase", () => ({
   getActiveAuth: () => ({
     currentUser: mocks.activeUid ? { uid: mocks.activeUid } : null,
+  }),
+}))
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mocks.connectorConnections
+    },
+    get isSuccess() {
+      return mocks.connectorConnectionsSuccess
+    },
+    get isRefetchError() {
+      return false
+    },
+    get isPending() {
+      return mocks.connectorConnectionsPending
+    },
+    get isFetching() {
+      return mocks.connectorConnectionsFetching
+    },
   }),
 }))
 
@@ -92,6 +122,10 @@ describe("CustomizeAgentModal", () => {
     clearAllAgentsHomeSnapshots()
     mocks.activeKg = ""
     mocks.activeUid = "alice"
+    mocks.connectorConnections = []
+    mocks.connectorConnectionsPending = false
+    mocks.connectorConnectionsFetching = false
+    mocks.connectorConnectionsSuccess = true
     closeCustomizeAgentModal()
   })
 
@@ -390,5 +424,75 @@ describe("CustomizeAgentModal", () => {
     )
 
     expect(readAgentsHomeSnapshot("alice", "")).toBeNull()
+  })
+
+  it("saves per-agent automatic recall and connected app context settings", async () => {
+    mocks.connectorConnections = [
+      { provider: "whatsapp", name: "WhatsApp", status: "active" },
+      { provider: "telegram", name: "Telegram", status: "active" },
+    ]
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...customAgent,
+        metadata: {
+          ...customAgent.metadata,
+          memory: {
+            automaticRecall: true,
+            chatAppRecall: { mode: "custom", providers: ["whatsapp"] },
+          },
+        },
+      },
+      err: null,
+    })
+
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "WhatsApp" }))
+    flush()
+
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "agent-research",
+      {
+        memory: {
+          automaticRecall: true,
+          chatAppRecall: { mode: "custom", providers: ["whatsapp"] },
+        },
+      },
+      undefined
+    )
+  })
+
+  it("does not show the empty connected-apps message while the initial connections fetch is pending", () => {
+    mocks.connectorConnections = undefined
+    mocks.connectorConnectionsPending = true
+    mocks.connectorConnectionsFetching = true
+    mocks.connectorConnectionsSuccess = false
+
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+
+    expect(screen.getByTestId("customize-agent-chat-apps-loading")).toBeTruthy()
+    expect(screen.queryByText(/No chat apps connected yet/i)).toBeNull()
+  })
+
+  it("shows the empty connected-apps state when the connections query is disabled and idle", () => {
+    mocks.connectorConnections = undefined
+    mocks.connectorConnectionsPending = true
+    mocks.connectorConnectionsFetching = false
+    mocks.connectorConnectionsSuccess = false
+
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+
+    expect(screen.queryByTestId("customize-agent-chat-apps-loading")).toBeNull()
+    expect(screen.getByText(/No chat apps connected yet/i)).toBeTruthy()
   })
 })

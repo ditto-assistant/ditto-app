@@ -13427,55 +13427,97 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   flex: none;
 }
 
-.composer-desktop-model-group {
+.composer-inline-model-chip {
+  position: relative;
   display: inline-flex;
+  height: 34px;
+  min-height: 34px;
   min-width: 0;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-.composer-model-chip {
-  min-width: 0;
-  max-width: none;
+  max-width: 210px;
   flex: 0 1 auto;
-  justify-content: flex-end;
-  color: var(--app-muted);
-  font-weight: 500;
-}
-
-.composer-options-chip {
-  flex: none;
-  min-width: var(--app-target-min);
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-right: 4px;
+  border: 1px solid color-mix(in srgb, var(--app-line) 75%, transparent);
+  border-radius: 9999px;
   padding: 0 10px;
+  background: color-mix(in srgb, var(--app-raised) 55%, transparent);
   color: var(--app-muted);
+  cursor: pointer;
+  font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--app-motion-fast) ease,
+    border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
 }
 
-.composer-options-chip[data-has-overrides="true"] {
+.composer-inline-model-chip:is(:hover, :focus-visible, [data-expanded]) {
+  border-color: var(--app-line);
+  background: var(--app-raised);
   color: var(--app-ink);
 }
 
-.composer-options-summary {
-  max-width: 140px;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.composer-inline-model-chip:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring);
 }
 
-.composer-mobile-controls-trigger {
-  position: relative;
+.composer-inline-model-chip[data-has-overrides="true"] {
+  color: var(--app-ink);
+}
+
+.composer-inline-model-dot {
+  width: 6px;
+  height: 6px;
   flex: none;
-  width: var(--app-target-min);
-  min-width: var(--app-target-min);
-  padding: 0;
-  color: var(--app-muted);
+  border-radius: 9999px;
+  background: var(--composer-agent-bg, var(--app-ink));
 }
 
-.composer-mobile-controls-trigger[data-has-overrides="true"] {
+.composer-inline-model-dot.is-warn,
+.composer-controls-dot.is-warn {
+  background: var(--warning, #f59e0b);
+}
+
+.composer-mobile-inline-model-btn {
+  position: relative;
+  display: inline-flex;
+  width: var(--composer-control-hit, var(--app-target-min));
+  height: var(--composer-control-hit, var(--app-target-min));
+  min-width: var(--composer-control-hit, var(--app-target-min));
+  min-height: var(--composer-control-hit, var(--app-target-min));
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9999px;
+  padding: 0;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+}
+
+.composer-mobile-inline-model-btn:is(
+  :hover,
+  :focus-visible,
+  [aria-expanded="true"]
+) {
+  background: color-mix(in srgb, var(--app-raised) 66%, transparent);
+  color: var(--app-ink);
+}
+
+.composer-mobile-inline-model-btn:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring);
+}
+
+.composer-mobile-inline-model-btn[data-has-overrides="true"] {
   color: var(--app-ink);
 }
 
@@ -14203,21 +14245,17 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     );
   }
 
-  /* The context chips (memory and model) sit in the action line beside Add, at
-     every flow: on a phone the deck always shows its context panel
-     (composerDeckPanel). It stays static, so the model drawer and the picker
-     anchor to the card's top edge rather than to the chips, and never cover
-     the field. */
+  /* Mobile composer stays a single steady pill: the context deck is only an
+     invisible overlay host when the controls sheet or model picker is open
+     (plus Ditto Code workspace in Code mode). It takes zero space at rest. */
   .product-shell .mobile-command-region .composer-context-deck {
-    position: static;
+    position: absolute;
     z-index: 2;
-    order: 2;
-    /* A zero basis keeps flex-wrap from moving the chips to their own line
-       before a long model label has had a chance to shrink. */
-    flex: 1 1 0;
-    min-width: 0;
-    height: 44px;
-    min-height: 44px;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 0;
+    min-height: 0;
     overflow: visible;
     border: 0;
     border-radius: 0;
@@ -14227,20 +14265,21 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     visibility: visible;
-    pointer-events: auto;
+    pointer-events: none;
     opacity: 1;
     transform: none;
   }
 
-  .product-shell .mobile-command-region .composer-context-panel {
-    gap: 2px;
-  }
-
-  .product-shell .mobile-command-region .composer-model-chip {
-    flex: 0 1 auto;
-    max-width: calc(100% - var(--app-target-min) - 2px);
-    justify-content: flex-start;
-    padding: 0 10px;
+  .product-shell
+    .mobile-command-region
+    .composer-context-deck[data-layout="context"] {
+    position: static;
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    pointer-events: auto;
   }
 
   .product-shell
@@ -14250,6 +14289,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
       [data-layout="picker"]
     ) {
     z-index: 6;
+    pointer-events: auto;
   }
 
   .product-shell

@@ -68,9 +68,9 @@ try {
       })
       await live.waitFor({ state: "visible" })
       const controls = await frame.locator("button:visible").all()
-      if (controls.length !== 3)
+      if (controls.length !== 4)
         throw Error(
-          `Expected three compact pill controls (+, mic, live); got ${controls.length}`
+          `Expected four compact pill controls (+, model, mic, live); got ${controls.length}`
         )
       for (const control of controls) {
         const box = await control.boundingBox()
@@ -139,7 +139,7 @@ try {
       )
       await controlsSheet.waitFor({ state: "visible" })
       await page
-        .getByTestId("composer-sheet-memory-toggle")
+        .getByTestId("composer-sheet-agent-memory-link")
         .waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
       // Closing the sheet hands focus back to the draft cleanly.

@@ -61,24 +61,21 @@ describe("V2 composer context style contract", () => {
       /\.composer-form-body:focus-within\[data-v2-composer-layout="context"\]\s*\{\s*border-top-color: transparent;/
     )
     expect(desktopStyles).not.toContain('data-layout="model"')
-    expect(styles).toContain(".composer-desktop-model-group")
-    expect(styles).toContain(".composer-options-chip")
-    expect(styles).toContain(".composer-mobile-controls-trigger")
+    expect(styles).toContain(".composer-inline-model-chip")
+    expect(styles).toContain(".composer-mobile-inline-model-btn")
+    expect(styles).toContain(".composer-controls-dot")
   })
 
-  it("keeps the context chips in the phone composer's action line", () => {
+  it("keeps the mobile context deck out of flow as a zero-height overlay host", () => {
     const mobile = ruleBody(
       styles,
       ".product-shell .mobile-command-region .composer-context-deck"
     )
 
-    // DITTO-2180: the deck is the action line's middle, between Add and Send,
-    // and stays static so its overlays anchor to the card, not to the chips.
-    expect(mobile).toContain("position: static")
-    expect(mobile).toContain("order: 2")
+    expect(mobile).toContain("position: absolute")
+    expect(mobile).toContain("height: 0")
     expect(mobile).toContain("border: 0")
     expect(mobile).toContain("background: transparent")
-    expect(mobile).toContain("visibility: visible")
     expect(styles).not.toMatch(
       /data-v2-composer-flow="context"[^)]*\)\s*\{\s*min-height: 108px/
     )

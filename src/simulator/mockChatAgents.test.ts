@@ -19,6 +19,7 @@ import {
   simulatorSessions,
 } from "./mockChatState"
 import { handleMockChatAgents } from "./mockChatAgents"
+import { restoreSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   clearSimulatorOverrides,
@@ -600,5 +601,50 @@ describe("simulator agent thread filtering", () => {
       )?.body
     )
     expect(mcpOnly.items.map((row) => row.id)).toEqual(["sim-thread-mcp"])
+  })
+
+  it("persists memory-only PATCH updates for fixture agents across reload", () => {
+    const fixture = simulatorChatAgentRows.find(
+      (row) => row.id === "sim-chat-agent"
+    )
+    if (!fixture) throw new Error("expected fixture agent sim-chat-agent")
+    const originalMetadata = structuredClone(fixture.metadata ?? {})
+    const originalStorage = localStorage.getItem(
+      "ditto-simulator-agent-customizations"
+    )
+    try {
+      const patched = handleMockChatAgents(
+        `/api/v5/chat-agents/${fixture.id}`,
+        {
+          method: "PATCH",
+          body: {
+            memory: {
+              automaticRecall: false,
+              chatAppRecall: { mode: "custom", providers: ["telegram"] },
+            },
+          },
+        }
+      )
+      expect(patched?.status).toBe(200)
+
+      // Simulate a reload by resetting the fixture row's in-memory metadata.
+      fixture.metadata = structuredClone(originalMetadata)
+      restoreSimulatorAgentCustomizations(simulatorChatAgentRows)
+
+      expect(fixture.metadata?.memory).toEqual({
+        automaticRecall: false,
+        chatAppRecall: { mode: "custom", providers: ["telegram"] },
+      })
+    } finally {
+      fixture.metadata = originalMetadata
+      if (originalStorage === null) {
+        localStorage.removeItem("ditto-simulator-agent-customizations")
+      } else {
+        localStorage.setItem(
+          "ditto-simulator-agent-customizations",
+          originalStorage
+        )
+      }
+    }
   })
 })

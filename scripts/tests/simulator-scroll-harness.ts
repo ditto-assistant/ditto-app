@@ -4307,7 +4307,7 @@ async function main() {
           await textarea.click()
 
           const recall = page.locator(
-            '.composer-context-panel > button.composer-mobile-controls-trigger, .composer-context-panel > button[aria-label^="Memory recall"]'
+            '[data-testid="composer-mobile-model-trigger"], [data-testid="composer-desktop-model-trigger"]'
           )
           await recall.waitFor({ state: "visible", timeout: 15_000 })
           // On mobile this is the controls sheet trigger (aria-expanded); on

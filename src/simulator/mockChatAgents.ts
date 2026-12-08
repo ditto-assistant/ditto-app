@@ -589,11 +589,57 @@ export function handleMockChatAgents(
         persistSimulatorSessionMetadata(mainSession)
       }
     }
-    if (nextName || mergedAvatar || nextPinned !== undefined) {
+    let nextMemory:
+      | {
+          automaticRecall: boolean
+          chatAppRecall: {
+            mode: "none" | "all" | "custom"
+            providers: string[]
+          }
+        }
+      | undefined
+    if (body.memory && typeof body.memory === "object") {
+      const rawMem = body.memory as {
+        automaticRecall?: unknown
+        chatAppRecall?: { mode?: unknown; providers?: unknown }
+      }
+      const mode =
+        rawMem.chatAppRecall?.mode === "all" ||
+        rawMem.chatAppRecall?.mode === "custom"
+          ? rawMem.chatAppRecall.mode
+          : "none"
+      const providers =
+        mode === "custom" && Array.isArray(rawMem.chatAppRecall?.providers)
+          ? [
+              ...new Set(
+                rawMem.chatAppRecall.providers
+                  .filter((p): p is string => typeof p === "string")
+                  .map((p) => p.trim().toLowerCase())
+                  .filter(Boolean)
+              ),
+            ].sort()
+          : []
+      nextMemory = {
+        automaticRecall:
+          typeof rawMem.automaticRecall === "boolean"
+            ? rawMem.automaticRecall
+            : true,
+        chatAppRecall: {
+          mode: mode === "custom" && providers.length === 0 ? "none" : mode,
+          providers,
+        },
+      }
+      row.metadata = {
+        ...(row.metadata ?? {}),
+        memory: nextMemory,
+      }
+    }
+    if (nextName || mergedAvatar || nextPinned !== undefined || nextMemory) {
       persistSimulatorAgentCustomization(row.id, {
         ...(nextName ? { name: nextName } : {}),
         ...(mergedAvatar ? { avatar: mergedAvatar } : {}),
         ...(nextPinned !== undefined ? { pinned: nextPinned } : {}),
+        ...(nextMemory ? { memory: nextMemory } : {}),
       })
     }
     persistCreatedChats()
