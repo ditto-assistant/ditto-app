@@ -13,9 +13,11 @@
 // - Bottom 59pt stays clear of text/icons so macOS Path Bar, Status Bar, and
 //   rounded window corners never clip content.
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas"
+import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { PNG } from "pngjs"
 
 export const DMG_LAYOUT = Object.freeze({
   windowWidth: 660,
@@ -30,6 +32,7 @@ export const DMG_LAYOUT = Object.freeze({
   outputDir: "desktop/installer",
   background1x: "desktop/installer/dmg-background.png",
   background2x: "desktop/installer/dmg-background@2x.png",
+  manifestPath: "desktop/installer/manifest.json",
 })
 
 const KIT_DIR = "public/assets/brand-kit"
@@ -38,6 +41,36 @@ const WORDMARK_PATH = `${KIT_DIR}/svg/DITTO.svg`
 const WAVEGRID_PATH = `${KIT_DIR}/wavegrids/ditto-wavegrid-tide-light.png`
 const FONT_REGULAR_PATH = `${KIT_DIR}/fonts/print/DittoDisplay31-Regular.ttf`
 const FONT_MEDIUM_PATH = `${KIT_DIR}/fonts/print/DittoDisplay31-Medium.ttf`
+const BRAND_INPUT_FILES = [
+  TOKENS_PATH,
+  WORDMARK_PATH,
+  WAVEGRID_PATH,
+  FONT_REGULAR_PATH,
+  FONT_MEDIUM_PATH,
+]
+
+function sha256(buffer) {
+  return createHash("sha256").update(buffer).digest("hex")
+}
+
+// Skia/FreeType font hinting and PNG compression differ slightly between macOS
+// (CoreText) and Linux CI (FreeType), so cross-platform verification compares
+// exact input SHA-256 manifests plus decoded RGBA pixel similarity instead of
+// raw PNG bytes.
+function maxMeanChannelDiff(actualBuffer, expectedBuffer) {
+  const actual = PNG.sync.read(actualBuffer)
+  const expected = PNG.sync.read(expectedBuffer)
+  if (actual.width !== expected.width || actual.height !== expected.height) {
+    throw new Error(
+      `Dimension mismatch: actual ${actual.width}x${actual.height} != expected ${expected.width}x${expected.height}`
+    )
+  }
+  let totalDiff = 0
+  for (let i = 0; i < actual.data.length; i++) {
+    totalDiff += Math.abs(actual.data[i] - expected.data[i])
+  }
+  return totalDiff / actual.data.length
+}
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 const CRC32_TABLE = (() => {
@@ -305,19 +338,43 @@ export async function generateDmgAssets({ checkOnly = false } = {}) {
 
   const png1x = await renderBackground(1, assets)
   const png2x = await renderBackground(2, assets)
+  const inputHashes = Object.fromEntries(
+    BRAND_INPUT_FILES.map((file) => [file, sha256(readFileSync(file))])
+  )
 
   if (checkOnly) {
-    for (const [file, expected] of [
-      [DMG_LAYOUT.background1x, png1x],
-      [DMG_LAYOUT.background2x, png2x],
+    if (!existsSync(DMG_LAYOUT.manifestPath)) {
+      throw new Error(
+        `Missing DMG asset manifest: ${DMG_LAYOUT.manifestPath}. Run: bun run generate:desktop-dmg-assets`
+      )
+    }
+    const manifest = JSON.parse(readFileSync(DMG_LAYOUT.manifestPath, "utf8"))
+    if (
+      JSON.stringify(manifest.inputs) !== JSON.stringify(inputHashes) ||
+      JSON.stringify(manifest.colors) !== JSON.stringify(assets.colors) ||
+      JSON.stringify(manifest.layout) !== JSON.stringify(DMG_LAYOUT)
+    ) {
+      throw new Error(
+        "DMG installer brand-kit inputs or layout changed. Run: bun run generate:desktop-dmg-assets"
+      )
+    }
+    for (const [key, file, rendered] of [
+      ["background1x", DMG_LAYOUT.background1x, png1x],
+      ["background2x", DMG_LAYOUT.background2x, png2x],
     ]) {
       if (!existsSync(file)) {
         throw new Error(`Missing DMG background asset: ${file}`)
       }
       const actual = readFileSync(file)
-      if (!actual.equals(expected)) {
+      if (sha256(actual) !== manifest.outputs?.[key]?.sha256) {
         throw new Error(
-          `DMG background asset ${file} is out of date. Run: node scripts/generate-desktop-dmg-assets.mjs`
+          `DMG background asset ${file} does not match ${DMG_LAYOUT.manifestPath}. Run: bun run generate:desktop-dmg-assets`
+        )
+      }
+      const meanDiff = maxMeanChannelDiff(actual, rendered)
+      if (meanDiff > 2.0) {
+        throw new Error(
+          `DMG background asset ${file} visually diverges from generator output (mean channel diff ${meanDiff.toFixed(2)}). Run: bun run generate:desktop-dmg-assets`
         )
       }
     }
@@ -327,7 +384,32 @@ export async function generateDmgAssets({ checkOnly = false } = {}) {
   mkdirSync(DMG_LAYOUT.outputDir, { recursive: true })
   writeFileSync(DMG_LAYOUT.background1x, png1x)
   writeFileSync(DMG_LAYOUT.background2x, png2x)
-  return { png1x, png2x }
+  const manifest = {
+    layout: DMG_LAYOUT,
+    colors: assets.colors,
+    inputs: inputHashes,
+    outputs: {
+      background1x: {
+        path: DMG_LAYOUT.background1x,
+        width: DMG_LAYOUT.windowWidth,
+        height: DMG_LAYOUT.windowHeight,
+        dpi: 72,
+        sha256: sha256(png1x),
+      },
+      background2x: {
+        path: DMG_LAYOUT.background2x,
+        width: DMG_LAYOUT.windowWidth * 2,
+        height: DMG_LAYOUT.windowHeight * 2,
+        dpi: 144,
+        sha256: sha256(png2x),
+      },
+    },
+  }
+  writeFileSync(
+    DMG_LAYOUT.manifestPath,
+    JSON.stringify(manifest, null, 2) + "\n"
+  )
+  return { png1x, png2x, manifest }
 }
 
 if (

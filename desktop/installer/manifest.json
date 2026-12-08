@@ -1,0 +1,55 @@
+{
+  "layout": {
+    "windowWidth": 660,
+    "windowHeight": 400,
+    "iconSize": 128,
+    "iconTextSize": 13,
+    "appPosition": {
+      "x": 180,
+      "y": 216
+    },
+    "applicationsPosition": {
+      "x": 480,
+      "y": 216
+    },
+    "title": "Ditto",
+    "format": "ULFO",
+    "palette": "tide.light",
+    "outputDir": "desktop/installer",
+    "background1x": "desktop/installer/dmg-background.png",
+    "background2x": "desktop/installer/dmg-background@2x.png",
+    "manifestPath": "desktop/installer/manifest.json"
+  },
+  "colors": {
+    "canvas": "#e0eef5",
+    "surface": "#f3fafd",
+    "raised": "#c0dde9",
+    "ink": "#021829",
+    "muted": "#385061",
+    "rule": "#9bbac9",
+    "action": "#002e56"
+  },
+  "inputs": {
+    "public/assets/brand-kit/themes-hex.json": "abeca17eefd5731bdc8730061df3322a355b31f81da65eeb611c2118aefbfd4d",
+    "public/assets/brand-kit/svg/DITTO.svg": "48013434f342b92080163df7cd1a249a356f7149c859d098e141dd93530c8441",
+    "public/assets/brand-kit/wavegrids/ditto-wavegrid-tide-light.png": "0a625d3378ec15a60abd744907174684208ad49c81dd102a45dc2e97e876f857",
+    "public/assets/brand-kit/fonts/print/DittoDisplay31-Regular.ttf": "1fc02e8eff384d61720b062d6c436f00b4f9d6b3d61cb8295890807fb0e6ad6f",
+    "public/assets/brand-kit/fonts/print/DittoDisplay31-Medium.ttf": "9f87950237aab38aa99c6e8fcf23d4b393d610d2a861bfc933c787a7204aa33e"
+  },
+  "outputs": {
+    "background1x": {
+      "path": "desktop/installer/dmg-background.png",
+      "width": 660,
+      "height": 400,
+      "dpi": 72,
+      "sha256": "bf7cce550d3fa6251b847cab4f432a0175a413c4ae04a4e732610d452093a30d"
+    },
+    "background2x": {
+      "path": "desktop/installer/dmg-background@2x.png",
+      "width": 1320,
+      "height": 800,
+      "dpi": 144,
+      "sha256": "1199ce1ae39381212e0cd2a56b0b4b77d9928f8c581d42e3c8e85209a03b75d6"
+    }
+  }
+}
