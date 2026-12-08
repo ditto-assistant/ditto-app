@@ -739,3 +739,50 @@ test("DockController handles error transitions, paused automation, host window c
   assert.equal(statuses.length, countBeforeHostClose + 1);
   assert.equal(statuses.at(-1).mode, "idle");
 });
+
+test("DockController coalesces concurrent _ensureTabSession attaches and retries after attach failure", async (t) => {
+  const rt = createFakeRuntime();
+  const win = createFakeHostWindow();
+  const dock = new DockController({ runtime: rt, syncThrottleMs: 0 });
+  t.after(() => dock.dispose());
+  dock.attachHostWindow(win);
+
+  await dock.dock({ contentRect: { x: 400, y: 80, width: 600, height: 500 } });
+  dock.tabSessions.clear();
+
+  let attachCount = 0;
+  let resolveFirstAttach;
+  const origSendCdp = rt.sendCdp.bind(rt);
+  rt.sendCdp = async (method, params = {}, opts = {}) => {
+    if (method === "Target.attachToTarget") {
+      attachCount += 1;
+      if (attachCount === 1) {
+        return new Promise((resolve) => {
+          resolveFirstAttach = () => resolve({ sessionId: "shared-sess-1" });
+        });
+      }
+      if (attachCount === 2) {
+        throw new Error("transient attach error");
+      }
+      return { sessionId: "retry-sess-2" };
+    }
+    return origSendCdp(method, params, opts);
+  };
+
+  // Overlap two callers for the same targetId: only one Target.attachToTarget runs.
+  const p1 = dock._ensureTabSession("tab-1");
+  const p2 = dock._ensureTabSession("tab-1");
+  assert.equal(attachCount, 1);
+  resolveFirstAttach();
+  const [s1, s2] = await Promise.all([p1, p2]);
+  assert.equal(s1, "shared-sess-1");
+  assert.equal(s2, "shared-sess-1");
+  assert.equal(attachCount, 1);
+
+  // Failed attach clears in-flight promise so a subsequent retry succeeds.
+  dock.tabSessions.clear();
+  await assert.rejects(() => dock._ensureTabSession("tab-1"), /transient attach error/);
+  const s3 = await dock._ensureTabSession("tab-1");
+  assert.equal(s3, "retry-sess-2");
+  assert.equal(attachCount, 3);
+});

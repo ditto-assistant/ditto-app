@@ -564,7 +564,10 @@ export function registerLocalBrowser(
       waitForLauncher,
       unregisterCompanion,
     ])
-      .then(() => rt.wipeProfile())
+      .then(async () => {
+        await rt.close("device_revoked")
+        return rt.wipeProfile()
+      })
       .then(() => {
         try {
           rmSync(pendingWipePath(), { force: true })
@@ -635,8 +638,8 @@ export function registerLocalBrowser(
       if (
         revoking &&
         typeof operation === "string" &&
-        operation.startsWith("dock-") &&
-        operation !== "dock-status"
+        (operation === "close" ||
+          (operation.startsWith("dock-") && operation !== "dock-status"))
       ) {
         return {
           ok: false,

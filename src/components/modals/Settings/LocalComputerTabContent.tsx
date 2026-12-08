@@ -213,6 +213,18 @@ const LocalComputerTabContent: Component = () => {
     )
   })
 
+  const applyDockStatusSnapshot = (next: DesktopLocalBrowserDockStatus) => {
+    // While a docked launch is pending, a stale "idle" snapshot from an earlier
+    // refresh or pre-launch event must not overwrite status or clear pending.
+    if (dockedBrowserPending() && next.mode === "idle") {
+      return
+    }
+    setLocalBrowserDockStatus(next)
+    if (next.mode !== "docking" && next.mode !== "undocking") {
+      setDockedBrowserPending(false)
+    }
+  }
+
   const refreshLocalBrowser = async () => {
     const browserApi = desktop()?.localBrowser
     if (!browserApi) return
@@ -224,13 +236,7 @@ const LocalComputerTabContent: Component = () => {
       setLocalBrowserStatus(statusRes.value.value)
     }
     if (dockRes.status === "fulfilled" && dockRes.value?.ok) {
-      setLocalBrowserDockStatus(dockRes.value.value)
-      if (
-        dockRes.value.value.mode !== "docking" &&
-        dockRes.value.value.mode !== "undocking"
-      ) {
-        setDockedBrowserPending(false)
-      }
+      applyDockStatusSnapshot(dockRes.value.value)
     }
   }
 
@@ -539,10 +545,7 @@ const LocalComputerTabContent: Component = () => {
       if (d.localBrowser.onDockStatus) {
         cleanups.push(
           d.localBrowser.onDockStatus((next) => {
-            setLocalBrowserDockStatus(next)
-            if (next.mode !== "docking" && next.mode !== "undocking") {
-              setDockedBrowserPending(false)
-            }
+            applyDockStatusSnapshot(next)
           })
         )
       }

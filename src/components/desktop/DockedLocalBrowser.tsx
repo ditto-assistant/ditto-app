@@ -96,6 +96,7 @@ export default function DockedLocalBrowser() {
   const tabButtonRefs = new Map<string, HTMLButtonElement>()
   let lastReportedRect: DesktopLocalBrowserDockRect | null = null
   let lastHandledOpenRequest = 0
+  let dockLaunchInFlight = false
   let resizeStartX = 0
   let resizeStartWidth = untrack(dockedBrowserWidth)
 
@@ -166,6 +167,7 @@ export default function DockedLocalBrowser() {
     }
     setBusy(true)
     setDockedBrowserPending(true)
+    dockLaunchInFlight = true
     setErrorMessage(null)
     try {
       const contentRect = measureStageRect() ?? undefined
@@ -187,6 +189,7 @@ export default function DockedLocalBrowser() {
       setErrorMessage(msgText)
       toast.error(msgText)
     } finally {
+      dockLaunchInFlight = false
       setBusy(false)
       setDockedBrowserPending(false)
     }
@@ -482,9 +485,19 @@ export default function DockedLocalBrowser() {
 
   onCleanup(() => {
     setDockedBrowserPending(false)
-    void api()
-      ?.dockSetInputFocus?.(false)
-      ?.catch(() => {})
+    const browserApi = api()
+    void browserApi?.dockSetInputFocus?.(false)?.catch(() => {})
+    const mode = untrack(dockStatus)?.mode
+    if (
+      mode === "docked" ||
+      mode === "docking" ||
+      (dockLaunchInFlight && mode !== "undocked" && mode !== "idle")
+    ) {
+      closeDockedBrowser()
+      void browserApi
+        ?.dockUndock?.({ persistPreference: false })
+        ?.catch(() => {})
+    }
   })
 
   const showMacFullscreenNotice = createMemo(() => {

@@ -7,7 +7,11 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { closeDockedBrowser, openDockedBrowser } from "@/lib/dockedBrowserState"
+import {
+  closeDockedBrowser,
+  dockedBrowserOpen,
+  openDockedBrowser,
+} from "@/lib/dockedBrowserState"
 import type { DesktopLocalBrowserDockStatus } from "@/types/desktop"
 import DockedLocalBrowser from "./DockedLocalBrowser"
 
@@ -403,5 +407,26 @@ describe("DockedLocalBrowser", () => {
     openDockedBrowser()
     flush()
     await waitFor(() => expect(api.dockOpen).toHaveBeenCalledTimes(2))
+  })
+
+  it("undocks the native browser without persisting preference when unmounted while docked", async () => {
+    mocks.localComputersEnabled = true
+    const api = installLocalBrowserMock()
+    openDockedBrowser()
+    const { unmount } = render(() => <DockedLocalBrowser />)
+    flush()
+
+    await waitFor(() => {
+      expect(api.dockOpen).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId("docked-tab-tab-1")).toBeInTheDocument()
+    })
+    expect(api.dockUndock).not.toHaveBeenCalled()
+    expect(dockedBrowserOpen()).toBe(true)
+
+    // Simulates Shell unmounting the dock pane (e.g. viewport narrowed below desktop breakpoint).
+    unmount()
+    flush()
+    expect(api.dockUndock).toHaveBeenCalledWith({ persistPreference: false })
+    expect(dockedBrowserOpen()).toBe(false)
   })
 })

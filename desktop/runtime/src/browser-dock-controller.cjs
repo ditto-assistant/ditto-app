@@ -349,6 +349,7 @@ class DockController {
     this.hostCleanups = [];
     this.cdpCleanups = [];
     this.tabSessions = new Map(); // targetId -> sessionId
+    this.tabAttachPromises = new Map(); // targetId -> Promise<sessionId>
 
     this.syncTimer = null;
     this.syncInFlight = null;
@@ -539,6 +540,7 @@ class DockController {
     }
     this.cdpCleanups = [];
     this.tabSessions.clear();
+    this.tabAttachPromises.clear();
   }
 
   _clearSyncTimer() {
@@ -1293,17 +1295,29 @@ class DockController {
   async _ensureTabSession(targetId) {
     const existing = this.tabSessions.get(targetId);
     if (existing) return existing;
-    const attached = await this.runtime.sendCdp("Target.attachToTarget", {
-      targetId,
-      flatten: true,
-    });
-    const sessionId = attached?.sessionId || "";
-    if (!sessionId) {
-      throw new Error("Could not attach CDP session to browser tab.");
+    const inFlight = this.tabAttachPromises.get(targetId);
+    if (inFlight) return inFlight;
+    const attachPromise = (async () => {
+      const attached = await this.runtime.sendCdp("Target.attachToTarget", {
+        targetId,
+        flatten: true,
+      });
+      const sessionId = attached?.sessionId || "";
+      if (!sessionId) {
+        throw new Error("Could not attach CDP session to browser tab.");
+      }
+      this.tabSessions.set(targetId, sessionId);
+      await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
+      return sessionId;
+    })();
+    this.tabAttachPromises.set(targetId, attachPromise);
+    try {
+      return await attachPromise;
+    } finally {
+      if (this.tabAttachPromises.get(targetId) === attachPromise) {
+        this.tabAttachPromises.delete(targetId);
+      }
     }
-    this.tabSessions.set(targetId, sessionId);
-    await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
-    return sessionId;
   }
 
   async _sendTabCdp(targetId, method, params = {}) {
