@@ -165,7 +165,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
       | ((signal: AbortSignal) => Promise<Blob>)
       | undefined
     expect(loadFallback).toBeTypeOf("function")
-    expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(true)
+    expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(false)
 
     const blob = await loadFallback!(new AbortController().signal)
     expect(blob.type).toBe("application/pdf")
@@ -218,6 +218,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
       | ((signal: AbortSignal) => Promise<Blob>)
       | undefined
     expect(loadFallback).toBeTypeOf("function")
+    expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(true)
 
     const controller = new AbortController()
     await loadFallback!(controller.signal)
@@ -244,5 +245,18 @@ describe("ImageViewer PDF link expiry recovery", () => {
 
     await waitFor(() => expect(mocks.saveRemoteFile).toHaveBeenCalledOnce())
     expect(mocks.refreshStorageURL).not.toHaveBeenCalled()
+  })
+
+  it("keeps Open PDF recovery for URL-only PDFs without an artifact fallback", () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    mocks.mediaUrl = "https://example.com/public.pdf"
+
+    render(() => (
+      <AppTranslationProvider>
+        <ImageViewer />
+      </AppTranslationProvider>
+    ))
+
+    expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(false)
   })
 })

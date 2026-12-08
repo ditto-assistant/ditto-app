@@ -845,7 +845,9 @@ function MediaViewer(props: MediaViewerProps) {
             loadFallback={loadPdfFallback()}
             onDownload={() => void handleDownload()}
             downloading={downloading()}
-            preferDownloadRecovery={linkRefreshEnabled()}
+            preferDownloadRecovery={
+              linkRefreshEnabled() && Boolean(props.artifact)
+            }
             class="media-viewer-content pdf-viewer"
           />
         )
