@@ -1256,12 +1256,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         const activeIds = (displayCustomerInfo()?.activeSubscriptions ?? [])
           .map((id) => id.trim())
           .filter(Boolean)
-        const currentProductId = currentPlan()?.productId?.trim() || null
-        if (activeIds.length === 0) {
-          currentActiveProductId = currentProductId
-        } else if (activeIds.length === 1) {
+        if (activeIds.length === 1) {
           currentActiveProductId = activeIds[0]!
-        } else {
+        } else if (activeIds.length > 1) {
+          const currentProductId = currentPlan()?.productId?.trim() || null
           const matched = currentProductId
             ? activeIds.filter((id) =>
                 revenueCatProductIdsMatch(id, currentProductId)

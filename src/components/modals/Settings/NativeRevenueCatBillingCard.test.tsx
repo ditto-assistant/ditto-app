@@ -298,8 +298,19 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
   REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE:
     "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
   restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
-  revenueCatProductIdsMatch: (left?: string | null, right?: string | null) =>
-    Boolean(left && right && left.trim() === right.trim()),
+  revenueCatProductIdsMatch: (left?: string | null, right?: string | null) => {
+    const a = left?.trim()
+    const b = right?.trim()
+    if (!a || !b) return false
+    if (a === b) return true
+    const aColon = a.indexOf(":")
+    const bColon = b.indexOf(":")
+    const aBase = aColon > 0 ? a.slice(0, aColon).trim() || null : null
+    const bBase = bColon > 0 ? b.slice(0, bColon).trim() || null : null
+    if (aBase && !bBase) return aBase === b
+    if (bBase && !aBase) return bBase === a
+    return false
+  },
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
 }))
 
