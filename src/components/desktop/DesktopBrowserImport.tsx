@@ -108,11 +108,13 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
   const [clearing, setClearing] = createSignal(false)
   const [launchingBrowser, setLaunchingBrowser] = createSignal(false)
   const [openingExtId, setOpeningExtId] = createSignal<string | null>(null)
+  const [openingFda, setOpeningFda] = createSignal(false)
   const [progress, setProgress] =
     createSignal<DesktopBrowserImportProgress | null>(null)
   const [lastResult, setLastResult] =
     createSignal<DesktopBrowserImportResult | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
+  const [errorCode, setErrorCode] = createSignal<string | null>(null)
 
   const profiles = createMemo(() => discovery()?.profiles ?? [])
 
@@ -120,9 +122,19 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     () => profiles().find((p) => p.id === selectedProfileId()) ?? null
   )
 
+  const isSafariSelected = createMemo(
+    () => selectedProfile()?.browserId === "safari"
+  )
+
+  const selectedRequiresFullDiskAccess = createMemo(
+    () =>
+      Boolean(selectedProfile()?.requiresFullDiskAccess) ||
+      errorCode() === "full_disk_access_required"
+  )
+
   const needsKeychainPrompt = createMemo(() => {
     const profile = selectedProfile()
-    if (!profile) return false
+    if (!profile || !profile.keychainService) return false
     const cats = categories()
     return (
       (cats.cookies && profile.available.cookies) ||
@@ -170,6 +182,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     const seq = ++refreshSeq
     setLoading(true)
     setErrorMessage(null)
+    setErrorCode(null)
     try {
       const [discSettled, statusSettled] = await Promise.allSettled([
         browserApi.discoverImportProfiles(),
@@ -181,10 +194,11 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
 
       if (discSettled.status === "fulfilled" && discSettled.value?.ok) {
         const discVal = discSettled.value.value
-        setDiscovery(discVal)
         const currentId = selectedProfileId()
-        const stillExists = discVal.profiles.some((p) => p.id === currentId)
-        if (!stillExists) {
+        const prevMatch = discovery()?.profiles.find((p) => p.id === currentId)
+        setDiscovery(discVal)
+        const existingMatch = discVal.profiles.find((p) => p.id === currentId)
+        if (!existingMatch) {
           const first = discVal.profiles[0]
           if (first) {
             selectProfile(first)
@@ -192,6 +206,31 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
             setSelectedProfileId("")
             setConsentChecked(false)
             setCategories({ ...DEFAULT_CATEGORIES })
+          }
+        } else if (
+          prevMatch?.requiresFullDiskAccess &&
+          !existingMatch.requiresFullDiskAccess
+        ) {
+          selectProfile(existingMatch)
+        } else {
+          const prevCats = categories()
+          const nextCats: DesktopBrowserImportCategories = {
+            cookies: existingMatch.available.cookies && prevCats.cookies,
+            bookmarks: existingMatch.available.bookmarks && prevCats.bookmarks,
+            history: existingMatch.available.history && prevCats.history,
+            passwords: existingMatch.available.passwords && prevCats.passwords,
+            extensions:
+              existingMatch.available.extensions && prevCats.extensions,
+          }
+          const changed =
+            nextCats.cookies !== prevCats.cookies ||
+            nextCats.bookmarks !== prevCats.bookmarks ||
+            nextCats.history !== prevCats.history ||
+            nextCats.passwords !== prevCats.passwords ||
+            nextCats.extensions !== prevCats.extensions
+          if (changed) {
+            setCategories(nextCats)
+            setConsentChecked(false)
           }
         }
       } else {
@@ -236,6 +275,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     setSelectedProfileId(profile.id)
     setConsentChecked(false)
     setErrorMessage(null)
+    setErrorCode(null)
     setCategories({
       cookies: profile.available.cookies,
       bookmarks: profile.available.bookmarks,
@@ -250,12 +290,42 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     setConsentChecked(false)
   }
 
+  const openFullDiskAccessSettings = async () => {
+    const browserApi = api()
+    if (!browserApi?.openFullDiskAccessSettings || openingFda()) return
+    setOpeningFda(true)
+    try {
+      const res = await browserApi.openFullDiskAccessSettings()
+      if (!res.ok) {
+        toast.error(
+          res.error ||
+            t(
+              msg(
+                "Could not open System Settings. Open Privacy & Security › Full Disk Access manually."
+              )
+            )
+        )
+      }
+    } catch {
+      toast.error(
+        t(
+          msg(
+            "Could not open System Settings. Open Privacy & Security › Full Disk Access manually."
+          )
+        )
+      )
+    } finally {
+      setOpeningFda(false)
+    }
+  }
+
   const runImport = async () => {
     const browserApi = api()
     const profile = selectedProfile()
     if (
       !browserApi?.runImport ||
       !profile ||
+      selectedRequiresFullDiskAccess() ||
       importing() ||
       clearing() ||
       !consentChecked() ||
@@ -265,6 +335,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     }
     setImporting(true)
     setErrorMessage(null)
+    setErrorCode(null)
     setProgress({
       phase: "copying",
       percent: 5,
@@ -277,33 +348,41 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
         categories: effectiveCategories(),
       })
       if (!res.ok) {
+        const code = res.code ?? null
+        setErrorCode(code)
         const errText =
-          res.code === "keychain_denied"
+          code === "full_disk_access_required"
             ? t(
                 msg(
-                  "Keychain access was cancelled. Choose Allow when macOS prompts to import encrypted items."
+                  "Safari import requires macOS Full Disk Access. Open System Settings › Privacy & Security › Full Disk Access, enable Ditto, then rescan and try again."
                 )
               )
-            : res.code === "keychain_not_found"
+            : code === "keychain_denied"
               ? t(
                   msg(
-                    "Could not find this browser's Safe Storage key in macOS Keychain. Open that browser once and try again."
+                    "Keychain access was cancelled. Choose Allow when macOS prompts to import encrypted items."
                   )
                 )
-              : res.code === "wrong_key"
+              : code === "keychain_not_found"
                 ? t(
                     msg(
-                      "Could not decrypt encrypted items with the Keychain key for this profile."
+                      "Could not find this browser's Safe Storage key in macOS Keychain. Open that browser once and try again."
                     )
                   )
-                : res.code === "unsupported_target_keychain"
+                : code === "wrong_key"
                   ? t(
                       msg(
-                        "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
+                        "Could not decrypt encrypted items with the Keychain key for this profile."
                       )
                     )
-                  : res.error ||
-                    t(msg("Browser import did not complete. Try again."))
+                  : code === "unsupported_target_keychain"
+                    ? t(
+                        msg(
+                          "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
+                        )
+                      )
+                    : res.error ||
+                      t(msg("Browser import did not complete. Try again."))
         setErrorMessage(errText)
         toast.error(errText)
         return
@@ -379,7 +458,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
       title: t(msg("Clear imported browser data?")),
       content: t(
         msg(
-          "This removes cookies, bookmarks, history, saved passwords, and extension recommendations imported into Ditto's browser profile. Sites you signed into directly in Ditto Browser and your original Chrome/Brave/Arc/Edge profile are left untouched."
+          "This removes cookies, bookmarks, history, saved passwords, and extension recommendations imported into Ditto's browser profile. Sites you signed into directly in Ditto Browser and your original Safari/Chrome/Brave/Arc/Edge profile are left untouched."
         )
       ),
       confirmLabel: t(msg("Clear imported data")),
@@ -437,7 +516,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
         title={t(msg("Import from your browser"))}
         description={t(
           msg(
-            "Bring cookies, bookmarks, history, saved passwords, and Chrome Web Store extensions from Chrome, Brave, Arc, or Edge into Ditto's isolated browser profile. Everything stays on this Mac."
+            "Bring bookmarks and history from Safari, or cookies, bookmarks, history, saved passwords, and Chrome Web Store extensions from Chrome, Brave, Arc, or Edge into Ditto's isolated browser profile. Everything stays on this Mac."
           )
         )}
         bodyClass="min-w-0 max-w-full space-y-4 p-4"
@@ -517,7 +596,8 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                 >
                   <p class="font-medium text-foreground">
                     <T>
-                      No Chrome, Brave, Arc, or Edge profiles found on this Mac.
+                      No Safari, Chrome, Brave, Arc, or Edge profiles found on
+                      this Mac.
                     </T>
                   </p>
                   <Show when={discovery()?.safariNote}>
@@ -589,9 +669,13 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                         </div>
                         <div class="truncate text-xs text-muted-foreground">
                           {profile.browserName}
-                          {profile.email
-                            ? ` · ${profile.email}`
-                            : ` · ${profile.profileDirName}`}
+                          {profile.requiresFullDiskAccess
+                            ? ` · ${t(msg("Full Disk Access required"))}`
+                            : profile.browserId === "safari"
+                              ? ` · ${t(msg("Bookmarks & history"))}`
+                              : profile.email
+                                ? ` · ${profile.email}`
+                                : ` · ${profile.profileDirName}`}
                         </div>
                       </div>
                     </button>
@@ -611,6 +695,81 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                 <div class="text-xs font-medium text-muted-foreground">
                   <T>2. Choose what to import</T>
                 </div>
+                {/* macOS Full Disk Access guidance for Safari */}
+                <Show when={selectedRequiresFullDiskAccess()}>
+                  <div
+                    class="space-y-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+                    role="status"
+                    data-testid="browser-import-fda-guidance"
+                  >
+                    <div class="flex items-center gap-1.5 font-semibold">
+                      <Lock
+                        class="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        <T>Full Disk Access required for Safari</T>
+                      </span>
+                    </div>
+                    <p class="text-muted-foreground">
+                      <T>
+                        macOS protects Safari bookmarks and browsing history
+                        behind Full Disk Access. Open System Settings › Privacy
+                        &amp; Security › Full Disk Access, turn on Ditto, then
+                        click Rescan profiles. Everything stays local on this
+                        Mac.
+                      </T>
+                    </p>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Show when={Boolean(api()?.openFullDiskAccessSettings)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={openingFda() || importing() || clearing()}
+                          onClick={() => void openFullDiskAccessSettings()}
+                          data-testid="browser-import-open-fda"
+                        >
+                          <ExternalLink
+                            class="mr-1.5 h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          <T>Open Full Disk Access Settings</T>
+                        </Button>
+                      </Show>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={loading() || importing() || clearing()}
+                        onClick={() => void refresh()}
+                        data-testid="browser-import-fda-rescan"
+                      >
+                        <RefreshCw
+                          class={`mr-1.5 h-3.5 w-3.5 ${loading() ? "animate-spin" : ""}`}
+                          aria-hidden="true"
+                        />
+                        <T>Rescan profiles</T>
+                      </Button>
+                    </div>
+                  </div>
+                </Show>
+
+                <Show
+                  when={isSafariSelected() && !selectedRequiresFullDiskAccess()}
+                >
+                  <p
+                    class="text-xs text-muted-foreground"
+                    data-testid="browser-import-safari-scope-note"
+                  >
+                    <T>
+                      Safari supports importing bookmarks and browsing history
+                      locally. Cookies, saved passwords, and extensions aren't
+                      available from Safari.
+                    </T>
+                  </p>
+                </Show>
+
                 <div class="grid gap-2">
                   <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-border/50 bg-background px-3 py-2 text-sm">
                     <input
@@ -618,6 +777,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                       class="mt-1 h-4 w-4 accent-primary"
                       checked={effectiveCategories().cookies}
                       disabled={
+                        Boolean(profile().requiresFullDiskAccess) ||
                         !profile().available.cookies ||
                         importing() ||
                         clearing()
@@ -648,6 +808,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                       class="mt-1 h-4 w-4 accent-primary"
                       checked={effectiveCategories().bookmarks}
                       disabled={
+                        Boolean(profile().requiresFullDiskAccess) ||
                         !profile().available.bookmarks ||
                         importing() ||
                         clearing()
@@ -678,6 +839,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                       class="mt-1 h-4 w-4 accent-primary"
                       checked={effectiveCategories().history}
                       disabled={
+                        Boolean(profile().requiresFullDiskAccess) ||
                         !profile().available.history ||
                         importing() ||
                         clearing()
@@ -708,6 +870,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                       class="mt-1 h-4 w-4 accent-primary"
                       checked={effectiveCategories().passwords}
                       disabled={
+                        Boolean(profile().requiresFullDiskAccess) ||
                         !profile().available.passwords ||
                         importing() ||
                         clearing()
@@ -739,6 +902,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                       class="mt-1 h-4 w-4 accent-primary"
                       checked={effectiveCategories().extensions}
                       disabled={
+                        Boolean(profile().requiresFullDiskAccess) ||
                         !profile().available.extensions ||
                         importing() ||
                         clearing()
@@ -806,7 +970,11 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                     type="checkbox"
                     class="mt-0.5 h-4 w-4 accent-primary"
                     checked={consentChecked()}
-                    disabled={importing() || clearing()}
+                    disabled={
+                      Boolean(profile().requiresFullDiskAccess) ||
+                      importing() ||
+                      clearing()
+                    }
                     onChange={(e) => setConsentChecked(e.currentTarget.checked)}
                     data-testid="browser-import-consent-checkbox"
                   />
@@ -859,6 +1027,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                     type="button"
                     size="sm"
                     disabled={
+                      selectedRequiresFullDiskAccess() ||
                       importing() ||
                       clearing() ||
                       !consentChecked() ||

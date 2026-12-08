@@ -15,6 +15,11 @@ const {
   sha256Hex,
   zeroBuffer,
 } = require("./browser-import-crypto.cjs");
+const {
+  SAFARI_BROWSER_ID,
+  discoverSafariProfile,
+  stageAndReadSafariImport,
+} = require("./safari-browser-importer.cjs");
 
 const MANIFEST_FILENAME = ".ditto-import-manifest.json";
 const MANIFEST_VERSION = 1;
@@ -26,8 +31,6 @@ const MAX_HISTORY_VISITS = 50_000;
 const MAX_AVATAR_BYTES = 256 * 1024;
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 const CWS_DETAIL_BASE = "https://chromewebstore.google.com/detail/";
-const SAFARI_DEFERRED_NOTE =
-  "Safari import requires Full Disk Access and is planned for a follow-up phase. Chrome, Brave, Arc, and Edge are supported now.";
 
 const SOURCE_BROWSERS = Object.freeze([
   {
@@ -305,6 +308,21 @@ function discoverImportProfiles(deps = {}) {
     }
   }
 
+  const includeSafari =
+    deps.includeSafari !== false &&
+    (Boolean(deps.safariDir) || !Array.isArray(deps.sourceBrowsers));
+  if (includeSafari) {
+    const safariProfile = discoverSafariProfile({
+      platform,
+      homeDir,
+      safariDir: deps.safariDir,
+      fsImpl: deps.fsImpl,
+    });
+    if (safariProfile) {
+      profiles.push(safariProfile);
+    }
+  }
+
   return profiles;
 }
 
@@ -319,6 +337,7 @@ function toPublicProfile(profile) {
     email: profile.email,
     avatarDataUrl: profile.avatarDataUrl,
     available: { ...profile.available },
+    requiresFullDiskAccess: Boolean(profile.requiresFullDiskAccess),
   };
 }
 
@@ -671,8 +690,7 @@ function mergeBookmarkChildren(sourceChildren, targetChildren, allocId, addedGui
   }
 }
 
-function mergeBookmarksFiles(tempSourceBookmarksPath, targetBookmarksPath) {
-  const sourceDoc = readJsonFileSafe(tempSourceBookmarksPath, 64 * 1024 * 1024);
+function mergeBookmarksDocument(sourceDoc, targetBookmarksPath) {
   if (!sourceDoc || typeof sourceDoc !== "object" || !sourceDoc.roots) {
     throw new Error("Source Bookmarks file could not be parsed.");
   }
@@ -728,6 +746,11 @@ function mergeBookmarksFiles(tempSourceBookmarksPath, targetBookmarksPath) {
     skippedDuplicates: stats.skippedDuplicates,
     addedGuids,
   };
+}
+
+function mergeBookmarksFiles(tempSourceBookmarksPath, targetBookmarksPath) {
+  const sourceDoc = readJsonFileSafe(tempSourceBookmarksPath, 64 * 1024 * 1024);
+  return mergeBookmarksDocument(sourceDoc, targetBookmarksPath);
 }
 
 function pruneBookmarkGuids(children, guidSet, stats) {
@@ -879,6 +902,10 @@ function mergeHistoryDatabases(tempSourceHistoryPath, targetHistoryPath, options
     srcDb.close();
   }
 
+  return mergeHistoryRows(srcUrls, srcVisits, targetHistoryPath);
+}
+
+function mergeHistoryRows(srcUrls, srcVisits, targetHistoryPath) {
   fs.mkdirSync(path.dirname(targetHistoryPath), { recursive: true, mode: 0o700 });
   const dstDb = new DatabaseSync(targetHistoryPath, { readBigInts: true });
   const addedUrlHashes = [];
@@ -1441,6 +1468,9 @@ class BrowserProfileImporter {
     homeDir = os.homedir(),
     tempBaseDir = os.tmpdir(),
     sourceBrowsers = null,
+    safariDir = null,
+    includeSafari = undefined,
+    fsImpl = null,
     getSafeStoragePassword = null,
     onProgress = () => {},
     logError = () => {},
@@ -1460,6 +1490,9 @@ class BrowserProfileImporter {
     this.homeDir = homeDir;
     this.tempBaseDir = tempBaseDir;
     this.sourceBrowsers = sourceBrowsers;
+    this.safariDir = safariDir;
+    this.includeSafari = includeSafari;
+    this.fsImpl = fsImpl;
     this.getSafeStoragePassword =
       typeof getSafeStoragePassword === "function"
         ? getSafeStoragePassword
@@ -1517,12 +1550,19 @@ class BrowserProfileImporter {
       platform: this.platform,
       homeDir: this.homeDir,
       sourceBrowsers: this.sourceBrowsers,
+      safariDir: this.safariDir,
+      includeSafari: this.includeSafari,
+      fsImpl: this.fsImpl || undefined,
     });
     return {
-      supported: this.platform === "darwin" || Boolean(this.sourceBrowsers),
+      supported:
+        this.platform === "darwin" ||
+        Boolean(this.sourceBrowsers) ||
+        Boolean(this.safariDir),
       platform: this.platform,
       profiles: rawProfiles.map(toPublicProfile),
-      safariNote: SAFARI_DEFERRED_NOTE,
+      // Kept for IPC payload compatibility now that Safari import (P4e) is supported directly.
+      safariNote: "",
       syncDisclosure: SYNC_DISCLOSURE,
     };
   }
@@ -1726,6 +1766,9 @@ class BrowserProfileImporter {
       platform: this.platform,
       homeDir: this.homeDir,
       sourceBrowsers: this.sourceBrowsers,
+      safariDir: this.safariDir,
+      includeSafari: this.includeSafari,
+      fsImpl: this.fsImpl || undefined,
     });
     const sourceProfile = discovered.find((p) => p.id === profileId);
     if (!sourceProfile) {
@@ -1733,6 +1776,7 @@ class BrowserProfileImporter {
       err.code = "profile_not_found";
       throw err;
     }
+    const isSafari = sourceProfile.browserId === SAFARI_BROWSER_ID;
 
     this.inFlight = true;
     let tempDir = "";
@@ -1764,42 +1808,51 @@ class BrowserProfileImporter {
       fs.chmodSync(tempDir, 0o700);
 
       const copied = {};
-      if (categories.cookies) {
-        const srcCookies = findCookiesDbPath(sourceProfile._profileDir);
-        if (srcCookies) {
-          copied.cookies = path.join(tempDir, "Cookies");
-          copyFileWithSidecars(srcCookies, copied.cookies);
+      let safariStaged = null;
+      if (isSafari) {
+        safariStaged = stageAndReadSafariImport(sourceProfile, categories, tempDir, {
+          maxHistoryUrls: this.maxHistoryUrls,
+          maxHistoryVisits: this.maxHistoryVisits,
+          fsImpl: this.fsImpl || undefined,
+        });
+      } else {
+        if (categories.cookies) {
+          const srcCookies = findCookiesDbPath(sourceProfile._profileDir);
+          if (srcCookies) {
+            copied.cookies = path.join(tempDir, "Cookies");
+            copyFileWithSidecars(srcCookies, copied.cookies);
+          }
         }
-      }
-      if (categories.bookmarks) {
-        const srcBookmarks = resolveSafeRegularFile(sourceProfile._profileDir, "Bookmarks");
-        if (srcBookmarks) {
-          copied.bookmarks = path.join(tempDir, "Bookmarks");
-          copyFileWithSidecars(srcBookmarks, copied.bookmarks);
+        if (categories.bookmarks) {
+          const srcBookmarks = resolveSafeRegularFile(sourceProfile._profileDir, "Bookmarks");
+          if (srcBookmarks) {
+            copied.bookmarks = path.join(tempDir, "Bookmarks");
+            copyFileWithSidecars(srcBookmarks, copied.bookmarks);
+          }
         }
-      }
-      if (categories.history) {
-        const srcHistory = resolveSafeRegularFile(sourceProfile._profileDir, "History");
-        if (srcHistory) {
-          copied.history = path.join(tempDir, "History");
-          copyFileWithSidecars(srcHistory, copied.history);
+        if (categories.history) {
+          const srcHistory = resolveSafeRegularFile(sourceProfile._profileDir, "History");
+          if (srcHistory) {
+            copied.history = path.join(tempDir, "History");
+            copyFileWithSidecars(srcHistory, copied.history);
+          }
         }
-      }
-      if (categories.passwords) {
-        const srcLogins = resolveSafeRegularFile(sourceProfile._profileDir, "Login Data");
-        if (srcLogins) {
-          copied.passwords = path.join(tempDir, "Login Data");
-          copyFileWithSidecars(srcLogins, copied.passwords);
+        if (categories.passwords) {
+          const srcLogins = resolveSafeRegularFile(sourceProfile._profileDir, "Login Data");
+          if (srcLogins) {
+            copied.passwords = path.join(tempDir, "Login Data");
+            copyFileWithSidecars(srcLogins, copied.passwords);
+          }
         }
-      }
-      if (categories.extensions) {
-        copied.prefs = [];
-        for (const prefName of ["Preferences", "Secure Preferences"]) {
-          const srcPref = resolveSafeRegularFile(sourceProfile._profileDir, prefName);
-          if (srcPref) {
-            const dstPref = path.join(tempDir, prefName);
-            copyFileWithSidecars(srcPref, dstPref);
-            copied.prefs.push(dstPref);
+        if (categories.extensions) {
+          copied.prefs = [];
+          for (const prefName of ["Preferences", "Secure Preferences"]) {
+            const srcPref = resolveSafeRegularFile(sourceProfile._profileDir, prefName);
+            if (srcPref) {
+              const dstPref = path.join(tempDir, prefName);
+              copyFileWithSidecars(srcPref, dstPref);
+              copied.prefs.push(dstPref);
+            }
           }
         }
       }
@@ -1857,7 +1910,9 @@ class BrowserProfileImporter {
           // Best-effort persistence on partial progress.
         }
       };
-      const needsOfflineMerge = Boolean(copied.bookmarks || copied.history || copied.passwords);
+      const hasStagedBookmarks = Boolean(copied.bookmarks || safariStaged?.bookmarksDoc);
+      const hasStagedHistory = Boolean(copied.history || safariStaged?.historyData);
+      const needsOfflineMerge = Boolean(hasStagedBookmarks || hasStagedHistory || copied.passwords);
 
       // 3. If History or Login Data does not yet exist in a real Chrome profile,
       //    bootstrap the profile once so Chrome itself creates its native current-version
@@ -1865,7 +1920,7 @@ class BrowserProfileImporter {
       const targetHistoryPath = path.join(targetDefaultDir, "History");
       const targetLoginPath = path.join(targetDefaultDir, "Login Data");
       const needsProfileBootstrap =
-        (Boolean(copied.history) && !fs.existsSync(targetHistoryPath)) ||
+        (hasStagedHistory && !fs.existsSync(targetHistoryPath)) ||
         (Boolean(copied.passwords) && !fs.existsSync(targetLoginPath));
 
       if (needsProfileBootstrap && !this.runtime.isRunning()) {
@@ -1875,7 +1930,7 @@ class BrowserProfileImporter {
         if (isRealProcess) {
           const deadline = Date.now() + 4_000;
           while (Date.now() < deadline) {
-            const histReady = !copied.history || fs.existsSync(targetHistoryPath);
+            const histReady = !hasStagedHistory || fs.existsSync(targetHistoryPath);
             const loginReady = !copied.passwords || fs.existsSync(targetLoginPath);
             if (histReady && loginReady) break;
             await new Promise((r) => setTimeout(r, 150));
@@ -1893,12 +1948,14 @@ class BrowserProfileImporter {
 
       // 4. Bookmarks merge (idempotent).
       this._throwIfRevoked();
-      if (copied.bookmarks) {
+      if (hasStagedBookmarks) {
         this._emitProgress("bookmarks", 38, "Merging bookmarks…");
-        const bmRes = mergeBookmarksFiles(
-          copied.bookmarks,
-          path.join(targetDefaultDir, "Bookmarks"),
-        );
+        const bmRes = safariStaged?.bookmarksDoc
+          ? mergeBookmarksDocument(
+              safariStaged.bookmarksDoc,
+              path.join(targetDefaultDir, "Bookmarks"),
+            )
+          : mergeBookmarksFiles(copied.bookmarks, path.join(targetDefaultDir, "Bookmarks"));
         counts.bookmarks.imported = bmRes.imported;
         counts.bookmarks.skippedDuplicates = bmRes.skippedDuplicates;
         if (bmRes.addedGuids.length > 0) {
@@ -1909,16 +1966,18 @@ class BrowserProfileImporter {
       }
 
       // 5. History merge (idempotent).
-      if (copied.history) {
+      if (hasStagedHistory) {
         this._emitProgress("history", 48, "Merging browsing history…");
-        const histRes = mergeHistoryDatabases(
-          copied.history,
-          path.join(targetDefaultDir, "History"),
-          {
-            maxHistoryUrls: this.maxHistoryUrls,
-            maxHistoryVisits: this.maxHistoryVisits,
-          },
-        );
+        const histRes = safariStaged?.historyData
+          ? mergeHistoryRows(
+              safariStaged.historyData.srcUrls,
+              safariStaged.historyData.srcVisits,
+              path.join(targetDefaultDir, "History"),
+            )
+          : mergeHistoryDatabases(copied.history, path.join(targetDefaultDir, "History"), {
+              maxHistoryUrls: this.maxHistoryUrls,
+              maxHistoryVisits: this.maxHistoryVisits,
+            });
         counts.history.imported = histRes.imported;
         counts.history.importedVisits = histRes.importedVisits;
         counts.history.skippedDuplicates = histRes.skippedDuplicates;
@@ -2313,15 +2372,16 @@ module.exports = {
   CWS_DETAIL_BASE,
   EXTENSION_ID_PATTERN,
   MANIFEST_FILENAME,
-  SAFARI_DEFERRED_NOTE,
   SOURCE_BROWSERS,
   clearImportedBookmarks,
   clearImportedHistory,
   clearImportedPasswords,
   cookieKeyHash,
   discoverImportProfiles,
+  mergeBookmarksDocument,
   mergeBookmarksFiles,
   mergeHistoryDatabases,
+  mergeHistoryRows,
   mergeLoginDataDatabases,
   parseWebStoreExtensions,
   passwordKeyHash,
