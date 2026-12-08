@@ -22,6 +22,7 @@ const APPLE_EPOCH_TO_CHROME_SECONDS = CHROME_EPOCH_OFFSET_SECONDS + BigInt(APPLE
 const MAX_PLIST_BYTES = 64 * 1024 * 1024;
 const MAX_PLIST_OBJECTS = 500_000;
 const MAX_PLIST_VISITS = 2_000_000;
+const MAX_XML_PLIST_TOKENS = 2_000_000;
 const MAX_PLIST_DEPTH = 128;
 const MAX_BOOKMARK_DEPTH = 64;
 const MAX_BOOKMARK_NODES = 200_000;
@@ -742,6 +743,12 @@ function parseXmlPlist(xmlText) {
   const tokens = [];
   let m;
   while ((m = tokenRe.exec(cleaned)) !== null) {
+    if (tokens.length >= MAX_XML_PLIST_TOKENS) {
+      throw createCodedError(
+        "invalid_safari_bookmarks",
+        "Safari Bookmarks.plist XML exceeds maximum token limit.",
+      );
+    }
     if (m[2]) {
       tokens.push({
         kind: m[1] ? "close" : m[3] ? "self" : "open",
@@ -1172,62 +1179,75 @@ function readSafariHistorySnapshot(tempHistoryPath, options = {}) {
     const itemRows = hasVisitsTable
       ? db
           .prepare(
-            `SELECT hi.id, hi.url,
-               ${hasVisitCount ? "hi.visit_count" : "1 AS visit_count"},
-               MAX(hv.visit_time) AS max_visit_time
-             FROM history_items hi
-             LEFT JOIN history_visits hv ON hv.history_item = hi.id
-             GROUP BY hi.id
-             ORDER BY COALESCE(MAX(hv.visit_time), 0) DESC, hi.id DESC
-             LIMIT ?`,
+            `WITH ranked_items AS (
+               SELECT hi.id, hi.url,
+                 ${hasVisitCount ? "hi.visit_count" : "1 AS visit_count"},
+                 MAX(hv.visit_time) AS max_visit_time
+               FROM history_items hi
+               LEFT JOIN history_visits hv ON hv.history_item = hi.id
+               GROUP BY hi.id
+               ORDER BY COALESCE(MAX(hv.visit_time), 0) DESC, hi.id DESC
+               LIMIT ?
+             )
+             SELECT ri.id, ri.url, ri.visit_count, ri.max_visit_time,
+               ${
+                 hasVisitTitle
+                   ? `(SELECT hv.title
+                       FROM history_visits hv
+                       WHERE hv.history_item = ri.id
+                         AND hv.title IS NOT NULL
+                         AND TRIM(hv.title) <> ''
+                       ORDER BY hv.visit_time DESC
+                       LIMIT 1)`
+                   : "''"
+               } AS latest_title
+             FROM ranked_items ri`,
           )
           .all(maxUrls)
       : db
           .prepare(
             `SELECT id, url, ${hasVisitCount ? "visit_count" : "1 AS visit_count"},
-               0 AS max_visit_time
+               0 AS max_visit_time, '' AS latest_title
              FROM history_items
              ORDER BY id DESC
              LIMIT ?`,
           )
           .all(maxUrls);
 
-    const selectedItemIds = new Set(itemRows.map((row) => String(row.id)));
-    const latestTitleByItem = new Map();
     const srcVisits = [];
-
-    if (hasVisitsTable && selectedItemIds.size > 0) {
+    if (hasVisitsTable && itemRows.length > 0 && maxVisits > 0) {
       const visitRows = db
         .prepare(
-          `SELECT history_item, visit_time, ${hasVisitTitle ? "title" : "'' AS title"}
-           FROM history_visits
-           ORDER BY visit_time DESC`,
+          `WITH ranked_items AS (
+             SELECT hi.id
+             FROM history_items hi
+             LEFT JOIN history_visits hv ON hv.history_item = hi.id
+             GROUP BY hi.id
+             ORDER BY COALESCE(MAX(hv.visit_time), 0) DESC, hi.id DESC
+             LIMIT ?
+           )
+           SELECT hv.history_item, hv.visit_time
+           FROM history_visits hv
+           JOIN ranked_items ri ON ri.id = hv.history_item
+           ORDER BY hv.visit_time DESC
+           LIMIT ?`,
         )
-        .all();
+        .all(maxUrls, maxVisits);
 
       for (const row of visitRows) {
-        const itemIdKey = String(row.history_item);
-        if (!selectedItemIds.has(itemIdKey)) continue;
-        const title = typeof row.title === "string" ? row.title.trim() : "";
-        if (title && !latestTitleByItem.has(itemIdKey)) {
-          latestTitleByItem.set(itemIdKey, title);
-        }
-        if (srcVisits.length < maxVisits) {
-          const visitTime = appleSecondsToWebkitMicros(row.visit_time);
-          srcVisits.push({
-            url: row.history_item,
-            visit_time: visitTime,
-            transition: 0n,
-            visit_duration: 0n,
-          });
-        }
+        srcVisits.push({
+          url: row.history_item,
+          visit_time: appleSecondsToWebkitMicros(row.visit_time),
+          transition: 0n,
+          visit_duration: 0n,
+        });
       }
     }
 
     const srcUrls = itemRows.map((row) => ({
       id: row.id,
       url: row.url,
-      title: latestTitleByItem.get(String(row.id)) || "",
+      title: typeof row.latest_title === "string" ? row.latest_title.trim() : "",
       visit_count: row.visit_count,
       typed_count: 0n,
       last_visit_time: appleSecondsToWebkitMicros(row.max_visit_time),

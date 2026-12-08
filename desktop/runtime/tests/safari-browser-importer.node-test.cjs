@@ -521,8 +521,8 @@ test("Safari bookmarks + WAL History.db import end-to-end into Ditto Chrome prof
     runtime,
     localPolicy: policy,
     platform: "darwin",
+    homeDir: tmpDir,
     tempBaseDir,
-    sourceBrowsers: [],
     safariDir,
   });
 
@@ -682,7 +682,7 @@ test("macOS Full Disk Access / TCC EPERM detection on discovery and import with 
   };
   const discoveredViaImporter = discoverImportProfiles({
     platform: "darwin",
-    sourceBrowsers: [],
+    homeDir: tmpDir,
     safariDir,
     fsImpl: openDeniedFs,
   });
@@ -713,8 +713,8 @@ test("macOS Full Disk Access / TCC EPERM detection on discovery and import with 
   const tccImporter = new BrowserProfileImporter({
     runtime,
     platform: "darwin",
+    homeDir: tmpDir,
     tempBaseDir,
-    sourceBrowsers: [],
     safariDir,
     fsImpl: partialDeniedFs,
   });
@@ -760,8 +760,8 @@ test("macOS Full Disk Access / TCC EPERM detection on discovery and import with 
   const walDeniedImporter = new BrowserProfileImporter({
     runtime: createFakeRuntime(path.join(tmpDir, "ditto-wal-eperm-profile")),
     platform: "darwin",
+    homeDir: tmpDir,
     tempBaseDir,
-    sourceBrowsers: [],
     safariDir,
     fsImpl: walDeniedFs,
   });
@@ -801,7 +801,7 @@ test("Safari import fails cleanly when Bookmarks.plist is corrupt or History.db 
   const importer = new BrowserProfileImporter({
     runtime: createFakeRuntime(targetProfileDir),
     platform: "darwin",
-    sourceBrowsers: [],
+    homeDir: tmpDir,
     safariDir,
   });
 
