@@ -858,16 +858,11 @@ export async function loadRevenueCatPlans(
   }
   const loadedPreferredOffering =
     !!preferredOffering && preferredOffering === offering
-  if (
-    loadedPreferredOffering ||
-    Object.keys(discoveredOfferingProductPlans).length > 0
-  ) {
-    latestOfferingV5ProductPlans = discoveredOfferingProductPlans
-  }
-  if (
-    loadedPreferredOffering ||
+  const hasDiscoveredV5Maps =
+    Object.keys(discoveredOfferingProductPlans).length > 0 ||
     Object.keys(offeringMaps.entitlementPlans).length > 0
-  ) {
+  if (loadedPreferredOffering || hasDiscoveredV5Maps) {
+    latestOfferingV5ProductPlans = discoveredOfferingProductPlans
     latestOfferingV5EntitlementPlans = offeringMaps.entitlementPlans
   }
 

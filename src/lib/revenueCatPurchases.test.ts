@@ -1010,4 +1010,80 @@ describe("revenueCatPurchases", () => {
       productId: "ditto_v5_plus_cached",
     })
   })
+
+  it("updates offering product and entitlement caches atomically when a fallback supplies only one map", async () => {
+    const v5Offering = {
+      identifier: "default",
+      metadata: {
+        v5ProductPlans: {
+          ditto_v5_plus_old: "solo",
+        },
+        v5EntitlementPlans: {
+          v5_plus_old: "solo",
+        },
+      },
+      availablePackages: [
+        makePackage({
+          identifier: "plus_monthly",
+          offeringIdentifier: "default",
+          product: {
+            ...makePackage().product,
+            identifier: "ditto_v5_plus_old",
+            title: "Ditto Plus",
+            price: 19.99,
+            priceString: "$19.99",
+          },
+        }),
+      ],
+    }
+    mocks.purchases.getOfferings
+      .mockResolvedValueOnce({
+        all: { default: v5Offering },
+        current: v5Offering,
+      })
+      .mockResolvedValueOnce({
+        all: {
+          default: {
+            identifier: "default",
+            availablePackages: [],
+          },
+        },
+        current: {
+          identifier: "fallback_v5",
+          metadata: {
+            v5ProductPlans: {
+              ditto_v5_pro_new: "pro",
+            },
+          },
+          availablePackages: [
+            makePackage({
+              identifier: "pro_monthly",
+              offeringIdentifier: "fallback_v5",
+              product: {
+                ...makePackage().product,
+                identifier: "ditto_v5_pro_new",
+                title: "Ditto Pro",
+                price: 99.99,
+                priceString: "$99.99",
+              },
+            }),
+          ],
+        },
+      })
+
+    await loadRevenueCatPlans("user-1")
+    await loadRevenueCatPlans("user-1")
+
+    expect(resolveNativeV5PlanKeyForProduct("ditto_v5_pro_new")).toBe("pro")
+    expect(
+      resolveNativeV5PlanKeyForProduct("ditto_v5_plus_old")
+    ).toBeUndefined()
+    expect(
+      resolveActiveNativeV5Plan(
+        makeCustomerInfo({
+          v5_plus_old: { productIdentifier: "ditto_v5_plus_old" },
+        })
+      )
+    ).toBeNull()
+  })
 })
