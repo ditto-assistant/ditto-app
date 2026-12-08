@@ -1130,4 +1130,24 @@ describe("desktop security policy", () => {
       ).toBe("block")
     }
   })
+
+  it("allows strictly view-only X status deep links and rejects compose/write intents", () => {
+    expect(
+      isAllowedExternalURL("twitter://status?id=1900123456789012345")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("https://x.com/heyditto/status/1900123456789012345")
+    ).toBe(true)
+
+    for (const blocked of [
+      "twitter://post?message=auto+post",
+      "twitter://messages?recipient_id=123",
+      "twitter://status?id=123&extra=1",
+      "twitter://status?id=not-a-number",
+      "twitter://status?id=123\nfoo",
+      "twitter://user?screen_name=heyditto",
+    ]) {
+      expect(isAllowedExternalURL(blocked)).toBe(false)
+    }
+  })
 })

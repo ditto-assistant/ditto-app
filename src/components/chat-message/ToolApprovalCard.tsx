@@ -36,7 +36,7 @@ import {
   requestPasskeyApprovalProof,
 } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
-import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { FLAG_LOCAL_COMPUTERS, FLAG_TWEET_CARD } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -83,7 +83,9 @@ import {
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
+import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
 
 /** The held chat sends a card draws as a message, by tool name. */
@@ -590,10 +592,15 @@ export const ToolApprovalCard: Component<{
   const isGitHubReview = () =>
     (row()?.toolName ?? props.proposal.spec.toolName) ===
     "personal_github_submit_review"
+  const isXWrite = () =>
+    !!X_WRITE_TOOLS[row()?.toolName ?? props.proposal.spec.toolName] ||
+    row()?.presentation?.kind === "tweet_send" ||
+    row()?.presentation?.standingApprovalDisabled === true
   const offersAlwaysAllow = () =>
     !!props.proposal.spec.alwaysAllowKey &&
     !row()?.requiresPasskey &&
-    !isGitHubReview()
+    !isGitHubReview() &&
+    !isXWrite()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
@@ -1076,17 +1083,28 @@ export const ToolApprovalCard: Component<{
     // Native email is Gmail only; any other provider keeps the generic card.
     return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
   }
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const tweetPresentation = () => {
+    const p = row()?.presentation
+    return p?.kind === "tweet_send" && p.provider === "x" ? p : undefined
+  }
   const envelopeTool = () => props.proposal.spec.toolName
   // The held call is a known send, whichever card draws it.
   const sendIntent = () => {
     const tool = row()?.toolName ?? envelopeTool()
     return (
       !!CHAT_SEND_TOOLS[tool] ||
+      !!X_WRITE_TOOLS[tool] ||
       tool === "gmail_send" ||
       GROUPME_SENDS.has(tool)
     )
   }
   const preloadEmail = () => EMAIL_SEND_TOOLS[envelopeTool()]
+  // Render TweetCard on a cloud ToolApprovalCard ONLY when the server
+  // explicitly returned a `tweet_send` presentation for a held backend tool
+  // and `tweet_card` is enabled. Proposal-only device-local X writes use
+  // `x_write_proposal` / `TweetDraftCard` and execute on-device instead.
+  const isTweetSend = () => tweetCardEnabled() && !!tweetPresentation()
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
   // Before the row loads, known email tools draw the calm email card rather
@@ -1113,6 +1131,21 @@ export const ToolApprovalCard: Component<{
     // Leading and trailing whitespace is not a change: every chat send
     // delivers strings.TrimSpace(text), and Approve transmits the exact
     // trimmed text shown on the card.
+    void decide(
+      "approve",
+      trimmed !== undefined && trimmed !== shown.trim()
+        ? { edits: { text: trimmed } }
+        : {}
+    )
+  }
+  const sendTweet = () => {
+    const presentation = tweetPresentation()
+    const shown = presentation?.text ?? ""
+    const typed = presentation?.editable ? draft() : undefined
+    const trimmed = typed?.trim()
+    // X write actions NEVER pass `always: true` from cloud approvals — every
+    // parked card requires an explicit tap; opt-in autonomous execution is
+    // governed exclusively by the device-local X session policy.
     void decide(
       "approve",
       trimmed !== undefined && trimmed !== shown.trim()
@@ -1202,15 +1235,17 @@ export const ToolApprovalCard: Component<{
   }
 
   const standingBar = () => (
-    <StandingApprovalBar
-      standing={() => row()?.standingApproval ?? undefined}
-      onGrant={(opts) =>
-        opts
-          ? grantToolStandingApproval(approvalId(), opts)
-          : grantToolStandingApproval(approvalId())
-      }
-      onChanged={refreshAfterStandingChange}
-    />
+    <Show when={!isXWrite()}>
+      <StandingApprovalBar
+        standing={() => row()?.standingApproval ?? undefined}
+        onGrant={(opts) =>
+          opts
+            ? grantToolStandingApproval(approvalId(), opts)
+            : grantToolStandingApproval(approvalId())
+        }
+        onChanged={refreshAfterStandingChange}
+      />
+    </Show>
   )
 
   const chatOpenTarget = createMemo(() => {
@@ -1228,61 +1263,85 @@ export const ToolApprovalCard: Component<{
 
   return (
     <Show
-      when={isChatSend()}
+      when={isTweetSend()}
       fallback={
-        <Show when={isEmailSend()} fallback={genericCard()}>
-          <EmailSendApproval
+        <Show
+          when={isChatSend()}
+          fallback={
+            <Show when={isEmailSend()} fallback={genericCard()}>
+              <EmailSendApproval
+                approvalId={approvalId()}
+                state={state}
+                presentation={emailPresentation}
+                provider={() => preloadEmail()?.provider}
+                isReply={() => preloadEmail()?.isReply}
+                draft={emailDraft}
+                setDraft={setEmailDraft}
+                decisionError={decisionError}
+                refused={refused}
+                outcome={emailOutcome}
+                search={(query, signal) =>
+                  searchApprovalContacts(
+                    { source: "tool", id: approvalId() },
+                    query,
+                    signal
+                  )
+                }
+                onSend={sendEmail}
+                onDiscard={() => void decide("reject")}
+                onReload={() => void query.refetch()}
+                setStatusRef={(el) => (statusRef = el)}
+                footer={standingBar()}
+              />
+            </Show>
+          }
+        >
+          <ChatSendApproval
             approvalId={approvalId()}
             state={state}
-            presentation={emailPresentation}
-            provider={() => preloadEmail()?.provider}
-            isReply={() => preloadEmail()?.isReply}
-            draft={emailDraft}
-            setDraft={setEmailDraft}
+            presentation={chatPresentation}
+            provider={CHAT_SEND_TOOLS[envelopeTool()]}
+            placeholderText={envelopeText}
+            result={() => row()?.result}
+            delivery={delivery}
+            deliveryRef={deliveryRef}
+            onCopyRef={() => void copyReference()}
+            onRetryDelivery={
+              isGroupMeSend() ? () => void retryDelivery() : undefined
+            }
+            retrying={retrying}
+            checkingDelivery={() => query.isFetching}
+            draft={draft}
+            setDraft={setDraft}
             decisionError={decisionError}
             refused={refused}
-            outcome={emailOutcome}
-            search={(query, signal) =>
-              searchApprovalContacts(
-                { source: "tool", id: approvalId() },
-                query,
-                signal
-              )
-            }
-            onSend={sendEmail}
+            onSend={sendChat}
             onDiscard={() => void decide("reject")}
             onReload={() => void query.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            openTarget={chatOpenTarget}
             footer={standingBar()}
           />
         </Show>
       }
     >
-      <ChatSendApproval
-        approvalId={approvalId()}
+      <TweetCard
+        cardId={approvalId()}
         state={state}
-        presentation={chatPresentation}
-        provider={CHAT_SEND_TOOLS[envelopeTool()]}
+        presentation={tweetPresentation}
+        action={X_WRITE_TOOLS[envelopeTool()]}
         placeholderText={envelopeText}
         result={() => row()?.result}
-        delivery={delivery}
-        deliveryRef={deliveryRef}
-        onCopyRef={() => void copyReference()}
-        onRetryDelivery={
-          isGroupMeSend() ? () => void retryDelivery() : undefined
-        }
-        retrying={retrying}
-        checkingDelivery={() => query.isFetching}
         draft={draft}
         setDraft={setDraft}
         decisionError={decisionError}
         refused={refused}
-        onSend={sendChat}
+        errorRef={deliveryRef}
+        onCopyRef={() => void copyReference()}
+        onSend={sendTweet}
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}
         setStatusRef={(el) => (statusRef = el)}
-        openTarget={chatOpenTarget}
-        footer={standingBar()}
       />
     </Show>
   )

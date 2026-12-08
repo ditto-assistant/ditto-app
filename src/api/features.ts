@@ -203,6 +203,11 @@ export const FLAG_X_LOCAL_AUTH = "x_local_auth"
 // FLAG_X_LOCAL_AUTH and ships OFF globally; fails closed while unresolved.
 export const FLAG_X_MEDIA_UPLOAD = "x_media_upload"
 
+// Tweet card in chat: first-class editable draft card with media, target
+// account, approval-gated X write state (aligned with x_local_auth Option 2),
+// and view-only "Open in X" deep link. Ships OFF globally; fails closed.
+export const FLAG_TWEET_CARD = "tweet_card"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
