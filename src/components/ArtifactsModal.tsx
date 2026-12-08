@@ -9775,6 +9775,7 @@ ${instruction}`
                         artifact,
                         selectedArtifact()
                       )}
+                      agentId={artifact.agentId || selectedArtifactAgentId()}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
@@ -12277,6 +12278,7 @@ export const ArtifactBody: Component<{
   nativeBottomReachability?: boolean
   docxCommandContainer?: HTMLElement
   onDocxSelectionChange?: (text: string) => void
+  agentId?: string
 }> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
@@ -12284,8 +12286,15 @@ export const ArtifactBody: Component<{
   const linkRefreshEnabled = useFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const activeKgID = useActiveGraphKgID()
   const canDownloadAudio = () => props.canDownloadAudio === true
+  const resolvedAgentId = () =>
+    props.artifact.agentId || props.agentId || "main"
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
-  const downloadFile = () => fileDownload.download(props.artifact)
+  const downloadFile = () =>
+    fileDownload.download(
+      props.artifact.agentId
+        ? props.artifact
+        : { ...props.artifact, agentId: resolvedAgentId() }
+    )
   const downloading = () => fileDownload.downloading(props.artifact.id)
   const loadPdfFallback = createMemo<
     ((signal: AbortSignal) => Promise<Blob>) | undefined
@@ -12293,7 +12302,7 @@ export const ArtifactBody: Component<{
     if (!linkRefreshEnabled()) return undefined
     const kg = activeKgID()
     if (kg === undefined) return undefined
-    const agentId = props.artifact.agentId || "main"
+    const agentId = resolvedAgentId()
     const artifactId = props.artifact.id
     return async (signal: AbortSignal): Promise<Blob> => {
       if (activeKgID() !== kg) {

@@ -41,7 +41,10 @@ import {
 import { msg, useT } from "@/i18n"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { useCachedFeature } from "@/hooks/useFeatures"
-import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import {
+  isExpiredStorageDownloadError,
+  saveRemoteFile,
+} from "@/lib/artifactFileDownload"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
@@ -412,7 +415,11 @@ function MediaViewer(props: MediaViewerProps) {
         try {
           await saveRemoteFile(props.url, filename)
         } catch (primaryError) {
-          if (!linkRefreshEnabled() || !isRefreshableStorageURL(props.url)) {
+          if (
+            !linkRefreshEnabled() ||
+            !isRefreshableStorageURL(props.url) ||
+            !isExpiredStorageDownloadError(primaryError)
+          ) {
             throw primaryError
           }
           const refreshed = await refreshStorageURL(props.url)
