@@ -374,4 +374,40 @@ describe("ChatScroller", () => {
 
     await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
   })
+
+  it("latches underfilled-feed older intent once per downward drag stretch and re-arms after reversal", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 300 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    // Multiple downward moves in one drag stretch should only trigger once.
+    fireEvent.touchStart(view, { touches: [{ clientX: 100, clientY: 100 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 120 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 145 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 170 }] })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+
+    // Reversing upward and dragging downward again re-arms older intent.
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 140 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 170 }] })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(2))
+  })
 })

@@ -90,11 +90,7 @@ export function RecoverableArtifactImagePreview(
   )
 
   const recoverViaContentEndpoint = () => {
-    if (
-      !props.artifact.id ||
-      !props.artifact.agentId ||
-      props.kg === undefined
-    ) {
+    if (!props.artifact.id || !props.artifact.agentId) {
       setStatus("error")
       return
     }
@@ -127,7 +123,8 @@ export function RecoverableArtifactImagePreview(
       })
   }
 
-  const handleImageError = () => {
+  const handleImageError = (failedSrc: string) => {
+    if (failedSrc !== activeURL()) return
     if (recoveredURL()) {
       setStatus("error")
       return
@@ -148,7 +145,7 @@ export function RecoverableArtifactImagePreview(
     cancelPending()
     revokeObjectURL()
     setRecoveredURL("")
-    if (props.artifact.id && props.artifact.agentId && props.kg !== undefined) {
+    if (props.artifact.id && props.artifact.agentId) {
       recoverViaContentEndpoint()
       return
     }
@@ -160,7 +157,8 @@ export function RecoverableArtifactImagePreview(
   return (
     <div class="media-preview">
       <Show
-        when={status() !== "error" && activeURL()}
+        when={status() !== "error" ? activeURL() : false}
+        keyed
         fallback={
           <div
             class="flex flex-col items-center justify-center gap-3 p-6 text-center"
@@ -180,12 +178,12 @@ export function RecoverableArtifactImagePreview(
           <button
             type="button"
             aria-label={t(msg("Open image viewer"))}
-            onClick={() => props.onOpenImage(src())}
+            onClick={() => props.onOpenImage(src)}
           >
             <img
-              src={src()}
+              src={src}
               alt={props.artifact.title || t(msg("File preview"))}
-              onError={handleImageError}
+              onError={() => handleImageError(src)}
             />
           </button>
         )}

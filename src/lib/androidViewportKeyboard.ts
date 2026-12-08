@@ -37,6 +37,7 @@ export function createAndroidViewportKeyboardTracker(
     Number.isFinite(initialWidth) && initialWidth > 0 ? initialWidth : 0
   let baselineHeight =
     Number.isFinite(initialHeight) && initialHeight > 0 ? initialHeight : 0
+  let lastKeyboardOpen = false
 
   return {
     update(sample: AndroidViewportSample): AndroidViewportKeyboardState {
@@ -46,6 +47,7 @@ export function createAndroidViewportKeyboardTracker(
         Number.isFinite(sample.height) && sample.height > 0 ? sample.height : 0
 
       if (height <= 0) {
+        lastKeyboardOpen = false
         return {
           keyboardOpen: false,
           baselineWidth,
@@ -65,8 +67,31 @@ export function createAndroidViewportKeyboardTracker(
         baselineHeight <= 0 ||
         (baselineWidth <= 0 && width > 0)
       ) {
+        const prevBaselineWidth = baselineWidth
+        const wasKeyboardOpen = lastKeyboardOpen
         if (width > 0) baselineWidth = width
+        // When rotating 90 degrees with the soft keyboard still open, the new
+        // no-keyboard full height is close to the previous viewport width. If
+        // the post-rotation height is still more than the keyboard threshold
+        // below that swapped axis, keep the rotated baseline and kb-open state
+        // so the home hero does not expand behind the open keyboard.
+        if (
+          sample.orientationChanged &&
+          wasKeyboardOpen &&
+          prevBaselineWidth > 0 &&
+          prevBaselineWidth - height > ANDROID_KEYBOARD_THRESHOLD_PX
+        ) {
+          baselineHeight = prevBaselineWidth
+          lastKeyboardOpen = true
+          return {
+            keyboardOpen: true,
+            baselineWidth,
+            baselineHeight,
+            baselineReset: true,
+          }
+        }
         baselineHeight = height
+        lastKeyboardOpen = false
         return {
           keyboardOpen: false,
           baselineWidth,
@@ -79,8 +104,10 @@ export function createAndroidViewportKeyboardTracker(
         baselineHeight = height
       }
       const keyboardHeight = baselineHeight - height
+      const keyboardOpen = keyboardHeight > ANDROID_KEYBOARD_THRESHOLD_PX
+      lastKeyboardOpen = keyboardOpen
       return {
-        keyboardOpen: keyboardHeight > ANDROID_KEYBOARD_THRESHOLD_PX,
+        keyboardOpen,
         baselineWidth,
         baselineHeight,
         baselineReset: false,
@@ -89,6 +116,7 @@ export function createAndroidViewportKeyboardTracker(
     reset(width: number, height: number): void {
       baselineWidth = Number.isFinite(width) && width > 0 ? width : 0
       baselineHeight = Number.isFinite(height) && height > 0 ? height : 0
+      lastKeyboardOpen = false
     },
   }
 }

@@ -1225,8 +1225,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { viewArtifact } = useArtifactViewer()
   const androidRenderingStability = useAndroidRenderingStability()
   const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
-  const imageRecoveryAgentId = () =>
-    props.agentId ?? props.feed?.address.session
+  const imageRecoveryAgentId = () => props.agentId
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file

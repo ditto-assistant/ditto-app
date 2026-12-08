@@ -1,6 +1,7 @@
-import { createSignal, createUniqueId, For, Show } from "solid-js"
+import { createUniqueId, For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { useSafePreviewURL } from "./useSafePreviewURL"
 import {
   Popover,
   PopoverContent,
@@ -552,13 +553,8 @@ export function FileDirectoryRow(props: {
   selected?: boolean
 }) {
   const androidRenderingStability = useAndroidRenderingStability()
-  const [failedPreviewURL, setFailedPreviewURL] = createSignal("")
-  const activePreviewURL = () => {
-    const url = props.previewURL || ""
-    if (!url) return ""
-    if (androidRenderingStability() && failedPreviewURL() === url) return ""
-    return url
-  }
+  const { previewURL: activePreviewURL, markFailed: markPreviewFailed } =
+    useSafePreviewURL(() => props.previewURL || "", androidRenderingStability)
   const hasTypeIcon = () =>
     props.icon?.startsWith("file-") && props.icon !== "file-filter"
   const row = (
@@ -613,11 +609,7 @@ export function FileDirectoryRow(props: {
             <img
               src={previewURL()}
               alt=""
-              onError={() => {
-                if (androidRenderingStability()) {
-                  setFailedPreviewURL(previewURL())
-                }
-              }}
+              onError={() => markPreviewFailed(previewURL())}
             />
           )}
         </Show>

@@ -48,6 +48,7 @@ import {
 } from "@/components/files/libraryModel"
 import type { LibraryItem } from "@/api/library"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { useSafePreviewURL } from "@/components/files/useSafePreviewURL"
 import { createListMotion } from "@/components/shell/listMotion"
 import {
   FILE_CATEGORIES,
@@ -900,13 +901,10 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
   const androidRenderingStability = useAndroidRenderingStability()
-  const [failedPreviewURL, setFailedPreviewURL] = createSignal("")
-  const previewURL = () => {
-    const url = entryPreviewURL(props.entry)
-    if (!url) return ""
-    if (androidRenderingStability() && failedPreviewURL() === url) return ""
-    return url
-  }
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   const hidden = () =>
     props.entry.source === "google_drive" && props.entry.item.hidden
   return (
@@ -931,11 +929,7 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
                 src={url()}
                 alt=""
                 loading="lazy"
-                onError={() => {
-                  if (androidRenderingStability()) {
-                    setFailedPreviewURL(url())
-                  }
-                }}
+                onError={() => markFailed(url())}
               />
             </span>
           )}
@@ -989,13 +983,10 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
   const androidRenderingStability = useAndroidRenderingStability()
-  const [failedPreviewURL, setFailedPreviewURL] = createSignal("")
-  const previewURL = () => {
-    const url = entryPreviewURL(props.entry)
-    if (!url) return ""
-    if (androidRenderingStability() && failedPreviewURL() === url) return ""
-    return url
-  }
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   return (
     <li
       class="library-card"
@@ -1022,11 +1013,7 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
                 src={url()}
                 alt=""
                 loading="lazy"
-                onError={() => {
-                  if (androidRenderingStability()) {
-                    setFailedPreviewURL(url())
-                  }
-                }}
+                onError={() => markFailed(url())}
               />
             )}
           </Show>

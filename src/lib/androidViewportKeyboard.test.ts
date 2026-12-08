@@ -61,4 +61,37 @@ describe("createAndroidViewportKeyboardTracker", () => {
     expect(expanded.keyboardOpen).toBe(false)
     expect(expanded.baselineHeight).toBe(860)
   })
+
+  it("preserves kb-open when rotating with the keyboard still open and clears it on close", () => {
+    const tracker = createAndroidViewportKeyboardTracker(412, 915)
+    expect(tracker.update({ width: 412, height: 560 }).keyboardOpen).toBe(true)
+
+    const rotatedOpen = tracker.update({
+      width: 915,
+      height: 210,
+      orientationChanged: true,
+    })
+    expect(rotatedOpen.keyboardOpen).toBe(true)
+    expect(rotatedOpen.baselineReset).toBe(true)
+    expect(rotatedOpen.baselineWidth).toBe(915)
+    expect(rotatedOpen.baselineHeight).toBe(412)
+
+    const closedLandscape = tracker.update({ width: 915, height: 412 })
+    expect(closedLandscape.keyboardOpen).toBe(false)
+    expect(closedLandscape.baselineHeight).toBe(412)
+  })
+
+  it("clears kb-open when rotation dismisses the keyboard", () => {
+    const tracker = createAndroidViewportKeyboardTracker(412, 915)
+    expect(tracker.update({ width: 412, height: 560 }).keyboardOpen).toBe(true)
+
+    const rotatedClosed = tracker.update({
+      width: 915,
+      height: 360,
+      orientationChanged: true,
+    })
+    expect(rotatedClosed.keyboardOpen).toBe(false)
+    expect(rotatedClosed.baselineReset).toBe(true)
+    expect(rotatedClosed.baselineHeight).toBe(360)
+  })
 })

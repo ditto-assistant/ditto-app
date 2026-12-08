@@ -61,7 +61,13 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
   })
 
   createEffect(
-    () => [props.image.content, props.image.artifactId, props.kgID] as const,
+    () =>
+      [
+        props.image.content,
+        props.image.artifactId,
+        props.kgID,
+        props.agentId,
+      ] as const,
     ([content]) => {
       cancelPending()
       revokeObjectURL()
@@ -71,7 +77,8 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
     }
   )
 
-  const handleError = () => {
+  const handleError = (failedSrc: string) => {
+    if (failedSrc !== activeSrc()) return
     const artifactId = props.image.artifactId
     if (!artifactId) {
       setStatus("error")
@@ -131,7 +138,8 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
 
   return (
     <Show
-      when={status() !== "error" && activeSrc()}
+      when={status() !== "error" ? activeSrc() : false}
+      keyed
       fallback={
         <button
           type="button"
@@ -152,19 +160,18 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
     >
       {(src) => (
         <img
-          src={src()}
+          src={src}
           alt={props.alt}
           loading="lazy"
           draggable={false}
           class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-          onError={handleError}
+          onError={() => handleError(src)}
           onClick={(event) => {
             event.stopPropagation()
-            const currentSrc = src()
             props.onImageClick(
-              currentSrc === props.image.content
+              src === props.image.content
                 ? props.image
-                : { ...props.image, content: currentSrc }
+                : { ...props.image, content: src }
             )
           }}
         />

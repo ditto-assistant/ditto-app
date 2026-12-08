@@ -167,6 +167,7 @@ describe("native keyboard timeline ownership", () => {
     window.dispatchEvent(new Event("orientationchange"))
 
     expectReleased()
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(false)
     expect(window.__dittoKeyboardMotion).toBeUndefined()
   })
 

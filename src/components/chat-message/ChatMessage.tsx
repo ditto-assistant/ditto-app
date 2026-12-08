@@ -1193,7 +1193,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 keyPrefix="in"
                                 genUIEnabled={props.genUIEnabled}
                                 kgID={props.kgID}
-                                agentId={props.sessionId}
+                                agentId={
+                                  props.respondingAgent?.id || props.sessionId
+                                }
                                 feed={feedFor("input")}
                               />
                             }
@@ -1252,7 +1254,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
                                     kgID={props.kgID}
-                                    agentId={props.sessionId}
+                                    agentId={
+                                      props.respondingAgent?.id ||
+                                      props.sessionId
+                                    }
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
@@ -1380,7 +1385,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     parts={props.connectorAttachments!}
                                     keyPrefix="connector-attachments"
                                     kgID={props.kgID}
-                                    agentId={props.sessionId}
+                                    agentId={
+                                      props.respondingAgent?.id ||
+                                      props.sessionId
+                                    }
                                   />
                                 </Show>
                               </>

@@ -210,6 +210,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     let lastX = 0
     let lastY = 0
     let cleared = false
+    let olderIntentNoted = false
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) return
       startX = event.touches[0].clientX
@@ -217,6 +218,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       lastX = startX
       lastY = startY
       cleared = false
+      olderIntentNoted = false
     }
     const onTouchMove = (event: TouchEvent) => {
       if (event.touches.length !== 1) return
@@ -225,12 +227,20 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
         const stepY = touch.clientY - lastY
         const stepX = touch.clientX - lastX
         if (stepY > 8 && Math.abs(stepY) > Math.abs(stepX)) {
-          noteOlderIntent()
+          if (!olderIntentNoted) {
+            noteOlderIntent()
+            olderIntentNoted = true
+          }
           lastX = touch.clientX
           lastY = touch.clientY
-        } else if (Math.abs(stepY) > 8 || Math.abs(stepX) > 8) {
-          lastX = touch.clientX
-          lastY = touch.clientY
+        } else {
+          if (stepY < -8 && Math.abs(stepY) > Math.abs(stepX)) {
+            olderIntentNoted = false
+          }
+          if (Math.abs(stepY) > 8 || Math.abs(stepX) > 8) {
+            lastX = touch.clientX
+            lastY = touch.clientY
+          }
         }
         if (cleared) return
         const dy = Math.abs(touch.clientY - startY)

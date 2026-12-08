@@ -102,8 +102,7 @@ export function installNativeKeyboardMotion() {
       Math.abs(currentWidth - appliedViewportWidth) >
         ANDROID_VIEWPORT_WIDTH_RESET_PX
     if (orientationChanged || widthShifted) {
-      releaseGeometry()
-      delete window.__dittoKeyboardMotion
+      releaseAndroidOwnership()
     }
   }
   const onOrientationChange = () => handleAndroidViewportShift(true)

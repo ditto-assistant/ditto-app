@@ -59,6 +59,16 @@ describe("FileDirectoryRow broken thumbnail recovery", () => {
       )
       expect(kindBadge.classList.contains("has-preview")).toBe(true)
     })
+
+    // Switching back to the original URL clears its prior failure so it can retry.
+    setPreviewURL("https://storage.example.com/broken-thumb.png")
+    await waitFor(() => {
+      const retryImg = container.querySelector("img")
+      expect(retryImg?.getAttribute("src")).toBe(
+        "https://storage.example.com/broken-thumb.png"
+      )
+      expect(kindBadge.classList.contains("has-preview")).toBe(true)
+    })
   })
 
   it("keeps legacy behavior unchanged when android_rendering_stability is off by default", () => {

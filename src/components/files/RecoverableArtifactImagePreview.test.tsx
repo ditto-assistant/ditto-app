@@ -181,4 +181,78 @@ describe("RecoverableArtifactImagePreview", () => {
     )
     expect(revokeURL).not.toHaveBeenCalledWith("blob:file-b")
   })
+
+  it("recovers main-graph artifacts when kg is omitted", async () => {
+    recoveryMocks.fetchAgentArtifactContent.mockResolvedValueOnce({
+      blob: async () => new Blob(["png-bytes"], { type: "image/png" }),
+    })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:main-graph-ok")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+
+    render(() => (
+      <RecoverableArtifactImagePreview
+        artifact={makeArtifact({
+          id: "art-main",
+          previewURL: "https://storage.example.com/expired.png",
+          downloadURL: "",
+        })}
+        onOpenImage={vi.fn()}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe(
+        "blob:main-graph-ok"
+      )
+    )
+    expect(recoveryMocks.fetchAgentArtifactContent).toHaveBeenCalledWith(
+      "main",
+      "art-main",
+      expect.objectContaining({ kg: undefined, download: true })
+    )
+  })
+
+  it("ignores a late error event from a superseded artifact image element", async () => {
+    const [current, setCurrent] = createSignal(
+      makeArtifact({
+        id: "art-old",
+        title: "Old",
+        previewURL: "https://storage.example.com/old.png",
+        downloadURL: "",
+      })
+    )
+
+    render(() => (
+      <RecoverableArtifactImagePreview
+        artifact={current()}
+        onOpenImage={vi.fn()}
+      />
+    ))
+
+    const oldImg = screen.getByRole("img")
+
+    setCurrent(
+      makeArtifact({
+        id: "art-new",
+        title: "New",
+        previewURL: "https://storage.example.com/new.png",
+        downloadURL: "https://storage.example.com/new-fallback.png",
+      })
+    )
+
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe(
+        "https://storage.example.com/new.png"
+      )
+    )
+
+    // Firing error on the superseded image must not advance or replace art-new.
+    fireEvent.error(oldImg)
+    expect(screen.getByRole("img").getAttribute("src")).toBe(
+      "https://storage.example.com/new.png"
+    )
+    expect(recoveryMocks.fetchAgentArtifactContent).not.toHaveBeenCalled()
+  })
 })
