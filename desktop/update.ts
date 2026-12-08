@@ -2,6 +2,7 @@ import { app, autoUpdater, dialog, net, Notification } from "electron"
 import type { WebContents } from "electron"
 import type { MacUpdater } from "electron-updater"
 import { join } from "node:path"
+import { BUNDLED_APP_ORIGIN } from "./bundledRenderer"
 import {
   UpdateController,
   type UpdateInfo,
@@ -69,7 +70,7 @@ export function installDesktopUpdater(options: {
     process.platform !== "darwin" ||
     process.arch !== "arm64" ||
     !["", "production"].includes(options.releaseChannel.trim().toLowerCase()) ||
-    options.appOrigin !== "https://assistant.heyditto.ai"
+    options.appOrigin !== BUNDLED_APP_ORIGIN
   )
     return
 

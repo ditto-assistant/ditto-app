@@ -117,4 +117,111 @@ describe("desktopComposioConnect", () => {
       vi.useRealTimers()
     }
   })
+
+  it("uses the desktop OAuth bridge with onReturn on bundled ditto-desktop://app", async () => {
+    const originalLocation = window.location
+    const pending = Promise.withResolvers<
+      | { ok: true; callbackUrl: string }
+      | { ok: false; code: "cancelled" | "timeout" | "failed" | "invalid" }
+    >()
+    const authorize = vi.fn(() => pending.promise)
+    const cancel = vi.fn(async () => ({ ok: true }))
+    const onReturn = vi.fn()
+
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        platform: "electron",
+        openExternal,
+        oauth: { authorize, cancel },
+      },
+    })
+
+    const handle = openComposioConnectPopup("google-workspace", { onReturn })
+    expect(handle).not.toBeNull()
+    expect(windowOpen).not.toHaveBeenCalled()
+
+    handle!.location.href = "https://connect.composio.dev/gmail"
+    expect(authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorizationUrl: "https://connect.composio.dev/gmail",
+        redirectUri: "https://app.heyditto.ai/settings/apps",
+        flowId: expect.any(String),
+      })
+    )
+    expect(handle!.closed).toBe(false)
+
+    pending.resolve({
+      ok: true,
+      callbackUrl:
+        "https://assistant.heyditto.ai/settings/apps?composio_connection=complete",
+    })
+    await Promise.resolve()
+
+    expect(handle!.closed).toBe(true)
+    expect(onReturn).toHaveBeenCalledExactlyOnceWith("callback")
+  })
+
+  it("cancels the active desktop OAuth flow on close() without firing onReturn", async () => {
+    const originalLocation = window.location
+    const pending = Promise.withResolvers<
+      | { ok: true; callbackUrl: string }
+      | { ok: false; code: "cancelled" | "timeout" | "failed" | "invalid" }
+    >()
+    const authorize = vi.fn(() => pending.promise)
+    const cancel = vi.fn(async () => ({ ok: true }))
+    const onReturn = vi.fn()
+
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        platform: "electron",
+        openExternal,
+        oauth: { authorize, cancel },
+      },
+    })
+
+    const handle = openComposioConnectPopup("google-workspace", { onReturn })
+    handle!.location.href = "https://connect.composio.dev/gmail"
+    const flowId = (
+      authorize.mock.calls[0] as unknown as [{ flowId: string }]
+    )[0].flowId
+
+    handle!.close()
+    expect(handle!.closed).toBe(true)
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(flowId)
+
+    pending.resolve({ ok: false, code: "cancelled" })
+    await Promise.resolve()
+    expect(onReturn).not.toHaveBeenCalled()
+  })
+
+  it("returns null on bundled ditto-desktop://app when the OAuth bridge is absent", () => {
+    const originalLocation = window.location
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        platform: "electron",
+        openExternal,
+      },
+    })
+
+    expect(openComposioConnectPopup("google-workspace")).toBeNull()
+    expect(windowOpen).not.toHaveBeenCalled()
+  })
 })

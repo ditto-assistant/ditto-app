@@ -103,6 +103,7 @@ const start = () =>
       USER: process.env.USER,
       LOGNAME: process.env.LOGNAME,
       DITTO_UPDATE_QA_DIR: dir,
+      DITTO_DESKTOP_ENABLE_SMOKE_HOOKS: "true",
       DITTO_DESKTOP_USER_DATA_DIR: join(dir, "profile"),
       DITTO_DESKTOP_URL: "http://127.0.0.1:39784/",
     },
@@ -223,8 +224,53 @@ try {
   )
   assert.equal(params.get("draft"), fixtureToken, "fixture draft changed")
   assert.equal(params.get("session"), fixtureToken, "fixture session changed")
+
+  // Explicit origin-cutover verification: upgrading from the legacy remote
+  // origin (`https://assistant.heyditto.ai`) to the bundled local origin
+  // (`ditto-desktop://app`) intentionally does not read old-origin storage
+  // (one-time sign-out, documented in docs/desktop-release.md), while
+  // bundled-to-bundled upgrades on the same origin preserve storage above.
+  if (child && child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGTERM")
+    await waitFor(
+      "1.0.1 app exit before cutover probe",
+      () => child.exitCode !== null || child.signalCode !== null,
+      60_000
+    )
+  }
+  const cutoverProbe = spawn(join(dir, "Ditto.app/Contents/MacOS/Ditto"), [], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: process.env.TMPDIR,
+      USER: process.env.USER,
+      LOGNAME: process.env.LOGNAME,
+      DITTO_UPDATE_QA_DIR: dir,
+      DITTO_DESKTOP_ENABLE_SMOKE_HOOKS: "true",
+      DITTO_DESKTOP_USER_DATA_DIR: join(dir, "profile"),
+      DITTO_DESKTOP_URL: "http://localhost:39784/",
+    },
+    stdio: "ignore",
+  })
+  try {
+    const loadsBeforeCutover = fixtureLoads.length
+    await waitFor(
+      "origin-cutover fixture load",
+      () => fixtureLoads.length > loadsBeforeCutover,
+      60_000
+    )
+    const cutoverParams = new URL(fixtureLoads.at(-1), "http://localhost")
+      .searchParams
+    assert.equal(
+      cutoverParams.get("found"),
+      "false",
+      "cross-origin storage must stay isolated across an origin cutover (explicit one-time sign-out)"
+    )
+  } finally {
+    if (cutoverProbe.exitCode === null) cutoverProbe.kill("SIGTERM")
+  }
   console.log(
-    "Signed QA 1.0.0 -> 1.0.1: consent gated, tampered ZIP and ad-hoc signature rejected, retry succeeded, no automatic relaunch, update installed on normal quit, isolated fixture storage survived."
+    "Signed QA 1.0.0 -> 1.0.1: consent gated, tampered ZIP and ad-hoc signature rejected, retry succeeded, no automatic relaunch, update installed on normal quit, same-origin fixture storage survived, and cross-origin storage isolation verified."
   )
 } finally {
   if (child && child.exitCode === null) child.kill("SIGTERM")

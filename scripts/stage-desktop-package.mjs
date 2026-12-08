@@ -20,6 +20,10 @@ import {
 } from "./desktop-native-runtime.mjs"
 
 const root = resolve(".")
+if (!existsSync("build/index.html"))
+  throw new Error(
+    "Built web renderer is missing. Run bun run desktop:build:renderer before packaging."
+  )
 if (
   process.platform === "darwin" &&
   !existsSync(
@@ -73,6 +77,21 @@ const copy = (source, destination, options = {}) => {
   cpSync(source, destination, { recursive: true, ...options })
 }
 copy("dist-electron", join(app, "dist-electron"))
+// Bundle the locally built Vite renderer into the signed app ASAR so packaged
+// Desktop never loads executable UI code from a remote origin. Exclude web-only
+// PWA service worker artifacts and iOS splash screens.
+copy("build", join(app, "dist-renderer"), {
+  filter: (source) => {
+    const rel = relative("build", source).replaceAll("\\", "/")
+    if (!rel) return true
+    return !(
+      rel === "sw.js" ||
+      rel === "registerSW.js" ||
+      /^workbox-[^/]+\.js$/.test(rel) ||
+      /^icons\/splash(\/|$)/.test(rel)
+    )
+  },
+})
 copy("public/icons", join(app, "public/icons"))
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>

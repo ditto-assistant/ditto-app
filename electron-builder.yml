@@ -8,6 +8,7 @@ directories:
   output: release/desktop
 files:
   - dist-electron/**
+  - dist-renderer/**
   - desktop/runtime/**
   - "!desktop/runtime/tests/**"
   - "!desktop/runtime/vendor/**"

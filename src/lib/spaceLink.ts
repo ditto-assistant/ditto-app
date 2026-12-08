@@ -1,19 +1,37 @@
 import { isNativePlatform } from "@/lib/platform"
 
-/** Where links copied inside a native shell (capacitor://, file://) point. */
+/** Where links copied inside a native shell (capacitor://, file://, ditto-desktop://) point. */
 export const PUBLIC_APP_ORIGIN = "https://app.heyditto.ai"
+export const STAGING_APP_ORIGIN = "https://staging-app.heyditto.ai"
+export const DEV_APP_ORIGIN = "https://ditto-app-dev.web.app"
+
+function desktopHostedAppOrigin(): string {
+  const channel =
+    typeof window !== "undefined"
+      ? window.dittoDesktop?.releaseChannel?.trim().toLowerCase()
+      : undefined
+  switch (channel) {
+    case "staging":
+      return STAGING_APP_ORIGIN
+    case "dev":
+      return DEV_APP_ORIGIN
+    default:
+      return PUBLIC_APP_ORIGIN
+  }
+}
 
 /**
- * The origin a copied in-app link should use: the page's own web origin
- * (so staging and previews copy links to themselves), or the public app
- * when the page is a native WebView whose origin no one else can open.
+ * The origin a copied in-app link or external browser return URL should use:
+ * the page's own web origin (so staging and previews point to themselves), or
+ * the channel-matched hosted app origin when the page runs in a native or
+ * bundled desktop shell whose local origin an external browser cannot open.
  */
 export function shareableAppOrigin(): string {
   return typeof window !== "undefined" &&
     !isNativePlatform() &&
     /^https?:\/\//i.test(window.location.origin)
     ? window.location.origin
-    : PUBLIC_APP_ORIGIN
+    : desktopHostedAppOrigin()
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   Menu,
   nativeTheme,
   powerMonitor,
+  protocol,
   safeStorage,
   session,
   shell,
@@ -66,9 +67,20 @@ import {
   isBrowserSignInProvider,
   PAIRING_CODE_PATTERN,
   resolveDesktopAuthOrigin,
+  resolveDesktopHostedAppOrigin,
   startBrowserSignIn,
   startDittoAuthSignIn,
 } from "./browserSignIn"
+import {
+  BUNDLED_APP_SCHEME,
+  BUNDLED_APP_SCHEME_PRIVILEGE,
+  getDesktopURLOrigin,
+  registerBundledRendererProtocol,
+} from "./bundledRenderer"
+import {
+  type DesktopOAuthAuthorizeHandle,
+  startDesktopOAuthAuthorize,
+} from "./oauthConnect"
 import {
   appendFileSync,
   existsSync,
@@ -97,6 +109,7 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  getDesktopContentSecurityPolicy,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
   isXSignInPopupURL,
@@ -120,15 +133,24 @@ declare const __DITTO_DESKTOP_SIGNED_RELEASE__: boolean | undefined
 
 installUserDataDirOverride()
 
+// Register the local privileged scheme for the bundled Ditto UI before the
+// Electron app becomes ready so WebCrypto, IndexedDB, localStorage, fetch,
+// AudioWorklet, and ONNX WASM run in a secure, non-opaque local origin.
+protocol.registerSchemesAsPrivileged([BUNDLED_APP_SCHEME_PRIVILEGE])
+
+const desktopReleaseChannel =
+  process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
+  process.env.DITTO_DESKTOP_CHANNEL ??
+  __DITTO_DESKTOP_RELEASE_CHANNEL__
+
 const desktopAppURL = resolveDesktopAppURL({
+  allowLoopbackOverride: areSmokeHooksEnabled(),
   buildOverride: __DITTO_DESKTOP_URL__,
   isPackaged: app.isPackaged,
-  releaseChannel:
-    process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
-    process.env.DITTO_DESKTOP_CHANNEL ??
-    __DITTO_DESKTOP_RELEASE_CHANNEL__,
+  releaseChannel: desktopReleaseChannel,
   runtimeOverride: process.env.DITTO_DESKTOP_URL,
 })
+const desktopAppOrigin = getDesktopURLOrigin(desktopAppURL)
 const authNavigationWebContents = new WeakSet<WebContents>()
 const connectionPopupWebContents = new WeakSet<WebContents>()
 const googleMessagesSignInWebContents = new WeakSet<WebContents>()
@@ -341,11 +363,19 @@ for (const [channel, mode] of [
 }
 
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
-  return (
-    desktopAppWebContents.has(event.sender) &&
-    event.senderFrame === event.sender.mainFrame &&
-    new URL(event.senderFrame.url).origin === desktopAppURL.origin
-  )
+  if (
+    !desktopAppWebContents.has(event.sender) ||
+    event.senderFrame !== event.sender.mainFrame
+  ) {
+    return false
+  }
+  try {
+    return (
+      getDesktopURLOrigin(new URL(event.senderFrame.url)) === desktopAppOrigin
+    )
+  } catch {
+    return false
+  }
 }
 
 function getLocalRuntime() {
@@ -909,7 +939,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
   smokeHooks: areSmokeHooksEnabled(),
-  desktopAppOrigin: desktopAppURL.origin,
+  desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   onAccountSwitch: async () => {
     const clearGoogleMessagesVault = () => {
@@ -966,6 +996,7 @@ updateIdentityComputerUseCapabilities =
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  pendingDesktopOAuth?.handle.cancel()
   cancelGoogleMessagesSignIn("closed")
   try {
     plaidLocalHandle.shutdown()
@@ -1181,7 +1212,7 @@ function secureChildWindowOptions() {
 function openerIsDesktopApp(contents: WebContents): boolean {
   if (!desktopAppWebContents.has(contents)) return false
   try {
-    return new URL(contents.getURL()).origin === desktopAppURL.origin
+    return getDesktopURLOrigin(new URL(contents.getURL())) === desktopAppOrigin
   } catch {
     return false
   }
@@ -1192,7 +1223,7 @@ function classifyWindowOpenFrom(
   url: string,
   disposition: string
 ) {
-  return classifyWindowOpenURL(url, desktopAppURL.origin, {
+  return classifyWindowOpenURL(url, desktopAppOrigin, {
     openerIsDesktopApp: openerIsDesktopApp(contents),
     popupWindow: disposition === "new-window",
   })
@@ -1275,18 +1306,13 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("will-navigate", (event, navigationURL) => {
-    const decision = classifyNavigationURL(
-      navigationURL,
-      desktopAppURL.origin,
-      {
-        allowAuthNavigation: authNavigationWebContents.has(contents),
-        allowConnectionNavigation: connectionPopupWebContents.has(contents),
-        allowGoogleMessagesSignIn:
-          googleMessagesSignInWebContents.has(contents),
-        allowXSignIn: xSignInWebContents.has(contents),
-        allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
-      }
-    )
+    const decision = classifyNavigationURL(navigationURL, desktopAppOrigin, {
+      allowAuthNavigation: authNavigationWebContents.has(contents),
+      allowConnectionNavigation: connectionPopupWebContents.has(contents),
+      allowGoogleMessagesSignIn: googleMessagesSignInWebContents.has(contents),
+      allowXSignIn: xSignInWebContents.has(contents),
+      allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
+    })
 
     if (decision === "allow-in-app") {
       return
@@ -1358,7 +1384,7 @@ function installSessionGuards(): void {
         ? withDesktopContentSecurityPolicy(
             details.responseHeaders,
             details.url,
-            desktopAppURL.origin
+            desktopAppOrigin
           )
         : details.responseHeaders,
     })
@@ -1372,7 +1398,7 @@ function installSessionGuards(): void {
 
       if (
         isDesktopClipboardReadConsentRequest({
-          desktopAppOrigin: desktopAppURL.origin,
+          desktopAppOrigin: desktopAppOrigin,
           isMainFrame: details.isMainFrame,
           permission,
           requestingOrigin,
@@ -1385,7 +1411,7 @@ function installSessionGuards(): void {
       }
 
       return shouldGrantDesktopPermissionCheck({
-        desktopAppOrigin: desktopAppURL.origin,
+        desktopAppOrigin: desktopAppOrigin,
         isMainFrame: details.isMainFrame,
         mediaType: details.mediaType,
         permission,
@@ -1407,7 +1433,7 @@ function installSessionGuards(): void {
       if (
         desktopAppWebContents.has(webContents) &&
         isDesktopClipboardReadConsentRequest({
-          desktopAppOrigin: desktopAppURL.origin,
+          desktopAppOrigin: desktopAppOrigin,
           isMainFrame: details.isMainFrame,
           permission,
           requestingUrl: details.requestingUrl,
@@ -1422,7 +1448,7 @@ function installSessionGuards(): void {
       callback(
         desktopAppWebContents.has(webContents) &&
           shouldGrantDesktopPermissionRequest({
-            desktopAppOrigin: desktopAppURL.origin,
+            desktopAppOrigin: desktopAppOrigin,
             isMainFrame: details.isMainFrame,
             mediaTypes,
             permission,
@@ -1567,6 +1593,72 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 
 let pendingBrowserSignIn: BrowserSignInHandle | null = null
 let pendingDittoSignIn: DittoAuthSignInHandle | null = null
+let pendingDesktopOAuth: {
+  flowId: string | null
+  handle: DesktopOAuthAuthorizeHandle
+} | null = null
+
+ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
+  if (quitting || !trustedSender(event)) {
+    return { ok: false, code: "failed" }
+  }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as {
+          authorizationUrl?: unknown
+          redirectUri?: unknown
+          flowId?: unknown
+        })
+      : {}
+  if (
+    typeof request.authorizationUrl !== "string" ||
+    typeof request.redirectUri !== "string"
+  ) {
+    return { ok: false, code: "invalid" }
+  }
+  const flowId =
+    typeof request.flowId === "string" && request.flowId.trim()
+      ? request.flowId.trim()
+      : null
+
+  pendingDesktopOAuth?.handle.cancel()
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const handle = startDesktopOAuthAuthorize({
+    authorizationUrl: request.authorizationUrl,
+    redirectUri: request.redirectUri,
+    desktopAppOrigin,
+    isPackaged: app.isPackaged,
+    allowLoopbackRedirect: !app.isPackaged || areSmokeHooksEnabled(),
+    parent,
+    registerWebContents: (contents) => {
+      connectionPopupWebContents.add(contents)
+    },
+    logError: logDesktopError,
+  })
+  const entry = { flowId, handle }
+  pendingDesktopOAuth = entry
+  const result = await handle.result
+  if (pendingDesktopOAuth === entry) pendingDesktopOAuth = null
+
+  if (result.ok && parent && !parent.isDestroyed()) {
+    if (parent.isMinimized()) parent.restore()
+    parent.show()
+    app.focus({ steal: true })
+  }
+  return result
+})
+
+ipcMain.handle("desktop:oauth-authorize-cancel", (event, flowId?: unknown) => {
+  if (!trustedSender(event)) return { ok: false }
+  if (!pendingDesktopOAuth) return { ok: true }
+  if (typeof flowId === "string" && flowId.trim()) {
+    if (pendingDesktopOAuth.flowId !== flowId.trim()) {
+      return { ok: true }
+    }
+  }
+  pendingDesktopOAuth.handle.cancel()
+  return { ok: true }
+})
 
 // Single-button "Sign in with Ditto" runs through auth.heyditto.ai in the
 // default browser so Desktop never duplicates OAuth providers or login forms.
@@ -1587,8 +1679,9 @@ ipcMain.handle("desktop:ditto-sign-in", async (event, options: unknown) => {
   pendingBrowserSignIn?.cancel()
   pendingDittoSignIn?.cancel()
   const authOrigin = resolveDesktopAuthOrigin(
-    desktopAppURL.origin,
-    process.env.DITTO_DESKTOP_AUTH_URL
+    desktopAppOrigin,
+    process.env.DITTO_DESKTOP_AUTH_URL,
+    desktopReleaseChannel
   )
   const handle = startDittoAuthSignIn({
     authOrigin,
@@ -1642,7 +1735,10 @@ ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   pendingBrowserSignIn?.cancel()
   pendingDittoSignIn?.cancel()
   const handle = startBrowserSignIn({
-    appOrigin: desktopAppURL.origin,
+    appOrigin: resolveDesktopHostedAppOrigin(
+      desktopAppOrigin,
+      desktopReleaseChannel
+    ),
     provider,
     pairingCode,
     openExternal: async (url) => {
@@ -1771,6 +1867,27 @@ app.on("open-url", (event, url) => {
   forwardBrowserLaunchUrl(url)
 })
 
+function getBundledRendererRoot(): string {
+  return app.isPackaged
+    ? join(app.getAppPath(), "dist-renderer")
+    : resolve(desktopMainDir, "../../build")
+}
+
+function installBundledRendererProtocol(): void {
+  if (desktopAppURL.protocol !== `${BUNDLED_APP_SCHEME}:`) return
+  const rendererRoot = getBundledRendererRoot()
+  if (!existsSync(join(rendererRoot, "index.html"))) {
+    logDesktopError(
+      `Bundled desktop renderer is missing index.html at ${rendererRoot}`
+    )
+  }
+  registerBundledRendererProtocol(protocol, {
+    contentSecurityPolicy: getDesktopContentSecurityPolicy(),
+    logError: logDesktopError,
+    rendererRoot,
+  })
+}
+
 app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
@@ -1789,6 +1906,7 @@ app.whenReady().then(async () => {
   })
   // Before any window can start a local runtime that opens these databases.
   await legacyImport.runPending()
+  installBundledRendererProtocol()
   installSessionGuards()
   const updater = installDesktopUpdater({
     nativeRequire,
@@ -1799,7 +1917,7 @@ app.whenReady().then(async () => {
     signedBuild:
       typeof __DITTO_DESKTOP_SIGNED_RELEASE__ === "boolean" &&
       __DITTO_DESKTOP_SIGNED_RELEASE__,
-    appOrigin: desktopAppURL.origin,
+    appOrigin: desktopAppOrigin,
     logError: logDesktopError,
   })
   desktopUpdater = updater
