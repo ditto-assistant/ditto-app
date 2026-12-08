@@ -103,6 +103,7 @@ const start = () =>
       USER: process.env.USER,
       LOGNAME: process.env.LOGNAME,
       DITTO_UPDATE_QA_DIR: dir,
+      DITTO_DESKTOP_ENABLE_SMOKE_HOOKS: "true",
       DITTO_DESKTOP_USER_DATA_DIR: join(dir, "profile"),
       DITTO_DESKTOP_URL: "http://127.0.0.1:39784/",
     },

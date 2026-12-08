@@ -5,6 +5,31 @@ builds are unaffected: desktop code only runs inside Electron, behind the
 `window.dittoDesktop` bridge, and desktop-only UI is loaded lazily behind that
 gate.
 
+## Bundled local UI architecture
+
+Packaged Desktop builds bundle the locally compiled Vite web renderer (`build/`
+-> `dist-renderer/` inside the code-signed `app.asar`) and serve it from the
+local privileged scheme `ditto-desktop://app` (`desktop/bundledRenderer.ts`).
+Packaged builds **never** load executable UI code from `https://assistant.heyditto.ai`
+or any other remote origin:
+
+- `protocol.registerSchemesAsPrivileged` registers `ditto-desktop` as a
+  `standard`, `secure`, `corsEnabled`, `supportFetchAPI`, `stream` scheme with
+  `allowServiceWorkers: false`, preserving SPA history routing (`@solidjs/router`),
+  WebCrypto (`crypto.subtle`), IndexedDB / `localStorage`, AudioWorklet, and
+  ONNX WASM while preventing service workers from shadowing signed bundle assets.
+- `desktop/security.ts` refuses all remote main-window URLs in packaged builds
+  and locks `isTrustedAppURL` / `trustedSender` strictly to the active local
+  desktop origin (`ditto-desktop://app`). Navigating the main window to a remote
+  web URL (including `https://assistant.heyditto.ai`) hands off to the system
+  browser instead of loading remote code into the privileged Electron window.
+- UI updates ship exclusively through code-signed Electron releases
+  (`electron-updater`), version-locked to the desktop main/preload bridge.
+- Unpackaged development (`bun run desktop:dev`) continues to hot-reload against
+  the local Vite dev server (`http://localhost:3000`), and packaged smoke/QA
+  harnesses can opt into a loopback fixture only when
+  `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true`.
+
 ## Build locally
 
 ```sh
@@ -12,11 +37,12 @@ bun run desktop:pack   # unpacked Ditto.app for smokes (release/desktop/mac-arm6
 bun run desktop:dist   # Apple silicon DMG + ZIP (release/desktop)
 ```
 
-`desktop:build` needs Go 1.25 or newer, because the channel helpers pin
-`GOTOOLCHAIN=local`. Both commands package from an immutable snapshot
-(`scripts/stage-desktop-package.mjs`). Only the bundled desktop runtime and
-helpers go into the app, never the web app's `node_modules`, which keeps the
-DMG near 125 MB.
+`desktop:build` builds the Vite web renderer (`bun run desktop:build:renderer`),
+the Electron main/preload bundles, and the native desktop helpers (Go 1.25 or
+newer, because the channel helpers pin `GOTOOLCHAIN=local`). Both commands
+package from an immutable snapshot (`scripts/stage-desktop-package.mjs`),
+staging `build/` into `dist-renderer/` (excluding web-only PWA service worker
+scripts and iOS splash screens) without the web app's `node_modules`.
 
 `desktop:dist` signs and notarizes only when credentials are in the
 environment:

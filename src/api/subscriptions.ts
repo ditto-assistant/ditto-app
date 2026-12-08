@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 const SubscriptionPriceSchema = z.object({
   lookupKey: z.string(),
@@ -69,9 +70,11 @@ const SessionURLResponseSchema = z.object({
 
 // Stripe returns the user here after checkout/portal. The backend appends its
 // own status params (success/portalReturn) and the path-based router restores
-// the Usage settings surface from this path.
+// the Usage settings surface from this path. Non-http(s) shells (such as the
+// bundled desktop origin `ditto-desktop://app`) fall back to the public web
+// app origin because Stripe requires an HTTP(S) return URL.
 function billingReturnURL() {
-  return `${window.location.origin}/settings/usage`
+  return `${shareableAppOrigin()}/settings/usage`
 }
 
 export interface CreateSubscriptionCheckoutSessionParams {

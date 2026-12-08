@@ -2,6 +2,7 @@ import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isNativePlatform } from "@/lib/platform"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 export const ResourceSubscriptionSchema = z.object({
   available: z.boolean(),
@@ -78,7 +79,7 @@ export function resourceSubscriptionURL(companyId?: string) {
 export function checkoutReturnUrl(): string {
   if (isNativePlatform())
     throw new Error("Manage subscriptions on the web on this platform.")
-  return `${window.location.origin}/settings/usage`
+  return `${shareableAppOrigin()}/settings/usage`
 }
 function subscriptionActionURL(action: string, companyId?: string) {
   const base = resourceSubscriptionURL(companyId)

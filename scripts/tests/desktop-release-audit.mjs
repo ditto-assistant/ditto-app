@@ -31,6 +31,11 @@ check(
   "the AGPL Google Messages bridge must not be buildable for the desktop app"
 )
 check(
+  pkg.scripts["desktop:build:renderer"] === "vite build" &&
+    pkg.scripts["desktop:build"]?.includes("bun run desktop:build:renderer"),
+  "desktop:build must build the local Vite renderer for packaged desktop apps"
+)
+check(
   pkg.scripts["desktop:build:browser-launcher"] ===
     "node scripts/desktop/build-browser-launcher.mjs" &&
     pkg.scripts["desktop:build"]?.includes(
@@ -42,6 +47,14 @@ check(
 const stage = read("scripts/stage-desktop-package.mjs")
 for (const [snippet, reason] of [
   ['process.argv.includes("--release")', "select release mode explicitly"],
+  [
+    'existsSync("build/index.html")',
+    "require the built web renderer before packaging",
+  ],
+  [
+    'copy("build", join(app, "dist-renderer")',
+    "stage the built web renderer inside the app bundle",
+  ],
   ['{ target: "dmg", arch: ["arm64"] }', "build the Apple silicon DMG"],
   [
     'DITTO_DESKTOP_REQUIRE_SIGNING === "true"',
@@ -75,6 +88,10 @@ for (const [snippet, reason] of [
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
 
 const builder = parse(read("electron-builder.yml"))
+check(
+  Array.isArray(builder.files) && builder.files.includes("dist-renderer/**"),
+  "electron-builder.yml must package dist-renderer/** inside the signed app bundle"
+)
 check(
   builder.mac?.identity === null,
   "electron-builder.yml stays unsigned by default; signing is injected by the release stage"
@@ -183,6 +200,22 @@ for (const [snippet, reason] of [
   ],
 ])
   check(steps.includes(snippet), `desktop-release.yml must ${reason}`)
+
+const buildStep = workflow.jobs.build.steps.find(
+  (step) => step.name === "Build, sign and notarize"
+)
+for (const secretName of [
+  "VITE_APP_VERSION",
+  "VITE_FIREBASE_API_KEY",
+  "VITE_FIREBASE_AUTH_DOMAIN",
+  "VITE_FIREBASE_PROJECT_ID",
+  "VITE_FIREBASE_APP_ID",
+]) {
+  check(
+    Boolean(buildStep?.env?.[secretName]),
+    `desktop-release.yml Build, sign and notarize step must pass ${secretName} for the bundled renderer build`
+  )
+}
 
 check(
   /^[A-Z0-9]{10}$/.test(workflow.env?.DESKTOP_TEAM_ID ?? ""),
