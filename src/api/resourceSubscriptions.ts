@@ -16,6 +16,7 @@ export const ResourceSubscriptionSchema = z.object({
   ),
   includedSeats: z.number().int().nonnegative().optional(),
   fundingOwnerUID: z.string().optional(),
+  nativeStore: z.enum(["apple", "google_play"]).optional(),
   planKey: z.string(),
   legacy: z.boolean(),
   status: z.string(),

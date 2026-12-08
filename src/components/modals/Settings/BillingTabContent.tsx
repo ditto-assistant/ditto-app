@@ -54,12 +54,8 @@ import {
   getInitialBillingStoreEnvironment,
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
-import {
-  getPlatformInfo,
-  isDesktopApp,
-  isNativeIOSPlatform,
-  isNativePlatform,
-} from "@/lib/platform"
+import { getPlatformInfo, isDesktopApp, isNativePlatform } from "@/lib/platform"
+import { isRevenueCatNativeAvailable } from "@/lib/revenueCatPurchases"
 import { notifyError } from "@/lib/errors"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import {
@@ -359,12 +355,26 @@ const WebBillingTabContent: Component<{
       testFlightTier()?.name,
       testFlightTierNumber()
     )
-  // Apple management needs positive evidence: the server reports
-  // "revenuecat" for every App Store subscription. A paid legacy tier with no
-  // recorded provider is not an Apple subscription.
+  // Native store management needs positive evidence: the server reports
+  // "revenuecat" (or status "native" with nativeStore) for every App Store
+  // or Google Play subscription. A paid legacy tier with no recorded
+  // provider is not a native store subscription.
+  const nativeBillingStore = (): "apple" | "google_play" | "unknown" => {
+    const resourceSub = queryData(resourceSubscriptionQuery)
+    if (resourceSub?.nativeStore === "google_play") return "google_play"
+    if (resourceSub?.nativeStore === "apple") return "apple"
+    if (hasTestFlightSubscription()) return "apple"
+    if (resourceSub && !resourceSub.legacy) return "unknown"
+    // Legacy numeric tiers (Spark/Strong/Hero) are iOS-only.
+    if ((user()?.planTier ?? 0) > 0) {
+      return "apple"
+    }
+    return "unknown"
+  }
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
-    (hasPaidSubscription() && user()?.billingProvider === "revenuecat")
+    (hasPaidSubscription() && user()?.billingProvider === "revenuecat") ||
+    queryData(resourceSubscriptionQuery)?.status === "native"
   // Retained like the profile above: a query reset or refetch must not hide
   // and re-show the billing group (it moved the Usage scroll position).
   let retainedPlanUserID = untrack(() => authUser()?.uid)
@@ -1047,12 +1057,34 @@ const WebBillingTabContent: Component<{
             }
           >
             <SettingsRow
-              title={<T>Managed through Apple</T>}
+              title={
+                nativeBillingStore() === "google_play" ? (
+                  <T>Managed through Google Play</T>
+                ) : nativeBillingStore() === "apple" ? (
+                  <T>Managed through Apple</T>
+                ) : (
+                  <T>Managed through mobile app store</T>
+                )
+              }
               description={
-                <T>
-                  You chose to manage billing through Apple. Open Ditto on iOS
-                  or Apple Subscriptions to make changes to this plan.
-                </T>
+                nativeBillingStore() === "google_play" ? (
+                  <T>
+                    You chose to manage billing through Google Play. Open Ditto
+                    on Android or Google Play Subscriptions to make changes to
+                    this plan.
+                  </T>
+                ) : nativeBillingStore() === "apple" ? (
+                  <T>
+                    You chose to manage billing through Apple. Open Ditto on iOS
+                    or Apple Subscriptions to make changes to this plan.
+                  </T>
+                ) : (
+                  <T>
+                    You chose to manage billing through your mobile app store.
+                    Open Ditto on that device or your app store subscriptions to
+                    make changes to this plan.
+                  </T>
+                )
               }
               role="status"
             />
@@ -1068,7 +1100,7 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     <>
       <ReferralInviteNote />
       <Show
-        when={isNativeIOSPlatform()}
+        when={isRevenueCatNativeAvailable()}
         fallback={
           <>
             <CreditTopUpCard />

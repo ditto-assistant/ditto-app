@@ -4,8 +4,9 @@ import type {
   PurchasesPackage,
   PurchasesStoreProduct,
   PurchasesStoreTransaction,
+  StoreProductChangeInfo,
 } from "@revenuecat/purchases-capacitor"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativeAndroidPlatform, isNativeIOSPlatform } from "@/lib/platform"
 import { getErrorCode } from "@/types/errors"
 
 export type NativeV5PlanKey = "solo" | "pro"
@@ -73,6 +74,8 @@ export const REVENUECAT_VERIFICATION_UNAVAILABLE_CODE =
   "revenuecat_ownership_verification_unavailable"
 export const REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE =
   "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
+export const REVENUECAT_GOOGLE_PLAY_OWNERSHIP_CONFLICT_MESSAGE =
+  "This Google Play purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
 const REVENUECAT_PURCHASE_ERROR_LABELS: Record<string, string> = {
   "0": "unknown purchase error",
   "1": "purchase cancelled",
@@ -124,6 +127,27 @@ function withTimeout<T>(
 
 export function isRevenueCatIOSAvailable(): boolean {
   return isNativeIOSPlatform()
+}
+
+export function isRevenueCatAndroidAvailable(): boolean {
+  return (
+    isNativeAndroidPlatform() &&
+    Boolean(import.meta.env.VITE_REVENUECAT_GOOGLE_API_KEY?.trim())
+  )
+}
+
+export function isRevenueCatNativeAvailable(): boolean {
+  return isRevenueCatIOSAvailable() || isRevenueCatAndroidAvailable()
+}
+
+export function getRevenueCatStoreName(): "Google Play" | "Apple" {
+  return isNativeAndroidPlatform() ? "Google Play" : "Apple"
+}
+
+export function getRevenueCatOwnershipConflictMessage(): string {
+  return isNativeAndroidPlatform()
+    ? REVENUECAT_GOOGLE_PLAY_OWNERSHIP_CONFLICT_MESSAGE
+    : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
 }
 
 export function getRevenueCatEntitlementId(): string {
@@ -234,12 +258,53 @@ export function getRevenueCatLegacyProductTierMap(): Record<string, number> {
   )
 }
 
-export function resolveNativeV5PlanKeyForProduct(
+/**
+ * Strips Google Play Billing Library 5+ base-plan suffixes
+ * (`<subscription_id>:<base_plan_id>`) so Play identifiers like
+ * `ditto_v5_plus_monthly:monthly` match the shared subscription ID map.
+ */
+export function revenueCatProductBaseId(
   productId: string | null | undefined
+): string | null {
+  const normalized = productId?.trim()
+  if (!normalized) return null
+  const colonIdx = normalized.indexOf(":")
+  if (colonIdx <= 0) return null
+  const baseId = normalized.slice(0, colonIdx).trim()
+  return baseId || null
+}
+
+function lookupV5PlanForProduct(
+  productId: string | null | undefined,
+  productPlanMap: Record<string, NativeV5PlanKey>
 ): NativeV5PlanKey | undefined {
   const normalized = productId?.trim()
   if (!normalized) return undefined
-  return getRevenueCatV5ProductPlanMap()[normalized]
+  const exact = productPlanMap[normalized]
+  if (exact) return exact
+  const baseId = revenueCatProductBaseId(normalized)
+  return baseId ? productPlanMap[baseId] : undefined
+}
+
+export function revenueCatProductIdsMatch(
+  left: string | null | undefined,
+  right: string | null | undefined
+): boolean {
+  const a = left?.trim()
+  const b = right?.trim()
+  if (!a || !b) return false
+  if (a === b) return true
+  const aBase = revenueCatProductBaseId(a)
+  const bBase = revenueCatProductBaseId(b)
+  if (aBase && !bBase) return aBase === b
+  if (bBase && !aBase) return bBase === a
+  return false
+}
+
+export function resolveNativeV5PlanKeyForProduct(
+  productId: string | null | undefined
+): NativeV5PlanKey | undefined {
+  return lookupV5PlanForProduct(productId, getRevenueCatV5ProductPlanMap())
 }
 
 function v5PlanRank(planKey: NativeV5PlanKey | undefined): number {
@@ -273,38 +338,52 @@ export function resolveActiveNativeV5Plan(
     const productId = stringValue(
       objectRecord(activeEntitlement)?.productIdentifier
     )
-    const mappedByProduct = productId ? productPlanMap[productId] : undefined
+    const mappedByProduct = lookupV5PlanForProduct(productId, productPlanMap)
     const mappedByEntitlement = entitlementPlanMap[entitlementId.trim()]
     consider(mappedByProduct ?? mappedByEntitlement, productId || undefined)
   }
 
   for (const productId of customerInfo.activeSubscriptions ?? []) {
     const normalized = productId.trim()
-    consider(productPlanMap[normalized], normalized || undefined)
+    consider(
+      lookupV5PlanForProduct(normalized, productPlanMap),
+      normalized || undefined
+    )
   }
 
   return best
 }
 
 function getRevenueCatAPIKey(): string | undefined {
-  if (!isRevenueCatIOSAvailable()) return undefined
-  return import.meta.env.VITE_REVENUECAT_APPLE_API_KEY || undefined
+  if (isNativeIOSPlatform()) {
+    return import.meta.env.VITE_REVENUECAT_APPLE_API_KEY || undefined
+  }
+  if (isNativeAndroidPlatform()) {
+    return import.meta.env.VITE_REVENUECAT_GOOGLE_API_KEY?.trim() || undefined
+  }
+  return undefined
 }
 
 function getDefaultOfferingIdentifier(): string | undefined {
   return import.meta.env.VITE_REVENUECAT_DEFAULT_OFFERING || undefined
 }
 
-function requireIOSPurchaseSupport() {
-  if (!isRevenueCatIOSAvailable()) {
-    throw new Error("RevenueCat purchases are only available in native iOS.")
+function requireNativePurchaseSupport() {
+  if (!isRevenueCatNativeAvailable()) {
+    throw new Error(
+      "RevenueCat purchases are only available in configured native iOS and Android builds."
+    )
   }
 }
 
 function requireRevenueCatAPIKey(): string {
   const apiKey = getRevenueCatAPIKey()
   if (!apiKey) {
-    throw new Error("RevenueCat iOS API key is not configured.")
+    throw new Error(
+      isNativeAndroidPlatform()
+        ? "RevenueCat Android API key is not configured."
+        : "RevenueCat iOS API key is not configured."
+    )
   }
   return apiKey
 }
@@ -523,7 +602,7 @@ async function configureRevenueCatForUser(
   appUserID: string,
   email?: string
 ): Promise<void> {
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
   const apiKey = requireRevenueCatAPIKey()
   const { LOG_LEVEL, Purchases } = await getRevenueCatModule()
 
@@ -571,7 +650,7 @@ export async function initRevenueCatPurchases(
   appUserID: string | undefined,
   email?: string | null
 ): Promise<void> {
-  if (!appUserID || !isRevenueCatIOSAvailable()) return
+  if (!appUserID || !isRevenueCatNativeAvailable()) return
   if (configuredAppUserID === appUserID && configurePromise) {
     return configurePromise
   }
@@ -590,7 +669,7 @@ export async function initRevenueCatPurchases(
 }
 
 export async function logOutRevenueCatPurchases(): Promise<void> {
-  if (!isRevenueCatIOSAvailable()) return
+  if (!isRevenueCatNativeAvailable()) return
 
   configuredAppUserID = null
   configurePromise = null
@@ -749,7 +828,7 @@ function mapPackageToPlan(
   const product = aPackage.product
   const billingPeriod = billingPeriodForPackage(aPackage)
   const v5PlanKey =
-    v5ProductPlans[product.identifier.trim()] ??
+    lookupV5PlanForProduct(product.identifier, v5ProductPlans) ??
     v5PackagePlans[aPackage.identifier.trim()]
   const legacyTier = v5PlanKey
     ? 0
@@ -821,7 +900,7 @@ export async function loadRevenueCatPlans(
   appUserID: string | undefined
 ): Promise<NativePurchasePlan[]> {
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
   const offerings = await Purchases.getOfferings()
@@ -902,7 +981,7 @@ export async function loadRevenueCatCreditProducts(
   productIdentifiers: string[]
 ): Promise<NativeCreditProduct[]> {
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const identifiers = [...new Set(productIdentifiers.filter(Boolean))]
   if (identifiers.length === 0) {
@@ -917,7 +996,9 @@ export async function loadRevenueCatCreditProducts(
       type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
     }),
     REVENUECAT_PRODUCTS_TIMEOUT_MS,
-    "Timed out loading App Store credit products."
+    isNativeAndroidPlatform()
+      ? "Timed out loading Google Play credit products."
+      : "Timed out loading App Store credit products."
   )
 
   const productsById = new Map(
@@ -989,7 +1070,9 @@ export function hasActiveRevenueCatProduct(
   customerInfo: CustomerInfo,
   productIdentifier: string
 ): boolean {
-  return (customerInfo.activeSubscriptions ?? []).includes(productIdentifier)
+  return (customerInfo.activeSubscriptions ?? []).some((activeId) =>
+    revenueCatProductIdsMatch(activeId, productIdentifier)
+  )
 }
 
 export function hasActiveRevenueCatPurchase(
@@ -1025,7 +1108,7 @@ export async function loadRevenueCatCustomerInfo(
   }
 
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
   const { customerInfo } = await Purchases.getCustomerInfo()
@@ -1038,7 +1121,7 @@ export async function syncRevenueCatCustomerInfo(
   reason: string
 ): Promise<CustomerInfo> {
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
   const customerInfo = await syncAndReloadCustomerInfo(Purchases, reason)
@@ -1060,10 +1143,12 @@ export async function preflightRevenueCatSubscriptionPurchase(
   }
 
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
-  logRevenueCatDebug("checking Apple receipt ownership before subscription")
+  logRevenueCatDebug(
+    `checking ${getRevenueCatStoreName()} receipt ownership before subscription`
+  )
   try {
     await Purchases.syncPurchases()
   } catch (error) {
@@ -1073,16 +1158,41 @@ export async function preflightRevenueCatSubscriptionPurchase(
   }
 }
 
+export interface PurchaseRevenueCatPlanOptions {
+  oldProductIdentifier?: string | null
+  replacementMode?: "immediate" | "deferred"
+}
+
 export async function purchaseRevenueCatPlan(
   appUserID: string | undefined,
-  planId: string
+  planId: string,
+  options?: PurchaseRevenueCatPlanOptions
 ): Promise<NativePurchaseResult> {
   await initRevenueCatPurchases(appUserID)
   const aPackage = await getPackageForPlan(appUserID, planId)
   const { Purchases } = await getRevenueCatModule()
-  const result: MakePurchaseResult = await Purchases.purchasePackage({
-    aPackage,
-  })
+  const oldProductId = options?.oldProductIdentifier?.trim()
+  const useAndroidProductChange =
+    isNativeAndroidPlatform() &&
+    Boolean(oldProductId) &&
+    oldProductId !== aPackage.product.identifier.trim()
+  const replacementMode = (
+    options?.replacementMode === "deferred"
+      ? "DEFERRED"
+      : "CHARGE_PRORATED_PRICE"
+  ) as NonNullable<StoreProductChangeInfo["replacementMode"]>
+  const result: MakePurchaseResult = await Purchases.purchasePackage(
+    useAndroidProductChange && oldProductId
+      ? {
+          aPackage,
+          storeProductChangeInfo: {
+            oldProductIdentifier:
+              revenueCatProductBaseId(oldProductId) ?? oldProductId,
+            replacementMode,
+          },
+        }
+      : { aPackage }
+  )
   const productIdentifier =
     result.productIdentifier || aPackage.product.identifier
   let customerInfo = result.customerInfo
@@ -1171,7 +1281,7 @@ export async function purchaseRevenueCatCreditProduct(
 
   if (!transaction.transactionIdentifier) {
     throw new Error(
-      "Apple completed the purchase, but Ditto could not find a transaction identifier."
+      `${getRevenueCatStoreName()} completed the purchase, but Ditto could not find a transaction identifier.`
     )
   }
 
