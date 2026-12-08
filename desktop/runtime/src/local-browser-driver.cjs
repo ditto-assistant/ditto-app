@@ -373,6 +373,7 @@ class LocalBrowserDriver {
     this._lastTaskLabel = "";
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
+    this.isolatedWorlds = new Map(); // "${sessionId}:${frameId}" -> executionContextId
     this.screencast = {
       active: false,
       targetId: "",
@@ -545,7 +546,25 @@ class LocalBrowserDriver {
     return res?.result?.value;
   }
 
-  async _evalInFrameIsolatedWorld(sessionId, frameId, expression) {
+  _getCachedIsolatedWorld(sessionId, frameId) {
+    if (!sessionId || !frameId) return undefined;
+    return this.isolatedWorlds.get(`${sessionId}:${frameId}`);
+  }
+
+  _setCachedIsolatedWorld(sessionId, frameId, contextId) {
+    if (!sessionId || !frameId || typeof contextId !== "number") return;
+    if (this.isolatedWorlds.size >= 256) {
+      this.isolatedWorlds.clear();
+    }
+    this.isolatedWorlds.set(`${sessionId}:${frameId}`, contextId);
+  }
+
+  _deleteCachedIsolatedWorld(sessionId, frameId) {
+    if (!sessionId || !frameId) return;
+    this.isolatedWorlds.delete(`${sessionId}:${frameId}`);
+  }
+
+  async _createIsolatedWorld(sessionId, frameId, { cacheContext = true } = {}) {
     const world = await this.runtime.sendCdp(
       "Page.createIsolatedWorld",
       {
@@ -558,66 +577,114 @@ class LocalBrowserDriver {
     if (typeof world?.executionContextId !== "number") {
       throw new Error("Page.createIsolatedWorld did not return executionContextId.");
     }
-    const res = await this.runtime.sendCdp(
-      "Runtime.evaluate",
-      {
-        expression,
-        contextId: world.executionContextId,
-        returnByValue: true,
-        awaitPromise: false,
-      },
-      { sessionId },
-    );
-    if (res?.exceptionDetails) {
-      throw new Error(
-        res.exceptionDetails.exception?.description ||
-          res.exceptionDetails.text ||
-          "Browser evaluation failed.",
-      );
+    if (cacheContext) {
+      this._setCachedIsolatedWorld(sessionId, frameId, world.executionContextId);
     }
-    return res?.result?.value;
+    return world.executionContextId;
   }
 
-  async _evalInIsolatedWorld(sessionId, expression, { frameTree = null } = {}) {
-    let contextId;
-    try {
-      const tree = frameTree || (await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }));
-      const frameId = tree?.frameTree?.frame?.id;
-      if (frameId) {
-        const world = await this.runtime.sendCdp(
-          "Page.createIsolatedWorld",
-          {
-            frameId,
-            worldName: "ditto-policy-probe",
-            grantUniveralAccess: false,
-          },
-          { sessionId },
+  async _evalInFrameIsolatedWorld(sessionId, frameId, expression, { cacheContext = true } = {}) {
+    const evalOnce = async (contextId) => {
+      const res = await this.runtime.sendCdp(
+        "Runtime.evaluate",
+        {
+          expression,
+          contextId,
+          returnByValue: true,
+          awaitPromise: false,
+        },
+        { sessionId },
+      );
+      if (res?.exceptionDetails) {
+        throw new Error(
+          res.exceptionDetails.exception?.description ||
+            res.exceptionDetails.text ||
+            "Browser evaluation failed.",
         );
-        if (typeof world?.executionContextId === "number") {
-          contextId = world.executionContextId;
+      }
+      return res?.result?.value;
+    };
+
+    if (cacheContext) {
+      const cached = this._getCachedIsolatedWorld(sessionId, frameId);
+      if (cached !== undefined) {
+        try {
+          return await evalOnce(cached);
+        } catch {
+          this._deleteCachedIsolatedWorld(sessionId, frameId);
         }
       }
-    } catch {
-      // Older or mocked CDP targets without Page.createIsolatedWorld fall back
-      // to Runtime.evaluate; origin/URL NEVER come from JS evaluation anyway.
     }
-    const evalParams = {
-      expression,
-      returnByValue: true,
-      awaitPromise: false,
+
+    const contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
+    try {
+      return await evalOnce(contextId);
+    } catch (err) {
+      if (cacheContext) {
+        this._deleteCachedIsolatedWorld(sessionId, frameId);
+      }
+      throw err;
+    }
+  }
+
+  async _evalInIsolatedWorld(sessionId, expression, { frameTree = null, cacheContext = true } = {}) {
+    const evalOnce = async (contextId) => {
+      const evalParams = {
+        expression,
+        returnByValue: true,
+        awaitPromise: false,
+      };
+      if (contextId !== undefined) {
+        evalParams.contextId = contextId;
+      }
+      const res = await this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId });
+      if (res?.exceptionDetails) {
+        throw new Error(
+          res.exceptionDetails.exception?.description ||
+            res.exceptionDetails.text ||
+            "Browser evaluation failed.",
+        );
+      }
+      return res?.result?.value;
     };
-    if (contextId !== undefined) {
-      evalParams.contextId = contextId;
+
+    let frameId = "";
+    try {
+      const tree = frameTree || (await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }));
+      frameId = typeof tree?.frameTree?.frame?.id === "string" ? tree.frameTree.frame.id : "";
+    } catch {
+      frameId = "";
     }
-    const res = await this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId });
-    if (res?.exceptionDetails) {
-      throw new Error(
-        res.exceptionDetails.exception?.description ||
-          res.exceptionDetails.text ||
-          "Browser evaluation failed.",
-      );
+
+    if (frameId && cacheContext) {
+      const cached = this._getCachedIsolatedWorld(sessionId, frameId);
+      if (cached !== undefined) {
+        try {
+          return await evalOnce(cached);
+        } catch {
+          this._deleteCachedIsolatedWorld(sessionId, frameId);
+        }
+      }
     }
-    return res?.result?.value;
+
+    let contextId;
+    if (frameId) {
+      try {
+        contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
+      } catch {
+        // Older or mocked CDP targets without Page.createIsolatedWorld fall back
+        // to Runtime.evaluate; origin/URL NEVER come from JS evaluation anyway.
+      }
+    }
+
+    try {
+      return await evalOnce(contextId);
+    } catch (err) {
+      if (frameId && contextId !== undefined && cacheContext) {
+        this._deleteCachedIsolatedWorld(sessionId, frameId);
+      }
+      throw err;
+    }
   }
 
   async _probeChildFrames(sessionId, childFrames, { targetedIframe = null, args = {} } = {}) {
@@ -688,7 +755,9 @@ class LocalBrowserDriver {
             });
             iframeSessionId = attached?.sessionId || "";
             if (iframeSessionId) {
-              probed = await this._evalInIsolatedWorld(iframeSessionId, probeExpr);
+              probed = await this._evalInIsolatedWorld(iframeSessionId, probeExpr, {
+                cacheContext: false,
+              });
             }
           } catch {
             // Unscriptable or closed OOPIF target.
@@ -723,8 +792,8 @@ class LocalBrowserDriver {
       }
     }
 
-    if (!sensitivePageKind && targetedIframe && isKnownPaymentIframeUrl(targetedIframe.src)) {
-      sensitivePageKind = "payment";
+    if (targetedIframe && isKnownPaymentIframeUrl(targetedIframe.src)) {
+      sensitivePageKind = pickHigherSensitiveKind(sensitivePageKind, "payment");
       isSecureField = true;
     }
 
@@ -910,7 +979,7 @@ class LocalBrowserDriver {
               if (tagLower === "iframe") {
                 const r = typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
                 targetedIframe = {
-                  src: String(node.getAttribute("src") || node.src || ""),
+                  src: String(node.src || node.getAttribute("src") || ""),
                   name: String(node.getAttribute("name") || ""),
                   title: String(node.getAttribute("title") || ""),
                   left: r ? r.left : null,
@@ -1536,15 +1605,16 @@ class LocalBrowserDriver {
     await this._waitForDocumentReady(sessionId, args.timeout_ms || 15_000);
     if (this.humanControlActive) {
       const cdpInfo = await this._readCdpTargetInfo(target);
+      const redactedUrl = redactTabUrl(cdpInfo.url);
       return makeMcpResult(
         {
           ok: true,
-          url: cdpInfo.url,
+          url: redactedUrl,
           origin: cdpInfo.origin,
           title: cdpInfo.title,
           pausedForHumanControl: true,
         },
-        `Navigated to ${cdpInfo.origin || cdpInfo.url || "page"}; paused because human control is active.`,
+        `Navigated to ${cdpInfo.origin || redactedUrl || "page"}; paused because human control is active.`,
       );
     }
     return this._snapshotIfSameOrigin(target, destOrigin, {

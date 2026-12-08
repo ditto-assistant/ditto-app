@@ -322,6 +322,15 @@ test("ComputerRelay preserves local takeover detection across long pending and r
               content: [{ type: "text", text: "Denied" }],
             };
           }
+          if (nextCallMode === "stale_error") {
+            return {
+              isError: true,
+              content: [{ type: "text", text: "Stale element observation." }],
+            };
+          }
+          if (nextCallMode === "throw_fast") {
+            throw new Error("helper crashed mid-dispatch");
+          }
           pendingCall = Promise.withResolvers();
           callEntered?.resolve();
           return pendingCall.promise;
@@ -406,4 +415,32 @@ test("ComputerRelay preserves local takeover detection across long pending and r
   liveStream.pollLocalInput();
   assert.equal(localInputs.length, 3, "local input immediately after locally refused synthetic call must pause agent");
   assert.equal(liveStream.controlState, "paused");
+
+  // 4. Pre-dispatch isError without structuredContent (e.g. stale observation) must NOT suppress immediate local input.
+  liveStream.setControlState("agent");
+  liveStream.stopLocalInputMonitor();
+  liveStream.lastIdleSeconds = 5;
+  idleSec = 5;
+  nowMs += 5000;
+  nextCallMode = "stale_error";
+  await sendRpc("call", { name: "computer_click", arguments: { x: 10, y: 10 } });
+  nowMs += 200;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 4, "local input immediately after pre-dispatch isError must pause agent");
+  assert.equal(liveStream.controlState, "paused");
+
+  // 5. A fast thrown session.call keeps suppression intact in case partial synthetic input landed before crash.
+  liveStream.setControlState("agent");
+  liveStream.stopLocalInputMonitor();
+  liveStream.lastIdleSeconds = 5;
+  idleSec = 5;
+  nowMs += 5000;
+  nextCallMode = "throw_fast";
+  await sendRpc("call", { name: "computer_click", arguments: { x: 10, y: 10 } });
+  nowMs += 200;
+  idleSec = 0;
+  liveStream.pollLocalInput();
+  assert.equal(localInputs.length, 4, "fast thrown call must not false-pause if partial input landed");
+  assert.equal(liveStream.controlState, "agent");
 });

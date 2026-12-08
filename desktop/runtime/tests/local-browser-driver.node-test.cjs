@@ -939,6 +939,30 @@ test("LocalBrowserDriver redacts query strings, fragments, and userinfo in model
   const closeRes = await driver.call("computer_browser", { action: "tabs", tab_action: "close", tab_index: 0 });
   assert.equal(closeRes.isError, false);
   assert.equal(JSON.stringify(closeRes).includes("SECRET_OAUTH_123"), false);
+
+  // Paused navigation under human control must also redact query/fragment/userinfo from returned URL.
+  driver.setHumanControl(false);
+  const origSend = mockRuntime.sendCdp;
+  mockRuntime.sendCdp = async (method, params = {}, opts = {}) => {
+    if (method === "Page.navigate") {
+      tabs[0].url = "https://alice:TopSecretPass@portal.example.com/landing?token=NAV_SECRET_999#frag";
+      driver.setHumanControl(true);
+      return { frameId: "f-nav" };
+    }
+    if (method === "Runtime.evaluate" && params.expression === "document.readyState") {
+      return { result: { value: "complete" } };
+    }
+    return origSend(method, params, opts);
+  };
+  const pausedNav = await driver.call("computer_browser", {
+    action: "open",
+    url: "https://portal.example.com/start",
+  });
+  assert.equal(pausedNav.isError, false);
+  assert.equal(pausedNav.structuredContent.pausedForHumanControl, true);
+  assert.equal(pausedNav.structuredContent.url, "https://portal.example.com/landing");
+  assert.equal(JSON.stringify(pausedNav).includes("NAV_SECRET_999"), false);
+  assert.equal(JSON.stringify(pausedNav).includes("TopSecretPass"), false);
 });
 
 test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process & OOPIF) and coordinates for sensitive fields (DITTO-3589)", async (t) => {
@@ -949,6 +973,7 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
   policy.setBrowserControlEnabled(true);
 
   const detachedSessions = [];
+  let createWorldCalls = 0;
   let mode = "same-process-payment";
 
   const mockRuntime = {
@@ -1020,12 +1045,24 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
                           childFrames: [],
                         },
                       ]
-                    : [],
+                    : mode === "payment-over-login"
+                      ? [
+                          {
+                            frame: {
+                              id: "frame-login-sibling",
+                              url: "https://accounts.example.com/widget",
+                            },
+                            childFrames: [],
+                          },
+                        ]
+                      : [],
             },
           };
         case "Page.createIsolatedWorld":
+          createWorldCalls += 1;
           if (params.frameId === "frame-main") return { executionContextId: 10 };
           if (params.frameId === "frame-stripe-card") return { executionContextId: 20 };
+          if (params.frameId === "frame-login-sibling") return { executionContextId: 25 };
           if (params.frameId === "frame-oopif-otp" && opts.sessionId === "sess-tab-checkout") {
             throw new Error("No frame for given id found");
           }
@@ -1061,7 +1098,9 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
                   targetedIframe:
                     mode === "same-process-payment"
                       ? { src: "https://js.stripe.com/v3/elements-inner-card.html", left: 100, top: 200 }
-                      : null,
+                      : mode === "payment-over-login"
+                        ? { src: "https://js.stripe.com/v3/unprobed-card.html", left: 100, top: 200 }
+                        : null,
                 },
               },
             };
@@ -1074,6 +1113,18 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
                   elementRole: "input",
                   isSecureField: true,
                   sensitivePageKind: "payment",
+                },
+              },
+            };
+          }
+          if (params.contextId === 25) {
+            return {
+              result: {
+                value: {
+                  elementLabel: "Sign in",
+                  elementRole: "input",
+                  isSecureField: false,
+                  sensitivePageKind: "login",
                 },
               },
             };
@@ -1120,4 +1171,19 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
   const coordProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 180, y: 260 });
   assert.equal(coordProbe.isSecureField, true);
   assert.equal(coordProbe.sensitivePageKind, "login");
+
+  // 4. Targeted known-payment iframe promotes over sibling login classification even when unprobed.
+  mode = "payment-over-login";
+  const promotedProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 140, y: 220 });
+  assert.equal(promotedProbe.sensitivePageKind, "payment");
+  assert.equal(promotedProbe.isSecureField, true);
+
+  // 5. Repeated inspectTarget calls reuse cached isolated-world contexts instead of leaking new worlds.
+  const callsBeforeRepeat = createWorldCalls;
+  await driver.inspectTarget("computer_browser", { action: "click", x: 140, y: 220 });
+  assert.equal(
+    createWorldCalls,
+    callsBeforeRepeat,
+    "repeated inspectTarget on same session/frame must reuse cached isolated world",
+  );
 });

@@ -1275,4 +1275,101 @@ test("reconciles cookie values by SHA-256, tracks CHIPS partitionKey in readback
   assert.equal(pausedRes.counts.bookmarks.imported, 2);
   assert.equal(pausedRes.counts.cookies.imported, 0);
   assert.equal(pausedRes.counts.cookies.failed, 2, "un-injected cookies must be counted as failed when paused");
+
+  // 4. Real CDP string-form partitionKey readback + RFC 6265 whitespace trimming reconcile & undo cleanly.
+  const stringPkSrcRoot = path.join(tmpDir, "string-pk-src");
+  const stringPkProfile = path.join(stringPkSrcRoot, "Default");
+  fs.mkdirSync(stringPkProfile, { recursive: true });
+  const spKey = deriveChromiumAesKey("right-password");
+  const spDb = new DatabaseSync(path.join(stringPkProfile, "Cookies"));
+  spDb.exec(`
+    CREATE TABLE meta (key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
+    CREATE TABLE cookies (
+      creation_utc INTEGER NOT NULL, host_key TEXT NOT NULL, name TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '', encrypted_value BLOB NOT NULL DEFAULT X'',
+      path TEXT NOT NULL DEFAULT '/', expires_utc INTEGER NOT NULL DEFAULT 0,
+      is_secure INTEGER NOT NULL DEFAULT 1, is_httponly INTEGER NOT NULL DEFAULT 1,
+      samesite INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 1,
+      source_scheme INTEGER NOT NULL DEFAULT 2, source_port INTEGER NOT NULL DEFAULT 443,
+      top_frame_site_key TEXT NOT NULL DEFAULT '', has_cross_site_ancestor INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+  spDb.prepare("INSERT INTO meta (key, value) VALUES ('version', '24')").run();
+  spDb
+    .prepare(
+      "INSERT INTO cookies (creation_utc, host_key, name, encrypted_value, path, expires_utc, top_frame_site_key, has_cross_site_ancestor) VALUES (?, ?, ?, ?, '/', ?, ?, ?)",
+    )
+    .run(
+      1,
+      "embed.example.com",
+      "__Host-chips",
+      encryptChromiumV10Value("  trimmed-chips-val \t", spKey, { domainHashHost: "embed.example.com" }),
+      FUTURE_WEBKIT_MICROS,
+      "https://top.example.org",
+      1,
+    );
+  spDb.close();
+  zeroBuffer(spKey);
+
+  const spTarget = path.join(tmpDir, "ditto-string-pk");
+  const spRuntime = createFakeRuntime(spTarget);
+  const spOrigSend = spRuntime.sendCdp;
+  spRuntime.sendCdp = async (method, params) => {
+    if (method === "Storage.setCookies") {
+      for (const c of params.cookies || []) {
+        const domain = c.domain || (c.url ? new URL(c.url).hostname : "");
+        spRuntime.storedCookies.push({
+          ...c,
+          domain,
+          // Simulate Chromium trimming ASCII SP/HTAB and older CDP returning string partitionKey.
+          value: String(c.value ?? "").replace(/^[ \t]+|[ \t]+$/g, ""),
+          partitionKey:
+            typeof c.partitionKey === "object" && c.partitionKey
+              ? c.partitionKey.topLevelSite
+              : c.partitionKey,
+        });
+      }
+      return {};
+    }
+    if (method === "Network.deleteCookies") {
+      for (let i = spRuntime.storedCookies.length - 1; i >= 0; i -= 1) {
+        const c = spRuntime.storedCookies[i];
+        if (
+          c.name === params.name &&
+          c.domain === params.domain &&
+          c.path === params.path &&
+          c.partitionKey === params.partitionKey
+        ) {
+          spRuntime.storedCookies.splice(i, 1);
+        }
+      }
+      return {};
+    }
+    return spOrigSend(method, params);
+  };
+
+  const spImporter = new BrowserProfileImporter({
+    runtime: spRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: stringPkSrcRoot,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+  const spRes = await spImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true },
+  });
+  assert.equal(spRes.counts.cookies.imported, 1, "string partitionKey + trimmed value must reconcile");
+  assert.equal(spRes.counts.cookies.failed, 0);
+  const spCleared = await spImporter.clearImportedData();
+  assert.equal(spCleared.cleared.cookies, 1, "string partitionKey cookie must undo cleanly");
+  assert.equal(spRuntime.storedCookies.length, 0);
 });

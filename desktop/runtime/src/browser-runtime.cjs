@@ -584,11 +584,9 @@ class SystemChromeCdpRuntime {
         this.downloadBehavior === "deny"
           ? { behavior: "deny" }
           : { behavior: this.downloadBehavior, downloadPath: safeDownloadsDir };
-      await cdp
-        .send("Browser.setDownloadBehavior", downloadParams, { timeoutMs: this.readyTimeoutMs })
-        .catch((err) => {
-          this.logError("Failed to apply Browser.setDownloadBehavior", err);
-        });
+      await cdp.send("Browser.setDownloadBehavior", downloadParams, {
+        timeoutMs: this.readyTimeoutMs,
+      });
       if (gen !== this.generation || this.cdp !== cdp) {
         throw new Error("Browser launch cancelled.");
       }

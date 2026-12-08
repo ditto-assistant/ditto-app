@@ -376,6 +376,39 @@ function normalizePartitionKey(partitionKey) {
   return "";
 }
 
+function partitionKeyMatchVariants(partitionKey) {
+  if (!partitionKey) return [null];
+  if (typeof partitionKey === "string") {
+    const site = partitionKey.trim().toLowerCase().replace(/\/+$/, "");
+    if (!site) return [null];
+    // Older CDP versions serialize partitionKey as a top-level-site string without
+    // hasCrossSiteAncestor; match both variants so source |1 cookies reconcile and undo.
+    return [
+      { topLevelSite: site, hasCrossSiteAncestor: false },
+      { topLevelSite: site, hasCrossSiteAncestor: true },
+    ];
+  }
+  if (typeof partitionKey === "object") {
+    const rawSite =
+      typeof partitionKey.topLevelSite === "string" ? partitionKey.topLevelSite : "";
+    const site = rawSite.trim().toLowerCase().replace(/\/+$/, "");
+    if (!site) return [null];
+    if (typeof partitionKey.hasCrossSiteAncestor === "boolean") {
+      return [{ topLevelSite: site, hasCrossSiteAncestor: partitionKey.hasCrossSiteAncestor }];
+    }
+    return [
+      { topLevelSite: site, hasCrossSiteAncestor: false },
+      { topLevelSite: site, hasCrossSiteAncestor: true },
+    ];
+  }
+  return [null];
+}
+
+function cookieValueHash(value) {
+  // RFC 6265 / Chromium trims leading and trailing ASCII SP/HTAB when storing cookie values.
+  return sha256Hex(String(value ?? "").replace(/^[ \t]+|[ \t]+$/g, ""));
+}
+
 function cookieKeyHash(domain, name, cookiePath, partitionKey = null) {
   const normDomain = String(domain || "").toLowerCase();
   const normPartition = normalizePartitionKey(partitionKey);
@@ -549,7 +582,7 @@ function readCookiesFromCopiedDb(tempCookiesPath, aesKey, nowUnixSeconds = Date.
       cookies.push({
         cdpCookie,
         hash: cookieKeyHash(hostKey, name, cookiePath, cdpCookie.partitionKey),
-        valueHash: sha256Hex(value),
+        valueHash: cookieValueHash(value),
       });
     }
 
@@ -1678,11 +1711,12 @@ class BrowserProfileImporter {
             const domain = String(c.domain || "");
             const bare = domain.replace(/^\./, "");
             const p = c.path || "/";
-            const pk = c.partitionKey;
-            const valHash = sha256Hex(String(c.value ?? ""));
-            storedKeyValueSet.add(`${cookieKeyHash(domain, c.name, p, pk)}:${valHash}`);
-            storedKeyValueSet.add(`${cookieKeyHash(`.${bare}`, c.name, p, pk)}:${valHash}`);
-            storedKeyValueSet.add(`${cookieKeyHash(bare, c.name, p, pk)}:${valHash}`);
+            const valHash = cookieValueHash(c.value);
+            for (const pk of partitionKeyMatchVariants(c.partitionKey)) {
+              storedKeyValueSet.add(`${cookieKeyHash(domain, c.name, p, pk)}:${valHash}`);
+              storedKeyValueSet.add(`${cookieKeyHash(`.${bare}`, c.name, p, pk)}:${valHash}`);
+              storedKeyValueSet.add(`${cookieKeyHash(bare, c.name, p, pk)}:${valHash}`);
+            }
           }
         }
       } catch {
@@ -2152,10 +2186,12 @@ class BrowserProfileImporter {
           const currentCookies = Array.isArray(allRes?.cookies) ? allRes.cookies : [];
           const toDelete = currentCookies.filter((c) => {
             const bare = String(c.domain || "").replace(/^\./, "");
-            const h1 = cookieKeyHash(c.domain, c.name, c.path, c.partitionKey);
-            const h2 = cookieKeyHash(`.${bare}`, c.name, c.path, c.partitionKey);
-            const h3 = cookieKeyHash(bare, c.name, c.path, c.partitionKey);
-            return cookieHashSet.has(h1) || cookieHashSet.has(h2) || cookieHashSet.has(h3);
+            return partitionKeyMatchVariants(c.partitionKey).some(
+              (pk) =>
+                cookieHashSet.has(cookieKeyHash(c.domain, c.name, c.path, pk)) ||
+                cookieHashSet.has(cookieKeyHash(`.${bare}`, c.name, c.path, pk)) ||
+                cookieHashSet.has(cookieKeyHash(bare, c.name, c.path, pk)),
+            );
           });
 
           if (toDelete.length > 0) {
@@ -2205,9 +2241,11 @@ class BrowserProfileImporter {
                   }
                   cleared.cookies += 1;
                   const bare = String(c.domain || "").replace(/^\./, "");
-                  deletedHashes.add(cookieKeyHash(c.domain, c.name, c.path, c.partitionKey));
-                  deletedHashes.add(cookieKeyHash(`.${bare}`, c.name, c.path, c.partitionKey));
-                  deletedHashes.add(cookieKeyHash(bare, c.name, c.path, c.partitionKey));
+                  for (const pk of partitionKeyMatchVariants(c.partitionKey)) {
+                    deletedHashes.add(cookieKeyHash(c.domain, c.name, c.path, pk));
+                    deletedHashes.add(cookieKeyHash(`.${bare}`, c.name, c.path, pk));
+                    deletedHashes.add(cookieKeyHash(bare, c.name, c.path, pk));
+                  }
                 } catch {
                   cookieDeleteFailures += 1;
                 }

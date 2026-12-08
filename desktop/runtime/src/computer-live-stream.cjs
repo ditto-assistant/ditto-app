@@ -176,6 +176,11 @@ class ComputerLiveStreamManager {
     }
     if (!wasLongCall) {
       this.lastSyntheticInputAt = nowMs
+      if (this.activeSyntheticCalls > 0) {
+        this.prevSyntheticInputAt = nowMs
+      } else {
+        this.prevSyntheticInputAt = 0
+      }
     }
   }
 

@@ -454,4 +454,31 @@ test("SystemChromeCdpRuntime enforces Browser.setDownloadBehavior with Ditto-own
       }),
   });
   await assert.rejects(() => rtSymlink.launch(), /unsafe|symlink/i);
+
+  // 4. Browser.setDownloadBehavior failure must fail closed and terminate the spawned child.
+  let failedChild = null;
+  const rtDlFail = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile-dl-fail"),
+    discover,
+    spawnProcess: () => {
+      failedChild = createFakeCdpProcess((msg, child) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.setDownloadBehavior") {
+          throw new Error("setDownloadBehavior rejected");
+        }
+        if (msg.method === "Browser.close") {
+          child.quitCleanly();
+          return {};
+        }
+        return {};
+      });
+      return failedChild;
+    },
+  });
+  await assert.rejects(() => rtDlFail.launch(), /setDownloadBehavior rejected/i);
+  assert.equal(rtDlFail.status().running, false, "launch must not reach running when download policy fails");
+  assert.ok(
+    failedChild && (failedChild.exitCode !== null || failedChild.signalCode !== null),
+    "child process must be terminated on download policy failure",
+  );
 });

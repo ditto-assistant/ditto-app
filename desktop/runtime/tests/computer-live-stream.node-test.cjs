@@ -257,4 +257,29 @@ test("ComputerLiveStreamManager detects local takeover during and after long or 
   mgrFailed.pollLocalInput()
   assert.equal(sentFailed.length, 1, "local input after a refused/failed synthetic call must trigger takeover")
   assert.equal(mgrFailed.controlState, "paused")
+
+  // 4. Overlapping calls: if call A succeeds and call B fails unapplied, call A's suppression window stays intact.
+  const sentOverlap = []
+  nowMs = 40_000
+  idleSec = 6
+  const mgrOverlap = new ComputerLiveStreamManager({
+    hostId: "88888888-8888-4888-8888-888888888888",
+    send: (msg) => sentOverlap.push(msg),
+    getSystemIdleTime: () => idleSec,
+    now: () => nowMs,
+  })
+  mgrOverlap.lastIdleSeconds = 6
+
+  mgrOverlap.beginSyntheticInput()
+  nowMs += 50
+  mgrOverlap.beginSyntheticInput()
+  nowMs += 50
+  mgrOverlap.endSyntheticInput({ applied: true })
+  nowMs += 50
+  mgrOverlap.endSyntheticInput({ applied: false })
+  nowMs += 50
+  idleSec = 0
+  mgrOverlap.pollLocalInput()
+  assert.equal(sentOverlap.length, 0, "unapplied overlapping call must not erase sibling call suppression")
+  assert.equal(mgrOverlap.controlState, "agent")
 })
