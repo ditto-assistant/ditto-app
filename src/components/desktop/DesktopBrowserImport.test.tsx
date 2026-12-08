@@ -651,6 +651,7 @@ describe("DesktopBrowserImport", () => {
         screen.getByTestId("browser-import-fda-guidance")
       ).toBeInTheDocument()
       expect(screen.getByTestId("browser-import-open-fda")).toBeInTheDocument()
+      expect(screen.getByTestId("browser-import-start")).toBeDisabled()
     })
   })
 })

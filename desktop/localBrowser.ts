@@ -643,6 +643,14 @@ export function registerLocalBrowser(
                   "Cannot open System Settings while this device is being revoked.",
               }
             }
+            if (activeImportOp) {
+              return {
+                ok: false,
+                code: "import_in_progress",
+                error:
+                  "Wait for the active browser import to finish before opening System Settings.",
+              }
+            }
             if (process.platform !== "darwin") {
               return {
                 ok: false,

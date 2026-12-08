@@ -270,8 +270,14 @@ function discoverSafariProfile(deps = {}) {
       avatarDataUrl: null,
       available: {
         cookies: false,
-        bookmarks: dirPermissionDenied || bookmarksProbe.status !== "missing",
-        history: dirPermissionDenied || historyProbe.status !== "missing",
+        bookmarks:
+          dirPermissionDenied ||
+          bookmarksProbe.status === "readable" ||
+          bookmarksProbe.status === "permission_denied",
+        history:
+          dirPermissionDenied ||
+          historyProbe.status === "readable" ||
+          historyProbe.status === "permission_denied",
         passwords: false,
         extensions: false,
       },
@@ -714,13 +720,19 @@ function decodeXmlEntities(text) {
       if (entity === "apos") return "'";
       if (entity.startsWith("#x")) {
         const cp = Number.parseInt(entity.slice(2), 16);
-        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff
+        return Number.isFinite(cp) &&
+          cp >= 0 &&
+          cp <= 0x10ffff &&
+          (cp < 0xd800 || cp > 0xdfff)
           ? String.fromCodePoint(cp)
           : match;
       }
       if (entity.startsWith("#")) {
         const cp = Number.parseInt(entity.slice(1), 10);
-        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff
+        return Number.isFinite(cp) &&
+          cp >= 0 &&
+          cp <= 0x10ffff &&
+          (cp < 0xd800 || cp > 0xdfff)
           ? String.fromCodePoint(cp)
           : match;
       }
@@ -1067,15 +1079,21 @@ function safariBookmarksPlistToChromiumDoc(plistObj) {
   const otherChildren = [];
   const budget = { visited: 0 };
 
+  const appendAll = (target, items) => {
+    for (let i = 0; i < items.length; i += 1) {
+      target.push(items[i]);
+    }
+  };
+
   for (const child of plistObj.Children) {
     if (!child || typeof child !== "object") continue;
     if (child.WebBookmarkType === "WebBookmarkTypeProxy") continue;
 
     const title = typeof child.Title === "string" ? child.Title : "";
     if (title === "BookmarksBar" && Array.isArray(child.Children)) {
-      bookmarkBarChildren.push(...convertSafariBookmarkChildren(child.Children, 1, budget));
+      appendAll(bookmarkBarChildren, convertSafariBookmarkChildren(child.Children, 1, budget));
     } else if (title === "BookmarksMenu" && Array.isArray(child.Children)) {
-      otherChildren.push(...convertSafariBookmarkChildren(child.Children, 1, budget));
+      appendAll(otherChildren, convertSafariBookmarkChildren(child.Children, 1, budget));
     } else if (title === "com.apple.ReadingList" && Array.isArray(child.Children)) {
       const readingListItems = convertSafariBookmarkChildren(child.Children, 1, budget);
       if (readingListItems.length > 0) {
@@ -1089,7 +1107,7 @@ function safariBookmarksPlistToChromiumDoc(plistObj) {
         });
       }
     } else {
-      otherChildren.push(...convertSafariBookmarkChildren([child], 1, budget));
+      appendAll(otherChildren, convertSafariBookmarkChildren([child], 1, budget));
     }
   }
 

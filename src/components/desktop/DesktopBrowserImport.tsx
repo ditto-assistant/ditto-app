@@ -325,7 +325,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     if (
       !browserApi?.runImport ||
       !profile ||
-      profile.requiresFullDiskAccess ||
+      selectedRequiresFullDiskAccess() ||
       importing() ||
       clearing() ||
       !consentChecked() ||
@@ -1027,7 +1027,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                     type="button"
                     size="sm"
                     disabled={
-                      Boolean(profile().requiresFullDiskAccess) ||
+                      selectedRequiresFullDiskAccess() ||
                       importing() ||
                       clearing() ||
                       !consentChecked() ||
