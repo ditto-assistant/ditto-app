@@ -356,6 +356,29 @@ const makeArtifact = (
   ...overrides,
 })
 
+const simulatorPdf = (() => {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << >> >>",
+    "<< /Length 19 >>\nstream\n10 10 180 180 re S\nendstream",
+  ]
+  let source = "%PDF-1.4\n"
+  const offsets = [0]
+  for (let index = 0; index < objects.length; index += 1) {
+    offsets.push(new TextEncoder().encode(source).length)
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`
+  }
+  const xrefOffset = new TextEncoder().encode(source).length
+  source += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  source += offsets
+    .slice(1)
+    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
+    .join("")
+  source += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
+  return source
+})()
+
 let simulatorArtifacts = [
   makeArtifact(
     "sim-artifact-markdown",
@@ -369,6 +392,27 @@ let simulatorArtifacts = [
     "Launch Partner Checklist",
     "# Launch Partner Checklist\n\n- Confirm the exact workspace-memory workflow.\n- Capture screenshots for the verification packet.\n- Assign one owner for compliance follow-up.\n- Decide whether the ask belongs in the investor update.",
     { agentId: "sim-history-long" }
+  ),
+  makeArtifact(
+    "sim-pdf-recovery",
+    "uploads/pdf-recovery.pdf",
+    "PDF recovery fixture",
+    simulatorPdf,
+    {
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: new TextEncoder().encode(simulatorPdf).length,
+      originalFilename: "pdf-recovery.pdf",
+      // Deliberately unavailable to exercise authenticated artifact-content
+      // recovery instead of a signed storage URL.
+      downloadURL: "/assets/simulator/missing-pdf.pdf",
+      fileURL: "/assets/simulator/missing-pdf.pdf",
+      previewURL: "/assets/simulator/missing-pdf.pdf",
+      metadata: { source: "simulator", kind: "pdf-recovery" },
+    }
   ),
   makeArtifact(
     "sim-bookmark-1",

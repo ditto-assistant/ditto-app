@@ -1,4 +1,4 @@
-import { AlertCircle, ExternalLink, Loader2 } from "lucide-solid"
+import { AlertCircle, Download, ExternalLink, Loader2 } from "lucide-solid"
 import * as pdfjs from "pdfjs-dist"
 // oxlint-disable-next-line import/default -- Vite ?url imports resolve to a URL string at build time.
 import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { isDesktopApp } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
@@ -30,9 +31,13 @@ const MAX_RENDER_WIDTH = 1400
 const PdfPreview: Component<{
   url: string
   filename: string
+  loadFallback?: (signal: AbortSignal) => Promise<Blob>
+  onDownload?: () => Promise<void>
+  downloading?: boolean
   class?: string
 }> = (props) => {
   const t = useT()
+  const desktop = isDesktopApp()
   const [pages, setPages] = createSignal<PdfPagePreview[]>([])
   const [pageCount, setPageCount] = createSignal(0)
   const [renderedCount, setRenderedCount] = createSignal(0)
@@ -58,11 +63,16 @@ const PdfPreview: Component<{
   })
 
   createEffect(
-    () => ({ sourceURL: props.url, width: containerWidth() }),
-    ({ sourceURL, width }) => {
-      if (!sourceURL || width <= 0) return
+    () => ({
+      sourceURL: props.url,
+      width: containerWidth(),
+      loadFallback: props.loadFallback,
+    }),
+    ({ sourceURL, width, loadFallback }) => {
+      if ((!sourceURL && !loadFallback) || width <= 0) return
 
       let disposed = false
+      const controller = new AbortController()
       let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
       const objectURLs: string[] = []
 
@@ -73,10 +83,27 @@ const PdfPreview: Component<{
       setIsLoading(true)
 
       const render = async () => {
-        const blob = await fetchPdfPreviewBlob(sourceURL)
-        const bytes = new Uint8Array(await blob.arrayBuffer())
-        loadingTask = pdfjs.getDocument({ data: bytes })
-        const pdf = await loadingTask.promise
+        const loadPdfDocument = async (blob: Blob) => {
+          loadingTask = pdfjs.getDocument({
+            data: new Uint8Array(await blob.arrayBuffer()),
+          })
+          return loadingTask.promise
+        }
+
+        let pdf: pdfjs.PDFDocumentProxy
+        if (sourceURL) {
+          try {
+            pdf = await loadPdfDocument(await fetchPdfPreviewBlob(sourceURL))
+          } catch (error) {
+            if (!loadFallback || disposed) throw error
+            await loadingTask?.destroy()
+            loadingTask = undefined
+            pdf = await loadPdfDocument(await loadFallback(controller.signal))
+          }
+        } else {
+          if (!loadFallback) throw new Error("No PDF source is available")
+          pdf = await loadPdfDocument(await loadFallback(controller.signal))
+        }
         if (disposed) return
 
         setPageCount(pdf.numPages)
@@ -145,6 +172,7 @@ const PdfPreview: Component<{
 
       return () => {
         disposed = true
+        controller.abort()
         void loadingTask?.destroy()
         for (const objectURL of objectURLs) {
           URL.revokeObjectURL(objectURL)
@@ -154,8 +182,36 @@ const PdfPreview: Component<{
   )
 
   const openPDF = () => {
+    if (!props.url) return
     window.open(props.url, "_blank", "noopener,noreferrer")
   }
+
+  const recoveryAction = () => (
+    <Show
+      when={desktop && props.onDownload}
+      fallback={
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!props.url}
+          onClick={openPDF}
+        >
+          <ExternalLink class="h-4 w-4" />
+          <T>Open PDF</T>
+        </Button>
+      }
+    >
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={props.downloading}
+        onClick={() => void props.onDownload?.()}
+      >
+        <Download class="h-4 w-4" />
+        <T>Download PDF</T>
+      </Button>
+    </Show>
+  )
 
   return (
     <div ref={containerRef} class={cn("h-full min-h-0", props.class)}>
@@ -186,15 +242,26 @@ const PdfPreview: Component<{
                   </T>
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={openPDF}>
-                <ExternalLink class="h-4 w-4" />
-                <T>Open PDF</T>
-              </Button>
+              {recoveryAction()}
             </Show>
           </div>
         }
       >
         <div class="h-full min-h-0 overflow-auto bg-background">
+          <Show when={error() && pages().length > 0}>
+            <div
+              class="sticky top-2 z-10 mx-auto mb-2 flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-border bg-card/95 px-3 py-2 text-center text-xs text-muted-foreground shadow-sm backdrop-blur"
+              role="status"
+            >
+              <span>
+                <T>
+                  Only <Var>{renderedCount()}</Var> of <Var>{pageCount()}</Var>{" "}
+                  PDF pages could be displayed.
+                </T>
+              </span>
+              {recoveryAction()}
+            </div>
+          </Show>
           <Show when={isLoading() && renderedCount() < pageCount()}>
             <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <Loader2 class="h-3.5 w-3.5 animate-spin" />
