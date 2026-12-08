@@ -60,6 +60,7 @@ import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
 import { registerXLocalAuth } from "./xLocalAuth"
+import { registerXWriteService } from "./xWriteService"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -922,6 +923,13 @@ const xLocalAuthManager = registerXLocalAuth({
     BrowserWindow.getFocusedWindow() ??
     BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
     null,
+})
+
+registerXWriteService({
+  authManager: xLocalAuthManager,
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
 })
 
 async function clearXLocalAuthForSignOut(): Promise<void> {

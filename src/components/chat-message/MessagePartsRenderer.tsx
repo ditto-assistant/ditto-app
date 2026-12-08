@@ -5,6 +5,8 @@ import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
   FLAG_CHAT_LINK_PREVIEWS,
+  FLAG_X_LOCAL_AUTH,
+  FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
@@ -132,6 +134,8 @@ import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
+import { XWriteApprovalCard } from "./XWriteApprovalCard"
+import { parseXWriteProposal } from "@/lib/xWriteClient"
 import {
   FeedbackApprovalCard,
   parseFeedbackApprovalProposal,
@@ -1164,6 +1168,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // With the flag off neither draws, so the result falls back to the ordinary
   // tool row instead of disappearing.
   const suggestAgentsEnabled = useFeature("suggest_agents")
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -3084,6 +3090,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 }}
               >
                 <ArtifactDeleteApprovalCard proposal={proposal} />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
+        if (
+          interactiveOutput?.kind === "x_write_proposal" &&
+          xLocalAuthEnabled() &&
+          xWriteToolsEnabled()
+        ) {
+          const proposal = parseXWriteProposal(interactiveOutput)
+          if (proposal) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "x_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <XWriteApprovalCard proposal={proposal} />
               </CardOutcomeProvider>
             )
           }

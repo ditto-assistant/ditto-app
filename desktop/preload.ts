@@ -15,6 +15,7 @@ import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
 import { plaidLocalPreload } from "./preloadPlaidLocal"
 import { xLocalAuthPreload } from "./preloadXLocalAuth"
+import { xWritePreload } from "./preloadXWrite"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -295,6 +296,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ipcRenderer.invoke("desktop:oauth-authorize-cancel", flowId),
   },
   xLocalAuth: xLocalAuthPreload,
+  xWrite: xWritePreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {
