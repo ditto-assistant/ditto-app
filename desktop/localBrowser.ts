@@ -783,7 +783,9 @@ export function registerLocalBrowser(
               const settledMode = dk.status().mode
               if (settledMode === "docked" || settledMode === "docking") {
                 await trackDockOp(dk.closeDocked())
-              } else if (rt.status().running) {
+              } else if (
+                (rt.status() as { running?: boolean } | null)?.running
+              ) {
                 await rt.close("user_closed")
               }
               return { ok: true, value: rt.status() }
