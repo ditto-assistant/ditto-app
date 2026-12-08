@@ -7,6 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
+import { RemoteFileHTTPError } from "@/lib/artifactFileDownload"
 import { AppTranslationProvider } from "@/i18n"
 import ImageViewer from "./ImageViewer"
 
@@ -67,7 +68,8 @@ vi.mock("@/lib/pdfPreview", async (importOriginal) => ({
   fetchPdfPreviewBlob: mocks.fetchPdfPreviewBlob,
 }))
 
-vi.mock("@/lib/artifactFileDownload", () => ({
+vi.mock("@/lib/artifactFileDownload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/artifactFileDownload")>()),
   saveRemoteFile: mocks.saveRemoteFile,
 }))
 
@@ -150,7 +152,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
       new Blob(["%PDF-1.4"], { type: "application/pdf" })
     )
     mocks.saveRemoteFile
-      .mockRejectedValueOnce(new Error("Media request failed with 403"))
+      .mockRejectedValueOnce(new RemoteFileHTTPError(403))
       .mockResolvedValueOnce(undefined)
 
     render(() => (
@@ -225,6 +227,22 @@ describe("ImageViewer PDF link expiry recovery", () => {
       "art-pdf-9",
       { kg: "", signal: controller.signal }
     )
+    expect(mocks.refreshStorageURL).not.toHaveBeenCalled()
+  })
+
+  it("does not refresh or retry download on non-expiry failures", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    mocks.saveRemoteFile.mockRejectedValueOnce(new Error("Disk full"))
+
+    render(() => (
+      <AppTranslationProvider>
+        <ImageViewer />
+      </AppTranslationProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Download file" }))
+
+    await waitFor(() => expect(mocks.saveRemoteFile).toHaveBeenCalledOnce())
     expect(mocks.refreshStorageURL).not.toHaveBeenCalled()
   })
 })

@@ -5,6 +5,7 @@ import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
 import {
   type Component,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onSettled,
@@ -61,130 +62,147 @@ const PdfPreview: Component<{
     return () => observer.disconnect()
   })
 
+  let latestFallback: ((signal: AbortSignal) => Promise<Blob>) | undefined
   createEffect(
+    () => props.loadFallback,
+    (fallback) => {
+      latestFallback = fallback
+    }
+  )
+
+  const renderSpec = createMemo(
     () => ({
       sourceURL: props.url,
       width: containerWidth(),
-      loadFallback: props.loadFallback,
+      hasFallback: Boolean(props.loadFallback),
     }),
-    ({ sourceURL, width, loadFallback }) => {
-      if ((!sourceURL && !loadFallback) || width <= 0) return
+    {
+      equals: (prev, next) =>
+        prev.sourceURL === next.sourceURL &&
+        prev.width === next.width &&
+        prev.hasFallback === next.hasFallback,
+    }
+  )
 
-      let disposed = false
-      const controller = new AbortController()
-      let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
-      const objectURLs: string[] = []
+  createEffect(renderSpec, ({ sourceURL, width, hasFallback }) => {
+    if ((!sourceURL && !hasFallback) || width <= 0) return
 
-      setPages([])
-      setPageCount(0)
-      setRenderedCount(0)
-      setError(null)
-      setIsLoading(true)
+    let disposed = false
+    const controller = new AbortController()
+    let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
+    const objectURLs: string[] = []
 
-      const render = async () => {
-        const loadPdfDocument = async (blob: Blob) => {
-          const bytes = new Uint8Array(await blob.arrayBuffer())
-          loadingTask = pdfjs.getDocument({ data: bytes })
-          return loadingTask.promise
-        }
+    setPages([])
+    setPageCount(0)
+    setRenderedCount(0)
+    setError(null)
+    setIsLoading(true)
 
-        let pdf: pdfjs.PDFDocumentProxy
-        if (sourceURL) {
-          try {
-            const blob = await fetchPdfPreviewBlob(sourceURL, controller.signal)
-            pdf = await loadPdfDocument(blob)
-          } catch (primaryError) {
-            if (!loadFallback || disposed || controller.signal.aborted) {
-              throw primaryError
-            }
-            await loadingTask?.destroy()
-            loadingTask = undefined
-            const fallbackBlob = await loadFallback(controller.signal)
-            if (disposed || controller.signal.aborted) return
-            pdf = await loadPdfDocument(fallbackBlob)
+    const render = async () => {
+      const loadPdfDocument = async (blob: Blob) => {
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        loadingTask = pdfjs.getDocument({ data: bytes })
+        return loadingTask.promise
+      }
+
+      let pdf: pdfjs.PDFDocumentProxy
+      if (sourceURL) {
+        try {
+          const blob = await fetchPdfPreviewBlob(sourceURL, controller.signal)
+          pdf = await loadPdfDocument(blob)
+        } catch (primaryError) {
+          const fallback = latestFallback
+          if (!fallback || disposed || controller.signal.aborted) {
+            throw primaryError
           }
-        } else {
-          if (!loadFallback) throw new Error("No PDF source is available")
-          const fallbackBlob = await loadFallback(controller.signal)
+          await loadingTask?.destroy()
+          loadingTask = undefined
+          const fallbackBlob = await fallback(controller.signal)
           if (disposed || controller.signal.aborted) return
           pdf = await loadPdfDocument(fallbackBlob)
         }
+      } else {
+        const fallback = latestFallback
+        if (!fallback) throw new Error("No PDF source is available")
+        const fallbackBlob = await fallback(controller.signal)
+        if (disposed || controller.signal.aborted) return
+        pdf = await loadPdfDocument(fallbackBlob)
+      }
+      if (disposed) return
+
+      setPageCount(pdf.numPages)
+      const renderWidth = Math.min(width, MAX_RENDER_WIDTH)
+
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
         if (disposed) return
 
-        setPageCount(pdf.numPages)
-        const renderWidth = Math.min(width, MAX_RENDER_WIDTH)
+        const page = await pdf.getPage(pageNumber)
+        const baseViewport = page.getViewport({ scale: 1 })
+        const cssScale = renderWidth / baseViewport.width
+        const outputScale = Math.min(
+          window.devicePixelRatio || 1,
+          PDF_RENDER_SCALE
+        )
+        const viewport = page.getViewport({ scale: cssScale * outputScale })
 
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-          if (disposed) return
+        const canvas = document.createElement("canvas")
+        canvas.width = Math.floor(viewport.width)
+        canvas.height = Math.floor(viewport.height)
+        canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`
+        canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`
 
-          const page = await pdf.getPage(pageNumber)
-          const baseViewport = page.getViewport({ scale: 1 })
-          const cssScale = renderWidth / baseViewport.width
-          const outputScale = Math.min(
-            window.devicePixelRatio || 1,
-            PDF_RENDER_SCALE
-          )
-          const viewport = page.getViewport({ scale: cssScale * outputScale })
-
-          const canvas = document.createElement("canvas")
-          canvas.width = Math.floor(viewport.width)
-          canvas.height = Math.floor(viewport.height)
-          canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`
-          canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`
-
-          if (!canvas.getContext("2d", { alpha: false })) {
-            throw new Error("Canvas rendering is unavailable")
-          }
-
-          // pdfjs-dist 6: RenderParameters accepts `canvas`, not `canvasContext`.
-          await page.render({ canvas, viewport }).promise
-          if (disposed) return
-
-          const pageBlob = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob(resolve, "image/png")
-          )
-          if (!pageBlob) throw new Error("PDF page rendering failed")
-
-          const pageURL = URL.createObjectURL(pageBlob)
-          objectURLs.push(pageURL)
-          setPages((current) => [
-            ...current,
-            {
-              pageNumber,
-              url: pageURL,
-              width: Math.floor(baseViewport.width * cssScale),
-              height: Math.floor(baseViewport.height * cssScale),
-            },
-          ])
-          setRenderedCount(pageNumber)
-          page.cleanup()
+        if (!canvas.getContext("2d", { alpha: false })) {
+          throw new Error("Canvas rendering is unavailable")
         }
-      }
 
-      void render()
-        .catch((renderError: unknown) => {
-          if (disposed || controller.signal.aborted) return
-          const nextError =
-            renderError instanceof Error
-              ? renderError
-              : new Error("PDF preview failed")
-          console.error("Failed to render PDF preview:", nextError)
-          setError(nextError)
-        })
-        .finally(() => {
-          if (!disposed) setIsLoading(false)
-        })
+        // pdfjs-dist 6: RenderParameters accepts `canvas`, not `canvasContext`.
+        await page.render({ canvas, viewport }).promise
+        if (disposed) return
 
-      return () => {
-        disposed = true
-        controller.abort()
-        void loadingTask?.destroy()
-        for (const objectURL of objectURLs) {
-          URL.revokeObjectURL(objectURL)
-        }
+        const pageBlob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/png")
+        )
+        if (!pageBlob) throw new Error("PDF page rendering failed")
+
+        const pageURL = URL.createObjectURL(pageBlob)
+        objectURLs.push(pageURL)
+        setPages((current) => [
+          ...current,
+          {
+            pageNumber,
+            url: pageURL,
+            width: Math.floor(baseViewport.width * cssScale),
+            height: Math.floor(baseViewport.height * cssScale),
+          },
+        ])
+        setRenderedCount(pageNumber)
+        page.cleanup()
       }
     }
-  )
+
+    void render()
+      .catch((renderError: unknown) => {
+        if (disposed || controller.signal.aborted) return
+        const nextError =
+          renderError instanceof Error
+            ? renderError
+            : new Error("PDF preview failed")
+        console.error("Failed to render PDF preview:", nextError)
+        setError(nextError)
+      })
+      .finally(() => {
+        if (!disposed) setIsLoading(false)
+      })
+
+    return () => {
+      disposed = true
+      controller.abort()
+      void loadingTask?.destroy()
+      for (const objectURL of objectURLs) {
+        URL.revokeObjectURL(objectURL)
+      }
+    }
+  })
 
   const openPDF = () => {
     if (!props.url) return

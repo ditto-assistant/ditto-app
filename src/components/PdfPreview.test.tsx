@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider } from "@/i18n"
 import PdfPreview from "./PdfPreview"
@@ -209,5 +210,45 @@ describe("PdfPreview expiry recovery", () => {
         "noopener,noreferrer"
       )
     )
+  })
+
+  it("does not restart rendering when loadFallback closure identity changes", async () => {
+    fetchPdfPreviewBlob.mockResolvedValue(
+      new Blob(["%PDF-1.4"], { type: "application/pdf" })
+    )
+    stubRenderablePdf(1)
+
+    const firstFallback = vi.fn(
+      async () => new Blob(["%PDF-1.4"], { type: "application/pdf" })
+    )
+    const secondFallback = vi.fn(
+      async () => new Blob(["%PDF-1.4"], { type: "application/pdf" })
+    )
+    const [fallback, setFallback] = createSignal<
+      ((signal: AbortSignal) => Promise<Blob>) | undefined
+    >(() => firstFallback)
+
+    render(() => (
+      <AppTranslationProvider>
+        <PdfPreview
+          url="https://s3.hippius.com/ditto/u1/report.pdf?X-Amz-Signature=valid"
+          filename="Report.pdf"
+          loadFallback={fallback()}
+        />
+      </AppTranslationProvider>
+    ))
+
+    expect(
+      await screen.findByRole("img", { name: "Report.pdf, page 1" })
+    ).toBeVisible()
+    expect(fetchPdfPreviewBlob).toHaveBeenCalledTimes(1)
+
+    setFallback(() => secondFallback)
+    flush()
+    await Promise.resolve()
+
+    expect(fetchPdfPreviewBlob).toHaveBeenCalledTimes(1)
+    expect(firstFallback).not.toHaveBeenCalled()
+    expect(secondFallback).not.toHaveBeenCalled()
   })
 })
