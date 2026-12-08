@@ -200,6 +200,7 @@ export type XWriteErrorCode =
   | "not_connected"
   | "approval_required"
   | "already_executed"
+  | "outcome_uncertain"
   | "user_presence_unavailable"
   | "user_presence_denied"
   | "invalid_draft"
@@ -322,12 +323,19 @@ export function defaultDesktopXWriteAdapter(): XWriteBridgeAdapter {
 
 function scrubSecrets(
   message: string,
-  secrets: readonly (string | undefined)[]
+  secrets: readonly (string | undefined)[],
+  shortDmBody?: string
 ): string {
+  const shortNeedle = shortDmBody?.trim()
+  if (shortNeedle && shortNeedle.length < 3 && message.includes(shortNeedle)) {
+    // Avoid corrupting unrelated English words (e.g. "ok" -> "c[REDACTED]ie")
+    // while guaranteeing even 1-2 character DM bodies never echo in errors.
+    return "X rejected the direct message request."
+  }
   let out = message
   for (const s of secrets) {
     const secret = s?.trim()
-    if (secret) {
+    if (secret && secret.length >= 3) {
       out = out.split(secret).join("[REDACTED]")
     }
   }
@@ -340,6 +348,7 @@ function mapErrorCode(raw: string): XWriteErrorCode {
     case "not_connected":
     case "approval_required":
     case "already_executed":
+    case "outcome_uncertain":
     case "user_presence_unavailable":
     case "user_presence_denied":
     case "x_dm_pin_required":
@@ -365,6 +374,8 @@ function defaultMessageForCode(code: XWriteErrorCode): string {
       return "Explicit confirmation is required before this X action can run."
     case "already_executed":
       return "This X action was already sent."
+    case "outcome_uncertain":
+      return "This X action was already dispatched and its outcome could not be confirmed. Check X directly before trying again."
     case "user_presence_denied":
       return "Touch ID / user presence confirmation was cancelled; nothing was sent to X."
     case "user_presence_unavailable":
@@ -540,7 +551,8 @@ export async function executeXWriteAction(
     const code = mapErrorCode(result.code)
     const message = scrubSecrets(
       result.message || defaultMessageForCode(code),
-      secretsToRedact
+      secretsToRedact,
+      spec.action === "send_dm" ? resolvedText : undefined
     )
     throw new XWriteError(code, message)
   }

@@ -1503,9 +1503,16 @@ export interface DesktopXWriteReceipt {
   readonly dmContentOmitted?: boolean
 }
 
+export type DesktopXWriteProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
 export interface DesktopXWriteProposalStatus {
   readonly proposalId: string
   readonly executed: boolean
+  readonly outcome?: DesktopXWriteProposalOutcome
   readonly receipt?: DesktopXWriteReceipt
   readonly executedAt?: string
 }

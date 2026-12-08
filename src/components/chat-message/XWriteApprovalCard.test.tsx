@@ -409,4 +409,43 @@ describe("XWriteApprovalCard", () => {
       expect(screen.queryByTestId("x-write-approve-button")).toBeNull()
     )
   })
+
+  it("surfaces uncertain ledger outcome as Outcome unknown without claiming Sent or persisting applied", async () => {
+    const saveStatus = vi.fn(async () => {})
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      execute: vi.fn(async () => ({
+        ok: false as const,
+        code: "outcome_uncertain",
+        message: "Outcome could not be confirmed.",
+      })),
+      getProposalStatus: async (proposalId) => ({
+        ok: true,
+        status: {
+          proposalId,
+          executed: false,
+          outcome: "uncertain",
+        },
+      }),
+    }
+
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({ proposalId: "prop-uncertain-ui" })}
+        toolCallId="tc-uncertain-ui"
+        executeOptions={{ adapter }}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus,
+        }}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("x-write-uncertain-outcome")).toBeTruthy()
+    )
+    expect(screen.queryByTestId("x-write-approve-button")).toBeNull()
+    expect(screen.queryByText(/Sent from this device/i)).toBeNull()
+    expect(saveStatus).not.toHaveBeenCalled()
+  })
 })

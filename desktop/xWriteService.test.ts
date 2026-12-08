@@ -561,8 +561,8 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     ).rejects.toMatchObject({ code: "invalid_request" })
     expect(fetchSpy).not.toHaveBeenCalled()
 
-    // HTTP 200 without postId throws x_api_error AND keeps proposalId marked in
-    // ledger so retrying never risks a duplicate post
+    // HTTP 200 without postId throws x_api_error AND keeps proposalId marked as
+    // `uncertain` (NOT `executed: true`) so retrying never risks a duplicate post
     await expect(
       service.execute({
         proposalId: "prop-uncertain-1",
@@ -572,14 +572,31 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     ).rejects.toMatchObject({ code: "x_api_error" })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
 
+    expect(service.getProposalStatus("prop-uncertain-1")).toMatchObject({
+      proposalId: "prop-uncertain-1",
+      executed: false,
+      outcome: "uncertain",
+    })
+
     await expect(
       service.execute({
         proposalId: "prop-uncertain-1",
         action: "create_post",
         text: "Ambiguous outcome",
       })
-    ).rejects.toMatchObject({ code: "already_executed" })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Standard DM with >1 media ID rejected instead of silently dropping attachments
+    await expect(
+      service.execute({
+        proposalId: "prop-dm-media-cap",
+        action: "send_dm",
+        dmConversationId: "conv-1",
+        text: "Hello",
+        mediaIds: ["1", "2"],
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
 
     // Ledger persistence failure is logged instead of silently swallowed
     const logSpy = vi.fn()
@@ -593,6 +610,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     )
     failingLedger.record({
       proposalId: "prop-fail-disk",
+      outcome: "confirmed",
       receipt: { action: "create_post", postId: "1" },
       executedAt: new Date().toISOString(),
     })

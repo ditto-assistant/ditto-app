@@ -100,7 +100,13 @@ const DISCONNECTED_STATUS: XLocalStatus = {
   },
 }
 
-type CardState = "pending" | "submitting" | "sent" | "dismissed" | "error"
+type CardState =
+  | "pending"
+  | "submitting"
+  | "sent"
+  | "uncertain"
+  | "dismissed"
+  | "error"
 
 function initialStateForProposalStatus(status: string): CardState {
   switch (status) {
@@ -246,16 +252,22 @@ export const XWriteApprovalCard: Component<{
         if (activeAdapter.getProposalStatus) {
           const ledgerRes =
             await activeAdapter.getProposalStatus(currentProposalId)
-          if (
-            ledgerRes.ok &&
-            ledgerRes.status.executed &&
-            spec().proposalId === currentProposalId
-          ) {
-            if (ledgerRes.status.receipt) {
-              setReceipt(ledgerRes.status.receipt)
+          if (ledgerRes.ok && spec().proposalId === currentProposalId) {
+            if (
+              ledgerRes.status.outcome === "confirmed" ||
+              (ledgerRes.status.outcome === undefined &&
+                ledgerRes.status.executed)
+            ) {
+              if (ledgerRes.status.receipt) {
+                setReceipt(ledgerRes.status.receipt)
+              }
+              setCardState("sent")
+              return
             }
-            setCardState("sent")
-            return
+            if (ledgerRes.status.outcome === "uncertain") {
+              setCardState("uncertain")
+              return
+            }
           }
         }
       } catch {
@@ -394,6 +406,7 @@ export const XWriteApprovalCard: Component<{
       settledProposalId() === spec().proposalId &&
       cardState() !== "submitting" &&
       cardState() !== "sent" &&
+      cardState() !== "uncertain" &&
       cardState() !== "dismissed" &&
       isConnected() &&
       !hasAmbiguousDmRecipient() &&
@@ -463,9 +476,37 @@ export const XWriteApprovalCard: Component<{
         err && typeof err === "object" && "code" in err
           ? String((err as { code?: unknown }).code)
           : ""
+      if (code === "outcome_uncertain") {
+        // Dispatched with unconfirmed outcome: block re-sending and do NOT
+        // claim "Sent" or persist `applied` on the backend.
+        setCardState("uncertain")
+        return
+      }
       if (code === "already_executed") {
-        setCardState("sent")
-        void persistCardDecision({ status: "applied" })
+        // Only mark "sent" and persist `applied` if main confirms the receipt;
+        // otherwise surface uncertain outcome.
+        const activeAdapter = adapter()
+        if (activeAdapter.getProposalStatus) {
+          const check = await activeAdapter
+            .getProposalStatus(spec().proposalId)
+            .catch(() => null)
+          if (
+            check?.ok &&
+            (check.status.outcome === "confirmed" ||
+              (check.status.outcome === undefined && check.status.executed))
+          ) {
+            if (check.status.receipt) setReceipt(check.status.receipt)
+            setCardState("sent")
+            void persistCardDecision({
+              status: "applied",
+              ...(check.status.receipt?.postId
+                ? { postId: check.status.receipt.postId }
+                : {}),
+            })
+            return
+          }
+        }
+        setCardState("uncertain")
         return
       }
       if (code === "x_dm_pin_required" && encryptedDmSupported()) {
@@ -494,7 +535,10 @@ export const XWriteApprovalCard: Component<{
   }
 
   const canCollapse = createMemo(
-    () => cardState() === "sent" || cardState() === "dismissed"
+    () =>
+      cardState() === "sent" ||
+      cardState() === "uncertain" ||
+      cardState() === "dismissed"
   )
   const collapse = createApprovalCollapse(
     canCollapse,
@@ -515,7 +559,18 @@ export const XWriteApprovalCard: Component<{
         <Show
           when={cardState() === "sent"}
           fallback={
-            <X size={16} class="text-muted-foreground" aria-hidden="true" />
+            <Show
+              when={cardState() === "uncertain"}
+              fallback={
+                <X size={16} class="text-muted-foreground" aria-hidden="true" />
+              }
+            >
+              <ShieldAlert
+                size={16}
+                class="text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+            </Show>
           }
         >
           <Check size={16} class="text-muted-foreground" aria-hidden="true" />
@@ -525,7 +580,16 @@ export const XWriteApprovalCard: Component<{
       outcome={
         <Show
           when={cardState() === "sent"}
-          fallback={<T>Cancelled — nothing was sent to X</T>}
+          fallback={
+            <Show
+              when={cardState() === "uncertain"}
+              fallback={<T>Cancelled — nothing was sent to X</T>}
+            >
+              <span data-testid="x-write-uncertain-outcome">
+                <T>Outcome unknown — check X before retrying</T>
+              </span>
+            </Show>
+          }
         >
           <Show when={isDM()} fallback={<T>Sent from this device via X</T>}>
             <T>DM sent from this device via X</T>
@@ -542,6 +606,17 @@ export const XWriteApprovalCard: Component<{
         >
           <ExternalLink size={12} aria-hidden="true" />
           <T>Open on X</T>
+        </a>
+      </Show>
+      <Show when={cardState() === "uncertain"}>
+        <a
+          href={isDM() ? "https://x.com/messages" : "https://x.com"}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+        >
+          <ExternalLink size={12} aria-hidden="true" />
+          <T>Check on X</T>
         </a>
       </Show>
     </DecidedApprovalShell>

@@ -41,9 +41,16 @@ export interface DesktopXWriteReceipt {
   readonly dmContentOmitted?: boolean
 }
 
+export type DesktopXWriteProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
 export interface DesktopXWriteProposalStatus {
   readonly proposalId: string
   readonly executed: boolean
+  readonly outcome?: DesktopXWriteProposalOutcome
   readonly receipt?: DesktopXWriteReceipt
   readonly executedAt?: string
 }
@@ -130,12 +137,20 @@ export const xWritePreload = Object.freeze({
     if (raw?.ok === true && raw.status && typeof raw.status === "object") {
       const s = raw.status as Record<string, unknown>
       const receipt = sanitizeReceipt(s.receipt) ?? undefined
+      const outcome: DesktopXWriteProposalOutcome | undefined =
+        s.outcome === "pending" ||
+        s.outcome === "in_flight" ||
+        s.outcome === "uncertain" ||
+        s.outcome === "confirmed"
+          ? s.outcome
+          : undefined
       return {
         ok: true,
         status: {
           proposalId:
             typeof s.proposalId === "string" ? s.proposalId : proposalId,
           executed: s.executed === true,
+          ...(outcome ? { outcome } : {}),
           ...(receipt ? { receipt } : {}),
           ...(typeof s.executedAt === "string"
             ? { executedAt: s.executedAt }

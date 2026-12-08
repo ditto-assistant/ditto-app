@@ -38,6 +38,11 @@ import {
 
 export const X_WRITE_CHANNEL = "desktop:x-write"
 
+// TODO(x-write-pre-enablement): X web GraphQL endpoints rotate per-deploy
+// `queryId` hashes and require `features` payloads. Before enabling any
+// `x_write_tools` / `x_local_auth` flag override, wire dynamic `queryId`
+// resolution and verify a live end-to-end receipt against a test account
+// (and confirm owner sign-off on automating X's web endpoints).
 export const X_WEB_CREATE_TWEET_URL =
   "https://x.com/i/api/graphql/CreateTweet/CreateTweet"
 export const X_WEB_CREATE_RETWEET_URL =
@@ -119,9 +124,17 @@ export interface XWriteReceipt {
   readonly dmContentOmitted?: boolean
 }
 
+export type XWriteProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
 export interface XWriteProposalStatus {
   readonly proposalId: string
+  /** True ONLY when X confirmed the write succeeded (`outcome === "confirmed"`). */
   readonly executed: boolean
+  readonly outcome: XWriteProposalOutcome
   readonly receipt?: XWriteReceipt
   readonly executedAt?: string
 }
@@ -143,6 +156,7 @@ export type XWriteServiceErrorCode =
   | XLocalAuthErrorCode
   | "invalid_request"
   | "already_executed"
+  | "outcome_uncertain"
   | "x_dm_pin_required"
   | "x_dm_encrypted_protocol_required"
   | "x_api_error"
@@ -185,6 +199,7 @@ export interface XEncryptedDMExecutor {
 
 export interface XWriteLedgerEntry {
   readonly proposalId: string
+  readonly outcome: "uncertain" | "confirmed"
   readonly receipt: XWriteReceipt
   readonly executedAt: string
 }
@@ -262,10 +277,20 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
         ) {
           const r = rec.receipt as Record<string, unknown>
           if (typeof r.action === "string" && VALID_ACTIONS.has(r.action)) {
+            const receipt = sanitizeReceiptForLedger(r)
+            const outcome: "uncertain" | "confirmed" =
+              rec.outcome === "uncertain"
+                ? "uncertain"
+                : rec.outcome === "confirmed"
+                  ? "confirmed"
+                  : receipt.postId || receipt.reposted || receipt.dmEventId
+                    ? "confirmed"
+                    : "uncertain"
             this.cache.set(rec.proposalId, {
               proposalId: rec.proposalId,
+              outcome,
               executedAt: rec.executedAt,
-              receipt: sanitizeReceiptForLedger(r),
+              receipt,
             })
           }
         }
@@ -305,6 +330,7 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
     this.ensureLoaded()
     const sanitized: XWriteLedgerEntry = {
       proposalId: entry.proposalId,
+      outcome: entry.outcome,
       executedAt: entry.executedAt,
       receipt: sanitizeReceiptForLedger(
         entry.receipt as unknown as Record<string, unknown>
@@ -578,6 +604,7 @@ function containsForbiddenCredentialKey(raw: unknown): boolean {
 const PRE_DISPATCH_AUTH_ERRORS = new Set<XWriteServiceErrorCode>([
   "approval_required",
   "not_connected",
+  "stopped",
   "unavailable",
   "user_presence_denied",
   "user_presence_unavailable",
@@ -619,15 +646,19 @@ export class XWriteService {
   getProposalStatus(proposalId: string): XWriteProposalStatus {
     const trimmed = proposalId.trim()
     if (!trimmed || !PROPOSAL_ID_REGEX.test(trimmed)) {
-      return { proposalId: trimmed, executed: false }
+      return { proposalId: trimmed, executed: false, outcome: "pending" }
+    }
+    if (this.inFlightProposals.has(trimmed)) {
+      return { proposalId: trimmed, executed: false, outcome: "in_flight" }
     }
     const existing = this.ledger.get(trimmed)
     if (!existing) {
-      return { proposalId: trimmed, executed: false }
+      return { proposalId: trimmed, executed: false, outcome: "pending" }
     }
     return {
       proposalId: trimmed,
-      executed: true,
+      executed: existing.outcome === "confirmed",
+      outcome: existing.outcome,
       receipt: existing.receipt,
       executedAt: existing.executedAt,
     }
@@ -738,7 +769,7 @@ export class XWriteService {
       this.logError("X local write request failed before response")
       throw new XWriteServiceError(
         "x_api_error",
-        "Could not reach X from this computer. Check your connection and try again."
+        "Could not reach X from this computer or confirm whether the action completed. Check X before retrying."
       )
     }
 
@@ -788,10 +819,17 @@ export class XWriteService {
       )
     }
     if (proposalId) {
-      if (this.ledger.get(proposalId)) {
+      const existing = this.ledger.get(proposalId)
+      if (existing) {
+        if (existing.outcome === "confirmed") {
+          throw new XWriteServiceError(
+            "already_executed",
+            "This X action was already sent."
+          )
+        }
         throw new XWriteServiceError(
-          "already_executed",
-          "This X action was already sent."
+          "outcome_uncertain",
+          "This X action was already dispatched and its outcome could not be confirmed. Check X directly before trying again so you do not post twice."
         )
       }
       if (this.inFlightProposals.has(proposalId)) {
@@ -809,6 +847,7 @@ export class XWriteService {
       dispatched = true
       this.ledger.record({
         proposalId,
+        outcome: "uncertain",
         receipt: {
           action: request.action,
           ...(request.targetPostId
@@ -825,6 +864,7 @@ export class XWriteService {
       if (proposalId) {
         this.ledger.record({
           proposalId,
+          outcome: "confirmed",
           receipt,
           executedAt: new Date(this.now()).toISOString(),
         })
@@ -1198,6 +1238,13 @@ export class XWriteService {
         }
 
         if (request.encryptedDm) {
+          if (validMediaIds.length > 0) {
+            throw new XWriteServiceError(
+              "invalid_request",
+              "Encrypted X DMs do not support media attachments.",
+              true
+            )
+          }
           if (!this.encryptedDmExecutor) {
             throw new XWriteServiceError(
               "x_dm_encrypted_protocol_required",
@@ -1227,10 +1274,16 @@ export class XWriteService {
           // Route every encrypted DM network operation through
           // XLocalAuthManager.executeAuthorizedXRequest so session policy,
           // Touch ID user presence, HTTPS allowlist, and disconnect/quit
-          // AbortSignal kill switches are always enforced.
+          // AbortSignal kill switches are always enforced. Once any POST has
+          // been dispatched, never release the dedupe entry on mid-flow errors.
+          let sentMutatingRequest = false
           const executeAuthorizedRequest: AuthorizedXTransport = async (
             init
           ) => {
+            const hadPriorMutation = sentMutatingRequest
+            if (init.method === "POST") {
+              sentMutatingRequest = true
+            }
             try {
               return await this.authManager.executeAuthorizedXRequest({
                 url: init.url,
@@ -1246,7 +1299,7 @@ export class XWriteService {
                 throw new XWriteServiceError(
                   err.code,
                   redactSensitiveText(err.message, secretsToRedact),
-                  PRE_DISPATCH_AUTH_ERRORS.has(err.code)
+                  !hadPriorMutation && PRE_DISPATCH_AUTH_ERRORS.has(err.code)
                 )
               }
               throw err
@@ -1268,6 +1321,14 @@ export class XWriteService {
               encRes.dmConversationId ?? (dmConversationId || undefined),
             dmContentOmitted: true,
           }
+        }
+
+        if (validMediaIds.length > 1) {
+          throw new XWriteServiceError(
+            "invalid_request",
+            "X Direct Messages support at most 1 media attachment.",
+            true
+          )
         }
 
         // Resolve handle to numeric user ID BEFORE native confirmation so the
