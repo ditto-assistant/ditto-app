@@ -378,9 +378,61 @@ function toBigIntOrZero(val) {
   return 0n;
 }
 
-function cookieKeyHash(domain, name, cookiePath) {
+function normalizePartitionKey(partitionKey) {
+  if (!partitionKey) return "";
+  if (typeof partitionKey === "string") {
+    const site = partitionKey.trim().toLowerCase().replace(/\/+$/, "");
+    return site ? `${site}|0` : "";
+  }
+  if (typeof partitionKey === "object") {
+    const rawSite =
+      typeof partitionKey.topLevelSite === "string" ? partitionKey.topLevelSite : "";
+    const site = rawSite.trim().toLowerCase().replace(/\/+$/, "");
+    if (!site) return "";
+    const crossSite = partitionKey.hasCrossSiteAncestor ? "1" : "0";
+    return `${site}|${crossSite}`;
+  }
+  return "";
+}
+
+function partitionKeyMatchVariants(partitionKey) {
+  if (!partitionKey) return [null];
+  if (typeof partitionKey === "string") {
+    const site = partitionKey.trim().toLowerCase().replace(/\/+$/, "");
+    if (!site) return [null];
+    // Older CDP versions serialize partitionKey as a top-level-site string without
+    // hasCrossSiteAncestor; match both variants so source |1 cookies reconcile and undo.
+    return [
+      { topLevelSite: site, hasCrossSiteAncestor: false },
+      { topLevelSite: site, hasCrossSiteAncestor: true },
+    ];
+  }
+  if (typeof partitionKey === "object") {
+    const rawSite =
+      typeof partitionKey.topLevelSite === "string" ? partitionKey.topLevelSite : "";
+    const site = rawSite.trim().toLowerCase().replace(/\/+$/, "");
+    if (!site) return [null];
+    if (typeof partitionKey.hasCrossSiteAncestor === "boolean") {
+      return [{ topLevelSite: site, hasCrossSiteAncestor: partitionKey.hasCrossSiteAncestor }];
+    }
+    return [
+      { topLevelSite: site, hasCrossSiteAncestor: false },
+      { topLevelSite: site, hasCrossSiteAncestor: true },
+    ];
+  }
+  return [null];
+}
+
+function cookieValueHash(value) {
+  // RFC 6265 / Chromium trims leading and trailing ASCII SP/HTAB when storing cookie values.
+  return sha256Hex(String(value ?? "").replace(/^[ \t]+|[ \t]+$/g, ""));
+}
+
+function cookieKeyHash(domain, name, cookiePath, partitionKey = null) {
   const normDomain = String(domain || "").toLowerCase();
-  return sha256Hex(`${normDomain}\0${String(name || "")}\0${String(cookiePath || "/")}`);
+  const normPartition = normalizePartitionKey(partitionKey);
+  const base = `${normDomain}\0${String(name || "")}\0${String(cookiePath || "/")}`;
+  return normPartition ? sha256Hex(`${base}\0${normPartition}`) : sha256Hex(base);
 }
 
 function passwordKeyHash(row) {
@@ -548,7 +600,8 @@ function readCookiesFromCopiedDb(tempCookiesPath, aesKey, nowUnixSeconds = Date.
 
       cookies.push({
         cdpCookie,
-        hash: cookieKeyHash(hostKey, name, cookiePath),
+        hash: cookieKeyHash(hostKey, name, cookiePath, cdpCookie.partitionKey),
+        valueHash: cookieValueHash(value),
       });
     }
 
@@ -1271,7 +1324,7 @@ function clearImportedPasswords(targetLoginPath, passwordHashes) {
     if (!cols.has("origin_url") || !cols.has("signon_realm")) return 0;
     const rows = db
       .prepare(
-        "SELECT rowid, origin_url, username_element, username_value, password_element, signon_realm FROM logins",
+        "SELECT rowid AS _rowid, origin_url, username_element, username_value, password_element, signon_realm FROM logins",
       )
       .all();
     const delStmt = db.prepare("DELETE FROM logins WHERE rowid = ?");
@@ -1279,7 +1332,7 @@ function clearImportedPasswords(targetLoginPath, passwordHashes) {
     try {
       for (const row of rows) {
         if (hashSet.has(passwordKeyHash(row))) {
-          delStmt.run(row.rowid);
+          delStmt.run(row._rowid);
           removed += 1;
         }
       }
@@ -1364,6 +1417,7 @@ function parseWebStoreExtensions(tempPrefsPaths, targetProfileDir) {
 function emptyManifest() {
   return {
     version: MANIFEST_VERSION,
+    cookieHashesIncludePartitionKey: true,
     lastImportedAt: null,
     lastSource: null,
     lastCounts: null,
@@ -1385,6 +1439,7 @@ function readImportManifest(profileDir) {
   return {
     ...emptyManifest(),
     ...parsed,
+    cookieHashesIncludePartitionKey: parsed.cookieHashesIncludePartitionKey === true,
     cookieHashes: Array.isArray(parsed.cookieHashes) ? parsed.cookieHashes : [],
     bookmarkGuids: Array.isArray(parsed.bookmarkGuids) ? parsed.bookmarkGuids : [],
     historyUrlHashes: Array.isArray(parsed.historyUrlHashes) ? parsed.historyUrlHashes : [],
@@ -1684,29 +1739,37 @@ class BrowserProfileImporter {
     // Reconcile candidate cookies against the target store via Storage.getCookies so
     // any cookie silently rejected by Chromium during a resolved Storage.setCookies
     // call is counted as failed rather than recorded in counts or the undo manifest.
+    // Match both normalized partitionKey and SHA-256(value) (never storing plaintext)
+    // so pre-existing organic cookies with the same domain/name/path are never misattributed.
     let imported = 0;
     const importedHashes = [];
     if (candidateEntries.length > 0) {
-      let storedHashSet = null;
+      let storedKeyValueSet = null;
       try {
         const readback = await this.runtime.sendCdp("Storage.getCookies", {});
         if (Array.isArray(readback?.cookies)) {
-          storedHashSet = new Set();
+          storedKeyValueSet = new Set();
           for (const c of readback.cookies) {
             const domain = String(c.domain || "");
             const bare = domain.replace(/^\./, "");
             const p = c.path || "/";
-            storedHashSet.add(cookieKeyHash(domain, c.name, p));
-            storedHashSet.add(cookieKeyHash(`.${bare}`, c.name, p));
-            storedHashSet.add(cookieKeyHash(bare, c.name, p));
+            const valHash = cookieValueHash(c.value);
+            for (const pk of partitionKeyMatchVariants(c.partitionKey)) {
+              storedKeyValueSet.add(`${cookieKeyHash(domain, c.name, p, pk)}:${valHash}`);
+              storedKeyValueSet.add(`${cookieKeyHash(`.${bare}`, c.name, p, pk)}:${valHash}`);
+              storedKeyValueSet.add(`${cookieKeyHash(bare, c.name, p, pk)}:${valHash}`);
+            }
           }
         }
       } catch {
-        storedHashSet = null;
+        storedKeyValueSet = null;
       }
 
       for (const entry of candidateEntries) {
-        if (!storedHashSet || storedHashSet.has(entry.hash)) {
+        if (
+          !storedKeyValueSet ||
+          storedKeyValueSet.has(`${entry.hash}:${entry.valueHash}`)
+        ) {
           imported += 1;
           importedHashes.push(entry.hash);
         } else {
@@ -2047,19 +2110,23 @@ class BrowserProfileImporter {
 
         if (parsedCookies.cookies.length > 0) {
           this._throwIfRevoked();
-          await this.runtime.ensureRunning(this.launchOptions);
-          this._throwIfRevoked();
-          closedForOfflineMerge = false;
-          const injectRes = await this._injectCookiesOverCdp(parsedCookies.cookies);
-          counts.cookies.imported = injectRes.imported;
-          counts.cookies.failed += injectRes.failed;
-          if (injectRes.importedHashes.length > 0) {
-            manifest.cookieHashes = mergeUniqueStrings(
-              manifest.cookieHashes,
-              injectRes.importedHashes,
-            );
-            manifestDirty = true;
-            persistPartialManifest();
+          if (!this._canRelaunchRuntime()) {
+            counts.cookies.failed += parsedCookies.cookies.length;
+          } else {
+            await this.runtime.ensureRunning(this.launchOptions);
+            this._throwIfRevoked();
+            closedForOfflineMerge = false;
+            const injectRes = await this._injectCookiesOverCdp(parsedCookies.cookies);
+            counts.cookies.imported = injectRes.imported;
+            counts.cookies.failed += injectRes.failed;
+            if (injectRes.importedHashes.length > 0) {
+              manifest.cookieHashes = mergeUniqueStrings(
+                manifest.cookieHashes,
+                injectRes.importedHashes,
+              );
+              manifestDirty = true;
+              persistPartialManifest();
+            }
           }
         }
       }
@@ -2175,14 +2242,23 @@ class BrowserProfileImporter {
       // 1. Clear imported cookies over CDP if any cookie hashes are tracked.
       if (manifest.cookieHashes.length > 0) {
         const cookieHashSet = new Set(manifest.cookieHashes);
+        // Legacy manifests written before CHIPS partitionKey hashing only stored unpartitioned hashes.
+        const allowLegacyUnpartitionedFallback = manifest.cookieHashesIncludePartitionKey !== true;
         if (this.runtime.isRunning()) {
           const allRes = await this.runtime.sendCdp("Storage.getCookies", {});
           const currentCookies = Array.isArray(allRes?.cookies) ? allRes.cookies : [];
           const toDelete = currentCookies.filter((c) => {
-            const h1 = cookieKeyHash(c.domain, c.name, c.path);
-            const h2 = cookieKeyHash(`.${String(c.domain || "").replace(/^\./, "")}`, c.name, c.path);
-            const h3 = cookieKeyHash(String(c.domain || "").replace(/^\./, ""), c.name, c.path);
-            return cookieHashSet.has(h1) || cookieHashSet.has(h2) || cookieHashSet.has(h3);
+            const bare = String(c.domain || "").replace(/^\./, "");
+            const variants = partitionKeyMatchVariants(c.partitionKey);
+            if (allowLegacyUnpartitionedFallback && c.partitionKey) {
+              variants.push(null);
+            }
+            return variants.some(
+              (pk) =>
+                cookieHashSet.has(cookieKeyHash(c.domain, c.name, c.path, pk)) ||
+                cookieHashSet.has(cookieKeyHash(`.${bare}`, c.name, c.path, pk)) ||
+                cookieHashSet.has(cookieKeyHash(bare, c.name, c.path, pk)),
+            );
           });
 
           if (toDelete.length > 0) {
@@ -2231,13 +2307,16 @@ class BrowserProfileImporter {
                     await this.runtime.sendCdp("Network.deleteCookies", delParams);
                   }
                   cleared.cookies += 1;
-                  deletedHashes.add(cookieKeyHash(c.domain, c.name, c.path));
-                  deletedHashes.add(
-                    cookieKeyHash(`.${String(c.domain || "").replace(/^\./, "")}`, c.name, c.path),
-                  );
-                  deletedHashes.add(
-                    cookieKeyHash(String(c.domain || "").replace(/^\./, ""), c.name, c.path),
-                  );
+                  const bare = String(c.domain || "").replace(/^\./, "");
+                  const delVariants = partitionKeyMatchVariants(c.partitionKey);
+                  if (allowLegacyUnpartitionedFallback && c.partitionKey) {
+                    delVariants.push(null);
+                  }
+                  for (const pk of delVariants) {
+                    deletedHashes.add(cookieKeyHash(c.domain, c.name, c.path, pk));
+                    deletedHashes.add(cookieKeyHash(`.${bare}`, c.name, c.path, pk));
+                    deletedHashes.add(cookieKeyHash(bare, c.name, c.path, pk));
+                  }
                 } catch {
                   cookieDeleteFailures += 1;
                 }
@@ -2271,13 +2350,41 @@ class BrowserProfileImporter {
           if (cookiesDbPath) {
             const db = new DatabaseSync(cookiesDbPath, { readBigInts: true });
             try {
-              const rows = db.prepare("SELECT rowid, host_key, name, path FROM cookies").all();
+              const cols = readTableColumns(db, "cookies");
+              const topFrameSelect = cols.has("top_frame_site_key")
+                ? "top_frame_site_key"
+                : "'' AS top_frame_site_key";
+              const crossSiteSelect = cols.has("has_cross_site_ancestor")
+                ? "has_cross_site_ancestor"
+                : "0 AS has_cross_site_ancestor";
+              const rows = db
+                .prepare(
+                  `SELECT rowid AS _rowid, host_key, name, path, ${topFrameSelect}, ${crossSiteSelect} FROM cookies`,
+                )
+                .all();
               const del = db.prepare("DELETE FROM cookies WHERE rowid = ?");
               db.exec("BEGIN IMMEDIATE");
               try {
                 for (const row of rows) {
-                  if (cookieHashSet.has(cookieKeyHash(row.host_key, row.name, row.path))) {
-                    del.run(row.rowid);
+                  const topSite =
+                    typeof row.top_frame_site_key === "string"
+                      ? row.top_frame_site_key.trim()
+                      : "";
+                  const pk = topSite
+                    ? {
+                        topLevelSite: topSite,
+                        hasCrossSiteAncestor: Boolean(Number(row.has_cross_site_ancestor)),
+                      }
+                    : null;
+                  const matchesPartitioned = cookieHashSet.has(
+                    cookieKeyHash(row.host_key, row.name, row.path, pk),
+                  );
+                  const matchesLegacy =
+                    allowLegacyUnpartitionedFallback &&
+                    pk !== null &&
+                    cookieHashSet.has(cookieKeyHash(row.host_key, row.name, row.path, null));
+                  if (matchesPartitioned || matchesLegacy) {
+                    del.run(row._rowid);
                     cleared.cookies += 1;
                   }
                 }
@@ -2383,6 +2490,7 @@ module.exports = {
   mergeHistoryDatabases,
   mergeHistoryRows,
   mergeLoginDataDatabases,
+  normalizePartitionKey,
   parseWebStoreExtensions,
   passwordKeyHash,
   readCookiesFromCopiedDb,
