@@ -39,9 +39,7 @@ const [dockedBrowserOpenRequest, setDockedBrowserOpenRequest] = createSignal(0)
 const [dockedBrowserWidth, setDockedBrowserWidthSignal] =
   createSignal<number>(loadInitialWidth())
 
-export function persistDockedBrowserWidth(
-  width = dockedBrowserWidth()
-): void {
+export function persistDockedBrowserWidth(width = dockedBrowserWidth()): void {
   const clamped = clampDockedBrowserWidth(width)
   try {
     window.localStorage.setItem(DOCKED_BROWSER_WIDTH_KEY, String(clamped))
