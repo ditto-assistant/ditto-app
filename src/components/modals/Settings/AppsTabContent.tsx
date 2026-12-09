@@ -68,6 +68,7 @@ import {
 } from "@/api/obsidian"
 import {
   FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_OBSIDIAN,
   FLAG_PLAID_LOCAL_FIRST,
   FLAG_X_LOCAL_AUTH,
@@ -300,67 +301,81 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
   })
   const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramSchedulerEnabled = createMemo(
+    () => instagramLocalAuthEnabled() && instagramWriteToolsEnabled()
+  )
   const [instagramLocalStatus, setInstagramLocalStatus] =
     createSignal<InstagramLocalStatus | null>(null)
   const [instagramLocalLoadError, setInstagramLocalLoadError] =
     createSignal(false)
   const [instagramHasOrphanScheduled, setInstagramHasOrphanScheduled] =
     createSignal(false)
-  createEffect(instagramLocalAuthEnabled, (enabled) => {
-    let active = true
-    if (!enabled) {
-      setInstagramLocalStatus(null)
-      setInstagramLocalLoadError(false)
-      const listScheduled = window.dittoDesktop?.instagramWrite?.listScheduled
-      if (listScheduled) {
-        void listScheduled()
-          .then((res) => {
-            if (!active) return
-            const activePosts = res.ok
-              ? res.posts.filter(
-                  (p) =>
-                    p.status === "scheduled" ||
-                    p.status === "publishing" ||
-                    p.status === "uncertain" ||
-                    p.status === "missed" ||
-                    p.status === "failed"
-                )
-              : []
-            setInstagramHasOrphanScheduled(activePosts.length > 0)
-          })
-          .catch(() => {
-            if (active) setInstagramHasOrphanScheduled(false)
-          })
+  createEffect(
+    () => ({
+      authEnabled: instagramLocalAuthEnabled(),
+      schedulerEnabled: instagramSchedulerEnabled(),
+    }),
+    ({ authEnabled, schedulerEnabled }) => {
+      let active = true
+      if (!schedulerEnabled) {
+        const listScheduled = window.dittoDesktop?.instagramWrite?.listScheduled
+        if (listScheduled) {
+          void listScheduled()
+            .then((res) => {
+              if (!active) return
+              const activePosts = res.ok
+                ? res.posts.filter(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                : []
+              setInstagramHasOrphanScheduled(activePosts.length > 0)
+            })
+            .catch(() => {
+              if (active) setInstagramHasOrphanScheduled(false)
+            })
+        } else {
+          setInstagramHasOrphanScheduled(false)
+        }
       } else {
         setInstagramHasOrphanScheduled(false)
       }
+
+      if (!authEnabled) {
+        setInstagramLocalStatus(null)
+        setInstagramLocalLoadError(false)
+        return () => {
+          active = false
+        }
+      }
+      setInstagramLocalLoadError(false)
+      void instagramLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!active) return
+          if (res.ok) {
+            setInstagramLocalStatus(res.value)
+            setInstagramLocalLoadError(false)
+          } else {
+            setInstagramLocalStatus(null)
+            setInstagramLocalLoadError(true)
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setInstagramLocalStatus(null)
+          setInstagramLocalLoadError(true)
+        })
       return () => {
         active = false
       }
     }
-    setInstagramHasOrphanScheduled(false)
-    setInstagramLocalLoadError(false)
-    void instagramLocalAuthClient
-      .status()
-      .then((res) => {
-        if (!active) return
-        if (res.ok) {
-          setInstagramLocalStatus(res.value)
-          setInstagramLocalLoadError(false)
-        } else {
-          setInstagramLocalStatus(null)
-          setInstagramLocalLoadError(true)
-        }
-      })
-      .catch(() => {
-        if (!active) return
-        setInstagramLocalStatus(null)
-        setInstagramLocalLoadError(true)
-      })
-    return () => {
-      active = false
-    }
-  })
+  )
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
   >([])
@@ -709,12 +724,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (instagramLocalAuthEnabled() || instagramHasOrphanScheduled()) {
       const igState = instagramLocalStatus()
       const loadFailed = instagramLocalLoadError()
-      const orphanScheduled =
-        !instagramLocalAuthEnabled() && instagramHasOrphanScheduled()
+      const pausedScheduled =
+        !instagramSchedulerEnabled() && instagramHasOrphanScheduled()
       apps.push({
         slug: INSTAGRAM_LOCAL_APP_ID,
         name: "Instagram",
-        description: orphanScheduled
+        description: pausedScheduled
           ? t(
               msg(
                 "Scheduled Instagram posts are paused while disabled. Open to view or cancel."
@@ -737,9 +752,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                 ),
         categories: ["Communication"],
         icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
-        connected: Boolean(igState?.connected) || orphanScheduled,
+        connected: Boolean(igState?.connected),
         status:
-          orphanScheduled || loadFailed
+          pausedScheduled || loadFailed
             ? "attention"
             : igState?.connected
               ? "connected"
@@ -1163,7 +1178,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           }
           status={
             instagramLocalLoadError() ||
-            (!instagramLocalAuthEnabled() && instagramHasOrphanScheduled())
+            (!instagramSchedulerEnabled() && instagramHasOrphanScheduled())
               ? "attention"
               : instagramLocalStatus()?.connected
                 ? "connected"
@@ -1186,7 +1201,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                 if (next !== null) setInstagramLocalLoadError(false)
               }}
               onScheduledPostsChange={(posts) => {
-                if (!instagramLocalAuthEnabled()) {
+                if (!instagramSchedulerEnabled()) {
                   const hasActive = posts.some(
                     (p) =>
                       p.status === "scheduled" ||

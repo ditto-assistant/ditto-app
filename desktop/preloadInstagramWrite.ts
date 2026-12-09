@@ -446,16 +446,34 @@ export const instagramWritePreload = {
   },
 
   async setFeatureEnabled(
-    enabled: boolean
+    input:
+      | boolean
+      | {
+          readonly enabled: boolean
+          readonly apiBaseUrl?: string
+          readonly bearerToken?: string
+        }
   ): Promise<
     | { ok: true; enabled: boolean }
     | { ok: false; code: string; message?: string }
   > {
+    const payload =
+      typeof input === "boolean"
+        ? { enabled: input }
+        : {
+            enabled: input?.enabled === true,
+            ...(typeof input?.apiBaseUrl === "string"
+              ? { apiBaseUrl: input.apiBaseUrl }
+              : {}),
+            ...(typeof input?.bearerToken === "string"
+              ? { bearerToken: input.bearerToken }
+              : {}),
+          }
     try {
       const res = (await ipcRenderer.invoke(
         CHANNEL,
         "set-feature-enabled",
-        enabled === true
+        payload
       )) as {
         ok?: boolean
         enabled?: unknown

@@ -18,7 +18,10 @@ import {
   Unlink,
   X,
 } from "@/components/shell/AppIcons"
-import { FLAG_INSTAGRAM_LOCAL_AUTH } from "@/api/features"
+import {
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
+} from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -108,6 +111,10 @@ export const InstagramLocalAuthPanel: Component<
 > = (props) => {
   const t = useT()
   const flagEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const writeToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const schedulerEnabled = createMemo(
+    () => flagEnabled() && writeToolsEnabled()
+  )
   const writeAdapter = defaultDesktopInstagramWriteAdapter()
 
   const [status, setStatus] = createSignal<InstagramLocalStatus | null>(null)
@@ -319,7 +326,7 @@ export const InstagramLocalAuthPanel: Component<
   return (
     <Show when={flagEnabled() || hasVisibleScheduled()}>
       <div class="space-y-4" data-testid="instagram-local-auth-panel">
-        <Show when={!flagEnabled() && hasVisibleScheduled()}>
+        <Show when={!schedulerEnabled() && hasVisibleScheduled()}>
           <div class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             <T>
               Local Instagram posting is currently disabled. Queued posts are
@@ -641,7 +648,7 @@ export const InstagramLocalAuthPanel: Component<
                         <div class="flex items-center gap-1.5">
                           <Show
                             when={
-                              flagEnabled() &&
+                              schedulerEnabled() &&
                               (post.status === "scheduled" ||
                                 post.status === "missed" ||
                                 post.status === "failed")

@@ -490,5 +490,132 @@ describe("InstagramCdpDriver", () => {
       "https://www.instagram.com",
       "https://instagram.com",
     ])
+
+    // Partial origin clear failure still attempts both origins and returns false.
+    const partialOrigins: string[] = []
+    const partialRuntime = createMockRuntime(async (method, params) => {
+      if (method === "Storage.clearDataForOrigin") {
+        const origin = String(params?.origin ?? "")
+        partialOrigins.push(origin)
+        if (origin === "https://instagram.com") {
+          throw new Error("origin clear failed")
+        }
+      }
+      return {}
+    })
+    const partialDriver = new InstagramCdpDriver({
+      getRuntime: () => partialRuntime,
+    })
+    expect(await partialDriver.clearOriginSession()).toBe(false)
+    expect(partialOrigins).toEqual([
+      "https://www.instagram.com",
+      "https://instagram.com",
+    ])
+  })
+
+  it("retries username probe after navigation when signed-in username is transiently blank, and does not invoke onBeforeShareClick if Share button times out", async () => {
+    let probeCalls = 0
+    let navigatedHome = false
+    let shareButtonMissing = false
+    let clock = 1_700_000_000_000
+
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-reprobe" }
+        case "Page.navigate":
+          navigatedHome = true
+          return {}
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            probeCalls += 1
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: probeCalls === 1 ? "" : "studio.ditto",
+                  displayName: probeCalls === 1 ? "" : "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) {
+            if (shareButtonMissing) {
+              clock += 30
+              return { result: { value: "not_found" } }
+            }
+            return { result: { value: "clicked" } }
+          }
+          if (expr.includes("your post has been shared")) {
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9reprobed/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 50,
+      shareTimeoutMs: 50,
+      now: () => clock,
+    })
+
+    const onBeforeShareClickOk = vi.fn()
+    const ok = await driver.publishPost({
+      mediaPaths: ["/tmp/ok.jpg"],
+      caption: "Recovered username",
+      expectedUsername: "studio.ditto",
+      onBeforeShareClick: onBeforeShareClickOk,
+    })
+    expect(navigatedHome).toBe(true)
+    expect(ok.postId).toBe("C9reprobed")
+    expect(onBeforeShareClickOk).toHaveBeenCalledTimes(1)
+
+    // When Share button times out without clicking, onBeforeShareClick must NOT fire.
+    shareButtonMissing = true
+    const onBeforeShareClickMissing = vi.fn()
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/timeout.jpg"],
+        caption: "Share missing",
+        expectedUsername: "studio.ditto",
+        onBeforeShareClick: onBeforeShareClickMissing,
+      })
+    ).rejects.toMatchObject({ code: "composer_unavailable" })
+    expect(onBeforeShareClickMissing).not.toHaveBeenCalled()
   })
 })

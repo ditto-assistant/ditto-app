@@ -1725,7 +1725,13 @@ export interface DittoDesktopInstagramWriteAPI {
     | { ok: false; code: string; message?: string }
   >
   setFeatureEnabled?(
-    enabled: boolean
+    input:
+      | boolean
+      | {
+          readonly enabled: boolean
+          readonly apiBaseUrl?: string
+          readonly bearerToken?: string
+        }
   ): Promise<
     | { ok: true; enabled: boolean }
     | { ok: false; code: string; message?: string }

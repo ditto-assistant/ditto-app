@@ -13,10 +13,11 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("electron", () => ({
-  app: { getPath: () => "/tmp", isReady: () => true },
+  app: { getPath: () => "/tmp", isReady: () => true, isPackaged: false },
   BrowserWindow: { getAllWindows: () => [] },
   dialog: { showMessageBox: vi.fn(), showOpenDialog: vi.fn() },
   ipcMain: { handle: vi.fn() },
+  powerMonitor: { on: vi.fn(), removeListener: vi.fn() },
   systemPreferences: {
     canPromptTouchID: () => false,
     promptTouchID: vi.fn(),
@@ -35,9 +36,12 @@ import {
 } from "./instagramScheduleStore"
 import {
   FileInstagramWriteProposalLedger,
+  INSTAGRAM_WRITE_CHANNEL,
   type InstagramPublisherLike,
   InstagramWriteService,
+  registerInstagramWriteService,
 } from "./instagramWriteService"
+import { ipcMain } from "electron"
 
 // Minimal valid JPEG & PNG headers for magic-byte validation tests.
 const SAMPLE_JPEG = Buffer.from([
@@ -832,6 +836,171 @@ describe("InstagramWriteService", () => {
 
     await expect(service.runDueScheduledPosts()).resolves.toBeUndefined()
     expect(publishedCaptions).toEqual(["Failing post", "Healthy second post"])
+
+    // Once the store recovers, a subsequent tick flushes the deferred "failed"
+    // status transition without re-publishing "Failing post".
+    failUpsertForId = null
+    await expect(service.runDueScheduledPosts()).resolves.toBeUndefined()
+    expect(backing.get(first.scheduledPostId!)?.status).toBe("failed")
+    expect(publishedCaptions).toEqual(["Failing post", "Healthy second post"])
     service.shutdown()
+  })
+
+  it("marks overdue scheduled posts missed after sleep or flag re-enable without publishing, protects uncertain records from eviction, allows disconnected cancel/dismiss, and enforces authoritative main-process flag verification over IPC", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "photo.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    let currentNow = Date.parse("2026-12-09T14:00:00.000Z")
+    const publishPost = vi.fn(async () => ({
+      postId: "C9shouldNotRun",
+      mediaCount: 1,
+      isCarousel: false,
+      publishedAt: new Date(currentNow).toISOString(),
+    }))
+    const authManager = makeAuthManager(dir)
+    const scheduleStore = new FileInstagramScheduleStore(dir)
+    const service = new InstagramWriteService({
+      authManager,
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore,
+      allowedMediaRoots: [dir],
+      now: () => currentNow,
+    })
+
+    // 1. Sleep / late timer grace check (> 15m overdue becomes missed, never publishes).
+    const sleepPost = await service.execute({
+      proposalId: "prop-sleep-late",
+      action: "schedule_post",
+      caption: "Morning post while laptop slept",
+      scheduledFor: "2026-12-09T14:10:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+    currentNow = Date.parse("2026-12-09T16:10:00.000Z") // 2 hours past due
+    await service.runDueScheduledPosts()
+    expect(publishPost).not.toHaveBeenCalled()
+    expect(scheduleStore.get(sleepPost.scheduledPostId!)?.status).toBe("missed")
+
+    // 2. Kill-switch re-enable past grace window also marks missed without publishing.
+    const flagPost = await service.execute({
+      proposalId: "prop-flag-reenable-late",
+      action: "schedule_post",
+      caption: "Paused across grace window",
+      scheduledFor: "2026-12-09T16:20:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+    service.setFeatureEnabled(false)
+    currentNow = Date.parse("2026-12-09T17:00:00.000Z") // 40 min past due
+    service.setFeatureEnabled(true)
+    expect(scheduleStore.get(flagPost.scheduledPostId!)?.status).toBe("missed")
+    await service.runDueScheduledPosts()
+    expect(publishPost).not.toHaveBeenCalled()
+
+    // 3. Disconnected user can still cancel scheduled / dismiss uncertain posts and clean up staged media.
+    const uncertainPost = await service.execute({
+      proposalId: "prop-disconnected-cancel",
+      action: "schedule_post",
+      caption: "Dismiss while disconnected",
+      scheduledFor: "2026-12-09T18:00:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+    const rec = scheduleStore.get(uncertainPost.scheduledPostId!)!
+    scheduleStore.upsert({ ...rec, status: "uncertain" })
+    const stagedPath = rec.mediaFiles[0].path
+    expect(existsSync(stagedPath)).toBe(true)
+
+    await authManager.disconnect()
+    expect(authManager.status().connected).toBe(false)
+
+    const dismissed = await service.cancelScheduledPost(
+      uncertainPost.scheduledPostId!
+    )
+    expect(dismissed.status).toBe("cancelled")
+    expect(existsSync(stagedPath)).toBe(false)
+    service.shutdown()
+
+    // 4. Eviction protects "uncertain" records even when they have the latest scheduledFor.
+    const mem = new MemoryInstagramScheduleStore()
+    const baseMs = Date.parse("2026-12-09T14:00:00.000Z")
+    for (let i = 1; i < INSTAGRAM_MAX_SCHEDULED_ENTRIES; i += 1) {
+      mem.upsert({
+        id: `sched-${i}`,
+        proposalId: `p-${i}`,
+        status: "scheduled",
+        scheduledFor: new Date(baseMs + i * 60_000).toISOString(),
+        caption: `Scheduled ${i}`,
+        mediaFiles: [],
+        isCarousel: false,
+        createdAt: new Date(baseMs).toISOString(),
+        updatedAt: new Date(baseMs).toISOString(),
+      })
+    }
+    mem.upsert({
+      id: "uncertain-latest",
+      proposalId: "p-uncertain-latest",
+      status: "uncertain",
+      scheduledFor: new Date(baseMs + 999 * 60_000).toISOString(),
+      caption: "Uncertain outcome must survive eviction",
+      mediaFiles: [],
+      isCarousel: false,
+      createdAt: new Date(baseMs).toISOString(),
+      updatedAt: new Date(baseMs).toISOString(),
+    })
+    mem.upsert({
+      id: "new-201",
+      proposalId: "p-201",
+      status: "scheduled",
+      scheduledFor: new Date(baseMs + 500 * 60_000).toISOString(),
+      caption: "New post",
+      mediaFiles: [],
+      isCarousel: false,
+      createdAt: new Date(baseMs).toISOString(),
+      updatedAt: new Date(baseMs).toISOString(),
+    })
+    expect(mem.get("uncertain-latest")).not.toBeNull()
+    expect(mem.get("new-201")).not.toBeNull()
+
+    // 5. IPC-level authoritative flag check: renderer cannot enable scheduler while flags are off.
+    let ipcHandler:
+      | ((
+          event: unknown,
+          operation: unknown,
+          payload?: unknown
+        ) => Promise<unknown>)
+      | undefined
+    vi.mocked(ipcMain.handle).mockImplementation((channel, listener) => {
+      if (channel === INSTAGRAM_WRITE_CHANNEL) {
+        ipcHandler = listener as typeof ipcHandler
+      }
+    })
+    let cloudFlagsEnabled = false
+    const registered = registerInstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost: vi.fn() },
+      trustedSender: () => true,
+      isAppContents: () => true,
+      isQuitting: () => false,
+      logError: vi.fn(),
+      verifyFeatureFlags: async () => cloudFlagsEnabled,
+    })
+    expect(ipcHandler).toBeDefined()
+    const denied = (await ipcHandler!({}, "set-feature-enabled", {
+      enabled: true,
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "t",
+    })) as { ok: boolean; enabled?: boolean }
+    expect(denied).toEqual({ ok: true, enabled: false })
+    expect(registered.isFeatureEnabled()).toBe(false)
+
+    cloudFlagsEnabled = true
+    const allowed = (await ipcHandler!({}, "set-feature-enabled", {
+      enabled: true,
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "t",
+    })) as { ok: boolean; enabled?: boolean }
+    expect(allowed).toEqual({ ok: true, enabled: true })
+    expect(registered.isFeatureEnabled()).toBe(true)
+    registered.shutdown()
   })
 })

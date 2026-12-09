@@ -645,19 +645,18 @@ export class InstagramCdpDriver {
     if (!runtime || typeof runtime.sendCdp !== "function") return false
     const status = runtime.status() as { running?: boolean } | null
     if (!status?.running) return false
-    let clearedAny = false
+    let clearedAll = true
     for (const origin of [INSTAGRAM_WEB_ORIGIN, "https://instagram.com"]) {
       try {
         await runtime.sendCdp("Storage.clearDataForOrigin", {
           origin,
           storageTypes: "all",
         })
-        clearedAny = true
       } catch {
-        // Continue attempting the remaining origin.
+        clearedAll = false
       }
     }
-    return clearedAny
+    return clearedAll
   }
 
   /**
@@ -729,13 +728,40 @@ export class InstagramCdpDriver {
 
       if (input.expectedUsername !== undefined) {
         const expected = normalizeInstagramUsername(input.expectedUsername)
-        const live = normalizeInstagramUsername(
-          typeof probe.username === "string" ? probe.username : ""
-        )
-        if (!expected || !live || live !== expected) {
+        if (!expected) {
           throw new InstagramCdpError(
             "account_mismatch",
-            live && expected
+            "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
+          )
+        }
+        let live = normalizeInstagramUsername(
+          typeof probe.username === "string" ? probe.username : ""
+        )
+        if (!live) {
+          await session.send("Page.navigate", { url: INSTAGRAM_HOME_URL })
+          const usernameDeadline = this.now() + this.stepTimeoutMs
+          while (this.now() < usernameDeadline) {
+            throwIfAborted(input.signal)
+            probe = await session.evaluate<Partial<InstagramSessionProbe>>(
+              PROBE_SESSION_EXPRESSION
+            )
+            if (probe?.onLoginOrChallenge) {
+              throw new InstagramCdpError(
+                "session_expired",
+                "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+              )
+            }
+            live = normalizeInstagramUsername(
+              typeof probe?.username === "string" ? probe.username : ""
+            )
+            if (live) break
+            await sleepAbortable(this.pollIntervalMs, input.signal)
+          }
+        }
+        if (!live || live !== expected) {
+          throw new InstagramCdpError(
+            "account_mismatch",
+            live
               ? `Instagram in Ditto Desktop Chrome is signed in as @${live}, not the approved account @${expected}. Switch back to @${expected} or reconnect Instagram first.`
               : "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
           )
@@ -848,8 +874,8 @@ export class InstagramCdpDriver {
       }
 
       // 5. Click "Share" and wait for confirmation
-      input.onBeforeShareClick?.()
       await this.waitAndClickDialogButton(session, "Share", input.signal)
+      input.onBeforeShareClick?.()
 
       const shareDeadline = this.now() + this.shareTimeoutMs
       let capturedPostUrl = ""

@@ -335,12 +335,14 @@ function evictOneScheduleRecord(
   if (all.length === 0) return
   const candidates =
     protectId && all.length > 1 ? all.filter((r) => r.id !== protectId) : all
-  const terminal = candidates.find((r) =>
+  const nonUncertain = candidates.filter((r) => r.status !== "uncertain")
+  const terminal = nonUncertain.find((r) =>
     TERMINAL_SCHEDULE_STATUSES.has(r.status)
   )
+  const pool = nonUncertain.length > 0 ? nonUncertain : candidates
   const evict =
     terminal ??
-    candidates.reduce((latest, r) =>
+    pool.reduce((latest, r) =>
       Date.parse(r.scheduledFor) > Date.parse(latest.scheduledFor) ? r : latest
     )
   recordsMap.delete(evict.id)

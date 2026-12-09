@@ -16,7 +16,7 @@
  *   and marks overdue missed posts honestly on restart instead of blasting
  *   stale posts unexpectedly.
  */
-import { app, BrowserWindow, dialog, ipcMain } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
@@ -448,7 +448,10 @@ export class InstagramWriteService {
 
   private readonly inFlightProposals = new Set<string>()
   private readonly publishingScheduleIds = new Set<string>()
-  private readonly persistenceBlockedIds = new Set<string>()
+  private readonly pendingStatusWrites = new Map<
+    string,
+    InstagramScheduledPostRecord
+  >()
   private readonly userPickedPaths = new Set<string>()
   private nextTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -474,9 +477,11 @@ export class InstagramWriteService {
   }
 
   /**
-   * Kill-switch control synced from resolved renderer feature flags
+   * Kill-switch control synced from resolved feature flags
    * (`instagram_local_auth && instagram_write_tools`). When false or
    * unresolved, the scheduler pauses immediately and never fires due posts.
+   * When re-enabled, any overdue scheduled posts past `MISSED_GRACE_WINDOW_MS`
+   * are marked `missed` before arming timers so stale posts never burst out.
    */
   setFeatureEnabled(enabled: boolean): void {
     const next = enabled === true
@@ -485,8 +490,106 @@ export class InstagramWriteService {
     if (!next) {
       this.stopScheduler()
     } else if (!this.disposed) {
-      this.armNextTimer()
+      const { hadPersistenceFailure } = this.reconcileOverdueScheduledPosts()
+      this.armNextTimer(hadPersistenceFailure ? 60_000 : 0)
     }
+  }
+
+  /**
+   * Called on OS wake (`powerMonitor` `resume`) so wall-clock overdue posts are
+   * immediately classified against `MISSED_GRACE_WINDOW_MS` and upcoming timers
+   * are re-armed cleanly.
+   */
+  handleSystemResume(): void {
+    if (this.disposed) return
+    const { hadPersistenceFailure } = this.reconcileOverdueScheduledPosts()
+    this.armNextTimer(hadPersistenceFailure ? 60_000 : 0)
+  }
+
+  private persistRecordOrDefer(
+    record: InstagramScheduledPostRecord,
+    context: string
+  ): boolean {
+    try {
+      this.scheduleStore.upsert(record)
+      this.pendingStatusWrites.delete(record.id)
+      return true
+    } catch (persistErr) {
+      this.pendingStatusWrites.set(record.id, record)
+      this.logError(context, persistErr)
+      return false
+    }
+  }
+
+  private flushPendingStatusWrites(): {
+    flushedAny: boolean
+    hadFailure: boolean
+  } {
+    let flushedAny = false
+    let hadFailure = false
+    for (const [id, pending] of Array.from(
+      this.pendingStatusWrites.entries()
+    )) {
+      try {
+        this.scheduleStore.upsert(pending)
+        this.pendingStatusWrites.delete(id)
+        flushedAny = true
+      } catch (persistErr) {
+        hadFailure = true
+        this.logError(
+          `Retry failed to persist ${pending.status} status for scheduled Instagram post ${id}`,
+          persistErr
+        )
+      }
+    }
+    if (flushedAny) {
+      this.emitScheduleChange()
+    }
+    return { flushedAny, hadFailure }
+  }
+
+  /**
+   * Marks any `scheduled` post older than `MISSED_GRACE_WINDOW_MS` as `missed`
+   * without touching in-flight `publishing` records. Shared by startup
+   * recovery, feature re-enable, OS resume, and `runDueScheduledPosts`.
+   */
+  private reconcileOverdueScheduledPosts(): {
+    changed: boolean
+    hadPersistenceFailure: boolean
+  } {
+    const flushRes = this.flushPendingStatusWrites()
+    const nowMs = this.now()
+    let changed = flushRes.flushedAny
+    let hadPersistenceFailure = flushRes.hadFailure
+    for (const rec of this.scheduleStore.list()) {
+      if (rec.status !== "scheduled") continue
+      if (
+        this.publishingScheduleIds.has(rec.id) ||
+        this.pendingStatusWrites.has(rec.id)
+      ) {
+        continue
+      }
+      const dueMs = Date.parse(rec.scheduledFor)
+      if (!Number.isFinite(dueMs)) continue
+      if (nowMs - dueMs > MISSED_GRACE_WINDOW_MS) {
+        const ok = this.persistRecordOrDefer(
+          {
+            ...rec,
+            status: "missed",
+            updatedAt: new Date(nowMs).toISOString(),
+            errorMessage:
+              "Scheduled time passed while Ditto Desktop was closed or paused. Click Publish now or Cancel.",
+          },
+          `Failed to persist missed status for Instagram post ${rec.id}`
+        )
+        if (ok) changed = true
+        else hadPersistenceFailure = true
+      }
+    }
+    if (changed) {
+      this.emitScheduleChange()
+    }
+    return { changed, hadPersistenceFailure }
   }
 
   /**
@@ -518,52 +621,27 @@ export class InstagramWriteService {
       if (rec.status === "publishing") {
         // App quit/crashed mid-publish; mark uncertain (NOT one-click retriable)
         // so the user checks Instagram before attempting another post.
-        try {
-          this.scheduleStore.upsert({
+        const ok = this.persistRecordOrDefer(
+          {
             ...rec,
             status: "uncertain",
             updatedAt: new Date(nowMs).toISOString(),
             errorMessage:
               "Ditto Desktop closed while publishing this scheduled post. Check Instagram before retrying — it may already be published.",
-          })
-          changed = true
-        } catch (persistErr) {
-          hadPersistenceFailure = true
-          this.persistenceBlockedIds.add(rec.id)
-          this.logError(
-            `Failed to persist startup recovery for Instagram post ${rec.id}`,
-            persistErr
-          )
-        }
-        continue
-      }
-      if (rec.status !== "scheduled") continue
-      const dueMs = Date.parse(rec.scheduledFor)
-      if (!Number.isFinite(dueMs)) continue
-      if (nowMs - dueMs > MISSED_GRACE_WINDOW_MS) {
-        try {
-          this.scheduleStore.upsert({
-            ...rec,
-            status: "missed",
-            updatedAt: new Date(nowMs).toISOString(),
-            errorMessage:
-              "Scheduled time passed while Ditto Desktop was closed. Click Publish now or Cancel.",
-          })
-          changed = true
-        } catch (persistErr) {
-          hadPersistenceFailure = true
-          this.persistenceBlockedIds.add(rec.id)
-          this.logError(
-            `Failed to persist missed status for Instagram post ${rec.id}`,
-            persistErr
-          )
-        }
+          },
+          `Failed to persist startup recovery for Instagram post ${rec.id}`
+        )
+        if (ok) changed = true
+        else hadPersistenceFailure = true
       }
     }
-    if (changed) {
+    const overdue = this.reconcileOverdueScheduledPosts()
+    if (changed && !overdue.changed) {
       this.emitScheduleChange()
     }
-    this.armNextTimer(hadPersistenceFailure ? 60_000 : 0)
+    this.armNextTimer(
+      hadPersistenceFailure || overdue.hadPersistenceFailure ? 60_000 : 0
+    )
   }
 
   stopScheduler(): void {
@@ -582,7 +660,7 @@ export class InstagramWriteService {
     this.sessionGeneration += 1
     this.stopScheduler()
     this.scheduleStore.clearAll()
-    this.persistenceBlockedIds.clear()
+    this.pendingStatusWrites.clear()
     this.userPickedPaths.clear()
     this.emitScheduleChange()
   }
@@ -622,24 +700,36 @@ export class InstagramWriteService {
 
   private armNextTimer(minDelayMs = 0): void {
     this.stopScheduler()
-    if (this.disposed || !this.featureEnabled || this.authManager.isStopped()) {
+    if (this.disposed || this.authManager.isStopped()) {
+      return
+    }
+    // Even if feature flags are off, keep retrying deferred status writes
+    // (without ever publishing) so failed recovery transitions settle cleanly.
+    const hasPendingWrites = this.pendingStatusWrites.size > 0
+    if (!this.featureEnabled && !hasPendingWrites) {
       return
     }
     const nowMs = this.now()
     let earliestDue: number | null = null
-    for (const rec of this.scheduleStore.list()) {
-      if (rec.status !== "scheduled" || this.persistenceBlockedIds.has(rec.id))
-        continue
-      const dueMs = Date.parse(rec.scheduledFor)
-      if (!Number.isFinite(dueMs)) continue
-      if (earliestDue === null || dueMs < earliestDue) {
-        earliestDue = dueMs
+    if (this.featureEnabled) {
+      for (const rec of this.scheduleStore.list()) {
+        if (rec.status !== "scheduled" || this.pendingStatusWrites.has(rec.id))
+          continue
+        const dueMs = Date.parse(rec.scheduledFor)
+        if (!Number.isFinite(dueMs)) continue
+        if (earliestDue === null || dueMs < earliestDue) {
+          earliestDue = dueMs
+        }
       }
     }
-    if (earliestDue === null) return
+    if (earliestDue === null && !hasPendingWrites) return
+    const nextDueDelay =
+      earliestDue !== null
+        ? Math.max(0, Math.min(earliestDue - nowMs, MAX_TIMEOUT_CHUNK_MS))
+        : 60_000
     const delayMs = Math.max(
       minDelayMs,
-      Math.min(earliestDue - nowMs, MAX_TIMEOUT_CHUNK_MS)
+      hasPendingWrites ? Math.min(nextDueDelay, 60_000) : nextDueDelay
     )
     this.nextTimer = setTimeout(() => {
       this.nextTimer = null
@@ -652,20 +742,31 @@ export class InstagramWriteService {
   }
 
   async runDueScheduledPosts(): Promise<void> {
-    if (this.disposed || !this.featureEnabled || this.authManager.isStopped()) {
+    if (this.disposed || this.authManager.isStopped()) {
+      return
+    }
+    const overdue = this.reconcileOverdueScheduledPosts()
+    if (!this.featureEnabled) {
+      this.armNextTimer(overdue.hadPersistenceFailure ? 60_000 : 0)
       return
     }
     const nowMs = this.now()
-    const due = this.scheduleStore
-      .list()
-      .filter(
-        (rec) =>
-          rec.status === "scheduled" &&
-          Date.parse(rec.scheduledFor) <= nowMs &&
-          !this.publishingScheduleIds.has(rec.id) &&
-          !this.persistenceBlockedIds.has(rec.id)
+    const due = this.scheduleStore.list().filter((rec) => {
+      if (rec.status !== "scheduled") return false
+      if (
+        this.publishingScheduleIds.has(rec.id) ||
+        this.pendingStatusWrites.has(rec.id)
+      ) {
+        return false
+      }
+      const dueMs = Date.parse(rec.scheduledFor)
+      return (
+        Number.isFinite(dueMs) &&
+        dueMs <= nowMs &&
+        nowMs - dueMs <= MISSED_GRACE_WINDOW_MS
       )
-    let hadError = false
+    })
+    let hadError = overdue.hadPersistenceFailure
     try {
       for (const rec of due) {
         if (
@@ -686,7 +787,9 @@ export class InstagramWriteService {
         }
       }
     } finally {
-      this.armNextTimer(hadError ? 60_000 : 0)
+      this.armNextTimer(
+        hadError || this.pendingStatusWrites.size > 0 ? 60_000 : 0
+      )
     }
   }
 
@@ -768,17 +871,22 @@ export class InstagramWriteService {
       )
     }
     if (!options.skipConfirm) {
-      await this.authorizeInMainProcess({
-        action: "cancel_scheduled_post",
-        accountUsername: rec.accountUsername,
-        caption: rec.caption,
-        mediaCount: rec.mediaFiles.length,
-        mediaNames: rec.mediaFiles.map((m) => m.fileName),
-        isCarousel: rec.isCarousel,
-        scheduledPostId: rec.id,
-      })
+      await this.authorizeInMainProcess(
+        {
+          action: "cancel_scheduled_post",
+          accountUsername: rec.accountUsername,
+          caption: rec.caption,
+          mediaCount: rec.mediaFiles.length,
+          mediaNames: rec.mediaFiles.map((m) => m.fileName),
+          isCarousel: rec.isCarousel,
+          scheduledPostId: rec.id,
+        },
+        { allowDisconnected: true }
+      )
     }
-    const current = this.scheduleStore.get(rec.id)
+    this.flushPendingStatusWrites()
+    const current =
+      this.pendingStatusWrites.get(rec.id) ?? this.scheduleStore.get(rec.id)
     if (!current) {
       throw new InstagramWriteServiceError(
         "schedule_not_found",
@@ -809,6 +917,7 @@ export class InstagramWriteService {
       updatedAt: new Date(this.now()).toISOString(),
     }
     this.scheduleStore.upsert(updated)
+    this.pendingStatusWrites.delete(current.id)
     this.scheduleStore.cleanupStagedMedia(current.id)
     this.emitScheduleChange()
     this.armNextTimer()
@@ -899,18 +1008,13 @@ export class InstagramWriteService {
       if (this.sessionGeneration !== generation) {
         return published
       }
-      try {
-        this.scheduleStore.upsert(published)
-        this.persistenceBlockedIds.delete(rec.id)
-      } catch (persistErr) {
-        // Post is already live on Instagram: block automatic retries so a
-        // persistence failure can never cause a duplicate post.
-        this.persistenceBlockedIds.add(rec.id)
-        this.logError(
-          `Failed to persist published status for scheduled Instagram post ${rec.id}`,
-          persistErr
-        )
-      }
+      // Post is already live on Instagram: if persisting `published` fails,
+      // defer the status write (and block re-publish) so it settles on a
+      // later tick without ever double-posting.
+      this.persistRecordOrDefer(
+        published,
+        `Failed to persist published status for scheduled Instagram post ${rec.id}`
+      )
       this.scheduleStore.cleanupStagedMedia(rec.id)
       this.emitScheduleChange()
       return published
@@ -932,16 +1036,10 @@ export class InstagramWriteService {
           : message,
       }
       if (this.sessionGeneration === generation) {
-        try {
-          this.scheduleStore.upsert(failed)
-          this.persistenceBlockedIds.delete(rec.id)
-        } catch (persistErr) {
-          this.persistenceBlockedIds.add(rec.id)
-          this.logError(
-            `Failed to persist ${nextStatus} status for scheduled Instagram post ${rec.id}`,
-            persistErr
-          )
-        }
+        this.persistRecordOrDefer(
+          failed,
+          `Failed to persist ${nextStatus} status for scheduled Instagram post ${rec.id}`
+        )
         this.emitScheduleChange()
       }
       if (opts.isManualTrigger) {
@@ -963,10 +1061,11 @@ export class InstagramWriteService {
   }
 
   private async authorizeInMainProcess(
-    summary: InstagramWriteConfirmationSummary
+    summary: InstagramWriteConfirmationSummary,
+    options: { allowDisconnected?: boolean } = {}
   ): Promise<boolean> {
     const status = this.authManager.status()
-    if (!status.connected) {
+    if (!options.allowDisconnected && !status.connected) {
       throw new InstagramWriteServiceError(
         "not_connected",
         "Connect your Instagram account in Ditto Desktop first.",
@@ -988,7 +1087,10 @@ export class InstagramWriteService {
     try {
       confirmed = await this.confirmWriteAction({
         ...summary,
-        accountUsername: status.account?.username ?? summary.accountUsername,
+        // Prefer the account recorded on the specific action (e.g. scheduled
+        // post) over the currently connected profile so the dialog always
+        // matches the account enforced by the driver.
+        accountUsername: summary.accountUsername ?? status.account?.username,
       })
     } catch {
       confirmed = false
@@ -1359,6 +1461,66 @@ export type InstagramWriteIpcResult =
   | { ok: true; enabled: boolean }
   | { ok: false; code: InstagramWriteServiceErrorCode; message?: string }
 
+const ALLOWED_DITTO_API_HOSTS = new Set([
+  "api.heyditto.ai",
+  "staging-api.heyditto.ai",
+])
+const PREVIEW_DITTO_API_HOST_RE = /^(?:pr|be|br)-\d+-api\.heyditto\.ai$/i
+
+export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.toLowerCase()
+    if (
+      parsed.protocol === "https:" &&
+      (ALLOWED_DITTO_API_HOSTS.has(host) ||
+        PREVIEW_DITTO_API_HOST_RE.test(host))
+    ) {
+      return parsed
+    }
+    if (
+      !app.isPackaged &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      (host === "localhost" || host === "127.0.0.1")
+    ) {
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export async function verifyInstagramCloudFeatureFlags(input: {
+  readonly apiBaseUrl?: string
+  readonly bearerToken?: string
+}): Promise<boolean> {
+  if (!input.apiBaseUrl || !input.bearerToken?.trim()) return false
+  const origin = isAllowedDittoFeatureApiOrigin(input.apiBaseUrl)
+  if (!origin) return false
+  try {
+    const url = new URL("/api/v5/features", origin.origin).toString()
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${input.bearerToken.trim()}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!res.ok) return false
+    const body = (await res.json()) as {
+      features?: Record<string, unknown>
+    } | null
+    return (
+      body?.features?.instagram_local_auth === true &&
+      body?.features?.instagram_write_tools === true
+    )
+  } catch {
+    return false
+  }
+}
+
 export interface RegisterInstagramWriteServiceOptions {
   readonly authManager: InstagramLocalSessionManager
   readonly publisher: InstagramPublisherLike
@@ -1367,6 +1529,10 @@ export interface RegisterInstagramWriteServiceOptions {
   readonly isQuitting: () => boolean
   readonly logError: (message: string, error?: unknown) => void
   readonly getParentWindow?: () => BrowserWindow | null
+  readonly verifyFeatureFlags?: (input: {
+    readonly apiBaseUrl?: string
+    readonly bearerToken?: string
+  }) => Promise<boolean>
 }
 
 export function registerInstagramWriteService(
@@ -1427,11 +1593,25 @@ export function registerInstagramWriteService(
     logError: options.logError,
   })
 
+  const onResume = () => service.handleSystemResume()
   if (app.isReady()) {
     service.startScheduler()
+    powerMonitor?.on?.("resume", onResume)
   } else {
-    void app.whenReady().then(() => service.startScheduler())
+    void app.whenReady().then(() => {
+      service.startScheduler()
+      powerMonitor?.on?.("resume", onResume)
+    })
   }
+  const origShutdown = service.shutdown.bind(service)
+  service.shutdown = () => {
+    powerMonitor?.removeListener?.("resume", onResume)
+    origShutdown()
+  }
+
+  const verifyFlags =
+    options.verifyFeatureFlags ?? verifyInstagramCloudFeatureFlags
+  let flagSyncGeneration = 0
 
   ipcMain.handle(
     INSTAGRAM_WRITE_CHANNEL,
@@ -1482,7 +1662,39 @@ export function registerInstagramWriteService(
             return { ok: true, post }
           }
           case "set-feature-enabled": {
-            service.setFeatureEnabled(payload === true)
+            const gen = ++flagSyncGeneration
+            const parsed =
+              typeof payload === "boolean"
+                ? { enabled: payload }
+                : payload &&
+                    typeof payload === "object" &&
+                    !Array.isArray(payload)
+                  ? (payload as {
+                      enabled?: unknown
+                      apiBaseUrl?: unknown
+                      bearerToken?: unknown
+                    })
+                  : { enabled: false }
+            if (parsed.enabled !== true) {
+              service.setFeatureEnabled(false)
+              return { ok: true, enabled: false }
+            }
+            // Authoritative main-process verification: never trust renderer
+            // `enabled: true` without verifying both cloud flags against an
+            // allowlisted Ditto API host.
+            const verified = await verifyFlags({
+              apiBaseUrl:
+                typeof parsed.apiBaseUrl === "string"
+                  ? parsed.apiBaseUrl
+                  : undefined,
+              bearerToken:
+                typeof parsed.bearerToken === "string"
+                  ? parsed.bearerToken
+                  : undefined,
+            })
+            if (gen === flagSyncGeneration) {
+              service.setFeatureEnabled(verified)
+            }
             return { ok: true, enabled: service.isFeatureEnabled() }
           }
           case "pick-media-files": {
