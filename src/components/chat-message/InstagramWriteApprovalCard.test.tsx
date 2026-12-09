@@ -1,5 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type {
   InstagramWriteBridgeAdapter,
   InstagramWriteProposal,
@@ -72,6 +79,11 @@ function makeAdapter(
 }
 
 describe("InstagramWriteApprovalCard", () => {
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
   it("picks carousel images, updates badge, and schedules post on user click", async () => {
     const adapter = makeAdapter()
     const saveStatus = vi.fn(async () => undefined)
@@ -149,5 +161,76 @@ describe("InstagramWriteApprovalCard", () => {
         scheduledPostId: "ig_sched_99",
       })
     })
+  })
+
+  it("disables approval when the schedule input is cleared and when time advances into the final-minute window", async () => {
+    vi.useFakeTimers()
+    const baseMs = Date.parse("2026-12-09T14:00:00.000Z")
+    vi.setSystemTime(baseMs)
+
+    const adapter = makeAdapter()
+    const proposal: InstagramWriteProposal = {
+      ok: true,
+      kind: "instagram_write_proposal",
+      status: "awaiting_confirmation",
+      executionTarget: "device_local",
+      neverAutoPost: true,
+      requiresExplicitApproval: true,
+      message: "",
+      spec: {
+        proposalId: "ig-card-sched-time",
+        toolCallId: "tc-ig-time",
+        toolName: "instagram_schedule_post",
+        action: "schedule_post",
+        postKind: "single",
+        editable: true,
+        caption: "Timed post",
+        // 90 seconds ahead: valid on mount, invalid after 60 seconds elapse.
+        scheduledFor: new Date(baseMs + 90_000).toISOString(),
+        timezone: "UTC",
+      },
+    }
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={proposal}
+        toolCallId="tc-ig-time"
+        executeOptions={{ adapter }}
+        initialMediaSlides={[
+          {
+            filePath: "/tmp/one.jpg",
+            fileName: "one.jpg",
+            mimeType: "image/jpeg",
+            sizeBytes: 1024,
+          },
+        ]}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => undefined,
+        }}
+      />
+    ))
+
+    await vi.advanceTimersByTimeAsync(0)
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    expect(approveBtn.disabled).toBe(false)
+
+    // Advance 60s without input or focus: scheduled time is now only 30s away (< 1 min).
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(approveBtn.disabled).toBe(true)
+
+    // Set a new future time, then clear the input — clearing must disarm approval.
+    const timeInput = screen.getByTestId(
+      "instagram-schedule-time-input"
+    ) as HTMLInputElement
+    fireEvent.input(timeInput, { target: { value: "2026-12-10T18:00" } })
+    flush()
+    expect(approveBtn.disabled).toBe(false)
+
+    fireEvent.input(timeInput, { target: { value: "" } })
+    flush()
+    expect(approveBtn.disabled).toBe(true)
   })
 })

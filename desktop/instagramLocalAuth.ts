@@ -339,8 +339,13 @@ export class InstagramLocalSessionManager {
         )
       }
 
-      const username =
-        normalizeInstagramUsername(probe.username) || "instagram_user"
+      const username = normalizeInstagramUsername(probe.username)
+      if (!username) {
+        throw new InstagramLocalAuthError(
+          "failed",
+          "Could not determine the signed-in Instagram username."
+        )
+      }
       const displayName = probe.displayName.trim() || username
       this.store.save({
         connectedAt: new Date(this.now()).toISOString(),

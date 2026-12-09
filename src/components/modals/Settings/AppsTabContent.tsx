@@ -302,15 +302,33 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
   const [instagramLocalStatus, setInstagramLocalStatus] =
     createSignal<InstagramLocalStatus | null>(null)
+  const [instagramLocalLoadError, setInstagramLocalLoadError] =
+    createSignal(false)
   createEffect(instagramLocalAuthEnabled, (enabled) => {
     if (!enabled) {
       setInstagramLocalStatus(null)
+      setInstagramLocalLoadError(false)
       return
     }
     let active = true
-    void instagramLocalAuthClient.status().then((res) => {
-      if (active && res.ok) setInstagramLocalStatus(res.value)
-    })
+    setInstagramLocalLoadError(false)
+    void instagramLocalAuthClient
+      .status()
+      .then((res) => {
+        if (!active) return
+        if (res.ok) {
+          setInstagramLocalStatus(res.value)
+          setInstagramLocalLoadError(false)
+        } else {
+          setInstagramLocalStatus(null)
+          setInstagramLocalLoadError(true)
+        }
+      })
+      .catch(() => {
+        if (!active) return
+        setInstagramLocalStatus(null)
+        setInstagramLocalLoadError(true)
+      })
     return () => {
       active = false
     }
@@ -662,11 +680,13 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
     if (instagramLocalAuthEnabled()) {
       const igState = instagramLocalStatus()
+      const loadFailed = instagramLocalLoadError()
       apps.push({
         slug: INSTAGRAM_LOCAL_APP_ID,
         name: "Instagram",
-        description:
-          igState?.connected && igState.account
+        description: loadFailed
+          ? t(msg("Could not check local Instagram connection. Open to retry."))
+          : igState?.connected && igState.account
             ? t(msg("Connected locally as @{{username}}"), {
                 username: igState.account.username,
               })
@@ -678,7 +698,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         categories: ["Communication"],
         icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
         connected: Boolean(igState?.connected),
-        status: igState?.connected ? "connected" : "available",
+        status: loadFailed
+          ? "attention"
+          : igState?.connected
+            ? "connected"
+            : "available",
         onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
       })
     }
@@ -1096,7 +1120,13 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               local profile.
             </T>
           }
-          status={instagramLocalStatus()?.connected ? "connected" : "available"}
+          status={
+            instagramLocalLoadError()
+              ? "attention"
+              : instagramLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
         >
           <SettingsAppSection
             title={<T>Local Chrome Instagram session</T>}
@@ -1108,7 +1138,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               </T>
             }
           >
-            <InstagramLocalAuthPanel onStatusChange={setInstagramLocalStatus} />
+            <InstagramLocalAuthPanel
+              onStatusChange={(next) => {
+                setInstagramLocalStatus(next)
+                if (next !== null) setInstagramLocalLoadError(false)
+              }}
+            />
           </SettingsAppSection>
         </SettingsAppDialog>
       </Show>

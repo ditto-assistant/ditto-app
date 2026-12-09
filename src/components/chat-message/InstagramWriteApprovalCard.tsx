@@ -44,6 +44,8 @@ import {
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
 
+const getCurrentTimeMs = () => Date.now()
+
 const ACTION_TITLES: Readonly<Record<InstagramWriteAction, string>> = {
   create_post: msg("Post to Instagram"),
   schedule_post: msg("Schedule Instagram post"),
@@ -204,7 +206,7 @@ export const InstagramWriteApprovalCard: Component<{
   )
 
   const refreshStatusAndSettlement = async () => {
-    setNowMs(Date.now())
+    setNowMs(getCurrentTimeMs())
     const activeAdapter = adapter()
     const currentProposalId = spec().proposalId
     const currentToolCallId = resolvedToolCallId()
@@ -300,13 +302,18 @@ export const InstagramWriteApprovalCard: Component<{
           void refreshStatusAndSettlement()
         }
       }
+      let clockTimer: number | undefined
       if (typeof window !== "undefined") {
         window.addEventListener("focus", onFocus)
+        clockTimer = window.setInterval(() => {
+          if (active) setNowMs(getCurrentTimeMs())
+        }, 30_000)
       }
       return () => {
         active = false
         if (typeof window !== "undefined") {
           window.removeEventListener("focus", onFocus)
+          if (clockTimer !== undefined) window.clearInterval(clockTimer)
         }
       }
     }
@@ -347,12 +354,14 @@ export const InstagramWriteApprovalCard: Component<{
     () => !isCancel() && currentLength() > maxLength()
   )
   const isConnected = createMemo(() => status().supported && status().connected)
-  const hasReadyMedia = createMemo(
-    () =>
-      isCancel() ||
-      (mediaSlides().length >= 1 &&
-        mediaSlides().length <= INSTAGRAM_MAX_CAROUSEL_ITEMS)
-  )
+  const hasReadyMedia = createMemo(() => {
+    if (isCancel()) return true
+    const minSlides = spec().postKind === "carousel" ? 2 : 1
+    return (
+      mediaSlides().length >= minSlides &&
+      mediaSlides().length <= INSTAGRAM_MAX_CAROUSEL_ITEMS
+    )
+  })
   const [nowMs, setNowMs] = createSignal(0)
   const isCarousel = createMemo(() => mediaSlides().length >= 2)
   const hasValidSchedule = createMemo(() => {
@@ -813,11 +822,10 @@ export const InstagramWriteApprovalCard: Component<{
                     value={toDatetimeLocalValue(scheduledForIso())}
                     disabled={cardState() === "submitting"}
                     onInput={(e) => {
-                      setNowMs(Date.now())
-                      const nextIso = fromDatetimeLocalValue(
-                        e.currentTarget.value
+                      setNowMs(getCurrentTimeMs())
+                      setScheduledForIso(
+                        fromDatetimeLocalValue(e.currentTarget.value)
                       )
-                      if (nextIso) setScheduledForIso(nextIso)
                     }}
                   />
                   <Show when={!hasValidSchedule()}>

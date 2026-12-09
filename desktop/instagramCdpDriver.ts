@@ -396,6 +396,7 @@ export class InstagramCdpDriver {
   private readonly shareTimeoutMs: number
   private readonly pollIntervalMs: number
   private readonly now: () => number
+  private publishQueue: Promise<void> = Promise.resolve()
 
   constructor(options: InstagramCdpDriverOptions) {
     this.getRuntime = options.getRuntime
@@ -650,9 +651,21 @@ export class InstagramCdpDriver {
   /**
    * Drives Instagram's web composer inside Ditto Desktop's special Chrome
    * profile to publish a single-image (1 file) or carousel (2–10 files) post
-   * with caption.
+   * with caption. Serialized per driver instance so concurrent immediate and
+   * scheduled publishes never contend on the same Instagram composer tab.
    */
-  async publishPost(
+  publishPost(
+    input: InstagramPublishPostInput
+  ): Promise<InstagramPublishPostResult> {
+    const run = this.publishQueue.then(() => this.publishPostInner(input))
+    this.publishQueue = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async publishPostInner(
     input: InstagramPublishPostInput
   ): Promise<InstagramPublishPostResult> {
     throwIfAborted(input.signal)
@@ -818,7 +831,7 @@ export class InstagramCdpDriver {
           status?: string
           postUrl?: string
         }>(CHECK_SHARE_OUTCOME_EXPRESSION)
-        if (outcome?.status === "shared" || outcome?.status === "closed") {
+        if (outcome?.status === "shared") {
           capturedPostUrl =
             typeof outcome.postUrl === "string" ? outcome.postUrl.trim() : ""
           const username = normalizeInstagramUsername(

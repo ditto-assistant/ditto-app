@@ -125,4 +125,32 @@ describe("InstagramLocalSessionManager", () => {
     expect(confirmDowngrade).toHaveBeenCalledTimes(1)
     expect(manager.getSessionPolicy().writeApprovalMode).toBe("always_ask")
   })
+
+  it("refuses to persist a placeholder account when signed-in probe has no usable username", async () => {
+    const dir = makeTempDir()
+    const store = new InstagramLocalStateStore(dir)
+    const driver: InstagramDriverLike = {
+      openLoginTab: vi.fn(async () => ({ targetId: "t1" })),
+      openHomeTab: vi.fn(async () => ({ targetId: "t1" })),
+      probeSession: vi.fn(async () => ({
+        signedIn: true,
+        onLoginOrChallenge: false,
+        username: "   ",
+        displayName: "Blank",
+        currentUrl: "https://www.instagram.com/",
+      })),
+      clearOriginSession: vi.fn(async () => true),
+    }
+
+    const manager = new InstagramLocalSessionManager({
+      store,
+      driver,
+      pollIntervalMs: 1,
+      signInTimeoutMs: 500,
+    })
+
+    await expect(manager.connect()).rejects.toMatchObject({ code: "failed" })
+    expect(manager.status().connected).toBe(false)
+    expect(store.read()).toBeNull()
+  })
 })

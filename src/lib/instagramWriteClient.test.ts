@@ -96,6 +96,25 @@ describe("instagramWriteClient", () => {
       )
     ).rejects.toMatchObject({ code: "invalid_draft" })
 
+    await expect(
+      executeInstagramWriteAction(
+        proposal,
+        {
+          approvedByUserClick: true,
+          mediaSlides: [
+            {
+              filePath: "/tmp/only-one.jpg",
+              fileName: "only-one.jpg",
+              mimeType: "image/jpeg",
+              sizeBytes: 1200,
+            },
+          ],
+        },
+        { adapter }
+      )
+    ).rejects.toMatchObject({ code: "invalid_draft" })
+    expect(adapter.execute).not.toHaveBeenCalled()
+
     const receipt = await executeInstagramWriteAction(
       proposal,
       {

@@ -238,4 +238,187 @@ describe("InstagramCdpDriver", () => {
       })
     ).rejects.toMatchObject({ code: "session_expired" })
   })
+
+  it("does not treat a closed composer dialog without share confirmation as success", async () => {
+    let clock = 1_700_000_000_000
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-closed" }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            clock += 20
+            return { result: { value: { status: "closed", postUrl: "" } } }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+      shareTimeoutMs: 50,
+      now: () => clock,
+    })
+
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/photo.jpg"],
+        caption: "Dismissed composer",
+      })
+    ).rejects.toMatchObject({ code: "share_timeout" })
+  })
+
+  it("serializes concurrent publishPost calls per driver instance and recovers after rejection", async () => {
+    const events: string[] = []
+    let releaseFirstShare!: () => void
+    const firstShareGate = new Promise<void>((resolve) => {
+      releaseFirstShare = resolve
+    })
+    let signalFirstReachedShare!: () => void
+    const firstReachedShare = new Promise<void>((resolve) => {
+      signalFirstReachedShare = resolve
+    })
+    let attachCount = 0
+
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget": {
+          attachCount += 1
+          const id = attachCount
+          events.push(`attach:${id}`)
+          return { sessionId: `sess-${id}` }
+        }
+        case "Target.detachFromTarget": {
+          events.push(`detach:${String(params?.sessionId ?? "")}`)
+          return {}
+        }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            if (attachCount === 1) {
+              signalFirstReachedShare()
+              await firstShareGate
+              return { result: { value: { status: "error", postUrl: "" } } }
+            }
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9second/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 2_000,
+      shareTimeoutMs: 2_000,
+    })
+
+    const first = driver.publishPost({
+      mediaPaths: ["/tmp/first.jpg"],
+      caption: "First",
+    })
+    const second = driver.publishPost({
+      mediaPaths: ["/tmp/second.jpg"],
+      caption: "Second",
+    })
+
+    // Wait deterministically for the first run to reach the share gate; second must not attach yet.
+    await firstReachedShare
+    expect(events).toEqual(["attach:1"])
+
+    releaseFirstShare()
+    await expect(first).rejects.toMatchObject({ code: "upload_failed" })
+    const secondResult = await second
+    expect(secondResult.postId).toBe("C9second")
+    expect(events).toEqual([
+      "attach:1",
+      "detach:sess-1",
+      "attach:2",
+      "detach:sess-2",
+    ])
+  })
 })

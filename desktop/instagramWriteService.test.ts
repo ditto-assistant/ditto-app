@@ -1,4 +1,13 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -18,7 +27,12 @@ import {
   InstagramLocalSessionManager,
 } from "./instagramLocalAuth"
 import { InstagramLocalStateStore } from "./instagramLocalState"
-import { FileInstagramScheduleStore } from "./instagramScheduleStore"
+import {
+  FileInstagramScheduleStore,
+  INSTAGRAM_MAX_SCHEDULED_ENTRIES,
+  INSTAGRAM_SCHEDULE_FILE,
+  MemoryInstagramScheduleStore,
+} from "./instagramScheduleStore"
 import {
   FileInstagramWriteProposalLedger,
   type InstagramPublisherLike,
@@ -269,5 +283,364 @@ describe("InstagramWriteService", () => {
       .find((p) => p.id === sched3.scheduledPostId)
     expect(missedEntry?.status).toBe("missed")
     restarted.shutdown()
+  })
+
+  it("rejects cancellation while a scheduled publish is in flight and preserves published state and staged media", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "photo.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    let currentNow = Date.parse("2026-12-09T14:00:00.000Z")
+    let releasePublish!: () => void
+    const publishGate = new Promise<void>((resolve) => {
+      releasePublish = resolve
+    })
+    let publishStarted!: () => void
+    const publishStartedPromise = new Promise<void>((resolve) => {
+      publishStarted = resolve
+    })
+    let stagedPathAtPublish = ""
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        stagedPathAtPublish = input.mediaPaths[0]
+        publishStarted()
+        await publishGate
+        expect(existsSync(stagedPathAtPublish)).toBe(true)
+        return {
+          postId: "C9inflight",
+          postUrl: "https://www.instagram.com/p/C9inflight/",
+          mediaCount: 1,
+          isCarousel: false,
+          publishedAt: new Date(currentNow).toISOString(),
+        }
+      }),
+    }
+
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore: new FileInstagramScheduleStore(dir),
+      allowedMediaRoots: [dir],
+      now: () => currentNow,
+    })
+
+    const sched = await service.execute({
+      proposalId: "prop-race-cancel",
+      action: "schedule_post",
+      caption: "In flight post",
+      scheduledFor: "2026-12-09T14:05:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+
+    currentNow = Date.parse("2026-12-09T14:05:05.000Z")
+    const runPromise = service.runDueScheduledPosts()
+    await publishStartedPromise
+
+    await expect(
+      service.cancelScheduledPost(sched.scheduledPostId!)
+    ).rejects.toMatchObject({ code: "already_executed" })
+    expect(existsSync(stagedPathAtPublish)).toBe(true)
+
+    releasePublish()
+    await runPromise
+    expect(service.listScheduledPosts()[0].status).toBe("published")
+  })
+
+  it("fences in-flight scheduled publish completion against sign-out clear (both success and error)", async () => {
+    for (const shouldFail of [false, true]) {
+      const dir = makeTempDir()
+      const img = join(dir, "photo.jpg")
+      writeFileSync(img, SAMPLE_JPEG)
+
+      let currentNow = Date.parse("2026-12-09T14:00:00.000Z")
+      let finishPublish!: () => void
+      const publishGate = new Promise<void>((resolve) => {
+        finishPublish = resolve
+      })
+      let started!: () => void
+      const startedPromise = new Promise<void>((resolve) => {
+        started = resolve
+      })
+
+      const scheduleEvents: number[] = []
+      const service = new InstagramWriteService({
+        authManager: makeAuthManager(dir),
+        publisher: {
+          publishPost: vi.fn(async () => {
+            started()
+            await publishGate
+            if (shouldFail) throw new Error("network aborted")
+            return {
+              postId: "C9stale",
+              postUrl: "https://www.instagram.com/p/C9stale/",
+              mediaCount: 1,
+              isCarousel: false,
+              publishedAt: new Date(currentNow).toISOString(),
+            }
+          }),
+        },
+        confirmWriteAction: vi.fn(async () => true),
+        scheduleStore: new FileInstagramScheduleStore(dir),
+        allowedMediaRoots: [dir],
+        onScheduleChange: (posts) => scheduleEvents.push(posts.length),
+        now: () => currentNow,
+      })
+
+      await service.execute({
+        proposalId: `prop-signout-${shouldFail ? "err" : "ok"}`,
+        action: "schedule_post",
+        caption: "Prior account post",
+        scheduledFor: "2026-12-09T14:05:00.000Z",
+        mediaFiles: [{ filePath: img }],
+      })
+
+      currentNow = Date.parse("2026-12-09T14:05:05.000Z")
+      const runPromise = service.runDueScheduledPosts()
+      await startedPromise
+
+      // Sign out clears store while publish is in flight.
+      service.clearForSignOut()
+      expect(service.listScheduledPosts()).toHaveLength(0)
+      const eventsAtClear = scheduleEvents.length
+
+      finishPublish()
+      await runPromise
+
+      // Completion must NOT repopulate the cleared schedule store or emit stale events.
+      expect(service.listScheduledPosts()).toHaveLength(0)
+      expect(scheduleEvents.length).toBe(eventsAtClear)
+    }
+  })
+
+  it("prevents a delayed second publishScheduledNow call from re-publishing or marking a published post failed", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "photo.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    let releaseSecondConfirm!: () => void
+    const secondConfirmGate = new Promise<void>((resolve) => {
+      releaseSecondConfirm = resolve
+    })
+    let confirmCount = 0
+    const confirmWriteAction = vi.fn(async () => {
+      confirmCount += 1
+      // Call 1 = schedule_post, Call 2 = first publishScheduledNow, Call 3 = delayed second publishScheduledNow
+      if (confirmCount === 3) {
+        await secondConfirmGate
+      }
+      return true
+    })
+    const publishPost = vi.fn(async () => ({
+      postId: "C9once",
+      postUrl: "https://www.instagram.com/p/C9once/",
+      mediaCount: 1,
+      isCarousel: false,
+      publishedAt: "2026-12-09T14:02:00.000Z",
+    }))
+
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction,
+      scheduleStore: new FileInstagramScheduleStore(dir),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-09T14:00:00.000Z"),
+    })
+
+    const sched = await service.execute({
+      proposalId: "prop-double-now",
+      action: "schedule_post",
+      caption: "Publish once",
+      scheduledFor: "2026-12-09T14:30:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+
+    const firstNow = service.publishScheduledNow(sched.scheduledPostId!)
+    const secondNow = service.publishScheduledNow(sched.scheduledPostId!)
+    const firstSummary = await firstNow
+    expect(firstSummary.status).toBe("published")
+
+    releaseSecondConfirm()
+    const secondSummary = await secondNow
+    expect(secondSummary.status).toBe("published")
+    expect(publishPost).toHaveBeenCalledTimes(1)
+    expect(service.listScheduledPosts()[0].status).toBe("published")
+  })
+
+  it("grants exact-file access for picked images without exposing sibling files in the same directory", async () => {
+    const allowedDir = makeTempDir()
+    const outsideDir = makeTempDir()
+    const picked = join(outsideDir, "picked.jpg")
+    const sibling = join(outsideDir, "sibling-secret.jpg")
+    writeFileSync(picked, SAMPLE_JPEG)
+    writeFileSync(sibling, SAMPLE_JPEG)
+
+    const publishPost = vi.fn(async () => ({
+      postId: "C9picked",
+      mediaCount: 1,
+      isCarousel: false,
+      publishedAt: "2026-12-09T14:00:00.000Z",
+    }))
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(allowedDir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [allowedDir],
+      now: () => Date.parse("2026-12-09T14:00:00.000Z"),
+    })
+
+    service.allowPickedPath(picked)
+
+    await expect(
+      service.execute({
+        proposalId: "prop-sibling-reject",
+        action: "create_post",
+        caption: "Should reject sibling",
+        mediaFiles: [{ filePath: sibling }],
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+
+    const ok = await service.execute({
+      proposalId: "prop-picked-ok",
+      action: "create_post",
+      caption: "Should accept exact picked file",
+      mediaFiles: [{ filePath: picked }],
+    })
+    expect(ok.postId).toBe("C9picked")
+  })
+
+  it("deduplicates scheduled posts by proposalId even when the ledger lost its entry before restart", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "photo.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    const scheduleStore = new FileInstagramScheduleStore(dir)
+    const service1 = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost: vi.fn() },
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore,
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-09T14:00:00.000Z"),
+    })
+
+    const first = await service1.execute({
+      proposalId: "prop-dedupe-crash",
+      action: "schedule_post",
+      caption: "Dedupe me",
+      scheduledFor: "2026-12-09T15:00:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+
+    // Simulate process restart with empty ledger but persisted scheduleStore.
+    const service2 = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost: vi.fn() },
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore: new FileInstagramScheduleStore(dir),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-09T14:01:00.000Z"),
+    })
+
+    const second = await service2.execute({
+      proposalId: "prop-dedupe-crash",
+      action: "schedule_post",
+      caption: "Dedupe me",
+      scheduledFor: "2026-12-09T15:00:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+
+    expect(second.scheduledPostId).toBe(first.scheduledPostId)
+    expect(service2.listScheduledPosts()).toHaveLength(1)
+  })
+
+  it("rejects persisted scheduled records pointing outside stagedMediaRoot, propagates flush failures, and retains earliest-due records on eviction", () => {
+    const dir = makeTempDir()
+    const outsideDir = makeTempDir()
+    const outsideImg = join(outsideDir, "outside.jpg")
+    writeFileSync(outsideImg, SAMPLE_JPEG)
+    const sha = createHash("sha256").update(SAMPLE_JPEG).digest("hex")
+
+    // 1. Tampered scheduled-posts.json referencing a file outside stagedMediaRoot is rejected.
+    writeFileSync(
+      join(dir, INSTAGRAM_SCHEDULE_FILE),
+      JSON.stringify([
+        {
+          id: "ig_sched_tampered",
+          proposalId: "prop-tampered",
+          status: "scheduled",
+          scheduledFor: "2026-12-09T15:00:00.000Z",
+          caption: "Tampered",
+          mediaFiles: [
+            {
+              path: outsideImg,
+              fileName: "outside.jpg",
+              mimeType: "image/jpeg",
+              sizeBytes: SAMPLE_JPEG.length,
+              sha256: sha,
+            },
+          ],
+          isCarousel: false,
+          createdAt: "2026-12-09T14:00:00.000Z",
+          updatedAt: "2026-12-09T14:00:00.000Z",
+        },
+      ])
+    )
+    const store = new FileInstagramScheduleStore(dir)
+    expect(store.list()).toHaveLength(0)
+
+    // 2. Eviction prefers terminal records and otherwise evicts latest-due (keeping earliest-due).
+    const mem = new MemoryInstagramScheduleStore()
+    const baseMs = Date.parse("2026-12-09T14:00:00.000Z")
+    // Insert earliest-due FIRST, then later-due records, exceeding the 200-entry cap.
+    mem.upsert({
+      id: "earliest",
+      proposalId: "p-earliest",
+      status: "scheduled",
+      scheduledFor: new Date(baseMs + 60_000).toISOString(),
+      caption: "Earliest",
+      mediaFiles: [],
+      isCarousel: false,
+      createdAt: new Date(baseMs).toISOString(),
+      updatedAt: new Date(baseMs).toISOString(),
+    })
+    for (let i = 1; i <= INSTAGRAM_MAX_SCHEDULED_ENTRIES; i += 1) {
+      mem.upsert({
+        id: `later-${i}`,
+        proposalId: `p-later-${i}`,
+        status: "scheduled",
+        scheduledFor: new Date(baseMs + (i + 1) * 60_000).toISOString(),
+        caption: `Later ${i}`,
+        mediaFiles: [],
+        isCarousel: false,
+        createdAt: new Date(baseMs).toISOString(),
+        updatedAt: new Date(baseMs).toISOString(),
+      })
+    }
+    expect(mem.list()).toHaveLength(INSTAGRAM_MAX_SCHEDULED_ENTRIES)
+    expect(mem.get("earliest")).not.toBeNull()
+    expect(mem.get(`later-${INSTAGRAM_MAX_SCHEDULED_ENTRIES}`)).toBeNull()
+
+    // 3. Flush failure (destination path is a directory so rename fails) rethrows and cleans up temp file.
+    const badDir = makeTempDir()
+    mkdirSync(join(badDir, INSTAGRAM_SCHEDULE_FILE))
+    const failingStore = new FileInstagramScheduleStore(badDir)
+    expect(() =>
+      failingStore.upsert({
+        id: "fail-1",
+        proposalId: "p-fail-1",
+        status: "scheduled",
+        scheduledFor: "2026-12-09T15:00:00.000Z",
+        caption: "Fail flush",
+        mediaFiles: [],
+        isCarousel: false,
+        createdAt: "2026-12-09T14:00:00.000Z",
+        updatedAt: "2026-12-09T14:00:00.000Z",
+      })
+    ).toThrow()
+    expect(
+      readdirSync(badDir).filter((name) => name.endsWith(".tmp"))
+    ).toHaveLength(0)
   })
 })

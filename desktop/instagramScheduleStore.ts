@@ -16,6 +16,7 @@ import { createHash, randomUUID } from "node:crypto"
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -24,7 +25,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { basename, extname, isAbsolute, join, sep } from "node:path"
+import { basename, extname, isAbsolute, join, resolve, sep } from "node:path"
 import { containsForbiddenInstagramSecretKey } from "./instagramLocalState"
 
 export const INSTAGRAM_SCHEDULE_FILE = "scheduled-posts.json"
@@ -184,7 +185,8 @@ export interface ValidatedLocalImage {
  */
 export function validateConfinedLocalImage(
   filePath: string,
-  allowedRoots: readonly string[]
+  allowedRoots: readonly string[],
+  allowedExactPaths?: ReadonlySet<string>
 ): ValidatedLocalImage {
   if (
     typeof filePath !== "string" ||
@@ -193,7 +195,9 @@ export function validateConfinedLocalImage(
   ) {
     throw new Error("Local image path must be an absolute path.")
   }
-  if (!Array.isArray(allowedRoots) || allowedRoots.length === 0) {
+  const hasRoots = Array.isArray(allowedRoots) && allowedRoots.length > 0
+  const hasExact = Boolean(allowedExactPaths && allowedExactPaths.size > 0)
+  if (!hasRoots && !hasExact) {
     throw new Error("Allowed local media roots are required.")
   }
   let stat
@@ -207,17 +211,34 @@ export function validateConfinedLocalImage(
   }
   const realFile = realpathSync(filePath)
   let confined = false
-  for (const root of allowedRoots) {
-    if (!root || !isAbsolute(root)) continue
-    let realRoot: string
-    try {
-      realRoot = realpathSync(root)
-    } catch {
-      continue
+  if (allowedExactPaths && allowedExactPaths.size > 0) {
+    for (const allowedExact of allowedExactPaths) {
+      if (!allowedExact || !isAbsolute(allowedExact)) continue
+      try {
+        const exactStat = lstatSync(allowedExact)
+        if (exactStat.isSymbolicLink() || !exactStat.isFile()) continue
+        if (realpathSync(allowedExact) === realFile) {
+          confined = true
+          break
+        }
+      } catch {
+        continue
+      }
     }
-    if (realFile === realRoot || realFile.startsWith(realRoot + sep)) {
-      confined = true
-      break
+  }
+  if (!confined && hasRoots) {
+    for (const root of allowedRoots) {
+      if (!root || !isAbsolute(root)) continue
+      let realRoot: string
+      try {
+        realRoot = realpathSync(root)
+      } catch {
+        continue
+      }
+      if (realFile === realRoot || realFile.startsWith(realRoot + sep)) {
+        confined = true
+        break
+      }
     }
   }
   if (!confined) {
@@ -297,6 +318,27 @@ export interface InstagramScheduleStore {
   clearAll(): void
 }
 
+const TERMINAL_SCHEDULE_STATUSES = new Set<InstagramScheduledPostStatus>([
+  "published",
+  "failed",
+  "cancelled",
+  "missed",
+])
+
+function evictOneScheduleRecord(
+  recordsMap: Map<string, InstagramScheduledPostRecord>
+): void {
+  const records = Array.from(recordsMap.values())
+  if (records.length === 0) return
+  const terminal = records.find((r) => TERMINAL_SCHEDULE_STATUSES.has(r.status))
+  const evict =
+    terminal ??
+    records.reduce((latest, r) =>
+      Date.parse(r.scheduledFor) > Date.parse(latest.scheduledFor) ? r : latest
+    )
+  recordsMap.delete(evict.id)
+}
+
 export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
   private readonly items = new Map<string, InstagramScheduledPostRecord>()
 
@@ -316,9 +358,7 @@ export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
     }
     this.items.set(record.id, record)
     while (this.items.size > INSTAGRAM_MAX_SCHEDULED_ENTRIES) {
-      const oldest = this.items.keys().next().value
-      if (!oldest) break
-      this.items.delete(oldest)
+      evictOneScheduleRecord(this.items)
     }
   }
 
@@ -384,9 +424,55 @@ export class FileInstagramScheduleStore implements InstagramScheduleStore {
           VALID_STATUSES.has(r.status) &&
           typeof r.scheduledFor === "string" &&
           typeof r.caption === "string" &&
-          Array.isArray(r.mediaFiles)
+          Array.isArray(r.mediaFiles) &&
+          r.mediaFiles.length > 0 &&
+          r.mediaFiles.length <= 10
         ) {
-          this.cache.set(r.id, r as unknown as InstagramScheduledPostRecord)
+          const isCleanedTerminal =
+            r.status === "published" || r.status === "cancelled"
+          const stagedRoot = existsSync(this.stagedMediaRoot)
+            ? realpathSync(this.stagedMediaRoot)
+            : resolve(this.stagedMediaRoot)
+          const mediaFilesValid = r.mediaFiles.every((entry: unknown) => {
+            if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+              return false
+            }
+            const media = entry as Record<string, unknown>
+            if (
+              typeof media.path !== "string" ||
+              !isAbsolute(media.path) ||
+              typeof media.fileName !== "string" ||
+              !media.fileName.trim() ||
+              (media.mimeType !== "image/jpeg" &&
+                media.mimeType !== "image/png" &&
+                media.mimeType !== "image/webp") ||
+              typeof media.sizeBytes !== "number" ||
+              !Number.isFinite(media.sizeBytes) ||
+              media.sizeBytes <= 0 ||
+              media.sizeBytes > INSTAGRAM_MAX_IMAGE_BYTES ||
+              typeof media.sha256 !== "string" ||
+              !/^[a-f0-9]{64}$/i.test(media.sha256) ||
+              (media.altText !== undefined && typeof media.altText !== "string")
+            ) {
+              return false
+            }
+            if (isCleanedTerminal && !existsSync(media.path)) {
+              return resolve(media.path).startsWith(stagedRoot + sep)
+            }
+            try {
+              const mediaInfo = lstatSync(media.path)
+              if (mediaInfo.isSymbolicLink() || !mediaInfo.isFile()) {
+                return false
+              }
+              const realPath = realpathSync(media.path)
+              return realPath.startsWith(stagedRoot + sep)
+            } catch {
+              return false
+            }
+          })
+          if (mediaFilesValid) {
+            this.cache.set(r.id, r as unknown as InstagramScheduledPostRecord)
+          }
         }
       }
     } catch {
@@ -395,13 +481,15 @@ export class FileInstagramScheduleStore implements InstagramScheduleStore {
   }
 
   private flush(): void {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    const dirInfo = lstatSync(this.dir)
+    if (dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) {
+      const err = new Error("Refusing symlink at Instagram schedule directory.")
+      this.logError("Failed to persist Instagram scheduled posts", err)
+      throw err
+    }
+    const tempFile = `${this.file}.${randomUUID()}.tmp`
     try {
-      mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-      const dirInfo = lstatSync(this.dir)
-      if (dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) {
-        throw new Error("Refusing symlink at Instagram schedule directory.")
-      }
-      const tempFile = `${this.file}.${randomUUID()}.tmp`
       writeFileSync(
         tempFile,
         JSON.stringify(Array.from(this.cache.values()), null, 2),
@@ -415,6 +503,13 @@ export class FileInstagramScheduleStore implements InstagramScheduleStore {
       }
     } catch (error) {
       this.logError("Failed to persist Instagram scheduled posts", error)
+      throw error
+    } finally {
+      try {
+        rmSync(tempFile, { force: true })
+      } catch {
+        // Best-effort cleanup must not mask the persistence result.
+      }
     }
   }
 
@@ -437,13 +532,20 @@ export class FileInstagramScheduleStore implements InstagramScheduleStore {
       )
     }
     this.ensureLoaded()
+    const previousSnapshot = new Map(this.cache)
     this.cache.set(record.id, record)
     while (this.cache.size > INSTAGRAM_MAX_SCHEDULED_ENTRIES) {
-      const oldest = this.cache.keys().next().value
-      if (!oldest) break
-      this.cache.delete(oldest)
+      evictOneScheduleRecord(this.cache)
     }
-    this.flush()
+    try {
+      this.flush()
+    } catch (error) {
+      this.cache.clear()
+      for (const [k, v] of previousSnapshot) {
+        this.cache.set(k, v)
+      }
+      throw error
+    }
   }
 
   stageMediaFiles(

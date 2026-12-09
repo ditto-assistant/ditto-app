@@ -447,6 +447,7 @@ export class InstagramWriteService {
   private readonly userPickedPaths = new Set<string>()
   private nextTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
+  private sessionGeneration = 0
 
   constructor(options: InstagramWriteServiceOptions) {
     this.authManager = options.authManager
@@ -463,18 +464,17 @@ export class InstagramWriteService {
 
   /**
    * Registers an explicit native-dialog-picked file path so the user can pick
-   * an image anywhere on disk without widening `allowedMediaRoots`.
+   * an image anywhere on disk without widening `allowedMediaRoots` to sibling
+   * files in the same directory.
    */
-  allowPickedPath(realPath: string): void {
-    this.userPickedPaths.add(realPath)
-  }
-
-  private effectiveAllowedRoots(): string[] {
-    const roots = [...this.allowedMediaRoots]
-    for (const picked of this.userPickedPaths) {
-      roots.push(path.dirname(picked))
+  allowPickedPath(filePath: string): void {
+    try {
+      const info = fs.lstatSync(filePath)
+      if (info.isSymbolicLink() || !info.isFile()) return
+      this.userPickedPaths.add(fs.realpathSync(filePath))
+    } catch {
+      // Ignore unreadable/non-existent picked path.
     }
-    return roots
   }
 
   /**
@@ -532,6 +532,7 @@ export class InstagramWriteService {
   }
 
   clearForSignOut(): void {
+    this.sessionGeneration += 1
     this.stopScheduler()
     this.scheduleStore.clearAll()
     this.userPickedPaths.clear()
@@ -688,13 +689,38 @@ export class InstagramWriteService {
         scheduledPostId: rec.id,
       })
     }
+    const current = this.scheduleStore.get(rec.id)
+    if (!current) {
+      throw new InstagramWriteServiceError(
+        "schedule_not_found",
+        "Scheduled Instagram post not found.",
+        true
+      )
+    }
+    if (current.status === "published") {
+      throw new InstagramWriteServiceError(
+        "already_executed",
+        "This Instagram post was already published.",
+        true
+      )
+    }
+    if (
+      current.status === "publishing" ||
+      this.publishingScheduleIds.has(rec.id)
+    ) {
+      throw new InstagramWriteServiceError(
+        "already_executed",
+        "This scheduled Instagram post is currently publishing; wait for it to finish before cancelling.",
+        true
+      )
+    }
     const updated: InstagramScheduledPostRecord = {
-      ...rec,
+      ...current,
       status: "cancelled",
       updatedAt: new Date(this.now()).toISOString(),
     }
     this.scheduleStore.upsert(updated)
-    this.scheduleStore.cleanupStagedMedia(rec.id)
+    this.scheduleStore.cleanupStagedMedia(current.id)
     this.emitScheduleChange()
     this.armNextTimer()
     return toScheduledPostSummary(updated)
@@ -704,10 +730,22 @@ export class InstagramWriteService {
     rec: InstagramScheduledPostRecord,
     opts: { isManualTrigger: boolean }
   ): Promise<InstagramScheduledPostRecord> {
+    const generation = this.sessionGeneration
     if (this.publishingScheduleIds.has(rec.id)) {
-      return rec
+      return this.scheduleStore.get(rec.id) ?? rec
     }
     this.publishingScheduleIds.add(rec.id)
+    const fresh = this.scheduleStore.get(rec.id)
+    if (
+      !fresh ||
+      (fresh.status !== "scheduled" &&
+        fresh.status !== "missed" &&
+        fresh.status !== "failed")
+    ) {
+      this.publishingScheduleIds.delete(rec.id)
+      return fresh ?? rec
+    }
+    rec = fresh
     const nowIso = () => new Date(this.now()).toISOString()
 
     try {
@@ -724,6 +762,10 @@ export class InstagramWriteService {
         presenceReason: "publish scheduled Instagram post",
         skipPresencePrompt: opts.isManualTrigger,
       })
+
+      if (this.sessionGeneration !== generation || this.disposed) {
+        return rec
+      }
 
       const publishing: InstagramScheduledPostRecord = {
         ...rec,
@@ -750,6 +792,9 @@ export class InstagramWriteService {
         ...(result.postId ? { postId: result.postId } : {}),
         ...(result.postUrl ? { postUrl: result.postUrl } : {}),
       }
+      if (this.sessionGeneration !== generation) {
+        return published
+      }
       this.scheduleStore.upsert(published)
       this.scheduleStore.cleanupStagedMedia(rec.id)
       this.emitScheduleChange()
@@ -765,12 +810,16 @@ export class InstagramWriteService {
         updatedAt: nowIso(),
         errorMessage: message,
       }
-      this.scheduleStore.upsert(failed)
-      this.emitScheduleChange()
+      if (this.sessionGeneration === generation) {
+        this.scheduleStore.upsert(failed)
+        this.emitScheduleChange()
+      }
       if (opts.isManualTrigger) {
         throw this.mapError(err)
       }
-      this.logError(`Scheduled Instagram post ${rec.id} failed`, err)
+      if (this.sessionGeneration === generation) {
+        this.logError(`Scheduled Instagram post ${rec.id} failed`, err)
+      }
       return failed
     } finally {
       this.publishingScheduleIds.delete(rec.id)
@@ -869,11 +918,14 @@ export class InstagramWriteService {
         true
       )
     }
-    const roots = this.effectiveAllowedRoots()
     const out: { validated: ValidatedLocalImage; altText?: string }[] = []
     for (const item of mediaFiles) {
       try {
-        const validated = validateConfinedLocalImage(item.filePath, roots)
+        const validated = validateConfinedLocalImage(
+          item.filePath,
+          this.allowedMediaRoots,
+          this.userPickedPaths
+        )
         out.push({
           validated,
           ...(item.altText?.trim() ? { altText: item.altText.trim() } : {}),
@@ -1051,6 +1103,22 @@ export class InstagramWriteService {
         userApproved,
         presenceReason: "schedule an Instagram post from Ditto",
       })
+
+      const trimmedProposalId = request.proposalId?.trim()
+      if (trimmedProposalId) {
+        const existing = this.scheduleStore
+          .list()
+          .find((post) => post.proposalId === trimmedProposalId)
+        if (existing) {
+          return {
+            action: "schedule_post",
+            scheduledPostId: existing.id,
+            scheduledFor: existing.scheduledFor,
+            mediaCount: existing.mediaFiles.length,
+            isCarousel: existing.isCarousel,
+          }
+        }
+      }
 
       const scheduleId = `ig_sched_${randomUUID().replace(/-/g, "").slice(0, 16)}`
       const staged = this.scheduleStore.stageMediaFiles(

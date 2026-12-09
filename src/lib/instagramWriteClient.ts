@@ -448,6 +448,12 @@ export async function executeInstagramWriteAction(
       "Attach at least 1 image (or 2–10 images for a carousel) before posting to Instagram."
     )
   }
+  if (spec.postKind === "carousel" && slides.length < 2) {
+    throw new InstagramWriteError(
+      "invalid_draft",
+      "Instagram carousels require at least 2 images."
+    )
+  }
   if (slides.length > INSTAGRAM_MAX_CAROUSEL_ITEMS) {
     throw new InstagramWriteError(
       "invalid_draft",

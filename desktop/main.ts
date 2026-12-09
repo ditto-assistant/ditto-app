@@ -982,6 +982,10 @@ instagramWriteServiceRef = instagramWriteService
 async function clearInstagramLocalForSignOut(): Promise<void> {
   try {
     instagramWriteService.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear local Instagram schedule", error)
+  }
+  try {
     await instagramLocalAuthManager.clearForSignOut()
   } catch (error) {
     logDesktopError("Failed to clear local Instagram session", error)

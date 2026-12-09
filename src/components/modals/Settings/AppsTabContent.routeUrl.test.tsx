@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, For } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -8,6 +14,7 @@ import {
   resetAppPageRouteState,
   setAppDetailRouteState,
 } from "@/lib/appPageRoutes"
+import { instagramLocalAuthClient } from "@/lib/instagramLocalAuth"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mockState = vi.hoisted(() => ({
@@ -43,6 +50,13 @@ const mockState = vi.hoisted(() => ({
     onOpenRouteApp?: (appId: string) => void
     onCloseRouteApp?: () => void
     onInvalidRouteApp?: () => void
+    nativeApps?: {
+      slug: string
+      name: string
+      description: string
+      status: string
+      onManage: () => void
+    }[]
   },
 }))
 
@@ -60,7 +74,13 @@ vi.mock("@/components/apps/AppCatalog", () => ({
     onOpenRouteApp?: (appId: string) => void
     onCloseRouteApp?: () => void
     onInvalidRouteApp?: () => void
-    nativeApps: { slug: string; name: string; onManage: () => void }[]
+    nativeApps: {
+      slug: string
+      name: string
+      description: string
+      status: string
+      onManage: () => void
+    }[]
   }) => {
     mockState.lastCatalogProps = props
     return (
@@ -366,5 +386,29 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     expect(appDetailRouteState()).toBeNull()
     expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
     expect(screen.getByTestId("catalog-route-app").textContent).toBe("")
+  })
+
+  it("shows an attention error state on the Instagram row when local status check fails", async () => {
+    const statusSpy = vi
+      .spyOn(instagramLocalAuthClient, "status")
+      .mockResolvedValue({ ok: false, code: "failed" })
+    try {
+      setTestFlags({ instagram_local_auth: true })
+      renderAppsTab()
+      flush()
+
+      await waitFor(() => {
+        const igRow = mockState.lastCatalogProps?.nativeApps?.find(
+          (app) => app.slug === "__instagram_local"
+        )
+        expect(igRow?.status).toBe("attention")
+        expect(igRow?.description).toContain(
+          "Could not check local Instagram connection"
+        )
+        expect(igRow?.description).not.toContain("Connect Instagram inside")
+      })
+    } finally {
+      statusSpy.mockRestore()
+    }
   })
 })
