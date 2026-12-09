@@ -936,6 +936,22 @@ describe("useOfficialMcpApps", () => {
       expect(mocks.toastSuccess).toHaveBeenCalledWith(`${optia.name} key saved`)
     })
 
+    it("saves nothing when the connection the form was opened for is gone", async () => {
+      const server = keyServer()
+      const other = keyServer({ id: "optia-other" })
+      mocks.servers = [server, other]
+      render(() => <Harness />)
+      await official.connect(optia, { server })
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).not.toBe("")
+      )
+      // The list the hook reads no longer has the selected connection.
+      mocks.servers = [other]
+      expect(await official.submitKey(optia, KEY)).toBe(false)
+      expect(mocks.updateServer).not.toHaveBeenCalled()
+      expect(mocks.createServer).not.toHaveBeenCalled()
+    })
+
     it("moves a row saved for OAuth onto the key", async () => {
       const server = keyServer({
         config: { url: optia.url, auth_type: "oauth" },

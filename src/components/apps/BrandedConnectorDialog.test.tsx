@@ -297,6 +297,16 @@ describe("BrandedConnectorDialog", () => {
       expect(keyField().value).toBe("optia_live_abc")
     })
 
+    it("keeps the key and raises nothing when saving it throws", async () => {
+      handlers.onSubmitKey.mockRejectedValue(new Error("network"))
+      renderDialog(optia, [], false, { replacing: false })
+      fireEvent.input(keyField(), { target: { value: "optia_live_abc" } })
+      await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(keyField().value).toBe("optia_live_abc")
+    })
+
     it("moves focus to the key field when the form opens", async () => {
       renderDialog(optia, [], false, { replacing: false })
       await vi.waitFor(() => expect(document.activeElement).toBe(keyField()))

@@ -73,9 +73,13 @@ const BrandedConnectorKeyForm: Component<{
     }
     // The field keeps the key only until it is saved: a failed save leaves
     // it for another try instead of making the person paste it again.
-    void props.onSubmit(value.trim()).then((saved) => {
-      if (saved) field.value = ""
-    })
+    props.onSubmit(value.trim()).then(
+      (saved) => {
+        if (saved) field.value = ""
+      },
+      // The caller reports a failed save; the key stays for another try.
+      () => undefined
+    )
   }
 
   const cancel = (event: MouseEvent & { currentTarget: HTMLButtonElement }) => {

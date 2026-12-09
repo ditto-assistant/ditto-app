@@ -340,10 +340,12 @@ export function useOfficialMcpApps(options: {
     try {
       // The app's id only: the key never reaches analytics.
       track("apps", { action: "official_mcp_connect_key", app: app.id })
-      const server =
-        (entry.serverId
-          ? servers().find((each) => each.id === entry.serverId)
-          : undefined) ?? findOfficialMcpServer(app, servers())
+      // The key goes to the connection the form was opened for. If that one
+      // was removed meanwhile, save nothing rather than another connection.
+      const server = entry.serverId
+        ? servers().find((each) => each.id === entry.serverId)
+        : findOfficialMcpServer(app, servers())
+      if (entry.serverId && !server) return false
       if (server)
         await updateServer.mutate({
           id: server.id,
