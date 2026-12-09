@@ -78,8 +78,10 @@ import {
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
+import { FLAG_COMPOSER_SINGLE_SEND_GUARD } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -426,6 +428,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const activeKgID = () => activeGraph().kgID
   const { activeThreadId, refreshSelectedThreadMetadata } = useThreads()
   const conversation = useConversationHistory()
+  const singleSendGuardEnabled = useCachedFeature(
+    FLAG_COMPOSER_SINGLE_SEND_GUARD
+  )
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
@@ -1022,12 +1027,23 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.graphId,
               turnKey
             )
+            const adoptedTurnID = streamPlan.identity?.turnID
+            const adoptedLocal =
+              singleSendGuardEnabled() && event.clientMessageID && adoptedTurnID
+                ? (conversation.adoptSendingCommandMessage?.(
+                    streamPlan.sessionId,
+                    streamPlan.graphId,
+                    event.clientMessageID,
+                    adoptedTurnID
+                  ) ?? false)
+                : false
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
               streamPlan.graphId,
               streamPlan.identity,
-              streamPlan.input
+              streamPlan.input,
+              adoptedLocal
             )
           } else if (streamPlan.phase === "content") {
             if (streamPlan.content.trim().length > 0) {

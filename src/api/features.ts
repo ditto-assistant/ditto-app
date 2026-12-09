@@ -298,6 +298,12 @@ export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
 // takeover handoff. Ships OFF globally; fails closed while unresolved.
 export const FLAG_MOBILE_CLOUD_BROWSER = "mobile_cloud_browser"
 
+// Composer single-send submission hardening: pre-composition submit latch,
+// reactive Send button lock, IME held-clear guard, idempotent unconfirmed
+// resend key reuse, and first-send reply adoption when stream.start beats
+// command.ack. Ships OFF globally; fails closed while unresolved.
+export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
