@@ -39,6 +39,7 @@ export type InstagramScheduledPostStatus =
   | "publishing"
   | "published"
   | "failed"
+  | "uncertain"
   | "cancelled"
   | "missed"
 
@@ -99,6 +100,7 @@ const VALID_STATUSES = new Set<string>([
   "publishing",
   "published",
   "failed",
+  "uncertain",
   "cancelled",
   "missed",
 ])

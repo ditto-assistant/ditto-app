@@ -143,6 +143,8 @@ export type InstagramWriteErrorCode =
   | "requires_desktop"
   | "not_connected"
   | "session_expired"
+  | "account_mismatch"
+  | "feature_disabled"
   | "approval_required"
   | "already_executed"
   | "outcome_uncertain"
@@ -313,6 +315,8 @@ function mapErrorCode(raw: string): InstagramWriteErrorCode {
     case "requires_desktop":
     case "not_connected":
     case "session_expired":
+    case "account_mismatch":
+    case "feature_disabled":
     case "approval_required":
     case "already_executed":
     case "outcome_uncertain":
@@ -340,6 +344,10 @@ function defaultMessageForCode(code: InstagramWriteErrorCode): string {
       return "Connect Instagram in Ditto Desktop Settings → Apps first. Your session stays inside your local Chrome profile."
     case "session_expired":
       return "Your Instagram session in Ditto Desktop Chrome was signed out. Sign in on instagram.com in Ditto Desktop and try again."
+    case "account_mismatch":
+      return "The active Instagram account in Ditto Desktop Chrome does not match the approved account. Switch back to the approved account or reconnect Instagram in Settings → Apps."
+    case "feature_disabled":
+      return "Local Instagram posting is currently disabled on this account."
     case "approval_required":
       return "Explicit confirmation is required before this Instagram action can run."
     case "already_executed":

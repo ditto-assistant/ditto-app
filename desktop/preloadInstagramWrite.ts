@@ -56,6 +56,7 @@ export type DesktopInstagramScheduledPostStatus =
   | "publishing"
   | "published"
   | "failed"
+  | "uncertain"
   | "cancelled"
   | "missed"
 
@@ -104,6 +105,7 @@ const VALID_SCHED_STATUSES = new Set<string>([
   "publishing",
   "published",
   "failed",
+  "uncertain",
   "cancelled",
   "missed",
 ])
@@ -438,6 +440,36 @@ export const instagramWritePreload = {
         .map(sanitizePickedFile)
         .filter((f): f is DesktopInstagramPickedMediaFile => f !== null)
       return { ok: true, files }
+    } catch {
+      return { ok: false, code: "failed" }
+    }
+  },
+
+  async setFeatureEnabled(
+    enabled: boolean
+  ): Promise<
+    | { ok: true; enabled: boolean }
+    | { ok: false; code: string; message?: string }
+  > {
+    try {
+      const res = (await ipcRenderer.invoke(
+        CHANNEL,
+        "set-feature-enabled",
+        enabled === true
+      )) as {
+        ok?: boolean
+        enabled?: unknown
+        code?: unknown
+        message?: unknown
+      } | null
+      if (!res || res.ok !== true) {
+        return {
+          ok: false,
+          code: typeof res?.code === "string" ? res.code : "failed",
+          ...(typeof res?.message === "string" ? { message: res.message } : {}),
+        }
+      }
+      return { ok: true, enabled: res.enabled === true }
     } catch {
       return { ok: false, code: "failed" }
     }

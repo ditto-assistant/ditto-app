@@ -833,6 +833,12 @@ export const InstagramWriteApprovalCard: Component<{
                       <T>Choose a future time at least 1 minute from now.</T>
                     </p>
                   </Show>
+                  <p class="text-[11px] text-muted-foreground">
+                    <T>
+                      Scheduled posts stay on this computer only — Ditto Desktop
+                      must remain running and signed in at publish time.
+                    </T>
+                  </p>
                 </div>
               </Show>
 

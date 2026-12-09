@@ -304,13 +304,41 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     createSignal<InstagramLocalStatus | null>(null)
   const [instagramLocalLoadError, setInstagramLocalLoadError] =
     createSignal(false)
+  const [instagramHasOrphanScheduled, setInstagramHasOrphanScheduled] =
+    createSignal(false)
   createEffect(instagramLocalAuthEnabled, (enabled) => {
+    let active = true
     if (!enabled) {
       setInstagramLocalStatus(null)
       setInstagramLocalLoadError(false)
-      return
+      const listScheduled = window.dittoDesktop?.instagramWrite?.listScheduled
+      if (listScheduled) {
+        void listScheduled()
+          .then((res) => {
+            if (!active) return
+            const activePosts = res.ok
+              ? res.posts.filter(
+                  (p) =>
+                    p.status === "scheduled" ||
+                    p.status === "publishing" ||
+                    p.status === "uncertain" ||
+                    p.status === "missed" ||
+                    p.status === "failed"
+                )
+              : []
+            setInstagramHasOrphanScheduled(activePosts.length > 0)
+          })
+          .catch(() => {
+            if (active) setInstagramHasOrphanScheduled(false)
+          })
+      } else {
+        setInstagramHasOrphanScheduled(false)
+      }
+      return () => {
+        active = false
+      }
     }
-    let active = true
+    setInstagramHasOrphanScheduled(false)
     setInstagramLocalLoadError(false)
     void instagramLocalAuthClient
       .status()
@@ -678,31 +706,44 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManage: () => setOpenAppId(X_LOCAL_APP_ID),
       })
     }
-    if (instagramLocalAuthEnabled()) {
+    if (instagramLocalAuthEnabled() || instagramHasOrphanScheduled()) {
       const igState = instagramLocalStatus()
       const loadFailed = instagramLocalLoadError()
+      const orphanScheduled =
+        !instagramLocalAuthEnabled() && instagramHasOrphanScheduled()
       apps.push({
         slug: INSTAGRAM_LOCAL_APP_ID,
         name: "Instagram",
-        description: loadFailed
-          ? t(msg("Could not check local Instagram connection. Open to retry."))
-          : igState?.connected && igState.account
-            ? t(msg("Connected locally as @{{username}}"), {
-                username: igState.account.username,
-              })
-            : t(
+        description: orphanScheduled
+          ? t(
+              msg(
+                "Scheduled Instagram posts are paused while disabled. Open to view or cancel."
+              )
+            )
+          : loadFailed
+            ? t(
                 msg(
-                  "Connect Instagram inside Ditto Desktop's local Chrome profile to post and schedule (credentials stay in browser)."
+                  "Could not check local Instagram connection. Open to retry."
                 )
-              ),
+              )
+            : igState?.connected && igState.account
+              ? t(msg("Connected locally as @{{username}}"), {
+                  username: igState.account.username,
+                })
+              : t(
+                  msg(
+                    "Connect Instagram inside Ditto Desktop's local Chrome profile to post and schedule (credentials stay in browser)."
+                  )
+                ),
         categories: ["Communication"],
         icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
-        connected: Boolean(igState?.connected),
-        status: loadFailed
-          ? "attention"
-          : igState?.connected
-            ? "connected"
-            : "available",
+        connected: Boolean(igState?.connected) || orphanScheduled,
+        status:
+          orphanScheduled || loadFailed
+            ? "attention"
+            : igState?.connected
+              ? "connected"
+              : "available",
         onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
       })
     }
@@ -1105,7 +1146,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         </SettingsAppDialog>
       </Show>
 
-      <Show when={instagramLocalAuthEnabled()}>
+      <Show when={instagramLocalAuthEnabled() || instagramHasOrphanScheduled()}>
         <SettingsAppDialog
           open={openAppId() === INSTAGRAM_LOCAL_APP_ID}
           onOpenChange={(open) => {
@@ -1121,7 +1162,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             </T>
           }
           status={
-            instagramLocalLoadError()
+            instagramLocalLoadError() ||
+            (!instagramLocalAuthEnabled() && instagramHasOrphanScheduled())
               ? "attention"
               : instagramLocalStatus()?.connected
                 ? "connected"
@@ -1142,6 +1184,19 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               onStatusChange={(next) => {
                 setInstagramLocalStatus(next)
                 if (next !== null) setInstagramLocalLoadError(false)
+              }}
+              onScheduledPostsChange={(posts) => {
+                if (!instagramLocalAuthEnabled()) {
+                  const hasActive = posts.some(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                  setInstagramHasOrphanScheduled(hasActive)
+                }
               }}
             />
           </SettingsAppSection>

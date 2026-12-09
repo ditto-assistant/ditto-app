@@ -20,7 +20,6 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
 import {
   InstagramCdpError,
@@ -134,6 +133,8 @@ export type InstagramWriteServiceErrorCode =
   | "already_executed"
   | "outcome_uncertain"
   | "session_expired"
+  | "account_mismatch"
+  | "feature_disabled"
   | "composer_unavailable"
   | "upload_failed"
   | "schedule_not_found"
@@ -343,6 +344,7 @@ export interface InstagramWriteServiceOptions {
   readonly ledger?: InstagramWriteProposalLedger
   readonly scheduleStore?: InstagramScheduleStore
   readonly allowedMediaRoots?: readonly string[]
+  readonly initialFeatureEnabled?: boolean
   readonly onScheduleChange?: (
     posts: readonly InstagramScheduledPostSummary[]
   ) => void
@@ -359,6 +361,8 @@ const PRE_DISPATCH_ERRORS = new Set<InstagramWriteServiceErrorCode>([
   "user_presence_unavailable",
   "invalid_request",
   "session_expired",
+  "account_mismatch",
+  "feature_disabled",
   "browser_unavailable",
   "schedule_not_found",
 ])
@@ -448,6 +452,7 @@ export class InstagramWriteService {
   private nextTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private sessionGeneration = 0
+  private featureEnabled: boolean
 
   constructor(options: InstagramWriteServiceOptions) {
     this.authManager = options.authManager
@@ -457,9 +462,30 @@ export class InstagramWriteService {
     this.scheduleStore =
       options.scheduleStore ?? new MemoryInstagramScheduleStore()
     this.allowedMediaRoots = options.allowedMediaRoots ?? []
+    this.featureEnabled = options.initialFeatureEnabled ?? true
     this.onScheduleChange = options.onScheduleChange
     this.logError = options.logError ?? (() => undefined)
     this.now = options.now ?? (() => Date.now())
+  }
+
+  isFeatureEnabled(): boolean {
+    return this.featureEnabled
+  }
+
+  /**
+   * Kill-switch control synced from resolved renderer feature flags
+   * (`instagram_local_auth && instagram_write_tools`). When false or
+   * unresolved, the scheduler pauses immediately and never fires due posts.
+   */
+  setFeatureEnabled(enabled: boolean): void {
+    const next = enabled === true
+    if (this.featureEnabled === next) return
+    this.featureEnabled = next
+    if (!next) {
+      this.stopScheduler()
+    } else if (!this.disposed) {
+      this.armNextTimer()
+    }
   }
 
   /**
@@ -488,13 +514,14 @@ export class InstagramWriteService {
     let changed = false
     for (const rec of this.scheduleStore.list()) {
       if (rec.status === "publishing") {
-        // App quit/crashed mid-publish; mark failed so we never double-post.
+        // App quit/crashed mid-publish; mark uncertain (NOT one-click retriable)
+        // so the user checks Instagram before attempting another post.
         this.scheduleStore.upsert({
           ...rec,
-          status: "failed",
+          status: "uncertain",
           updatedAt: new Date(nowMs).toISOString(),
           errorMessage:
-            "Ditto Desktop closed while publishing this scheduled post. Check Instagram before retrying.",
+            "Ditto Desktop closed while publishing this scheduled post. Check Instagram before retrying — it may already be published.",
         })
         changed = true
         continue
@@ -574,7 +601,9 @@ export class InstagramWriteService {
 
   private armNextTimer(): void {
     this.stopScheduler()
-    if (this.disposed || this.authManager.isStopped()) return
+    if (this.disposed || !this.featureEnabled || this.authManager.isStopped()) {
+      return
+    }
     const nowMs = this.now()
     let earliestDue: number | null = null
     for (const rec of this.scheduleStore.list()) {
@@ -598,7 +627,9 @@ export class InstagramWriteService {
   }
 
   async runDueScheduledPosts(): Promise<void> {
-    if (this.disposed || this.authManager.isStopped()) return
+    if (this.disposed || !this.featureEnabled || this.authManager.isStopped()) {
+      return
+    }
     const nowMs = this.now()
     const due = this.scheduleStore
       .list()
@@ -609,7 +640,8 @@ export class InstagramWriteService {
           !this.publishingScheduleIds.has(rec.id)
       )
     for (const rec of due) {
-      if (this.disposed || this.authManager.isStopped()) break
+      if (this.disposed || !this.featureEnabled || this.authManager.isStopped())
+        break
       await this.executeScheduledRecord(rec, { isManualTrigger: false })
     }
     this.armNextTimer()
@@ -618,12 +650,26 @@ export class InstagramWriteService {
   async publishScheduledNow(
     scheduleId: string
   ): Promise<InstagramScheduledPostSummary> {
+    if (!this.featureEnabled) {
+      throw new InstagramWriteServiceError(
+        "feature_disabled",
+        "Instagram local posting is currently disabled.",
+        true
+      )
+    }
     const trimmed = scheduleId.trim()
     const rec = this.scheduleStore.get(trimmed)
     if (!rec) {
       throw new InstagramWriteServiceError(
         "schedule_not_found",
         "Scheduled Instagram post not found.",
+        true
+      )
+    }
+    if (rec.status === "uncertain") {
+      throw new InstagramWriteServiceError(
+        "outcome_uncertain",
+        "This post may already have been published on Instagram. Check Instagram directly before retrying, then cancel/dismiss this entry.",
         true
       )
     }
@@ -747,11 +793,22 @@ export class InstagramWriteService {
     }
     rec = fresh
     const nowIso = () => new Date(this.now()).toISOString()
+    let shareDispatched = false
 
     try {
       // Re-verify staged media SHA-256 before publishing.
       for (const item of rec.mediaFiles) {
         verifyStagedImageIntegrity(item)
+      }
+
+      const expectedUsername =
+        rec.accountUsername || this.authManager.status().account?.username || ""
+      if (!expectedUsername) {
+        throw new InstagramWriteServiceError(
+          "account_mismatch",
+          "Could not verify which Instagram account this scheduled post was approved for. Reconnect Instagram before retrying.",
+          true
+        )
       }
 
       // Check session still connected & enforce optional Touch ID.
@@ -781,6 +838,10 @@ export class InstagramWriteService {
         caption: rec.caption,
         altTexts: rec.mediaFiles.map((m) => m.altText),
         location: rec.location,
+        expectedUsername,
+        onBeforeShareClick: () => {
+          shareDispatched = true
+        },
         signal,
       })
 
@@ -800,25 +861,37 @@ export class InstagramWriteService {
       this.emitScheduleChange()
       return published
     } catch (err) {
+      const isUncertain =
+        shareDispatched ||
+        (err instanceof InstagramCdpError && err.code === "share_timeout")
       const message =
         err instanceof Error
           ? err.message
           : "Could not publish scheduled Instagram post."
+      const nextStatus = isUncertain ? "uncertain" : "failed"
       const failed: InstagramScheduledPostRecord = {
         ...rec,
-        status: "failed",
+        status: nextStatus,
         updatedAt: nowIso(),
-        errorMessage: message,
+        errorMessage: isUncertain
+          ? `${message} Check Instagram directly before trying again.`
+          : message,
       }
       if (this.sessionGeneration === generation) {
         this.scheduleStore.upsert(failed)
         this.emitScheduleChange()
       }
       if (opts.isManualTrigger) {
-        throw this.mapError(err)
+        throw isUncertain
+          ? new InstagramWriteServiceError(
+              "outcome_uncertain",
+              failed.errorMessage ?? message,
+              false
+            )
+          : this.mapError(err)
       }
       if (this.sessionGeneration === generation) {
-        this.logError(`Scheduled Instagram post ${rec.id} failed`, err)
+        this.logError(`Scheduled Instagram post ${rec.id} ${nextStatus}`, err)
       }
       return failed
     } finally {
@@ -879,6 +952,7 @@ export class InstagramWriteService {
     if (err instanceof InstagramCdpError) {
       const codeMap: Record<string, InstagramWriteServiceErrorCode> = {
         session_expired: "session_expired",
+        account_mismatch: "account_mismatch",
         not_connected: "not_connected",
         browser_unavailable: "browser_unavailable",
         composer_unavailable: "composer_unavailable",
@@ -1050,6 +1124,23 @@ export class InstagramWriteService {
       }
     }
 
+    if (!this.featureEnabled) {
+      throw new InstagramWriteServiceError(
+        "feature_disabled",
+        "Instagram local posting is currently disabled.",
+        true
+      )
+    }
+
+    const expectedUsername = this.authManager.status().account?.username ?? ""
+    if (!expectedUsername) {
+      throw new InstagramWriteServiceError(
+        "not_connected",
+        "Connect your Instagram account in Ditto Desktop first.",
+        true
+      )
+    }
+
     const caption = (request.caption ?? "").trim()
     if (Array.from(caption).length > INSTAGRAM_CAPTION_MAX_LENGTH) {
       throw new InstagramWriteServiceError(
@@ -1091,6 +1182,7 @@ export class InstagramWriteService {
 
       const userApproved = await this.authorizeInMainProcess({
         action: "schedule_post",
+        accountUsername: expectedUsername,
         caption,
         location,
         mediaCount: validatedMedia.length,
@@ -1160,6 +1252,7 @@ export class InstagramWriteService {
     // Immediate create_post (single image or carousel)
     const userApproved = await this.authorizeInMainProcess({
       action: "create_post",
+      accountUsername: expectedUsername,
       caption,
       location,
       mediaCount: validatedMedia.length,
@@ -1179,6 +1272,7 @@ export class InstagramWriteService {
       caption,
       altTexts: validatedMedia.map((m) => m.altText),
       location,
+      expectedUsername,
       signal,
     })
 
@@ -1199,6 +1293,7 @@ export type InstagramWriteIpcResult =
   | { ok: true; posts: InstagramScheduledPostSummary[] }
   | { ok: true; post: InstagramScheduledPostSummary }
   | { ok: true; files: InstagramPickedMediaFile[] }
+  | { ok: true; enabled: boolean }
   | { ok: false; code: InstagramWriteServiceErrorCode; message?: string }
 
 export interface RegisterInstagramWriteServiceOptions {
@@ -1215,14 +1310,10 @@ export function registerInstagramWriteService(
   options: RegisterInstagramWriteServiceOptions
 ): InstagramWriteService {
   const baseDir = path.join(app.getPath("userData"), INSTAGRAM_LOCAL_DIR)
-  const home = os.homedir()
-  const allowedMediaRoots = [
-    baseDir,
-    path.join(home, "Downloads"),
-    path.join(home, "Desktop"),
-    path.join(home, "Pictures"),
-    path.join(home, "Documents"),
-  ]
+  // Confine directory roots strictly to Ditto's own staged userData root; every
+  // user image must be explicitly granted via the main-process native OS file
+  // picker (`allowPickedPath`), never via blanket home-directory roots.
+  const allowedMediaRoots = [baseDir]
 
   const confirmWriteAction = async (
     summary: InstagramWriteConfirmationSummary
@@ -1266,6 +1357,9 @@ export function registerInstagramWriteService(
     ),
     scheduleStore: new FileInstagramScheduleStore(baseDir, options.logError),
     allowedMediaRoots,
+    // Fail-closed kill switch: scheduler remains paused until the renderer
+    // confirms both `instagram_local_auth` and `instagram_write_tools` are ON.
+    initialFeatureEnabled: false,
     onScheduleChange: emitScheduleUpdate,
     logError: options.logError,
   })
@@ -1323,6 +1417,10 @@ export function registerInstagramWriteService(
             const id = typeof payload === "string" ? payload : ""
             const post = await service.publishScheduledNow(id)
             return { ok: true, post }
+          }
+          case "set-feature-enabled": {
+            service.setFeatureEnabled(payload === true)
+            return { ok: true, enabled: service.isFeatureEnabled() }
           }
           case "pick-media-files": {
             const parent = options.getParentWindow?.() ?? null

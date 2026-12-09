@@ -1660,6 +1660,7 @@ export type DesktopInstagramScheduledPostStatus =
   | "publishing"
   | "published"
   | "failed"
+  | "uncertain"
   | "cancelled"
   | "missed"
 
@@ -1721,6 +1722,12 @@ export interface DittoDesktopInstagramWriteAPI {
   >
   pickMediaFiles?(): Promise<
     | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
+  setFeatureEnabled?(
+    enabled: boolean
+  ): Promise<
+    | { ok: true; enabled: boolean }
     | { ok: false; code: string; message?: string }
   >
   onScheduleChange?(

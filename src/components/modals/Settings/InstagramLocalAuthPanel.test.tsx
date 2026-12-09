@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@solidjs/testing-library"
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const featureState = { enabled: true }
@@ -11,6 +11,7 @@ import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
 
 describe("InstagramLocalAuthPanel", () => {
   afterEach(() => {
+    cleanup()
     featureState.enabled = true
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
   })
@@ -84,5 +85,56 @@ describe("InstagramLocalAuthPanel", () => {
       expect(screen.getByTestId("instagram-scheduled-posts-list")).toBeTruthy()
       expect(screen.getByText("Carousel launch tomorrow")).toBeTruthy()
     })
+  })
+
+  it("hides Publish now for uncertain posts and still exposes Cancel when flag is turned off with queued posts", async () => {
+    featureState.enabled = false
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      instagramWrite: {
+        execute: vi.fn(),
+        listScheduled: vi.fn(async () => ({
+          ok: true,
+          posts: [
+            {
+              id: "ig_sched_uncertain",
+              proposalId: "p-u",
+              status: "uncertain",
+              scheduledFor: "2026-12-10T15:00:00.000Z",
+              caption: "May already be posted",
+              mediaCount: 1,
+              mediaNames: ["a.jpg"],
+              isCarousel: false,
+              createdAt: "2026-12-09T14:00:00.000Z",
+              updatedAt: "2026-12-09T14:00:00.000Z",
+              errorMessage: "Check Instagram directly before trying again.",
+            },
+            {
+              id: "ig_sched_paused",
+              proposalId: "p-p",
+              status: "scheduled",
+              scheduledFor: "2026-12-11T15:00:00.000Z",
+              caption: "Paused while flag is off",
+              mediaCount: 1,
+              mediaNames: ["b.jpg"],
+              isCarousel: false,
+              createdAt: "2026-12-09T14:00:00.000Z",
+              updatedAt: "2026-12-09T14:00:00.000Z",
+            },
+          ],
+        })),
+        onScheduleChange: () => () => undefined,
+      },
+    }
+
+    render(() => <InstagramLocalAuthPanel />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId("instagram-scheduled-posts-list")).toBeTruthy()
+      expect(screen.getByText("May already be posted")).toBeTruthy()
+      expect(screen.getByText("Paused while flag is off")).toBeTruthy()
+    })
+    expect(screen.queryByRole("button", { name: /Publish now/i })).toBeNull()
+    expect(screen.getByRole("button", { name: /Dismiss/i })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Cancel/i })).toBeTruthy()
   })
 })

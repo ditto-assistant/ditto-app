@@ -421,4 +421,74 @@ describe("InstagramCdpDriver", () => {
       "detach:sess-2",
     ])
   })
+
+  it("refuses with account_mismatch before upload or Share when the live Instagram account differs from expectedUsername", async () => {
+    const methods: string[] = []
+    const runtime = createMockRuntime(async (method) => {
+      methods.push(method)
+      if (method === "Target.getTargets") {
+        return {
+          targetInfos: [
+            {
+              targetId: "ig-tab-1",
+              type: "page",
+              url: "https://www.instagram.com/",
+            },
+          ],
+        }
+      }
+      if (method === "Target.attachToTarget") return { sessionId: "sess-mm" }
+      if (method === "Runtime.evaluate") {
+        return {
+          result: {
+            value: {
+              signedIn: true,
+              onLoginOrChallenge: false,
+              username: "personal.account",
+              displayName: "Personal",
+              currentUrl: "https://www.instagram.com/",
+            },
+          },
+        }
+      }
+      return {}
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+    })
+
+    const onBeforeShareClick = vi.fn()
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/brand.jpg"],
+        caption: "Brand launch",
+        expectedUsername: "brand.account",
+        onBeforeShareClick,
+      })
+    ).rejects.toMatchObject({ code: "account_mismatch" })
+
+    expect(methods).not.toContain("DOM.setFileInputFiles")
+    expect(methods).not.toContain("Input.insertText")
+    expect(onBeforeShareClick).not.toHaveBeenCalled()
+
+    // Also confirm clearOriginSession clears both www.instagram.com and instagram.com.
+    const clearedOrigins: string[] = []
+    const clearRuntime = createMockRuntime(async (method, params) => {
+      if (method === "Storage.clearDataForOrigin") {
+        clearedOrigins.push(String(params?.origin ?? ""))
+      }
+      return {}
+    })
+    const clearDriver = new InstagramCdpDriver({
+      getRuntime: () => clearRuntime,
+    })
+    expect(await clearDriver.clearOriginSession()).toBe(true)
+    expect(clearedOrigins).toEqual([
+      "https://www.instagram.com",
+      "https://instagram.com",
+    ])
+  })
 })

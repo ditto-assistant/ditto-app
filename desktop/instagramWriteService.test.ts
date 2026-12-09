@@ -643,4 +643,109 @@ describe("InstagramWriteService", () => {
       readdirSync(badDir).filter((name) => name.endsWith(".tmp"))
     ).toHaveLength(0)
   })
+
+  it("passes expectedUsername, marks post-dispatch & mid-publish crash failures as uncertain (not one-click retriable), and respects the feature kill switch", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "photo.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    let currentNow = Date.parse("2026-12-09T14:00:00.000Z")
+    const receivedExpectedUsernames: Array<string | undefined> = []
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        receivedExpectedUsernames.push(input.expectedUsername)
+        // Simulate failure AFTER Share click (post-dispatch)
+        input.onBeforeShareClick?.()
+        throw new Error("Connection lost after Share click")
+      }),
+    }
+
+    const scheduleStore = new FileInstagramScheduleStore(dir)
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore,
+      allowedMediaRoots: [dir],
+      initialFeatureEnabled: false,
+      now: () => currentNow,
+    })
+
+    // 1. Kill switch starts fail-closed: scheduling & posting are refused while disabled.
+    await expect(
+      service.execute({
+        proposalId: "prop-disabled-1",
+        action: "create_post",
+        caption: "Blocked while disabled",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "feature_disabled" })
+
+    // Enable feature flags via kill-switch sync.
+    service.setFeatureEnabled(true)
+    const sched = await service.execute({
+      proposalId: "prop-uncertain-1",
+      action: "schedule_post",
+      caption: "Uncertain post",
+      scheduledFor: "2026-12-09T14:05:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+
+    // Flip kill switch OFF before due time: runDueScheduledPosts must NOT fire.
+    service.setFeatureEnabled(false)
+    currentNow = Date.parse("2026-12-09T14:05:05.000Z")
+    await service.runDueScheduledPosts()
+    expect(publisher.publishPost).not.toHaveBeenCalled()
+    expect(service.listScheduledPosts()[0].status).toBe("scheduled")
+
+    // Re-enable and fire: post-dispatch error becomes status "uncertain" (NOT "failed")
+    // and passes the approved expectedUsername ("studio.ditto").
+    service.setFeatureEnabled(true)
+    await service.runDueScheduledPosts()
+    expect(receivedExpectedUsernames).toEqual(["studio.ditto"])
+    expect(service.listScheduledPosts()[0].status).toBe("uncertain")
+
+    // One-click publishScheduledNow MUST refuse "uncertain" posts to avoid double-posting.
+    await expect(
+      service.publishScheduledNow(sched.scheduledPostId!)
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+
+    // Cancelling/dismissing STILL works even if flags are flipped off again.
+    service.setFeatureEnabled(false)
+    const dismissed = await service.cancelScheduledPost(
+      sched.scheduledPostId!,
+      { skipConfirm: true }
+    )
+    expect(dismissed.status).toBe("cancelled")
+
+    // Crash mid-"publishing" on restart also transitions to "uncertain", not "failed".
+    service.setFeatureEnabled(true)
+    const img2 = join(dir, "photo2.jpg")
+    writeFileSync(img2, SAMPLE_JPEG)
+    const sched2 = await service.execute({
+      proposalId: "prop-crash-publishing",
+      action: "schedule_post",
+      caption: "Crash mid publish",
+      scheduledFor: "2026-12-09T14:20:00.000Z",
+      mediaFiles: [{ filePath: img2 }],
+    })
+    const stored = scheduleStore.get(sched2.scheduledPostId!)!
+    scheduleStore.upsert({ ...stored, status: "publishing" })
+    service.shutdown()
+
+    const restarted = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore: new FileInstagramScheduleStore(dir),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-09T14:21:00.000Z"),
+    })
+    restarted.startScheduler()
+    const recovered = restarted
+      .listScheduledPosts()
+      .find((p) => p.id === sched2.scheduledPostId)
+    expect(recovered?.status).toBe("uncertain")
+    restarted.shutdown()
+  })
 })

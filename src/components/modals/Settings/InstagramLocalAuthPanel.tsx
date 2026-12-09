@@ -41,6 +41,9 @@ import type { DesktopInstagramScheduledPost } from "@/types/desktop"
 
 export interface InstagramLocalAuthPanelProps {
   readonly onStatusChange?: (status: InstagramLocalStatus | null) => void
+  readonly onScheduledPostsChange?: (
+    posts: readonly DesktopInstagramScheduledPost[]
+  ) => void
 }
 
 function errorMessageForCode(code: string, t: TranslateFn): string {
@@ -123,7 +126,10 @@ export const InstagramLocalAuthPanel: Component<
     if (!writeAdapter.listScheduled) return
     try {
       const res = await writeAdapter.listScheduled()
-      if (res.ok) setScheduledPosts(res.posts)
+      if (res.ok) {
+        setScheduledPosts(res.posts)
+        props.onScheduledPostsChange?.(res.posts)
+      }
     } catch {
       // Best-effort.
     }
@@ -132,8 +138,8 @@ export const InstagramLocalAuthPanel: Component<
   const refreshStatus = async (enabled: boolean) => {
     if (!enabled) {
       setStatus(null)
-      setScheduledPosts([])
       props.onStatusChange?.(null)
+      await refreshScheduled()
       return
     }
     setLoading(true)
@@ -157,15 +163,16 @@ export const InstagramLocalAuthPanel: Component<
   createEffect(flagEnabled, (enabled) => {
     if (!enabled) {
       setStatus(null)
-      setScheduledPosts([])
       setErrorMessage(null)
       setNoticeMessage(null)
       props.onStatusChange?.(null)
-      return
+      void refreshScheduled()
+    } else {
+      void refreshStatus(true)
     }
-    void refreshStatus(true)
     const unsub = writeAdapter.onScheduleChange?.((posts) => {
       setScheduledPosts(posts)
+      props.onScheduledPostsChange?.(posts)
     })
     return () => {
       unsub?.()
@@ -307,9 +314,19 @@ export const InstagramLocalAuthPanel: Component<
     }
   }
 
+  const hasVisibleScheduled = createMemo(() => scheduledPosts().length > 0)
+
   return (
-    <Show when={flagEnabled()}>
+    <Show when={flagEnabled() || hasVisibleScheduled()}>
       <div class="space-y-4" data-testid="instagram-local-auth-panel">
+        <Show when={!flagEnabled() && hasVisibleScheduled()}>
+          <div class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+            <T>
+              Local Instagram posting is currently disabled. Queued posts are
+              paused and will not publish; you can cancel them below.
+            </T>
+          </div>
+        </Show>
         <div class="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
           <Lock class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <div class="space-y-1 text-xs text-muted-foreground">
@@ -524,7 +541,7 @@ export const InstagramLocalAuthPanel: Component<
                         <p class="text-muted-foreground">
                           {current().userPresenceSupported
                             ? t(
-                                "Prompt hardware-backed user presence before mutating Instagram actions."
+                                "Prompt hardware-backed user presence before mutating Instagram actions. Scheduled posts also require Touch ID at publish time — unattended posts will wait or fail if you are away from this computer."
                               )
                             : t(
                                 "Touch ID hardware presence is not available on this device."
@@ -545,110 +562,6 @@ export const InstagramLocalAuthPanel: Component<
                       />
                     </div>
                   </div>
-                </div>
-              </Show>
-
-              <Show when={scheduledPosts().length > 0}>
-                <div
-                  class="space-y-2"
-                  data-testid="instagram-scheduled-posts-list"
-                >
-                  <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                    <CalendarClock class="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>
-                      <T>Scheduled Instagram posts</T>
-                    </span>
-                  </div>
-                  <ul class="space-y-2">
-                    <For each={scheduledPosts()}>
-                      {(post) => (
-                        <li class="rounded-lg border border-border/80 bg-background p-3 text-xs">
-                          <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                              <Badge variant="secondary" class="text-[10px]">
-                                {post.isCarousel
-                                  ? t("Carousel ({{count}} images)", {
-                                      count: post.mediaCount,
-                                    })
-                                  : t("Single image")}
-                              </Badge>
-                              <Badge variant="outline" class="text-[10px]">
-                                {post.status}
-                              </Badge>
-                              <span class="text-muted-foreground">
-                                {formatScheduledTime(
-                                  post.scheduledFor,
-                                  post.timezone
-                                )}
-                              </span>
-                            </div>
-                            <Show
-                              when={
-                                post.status === "scheduled" ||
-                                post.status === "missed" ||
-                                post.status === "failed"
-                              }
-                            >
-                              <div class="flex items-center gap-1.5">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  class="h-6 gap-1 px-2 text-[11px]"
-                                  disabled={busyScheduleId() === post.id}
-                                  onClick={() =>
-                                    void handlePublishScheduledNow(post.id)
-                                  }
-                                >
-                                  <Send class="h-3 w-3" />
-                                  <T>Publish now</T>
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  class="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-destructive"
-                                  disabled={busyScheduleId() === post.id}
-                                  onClick={() =>
-                                    void handleCancelSchedule(post.id)
-                                  }
-                                >
-                                  <X class="h-3 w-3" />
-                                  <T>Cancel</T>
-                                </Button>
-                              </div>
-                            </Show>
-                          </div>
-                          <Show when={post.caption}>
-                            <p class="mt-1.5 line-clamp-2 text-foreground">
-                              {post.caption}
-                            </p>
-                          </Show>
-                          <Show when={post.errorMessage}>
-                            <p class="mt-1 text-destructive">
-                              {post.errorMessage}
-                            </p>
-                          </Show>
-                          <Show
-                            when={
-                              post.status === "published" &&
-                              isSafeInstagramWebUrl(post.postUrl)
-                            }
-                          >
-                            <a
-                              href={post.postUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="mt-1.5 inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                            >
-                              <ExternalLink class="h-3 w-3" />
-                              <T>Open on Instagram</T>
-                            </a>
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
                 </div>
               </Show>
 
@@ -684,6 +597,117 @@ export const InstagramLocalAuthPanel: Component<
               </div>
             </>
           )}
+        </Show>
+
+        <Show when={scheduledPosts().length > 0}>
+          <div class="space-y-2" data-testid="instagram-scheduled-posts-list">
+            <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+              <CalendarClock class="h-3.5 w-3.5 text-muted-foreground" />
+              <span>
+                <T>Scheduled Instagram posts</T>
+              </span>
+            </div>
+            <ul class="space-y-2">
+              <For each={scheduledPosts()}>
+                {(post) => (
+                  <li class="rounded-lg border border-border/80 bg-background p-3 text-xs">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="secondary" class="text-[10px]">
+                          {post.isCarousel
+                            ? t("Carousel ({{count}} images)", {
+                                count: post.mediaCount,
+                              })
+                            : t("Single image")}
+                        </Badge>
+                        <Badge variant="outline" class="text-[10px]">
+                          {post.status}
+                        </Badge>
+                        <span class="text-muted-foreground">
+                          {formatScheduledTime(
+                            post.scheduledFor,
+                            post.timezone
+                          )}
+                        </span>
+                      </div>
+                      <Show
+                        when={
+                          post.status === "scheduled" ||
+                          post.status === "missed" ||
+                          post.status === "failed" ||
+                          post.status === "uncertain"
+                        }
+                      >
+                        <div class="flex items-center gap-1.5">
+                          <Show
+                            when={
+                              flagEnabled() &&
+                              (post.status === "scheduled" ||
+                                post.status === "missed" ||
+                                post.status === "failed")
+                            }
+                          >
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              class="h-6 gap-1 px-2 text-[11px]"
+                              disabled={busyScheduleId() === post.id}
+                              onClick={() =>
+                                void handlePublishScheduledNow(post.id)
+                              }
+                            >
+                              <Send class="h-3 w-3" />
+                              <T>Publish now</T>
+                            </Button>
+                          </Show>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                            disabled={busyScheduleId() === post.id}
+                            onClick={() => void handleCancelSchedule(post.id)}
+                          >
+                            <X class="h-3 w-3" />
+                            {post.status === "uncertain" ? (
+                              <T>Dismiss</T>
+                            ) : (
+                              <T>Cancel</T>
+                            )}
+                          </Button>
+                        </div>
+                      </Show>
+                    </div>
+                    <Show when={post.caption}>
+                      <p class="mt-1.5 line-clamp-2 text-foreground">
+                        {post.caption}
+                      </p>
+                    </Show>
+                    <Show when={post.errorMessage}>
+                      <p class="mt-1 text-destructive">{post.errorMessage}</p>
+                    </Show>
+                    <Show
+                      when={
+                        post.status === "published" &&
+                        isSafeInstagramWebUrl(post.postUrl)
+                      }
+                    >
+                      <a
+                        href={post.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="mt-1.5 inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        <ExternalLink class="h-3 w-3" />
+                        <T>Open on Instagram</T>
+                      </a>
+                    </Show>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
         </Show>
       </div>
     </Show>

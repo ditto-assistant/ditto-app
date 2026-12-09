@@ -36,6 +36,7 @@ export type InstagramCdpErrorCode =
   | "browser_unavailable"
   | "not_connected"
   | "session_expired"
+  | "account_mismatch"
   | "composer_unavailable"
   | "upload_failed"
   | "share_timeout"
@@ -65,6 +66,8 @@ export interface InstagramPublishPostInput {
   readonly caption: string
   readonly altTexts?: readonly (string | undefined)[]
   readonly location?: string
+  readonly expectedUsername?: string
+  readonly onBeforeShareClick?: () => void
   readonly signal?: AbortSignal
 }
 
@@ -190,8 +193,12 @@ const PROBE_SESSION_EXPRESSION = `(() => {
   ]);
   let username = "";
   let displayName = "";
-  const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"], [role="navigation"] a[href^="/"], a[href^="/"]'));
+  // Restrict to primary navigation/header chrome so home-feed stories and
+  // suggested-account avatars inside <main> / <article> can never spoof the
+  // signed-in viewer's handle.
+  const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"], [role="navigation"] a[href^="/"], header a[href^="/"]'));
   for (const link of navLinks) {
+    if (link.closest('main, article, [role="main"]')) continue;
     const hrefAttr = (link.getAttribute("href") || "").trim();
     const match = /^\\/([A-Za-z0-9._]{1,30})\\/?$/.exec(hrefAttr);
     if (!match) continue;
@@ -629,23 +636,28 @@ export class InstagramCdpDriver {
   }
 
   /**
-   * Clears `https://www.instagram.com` site data inside the local Chrome
-   * profile when disconnecting so the session is signed out cleanly.
+   * Clears `https://www.instagram.com` and `https://instagram.com` site data
+   * inside the local Chrome profile when disconnecting so the session is
+   * signed out cleanly.
    */
   async clearOriginSession(): Promise<boolean> {
     const runtime = this.getRuntime()
     if (!runtime || typeof runtime.sendCdp !== "function") return false
     const status = runtime.status() as { running?: boolean } | null
     if (!status?.running) return false
-    try {
-      await runtime.sendCdp("Storage.clearDataForOrigin", {
-        origin: INSTAGRAM_WEB_ORIGIN,
-        storageTypes: "all",
-      })
-      return true
-    } catch {
-      return false
+    let clearedAny = false
+    for (const origin of [INSTAGRAM_WEB_ORIGIN, "https://instagram.com"]) {
+      try {
+        await runtime.sendCdp("Storage.clearDataForOrigin", {
+          origin,
+          storageTypes: "all",
+        })
+        clearedAny = true
+      } catch {
+        // Continue attempting the remaining origin.
+      }
     }
+    return clearedAny
   }
 
   /**
@@ -713,6 +725,21 @@ export class InstagramCdpDriver {
           "session_expired",
           "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
         )
+      }
+
+      if (input.expectedUsername !== undefined) {
+        const expected = normalizeInstagramUsername(input.expectedUsername)
+        const live = normalizeInstagramUsername(
+          typeof probe.username === "string" ? probe.username : ""
+        )
+        if (!expected || !live || live !== expected) {
+          throw new InstagramCdpError(
+            "account_mismatch",
+            live && expected
+              ? `Instagram in Ditto Desktop Chrome is signed in as @${live}, not the approved account @${expected}. Switch back to @${expected} or reconnect Instagram first.`
+              : "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
+          )
+        }
       }
 
       // 1. Open Create -> Post modal
@@ -821,6 +848,7 @@ export class InstagramCdpDriver {
       }
 
       // 5. Click "Share" and wait for confirmation
+      input.onBeforeShareClick?.()
       await this.waitAndClickDialogButton(session, "Share", input.signal)
 
       const shareDeadline = this.now() + this.shareTimeoutMs
