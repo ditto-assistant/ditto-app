@@ -17,10 +17,12 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import {
+  DISCORD_NATIVE_HTTPS_CALLBACK_URL,
   DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
   getDiscordRedirectUri,
   parseDiscordOAuthCallbackURL,
 } from "@/lib/discordOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 
 export function useDiscordStatus() {
   const { user } = useAuth()
@@ -272,6 +274,62 @@ export function useDiscordOAuth() {
     cleanupFlow = teardownWeb
   }
 
+  const connectDesktop = async (uid: string) => {
+    const oauthBridge = window.dittoDesktop?.oauth
+    if (!oauthBridge?.authorize) {
+      throw new Error("Desktop OAuth bridge is unavailable.")
+    }
+    const redirectUri = DISCORD_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
+
+    const result = await oauthBridge.authorize({
+      authorizationUrl: url,
+      redirectUri,
+    })
+    if (!result.ok) {
+      if (result.code !== "cancelled") {
+        toast.error(t(msg("Failed to start Discord sign-in")))
+      }
+      setIsConnecting(false)
+      return
+    }
+
+    const callback = parseDiscordOAuthCallbackURL(result.callbackUrl)
+    if (!callback) {
+      toast.error(t(msg("Discord sign-in failed: invalid callback")))
+      setIsConnecting(false)
+      return
+    }
+    if (callback.error) {
+      toast.error(
+        t(msg("Discord sign-in failed: {{error}}"), { error: callback.error })
+      )
+      setIsConnecting(false)
+      return
+    }
+    if (callback.state !== state) {
+      toast.error(t(msg("Discord sign-in failed: invalid OAuth state")))
+      setIsConnecting(false)
+      return
+    }
+    if (!callback.code) {
+      toast.error(t(msg("Discord sign-in failed: missing authorization code")))
+      setIsConnecting(false)
+      return
+    }
+
+    try {
+      await exchangeDiscordCode(uid, callback.code, state, redirectUri)
+      invalidateDiscordQueries(uid)
+      toast.success(t(msg("Discord connected!")))
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to connect Discord"))
+      )
+    }
+    setIsConnecting(false)
+  }
+
   const connect = async () => {
     if (isConnecting()) return
 
@@ -285,6 +343,8 @@ export function useDiscordOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
+      } else if (isBundledDesktopOrigin()) {
+        await connectDesktop(uid)
       } else {
         await connectWeb(uid)
       }

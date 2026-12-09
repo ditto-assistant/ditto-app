@@ -190,7 +190,8 @@ export function wqReviewFromAnswers(answers: Record<string, unknown>) {
   }
   const lines = (key: string) =>
     str(key)
-      .split(/\n+|(?<=\.)\s+(?=[A-Z])/)
+      .replace(/\.\s+(?=[A-Z])/g, ".\n")
+      .split(/\n+/)
       .map((line) => line.trim())
       .filter(Boolean)
   const bullets = (items: string[]) => items.map((item) => `- ${item}`)

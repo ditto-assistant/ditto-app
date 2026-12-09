@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LocalConversation } from "./local-chat-model"
 import { setTestFlags } from "@/test/featureFlags"
@@ -1319,7 +1319,7 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
       expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
       expect(
-        surface.getByText("On-demand only (default — stays on this device)")
+        surface.getByText("On-demand only (default; stays on this device)")
       ).toBeTruthy()
       expect(
         surface.getByText("Vault-encrypted cloud memory (opt-in)")
@@ -2901,6 +2901,156 @@ describe("Google Messages unified sidebar list", () => {
         channelsBridge.chatSyncPaused = prevChatSyncPaused
         channelsBridge.chatSyncFailed = prevChatSyncFailed
       }
+    }
+  })
+
+  it("renders pre-hydrated Google Messages chats immediately through lazy-local-chats after preloadLocalChats", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-acct-1", displayName: "user@example.com" },
+    })
+    channelConversations.mockResolvedValue([
+      {
+        id: "conv-omar",
+        accountId: "gm-acct-1",
+        title: "Omar",
+        kind: "direct",
+        latestMessageAt: "2026-12-05T01:30:00.000Z",
+      },
+    ])
+    const { LocalChatRows: LazyLocalChatRows, preloadLocalChats } =
+      await import("./lazy-local-chats")
+    await Promise.all([refreshChannel("googlemessages"), preloadLocalChats()])
+
+    const view = render(() => (
+      <LazyLocalChatRows provider="googlemessages" showSetup />
+    ))
+    expect(view.getByText("Omar")).toBeTruthy()
+    expect(view.queryByText("Checking local chats…")).toBeNull()
+  })
+
+  it("clears loading and runs queued refreshes on the replacement bridge when the bridge swaps mid-flight", async () => {
+    const prevDesktop = window.dittoDesktop
+    try {
+      let resolveOldStatus!: (value: unknown) => void
+      const oldBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveOldStatus = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: oldBridge as never,
+      }
+
+      // Case 1: queued refresh on bridge swap must run against the new bridge.
+      const firstFlight = refreshChannel("googlemessages")
+      const queuedFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      const newBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn().mockResolvedValue({
+          connected: true,
+          configured: true,
+          user: { id: "gm-new", displayName: "new@example.com" },
+        }),
+        channelConversations: vi.fn().mockResolvedValue([
+          {
+            id: "conv-new",
+            accountId: "gm-new",
+            title: "Swapped Chat",
+            kind: "direct",
+          },
+        ]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: newBridge as never,
+      }
+
+      resolveOldStatus({ connected: false })
+      await Promise.all([firstFlight, queuedFlight])
+
+      await waitFor(() => {
+        expect(newBridge.channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(newBridge.channelConversations).toHaveBeenCalledWith(
+          "googlemessages"
+        )
+        expect(channels().googlemessages?.loading).toBe(false)
+        expect(channels().googlemessages?.rows.map((r) => r.title)).toEqual([
+          "Swapped Chat",
+        ])
+      })
+
+      // Case 2: bridge swap without a queued or replacement refresh still clears loading,
+      // and a stale flight never clears a newer bridge flight's loading flag.
+      let resolveStale!: (value: unknown) => void
+      const staleBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveStale = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: staleBridge as never,
+      }
+      const staleFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      let resolveReplacement!: (value: unknown) => void
+      const replacementBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveReplacement = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: replacementBridge as never,
+      }
+      const replacementFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      resolveStale({ connected: false })
+      await staleFlight
+      flush()
+      // Stale flight must not clear the newer bridge's loading state.
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      // Swapping bridge away with no newer flight clears loading once replacement finishes.
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: {
+          ...prevDesktop!.channels,
+          channelStatus: vi.fn().mockResolvedValue({ connected: false }),
+          channelConversations: vi.fn().mockResolvedValue([]),
+        } as never,
+      }
+      resolveReplacement({ connected: false })
+      await replacementFlight
+      flush()
+      expect(channels().googlemessages?.loading).toBe(false)
+    } finally {
+      window.dittoDesktop = prevDesktop
     }
   })
 })

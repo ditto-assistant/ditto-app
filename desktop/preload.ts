@@ -6,21 +6,39 @@ import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
 import { computerKillSwitchPreload } from "./preloadComputerKillSwitch"
 import { computerPermissionsPreload } from "./preloadComputerPermissions"
+import { computerRelayPreload } from "./preloadComputerRelay"
 import { edgeNodePreload } from "./preloadEdgeNode"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
+import { localBrowserPreload } from "./preloadLocalBrowser"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
+import { plaidLocalPreload } from "./preloadPlaidLocal"
+import { xLocalAuthPreload } from "./preloadXLocalAuth"
+import { xWritePreload } from "./preloadXWrite"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
 type AuthSessionClearResult = { ok: true } | { error: string; ok: false }
 type SmokeHookResult = { ok: true } | { error: string; ok: false }
 
+declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
+
+const desktopReleaseChannel =
+  (typeof process !== "undefined"
+    ? (process.env?.DITTO_DESKTOP_RELEASE_CHANNEL ??
+      process.env?.DITTO_DESKTOP_CHANNEL)
+    : undefined) ||
+  (typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
+    ? __DITTO_DESKTOP_RELEASE_CHANNEL__
+    : "") ||
+  "production"
+
 const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  releaseChannel: desktopReleaseChannel,
   capabilities: capabilitiesBridge,
   identity: identityBridge,
   channels: {
@@ -257,6 +275,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   computerLocalPolicy: computerKillSwitchPreload,
   computerPermissions: computerPermissionsPreload,
+  computerRelay: computerRelayPreload,
+  localBrowser: localBrowserPreload,
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
@@ -265,6 +285,18 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),
   },
   securityKeyBridge: securityKeyBridgePreload,
+  plaidLocal: plaidLocalPreload,
+  oauth: {
+    authorize: (options: {
+      authorizationUrl: string
+      redirectUri: string
+      flowId?: string
+    }) => ipcRenderer.invoke("desktop:oauth-authorize", options),
+    cancel: (flowId?: string) =>
+      ipcRenderer.invoke("desktop:oauth-authorize-cancel", flowId),
+  },
+  xLocalAuth: xLocalAuthPreload,
+  xWrite: xWritePreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {

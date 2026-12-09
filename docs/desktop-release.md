@@ -5,6 +5,60 @@ builds are unaffected: desktop code only runs inside Electron, behind the
 `window.dittoDesktop` bridge, and desktop-only UI is loaded lazily behind that
 gate.
 
+## Bundled local UI architecture
+
+Packaged Desktop builds bundle the locally compiled Vite web renderer (`build/`
+-> `dist-renderer/` inside the code-signed `app.asar`) and serve it from the
+local privileged scheme `ditto-desktop://app` (`desktop/bundledRenderer.ts`).
+Packaged builds **never** load executable UI code from `https://assistant.heyditto.ai`
+or any other remote origin:
+
+- `protocol.registerSchemesAsPrivileged` registers `ditto-desktop` as a
+  `standard`, `secure`, `corsEnabled`, `supportFetchAPI`, `stream` scheme with
+  `allowServiceWorkers: false`, preserving SPA history routing (`@solidjs/router`),
+  WebCrypto (`crypto.subtle`), IndexedDB / `localStorage`, AudioWorklet, and
+  ONNX WASM while preventing service workers from shadowing signed bundle assets.
+- `desktop/security.ts` refuses all remote main-window URLs in packaged builds
+  and locks `isTrustedAppURL` / `trustedSender` strictly to the active local
+  desktop origin (`ditto-desktop://app`). Navigating the main window to a remote
+  web URL (including `https://assistant.heyditto.ai`) hands off to the system
+  browser instead of loading remote code into the privileged Electron window.
+- UI updates ship exclusively through code-signed Electron releases
+  (`electron-updater`), version-locked to the desktop main/preload bridge.
+- Unpackaged development (`bun run desktop:dev`) continues to hot-reload against
+  the local Vite dev server (`http://localhost:3000`), and packaged smoke/QA
+  harnesses can opt into a loopback fixture only when
+  `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true`.
+- Third-party OAuth connectors (Google Workspace, Slack, Discord, GitHub, and
+  chat history connectors) run in a hardened, preload-free Electron popup
+  (`desktop/oauthConnect.ts`, `desktop:oauth-authorize`) using registered
+  `https://assistant.heyditto.ai/...` callback URIs; Electron intercepts the
+  redirect in main before any remote callback page loads and returns the
+  callback URL to the bundled renderer.
+- WebAuthn passkeys bound to `rpId: heyditto.ai` cannot be created or asserted
+  from the local `ditto-desktop://app` origin, so Settings → Security keys and
+  passkey-gated purchase approvals direct Desktop users to `heyditto.ai` in
+  their browser (while hardware security key passthrough for cloud browser
+  sessions stays active via the native `ditto-security-key` helper).
+- **Origin cutover & upgrade behavior (explicit one-time sign-out)**: Moving
+  packaged builds from `https://assistant.heyditto.ai` to `ditto-desktop://app`
+  intentionally isolates browser origin storage without loading remote code
+  from `https://assistant.heyditto.ai`. Users auto-updating from a pre-bundled
+  remote-wrapped release are signed out once and do not carry over old-origin
+  browser drafts or web preferences; they sign back in once via **Sign in with
+  Ditto**. Device-level state stored under Electron `userData` (window bounds,
+  local coding workspace, device keys/identity, local channel/Plaid vaults, and
+  Computer Use policy) is preserved across the cutover, and all subsequent
+  bundled-to-bundled updates (`ditto-desktop://app` → `ditto-desktop://app`)
+  preserve browser storage intact.
+- **Firebase API key & build mode**: Production Firebase Auth REST calls from
+  `ditto-desktop://app` rely on the production key having no browser HTTP
+  referrer allowlist (`allowMissingBrowserRestrictions: true` in
+  `scripts/firebase-api-key-referrers.json`). `desktop:build:renderer` builds in
+  Vite production mode by default (matching signed production releases in
+  `desktop-release.yml`); non-production builds must supply matching Vite mode
+  and `VITE_FIREBASE_*` settings explicitly.
+
 ## Build locally
 
 ```sh
@@ -12,11 +66,12 @@ bun run desktop:pack   # unpacked Ditto.app for smokes (release/desktop/mac-arm6
 bun run desktop:dist   # Apple silicon DMG + ZIP (release/desktop)
 ```
 
-`desktop:build` needs Go 1.25 or newer, because the channel helpers pin
-`GOTOOLCHAIN=local`. Both commands package from an immutable snapshot
-(`scripts/stage-desktop-package.mjs`). Only the bundled desktop runtime and
-helpers go into the app, never the web app's `node_modules`, which keeps the
-DMG near 125 MB.
+`desktop:build` builds the Vite web renderer (`bun run desktop:build:renderer`),
+the Electron main/preload bundles, and the native desktop helpers (Go 1.25 or
+newer, because the channel helpers pin `GOTOOLCHAIN=local`). Both commands
+package from an immutable snapshot (`scripts/stage-desktop-package.mjs`),
+staging `build/` into `dist-renderer/` (excluding web-only PWA service worker
+scripts and iOS splash screens) without the web app's `node_modules`.
 
 `desktop:dist` signs and notarizes only when credentials are in the
 environment:
@@ -30,16 +85,23 @@ environment:
 Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`
 for the Electron app and helpers, and `desktop/entitlements.sidecar.plist` (an
 empty hardened-runtime plist with library validation left enabled) for
-`Ditto Computer Use.app` and every bundled native sidecar under
-`Contents/Resources/channel-sidecars/`. `scripts/desktop/sign-mac.cjs` signs,
-notarizes, and staples `Ditto Computer Use.app` (bundle identifier
-`ai.heyditto.computer-use`, team `HS4W876DT9`) before sealing `Ditto.app`, so
-the helper keeps its own stapled notarization ticket and stable designated
-requirement when copied outside the app bundle for TCC persistence across
-updates (DITTO-3255).
+`Ditto Computer Use.app`, `Ditto Browser.app`, and every bundled native sidecar
+under `Contents/Resources/channel-sidecars/`. `scripts/desktop/sign-mac.cjs`
+signs, notarizes, and staples `Ditto Computer Use.app` (bundle identifier
+`ai.heyditto.computer-use`, team `HS4W876DT9`) and `Ditto Browser.app` (bundle
+identifier `ai.heyditto.browser`, team `HS4W876DT9`, DITTO-3617) before sealing
+`Ditto.app`, so each embedded app keeps its own stapled notarization ticket and
+stable designated requirement when copied outside the app bundle (TCC
+persistence for `Ditto Computer Use.app`, or user-triggered `/Applications`
+install for `Ditto Browser.app`; DITTO-3255, DITTO-3617).
 
 The DMG is signed, notarized and stapled as well as the app inside it
-(`scripts/desktop/notarize-dmg.mjs`). The DMG is the file people download, and
+(`scripts/desktop/notarize-dmg.mjs`). The DMG uses LZFSE compression (`ULFO`),
+a badged macOS volume icon (`public/icons/desktop/icon.icns`, generated with
+macOS HIG squircle geometry via `bun run generate:desktop-icons`), and a Retina
+`660×400` (`1320×800` `@2x`) Tide Light brand-kit background generated from
+`public/assets/brand-kit/` via `bun run generate:desktop-dmg-assets` into
+`desktop/installer/`. The DMG is the file people download, and
 Gatekeeper assesses that quarantined disk image before anyone reaches the app.
 An unsigned DMG is refused with "Apple could not verify … is free of malware"
 even when the app inside is notarized (DITTO-2435). Check a DMG with

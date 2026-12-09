@@ -10,25 +10,27 @@ import {
   isAuthPopupNavigationURL,
   isAuthPopupURL,
   isConnectionPopupNavigationURL,
+  isDesktopClipboardReadConsentRequest,
   isDiscordCaptchaNavigationURL,
   isTrustedAppURL,
+  isXSignInNavigationURL,
+  isXSignInPopupURL,
   resolveDesktopAppURL,
-  isDesktopClipboardReadConsentRequest,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   shouldInjectDesktopContentSecurityPolicy,
   withDesktopContentSecurityPolicy,
 } from "./security"
 
-const hostedOrigin = "https://assistant.heyditto.ai"
+const bundledOrigin = "ditto-desktop://app"
 
 describe("desktop security policy", () => {
-  it("defaults packaged builds to the hosted Ditto app", () => {
+  it("defaults packaged builds to the local bundled Ditto app", () => {
     expect(
       resolveDesktopAppURL({
         isPackaged: true,
       }).toString()
-    ).toBe("https://assistant.heyditto.ai/")
+    ).toBe("ditto-desktop://app/")
   })
 
   it("defaults development builds to the local Vite server", () => {
@@ -39,64 +41,87 @@ describe("desktop security policy", () => {
     ).toBe("http://localhost:3000/")
   })
 
-  it("allows an explicit desktop URL override", () => {
-    expect(
-      resolveDesktopAppURL({
-        isPackaged: true,
-        runtimeOverride: "https://staging-app.heyditto.ai",
-      }).toString()
-    ).toBe("https://staging-app.heyditto.ai/")
+  it("refuses remote main-window URLs in packaged builds", () => {
+    for (const remoteURL of [
+      "https://assistant.heyditto.ai",
+      "https://app.heyditto.ai",
+      "https://staging-app.heyditto.ai",
+      "https://ditto-app-dev.web.app",
+      "https://example.com",
+    ]) {
+      expect(
+        resolveDesktopAppURL({
+          isPackaged: true,
+          runtimeOverride: remoteURL,
+        }).toString(),
+        remoteURL
+      ).toBe("ditto-desktop://app/")
+      expect(
+        resolveDesktopAppURL({
+          buildOverride: remoteURL,
+          isPackaged: true,
+        }).toString(),
+        remoteURL
+      ).toBe("ditto-desktop://app/")
+    }
   })
 
-  it("rejects desktop URL overrides outside trusted app and loopback origins", () => {
+  it("refuses loopback overrides in packaged builds unless smoke hooks opt in", () => {
     expect(
       resolveDesktopAppURL({
         isPackaged: true,
-        runtimeOverride: "https://example.com",
+        runtimeOverride: "http://127.0.0.1:4100",
       }).toString()
-    ).toBe("https://assistant.heyditto.ai/")
+    ).toBe("ditto-desktop://app/")
+    expect(
+      resolveDesktopAppURL({
+        allowLoopbackOverride: true,
+        isPackaged: true,
+        runtimeOverride: "http://127.0.0.1:4100",
+      }).toString()
+    ).toBe("http://127.0.0.1:4100/")
+    // Even with smoke hooks enabled, remote URLs stay refused in packaged builds.
+    expect(
+      resolveDesktopAppURL({
+        allowLoopbackOverride: true,
+        isPackaged: true,
+        runtimeOverride: "https://assistant.heyditto.ai",
+      }).toString()
+    ).toBe("ditto-desktop://app/")
+  })
+
+  it("rejects file and remote URLs in unpackaged development builds", () => {
     expect(
       resolveDesktopAppURL({
         buildOverride: "file:///tmp/ditto.html",
         isPackaged: false,
       }).toString()
     ).toBe("http://localhost:3000/")
+    expect(
+      resolveDesktopAppURL({
+        isPackaged: false,
+        runtimeOverride: "https://assistant.heyditto.ai",
+      }).toString()
+    ).toBe("http://localhost:3000/")
   })
 
-  it("uses a build-time desktop URL when no runtime override is present", () => {
-    expect(
-      resolveDesktopAppURL({
-        buildOverride: "https://app.heyditto.ai",
-        isPackaged: true,
-      }).toString()
-    ).toBe("https://app.heyditto.ai/")
-  })
-
-  it("uses a packaged release channel when no explicit URL is present", () => {
-    expect(
-      resolveDesktopAppURL({
-        isPackaged: true,
-        releaseChannel: "production",
-      }).toString()
-    ).toBe("https://assistant.heyditto.ai/")
-    expect(
-      resolveDesktopAppURL({
-        isPackaged: true,
-        releaseChannel: "staging",
-      }).toString()
-    ).toBe("https://staging-app.heyditto.ai/")
-    expect(
-      resolveDesktopAppURL({
-        isPackaged: true,
-        releaseChannel: "dev",
-      }).toString()
-    ).toBe("https://ditto-app-dev.web.app/")
-    expect(
-      resolveDesktopAppURL({
-        isPackaged: true,
-        releaseChannel: " STAGING ",
-      }).toString()
-    ).toBe("https://staging-app.heyditto.ai/")
+  it("keeps packaged builds on the bundled local origin across release channels", () => {
+    for (const releaseChannel of [
+      "production",
+      "staging",
+      "dev",
+      " STAGING ",
+      "preview",
+      "development",
+    ]) {
+      expect(
+        resolveDesktopAppURL({
+          isPackaged: true,
+          releaseChannel,
+        }).toString(),
+        releaseChannel
+      ).toBe("ditto-desktop://app/")
+    }
   })
 
   it("ignores release channels for development builds without an explicit URL", () => {
@@ -108,123 +133,135 @@ describe("desktop security policy", () => {
     ).toBe("http://localhost:3000/")
   })
 
-  it("falls back from an unknown release channel to the packaged default", () => {
+  it("allows loopback and bundled overrides in unpackaged dev builds", () => {
     expect(
       resolveDesktopAppURL({
-        isPackaged: true,
-        releaseChannel: "preview",
+        buildOverride: "http://localhost:4100",
+        isPackaged: false,
+        runtimeOverride: "http://127.0.0.1:4200",
       }).toString()
-    ).toBe("https://assistant.heyditto.ai/")
+    ).toBe("http://127.0.0.1:4200/")
     expect(
       resolveDesktopAppURL({
-        isPackaged: true,
-        releaseChannel: "development",
+        isPackaged: false,
+        runtimeOverride: "ditto-desktop://app/",
       }).toString()
-    ).toBe("https://assistant.heyditto.ai/")
+    ).toBe("ditto-desktop://app/")
   })
 
-  it("prefers the runtime desktop URL over the build-time URL", () => {
+  it("falls back from an invalid runtime URL to a valid build-time loopback URL in dev", () => {
     expect(
       resolveDesktopAppURL({
-        buildOverride: "https://app.heyditto.ai",
-        isPackaged: true,
-        releaseChannel: "staging",
-        runtimeOverride: "http://127.0.0.1:4100",
-      }).toString()
-    ).toBe("http://127.0.0.1:4100/")
-  })
-
-  it("uses the release channel when the runtime desktop URL is empty", () => {
-    expect(
-      resolveDesktopAppURL({
-        buildOverride: "",
-        isPackaged: true,
-        releaseChannel: "staging",
-        runtimeOverride: "",
-      }).toString()
-    ).toBe("https://staging-app.heyditto.ai/")
-  })
-
-  it("falls back from an invalid runtime URL to a valid build-time URL", () => {
-    expect(
-      resolveDesktopAppURL({
-        buildOverride: "https://staging-app.heyditto.ai",
-        isPackaged: true,
+        buildOverride: "http://127.0.0.1:4173",
+        isPackaged: false,
         runtimeOverride: "https://example.com",
       }).toString()
-    ).toBe("https://staging-app.heyditto.ai/")
+    ).toBe("http://127.0.0.1:4173/")
   })
 
-  it("allows only trusted app and loopback URLs as wrapped desktop app URLs", () => {
+  it("allows only the bundled origin and opted-in loopback URLs as desktop app URLs", () => {
+    expect(isAllowedDesktopAppURL(new URL("ditto-desktop://app/"))).toBe(true)
+    expect(isAllowedDesktopAppURL(new URL("ditto-desktop://evil/"))).toBe(false)
     expect(
       isAllowedDesktopAppURL(new URL("https://assistant.heyditto.ai"))
-    ).toBe(true)
+    ).toBe(false)
     expect(isAllowedDesktopAppURL(new URL("https://app.heyditto.ai"))).toBe(
-      true
+      false
     )
-    expect(isAllowedDesktopAppURL(new URL("http://localhost:3000"))).toBe(true)
-    expect(isAllowedDesktopAppURL(new URL("http://127.0.0.1:4100"))).toBe(true)
+    expect(
+      isAllowedDesktopAppURL(new URL("http://localhost:3000"), {
+        isPackaged: true,
+      })
+    ).toBe(false)
+    expect(
+      isAllowedDesktopAppURL(new URL("http://localhost:3000"), {
+        allowLoopbackOverride: true,
+        isPackaged: true,
+      })
+    ).toBe(true)
+    expect(
+      isAllowedDesktopAppURL(new URL("http://127.0.0.1:4100"), {
+        isPackaged: false,
+      })
+    ).toBe(true)
     expect(isAllowedDesktopAppURL(new URL("https://example.com"))).toBe(false)
     expect(isAllowedDesktopAppURL(new URL("http://app.heyditto.ai"))).toBe(
       false
     )
   })
 
-  it("allows trusted app origins in the Electron window", () => {
-    expect(
-      isTrustedAppURL("https://assistant.heyditto.ai/chat", hostedOrigin)
-    ).toBe(true)
-    expect(isTrustedAppURL("https://app.heyditto.ai/chat", hostedOrigin)).toBe(
+  it("locks trusted app URLs strictly to the active desktop app origin", () => {
+    expect(isTrustedAppURL("ditto-desktop://app/chat", bundledOrigin)).toBe(
       true
     )
+    expect(isTrustedAppURL("ditto-desktop://app/settings", bundledOrigin)).toBe(
+      true
+    )
+    // Remote Ditto hosts must never be treated as trusted in-app origins when
+    // the desktop window runs from the local bundled scheme.
     expect(
-      isTrustedAppURL("https://staging-app.heyditto.ai/chat", hostedOrigin)
-    ).toBe(true)
+      isTrustedAppURL("https://assistant.heyditto.ai/chat", bundledOrigin)
+    ).toBe(false)
+    expect(isTrustedAppURL("https://app.heyditto.ai/chat", bundledOrigin)).toBe(
+      false
+    )
+    expect(
+      isTrustedAppURL("https://staging-app.heyditto.ai/chat", bundledOrigin)
+    ).toBe(false)
   })
 
   it("does not treat lookalike app domains as trusted app origins", () => {
+    expect(isTrustedAppURL("ditto-desktop://evil/chat", bundledOrigin)).toBe(
+      false
+    )
     expect(
       isTrustedAppURL(
         "https://assistant.heyditto.ai.evil.example",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(false)
-    expect(isTrustedAppURL("http://app.heyditto.ai/chat", hostedOrigin)).toBe(
+    expect(isTrustedAppURL("http://app.heyditto.ai/chat", bundledOrigin)).toBe(
       false
     )
+    expect(isTrustedAppURL("ditto-desktop://app/chat", "null")).toBe(false)
   })
 
   it("allows only HTTPS OAuth popup routes and app URLs", () => {
     expect(
       isAuthPopupURL(
         "https://accounts.google.com/o/oauth2/v2/auth",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://github.com/login/oauth/authorize", hostedOrigin)
+      isAuthPopupURL("https://github.com/login/oauth/authorize", bundledOrigin)
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://api.twitter.com/oauth/authenticate", hostedOrigin)
+      isAuthPopupURL(
+        "https://api.twitter.com/oauth/authenticate",
+        bundledOrigin
+      )
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://appleid.apple.com/auth/authorize", hostedOrigin)
+      isAuthPopupURL("https://appleid.apple.com/auth/authorize", bundledOrigin)
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://twitter.com/i/oauth2/authorize", hostedOrigin)
+      isAuthPopupURL("https://twitter.com/i/oauth2/authorize", bundledOrigin)
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://x.com/i/oauth2/authorize", hostedOrigin)
+      isAuthPopupURL("https://x.com/i/oauth2/authorize", bundledOrigin)
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://github.com/ditto-assistant", hostedOrigin)
+      isAuthPopupURL("https://github.com/ditto-assistant", bundledOrigin)
     ).toBe(false)
-    expect(isAuthPopupURL("https://github.com/login", hostedOrigin)).toBe(false)
+    expect(isAuthPopupURL("https://github.com/login", bundledOrigin)).toBe(
+      false
+    )
     expect(
-      isAuthPopupURL("https://accounts.google.com/profile", hostedOrigin)
+      isAuthPopupURL("https://accounts.google.com/profile", bundledOrigin)
     ).toBe(false)
     expect(
-      isAuthPopupURL("http://accounts.google.com/oauth", hostedOrigin)
+      isAuthPopupURL("http://accounts.google.com/oauth", bundledOrigin)
     ).toBe(false)
   })
 
@@ -232,28 +269,28 @@ describe("desktop security policy", () => {
     expect(
       isAuthPopupURL(
         "https://assistant.heyditto.ai/__/auth/handler",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(true)
     expect(
       isAuthPopupURL(
         "https://ditto-app-dev.firebaseapp.com/__/auth/handler",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://heyditto.ai/__/auth/handler", hostedOrigin)
+      isAuthPopupURL("https://heyditto.ai/__/auth/handler", bundledOrigin)
     ).toBe(true)
     expect(
       isAuthPopupURL(
         "https://ditto-app-dev.firebaseapp.com/__/auth/iframe?apiKey=test",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(true)
     expect(
-      isAuthPopupURL("https://assistant.heyditto.ai/chat", hostedOrigin)
+      isAuthPopupURL("https://assistant.heyditto.ai/chat", bundledOrigin)
     ).toBe(false)
-    expect(isTrustedAppURL("https://heyditto.ai/chat", hostedOrigin)).toBe(
+    expect(isTrustedAppURL("https://heyditto.ai/chat", bundledOrigin)).toBe(
       false
     )
   })
@@ -268,19 +305,19 @@ describe("desktop security policy", () => {
       "https://x.com/i/flow/login",
       "https://appleid.apple.com/sign-in",
     ]) {
-      expect(isAuthPopupNavigationURL(url, hostedOrigin)).toBe(true)
+      expect(isAuthPopupNavigationURL(url, bundledOrigin)).toBe(true)
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowAuthNavigation: true,
         })
       ).toBe("allow-in-app")
     }
 
     expect(
-      classifyNavigationURL("https://github.com/login", hostedOrigin)
+      classifyNavigationURL("https://github.com/login", bundledOrigin)
     ).toBe("open-external")
     expect(
-      classifyWindowOpenURL("https://github.com/login", hostedOrigin)
+      classifyWindowOpenURL("https://github.com/login", bundledOrigin)
     ).toBe("open-external")
   })
 
@@ -333,9 +370,9 @@ describe("desktop security policy", () => {
       "https://ditto-app-5c1a9e27d04b-123456789012.us-central1.run.app/",
     ]) {
       expect(isAllowedDesktopAppURL(new URL(value))).toBe(false)
-      expect(isTrustedAppURL(value, hostedOrigin)).toBe(false)
-      expect(classifyWindowOpenURL(value, hostedOrigin)).toBe("open-external")
-      expect(classifyNavigationURL(value, hostedOrigin)).toBe("open-external")
+      expect(isTrustedAppURL(value, bundledOrigin)).toBe(false)
+      expect(classifyWindowOpenURL(value, bundledOrigin)).toBe("open-external")
+      expect(classifyNavigationURL(value, bundledOrigin)).toBe("open-external")
     }
     expect(
       isAllowedExternalURL("https://user@ditto-app-5c1a9e27d04b-uc.a.run.app/")
@@ -346,6 +383,28 @@ describe("desktop security policy", () => {
     expect(
       isAllowedExternalURL("discord://-/channels/@me/12345678901234567")
     ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "discord://discord.com/channels/12345678901234567/12345678901234568"
+      )
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("slack://channel?team=T01234567&id=C01234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("slack://channel?team=T01234567&id=D01234567")
+    ).toBe(false)
+    expect(isAllowedExternalURL("slack://open?team=T01234567")).toBe(false)
+    expect(
+      isAllowedExternalURL("tg://privatepost?channel=1234567890&post=42")
+    ).toBe(true)
+    expect(isAllowedExternalURL("tg://user?id=987654321")).toBe(true)
+    expect(isAllowedExternalURL("tg://resolve?domain=example_chat")).toBe(true)
+    expect(isAllowedExternalURL("tg://evil?x=1")).toBe(false)
+    expect(isAllowedExternalURL("whatsapp://send?phone=15550100001")).toBe(true)
+    expect(
+      isAllowedExternalURL("whatsapp://send?phone=15550100001&text=injected")
+    ).toBe(false)
     expect(
       isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")
     ).toBe(true)
@@ -432,24 +491,29 @@ describe("desktop security policy", () => {
 
   it("classifies main-window navigation separately from external handoffs", () => {
     expect(
-      classifyNavigationURL("https://assistant.heyditto.ai/chat", hostedOrigin)
+      classifyNavigationURL("ditto-desktop://app/chat", bundledOrigin)
     ).toBe("allow-in-app")
+    // Navigating the packaged main window to a remote Ditto web origin hands
+    // off to the system browser instead of loading remote UI into Electron.
+    expect(
+      classifyNavigationURL("https://assistant.heyditto.ai/chat", bundledOrigin)
+    ).toBe("open-external")
     expect(
       classifyNavigationURL(
         "https://accounts.google.com/o/oauth2/v2/auth",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe("open-external")
     expect(
       classifyNavigationURL(
         "https://checkout.stripe.com/session/test",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe("open-external")
-    expect(classifyNavigationURL("https://cadmind.ai/", hostedOrigin)).toBe(
+    expect(classifyNavigationURL("https://cadmind.ai/", bundledOrigin)).toBe(
       "open-external"
     )
-    expect(classifyNavigationURL("file:///etc/passwd", hostedOrigin)).toBe(
+    expect(classifyNavigationURL("file:///etc/passwd", bundledOrigin)).toBe(
       "block"
     )
   })
@@ -458,7 +522,7 @@ describe("desktop security policy", () => {
     expect(
       classifyNavigationURL(
         "https://accounts.google.com/o/oauth2/v2/auth",
-        hostedOrigin,
+        bundledOrigin,
         {
           allowAuthNavigation: true,
         }
@@ -470,26 +534,26 @@ describe("desktop security policy", () => {
     expect(
       classifyWindowOpenURL(
         "https://accounts.google.com/o/oauth2/v2/auth",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe("allow-auth-popup")
     expect(
-      classifyWindowOpenURL("https://github.com/ditto-assistant", hostedOrigin)
+      classifyWindowOpenURL("https://github.com/ditto-assistant", bundledOrigin)
     ).toBe("open-external")
     expect(
-      classifyWindowOpenURL("https://assistant.heyditto.ai/chat", hostedOrigin)
+      classifyWindowOpenURL("https://assistant.heyditto.ai/chat", bundledOrigin)
     ).toBe("open-external")
     expect(
       classifyWindowOpenURL(
         "https://checkout.stripe.com/session/test",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe("open-external")
     // A target="_blank" chat link goes to the browser, whatever its host.
-    expect(classifyWindowOpenURL("https://cadmind.ai/", hostedOrigin)).toBe(
+    expect(classifyWindowOpenURL("https://cadmind.ai/", bundledOrigin)).toBe(
       "open-external"
     )
-    expect(classifyWindowOpenURL("javascript:alert(1)", hostedOrigin)).toBe(
+    expect(classifyWindowOpenURL("javascript:alert(1)", bundledOrigin)).toBe(
       "block"
     )
   })
@@ -513,24 +577,24 @@ describe("desktop security policy", () => {
   it("allows trusted main-frame audio media permission requests for live mode", () => {
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         mediaTypes: ["audio"],
         permission: "media",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(true)
 
     expect(
       shouldGrantDesktopPermissionCheck({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         mediaType: "audio",
         permission: "media",
-        requestingOrigin: hostedOrigin,
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingOrigin: bundledOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(true)
   })
@@ -538,17 +602,27 @@ describe("desktop security policy", () => {
   it("denies desktop permission requests outside trusted audio capture", () => {
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         mediaTypes: ["video"],
         permission: "media",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(false)
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        mediaTypes: ["audio"],
+        permission: "media",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: "https://assistant.heyditto.ai",
+      })
+    ).toBe(false)
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         mediaTypes: ["audio"],
         permission: "media",
@@ -558,33 +632,33 @@ describe("desktop security policy", () => {
     ).toBe(false)
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: false,
         mediaTypes: ["audio"],
         permission: "media",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(false)
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         mediaTypes: ["audio"],
         permission: "geolocation",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(false)
     expect(
       shouldGrantDesktopPermissionCheck({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         mediaType: "video",
         permission: "media",
-        requestingOrigin: hostedOrigin,
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingOrigin: bundledOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(false)
   })
@@ -592,20 +666,20 @@ describe("desktop security policy", () => {
   it("allows trusted main-frame clipboard writes", () => {
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "clipboard-sanitized-write",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
+        requestingUrl: "ditto-desktop://app/chat",
       })
     ).toBe(true)
 
     expect(
       shouldGrantDesktopPermissionCheck({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "clipboard-sanitized-write",
-        requestingOrigin: hostedOrigin,
-        requestingUrl: "https://assistant.heyditto.ai/chat",
+        requestingOrigin: bundledOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
       })
     ).toBe(true)
   })
@@ -613,15 +687,15 @@ describe("desktop security policy", () => {
   it("denies clipboard access outside trusted main-frame writes", () => {
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "clipboard-read",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
+        requestingUrl: "ditto-desktop://app/chat",
       })
     ).toBe(false)
     expect(
       shouldGrantDesktopPermissionRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "clipboard-sanitized-write",
         requestingUrl: "https://evil.example/chat",
@@ -629,11 +703,11 @@ describe("desktop security policy", () => {
     ).toBe(false)
     expect(
       shouldGrantDesktopPermissionCheck({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: false,
         permission: "clipboard-sanitized-write",
-        requestingOrigin: hostedOrigin,
-        requestingUrl: "https://assistant.heyditto.ai/chat",
+        requestingOrigin: bundledOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
       })
     ).toBe(false)
   })
@@ -641,16 +715,16 @@ describe("desktop security policy", () => {
   it("routes only trusted main-frame clipboard reads to the user prompt", () => {
     expect(
       isDesktopClipboardReadConsentRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "clipboard-read",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(true)
     expect(
       isDesktopClipboardReadConsentRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "clipboard-read",
         requestingUrl: "https://evil.example/chat",
@@ -659,20 +733,20 @@ describe("desktop security policy", () => {
     ).toBe(false)
     expect(
       isDesktopClipboardReadConsentRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: false,
         permission: "clipboard-read",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(false)
     expect(
       isDesktopClipboardReadConsentRequest({
-        desktopAppOrigin: hostedOrigin,
+        desktopAppOrigin: bundledOrigin,
         isMainFrame: true,
         permission: "geolocation",
-        requestingUrl: "https://assistant.heyditto.ai/chat",
-        securityOrigin: hostedOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
       })
     ).toBe(false)
   })
@@ -723,51 +797,58 @@ describe("desktop security policy", () => {
       "https://twitter.com",
       "https://x.com",
     ])
-    expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(hostedOrigin)
+    expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(bundledOrigin)
   })
 
-  it("injects desktop CSP only for trusted wrapped app documents", () => {
+  it("injects desktop CSP only for trusted desktop app documents", () => {
     expect(
       shouldInjectDesktopContentSecurityPolicy(
-        "https://assistant.heyditto.ai/",
-        hostedOrigin
+        "ditto-desktop://app/",
+        bundledOrigin
       )
     ).toBe(true)
     expect(
       shouldInjectDesktopContentSecurityPolicy(
         "http://127.0.0.1:3000/",
-        hostedOrigin
+        "http://127.0.0.1:3000"
       )
     ).toBe(true)
     expect(
       shouldInjectDesktopContentSecurityPolicy(
+        "https://assistant.heyditto.ai/",
+        bundledOrigin
+      )
+    ).toBe(false)
+    expect(
+      shouldInjectDesktopContentSecurityPolicy(
         "https://accounts.google.com/o/oauth2/v2/auth",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(false)
     expect(
       shouldInjectDesktopContentSecurityPolicy(
         "https://example.com/",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe(false)
   })
 
   it("does not inject desktop CSP into Firebase auth widget routes", () => {
     for (const url of [
+      "ditto-desktop://app/__/auth/iframe?apiKey=test",
       "https://assistant.heyditto.ai/__/auth/iframe?apiKey=test",
       "https://assistant.heyditto.ai/__/auth/handler?apiKey=test",
       "https://ditto-app-dev.firebaseapp.com/__/auth/iframe?apiKey=test",
       "https://ditto-app-dev.firebaseapp.com/__/auth/handler?apiKey=test",
     ]) {
       expect(
-        shouldInjectDesktopContentSecurityPolicy(url, hostedOrigin),
+        shouldInjectDesktopContentSecurityPolicy(url, bundledOrigin),
         url
       ).toBe(false)
     }
   })
 
-  it("preserves an existing CSP header from the wrapped hosted app", () => {
+  it("preserves an existing CSP header from the desktop app document", () => {
     const headers = {
       "content-security-policy": ["default-src 'self'"],
     }
@@ -775,20 +856,39 @@ describe("desktop security policy", () => {
     expect(
       withDesktopContentSecurityPolicy(
         headers,
-        "https://assistant.heyditto.ai/",
-        hostedOrigin
+        "ditto-desktop://app/",
+        bundledOrigin
       )
     ).toBe(headers)
   })
 
-  it("adds CSP to wrapped app responses when the hosted app does not send one", () => {
+  it("appends desktop CSP when the document only sends frame-ancestors", () => {
+    const headers = {
+      "content-security-policy": ["frame-ancestors 'self' chrome-extension:"],
+    }
+
+    expect(
+      withDesktopContentSecurityPolicy(
+        headers,
+        "ditto-desktop://app/",
+        bundledOrigin
+      )
+    ).toEqual({
+      "content-security-policy": [
+        "frame-ancestors 'self' chrome-extension:",
+        getDesktopContentSecurityPolicy(),
+      ],
+    })
+  })
+
+  it("adds CSP to desktop app responses when none is present", () => {
     expect(
       withDesktopContentSecurityPolicy(
         {
           "cache-control": ["no-store"],
         },
-        "https://assistant.heyditto.ai/",
-        hostedOrigin
+        "ditto-desktop://app/",
+        bundledOrigin
       )
     ).toEqual({
       "Content-Security-Policy": [getDesktopContentSecurityPolicy()],
@@ -806,7 +906,7 @@ describe("desktop security policy", () => {
       "https://accounts.youtube.com/accounts/SetSID",
     ]) {
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowGoogleMessagesSignIn: true,
         }),
         url
@@ -823,7 +923,7 @@ describe("desktop security policy", () => {
       "javascript:alert(1)",
     ]) {
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowGoogleMessagesSignIn: true,
         }),
         url
@@ -838,22 +938,22 @@ describe("desktop security policy", () => {
   it("lets the app window open a blank connection popup", () => {
     for (const url of ["", "about:blank"]) {
       expect(
-        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+        classifyWindowOpenURL(url, bundledOrigin, { openerIsDesktopApp: true })
       ).toBe("allow-connection-popup")
       // A popup or third-party page may not chain further blank windows.
-      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+      expect(classifyWindowOpenURL(url, bundledOrigin)).toBe("block")
       expect(
-        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: false })
+        classifyWindowOpenURL(url, bundledOrigin, { openerIsDesktopApp: false })
       ).toBe("block")
     }
     // Only the exact blank URL qualifies.
     for (const url of ["about:blank#x", "about:srcdoc", "javascript:alert(1)"])
       expect(
-        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+        classifyWindowOpenURL(url, bundledOrigin, { openerIsDesktopApp: true })
       ).toBe("block")
     // A real URL is a link, whoever opened it: it goes to the system browser.
     expect(
-      classifyWindowOpenURL("https://example.com/x", hostedOrigin, {
+      classifyWindowOpenURL("https://example.com/x", bundledOrigin, {
         openerIsDesktopApp: true,
       })
     ).toBe("open-external")
@@ -864,24 +964,24 @@ describe("desktop security policy", () => {
     const discord = "https://discord.com/oauth2/authorize?client_id=x"
     for (const url of [slack, discord]) {
       expect(
-        classifyWindowOpenURL(url, hostedOrigin, {
+        classifyWindowOpenURL(url, bundledOrigin, {
           openerIsDesktopApp: true,
           popupWindow: true,
         })
       ).toBe("allow-connection-popup")
       // Anything short of an app popup never opens in-app: a tab-style link
       // or a third-party page's popup is an ordinary link for the browser.
-      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("open-external")
+      expect(classifyWindowOpenURL(url, bundledOrigin)).toBe("open-external")
       expect(
-        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+        classifyWindowOpenURL(url, bundledOrigin, { openerIsDesktopApp: true })
       ).toBe("open-external")
       expect(
-        classifyWindowOpenURL(url, hostedOrigin, { popupWindow: true })
+        classifyWindowOpenURL(url, bundledOrigin, { popupWindow: true })
       ).toBe("open-external")
     }
     // Links keep going to the system browser.
     expect(
-      classifyWindowOpenURL("https://docs.heyditto.ai/start", hostedOrigin, {
+      classifyWindowOpenURL("https://docs.heyditto.ai/start", bundledOrigin, {
         openerIsDesktopApp: true,
       })
     ).toBe("open-external")
@@ -889,19 +989,19 @@ describe("desktop security policy", () => {
     expect(
       classifyWindowOpenURL(
         "https://github.com/login/oauth/authorize?client_id=x",
-        hostedOrigin,
+        bundledOrigin,
         { openerIsDesktopApp: true, popupWindow: true }
       )
     ).toBe("allow-auth-popup")
     // Plain HTTP never opens in-app; it is handed to the browser instead.
     expect(
-      classifyWindowOpenURL("http://slack.com/oauth", hostedOrigin, {
+      classifyWindowOpenURL("http://slack.com/oauth", bundledOrigin, {
         openerIsDesktopApp: true,
         popupWindow: true,
       })
     ).toBe("open-external")
     expect(
-      classifyWindowOpenURL("file:///etc/passwd", hostedOrigin, {
+      classifyWindowOpenURL("file:///etc/passwd", bundledOrigin, {
         openerIsDesktopApp: true,
         popupWindow: true,
       })
@@ -916,15 +1016,15 @@ describe("desktop security policy", () => {
       "https://id.atlassian.com/login",
       "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
       "https://mcp.example.com/oauth/authorize",
-      `${hostedOrigin}/settings/apps?composio_connection=complete`,
+      `${bundledOrigin}/settings/apps?composio_connection=complete`,
       // A local MCP server's sign-in, as the web app's safeAuthorizationURL allows.
       "http://localhost:8080/authorize?state=x",
       "http://127.0.0.1:3000/oauth/authorize",
       "http://[::1]:3000/oauth/authorize",
     ]) {
-      expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(true)
+      expect(isConnectionPopupNavigationURL(url, bundledOrigin)).toBe(true)
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowConnectionNavigation: true,
         })
       ).toBe("allow-in-app")
@@ -940,9 +1040,9 @@ describe("desktop security policy", () => {
       "file:///etc/passwd",
       "https://auth.atlassian.com/\u0000x",
     ]) {
-      expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(false)
+      expect(isConnectionPopupNavigationURL(url, bundledOrigin)).toBe(false)
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowConnectionNavigation: true,
         })
       ).toBe("block")
@@ -951,7 +1051,7 @@ describe("desktop security policy", () => {
     expect(
       classifyNavigationURL(
         "https://connect.composio.dev/link/lk_test",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe("open-external")
   })
@@ -967,7 +1067,7 @@ describe("desktop security policy", () => {
     ]) {
       expect(isDiscordCaptchaNavigationURL(url)).toBe(true)
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowDiscordCaptcha: true,
         })
       ).toBe("allow-in-app")
@@ -983,7 +1083,7 @@ describe("desktop security policy", () => {
     ]) {
       expect(isDiscordCaptchaNavigationURL(url)).toBe(false)
       expect(
-        classifyNavigationURL(url, hostedOrigin, {
+        classifyNavigationURL(url, bundledOrigin, {
           allowDiscordCaptcha: true,
         })
       ).toBe("block")
@@ -992,8 +1092,62 @@ describe("desktop security policy", () => {
     expect(
       classifyNavigationURL(
         "https://discord.com/__ditto_captcha__",
-        hostedOrigin
+        bundledOrigin
       )
     ).toBe("open-external")
+  })
+
+  it("allows X and regional Google account hosts in X sign-in while blocking unrelated hosts", () => {
+    for (const url of [
+      "https://x.com/i/flow/login",
+      "https://accounts.google.com/o/oauth2/auth",
+      "https://accounts.google.co.uk/signin/v2/identifier",
+      "https://accounts.google.de/ServiceLogin",
+      "https://appleid.apple.com/auth/authorize",
+    ]) {
+      expect(isXSignInNavigationURL(url)).toBe(true)
+      expect(isXSignInPopupURL(url)).toBe(true)
+      expect(
+        classifyNavigationURL(url, bundledOrigin, {
+          allowXSignIn: true,
+        })
+      ).toBe("allow-in-app")
+    }
+    expect(isXSignInPopupURL("about:blank")).toBe(true)
+
+    for (const url of [
+      "https://mail.google.com/mail/u/0/",
+      "https://evil.example.com/login",
+      "http://accounts.google.co.uk/signin",
+      "https://user:pass@x.com/login",
+    ]) {
+      expect(isXSignInNavigationURL(url)).toBe(false)
+      expect(isXSignInPopupURL(url)).toBe(false)
+      expect(
+        classifyNavigationURL(url, bundledOrigin, {
+          allowXSignIn: true,
+        })
+      ).toBe("block")
+    }
+  })
+
+  it("allows strictly view-only X status deep links and rejects compose/write intents", () => {
+    expect(
+      isAllowedExternalURL("twitter://status?id=1900123456789012345")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("https://x.com/heyditto/status/1900123456789012345")
+    ).toBe(true)
+
+    for (const blocked of [
+      "twitter://post?message=auto+post",
+      "twitter://messages?recipient_id=123",
+      "twitter://status?id=123&extra=1",
+      "twitter://status?id=not-a-number",
+      "twitter://status?id=123\nfoo",
+      "twitter://user?screen_name=heyditto",
+    ]) {
+      expect(isAllowedExternalURL(blocked)).toBe(false)
+    }
   })
 })

@@ -1,0 +1,654 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+vi.mock("electron", () => ({
+  app: { getPath: () => tmpdir() },
+  dialog: {
+    showMessageBox: vi.fn(async () => ({ response: 0 })),
+  },
+  ipcMain: { handle: vi.fn() },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: () => {
+      throw new Error("not mocked")
+    },
+    decryptString: () => {
+      throw new Error("not mocked")
+    },
+  },
+  systemPreferences: {
+    canPromptTouchID: () => false,
+    promptTouchID: async () => {
+      throw new Error("not mocked")
+    },
+  },
+}))
+
+import type { SecretCipher } from "./localWallet"
+import {
+  assertAllowedXWebUrl,
+  XLocalAuthError,
+  type XLocalAuthFetch,
+  XLocalAuthManager,
+} from "./xLocalAuth"
+import { DEFAULT_X_LOCAL_POLICY, XLocalVault } from "./xLocalVault"
+
+function makeFakeCipher(available = true): SecretCipher {
+  return {
+    isEncryptionAvailable: () => available,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    encryptString: (plainText: string) =>
+      Buffer.from(`sealed:${Buffer.from(plainText, "utf8").toString("hex")}`),
+    decryptString: (encrypted: Buffer) => {
+      const text = encrypted.toString("utf8")
+      if (!text.startsWith("sealed:")) throw new Error("corrupt")
+      return Buffer.from(text.slice("sealed:".length), "hex").toString("utf8")
+    },
+  }
+}
+
+const AUTH_TOKEN_SECRET = "x_auth_token_SENSITIVE_441199"
+const CT0_SECRET = "x_ct0_csrf_SENSITIVE_772288"
+
+describe("XLocalAuthManager (device-only local x.com browser session)", () => {
+  const tempDirs: string[] = []
+  const makeVault = (available = true) => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-x-auth-"))
+    tempDirs.push(dir)
+    return new XLocalVault(dir, makeFakeCipher(available), "darwin")
+  }
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("refuses any non-X host (including Ditto backend hosts) before sending session cookies", () => {
+    expect(() =>
+      assertAllowedXWebUrl("https://api.heyditto.ai/api/v5/x/session")
+    ).toThrow(XLocalAuthError)
+    expect(() =>
+      assertAllowedXWebUrl("https://staging-api.heyditto.ai/x")
+    ).toThrow(XLocalAuthError)
+    expect(() => assertAllowedXWebUrl("http://x.com/i/api/graphql")).toThrow(
+      XLocalAuthError
+    )
+    expect(() =>
+      assertAllowedXWebUrl("https://evil.example.com/i/api/1.1/account")
+    ).toThrow(XLocalAuthError)
+
+    expect(
+      assertAllowedXWebUrl("https://x.com/i/api/graphql/CreateTweet").hostname
+    ).toBe("x.com")
+    expect(
+      assertAllowedXWebUrl("https://upload.x.com/i/media/upload.json").hostname
+    ).toBe("upload.x.com")
+  })
+
+  it("captures x.com session locally, seals in keychain, and proves zero cookies reach Ditto cloud, IPC status, or logs", async () => {
+    const vault = makeVault()
+    const outboundUrls: string[] = []
+    const logLines: string[] = []
+
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      outboundUrls.push(url)
+      const headers = new Headers(init?.headers)
+
+      if (
+        url.startsWith(
+          "https://x.com/i/api/1.1/account/verify_credentials.json"
+        )
+      ) {
+        expect(headers.get("cookie")).toContain(
+          `auth_token=${AUTH_TOKEN_SECRET}`
+        )
+        expect(headers.get("cookie")).toContain(`ct0=${CT0_SECRET}`)
+        expect(headers.get("x-csrf-token")).toBe(CT0_SECRET)
+        return new Response(
+          JSON.stringify({
+            id_str: "9001",
+            screen_name: "localfirst",
+            name: "Local First",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    const manager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({
+        ok: true,
+        cookies: {
+          auth_token: AUTH_TOKEN_SECRET,
+          ct0: CT0_SECRET,
+          twid: "u%3D9001",
+        },
+      }),
+      fetchImpl,
+      logError: (msg, err) => logLines.push(`${msg} ${String(err ?? "")}`),
+    })
+
+    const status = await manager.connect()
+
+    // 1. IPC status is strictly sanitized — zero cookies.
+    expect(status.connected).toBe(true)
+    expect(status.account?.username).toBe("localfirst")
+    expect(status.policy).toEqual(DEFAULT_X_LOCAL_POLICY)
+    const serialized = JSON.stringify(status)
+    expect(serialized).not.toContain(AUTH_TOKEN_SECRET)
+    expect(serialized).not.toContain(CT0_SECRET)
+    expect(serialized).not.toContain("auth_token")
+    expect(serialized).not.toContain("cookies")
+
+    // 2. Outbound HTTP requests went strictly to x.com (ZERO Ditto cloud calls).
+    expect(outboundUrls.length).toBe(1)
+    expect(new URL(outboundUrls[0]!).hostname).toBe("x.com")
+
+    // 3. Vault file on disk has no plaintext cookies.
+    const rawVaultFile = readFileSync(vault.file, "utf8")
+    expect(rawVaultFile).not.toContain(AUTH_TOKEN_SECRET)
+    expect(rawVaultFile).not.toContain(CT0_SECRET)
+
+    // 4. Logs contain zero cookies.
+    const allLogs = logLines.join("\n")
+    expect(allLogs).not.toContain(AUTH_TOKEN_SECRET)
+    expect(allLogs).not.toContain(CT0_SECRET)
+  })
+
+  it("enforces always_ask by default (even if mutating:false on POST), requires out-of-renderer confirmation to weaken policy, and gates writes on optional Touch ID", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "bot_acct", name: "Bot Acct" },
+      policy: {
+        requireUserPresence: false,
+        writeApprovalMode: "always_ask",
+      },
+    })
+
+    const promptSpy = vi.fn(async () => undefined)
+    const fetchImpl: XLocalAuthFetch = async () =>
+      new Response(JSON.stringify({ ok: true }), { status: 200 })
+
+    const manager = new XLocalAuthManager({
+      vault,
+      fetchImpl,
+      canPromptUserPresence: () => true,
+      promptUserPresence: promptSpy,
+    })
+
+    // Default always_ask blocks unapproved mutating writes even when Touch ID is off,
+    // and mutating:false on POST cannot bypass write approval.
+    await expect(
+      manager.executeAuthorizedXRequest({
+        url: "https://x.com/i/api/graphql/CreateTweet",
+        method: "POST",
+        mutating: true,
+        body: JSON.stringify({ variables: { tweet_text: "unapproved post" } }),
+      })
+    ).rejects.toMatchObject({ code: "approval_required" })
+
+    await expect(
+      manager.executeAuthorizedXRequest({
+        url: "https://x.com/i/api/graphql/CreateTweet",
+        method: "POST",
+        mutating: false,
+        body: JSON.stringify({ variables: { tweet_text: "bypass attempt" } }),
+      })
+    ).rejects.toMatchObject({ code: "approval_required" })
+
+    // Explicitly approved writes succeed under always_ask without Touch ID when requireUserPresence is false.
+    const approvedRes = await manager.executeAuthorizedXRequest({
+      url: "https://x.com/i/api/graphql/CreateTweet",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      body: JSON.stringify({ variables: { tweet_text: "approved post" } }),
+    })
+    expect(approvedRes.status).toBe(200)
+    expect(promptSpy).not.toHaveBeenCalled()
+
+    // Weakening writeApprovalMode from always_ask -> allow_autonomous requires
+    // out-of-renderer confirmation even while requireUserPresence is false.
+    promptSpy.mockRejectedValueOnce(new Error("user cancelled"))
+    await expect(
+      manager.updatePolicy({ writeApprovalMode: "allow_autonomous" })
+    ).rejects.toMatchObject({ code: "user_presence_denied" })
+    expect(manager.getSessionPolicy().writeApprovalMode).toBe("always_ask")
+
+    // Confirming via Touch ID allows opting into autonomous mode.
+    const updated = await manager.updatePolicy({
+      writeApprovalMode: "allow_autonomous",
+      requireUserPresence: false,
+    })
+    expect(updated.policy).toEqual({
+      writeApprovalMode: "allow_autonomous",
+      requireUserPresence: false,
+    })
+    expect(promptSpy).toHaveBeenCalledTimes(2)
+    expect(manager.getSessionPolicy().writeApprovalMode).toBe(
+      "allow_autonomous"
+    )
+
+    // Mutating write runs unattended without userApproved or Touch ID prompt.
+    const res1 = await manager.executeAuthorizedXRequest({
+      url: "https://x.com/i/api/graphql/CreateTweet",
+      method: "POST",
+      mutating: true,
+      body: JSON.stringify({ variables: { tweet_text: "autonomous post" } }),
+    })
+    expect(res1.status).toBe(200)
+    expect(promptSpy).toHaveBeenCalledTimes(2)
+
+    // Now user opts INTO optional hardware-backed user presence (strengthening needs no downgrade prompt).
+    await manager.updatePolicy({ requireUserPresence: true })
+    const res2 = await manager.executeAuthorizedXRequest({
+      url: "https://x.com/i/api/graphql/CreateTweet",
+      method: "POST",
+      mutating: true,
+      presenceReason: "publish a post on X",
+      body: JSON.stringify({ variables: { tweet_text: "touch id post" } }),
+    })
+    expect(res2.status).toBe(200)
+    expect(promptSpy).toHaveBeenCalledTimes(3)
+
+    // Denied Touch ID blocks the write immediately (even with mutating:false on POST).
+    promptSpy.mockRejectedValueOnce(new Error("user cancelled"))
+    await expect(
+      manager.executeAuthorizedXRequest({
+        url: "https://x.com/i/api/graphql/CreateTweet",
+        method: "POST",
+        mutating: false,
+      })
+    ).rejects.toMatchObject({ code: "user_presence_denied" })
+
+    // Weakening active presence protection requires confirmation.
+    promptSpy.mockRejectedValueOnce(new Error("user cancelled"))
+    await expect(
+      manager.updatePolicy({ requireUserPresence: false })
+    ).rejects.toMatchObject({ code: "user_presence_denied" })
+    expect(manager.getSessionPolicy().requireUserPresence).toBe(true)
+
+    // Confirming Touch ID allows disabling presence.
+    const relaxed = await manager.updatePolicy({ requireUserPresence: false })
+    expect(relaxed.policy.requireUserPresence).toBe(false)
+
+    // Non-biometric machines fall back to main-process native dialog confirmation.
+    const dialogConfirm = vi.fn(async () => undefined)
+    await manager.updatePolicy({ writeApprovalMode: "always_ask" })
+    const nonBiometricManager = new XLocalAuthManager({
+      vault,
+      fetchImpl,
+      canPromptUserPresence: () => false,
+      confirmPolicyDowngrade: dialogConfirm,
+    })
+    dialogConfirm.mockRejectedValueOnce(
+      new XLocalAuthError("user_presence_denied")
+    )
+    await expect(
+      nonBiometricManager.updatePolicy({
+        writeApprovalMode: "allow_autonomous",
+      })
+    ).rejects.toMatchObject({ code: "user_presence_denied" })
+    expect(nonBiometricManager.getSessionPolicy().writeApprovalMode).toBe(
+      "always_ask"
+    )
+    const dialogApproved = await nonBiometricManager.updatePolicy({
+      writeApprovalMode: "allow_autonomous",
+    })
+    expect(dialogApproved.policy.writeApprovalMode).toBe("allow_autonomous")
+    expect(dialogConfirm).toHaveBeenCalledTimes(2)
+  })
+
+  it("rejects failed/unusable verify_credentials responses without saving cookies and preserves mid-reconnect policy updates", async () => {
+    const vault = makeVault()
+    for (const badResponse of [
+      () => new Response("unauthorized", { status: 401 }),
+      () => new Response("server error", { status: 500 }),
+      () =>
+        new Response(JSON.stringify({ id_str: "", screen_name: "" }), {
+          status: 200,
+        }),
+    ]) {
+      const rejectedManager = new XLocalAuthManager({
+        vault,
+        runSignIn: async () => ({
+          ok: true,
+          cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+        }),
+        fetchImpl: async () => badResponse(),
+        logError: () => undefined,
+      })
+
+      await expect(rejectedManager.connect()).rejects.toMatchObject({
+        code: "failed",
+      })
+      expect(vault.read()).toBeNull()
+    }
+
+    // Pre-existing session whose policy is updated while a reconnect is pending.
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: { ...DEFAULT_X_LOCAL_POLICY },
+    })
+
+    let releaseSignIn: () => void = () => undefined
+    const signInGate = new Promise<void>((resolve) => {
+      releaseSignIn = resolve
+    })
+    const reconnectManager = new XLocalAuthManager({
+      vault,
+      confirmPolicyDowngrade: async () => undefined,
+      runSignIn: async () => {
+        await signInGate
+        return {
+          ok: true,
+          cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+        }
+      },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            id_str: "9001",
+            screen_name: "localfirst",
+            name: "Local First",
+          }),
+          { status: 200 }
+        ),
+    })
+
+    const reconnectPromise = reconnectManager.connect()
+    await reconnectManager.updatePolicy({
+      writeApprovalMode: "allow_autonomous",
+    })
+    releaseSignIn()
+
+    const reconnected = await reconnectPromise
+    expect(reconnected.policy.writeApprovalMode).toBe("allow_autonomous")
+  })
+
+  it("one-tap disconnect aborts in-flight X actions immediately, logs out session on x.com, and wipes local vault", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: { ...DEFAULT_X_LOCAL_POLICY },
+    })
+
+    const outboundHosts: string[] = []
+    let logoutCalled = false
+    let inFlightAborted = false
+    let notifyRequestStarted: () => void = () => undefined
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      outboundHosts.push(new URL(url).hostname)
+
+      if (url === "https://x.com/i/api/graphql/CreateTweet") {
+        notifyRequestStarted()
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            inFlightAborted = true
+            reject(new Error("aborted"))
+          })
+        })
+      }
+
+      if (url === "https://x.com/i/api/1.1/account/logout.json") {
+        logoutCalled = true
+        const headers = new Headers(init?.headers)
+        expect(headers.get("cookie")).toContain(
+          `auth_token=${AUTH_TOKEN_SECRET}`
+        )
+        expect(headers.get("x-csrf-token")).toBe(CT0_SECRET)
+        return new Response(JSON.stringify({ status: "ok" }), { status: 200 })
+      }
+
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    const manager = new XLocalAuthManager({ vault, fetchImpl })
+
+    const inFlight = manager.executeAuthorizedXRequest({
+      url: "https://x.com/i/api/graphql/CreateTweet",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      body: JSON.stringify({ text: "hello" }),
+    })
+    await requestStarted
+
+    const disconnectResult = await manager.disconnect()
+    await expect(inFlight).rejects.toThrow(/aborted/i)
+
+    expect(inFlightAborted).toBe(true)
+    expect(logoutCalled).toBe(true)
+    expect(disconnectResult).toEqual({
+      disconnected: true,
+      revokedRemotely: true,
+    })
+    expect(vault.read()).toBeNull()
+    expect(manager.status().connected).toBe(false)
+    expect(outboundHosts.every((h) => h === "x.com")).toBe(true)
+
+    // Disconnecting an already-empty vault does not send a logout request or report remote revocation.
+    const emptyDisconnect = await manager.disconnect()
+    expect(emptyDisconnect).toEqual({
+      disconnected: true,
+      revokedRemotely: false,
+    })
+  })
+
+  it("still deletes local cookies on disconnect even if x.com logout fails, never logs cookies, and stops on shutdown()", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: { ...DEFAULT_X_LOCAL_POLICY },
+    })
+
+    const logLines: string[] = []
+    const fetchImpl: XLocalAuthFetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: "failed",
+          echo: `${AUTH_TOKEN_SECRET} ${CT0_SECRET}`,
+        }),
+        { status: 500 }
+      )
+
+    const manager = new XLocalAuthManager({
+      vault,
+      fetchImpl,
+      logError: (msg, err) => logLines.push(`${msg} ${String(err ?? "")}`),
+    })
+
+    const res = await manager.disconnect()
+    expect(res.disconnected).toBe(true)
+    expect(res.revokedRemotely).toBe(false)
+    expect(res.revokeErrorCode).toBe("logout_http_failed")
+    expect(vault.read()).toBeNull()
+
+    const joinedLogs = logLines.join("\n")
+    expect(joinedLogs).not.toContain(AUTH_TOKEN_SECRET)
+    expect(joinedLogs).not.toContain(CT0_SECRET)
+
+    // Shutdown blocks any further local X requests.
+    manager.shutdown()
+    await expect(
+      manager.executeAuthorizedXRequest({
+        url: "https://x.com/i/api/graphql/CreateTweet",
+        method: "POST",
+      })
+    ).rejects.toMatchObject({ code: "stopped" })
+  })
+
+  it("clearForSignOut wipes local vault immediately without blocking on remote x.com logout", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: { ...DEFAULT_X_LOCAL_POLICY },
+    })
+
+    let logoutStarted = false
+    let releaseLogout: () => void = () => undefined
+    const fetchImpl: XLocalAuthFetch = async () => {
+      logoutStarted = true
+      return new Promise<Response>((resolve) => {
+        releaseLogout = () =>
+          resolve(
+            new Response(JSON.stringify({ status: "ok" }), { status: 200 })
+          )
+      })
+    }
+
+    const manager = new XLocalAuthManager({ vault, fetchImpl })
+
+    // Must resolve immediately even though remote logout has not completed.
+    await manager.clearForSignOut()
+
+    expect(vault.read()).toBeNull()
+    expect(manager.status().connected).toBe(false)
+    expect(logoutStarted).toBe(true)
+
+    // Release pending background fetch cleanly so no dangling timers remain.
+    releaseLogout()
+  })
+
+  it("scopes media upload presence grants to upload.x.com /i/media/*, prompts once per session, and invalidates on release or disconnect", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: {
+        writeApprovalMode: "always_ask",
+        requireUserPresence: true,
+      },
+    })
+
+    const presencePrompts: string[] = []
+    const fetchedUrls: string[] = []
+    const manager = new XLocalAuthManager({
+      vault,
+      canPromptUserPresence: () => true,
+      promptUserPresence: async (reason) => {
+        presencePrompts.push(reason)
+      },
+      fetchImpl: async (input) => {
+        fetchedUrls.push(String(input))
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      },
+    })
+
+    // 1. Mint one presence grant for a multi-chunk media upload session.
+    const grant = await manager.beginMediaUploadPresenceSession({
+      userApproved: true,
+      presenceReason: "upload launch-demo.mp4 to X",
+    })
+    expect(presencePrompts).toEqual(["upload launch-demo.mp4 to X"])
+
+    // 2. INIT, multiple APPEND chunks, FINALIZE, and subtitles all reuse the single grant.
+    for (const url of [
+      "https://upload.x.com/i/media/upload.json?command=INIT",
+      "https://upload.x.com/i/media/upload.json?command=APPEND&segment_index=0",
+      "https://upload.x.com/i/media/upload.json?command=APPEND&segment_index=1",
+      "https://upload.x.com/i/media/upload.json?command=FINALIZE",
+      "https://upload.x.com/i/media/subtitles/create.json",
+    ]) {
+      const res = await manager.executeAuthorizedXRequest({
+        url,
+        method: "POST",
+        mutating: true,
+        userApproved: true,
+        presenceGrant: grant,
+      })
+      expect(res.ok).toBe(true)
+    }
+    expect(presencePrompts).toHaveLength(1)
+
+    // 3. The media grant MUST NOT bypass Touch ID for unrelated x.com write endpoints.
+    await manager.executeAuthorizedXRequest({
+      url: "https://x.com/i/api/graphql/CreateTweet",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      presenceGrant: grant,
+      presenceReason: "post tweet",
+    })
+    expect(presencePrompts).toEqual([
+      "upload launch-demo.mp4 to X",
+      "post tweet",
+    ])
+
+    // 4. After release, media upload requests prompt again.
+    grant.release()
+    await manager.executeAuthorizedXRequest({
+      url: "https://upload.x.com/i/media/upload.json?command=INIT",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      presenceGrant: grant,
+      presenceReason: "second upload",
+    })
+    expect(presencePrompts).toHaveLength(3)
+    expect(fetchedUrls).toHaveLength(7)
+  })
+
+  it("does not allow a grant minted while requireUserPresence is false to bypass a later-enabled presence policy", async () => {
+    const vault = makeVault()
+    vault.save({
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      connectedAt: "2026-12-08T04:00:00.000Z",
+      account: { id: "9001", username: "localfirst", name: "Local First" },
+      policy: {
+        writeApprovalMode: "always_ask",
+        requireUserPresence: false,
+      },
+    })
+
+    let promptCount = 0
+    const manager = new XLocalAuthManager({
+      vault,
+      canPromptUserPresence: () => true,
+      promptUserPresence: async () => {
+        promptCount++
+      },
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    })
+
+    const unpromptedGrant = await manager.beginMediaUploadPresenceSession({
+      userApproved: true,
+    })
+    expect(promptCount).toBe(0)
+
+    // User enables requireUserPresence after the grant was obtained.
+    await manager.updatePolicy({ requireUserPresence: true })
+
+    await manager.executeAuthorizedXRequest({
+      url: "https://upload.x.com/i/media/upload.json?command=INIT",
+      method: "POST",
+      mutating: true,
+      userApproved: true,
+      presenceGrant: unpromptedGrant,
+    })
+    expect(promptCount).toBe(1)
+  })
+})

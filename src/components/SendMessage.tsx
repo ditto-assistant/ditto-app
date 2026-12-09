@@ -95,6 +95,7 @@ import {
   createComposerField,
   isComposerTextElement,
 } from "@/lib/chat/composerField"
+import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
 import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichTextDoc"
 import {
   detectComposerMentionTrigger,
@@ -121,6 +122,8 @@ import {
   FLAG_AGENT_MENTIONS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
+  FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
+  FLAG_COMPOSER_SCROLL_FOLLOW,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
@@ -973,6 +976,10 @@ export default function SendMessage(props: SendMessageProps) {
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
+  const composerScrollFollowEnabled = useFeature(FLAG_COMPOSER_SCROLL_FOLLOW)
+  const finishedStreamDraftGuardEnabled = useFeature(
+    FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
+  )
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1468,6 +1475,13 @@ export default function SendMessage(props: SendMessageProps) {
       }
     },
   })
+  const composerScrollFollow = createComposerScrollFollow({
+    onScrollTopWritten: (scrollTop) => setComposerScrollTop(scrollTop),
+  })
+  createEffect(composerScrollFollowEnabled, (enabled) => {
+    if (!enabled) composerScrollFollow.reset()
+  })
+  onCleanup(() => composerScrollFollow.reset())
   // The uncontrolled field can still display the previous account's text
   // after auth changes and before the draft writer runs.
   let composerFieldAccountScope: string | null = null
@@ -2132,13 +2146,33 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
       const nextText = pending ?? text
       if (pending !== undefined) setComposerText(pending)
-      composerField.write(nextText, {
-        replace:
-          (composerFieldAccountScope !== null &&
-            composerFieldAccountScope !== scope) ||
-          (composerFieldInputKey !== null &&
-            composerFieldInputKey !== inputKey),
-      })
+      const isScopeSwitch =
+        (composerFieldAccountScope !== null &&
+          composerFieldAccountScope !== scope) ||
+        (composerFieldInputKey !== null && composerFieldInputKey !== inputKey)
+      if (isScopeSwitch || nextText === "") {
+        composerScrollFollow.reset()
+      }
+      const didChange = element.value !== nextText
+      const scrollFollowActive = untrack(composerScrollFollowEnabled)
+      if (scrollFollowActive && (didChange || isScopeSwitch)) {
+        composerScrollFollow.preserveScrollAcrossWrite(element, () => {
+          composerField.write(nextText, { replace: isScopeSwitch })
+        })
+      } else {
+        composerField.write(nextText, { replace: isScopeSwitch })
+      }
+      if (
+        scrollFollowActive &&
+        didChange &&
+        !composing &&
+        element.value === nextText &&
+        (untrack(isLiveDictating) || untrack(isDictationWrappingUp))
+      ) {
+        composerScrollFollow.onDictationText(element, {
+          allowSilenceResume: untrack(isLiveDictating),
+        })
+      }
       if (!composing && element.value === nextText) {
         composerFieldAccountScope = scope
         composerFieldInputKey = inputKey
@@ -3719,17 +3753,18 @@ export default function SendMessage(props: SendMessageProps) {
     revision: ComposerRevision,
     data: RollbackData,
     mentions: ComposerContextMention[]
-  ): void => {
+  ): number | null => {
     const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
     if (
       uid !== authUser()?.uid ||
       accountVersion !== accountScopedStateVersion()
     )
-      return
+      return null
+    const id = ++failedComposerSubmissionID
     setFailedComposerSubmissions((items) => [
       ...items,
       {
-        id: ++failedComposerSubmissionID,
+        id,
         uid,
         accountVersion,
         scope: revision.scope,
@@ -3737,11 +3772,19 @@ export default function SendMessage(props: SendMessageProps) {
         mentions,
       },
     ])
+    return id
+  }
+  const discardRetainedFailedSubmission = (id: number | null): void => {
+    if (id === null) return
+    setFailedComposerSubmissions((items) =>
+      items.filter((item) => item.id !== id)
+    )
   }
   const recoverSubmission = (
     revision: ComposerRevision,
     data: RollbackData,
-    mentions: ComposerContextMention[]
+    mentions: ComposerContextMention[],
+    onRetained?: (id: number | null) => void
   ): boolean => {
     if (composerRevisions.owns(revision, observeComposerRevision())) {
       {
@@ -3750,7 +3793,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       return true
     }
-    retainFailedSubmission(revision, data, mentions)
+    const retainedId = retainFailedSubmission(revision, data, mentions)
+    onRetained?.(retainedId)
     return false
   }
   type ActiveSubmission = {
@@ -3760,6 +3804,8 @@ export default function SendMessage(props: SendMessageProps) {
     dispatched: boolean
     /** The server accepted the prompt (its reply stream opened). */
     streamOpened?: boolean
+    /** The server persisted the conversation pair and finalized the row. */
+    pairFinalized?: boolean
     consumed: boolean
     cancelBeforeDispatch?: () => boolean
     pairID: string
@@ -6242,6 +6288,19 @@ export default function SendMessage(props: SendMessageProps) {
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
     let turnAcceptance: TurnAcceptanceWatch | null = null
+    let unsubscribeQueueCache: (() => void) | null = null
+    const disposeAcceptanceWatch = () => {
+      unsubscribeQueueCache?.()
+      unsubscribeQueueCache = null
+      turnAcceptance?.dispose()
+    }
+    // Snapshot of the flag at submission start so SSE, grace, reconcile, and
+    // cleanup paths stay consistent for one submission even if features refetch
+    // mid-flight.
+    const guardEnabledAtDispatch = finishedStreamDraftGuardEnabled()
+    // Recovery card id if an unconfirmed send was retained instead of put
+    // directly back into the composer.
+    let retainedFailedSubmissionID: number | null = null
     // Kept past `finally` only while a held Stop waits for the turn's name.
     let keepAcceptanceWatch = false
     // Renames the row drawn at send into the server's turn: the same step the
@@ -6749,7 +6808,10 @@ export default function SendMessage(props: SendMessageProps) {
         return recoverSubmission(
           submissionRevision,
           submittedDraft,
-          submittedMentions
+          submittedMentions,
+          (id) => {
+            retainedFailedSubmissionID = id
+          }
         )
           ? "full"
           : "none"
@@ -7174,8 +7236,36 @@ export default function SendMessage(props: SendMessageProps) {
           ownedSubmission.dispatched = true
           turnAcceptance = watchTurnAcceptance(
             chatSocket.client(),
-            interactiveClientMessageID
+            interactiveClientMessageID,
+            guardEnabledAtDispatch ? { observeSnapshots: true } : undefined
           )
+          if (guardEnabledAtDispatch) {
+            const queueQueryKey = chatQueueKey(target.kgID, targetAgentID)
+            const inspectQueueCache = () => {
+              const cached =
+                queryClient.getQueryData<ChatQueueState>(queueQueryKey)
+              if (cached?.items?.length) {
+                turnAcceptance?.observeQueueItems(cached.items)
+              }
+            }
+            inspectQueueCache()
+            unsubscribeQueueCache = queryClient
+              .getQueryCache()
+              .subscribe((event) => {
+                if (event.type !== "updated" && event.type !== "added") return
+                const key = event.query?.queryKey
+                if (
+                  !Array.isArray(key) ||
+                  key.length !== queueQueryKey.length ||
+                  key[0] !== queueQueryKey[0] ||
+                  key[1] !== queueQueryKey[1] ||
+                  key[2] !== queueQueryKey[2]
+                ) {
+                  return
+                }
+                inspectQueueCache()
+              })
+          }
           adoptAcceptedTurn = (turnID: string) => {
             placementPairIds.add(
               addCommandMessage(
@@ -7373,6 +7463,7 @@ export default function SendMessage(props: SendMessageProps) {
             },
             onPairID: (id) => {
               if (!sameSubmissionAccount()) return
+              ownedSubmission.pairFinalized = true
               placementPairIds.add(id)
               finalizeOptimisticMessage(id)
               // Legacy sends have no queue receipt to name the turn; record
@@ -7580,6 +7671,38 @@ export default function SendMessage(props: SendMessageProps) {
           receipt = { status: "cancelled", reason: "The send was cancelled." }
         } else if (
           ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          guardEnabledAtDispatch &&
+          !ownedSubmission.acked &&
+          turnAcceptance?.accepted() == null &&
+          (ownedSubmission.pairFinalized || ownedSubmission.streamOpened)
+        ) {
+          // The server accepted the prompt (opened the reply stream or already
+          // finalized the persisted pair). Never fall through to
+          // restoreInputAfterError() and put already-sent text back into the
+          // composer. If the optimistic row is still pending, mark it
+          // interrupted for inline Retry; if it was already finalized or
+          // cleared by background completion, refetch history so the persisted
+          // server row replaces any partial local copy.
+          const interrupted = ownedSubmission.pairFinalized
+            ? false
+            : interruptOptimisticMessage({
+                uid: userID,
+                accountVersion: submissionAccountVersion,
+                sessionId: targetAgentID,
+                graphID: target.kgID,
+                pendingMessageID: ownedSubmission.pairID,
+              })
+          console.error("❌ [SendMessage] Reply interrupted:", error)
+          setRollbackData(null)
+          finishSubmissionWaiting()
+          if (!interrupted) {
+            void refetchConversationHistory()
+          }
+          receipt = { status: "failed", reason: "The reply was interrupted." }
+        } else if (
+          ownedSubmission.dispatched &&
           // Accepted by the server, or the composer it came from is gone (a
           // Home send that moved into its chat). A send with attachments keeps
           // the explicit Restore instead: Retry resends text only.
@@ -7633,20 +7756,22 @@ export default function SendMessage(props: SendMessageProps) {
             "❌ [SendMessage] Failed after the server accepted the turn:",
             error
           )
+          const accepted = turnAcceptance?.accepted() ?? null
+          const acceptedTerminal = Boolean(
+            guardEnabledAtDispatch && accepted?.terminal
+          )
           const acceptedTurnID =
-            ownedSubmission.ackedTurnID ??
-            turnAcceptance?.accepted()?.turnID ??
-            null
+            ownedSubmission.ackedTurnID ?? accepted?.turnID ?? null
           // A Stop pressed while the send was in flight is carried out on the
           // accepted turn below, which needs the turn to read as running here.
           // When no frame has named the turn yet, the Stop waits for one.
-          const holdStop = !!ownedSubmission.stopOnAck
+          const holdStop = !!ownedSubmission.stopOnAck && !acceptedTerminal
           if (!ownedSubmission.acked) {
-            // A named turn takes over the row drawn at send. Without a name the
-            // row cannot be renamed, so `finally` discards it by its
-            // clientMessageID and the refetch below shows the server's row:
-            // one row either way, never both.
-            if (acceptedTurnID && adoptAcceptedTurn)
+            // A named turn takes over the row drawn at send. Without a name
+            // (or when the background stream already finished), `finally`
+            // discards the sending row by clientMessageID and the refetch
+            // below shows the server's durable row: one row, never both.
+            if (acceptedTurnID && adoptAcceptedTurn && !acceptedTerminal)
               adoptAcceptedTurn(acceptedTurnID)
             // The server has the turn here too: a first message finishes
             // conversational onboarding, as on the ack and stream-open paths.
@@ -7655,11 +7780,16 @@ export default function SendMessage(props: SendMessageProps) {
               if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)
               setIsWaitingForResponse(true)
-            } else if (sameSubmissionScope()) {
+            } else if (acceptedTerminal || sameSubmissionScope()) {
               // Nothing this send set up is waiting on the turn; its frames
               // own the feed's state from here.
               finishSubmissionWaiting()
             }
+          } else if (acceptedTerminal) {
+            // The turn was already acked and observed as terminal (for example
+            // via snapshot or queue cache): release waiting state so the
+            // thread does not stay busy if no separate terminal frame arrives.
+            finishSubmissionWaiting()
           }
           setRollbackData(null)
           void refetchConversationHistory()
@@ -7677,11 +7807,15 @@ export default function SendMessage(props: SendMessageProps) {
                 acceptedTurnID ??
                 (await watch?.named(HELD_STOP_NAME_WAIT_MS)) ??
                 null
-              if (keepAcceptanceWatch) watch?.dispose()
+              const namedTerminal = Boolean(
+                guardEnabledAtDispatch && watch?.accepted()?.terminal
+              )
+              if (keepAcceptanceWatch) disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
-              if (!turnID) {
+              if (!turnID || namedTerminal) {
                 // This send marked its own thread waiting for the Stop. With no
-                // turn to stop, release that thread, wherever the reader went,
+                // turn to stop (or when the turn already ended while waiting
+                // for its name), release that thread, wherever the reader went,
                 // unless a newer send now owns the same thread's waiting state.
                 const sameTargetOwner =
                   activeSubmission !== null &&
@@ -7692,15 +7826,37 @@ export default function SendMessage(props: SendMessageProps) {
                   flush()
                   setIsWaitingForResponse(isAnyThreadWaiting())
                 }
+                if (namedTerminal) return
               }
               // This thread's waiting state was released above; a newer
               // send's is its own.
               carryOutHeldStop(turnID, heldScope)
             })()
           }
-          receipt = {
-            status: "started",
-            ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+          if (acceptedTerminal) {
+            if (accepted?.terminalOutcome === "failed") {
+              receipt = {
+                status: "failed",
+                reason: "The reply failed.",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            } else if (accepted?.terminalOutcome === "canceled") {
+              receipt = {
+                status: "cancelled",
+                reason: "The send was cancelled.",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            } else {
+              receipt = {
+                status: "completed",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            }
+          } else {
+            receipt = {
+              status: "started",
+              ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+            }
           }
         } else if (
           ownedSubmission.dispatched &&
@@ -7757,11 +7913,18 @@ export default function SendMessage(props: SendMessageProps) {
             keepAcceptanceWatch = true
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
+              const lateTerminal = Boolean(
+                guardEnabledAtDispatch && late?.terminal
+              )
               const lateTurnID =
-                late && holdStop && !late.turnID
+                late && holdStop && !lateTerminal && !late.turnID
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
-              watch.dispose()
+              const lateNowTerminal = Boolean(
+                lateTerminal ||
+                (guardEnabledAtDispatch && watch.accepted()?.terminal)
+              )
+              disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
               if (!late) {
                 // Never confirmed: a Stop held for it says it found nothing
@@ -7769,8 +7932,13 @@ export default function SendMessage(props: SendMessageProps) {
                 if (holdStop) carryOutHeldStop(null, heldScope)
                 return
               }
-              if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
-              if (holdStop)
+              if (guardEnabledAtDispatch) {
+                discardRetainedFailedSubmission(retainedFailedSubmissionID)
+                retainedFailedSubmissionID = null
+              }
+              if (lateTurnID && adoptAcceptedTurn && !lateNowTerminal)
+                adoptAcceptedTurn(lateTurnID)
+              if (holdStop && !lateNowTerminal)
                 carryOutHeldStop(lateTurnID, heldScope, () => {
                   // Waiting was released while the outcome was unknown. A
                   // turn still streaming shows as running while the Stop is
@@ -7876,7 +8044,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
-      if (!keepAcceptanceWatch) turnAcceptance?.dispose()
+      if (!keepAcceptanceWatch) disposeAcceptanceWatch()
       // A send that never reached the server (rejected, cancelled, failed or
       // moved to another account) takes the row it drew at send with it.
       if (sendingRow) {
@@ -8591,6 +8759,9 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onInput(e.currentTarget)
+    }
     // Keep the same list while every mention is still in the text: a new
     // array on each keystroke re-notifies everything that reads mentions.
     if (composerMentions().length > 0) {
@@ -9046,6 +9217,16 @@ export default function SendMessage(props: SendMessageProps) {
 
     if (prefersReducedMotion || steps.length <= 1) {
       setComposerText(finalText)
+      flush()
+      if (
+        composerScrollFollowEnabled() &&
+        !composerScrollFollow.isPausedByUser() &&
+        textAreaRef?.isConnected
+      ) {
+        composerScrollFollow.onDictationText(textAreaRef, {
+          allowSilenceResume: false,
+        })
+      }
       return
     }
 
@@ -9077,6 +9258,17 @@ export default function SendMessage(props: SendMessageProps) {
       flush()
       if (stepIndex === steps.length - 1) {
         cancelDictationWrapUp()
+        if (
+          composerScrollFollowEnabled() &&
+          !composerScrollFollow.isPausedByUser() &&
+          textAreaRef?.isConnected
+        ) {
+          if (document.activeElement === textAreaRef) {
+            const end = textAreaRef.value.length
+            if (end > 0) textAreaRef.setSelectionRange(end, end)
+          }
+          composerScrollFollow.followBottom(textAreaRef)
+        }
         return
       }
       dictationWrapUpTimer = setTimeout(tick, intervalMs)
@@ -9097,6 +9289,9 @@ export default function SendMessage(props: SendMessageProps) {
     setDictationScope(actionDraftScope())
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onDictationStart(textAreaRef)
+    }
   }
 
   // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
@@ -9145,6 +9340,15 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
     appendToComposerText(text)
+    if (composerScrollFollowEnabled()) {
+      queueMicrotask(() => {
+        if (textAreaRef?.isConnected) {
+          composerScrollFollow.onDictationText(textAreaRef, {
+            allowSilenceResume: false,
+          })
+        }
+      })
+    }
   }
 
   const handleLiveDictationText = (text: string) => {
@@ -9171,6 +9375,14 @@ export default function SendMessage(props: SendMessageProps) {
     startDictationWrapUp(displayedBeforeComplete, finalText, scope)
     if (canFocusTextareaNode(textAreaRef)) {
       textAreaRef.focus({ preventScroll: true })
+      if (
+        composerScrollFollowEnabled() &&
+        !composerScrollFollow.isPausedByUser()
+      ) {
+        const end = textAreaRef.value.length
+        if (end > 0) textAreaRef.setSelectionRange(end, end)
+        composerScrollFollow.followBottom(textAreaRef)
+      }
     }
   }
 
@@ -10745,9 +10957,12 @@ export default function SendMessage(props: SendMessageProps) {
                       : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
-                  onScroll={(event) =>
+                  onScroll={(event) => {
                     setComposerScrollTop(event.currentTarget.scrollTop)
-                  }
+                    if (composerScrollFollowEnabled()) {
+                      composerScrollFollow.onScroll(event.currentTarget)
+                    }
+                  }}
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
                     syncPromptFocus()

@@ -52,6 +52,8 @@ import {
   type TelegramCardState as SendCardState,
   TelegramSendApproval,
 } from "./TelegramSendApproval"
+import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 
 export const ComposioActionProposalSchema = z.object({
   kind: z.literal("composio_action_proposal"),
@@ -698,6 +700,18 @@ export const ComposioActionApprovalCard: Component<{
     />
   )
 
+  const chatOpenTarget = createMemo(() => {
+    const pres = chatPresentation()
+    return resolveChatAppLink({
+      provider: pres?.provider ?? preloadChatProvider() ?? spec().toolkitSlug,
+      toolName: spec().toolSlug,
+      openTarget: pres?.openTarget,
+      destinationKind: pres?.destinationKind,
+      arguments: spec().arguments,
+      result: serverState()?.result,
+    })
+  })
+
   const describedCard = () => (
     <div data-composio-action-proposal={spec().proposalId}>
       <Show
@@ -722,6 +736,7 @@ export const ComposioActionApprovalCard: Component<{
             onDiscard={() => void runDecision("deny")}
             onReload={() => void serverQuery.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            openTarget={chatOpenTarget}
             footer={standingBar()}
           />
         }
@@ -767,6 +782,7 @@ export const ComposioActionApprovalCard: Component<{
         onToggle={collapse.toggle}
         statusRef={(el) => (statusRef = el)}
         dataComposioActionProposal={spec().proposalId}
+        headerAction={<OpenInChatAppButton target={chatOpenTarget} compact />}
         footer={standingBar()}
         icon={
           <Show

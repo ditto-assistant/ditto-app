@@ -17,14 +17,32 @@ export const TURN_RECONCILE_MS: number = 60_000
 /** How long a Stop held during a send waits for a frame to name the turn. */
 export const HELD_STOP_NAME_WAIT_MS: number = 15_000
 
+export type TurnTerminalOutcome = "completed" | "failed" | "canceled"
+
 /** Proof the server holds a turn. `turnID` is null when no frame named it. */
 export interface TurnAcceptance {
   turnID: string | null
+  /** True when the matched server frame or queue row is already terminal. */
+  terminal?: boolean
+  /** Terminal outcome when `terminal` is true. */
+  terminalOutcome?: TurnTerminalOutcome
+}
+
+export interface WatchTurnAcceptanceOptions {
+  /**
+   * Also match rows inside `queue.messages.snapshot` frames and record terminal
+   * status (for example a background stream that finished before reconnect).
+   */
+  observeSnapshots?: boolean
 }
 
 export interface TurnAcceptanceWatch {
   /** Set once any frame for the turn arrived, else null. */
   accepted: () => TurnAcceptance | null
+  /** Check server-authoritative queue rows (for example from a REST refetch). */
+  observeQueueItems: (
+    items: readonly ChatSocketEvent[]
+  ) => TurnAcceptance | null
   /** Resolve once accepted, or with null after `ms`. */
   wait: (ms: number) => Promise<TurnAcceptance | null>
   /** Resolve with the turn's id once a frame names it, or null after `ms`. */
@@ -34,12 +52,61 @@ export interface TurnAcceptanceWatch {
 
 /** The turn a frame for `clientMessageID` names: its turn id, else its id. */
 function turnIDOf(
-  event: ChatSocketEvent,
+  event: Partial<ChatSocketEvent>,
   clientMessageID: string
 ): string | null {
   const id = event.turnID || event.messageID || event.id || ""
   // An echo keyed only by our own idempotency key does not name the turn.
   return id && id !== clientMessageID ? id : null
+}
+
+function terminalOutcomeOf(
+  event: Partial<ChatSocketEvent>
+): TurnTerminalOutcome | null {
+  if (event.type === "stream.error" || event.status === "failed") {
+    return "failed"
+  }
+  if (event.status === "canceled") {
+    return "canceled"
+  }
+  if (
+    event.type === "stream.done" ||
+    event.type === "stream.chat.done" ||
+    event.status === "completed"
+  ) {
+    return "completed"
+  }
+  return null
+}
+
+function snapshotItemsFromData(data: unknown): readonly unknown[] {
+  if (Array.isArray(data)) return data
+  if (data && typeof data === "object") {
+    const items = (data as Record<string, unknown>).items
+    if (Array.isArray(items)) return items
+  }
+  return []
+}
+
+function matchTurnItem(
+  item: unknown,
+  clientMessageID: string,
+  includeTerminal: boolean
+): TurnAcceptance | null {
+  if (!item || typeof item !== "object") return null
+  const candidate = item as Partial<ChatSocketEvent>
+  if (candidate.clientMessageID !== clientMessageID) return null
+  if (candidate.type === "command.nack" || candidate.type === "error") {
+    return null
+  }
+  const turnID = turnIDOf(candidate, clientMessageID)
+  if (includeTerminal) {
+    const terminalOutcome = terminalOutcomeOf(candidate)
+    if (terminalOutcome) {
+      return { turnID, terminal: true, terminalOutcome }
+    }
+  }
+  return { turnID }
 }
 
 /**
@@ -51,30 +118,72 @@ function turnIDOf(
  */
 export function watchTurnAcceptance(
   client: ChatSocketClient | null,
-  clientMessageID: string
+  clientMessageID: string,
+  options?: WatchTurnAcceptanceOptions
 ): TurnAcceptanceWatch {
+  const observeSnapshots = options?.observeSnapshots === true
   let acceptance: TurnAcceptance | null = null
   const waiters = new Set<(value: TurnAcceptance) => void>()
   const namers = new Set<(turnID: string) => void>()
+
+  const recordAcceptance = (next: TurnAcceptance) => {
+    if (!acceptance) {
+      acceptance = next
+    } else {
+      const turnID = acceptance.turnID ?? next.turnID
+      const terminal = Boolean(acceptance.terminal || next.terminal)
+      const terminalOutcome =
+        acceptance.terminalOutcome === "failed" ||
+        next.terminalOutcome === "failed"
+          ? "failed"
+          : acceptance.terminalOutcome === "canceled" ||
+              next.terminalOutcome === "canceled"
+            ? "canceled"
+            : (next.terminalOutcome ?? acceptance.terminalOutcome)
+      acceptance = terminal
+        ? {
+            turnID,
+            terminal: true,
+            ...(terminalOutcome ? { terminalOutcome } : {}),
+          }
+        : { turnID }
+    }
+    const settled = acceptance
+    for (const resolve of waiters) resolve(settled)
+    waiters.clear()
+    if (settled.turnID) {
+      for (const resolve of namers) resolve(settled.turnID)
+      namers.clear()
+    }
+  }
+
+  const observeQueueItems = (
+    items: readonly ChatSocketEvent[]
+  ): TurnAcceptance | null => {
+    if (!clientMessageID) return acceptance
+    for (const item of items) {
+      const matched = matchTurnItem(item, clientMessageID, observeSnapshots)
+      if (matched) recordAcceptance(matched)
+    }
+    return acceptance
+  }
+
   const dispose =
     client && clientMessageID
       ? client.onEvent((event) => {
-          if (event.clientMessageID !== clientMessageID) return
-          if (event.type === "command.nack" || event.type === "error") return
-          const turnID = turnIDOf(event, clientMessageID)
-          if (!acceptance) acceptance = { turnID }
-          else if (!acceptance.turnID && turnID) acceptance = { turnID }
-          const settled = acceptance
-          for (const resolve of waiters) resolve(settled)
-          waiters.clear()
-          if (settled.turnID) {
-            for (const resolve of namers) resolve(settled.turnID)
-            namers.clear()
+          if (observeSnapshots && event.type === "queue.messages.snapshot") {
+            for (const raw of snapshotItemsFromData(event.data)) {
+              const matched = matchTurnItem(raw, clientMessageID, true)
+              if (matched) recordAcceptance(matched)
+            }
           }
+          const direct = matchTurnItem(event, clientMessageID, observeSnapshots)
+          if (direct) recordAcceptance(direct)
         })
       : () => {}
   return {
     accepted: () => acceptance,
+    observeQueueItems,
     wait: (ms) => {
       if (acceptance || ms <= 0) return Promise.resolve(acceptance)
       return new Promise((resolve) => {

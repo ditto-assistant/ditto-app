@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { Page } from "playwright"
-import { launch, newPage, openDittoChat, Scene, setCursor, SIM_URL, sleep } from "../../scripts/record-lib"
+import { launch, newPage, openDittoChat, Scene, setCursor, SIM_URL, sleep } from "../../../../../packages/video-engine/src/record-lib"
 
 const W = resolve(process.argv[2] ?? ".tmp/demo-video/workflows-as-code")
 const HERE = dirname(fileURLToPath(import.meta.url))

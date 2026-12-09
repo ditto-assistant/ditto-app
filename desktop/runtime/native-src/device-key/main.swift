@@ -156,7 +156,7 @@ case "sign":
     guard let key = lookupKey(tag) else {
         fail("key_missing", "Device key not found in Secure Enclave")
     }
-    let challengePattern = #"(?i)^ditto-host-auth-v1\nhost:[0-9a-f-]{36}\nnonce:[A-Za-z0-9_-]{16,128}\npurpose:(?:hostbridge|desktop_egress)\nts:\d{10,12}$"#
+    let challengePattern = #"(?i)^ditto-host-auth-v1\nhost:[0-9a-f-]{36}\nnonce:[A-Za-z0-9_-]{16,128}\npurpose:(?:hostbridge|desktop_egress|desktop_computer)\nts:\d{10,12}$"#
     let input = FileHandle.standardInput.readDataToEndOfFile()
     guard input.count > 0 && input.count <= 512,
           let text = String(data: input, encoding: .utf8),

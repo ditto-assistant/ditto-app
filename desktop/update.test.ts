@@ -78,7 +78,7 @@ describe("desktop updater wiring", () => {
     installDesktopUpdater({
       nativeRequire: vi.fn(),
       releaseChannel: "production",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError,
     })
@@ -111,7 +111,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "production",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -141,6 +141,15 @@ describe("desktop updater wiring", () => {
       installDesktopUpdater({
         nativeRequire: require,
         releaseChannel: "staging",
+        appOrigin: "ditto-desktop://app",
+        signedBuild: true,
+        logError: vi.fn(),
+      })
+    ).toBeUndefined()
+    expect(
+      installDesktopUpdater({
+        nativeRequire: require,
+        releaseChannel: "",
         appOrigin: "https://assistant.heyditto.ai",
         signedBuild: true,
         logError: vi.fn(),
@@ -160,7 +169,7 @@ describe("desktop updater wiring", () => {
       installDesktopUpdater({
         nativeRequire: require,
         releaseChannel: "",
-        appOrigin: "https://assistant.heyditto.ai",
+        appOrigin: "ditto-desktop://app",
         signedBuild: false,
         logError: vi.fn(),
       })
@@ -179,7 +188,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -207,7 +216,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -239,7 +248,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -282,7 +291,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -342,7 +351,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -372,7 +381,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -417,7 +426,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -464,7 +473,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError: vi.fn(),
     })!
@@ -516,7 +525,7 @@ describe("desktop updater wiring", () => {
     const api = installDesktopUpdater({
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
-      appOrigin: "https://assistant.heyditto.ai",
+      appOrigin: "ditto-desktop://app",
       signedBuild: true,
       logError,
     })!

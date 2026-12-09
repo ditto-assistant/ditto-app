@@ -5,6 +5,11 @@ export const FLAG_COMPANIES = "companies"
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
 export const FLAG_APPS = "apps"
+// Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
+// and messaging-app pages (/messages/:provider[/:conversationId]), encoding
+// app, connection/account, selected conversation, and sidebar state so refreshes
+// restore the view. Ships OFF by default; fails closed while unresolved.
+export const FLAG_APP_PAGE_URLS = "app_page_urls"
 export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"
@@ -73,6 +78,10 @@ export const FLAG_FOLD_THREADS = "fold_threads"
 // keyboard closed. Fails closed while flags are unresolved.
 export const FLAG_AWAY_DIGEST = "away_digest"
 
+// Mute or snooze noisy threads across chat, memory capture, memory search,
+// while-you-were-away summaries, and workflow notifications. Ships off by default.
+export const FLAG_THREAD_MUTE = "thread_mute"
+
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.
 export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"
@@ -138,6 +147,11 @@ export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
 // globally with no overrides; fails closed while unresolved.
 export const FLAG_LOCAL_COMPUTERS = "local_computers"
 
+// Video Studio (DITTO-3579): cloud agents record, narrate and cut demo videos
+// on a paired Mac through the Local Computers relay. Gates the Desktop
+// Settings section and Studio view; the Mac-local opt-in stays separate.
+export const FLAG_VIDEO_STUDIO = "video_studio"
+
 // On-demand managed Bittensor spending wallets (DITTO-3510 / DITTO-3515):
 // strictly separate from sign-in wallets. Ships OFF by default.
 export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
@@ -146,6 +160,87 @@ export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
 // lists open PRs for the connected GitHub user and opens approval-gated PR
 // review conversations. Ships OFF globally; fails closed while unresolved.
 export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
+
+// Mobile device egress tunneling (DITTO-3595): opt-in Settings controls and
+// native iOS foreground / Android dataSync foreground service tunnel for
+// routing the caller's own cloud browser through their phone. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_MOBILE_EGRESS_TUNNEL = "mobile_egress_tunnel"
+
+// Local-first Plaid financial data (read-only accounts & transactions):
+// OS keychain token storage, AES-256-GCM local SQLite cache, one-tap revoke.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_PLAID_LOCAL_FIRST = "plaid_local_first"
+
+// Chat app cards: "Open in <App>" deep-link button on connected chat app send,
+// read, and status cards with web fallback. Ships OFF globally; fails closed
+// while unresolved so the team can test first via Backroom.
+export const FLAG_CHAT_CARD_OPEN_IN_APP = "chat_card_open_in_app"
+
+// Multi-level "Always approve" standing rules (tool+target, timed tool-wide
+// window, agent-scoped category), strict hard exclusions, and user-facing
+// auto-approval audit log. Ships OFF globally; fails closed while unresolved.
+export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
+
+// Composer scroll-follow during live dictation and end-of-text typing with
+// user-scroll override. Ships OFF globally; fails closed while unresolved.
+export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
+
+// Guard composer draft restoration against finished or accepted streams:
+// prevents SSE teardown errors after stream open or finalization, reconnect
+// queue snapshots, late turn reconciliation, and cleared hydrated drafts from
+// restoring already-sent text into the composer. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
+  "composer_finished_stream_draft_guard"
+
+// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
+// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
+
+// Google Search Console connector recovery flow: opens Desktop OAuth in the
+// system browser so OS passkey prompts work, and cancels/resets unfinished
+// pending attempts when closing the connector panel. Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
+
+// Device-only local x.com browser-session connection: session cookies are
+// sealed strictly in the device OS keychain (never transmitted to or stored in
+// Ditto cloud). Ships OFF globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_AUTH = "x_local_auth"
+
+// Device-local X media uploads (images, GIFs, chunked video, alt text, and
+// Ditto Video Studio SRT captions) through XLocalAuthManager. Depends on
+// FLAG_X_LOCAL_AUTH and ships OFF globally; fails closed while unresolved.
+export const FLAG_X_MEDIA_UPLOAD = "x_media_upload"
+
+// Tweet card in chat: first-class editable draft card with media, target
+// account, approval-gated X write state (aligned with x_local_auth Option 2),
+// and view-only "Open in X" deep link. Ships OFF globally; fails closed.
+export const FLAG_TWEET_CARD = "tweet_card"
+
+// Approval-gated X write tools (create post, reply, repost, quote post, send
+// DM) executed locally via Ditto Desktop's keychain-sealed x.com session.
+// Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
+export const FLAG_X_WRITE_TOOLS = "x_write_tools"
+
+// Android rendering stability fixes: recoverable image/file previews with
+// broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
+// tracking and native keyboard geometry cleanup, plus hysteresis for the
+// Jump-to-latest pill and continuous touch-drag older-history loading. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_ANDROID_RENDERING_STABILITY = "android_rendering_stability"
+
+// Read-only Workflows section in the agent details panel showing workflows
+// owned by that agent (name, state, schedule, last run status, and link).
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_AGENT_PANEL_WORKFLOWS = "agent_panel_workflows"
+
+// Authoritative approval notices and realtime started-state sync for workflow
+// Run cards (recipe_run_proposal). Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

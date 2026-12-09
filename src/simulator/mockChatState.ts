@@ -1681,7 +1681,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   approvalId: "sim-long-t3-launch-pending",
                   toolName: "mcp__t3-code__t3_thread_launch",
                   toolTitle:
-                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+                    "Launch T3 Code thread. https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
                   app: "T3 Code",
                   fields: [
                     { key: "message", label: "Message" },
@@ -1795,7 +1795,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   approvalId: "sim-long-t3-launch-decided",
                   toolName: "mcp__t3-code__t3_thread_launch",
                   toolTitle:
-                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+                    "Launch T3 Code thread. https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
                   app: "T3 Code",
                   fields: [
                     { key: "message", label: "Message" },
@@ -2111,7 +2111,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       return makeSimulatorMemory(
         `sim-long-${n}`,
         `Follow-up ${n}: what should go into the partner launch tracker?`,
-        `For partner ${n}, keep the note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
+        `Keep the partner note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
         `2026-04-29T18:${String(n).padStart(2, "0")}:00.000Z`
       )
     }).reverse(),
@@ -2119,6 +2119,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
 ])
 
 export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  listSimulatorMutedThreads()
   if (isNewUserScenario()) return { items: [], nextCursor: "" }
   const status = params.get("status") ?? "active"
   const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
@@ -2204,15 +2205,258 @@ export const updateSimulatorSession = (
 export const setSimulatorSessionMemorySaving = (
   sessionId: string,
   enabled: boolean
-): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+): {
+  memorySaving: boolean
+  catchUpQueued: boolean
+  mutedConflict?: boolean
+} | null => {
+  listSimulatorMutedThreads()
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   const session = simulatorSessions[idx]
   if (!session || session.type !== "external" || !session.metadata?.provider)
     return null
+  const activeMute = simulatorMutedThreads.get(sessionId)
+  if (activeMute && activeMute.active && !activeMute.revokedAt) {
+    if (enabled) {
+      return {
+        memorySaving: false,
+        catchUpQueued: false,
+        mutedConflict: true,
+      }
+    }
+    simulatorPreMuteMemorySaving.set(sessionId, false)
+    simulatorSessions[idx] = { ...session, memorySaving: false }
+    persistSimulatorSessionMemorySaving(sessionId, false)
+    return { memorySaving: false, catchUpQueued: false }
+  }
   const wasOn = session.memorySaving ?? true
   simulatorSessions[idx] = { ...session, memorySaving: enabled }
   persistSimulatorSessionMemorySaving(sessionId, enabled)
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
+}
+
+type SimulatorMutedThread = {
+  sessionId: string
+  source: string
+  sourceThreadId?: string
+  label: string
+  reason?: string
+  scope: "until_revoked" | "until_time"
+  mutedUntil: string | null
+  active: boolean
+  mutedBy: string
+  changedAt: string
+  revokedAt?: string | null
+}
+
+type SimulatorMuteAuditEntry = {
+  id: string
+  sessionId: string
+  source?: string
+  sourceThreadId?: string
+  label?: string
+  action: "muted" | "snoozed" | "unmuted" | "expired"
+  scope: "until_revoked" | "until_time"
+  mutedUntil?: string | null
+  reason?: string
+  actor: "user" | "agent" | "system"
+  createdAt: string
+}
+
+const simulatorMutedThreads = new Map<string, SimulatorMutedThread>()
+const simulatorPreMuteMemorySaving = new Map<string, boolean | undefined>()
+const simulatorMuteAudit: SimulatorMuteAuditEntry[] = []
+let simulatorMuteAuditSeq = 0
+
+export const listSimulatorMutedThreads = (options?: {
+  source?: string
+  includeExpired?: boolean
+}): SimulatorMutedThread[] => {
+  const now = Date.now()
+  const rows: SimulatorMutedThread[] = []
+  for (const [sessionId, row] of simulatorMutedThreads.entries()) {
+    const expired =
+      row.mutedUntil != null &&
+      (Number.isNaN(Date.parse(row.mutedUntil)) ||
+        Date.parse(row.mutedUntil) <= now)
+    if (expired && row.active) {
+      const updatedRow: SimulatorMutedThread = { ...row, active: false }
+      simulatorMutedThreads.set(sessionId, updatedRow)
+      const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+      simulatorMuteAudit.unshift({
+        id: auditId,
+        sessionId,
+        source: row.source,
+        sourceThreadId: row.sourceThreadId,
+        label: row.label,
+        action: "expired",
+        scope: row.scope,
+        mutedUntil: row.mutedUntil,
+        reason: row.reason,
+        actor: "system",
+        createdAt: new Date(now).toISOString(),
+      })
+      const idx = simulatorSessions.findIndex((s) => s.id === sessionId)
+      if (idx !== -1) {
+        const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
+          ? simulatorPreMuteMemorySaving.get(sessionId)
+          : simulatorSessions[idx].memorySaving
+        simulatorPreMuteMemorySaving.delete(sessionId)
+        simulatorSessions[idx] = {
+          ...simulatorSessions[idx],
+          memorySaving: restoredMemorySaving,
+          mutedUntil: null,
+        }
+      }
+      if (
+        options?.includeExpired &&
+        (!options.source || updatedRow.source === options.source)
+      ) {
+        rows.push(updatedRow)
+      }
+      continue
+    }
+    const active = row.active && !expired && !row.revokedAt
+    if (!options?.includeExpired && !active) continue
+    if (options?.source && row.source !== options.source) continue
+    rows.push({ ...row, active })
+  }
+  return rows
+}
+
+export const muteSimulatorThread = (input: {
+  sessionId?: string
+  source?: string
+  sourceThreadId?: string
+  scope?: "until_revoked" | "until_time"
+  mutedUntil?: string
+  durationMinutes?: number
+  label?: string
+  reason?: string
+}): { mutedThread: SimulatorMutedThread; auditId: string } | null => {
+  const nowMs = Date.now()
+  const now = new Date(nowMs).toISOString()
+  const source = input.source?.trim().toLowerCase() || ""
+  const sourceThreadId = input.sourceThreadId?.trim() || ""
+  const sessionId =
+    input.sessionId?.trim() ||
+    `muted:${source || "external"}:${sourceThreadId || "thread"}`
+  const scope = input.scope === "until_time" ? "until_time" : "until_revoked"
+  let mutedUntil: string | null = null
+  if (scope === "until_time") {
+    if (input.mutedUntil?.trim()) {
+      const parsed = Date.parse(input.mutedUntil.trim())
+      if (Number.isNaN(parsed) || parsed <= nowMs) return null
+      mutedUntil = new Date(parsed).toISOString()
+    } else if (
+      typeof input.durationMinutes === "number" &&
+      input.durationMinutes > 0
+    ) {
+      mutedUntil = new Date(
+        nowMs + input.durationMinutes * 60_000
+      ).toISOString()
+    } else {
+      return null
+    }
+  }
+  const label = input.label?.trim() || sourceThreadId || sessionId
+  const record: SimulatorMutedThread = {
+    sessionId,
+    source,
+    sourceThreadId,
+    label,
+    reason: input.reason?.trim() || "",
+    scope,
+    mutedUntil,
+    active: true,
+    mutedBy: "user",
+    changedAt: now,
+    revokedAt: null,
+  }
+  simulatorMutedThreads.set(sessionId, record)
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  if (idx !== -1) {
+    if (!simulatorPreMuteMemorySaving.has(sessionId)) {
+      simulatorPreMuteMemorySaving.set(
+        sessionId,
+        simulatorSessions[idx].memorySaving
+      )
+    }
+    simulatorSessions[idx] = {
+      ...simulatorSessions[idx],
+      memorySaving: false,
+      mutedUntil,
+    }
+  }
+  const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+  simulatorMuteAudit.unshift({
+    id: auditId,
+    sessionId,
+    source,
+    sourceThreadId,
+    label,
+    action: scope === "until_time" ? "snoozed" : "muted",
+    scope,
+    mutedUntil,
+    reason: record.reason,
+    actor: "user",
+    createdAt: now,
+  })
+  return { mutedThread: record, auditId }
+}
+
+export const unmuteSimulatorThread = (
+  sessionId: string,
+  reason?: string
+): { sessionId: string; unmuted: boolean; auditId: string } | null => {
+  const existing = simulatorMutedThreads.get(sessionId)
+  if (!existing || !existing.active || existing.revokedAt) {
+    return null
+  }
+  const now = new Date().toISOString()
+  simulatorMutedThreads.set(sessionId, {
+    ...existing,
+    active: false,
+    mutedUntil: null,
+    revokedAt: now,
+    changedAt: now,
+  })
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  if (idx !== -1) {
+    const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
+      ? simulatorPreMuteMemorySaving.get(sessionId)
+      : simulatorSessions[idx].memorySaving
+    simulatorPreMuteMemorySaving.delete(sessionId)
+    simulatorSessions[idx] = {
+      ...simulatorSessions[idx],
+      memorySaving: restoredMemorySaving,
+      mutedUntil: null,
+    }
+  }
+  const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+  simulatorMuteAudit.unshift({
+    id: auditId,
+    sessionId,
+    source: existing.source,
+    sourceThreadId: existing.sourceThreadId,
+    label: existing.label,
+    action: "unmuted",
+    scope: "until_revoked",
+    reason: reason?.trim() || "",
+    actor: "user",
+    createdAt: now,
+  })
+  return { sessionId, unmuted: true, auditId }
+}
+
+export const listSimulatorThreadMuteAudit = (options?: {
+  sessionId?: string
+  limit?: number
+}): SimulatorMuteAuditEntry[] => {
+  const filtered = options?.sessionId
+    ? simulatorMuteAudit.filter((row) => row.sessionId === options.sessionId)
+    : simulatorMuteAudit
+  return filtered.slice(0, options?.limit ?? 50)
 }
 
 // State kept elsewhere per chat (a guide's questions left, in

@@ -30,6 +30,7 @@ export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
   "workflow_card",
   "workflow_guide",
   "workflow_template_list",
+  "x_write_proposal",
 ])
 
 export const getInteractiveToolResultRecord = (

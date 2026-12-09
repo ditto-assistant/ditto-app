@@ -1,4 +1,4 @@
-export type ContactResourceTab = "chats" | "files" | "images"
+export type ContactResourceTab = "chats" | "files" | "images" | "workflows"
 const KEY = "ditto-contact-navigation"
 
 export function readContactNavigation(
@@ -8,7 +8,8 @@ export function readContactNavigation(
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null")
     if (saved?.scope !== scope || typeof saved.contactId !== "string")
       return null
-    if (!["chats", "files", "images"].includes(saved.tab)) return null
+    if (!["chats", "files", "images", "workflows"].includes(saved.tab))
+      return null
     return { contactId: saved.contactId, tab: saved.tab }
   } catch {
     return null

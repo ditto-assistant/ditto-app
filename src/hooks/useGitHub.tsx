@@ -25,11 +25,13 @@ import {
   createGitHubCallbackTargetMessage,
   getGitHubRedirectUri,
   GITHUB_CALLBACK_CHANNEL_NAME,
+  GITHUB_NATIVE_HTTPS_CALLBACK_URL,
   type GitHubCallbackMessage,
   isGitHubCallbackReadyMessage,
   parseGitHubCallbackMessage,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 type UseGitHubStatusOptions = {
@@ -525,6 +527,64 @@ export function useGitHubOAuth() {
     cleanupAppInstallFlow = cleanup
   }
 
+  const connectDesktop = async (uid: string) => {
+    const oauthBridge = window.dittoDesktop?.oauth
+    if (!oauthBridge?.authorize) {
+      throw new Error("Desktop OAuth bridge is unavailable.")
+    }
+    const redirectUri = GITHUB_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getGitHubAuthURL(uid, redirectUri)
+
+    const result = await oauthBridge.authorize({
+      authorizationUrl: url,
+      redirectUri,
+    })
+    if (!result.ok) {
+      if (result.code === "cancelled") {
+        toast.error(t(msg("GitHub sign-in was canceled.")))
+      } else {
+        toast.error(t(msg("Failed to start GitHub sign-in")))
+      }
+      setIsConnecting(false)
+      return
+    }
+
+    const callback = parseGitHubOAuthCallbackURL(result.callbackUrl)
+    if (!callback) {
+      toast.error(t(msg("GitHub sign-in failed: invalid callback")))
+      setIsConnecting(false)
+      return
+    }
+    if (callback.error) {
+      toast.error(
+        t(msg("GitHub sign-in failed: {{error}}"), { error: callback.error })
+      )
+      setIsConnecting(false)
+      return
+    }
+    if (callback.state !== state) {
+      toast.error(t(msg("GitHub sign-in failed: invalid OAuth state")))
+      setIsConnecting(false)
+      return
+    }
+    if (!callback.code) {
+      toast.error(t(msg("GitHub sign-in failed: missing authorization code")))
+      setIsConnecting(false)
+      return
+    }
+
+    try {
+      await exchangeGitHubCode(uid, callback.code, state, redirectUri)
+      invalidateGitHubQueries(uid)
+      toast.success(t(msg("GitHub connected!")))
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to connect GitHub"))
+      )
+    }
+    setIsConnecting(false)
+  }
+
   const connect = async () => {
     if (isConnecting()) return
 
@@ -538,6 +598,8 @@ export function useGitHubOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
+      } else if (isBundledDesktopOrigin()) {
+        await connectDesktop(uid)
       } else {
         await connectWeb(uid)
       }

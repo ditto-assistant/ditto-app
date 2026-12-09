@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { ConnectorThreadMemorySavingSchema } from "@/api/connectors"
-import { simulatorSessions } from "./mockChatState"
+import {
+  muteSimulatorThread,
+  simulatorSessions,
+  unmuteSimulatorThread,
+} from "./mockChatState"
 import { fetchDittoAPI } from "./mockFetchDittoAPI"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
@@ -46,5 +50,27 @@ describe("memory-saving simulator mock", () => {
       expect(result.ok).toBeUndefined()
       expect(result.err).toBeDefined()
     }
+  })
+
+  it("refuses enabling saving while muted with 409 and persists explicit disable across unmute", async () => {
+    const { id } = connected()
+    await put(id, { enabled: true })
+    muteSimulatorThread({ sessionId: id, scope: "until_revoked" })
+
+    const refused = await put(id, { enabled: true })
+    expect(refused.ok).toBeUndefined()
+    expect(refused.err).toBeDefined()
+
+    const disabled = await put(id, { enabled: false })
+    expect(disabled.err).toBeUndefined()
+    expect(disabled.ok).toMatchObject({
+      sessionId: id,
+      memorySaving: false,
+      catchUpQueued: false,
+    })
+
+    unmuteSimulatorThread(id)
+    expect(connected().memorySaving).toBe(false)
+    await put(id, { enabled: true })
   })
 })

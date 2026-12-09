@@ -20,6 +20,10 @@ import {
 } from "./desktop-native-runtime.mjs"
 
 const root = resolve(".")
+if (!existsSync("build/index.html"))
+  throw new Error(
+    "Built web renderer is missing. Run bun run desktop:build:renderer before packaging."
+  )
 if (
   process.platform === "darwin" &&
   !existsSync(
@@ -31,10 +35,27 @@ if (
   )
 if (
   process.platform === "darwin" &&
+  !existsSync(
+    "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser"
+  )
+)
+  throw new Error(
+    "Ditto Browser launcher is missing. Run bun run desktop:build:browser-launcher before packaging."
+  )
+if (
+  process.platform === "darwin" &&
   !existsSync("desktop/runtime/native/bin/ditto-device-key")
 )
   throw new Error(
     "Device key helper is missing. Run bun run desktop:build:device-key before packaging."
+  )
+if (
+  process.platform === "darwin" &&
+  (!existsSync("desktop/installer/dmg-background.png") ||
+    !existsSync("desktop/installer/dmg-background@2x.png"))
+)
+  throw new Error(
+    "DMG installer assets are missing. Run bun run generate:desktop-dmg-assets before packaging."
   )
 // --release builds the distributable DMG and ZIP from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
@@ -59,11 +80,28 @@ mkdirSync(".tmp", { recursive: true })
 const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
 const app = join(snapshot, "app")
 const resources = join(snapshot, "resources")
+const installer = join(snapshot, "installer")
 const copy = (source, destination, options = {}) => {
   mkdirSync(dirname(destination), { recursive: true })
   cpSync(source, destination, { recursive: true, ...options })
 }
+copy("desktop/installer", installer)
 copy("dist-electron", join(app, "dist-electron"))
+// Bundle the locally built Vite renderer into the signed app ASAR so packaged
+// Desktop never loads executable UI code from a remote origin. Exclude web-only
+// PWA service worker artifacts and iOS splash screens.
+copy("build", join(app, "dist-renderer"), {
+  filter: (source) => {
+    const rel = relative("build", source).replaceAll("\\", "/")
+    if (!rel) return true
+    return !(
+      rel === "sw.js" ||
+      rel === "registerSW.js" ||
+      /^workbox-[^/]+\.js$/.test(rel) ||
+      /^icons\/splash(\/|$)/.test(rel)
+    )
+  },
+})
 copy("public/icons", join(app, "public/icons"))
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
@@ -255,6 +293,13 @@ for (const [platform, icon] of [
   ["linux", "icon.png"],
 ])
   config[platform].icon = join(app, "public/icons/desktop", icon)
+if (config.dmg) {
+  config.dmg = {
+    ...config.dmg,
+    background: join(installer, "dmg-background.png"),
+    badgeIcon: join(app, "public/icons/desktop/icon.icns"),
+  }
+}
 if (release) {
   // The native helpers are built for the host architecture only, so a release
   // is Apple silicon only until they are built universal.
@@ -299,6 +344,7 @@ const inventory = (directory) => {
 }
 inventory(app)
 inventory(resources)
+inventory(installer)
 writeFileSync(
   join(snapshot, "snapshot.json"),
   JSON.stringify(

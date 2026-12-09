@@ -1,0 +1,31 @@
+# Ditto configuration for ditto-app.
+#
+# [simulator] tells Ditto Desktop Video Studio (desktop/runtime/src/video-service.cjs)
+# how to build and serve this app's simulator for video_sim_start. Only the
+# committed copy of this file is read. See .agents/skills/demo-video/SKILL.md.
+
+[simulator]
+version = 1
+kind = "web-spa"
+# The production API host makes URLs in the UI read api.heyditto.ai. Mocks
+# match by path, and the recorder blocks all non-local traffic.
+build = "VITE_SIMULATOR_API_URL=https://api.heyditto.ai bun run build:simulator"
+serve = "bunx vite preview --mode simulator --host 127.0.0.1 --port {port} --strictPort --outDir build"
+ready = "/"
+viewport = { width = 1600, height = 900 }
+# Names from SCENARIOS in src/simulator/simulatorScenario.ts.
+scenarios = [
+  "default",
+  "new-user",
+  "empty",
+  "share-memory",
+  "share-memory-friend",
+  "workflow-questions",
+  "workflow-from-chat",
+  "workflow-recommendations",
+  "x-repost-demo",
+]
+
+[simulator.policy]
+network = "deny"
+fixture_pii = "fictional-only"

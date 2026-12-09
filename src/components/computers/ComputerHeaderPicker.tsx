@@ -9,6 +9,7 @@ import {
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { Computer } from "@/api/computers"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
   computerPresenceMeta,
@@ -28,7 +29,13 @@ import {
   useStopAllComputers,
 } from "@/hooks/useComputers"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { setBrowserMinimized } from "@/hooks/useHomeScreen"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import {
+  requestBrowser,
+  requestedLocalComputer,
+  requestLocalComputerLiveView,
+  setBrowserMinimized,
+} from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -47,14 +54,20 @@ export interface ComputerHeaderPickerProps {
 export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
   const t = useT()
   const confirm = useConfirmationDialog()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const { activeThreadId } = useThreads()
   const activeKgId = useActiveGraphKgID()
 
   const threadId = () => activeThreadId() ?? "main"
   const kgId = () => activeKgId() ?? ""
 
-  const { query, computers, selectedComputerId, selectedComputer } =
-    useComputers(threadId, kgId)
+  const {
+    query,
+    computers,
+    selectedComputerId,
+    primaryComputerId,
+    selectedComputer,
+  } = useComputers(threadId, kgId)
   const selectMutation = useSelectChatComputer(threadId, kgId)
   const stopAllMutation = useStopAllComputers(threadId, kgId)
 
@@ -85,27 +98,51 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
     }
   )
 
+  const viewedComputer = () => {
+    const localReq = requestedLocalComputer?.()
+    if (localReq) {
+      return computers().find((item) => item.id === localReq.computerId)
+    }
+    return selectedComputer()
+  }
+
   const activeLabel = () => {
-    const current = selectedComputer()
-    if (!current) return t(msg("Live computer"))
-    return current.displayName || current.name
+    const localReq = requestedLocalComputer?.()
+    const current = viewedComputer()
+    if (current) return current.displayName || current.name
+    if (localReq?.computerName) return localReq.computerName
+    return t(msg("Live computer"))
   }
 
   const activeTone = () => {
-    const current = selectedComputer()
+    const current = viewedComputer()
     return current ? computerPresenceMeta(current, t).tone : undefined
+  }
+
+  const switchLiveViewTo = (computer: Computer, label: string) => {
+    if (computer.kind === "local") {
+      if (!localComputersEnabled()) return
+      requestLocalComputerLiveView({
+        computerId: computer.id,
+        computerName: label,
+      })
+    } else {
+      requestBrowser()
+    }
   }
 
   const handleSelect = async (computer: Computer) => {
     if (selectMutation.isPending) return
-    if (computer.id === selectedComputerId()) {
+    const computerId = computer.id
+    const label = computer.displayName || computer.name
+    if (computerId === selectedComputerId()) {
+      switchLiveViewTo(computer, label)
       setPopoverOpen(false)
       return
     }
-    const computerId = computer.id
-    const label = computer.displayName || computer.name
     try {
       await selectMutation.mutate(computerId)
+      switchLiveViewTo(computer, label)
       setPopoverOpen(false)
       toast.success(t(msg("Using {{name}} for this chat"), { name: label }))
     } catch (error) {
@@ -327,15 +364,6 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
                 </For>
               </ul>
 
-              <Show when={selectedComputer()?.kind === "local"}>
-                <p class="computer-picker__note mt-2">
-                  <T>
-                    Saved for this chat. Live view stays on your cloud computer
-                    until local control rolls out.
-                  </T>
-                </p>
-              </Show>
-
               <div class="mt-2 flex items-center justify-end border-t border-border/70 pt-2">
                 <button
                   type="button"
@@ -354,6 +382,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
 
       <ComputerSettingsDialog
         computer={settingsComputer()}
+        primaryComputerId={primaryComputerId()}
         open={settingsComputerId() !== null}
         onOpenChange={(open) => {
           if (!open) {

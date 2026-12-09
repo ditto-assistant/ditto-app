@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 const offerURL = (userID: string) =>
   `/api/v5/users/${encodeURIComponent(userID)}/billing/newsletter-offer`
@@ -21,7 +22,7 @@ export function claimNewsletterOffer(planKey: "solo" | "pro") {
       body: {
         planKey,
         explicitConsent: true,
-        returnUrl: `${window.location.origin}/settings/usage`,
+        returnUrl: `${shareableAppOrigin()}/settings/usage`,
       },
     }
   )

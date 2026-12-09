@@ -4,12 +4,12 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const DEFAULT_DESKTOP_RELEASE_CHANNEL = "production"
-export const DEFAULT_DESKTOP_WRAPPED_URL = "https://assistant.heyditto.ai"
+export const DEFAULT_DESKTOP_WRAPPED_URL = "ditto-desktop://app"
 
 export const DESKTOP_RELEASE_CHANNEL_URLS = {
-  dev: "https://ditto-app-dev.web.app",
+  dev: DEFAULT_DESKTOP_WRAPPED_URL,
   production: DEFAULT_DESKTOP_WRAPPED_URL,
-  staging: "https://staging-app.heyditto.ai",
+  staging: DEFAULT_DESKTOP_WRAPPED_URL,
 }
 
 export const TRUSTED_DESKTOP_APP_HOSTS = new Set([
@@ -69,14 +69,16 @@ export function assertAllowedDesktopWrappedURL(value) {
   try {
     const url = new URL(value)
     if (
-      url.protocol === "https:" &&
-      TRUSTED_DESKTOP_APP_HOSTS.has(url.hostname)
+      url.protocol === "ditto-desktop:" &&
+      url.hostname === "app" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === "" || url.pathname === "/") &&
+      !url.search &&
+      !url.hash
     ) {
-      if (url.pathname === "/" && !url.search && !url.hash) {
-        return url.origin
-      }
-
-      return url.toString()
+      return DEFAULT_DESKTOP_WRAPPED_URL
     }
   } catch {
     // Report the original value below.

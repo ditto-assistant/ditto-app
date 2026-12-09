@@ -5,6 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { JSX } from "@solidjs/web"
 import type { Session } from "@/api/sessions"
 import type { ConnectorMessage } from "@/api/connectors"
+import {
+  discordPinnedStorageKey,
+  resetDiscordPinnedChannelsForTests,
+} from "@/desktop/discord-channel-pins"
+import {
+  discordServerOrderStorageKey,
+  resetDiscordServerOrderForTests,
+} from "@/desktop/discord-server-order"
 import ConnectorChatSurface from "./ConnectorChatSurface"
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
 
@@ -131,6 +139,8 @@ vi.mock("@/hooks/useConnectorMessages", async (importOriginal) => ({
 }))
 
 const [scopedSessionsSig, setScopedSessionsSig] = createSignal<Session[]>([])
+const [scopedErrorSig, setScopedErrorSig] = createSignal(false)
+const scopedRefetchMock = vi.fn(() => Promise.resolve())
 
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({
@@ -140,9 +150,10 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
         : mocks.scopedSessions,
     isPending: () => false,
     isFetching: () => false,
-    isError: () => false,
+    isError: () => scopedErrorSig(),
     hasNextPage: () => false,
     fetchNextPage: () => Promise.resolve(),
+    refetch: scopedRefetchMock,
   }),
 }))
 
@@ -227,6 +238,12 @@ function makeDiscordSession(
 
 describe("Discord cloud/desktop/mobile rendering parity", () => {
   beforeEach(() => {
+    window.localStorage.clear()
+    resetDiscordServerOrderForTests(null)
+    resetDiscordPinnedChannelsForTests(null)
+    setScopedErrorSig(false)
+    scopedRefetchMock.mockClear()
+    mocks.scopedSessions = []
     mocks.threadReact.mockReset()
     mocks.threadRefresh.mockClear()
     mocks.hydrateDesktopThread.mockClear()
@@ -509,8 +526,12 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     expect(screen.getByTestId("cloud-discord-sync-bar").textContent).toContain(
       "Live via Ditto Desktop"
     )
-    expect(container.textContent).toContain("Direct Messages (1)")
-    expect(container.textContent).toContain("Servers (1)")
+    const dmToggle = screen.getByTestId("discord-dm-section-toggle")
+    expect(dmToggle.textContent).toContain("Direct Messages")
+    expect(dmToggle.textContent).toContain("1")
+    const serversToggle = screen.getByTestId("discord-servers-section-toggle")
+    expect(serversToggle.textContent).toContain("Servers")
+    expect(serversToggle.textContent).toContain("1")
     expect(container.textContent).toContain("Ditto HQ")
     expect(container.textContent).toContain("Product")
     expect(container.textContent).toContain("engineering")
@@ -581,6 +602,12 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
       <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
     ))
 
+    // Status bar mirrors Desktop's multi-account summary and All (N) chip.
+    expect(screen.getByTestId("cloud-discord-sync-bar").textContent).toContain(
+      "3 accounts connected"
+    )
+    expect(screen.getByRole("button", { name: "All (3)" })).toBeTruthy()
+
     // All three unread indicators must contribute accessible text inside their buttons.
     const rowBtn = container.querySelector(
       '[data-chat-thread-id="external:discord-acct1"]'
@@ -595,8 +622,10 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     ) as HTMLButtonElement
     expect(botBtn.textContent).toContain("Unread")
 
-    // Select Beta account chip, then remove Beta + Bot so the switcher disappears.
-    fireEvent.click(screen.getByRole("button", { name: "Beta (@beta)" }))
+    // Select Beta account chip (@beta with full label tooltip), then remove Beta + Bot so the switcher disappears.
+    const betaChip = screen.getByRole("button", { name: "@beta" })
+    expect(betaChip.getAttribute("title")).toBe("Beta (@beta)")
+    fireEvent.click(betaChip)
     await waitFor(() => {
       expect(container.textContent).toContain("Beta Server")
       expect(container.textContent).not.toContain("Alpha Server")
@@ -624,6 +653,174 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     })
 
     setScopedSessionsSig([])
+    unmount()
+  })
+
+  it("matches Desktop DM cap, synced server order, pinned channels, and collapsible categories", async () => {
+    window.localStorage.setItem(
+      discordServerOrderStorageKey("user-1"),
+      JSON.stringify({
+        version: 1,
+        serverOrder: ["acct-1::guild-b", "acct-1::guild-a"],
+        updatedAtMs: Date.now(),
+        pendingSync: false,
+      })
+    )
+    window.localStorage.setItem(
+      discordPinnedStorageKey("user-1"),
+      JSON.stringify({
+        version: 1,
+        servers: { "acct-1::guild-b": ["chan-b2"] },
+        updatedAtMs: Date.now(),
+        pendingSync: false,
+      })
+    )
+
+    const dms: Session[] = Array.from({ length: 8 }, (_, idx) =>
+      makeDiscordSession({
+        id: `external:discord-dm-${idx + 1}`,
+        title: `DM Friend ${idx + 1}`,
+        updatedAt: `2026-11-20T12:0${8 - idx}:00Z`,
+        lastActivityAt: `2026-11-20T12:0${8 - idx}:00Z`,
+        metadata: {
+          threadKind: "dm",
+          desktopAccountId: "acct-1",
+          desktopChannelId: `dm-${idx + 1}`,
+          guildId: "",
+          guildName: "",
+        },
+      })
+    )
+    const alphaCh = makeDiscordSession({
+      id: "external:discord-alpha-1",
+      title: "general · Alpha Server",
+      metadata: {
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "chan-a1",
+        guildId: "guild-a",
+        guildName: "Alpha Server",
+        guildPosition: "0",
+        categoryId: "cat-alpha",
+        categoryName: "General",
+        position: "0",
+      },
+    })
+    const betaReadCh = makeDiscordSession({
+      id: "external:discord-beta-read",
+      title: "ops-read · Beta Server",
+      metadata: {
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "chan-b1",
+        guildId: "guild-b",
+        guildName: "Beta Server",
+        guildPosition: "1",
+        categoryId: "cat-beta",
+        categoryName: "Operations",
+        position: "0",
+      },
+    })
+    const betaPinnedCh = makeDiscordSession({
+      id: "external:discord-beta-pinned",
+      title: "118-ditto · Beta Server",
+      metadata: {
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "chan-b2",
+        guildId: "guild-b",
+        guildName: "Beta Server",
+        guildPosition: "1",
+        categoryId: "cat-beta",
+        categoryName: "Operations",
+        position: "1",
+      },
+    })
+    const betaUnreadCh = makeDiscordSession({
+      id: "external:discord-beta-unread",
+      title: "incidents · Beta Server",
+      metadata: {
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "chan-b3",
+        guildId: "guild-b",
+        guildName: "Beta Server",
+        guildPosition: "1",
+        categoryId: "cat-beta",
+        categoryName: "Operations",
+        position: "2",
+      },
+    })
+
+    mocks.unreadIds = new Set(["external:discord-beta-unread"])
+    setScopedSessionsSig([
+      ...dms,
+      alphaCh,
+      betaReadCh,
+      betaPinnedCh,
+      betaUnreadCh,
+    ])
+
+    const { container, unmount } = render(() => (
+      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+    ))
+
+    // DM list caps at 6 initially with a Show more DMs (2 more) toggle.
+    const dmList = screen.getByTestId("discord-dm-list")
+    expect(dmList.querySelectorAll(".ditto-discord-row--dm")).toHaveLength(6)
+    const showMoreBtn = screen.getByTestId("discord-dm-show-more")
+    expect(showMoreBtn.textContent).toContain("Show more DMs (2 more)")
+    fireEvent.click(showMoreBtn)
+    await waitFor(() => {
+      expect(dmList.querySelectorAll(".ditto-discord-row--dm")).toHaveLength(8)
+    })
+    fireEvent.click(screen.getByTestId("discord-dm-show-less"))
+    await waitFor(() => {
+      expect(dmList.querySelectorAll(".ditto-discord-row--dm")).toHaveLength(6)
+    })
+
+    // Synced server order places Beta Server ahead of Alpha Server despite guildPosition.
+    const serverNodes = Array.from(
+      container.querySelectorAll<HTMLElement>(".ditto-discord-server")
+    )
+    expect(
+      serverNodes.map((n) => n.getAttribute("data-discord-guild-id"))
+    ).toEqual(["guild-b", "guild-a"])
+
+    // Synced pinned channels render inside a Pinned group above categories and support quick unpin.
+    const pinnedGroup = screen.getByTestId("discord-pinned-channels")
+    expect(pinnedGroup.textContent).toContain("Pinned")
+    expect(pinnedGroup.textContent).toContain("118-ditto")
+
+    // Collapsing a category hides read channels while keeping unread channels visible.
+    const opsCategoryBtn = screen.getByRole("button", { name: "Operations" })
+    expect(container.textContent).toContain("ops-read")
+    expect(container.textContent).toContain("incidents")
+    fireEvent.click(opsCategoryBtn)
+    await waitFor(() => {
+      expect(container.textContent).not.toContain("ops-read")
+      expect(container.textContent).toContain("incidents")
+    })
+
+    // Quick-unpinning removes the pinned group and returns the channel to its category.
+    fireEvent.click(screen.getByTestId("discord-channel-quick-unpin"))
+    await waitFor(() => {
+      expect(screen.queryByTestId("discord-pinned-channels")).toBeNull()
+    })
+
+    setScopedSessionsSig([])
+    unmount()
+  })
+
+  it("shows an error state with Retry action when loading the Discord directory fails", () => {
+    setScopedErrorSig(true)
+    const { container, unmount } = render(() => (
+      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+    ))
+    expect(container.textContent).toContain("Couldn’t load Discord chats.")
+    const retryBtn = screen.getByTestId("discord-directory-retry")
+    fireEvent.click(retryBtn)
+    expect(scopedRefetchMock).toHaveBeenCalledTimes(1)
     unmount()
   })
 })

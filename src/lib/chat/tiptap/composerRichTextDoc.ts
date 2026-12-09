@@ -262,7 +262,9 @@ function literalBackticksBefore($pos: ResolvedPos): number {
     }
     if (node.marks.some((mark) => mark.type.spec.code)) return
     const text = node.text!.slice(0, $pos.parentOffset - offset)
-    count += [...text.matchAll(/(?<!`)`(?!`)/g)].length
+    for (const [run] of text.matchAll(/`+/g)) {
+      if (run.length === 1) count++
+    }
   })
   return count
 }

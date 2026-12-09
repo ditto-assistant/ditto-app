@@ -377,7 +377,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
     if (!hasCode(body)) return missingCode()
     linkSimulatorGoogleAccount({
       id: "sim-google-northstar",
-      email: "maya@northstarlabs.ai",
+      email: "maya@northstar.example",
       givenName: "Maya",
       familyName: "Rivera",
       nickname: "Northstar",

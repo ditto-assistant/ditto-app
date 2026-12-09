@@ -147,4 +147,74 @@ describe("useGoogleOAuth", () => {
     })
     expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
   })
+
+  it("uses the desktop OAuth bridge and registered HTTPS callback on bundled ditto-desktop://app", async () => {
+    mocks.state.isNativePlatform = false
+    const originalLocation = window.location
+    const authorize = vi.fn(async () => ({
+      ok: true as const,
+      callbackUrl: `${GOOGLE_NATIVE_HTTPS_CALLBACK_URL}?code=desktop-code-1&state=state-1`,
+    }))
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      oauth: { authorize, cancel: vi.fn(async () => ({ ok: true })) },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const oauth = renderOAuth()
+      await oauth().connect()
+
+      expect(mocks.getGoogleAuthURL).toHaveBeenCalledWith(
+        "user-1",
+        GOOGLE_NATIVE_HTTPS_CALLBACK_URL
+      )
+      expect(authorize).toHaveBeenCalledWith({
+        authorizationUrl:
+          "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=state-1",
+        redirectUri: GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+      })
+      expect(mocks.exchangeGoogleCode).toHaveBeenCalledWith(
+        "user-1",
+        "desktop-code-1",
+        GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+        "state-1"
+      )
+      expect(oauth().isConnecting()).toBe(false)
+    } finally {
+      delete window.dittoDesktop
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("fails visibly without opening a web popup when bundled ditto-desktop://app lacks the OAuth bridge", async () => {
+    mocks.state.isNativePlatform = false
+    const originalLocation = window.location
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    delete window.dittoDesktop
+
+    try {
+      const oauth = renderOAuth()
+      await oauth().connect()
+
+      expect(mocks.getGoogleAuthURL).not.toHaveBeenCalled()
+      expect(window.open).not.toHaveBeenCalled()
+      expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
+      expect(oauth().isConnecting()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

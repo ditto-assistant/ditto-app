@@ -1,6 +1,14 @@
 import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
-import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
+import {
+  Check,
+  Copy,
+  Loader2,
+  Monitor,
+  RotateCcw,
+  ShieldAlert,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -22,11 +30,18 @@ import {
 } from "@/api/chatToolApprovals"
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
-import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
+import {
+  formatPasskeyError,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
+import { FLAG_LOCAL_COMPUTERS, FLAG_TWEET_CARD } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { requestLocalComputerLiveView } from "@/hooks/useHomeScreen"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
@@ -68,6 +83,10 @@ import {
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
+import { TweetCard } from "./TweetCard"
+import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 
 /** The held chat sends a card draws as a message, by tool name. */
 const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
@@ -351,6 +370,7 @@ export const ToolApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const liveMode = useOptionalLiveMode()
   const queryClient = useQueryClient()
   const approvalId = () => props.proposal.spec.approvalId
@@ -572,10 +592,15 @@ export const ToolApprovalCard: Component<{
   const isGitHubReview = () =>
     (row()?.toolName ?? props.proposal.spec.toolName) ===
     "personal_github_submit_review"
+  const isXWrite = () =>
+    !!X_WRITE_TOOLS[row()?.toolName ?? props.proposal.spec.toolName] ||
+    row()?.presentation?.kind === "tweet_send" ||
+    row()?.presentation?.standingApprovalDisabled === true
   const offersAlwaysAllow = () =>
     !!props.proposal.spec.alwaysAllowKey &&
     !row()?.requiresPasskey &&
-    !isGitHubReview()
+    !isGitHubReview() &&
+    !isXWrite()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
@@ -652,6 +677,52 @@ export const ToolApprovalCard: Component<{
     })
     return [...known, ...labelled].slice(0, 10)
   })
+
+  const localComputerId = () => {
+    if (!localComputersEnabled()) return undefined
+    const id = row()?.computerId
+    return id && id.startsWith("host:") ? id : undefined
+  }
+  const openLocalComputerLiveView = () => {
+    const computerId = localComputerId()
+    if (!computerId) return
+    const currentArgs = args()
+    const parseCoord = (value: unknown): number | undefined => {
+      if (value === null || value === undefined) return undefined
+      if (typeof value === "string" && value.trim() === "") return undefined
+      const n = Number(value)
+      return Number.isFinite(n) ? n : undefined
+    }
+    const parsedX = parseCoord(currentArgs.x ?? currentArgs.targetX)
+    const parsedY = parseCoord(currentArgs.y ?? currentArgs.targetY)
+    const parsedW = parseCoord(
+      currentArgs.frameWidth ??
+        currentArgs.screenWidth ??
+        currentArgs.screenshotWidth
+    )
+    const parsedH = parseCoord(
+      currentArgs.frameHeight ??
+        currentArgs.screenHeight ??
+        currentArgs.screenshotHeight
+    )
+    const hasCoords = parsedX !== undefined && parsedY !== undefined
+    const label =
+      (typeof currentArgs.app === "string" && currentArgs.app.trim()) ||
+      (typeof currentArgs.targetApp === "string" &&
+        currentArgs.targetApp.trim()) ||
+      title()
+    requestLocalComputerLiveView({
+      computerId,
+      focusTarget: {
+        x: hasCoords ? parsedX : undefined,
+        y: hasCoords ? parsedY : undefined,
+        frameWidth: parsedW,
+        frameHeight: parsedH,
+        label,
+        approvalId: approvalId(),
+      },
+    })
+  }
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
@@ -754,10 +825,14 @@ export const ToolApprovalCard: Component<{
     setDeciding(decision)
     let passkeyProof: string | undefined
     if (decision !== "reject" && row()?.requiresPasskey) {
-      if (isNativePlatform()) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
         decisionInFlight = false
         setDecisionError(
-          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
         )
         setDeciding(null)
         return
@@ -799,10 +874,14 @@ export const ToolApprovalCard: Component<{
         getErrorCode(response.err) === "passkey_required" ||
         getErrorCode(response.err) === "passkey_always_not_allowed")
     ) {
-      if (isNativePlatform()) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
         decisionInFlight = false
         setDecisionError(
-          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
         )
         setDeciding(null)
         return
@@ -1004,17 +1083,28 @@ export const ToolApprovalCard: Component<{
     // Native email is Gmail only; any other provider keeps the generic card.
     return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
   }
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const tweetPresentation = () => {
+    const p = row()?.presentation
+    return p?.kind === "tweet_send" && p.provider === "x" ? p : undefined
+  }
   const envelopeTool = () => props.proposal.spec.toolName
   // The held call is a known send, whichever card draws it.
   const sendIntent = () => {
     const tool = row()?.toolName ?? envelopeTool()
     return (
       !!CHAT_SEND_TOOLS[tool] ||
+      !!X_WRITE_TOOLS[tool] ||
       tool === "gmail_send" ||
       GROUPME_SENDS.has(tool)
     )
   }
   const preloadEmail = () => EMAIL_SEND_TOOLS[envelopeTool()]
+  // Render TweetCard on a cloud ToolApprovalCard ONLY when the server
+  // explicitly returned a `tweet_send` presentation for a held backend tool
+  // and `tweet_card` is enabled. Proposal-only device-local X writes use
+  // `x_write_proposal` / `TweetDraftCard` and execute on-device instead.
+  const isTweetSend = () => tweetCardEnabled() && !!tweetPresentation()
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
   // Before the row loads, known email tools draw the calm email card rather
@@ -1041,6 +1131,21 @@ export const ToolApprovalCard: Component<{
     // Leading and trailing whitespace is not a change: every chat send
     // delivers strings.TrimSpace(text), and Approve transmits the exact
     // trimmed text shown on the card.
+    void decide(
+      "approve",
+      trimmed !== undefined && trimmed !== shown.trim()
+        ? { edits: { text: trimmed } }
+        : {}
+    )
+  }
+  const sendTweet = () => {
+    const presentation = tweetPresentation()
+    const shown = presentation?.text ?? ""
+    const typed = presentation?.editable ? draft() : undefined
+    const trimmed = typed?.trim()
+    // X write actions NEVER pass `always: true` from cloud approvals — every
+    // parked card requires an explicit tap; opt-in autonomous execution is
+    // governed exclusively by the device-local X session policy.
     void decide(
       "approve",
       trimmed !== undefined && trimmed !== shown.trim()
@@ -1130,69 +1235,113 @@ export const ToolApprovalCard: Component<{
   }
 
   const standingBar = () => (
-    <StandingApprovalBar
-      standing={() => row()?.standingApproval ?? undefined}
-      onGrant={() => grantToolStandingApproval(approvalId())}
-      onChanged={refreshAfterStandingChange}
-    />
+    <Show when={!isXWrite()}>
+      <StandingApprovalBar
+        standing={() => row()?.standingApproval ?? undefined}
+        onGrant={(opts) =>
+          opts
+            ? grantToolStandingApproval(approvalId(), opts)
+            : grantToolStandingApproval(approvalId())
+        }
+        onChanged={refreshAfterStandingChange}
+      />
+    </Show>
   )
+
+  const chatOpenTarget = createMemo(() => {
+    const pres = chatPresentation()
+    const tool = row()?.toolName ?? envelopeTool()
+    return resolveChatAppLink({
+      provider: pres?.provider ?? CHAT_SEND_TOOLS[tool],
+      toolName: tool,
+      openTarget: pres?.openTarget,
+      destinationKind: pres?.destinationKind,
+      arguments: args(),
+      result: row()?.result,
+    })
+  })
 
   return (
     <Show
-      when={isChatSend()}
+      when={isTweetSend()}
       fallback={
-        <Show when={isEmailSend()} fallback={genericCard()}>
-          <EmailSendApproval
+        <Show
+          when={isChatSend()}
+          fallback={
+            <Show when={isEmailSend()} fallback={genericCard()}>
+              <EmailSendApproval
+                approvalId={approvalId()}
+                state={state}
+                presentation={emailPresentation}
+                provider={() => preloadEmail()?.provider}
+                isReply={() => preloadEmail()?.isReply}
+                draft={emailDraft}
+                setDraft={setEmailDraft}
+                decisionError={decisionError}
+                refused={refused}
+                outcome={emailOutcome}
+                search={(query, signal) =>
+                  searchApprovalContacts(
+                    { source: "tool", id: approvalId() },
+                    query,
+                    signal
+                  )
+                }
+                onSend={sendEmail}
+                onDiscard={() => void decide("reject")}
+                onReload={() => void query.refetch()}
+                setStatusRef={(el) => (statusRef = el)}
+                footer={standingBar()}
+              />
+            </Show>
+          }
+        >
+          <ChatSendApproval
             approvalId={approvalId()}
             state={state}
-            presentation={emailPresentation}
-            provider={() => preloadEmail()?.provider}
-            isReply={() => preloadEmail()?.isReply}
-            draft={emailDraft}
-            setDraft={setEmailDraft}
+            presentation={chatPresentation}
+            provider={CHAT_SEND_TOOLS[envelopeTool()]}
+            placeholderText={envelopeText}
+            result={() => row()?.result}
+            delivery={delivery}
+            deliveryRef={deliveryRef}
+            onCopyRef={() => void copyReference()}
+            onRetryDelivery={
+              isGroupMeSend() ? () => void retryDelivery() : undefined
+            }
+            retrying={retrying}
+            checkingDelivery={() => query.isFetching}
+            draft={draft}
+            setDraft={setDraft}
             decisionError={decisionError}
             refused={refused}
-            outcome={emailOutcome}
-            search={(query, signal) =>
-              searchApprovalContacts(
-                { source: "tool", id: approvalId() },
-                query,
-                signal
-              )
-            }
-            onSend={sendEmail}
+            onSend={sendChat}
             onDiscard={() => void decide("reject")}
             onReload={() => void query.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            openTarget={chatOpenTarget}
             footer={standingBar()}
           />
         </Show>
       }
     >
-      <ChatSendApproval
-        approvalId={approvalId()}
+      <TweetCard
+        cardId={approvalId()}
         state={state}
-        presentation={chatPresentation}
-        provider={CHAT_SEND_TOOLS[envelopeTool()]}
+        presentation={tweetPresentation}
+        action={X_WRITE_TOOLS[envelopeTool()]}
         placeholderText={envelopeText}
         result={() => row()?.result}
-        delivery={delivery}
-        deliveryRef={deliveryRef}
-        onCopyRef={() => void copyReference()}
-        onRetryDelivery={
-          isGroupMeSend() ? () => void retryDelivery() : undefined
-        }
-        retrying={retrying}
-        checkingDelivery={() => query.isFetching}
         draft={draft}
         setDraft={setDraft}
         decisionError={decisionError}
         refused={refused}
-        onSend={sendChat}
+        errorRef={deliveryRef}
+        onCopyRef={() => void copyReference()}
+        onSend={sendTweet}
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}
         setStatusRef={(el) => (statusRef = el)}
-        footer={standingBar()}
       />
     </Show>
   )
@@ -1218,6 +1367,7 @@ export const ToolApprovalCard: Component<{
         title={title()}
         subtitle={appName()}
         statusRef={(el: HTMLElement) => (statusRef = el)}
+        headerAction={<OpenInChatAppButton target={chatOpenTarget} compact />}
         footer={standingBar()}
         outcome={
           <Show
@@ -1572,7 +1722,20 @@ export const ToolApprovalCard: Component<{
                       </span>
                     </Show>
                   </Button>
+                  <Show when={localComputerId()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 gap-1.5 sm:min-h-9"
+                      data-testid="tool-approval-watch-live"
+                      onClick={openLocalComputerLiveView}
+                    >
+                      <Monitor size={14} aria-hidden="true" />
+                      <T>Watch live</T>
+                    </Button>
+                  </Show>
                 </Show>
+                <OpenInChatAppButton target={chatOpenTarget} />
 
                 <Show when={state() === "load-error"}>
                   <span class="text-sm text-muted-foreground">

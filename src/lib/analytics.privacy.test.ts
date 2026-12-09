@@ -650,6 +650,16 @@ describe("pageview path redaction covers every route (DITTO-2772)", () => {
     )
   })
 
+  it("redacts dynamic slots even when they match static Settings labels", () => {
+    expect(redactAnalyticsPath("/settings/security-keys")).toBe(
+      "/settings/security-keys"
+    )
+    expect(redactAnalyticsPath("/chat/security-keys")).toBe("/chat/:id")
+    expect(redactAnalyticsPath("/settings/apps/approvals")).toBe(
+      "/settings/apps/:app"
+    )
+  })
+
   it("knows every routed and shell path head", () => {
     const heads = new Set([
       ...routes.map((route) => route.split("/")[1]!),

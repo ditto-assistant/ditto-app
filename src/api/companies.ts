@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 // Ditto Companies — group multiple users with roles, share with "your company".
 // Mirrors the backend /api/v5/companies surface.
@@ -200,7 +201,7 @@ export function joinLinkFor(link: { token?: string; url?: string }): string {
     ""
   if (typeof window === "undefined") return `/companies/join/${token}`
   const apiBase = new URLSearchParams(window.location.search).get("apiBase")
-  const base = `${window.location.origin}/companies/join/${encodeURIComponent(token)}`
+  const base = `${shareableAppOrigin()}/companies/join/${encodeURIComponent(token)}`
   return apiBase ? `${base}?apiBase=${encodeURIComponent(apiBase)}` : base
 }
 export const CompanyInviteLinksListSchema = z.object({
@@ -473,7 +474,7 @@ export function createCompanyInviteLink(
       body: {
         ...input,
         baseURL:
-          typeof window !== "undefined" ? window.location.origin : undefined,
+          typeof window !== "undefined" ? shareableAppOrigin() : undefined,
       },
     }
   )

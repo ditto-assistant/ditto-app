@@ -22,6 +22,7 @@ const ToolApprovalSchema = z.object({
   surface: z.string().optional().default(""),
   endpointId: z.string().optional().default(""),
   companyId: z.string().optional().default(""),
+  recipeRunId: z.string().optional().default(""),
   sessionId: z.string().optional().default(""),
   /**
    * Every call one inbound request parked shares a requestId. A single

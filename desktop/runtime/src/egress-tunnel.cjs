@@ -6,8 +6,11 @@ const proto = require("./egress-protocol.cjs")
 const { collectBrowserEnvironment } = require("./egress-env.cjs")
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
+const VALID_DEVICE_KINDS = Object.freeze(new Set(["desktop", "ios", "android", "egressd"]))
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000
 const HEARTBEAT_INTERVAL_MS = 20_000
+const DEFAULT_REGISTRY_HEARTBEAT_SEC = 30
+const DEFAULT_LEASE_TTL_SEC = 90
 const PONG_STALE_MS = 60_000
 const ENV_REFRESH_INTERVAL_MS = 60_000
 const CLOSE_CODE_REPLACED = 4409
@@ -15,6 +18,22 @@ const CLOSE_CODE_REVOKED = 4403
 const DEFAULT_MAX_OPENS_PER_HOST = 30
 const DEFAULT_HOST_RATE_WINDOW_MS = 10_000
 const MAX_HOST_RATE_KEYS = 256
+
+function sanitizeDeviceKind(raw) {
+  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : ""
+  return VALID_DEVICE_KINDS.has(clean) ? clean : "desktop"
+}
+
+function sanitizeDeviceName(raw) {
+  if (typeof raw !== "string") return ""
+  let out = ""
+  for (let i = 0; i < raw.length && out.length < 128; i++) {
+    const code = raw.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) continue
+    out += raw[i]
+  }
+  return out.trim()
+}
 
 function egressRelayURL(base, allowLocal = false) {
   const url = new URL(base)
@@ -58,6 +77,8 @@ function validateJwtClaimsForUid(token, uid) {
 class EgressTunnelClient {
   constructor({
     deviceId = "",
+    deviceKind = "desktop",
+    deviceName = "",
     getEnv = () => collectBrowserEnvironment(),
     signChallenge = null,
     onRevoked = () => {},
@@ -73,9 +94,12 @@ class EgressTunnelClient {
     maxOpensPerHost = DEFAULT_MAX_OPENS_PER_HOST,
     hostRateWindowMs = DEFAULT_HOST_RATE_WINDOW_MS,
     envRefreshIntervalMs = ENV_REFRESH_INTERVAL_MS,
+    registryHeartbeatIntervalMs = null,
     now = () => Date.now(),
   } = {}) {
     this.deviceId = typeof deviceId === "string" ? deviceId.trim().slice(0, 64) : ""
+    this.deviceKind = sanitizeDeviceKind(deviceKind)
+    this.deviceName = sanitizeDeviceName(deviceName)
     this.getEnv = getEnv
     this.signChallenge = typeof signChallenge === "function" ? signChallenge : null
     this.onRevoked = typeof onRevoked === "function" ? onRevoked : () => {}
@@ -92,14 +116,24 @@ class EgressTunnelClient {
     this.maxOpensPerHost = maxOpensPerHost
     this.hostRateWindowMs = hostRateWindowMs
     this.envRefreshIntervalMs = envRefreshIntervalMs
+    this.registryHeartbeatIntervalMs =
+      typeof registryHeartbeatIntervalMs === "number" &&
+      Number.isFinite(registryHeartbeatIntervalMs) &&
+      registryHeartbeatIntervalMs > 0
+        ? registryHeartbeatIntervalMs
+        : null
     this.now = now
 
     this.socket = null
     this.heartbeat = null
+    this.registryHeartbeat = null
     this.envRefreshTimer = null
     this._connectPromise = null
     this._connectingKey = ""
     this.leaseID = ""
+    this.leaseExpiresAt = ""
+    this.leaseTtlSec = DEFAULT_LEASE_TTL_SEC
+    this.heartbeatIntervalSec = DEFAULT_REGISTRY_HEARTBEAT_SEC
     this.uid = ""
     this.token = ""
     this.base = ""
@@ -133,6 +167,8 @@ class EgressTunnelClient {
       authFailed: this.authFailed,
       closeCode: this.lastCloseCode,
       leaseID: this.leaseID,
+      leaseExpiresAt: this.leaseExpiresAt,
+      deviceKind: this.deviceKind,
       activeStreams: this.streams.size,
       totalStreams: this.totalStreams,
       bytesSent: this.bytesSent,
@@ -209,6 +245,9 @@ class EgressTunnelClient {
     this._connectingKey = ""
     this.maxStreams = this.configuredMaxStreams
     this.leaseID = ""
+    this.leaseExpiresAt = ""
+    this.leaseTtlSec = DEFAULT_LEASE_TTL_SEC
+    this.heartbeatIntervalSec = DEFAULT_REGISTRY_HEARTBEAT_SEC
     this.uid = ""
     this.token = ""
     this.base = ""
@@ -221,6 +260,10 @@ class EgressTunnelClient {
     if (this.heartbeat) {
       clearInterval(this.heartbeat)
       this.heartbeat = null
+    }
+    if (this.registryHeartbeat) {
+      clearInterval(this.registryHeartbeat)
+      this.registryHeartbeat = null
     }
     if (this.envRefreshTimer) {
       clearInterval(this.envRefreshTimer)
@@ -388,6 +431,21 @@ class EgressTunnelClient {
             ready = true
             clearPending()
             this.leaseID = msg.leaseId
+            this.leaseExpiresAt =
+              typeof msg.leaseExpiresAt === "string" ? msg.leaseExpiresAt : ""
+            this.leaseTtlSec =
+              typeof msg.leaseTtlSec === "number" &&
+              Number.isFinite(msg.leaseTtlSec) &&
+              msg.leaseTtlSec > 0
+                ? msg.leaseTtlSec
+                : DEFAULT_LEASE_TTL_SEC
+            this.heartbeatIntervalSec =
+              typeof msg.heartbeatIntervalSec === "number" &&
+              Number.isFinite(msg.heartbeatIntervalSec) &&
+              msg.heartbeatIntervalSec >= 5 &&
+              msg.heartbeatIntervalSec <= 300
+                ? msg.heartbeatIntervalSec
+                : DEFAULT_REGISTRY_HEARTBEAT_SEC
             this.state = "connected"
             this.replaced = false
             this.lastCloseCode = 0
@@ -400,8 +458,28 @@ class EgressTunnelClient {
             this._sendText(socket, {
               type: "hello",
               ...(this.deviceId ? { deviceId: this.deviceId } : {}),
+              deviceKind: this.deviceKind,
+              ...(this.deviceName ? { deviceName: this.deviceName } : {}),
               env: this.env,
             })
+            const registryHbMs =
+              this.registryHeartbeatIntervalMs ?? this.heartbeatIntervalSec * 1000
+            if (registryHbMs > 0) {
+              this.registryHeartbeat = setInterval(() => {
+                if (
+                  this.socket === socket &&
+                  socket.readyState === this.WebSocket.OPEN &&
+                  this.leaseID
+                ) {
+                  this._sendText(socket, {
+                    type: "heartbeat",
+                    ts: this.now(),
+                    activeStreams: this.streams.size,
+                  })
+                }
+              }, registryHbMs)
+              this.registryHeartbeat.unref?.()
+            }
             if (this.envRefreshIntervalMs > 0) {
               this.envRefreshTimer = setInterval(() => {
                 if (this.socket === socket) this.refreshEnv()
@@ -410,6 +488,20 @@ class EgressTunnelClient {
             }
             this._emitChange()
             resolve(this.status())
+            return
+          }
+          if (msg?.type === "heartbeat.ack") {
+            lastPong = Date.now()
+            if (typeof msg.leaseExpiresAt === "string" && msg.leaseExpiresAt) {
+              this.leaseExpiresAt = msg.leaseExpiresAt
+            }
+            if (
+              typeof msg.leaseTtlSec === "number" &&
+              Number.isFinite(msg.leaseTtlSec) &&
+              msg.leaseTtlSec > 0
+            ) {
+              this.leaseTtlSec = msg.leaseTtlSec
+            }
             return
           }
           if (msg?.type === "ping") {

@@ -6,15 +6,21 @@ import {
   Menu,
   nativeTheme,
   powerMonitor,
+  protocol,
   safeStorage,
   session,
   shell,
+  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
-import { registerDesktopCapabilities } from "./capabilities"
+import {
+  registerDesktopCapabilities,
+  type VideoAgentLike,
+  type VideoServiceLike,
+} from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
@@ -26,6 +32,15 @@ import {
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
 } from "./computerPermissions"
+import {
+  type ComputerRelayHandle,
+  registerComputerRelay,
+} from "./computerRelay"
+import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
+import {
+  extractDittoBrowserLaunchUrlFromArgv,
+  parseDittoBrowserLaunchUrl,
+} from "./browserLauncher"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
@@ -43,6 +58,9 @@ import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
+import { registerPlaidLocal } from "./plaidLocalService"
+import { registerXLocalAuth } from "./xLocalAuth"
+import { registerXWriteService } from "./xWriteService"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -50,9 +68,20 @@ import {
   isBrowserSignInProvider,
   PAIRING_CODE_PATTERN,
   resolveDesktopAuthOrigin,
+  resolveDesktopHostedAppOrigin,
   startBrowserSignIn,
   startDittoAuthSignIn,
 } from "./browserSignIn"
+import {
+  BUNDLED_APP_SCHEME,
+  BUNDLED_APP_SCHEME_PRIVILEGE,
+  getDesktopURLOrigin,
+  registerBundledRendererProtocol,
+} from "./bundledRenderer"
+import {
+  type DesktopOAuthAuthorizeHandle,
+  startDesktopOAuthAuthorize,
+} from "./oauthConnect"
 import {
   appendFileSync,
   existsSync,
@@ -81,8 +110,10 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  getDesktopContentSecurityPolicy,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
+  isXSignInPopupURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
@@ -103,18 +134,28 @@ declare const __DITTO_DESKTOP_SIGNED_RELEASE__: boolean | undefined
 
 installUserDataDirOverride()
 
+// Register the local privileged scheme for the bundled Ditto UI before the
+// Electron app becomes ready so WebCrypto, IndexedDB, localStorage, fetch,
+// AudioWorklet, and ONNX WASM run in a secure, non-opaque local origin.
+protocol.registerSchemesAsPrivileged([BUNDLED_APP_SCHEME_PRIVILEGE])
+
+const desktopReleaseChannel =
+  process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
+  process.env.DITTO_DESKTOP_CHANNEL ??
+  __DITTO_DESKTOP_RELEASE_CHANNEL__
+
 const desktopAppURL = resolveDesktopAppURL({
+  allowLoopbackOverride: areSmokeHooksEnabled(),
   buildOverride: __DITTO_DESKTOP_URL__,
   isPackaged: app.isPackaged,
-  releaseChannel:
-    process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
-    process.env.DITTO_DESKTOP_CHANNEL ??
-    __DITTO_DESKTOP_RELEASE_CHANNEL__,
+  releaseChannel: desktopReleaseChannel,
   runtimeOverride: process.env.DITTO_DESKTOP_URL,
 })
+const desktopAppOrigin = getDesktopURLOrigin(desktopAppURL)
 const authNavigationWebContents = new WeakSet<WebContents>()
 const connectionPopupWebContents = new WeakSet<WebContents>()
 const googleMessagesSignInWebContents = new WeakSet<WebContents>()
+const xSignInWebContents = new WeakSet<WebContents>()
 const discordCaptchaWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
@@ -323,11 +364,19 @@ for (const [channel, mode] of [
 }
 
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
-  return (
-    desktopAppWebContents.has(event.sender) &&
-    event.senderFrame === event.sender.mainFrame &&
-    new URL(event.senderFrame.url).origin === desktopAppURL.origin
-  )
+  if (
+    !desktopAppWebContents.has(event.sender) ||
+    event.senderFrame !== event.sender.mainFrame
+  ) {
+    return false
+  }
+  try {
+    return (
+      getDesktopURLOrigin(new URL(event.senderFrame.url)) === desktopAppOrigin
+    )
+  } catch {
+    return false
+  }
 }
 
 function getLocalRuntime() {
@@ -446,6 +495,8 @@ const gammaTransport = registerGammaWallet({
 
 registerDesktopCapabilities({
   gamma: gammaTransport,
+  getVideoService: getSharedVideoService,
+  getVideoAgent: getSharedVideoAgent,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -552,6 +603,82 @@ function getSharedComputerService(): ComputerServiceLike {
   return sharedComputerService
 }
 
+// Video Studio shares the Mac-local policy (a local STOP refuses video tools
+// too) and rides the computer relay.
+let sharedVideoService: VideoServiceLike | undefined
+function getSharedVideoService(): VideoServiceLike {
+  if (!sharedVideoService) {
+    const { VideoService } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/video-service.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/src/video-service.cjs")
+    ) as {
+      VideoService: new (opts: {
+        userDataDir: string
+        localPolicy?: ComputerLocalPolicyLike
+        onChange?: () => void
+      }) => VideoServiceLike
+    }
+    sharedVideoService = new VideoService({
+      userDataDir: app.getPath("userData"),
+      localPolicy: getSharedComputerLocalPolicy(),
+      onChange: () => {
+        // Turning Video Studio off drops a relay that only it kept up;
+        // turning it on links a relay that is down (Video Studio alone is
+        // enough to keep it up).
+        const computer = sharedComputerService as
+          | { enabled?: boolean }
+          | undefined
+        const browser = localBrowserHandle.getDriver() as
+          | { enabled?: boolean }
+          | null
+          | undefined
+        if (
+          !sharedVideoService?.enabled &&
+          !computer?.enabled &&
+          !browser?.enabled
+        ) {
+          computerRelayHandle?.stop("Video Studio is off on this Mac.")
+        } else if (sharedVideoService?.enabled) {
+          void computerRelayHandle?.relink().catch((error: unknown) => {
+            logDesktopError(
+              "Computer relay did not link for Video Studio",
+              error
+            )
+          })
+        }
+      },
+    })
+  }
+  return sharedVideoService
+}
+
+// The local video agent drives the same VideoService (so a local STOP and
+// path confinement apply) with a model on this Mac, Ditto Router as fallback.
+let sharedVideoAgent: VideoAgentLike | undefined
+function getSharedVideoAgent(): VideoAgentLike {
+  if (!sharedVideoAgent) {
+    const { VideoAgentRunner, VideoAgentSettings } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/src/video-agent.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/src/video-agent.cjs")
+    ) as {
+      VideoAgentRunner: new (opts: {
+        videoService: VideoServiceLike
+        settings: unknown
+      }) => VideoAgentLike
+      VideoAgentSettings: new (opts: { userDataDir: string }) => unknown
+    }
+    sharedVideoAgent = new VideoAgentRunner({
+      videoService: getSharedVideoService(),
+      settings: new VideoAgentSettings({
+        userDataDir: app.getPath("userData"),
+      }),
+    })
+  }
+  return sharedVideoAgent
+}
+
 let updateIdentityComputerUseCapabilities:
   | ((snapshot: ComputerUseCapabilitiesSnapshot | null) => void)
   | undefined
@@ -580,9 +707,60 @@ registerComputerPermissions({
   onPermissionsChange: onComputerUsePermissionsChange,
 })
 
+let computerRelayHandle: ComputerRelayHandle | undefined
+let computerKillSwitchHandle:
+  | {
+      triggerLocalStop: (reason?: string) => Promise<unknown>
+      setLiveViewIndicator: (indicator: {
+        active: boolean
+        controlState: "agent" | "human" | "paused"
+        viewerLabel?: string
+      }) => void
+    }
+  | undefined
+
+const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
+  desktopMainDir,
+  nativeRequire,
+  getLocalPolicy: getSharedComputerLocalPolicy,
+  onControlAction: (action, params) =>
+    computerRelayHandle
+      ? computerRelayHandle.callControlAction(action, params)
+      : Promise.resolve({
+          ok: true,
+          localOnly: true,
+          code: "relay_disconnected",
+          state: action === "take-over" ? "human" : "agent",
+        }),
+  onLocalStop: (reason) =>
+    computerKillSwitchHandle
+      ? computerKillSwitchHandle.triggerLocalStop(reason)
+      : Promise.resolve(),
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
 const computerKillSwitch = registerComputerKillSwitch({
   getLocalPolicy: getSharedComputerLocalPolicy,
-  stopComputerRuntime: async () => {
+  onPolicyChange: () => {
+    localBrowserHandle.syncCompanionPolicyState()
+  },
+  stopComputerRuntime: async (reason) => {
+    computerRelayHandle?.stop(
+      reason
+        ? `Local computer control stopped (${reason}).`
+        : "Local computer control is stopped on this Mac."
+    )
+    sharedVideoService?.cancelAll("local_stop")
+    sharedVideoAgent?.cancelAll("local_stop")
+    await Promise.race([
+      localBrowserHandle.stopAutomation(reason || "local_stop").catch(() => {}),
+      new Promise<void>((resolveTimer) => {
+        const t = setTimeout(resolveTimer, 2_000)
+        t.unref?.()
+      }),
+    ])
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
@@ -616,6 +794,7 @@ const computerKillSwitch = registerComputerKillSwitch({
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
 })
+computerKillSwitchHandle = computerKillSwitch
 
 registerEdgeNode({
   desktopMainDir,
@@ -630,13 +809,61 @@ let desktopIdentityHandle:
       updateComputerUseCapabilities: (
         snapshot: ComputerUseCapabilitiesSnapshot | null
       ) => void
+      getDeviceRelayIdentity(uid: string): {
+        hasKey: boolean
+        deviceId: string
+        hostId: string | null
+        keyAlg: "ed25519" | "p256" | null
+        publicKey: string | null
+      }
       signEgressChallenge(
+        uid: string,
+        challenge: string
+      ): Promise<string | null>
+      signComputerRelayChallenge(
         uid: string,
         challenge: string
       ): Promise<string | null>
       handleEgressRevoked(uid: string): void
     }
   | undefined
+
+computerRelayHandle = registerComputerRelay({
+  desktopMainDir,
+  nativeRequire,
+  getComputerService: getSharedComputerService,
+  getBrowserDriver: () => localBrowserHandle.getDriver(),
+  getVideoService: getSharedVideoService,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  getDeviceIdentity: (uid) =>
+    desktopIdentityHandle?.getDeviceRelayIdentity(uid) ?? null,
+  signChallenge: (uid, challenge) =>
+    desktopIdentityHandle?.signComputerRelayChallenge(uid, challenge) ?? null,
+  onRevoked: (uid) => {
+    localBrowserHandle.handleDeviceRevoked()
+    desktopIdentityHandle?.handleEgressRevoked(uid)
+  },
+  onPermissionLapse: (lapse) => {
+    const confirmedScreenRecording =
+      process.platform === "darwin"
+        ? systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : lapse.screenRecording
+    onComputerUsePermissionsChange({
+      accessibility: lapse.accessibility,
+      screenRecording: confirmedScreenRecording,
+      checkedAt: lapse.checkedAt,
+    })
+  },
+  onLiveViewIndicator: (indicator) => {
+    computerKillSwitch.setLiveViewIndicator(indicator)
+    localBrowserHandle.syncCompanionControlState(indicator.controlState)
+  },
+  onRelayStatus: (status) => {
+    localBrowserHandle.syncCompanionRelayStatus(status)
+  },
+})
 
 registerEgressTunnel({
   desktopMainDir,
@@ -646,7 +873,10 @@ registerEgressTunnel({
   logError: logDesktopError,
   signChallenge: (uid, challenge) =>
     desktopIdentityHandle?.signEgressChallenge(uid, challenge) ?? null,
-  onRevoked: (uid) => desktopIdentityHandle?.handleEgressRevoked(uid),
+  onRevoked: (uid) => {
+    localBrowserHandle.handleDeviceRevoked()
+    desktopIdentityHandle?.handleEgressRevoked(uid)
+  },
 })
 
 registerSecurityKeyBridge({
@@ -665,6 +895,54 @@ registerLocalWallet({
   logError: logDesktopError,
 })
 
+const plaidLocalHandle = registerPlaidLocal({
+  trustedSender,
+  isQuitting: () => quitting,
+  openExternal: async (url) => {
+    await shell.openExternal(url)
+  },
+  logError: logDesktopError,
+})
+
+async function clearPlaidLocalForSignOut(): Promise<void> {
+  try {
+    await plaidLocalHandle.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear Plaid local state on sign-out", error)
+  }
+}
+
+const xLocalAuthManager = registerXLocalAuth({
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+  registerSignInWebContents: (contents) => {
+    xSignInWebContents.add(contents)
+  },
+  getParentWindow: () =>
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+    null,
+})
+
+registerXWriteService({
+  authManager: xLocalAuthManager,
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+  getParentWindow: () =>
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+    null,
+})
+
+async function clearXLocalAuthForSignOut(): Promise<void> {
+  try {
+    await xLocalAuthManager.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear local X auth session", error)
+  }
+}
 desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -673,7 +951,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
   smokeHooks: areSmokeHooksEnabled(),
-  desktopAppOrigin: desktopAppURL.origin,
+  desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   onAccountSwitch: async () => {
     const clearGoogleMessagesVault = () => {
@@ -718,6 +996,9 @@ desktopIdentityHandle = registerDesktopIdentity({
         "Failed to clear Google Messages state on account switch",
         error
       )
+    } finally {
+      await clearPlaidLocalForSignOut()
+      await clearXLocalAuthForSignOut()
     }
   },
 })
@@ -727,21 +1008,39 @@ updateIdentityComputerUseCapabilities =
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  pendingDesktopOAuth?.handle.cancel()
   cancelGoogleMessagesSignIn("closed")
-  if ((!localRuntime && !channelRuntime && !sharedComputerService) || drained)
+  try {
+    plaidLocalHandle.shutdown()
+  } catch (error) {
+    logDesktopError("Failed to shut down Plaid local service", error)
+  }
+  xLocalAuthManager.shutdown()
+  if (
+    (!localRuntime &&
+      !channelRuntime &&
+      !sharedComputerService &&
+      !sharedVideoService) ||
+    drained
+  )
     return
   event.preventDefault()
   quitting = true
   const runtime = localRuntime
   const chats = channelRuntime
   const computer = sharedComputerService
+  const video = sharedVideoService
+  sharedVideoAgent?.cancelAll("quit")
+  sharedVideoAgent = undefined
   localRuntime = undefined
   channelRuntime = undefined
   sharedComputerService = undefined
+  sharedVideoService = undefined
   void Promise.allSettled([
     runtime?.close(),
     chats?.close(),
     computer?.stop(),
+    video?.close(),
   ]).finally(() => {
     drained = true
     app.quit()
@@ -874,20 +1173,30 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
     return true
   }
 
-  if (/^discord:\/\//i.test(url)) {
+  if (/^(?:discord|slack|tg|whatsapp):\/\//i.test(url)) {
     const parsed = new URL(url)
-    const web = `https://discord.com${parsed.pathname}`
+    const isDiscord = parsed.protocol === "discord:"
+    const discordWeb = isDiscord
+      ? `https://discord.com${parsed.pathname}`
+      : undefined
     if (
       !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
     ) {
-      await shell.openExternal(web)
-      return true
+      if (discordWeb) {
+        await shell.openExternal(discordWeb)
+        return true
+      }
+      return false
     }
     try {
       await shell.openExternal(parsed.href)
     } catch (error) {
-      logDesktopError("Failed to open Discord app link", error)
-      await shell.openExternal(web)
+      logDesktopError("Failed to open chat app deep link", error)
+      if (discordWeb) {
+        await shell.openExternal(discordWeb)
+        return true
+      }
+      return false
     }
     return true
   }
@@ -915,7 +1224,7 @@ function secureChildWindowOptions() {
 function openerIsDesktopApp(contents: WebContents): boolean {
   if (!desktopAppWebContents.has(contents)) return false
   try {
-    return new URL(contents.getURL()).origin === desktopAppURL.origin
+    return getDesktopURLOrigin(new URL(contents.getURL())) === desktopAppOrigin
   } catch {
     return false
   }
@@ -926,7 +1235,7 @@ function classifyWindowOpenFrom(
   url: string,
   disposition: string
 ) {
-  return classifyWindowOpenURL(url, desktopAppURL.origin, {
+  return classifyWindowOpenURL(url, desktopAppOrigin, {
     openerIsDesktopApp: openerIsDesktopApp(contents),
     popupWindow: disposition === "new-window",
   })
@@ -967,6 +1276,21 @@ function installNavigationGuards(contents: WebContents): void {
   guardedWebContents.add(contents)
 
   contents.setWindowOpenHandler(({ url, disposition }) => {
+    if (xSignInWebContents.has(contents)) {
+      if (!isXSignInPopupURL(url)) {
+        return { action: "deny" as const }
+      }
+      return {
+        action: "allow" as const,
+        overrideBrowserWindowOptions: {
+          ...secureChildWindowOptions(),
+          webPreferences: {
+            ...createSecureWebPreferences({ devTools: !app.isPackaged }),
+            session: contents.session,
+          },
+        },
+      }
+    }
     if (
       googleMessagesSignInWebContents.has(contents) ||
       discordCaptchaWebContents.has(contents)
@@ -977,6 +1301,10 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("did-create-window", (window, details) => {
+    if (xSignInWebContents.has(contents)) {
+      xSignInWebContents.add(window.webContents)
+      return
+    }
     const decision = classifyWindowOpenFrom(
       contents,
       details.url,
@@ -990,17 +1318,13 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("will-navigate", (event, navigationURL) => {
-    const decision = classifyNavigationURL(
-      navigationURL,
-      desktopAppURL.origin,
-      {
-        allowAuthNavigation: authNavigationWebContents.has(contents),
-        allowConnectionNavigation: connectionPopupWebContents.has(contents),
-        allowGoogleMessagesSignIn:
-          googleMessagesSignInWebContents.has(contents),
-        allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
-      }
-    )
+    const decision = classifyNavigationURL(navigationURL, desktopAppOrigin, {
+      allowAuthNavigation: authNavigationWebContents.has(contents),
+      allowConnectionNavigation: connectionPopupWebContents.has(contents),
+      allowGoogleMessagesSignIn: googleMessagesSignInWebContents.has(contents),
+      allowXSignIn: xSignInWebContents.has(contents),
+      allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
+    })
 
     if (decision === "allow-in-app") {
       return
@@ -1072,7 +1396,7 @@ function installSessionGuards(): void {
         ? withDesktopContentSecurityPolicy(
             details.responseHeaders,
             details.url,
-            desktopAppURL.origin
+            desktopAppOrigin
           )
         : details.responseHeaders,
     })
@@ -1086,7 +1410,7 @@ function installSessionGuards(): void {
 
       if (
         isDesktopClipboardReadConsentRequest({
-          desktopAppOrigin: desktopAppURL.origin,
+          desktopAppOrigin: desktopAppOrigin,
           isMainFrame: details.isMainFrame,
           permission,
           requestingOrigin,
@@ -1099,7 +1423,7 @@ function installSessionGuards(): void {
       }
 
       return shouldGrantDesktopPermissionCheck({
-        desktopAppOrigin: desktopAppURL.origin,
+        desktopAppOrigin: desktopAppOrigin,
         isMainFrame: details.isMainFrame,
         mediaType: details.mediaType,
         permission,
@@ -1121,7 +1445,7 @@ function installSessionGuards(): void {
       if (
         desktopAppWebContents.has(webContents) &&
         isDesktopClipboardReadConsentRequest({
-          desktopAppOrigin: desktopAppURL.origin,
+          desktopAppOrigin: desktopAppOrigin,
           isMainFrame: details.isMainFrame,
           permission,
           requestingUrl: details.requestingUrl,
@@ -1136,7 +1460,7 @@ function installSessionGuards(): void {
       callback(
         desktopAppWebContents.has(webContents) &&
           shouldGrantDesktopPermissionRequest({
-            desktopAppOrigin: desktopAppURL.origin,
+            desktopAppOrigin: desktopAppOrigin,
             isMainFrame: details.isMainFrame,
             mediaTypes,
             permission,
@@ -1273,11 +1597,80 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
+  } finally {
+    await clearPlaidLocalForSignOut()
+    await clearXLocalAuthForSignOut()
   }
 })
 
 let pendingBrowserSignIn: BrowserSignInHandle | null = null
 let pendingDittoSignIn: DittoAuthSignInHandle | null = null
+let pendingDesktopOAuth: {
+  flowId: string | null
+  handle: DesktopOAuthAuthorizeHandle
+} | null = null
+
+ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
+  if (quitting || !trustedSender(event)) {
+    return { ok: false, code: "failed" }
+  }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as {
+          authorizationUrl?: unknown
+          redirectUri?: unknown
+          flowId?: unknown
+        })
+      : {}
+  if (
+    typeof request.authorizationUrl !== "string" ||
+    typeof request.redirectUri !== "string"
+  ) {
+    return { ok: false, code: "invalid" }
+  }
+  const flowId =
+    typeof request.flowId === "string" && request.flowId.trim()
+      ? request.flowId.trim()
+      : null
+
+  pendingDesktopOAuth?.handle.cancel()
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const handle = startDesktopOAuthAuthorize({
+    authorizationUrl: request.authorizationUrl,
+    redirectUri: request.redirectUri,
+    desktopAppOrigin,
+    isPackaged: app.isPackaged,
+    allowLoopbackRedirect: !app.isPackaged || areSmokeHooksEnabled(),
+    parent,
+    registerWebContents: (contents) => {
+      connectionPopupWebContents.add(contents)
+    },
+    logError: logDesktopError,
+  })
+  const entry = { flowId, handle }
+  pendingDesktopOAuth = entry
+  const result = await handle.result
+  if (pendingDesktopOAuth === entry) pendingDesktopOAuth = null
+
+  if (result.ok && parent && !parent.isDestroyed()) {
+    if (parent.isMinimized()) parent.restore()
+    parent.show()
+    app.focus({ steal: true })
+  }
+  return result
+})
+
+ipcMain.handle("desktop:oauth-authorize-cancel", (event, flowId?: unknown) => {
+  if (!trustedSender(event)) return { ok: false }
+  if (!pendingDesktopOAuth) return { ok: true }
+  if (typeof flowId === "string" && flowId.trim()) {
+    if (pendingDesktopOAuth.flowId !== flowId.trim()) {
+      return { ok: true }
+    }
+  }
+  pendingDesktopOAuth.handle.cancel()
+  return { ok: true }
+})
 
 // Single-button "Sign in with Ditto" runs through auth.heyditto.ai in the
 // default browser so Desktop never duplicates OAuth providers or login forms.
@@ -1298,8 +1691,9 @@ ipcMain.handle("desktop:ditto-sign-in", async (event, options: unknown) => {
   pendingBrowserSignIn?.cancel()
   pendingDittoSignIn?.cancel()
   const authOrigin = resolveDesktopAuthOrigin(
-    desktopAppURL.origin,
-    process.env.DITTO_DESKTOP_AUTH_URL
+    desktopAppOrigin,
+    process.env.DITTO_DESKTOP_AUTH_URL,
+    desktopReleaseChannel
   )
   const handle = startDittoAuthSignIn({
     authOrigin,
@@ -1353,7 +1747,10 @@ ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   pendingBrowserSignIn?.cancel()
   pendingDittoSignIn?.cancel()
   const handle = startBrowserSignIn({
-    appOrigin: desktopAppURL.origin,
+    appOrigin: resolveDesktopHostedAppOrigin(
+      desktopAppOrigin,
+      desktopReleaseChannel
+    ),
     provider,
     pairingCode,
     openExternal: async (url) => {
@@ -1449,10 +1846,71 @@ ipcMain.handle("desktop:update", (event, method: unknown) => {
   return desktopUpdater?.handle(method, event.sender) ?? null
 })
 
+// Handle `ditto://open-browser` handoffs from Ditto Browser.app (DITTO-3617).
+// Registered before app.whenReady() so macOS cold-launch open-url events are
+// captured and routed through BrowserRuntime once Ditto Desktop is ready.
+function forwardBrowserLaunchUrl(rawUrl: string): void {
+  if (!parseDittoBrowserLaunchUrl(rawUrl).ok) return
+  const run = () => {
+    void localBrowserHandle
+      .handleOpenBrowserUrl(rawUrl)
+      .then((result) => {
+        if (!result.ok && result.code !== "ignored") {
+          logDesktopError(
+            `Ditto Browser launch handoff did not complete (${result.code})`,
+            result.error
+          )
+        }
+      })
+      .catch((error) => {
+        logDesktopError("Failed to handle ditto://open-browser handoff", error)
+      })
+  }
+  if (app.isReady()) {
+    run()
+  } else {
+    void app.whenReady().then(run)
+  }
+}
+
+app.on("open-url", (event, url) => {
+  if (!parseDittoBrowserLaunchUrl(url).ok) return
+  event.preventDefault()
+  forwardBrowserLaunchUrl(url)
+})
+
+function getBundledRendererRoot(): string {
+  return app.isPackaged
+    ? join(app.getAppPath(), "dist-renderer")
+    : resolve(desktopMainDir, "../../build")
+}
+
+function installBundledRendererProtocol(): void {
+  if (desktopAppURL.protocol !== `${BUNDLED_APP_SCHEME}:`) return
+  const rendererRoot = getBundledRendererRoot()
+  if (!existsSync(join(rendererRoot, "index.html"))) {
+    logDesktopError(
+      `Bundled desktop renderer is missing index.html at ${rendererRoot}`
+    )
+  }
+  registerBundledRendererProtocol(protocol, {
+    contentSecurityPolicy: getDesktopContentSecurityPolicy(),
+    logError: logDesktopError,
+    rendererRoot,
+  })
+}
+
 app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
+
+  const initialBrowserLaunchUrl = extractDittoBrowserLaunchUrlFromArgv(
+    process.argv
+  )
+  if (initialBrowserLaunchUrl) {
+    forwardBrowserLaunchUrl(initialBrowserLaunchUrl)
+  }
 
   installCrashLogging()
   powerMonitor.on("suspend", () => {
@@ -1460,6 +1918,7 @@ app.whenReady().then(async () => {
   })
   // Before any window can start a local runtime that opens these databases.
   await legacyImport.runPending()
+  installBundledRendererProtocol()
   installSessionGuards()
   const updater = installDesktopUpdater({
     nativeRequire,
@@ -1470,7 +1929,7 @@ app.whenReady().then(async () => {
     signedBuild:
       typeof __DITTO_DESKTOP_SIGNED_RELEASE__ === "boolean" &&
       __DITTO_DESKTOP_SIGNED_RELEASE__,
-    appOrigin: desktopAppURL.origin,
+    appOrigin: desktopAppOrigin,
     logError: logDesktopError,
   })
   desktopUpdater = updater

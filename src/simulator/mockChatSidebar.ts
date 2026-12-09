@@ -1,6 +1,15 @@
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+  FLAG_TELEGRAM,
+  FLAG_WHATSAPP,
+} from "@/api/features"
+import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
@@ -207,9 +216,39 @@ function scopedSessions(
   kgID: string,
   status: SidebarStatus = "active"
 ) {
+  // Every sidebar endpoint (list, counts, unread, read and read-all) scopes
+  // through here, so a chat app whose flags are off has no threads anywhere:
+  // with chat_connectors off nobody could have connected a messaging app, and
+  // an app's own flag (telegram, slack, ...) hides just that app, as the app's
+  // gate does.
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === status
+    (session) => session.status === status && chatAppEnabled(session)
   )
+}
+
+function isMessagingConnectorSession(session: Session): boolean {
+  return MESSAGING_CONNECTOR_PROVIDERS.has(providerFor(session))
+}
+
+/**
+ * A chat app's threads show exactly when the app's own gate shows the app
+ * (src/components/apps/nativeAppVisibility.ts), so the simulator can't drift
+ * from it: an app with no gate entry (Google Messages) is always visible.
+ */
+const CHAT_APP_GATE_FLAGS = [
+  FLAG_CHAT_CONNECTORS,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+  FLAG_TELEGRAM,
+  FLAG_WHATSAPP,
+] as const
+
+function chatAppEnabled(session: Session): boolean {
+  if (!isMessagingConnectorSession(session)) return true
+  const features = Object.fromEntries(
+    CHAT_APP_GATE_FLAGS.map((flag) => [flag, simulatorFlagOn(flag)])
+  )
+  return isNativeAppVisible(providerFor(session), features)
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
@@ -602,8 +641,15 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     if (threads) threads.push(session)
     else threadsByAgent.set(id, [session])
   }
+  const connectorsOn = simulatorFlagOn("chat_connectors")
   const rows = simulatorChatAgentRows.filter(
-    (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
+    (row) =>
+      (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID) &&
+      (connectorsOn ||
+        (row.kind !== "connector" &&
+          !MESSAGING_CONNECTOR_PROVIDERS.has(
+            String(row.metadata?.provider ?? "").toLowerCase()
+          )))
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
   const savedCustomizations = readSimulatorAgentCustomizations()

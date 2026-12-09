@@ -19,12 +19,19 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
-import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import {
+  pendingComposioAppConnect,
+  pendingComposioAppReconnect,
+} from "@/hooks/useComposioConnectionCompletion"
+import {
+  FLAG_GSC_CONNECTOR_RECOVERY,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
+import { GSC_CONNECTOR_SLUG } from "@/lib/desktopComposioConnect"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -157,6 +164,9 @@ function CardBody(props: {
   // ships behind its flag, and off, a connection asks for Ditto's reply here
   // as it always has.
   const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
+  const isGscRecovery = (slug: string) =>
+    gscRecovery() && slug === GSC_CONNECTOR_SLUG
   const panelBase = createUniqueId()
   const panelId = (slug: string) => `${panelBase}-${slug}`
   const { user } = useAuth()
@@ -198,6 +208,8 @@ function CardBody(props: {
         return t(msg("Needs attention"))
       case "connecting":
         return t(msg("Connecting"))
+      case "not_finished":
+        return t(msg("Not finished"))
       case "setup_required":
         return t(msg("Setup required"))
       case "paid_plan":
@@ -216,6 +228,10 @@ function CardBody(props: {
     const current =
       liveApps().get(app.slug)?.connectionStatus ?? app.connectionStatus
     const uid = user()?.uid
+    if (uid && isGscRecovery(app.slug) && current === "connecting") {
+      const connectAttempt = pendingComposioAppConnect(uid, app.slug)
+      if (connectAttempt?.notFinished) return "not_finished"
+    }
     const attempt = uid ? pendingComposioAppReconnect(uid, app.slug) : undefined
     return current === "connected" && attempt
       ? attempt.verifying
@@ -387,6 +403,21 @@ function CardBody(props: {
                   // The setup chat answers in this card, not with a reply
                   // elsewhere.
                   reply={!(inSetup() && setupChat())}
+                  gscRecovery={isGscRecovery(app.slug)}
+                  pendingConnectionId={
+                    isGscRecovery(app.slug)
+                      ? ((user()?.uid
+                          ? pendingComposioAppConnect(user()!.uid, app.slug)?.id
+                          : undefined) ??
+                        liveApps()
+                          .get(app.slug)
+                          ?.connections.find(
+                            (connection) =>
+                              connection.status === "INITIATED" ||
+                              connection.status === "INITIALIZING"
+                          )?.id)
+                      : undefined
+                  }
                   class={connectionTileClass}
                   connectionStatus={status()}
                   reconnectId={reconnectId()}

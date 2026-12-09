@@ -1,0 +1,915 @@
+/**
+ * Device-only local X (`x.com`) web-session manager for Ditto Desktop
+ * (Electron main process).
+ *
+ * Mirrors Ditto Desktop's local Discord and Google Messages architecture:
+ * - Zero X Developer Portal app, zero OAuth `client_id`, zero X API fees.
+ * - Captures the user's own `x.com` session cookies (`auth_token` + `ct0`)
+ *   through an isolated temporary Chromium browser (or isolated in-memory
+ *   Electron window fallback) without touching the user's daily browser.
+ * - Seals session cookies strictly in OS keychain (`XLocalVault` /
+ *   `safeStorage`) inside Electron main process; raw cookies NEVER cross IPC
+ *   to the renderer and NEVER leave the device to Ditto cloud.
+ * - Every outbound request enforces a strict X-only HTTPS host allowlist
+ *   (`x.com`, `api.x.com`, `upload.x.com`, `upload.twitter.com`).
+ * - Supports optional hardware-backed user presence (`requireUserPresence`,
+ *   default `false`) and configurable write approval mode (`always_ask`
+ *   default, `allow_autonomous` opt-in for unattended agent-run accounts).
+ * - One-tap disconnect, app quit, and Ditto sign-out immediately abort all
+ *   in-flight local X requests, log out the session with `x.com`, and wipe the
+ *   local keychain vault.
+ */
+import {
+  app,
+  type BrowserWindow,
+  dialog,
+  ipcMain,
+  safeStorage,
+  systemPreferences,
+  type WebContents,
+} from "electron"
+import type { IpcMainInvokeEvent } from "electron"
+import { join } from "node:path"
+import type { SecretCipher } from "./localWallet"
+import { buildXCookieHeader } from "./xLocalCookies"
+import {
+  cancelXLocalSignIn,
+  signInToXLocal,
+  type XLocalSignInResult,
+} from "./xLocalSignIn"
+import {
+  DEFAULT_X_LOCAL_POLICY,
+  X_LOCAL_VAULT_DIR,
+  type XLocalAccountMetadata,
+  type XLocalSessionPolicy,
+  type XLocalSessionRecord,
+  XLocalVault,
+  type XStorageBackendLabel,
+  type XWriteApprovalMode,
+} from "./xLocalVault"
+
+export const X_LOCAL_AUTH_CHANNEL = "desktop:x-local-auth"
+
+/**
+ * X's public first-party web client bearer token (embedded in `x.com`'s public
+ * JS bundle; identifies the web client to `/i/api/*` endpoints alongside the
+ * user's own `auth_token` and `ct0` cookies).
+ */
+export const X_WEB_PUBLIC_BEARER =
+  "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
+
+export const X_VERIFY_CREDENTIALS_URL =
+  "https://x.com/i/api/1.1/account/verify_credentials.json?skip_status=true&include_entities=false"
+export const X_LOGOUT_URL = "https://x.com/i/api/1.1/account/logout.json"
+
+const REVOKE_TIMEOUT_MS = 10_000
+const ALLOWED_X_WEB_HOSTS = new Set([
+  "x.com",
+  "api.x.com",
+  "upload.x.com",
+  "upload.twitter.com",
+])
+
+export type XLocalAuthErrorCode =
+  | "unavailable"
+  | "cancelled"
+  | "timeout"
+  | "not_connected"
+  | "disallowed_host"
+  | "already_in_progress"
+  | "approval_required"
+  | "user_presence_unavailable"
+  | "user_presence_denied"
+  | "stopped"
+  | "failed"
+
+export class XLocalAuthError extends Error {
+  constructor(
+    readonly code: XLocalAuthErrorCode,
+    message?: string
+  ) {
+    super(message ?? `x local auth: ${code}`)
+    this.name = "XLocalAuthError"
+  }
+}
+
+export interface XLocalConnectionStatus {
+  readonly connected: boolean
+  readonly vaultAvailable: boolean
+  readonly storageBackend: XStorageBackendLabel
+  readonly pendingAuth: boolean
+  readonly userPresenceSupported: boolean
+  readonly account: XLocalAccountMetadata | null
+  readonly connectedAt: string | null
+  readonly policy: XLocalSessionPolicy
+}
+
+export interface XLocalDisconnectResult {
+  readonly disconnected: true
+  readonly revokedRemotely: boolean
+  readonly revokeErrorCode?: string
+}
+
+export type XLocalAuthFetch = (
+  input: string | URL,
+  init?: RequestInit
+) => Promise<Response>
+
+export interface XLocalPolicyPatch {
+  readonly requireUserPresence?: boolean
+  readonly writeApprovalMode?: XWriteApprovalMode
+}
+
+export interface XLocalAuthManagerOptions {
+  readonly vault: XLocalVault
+  readonly runSignIn?: () => Promise<XLocalSignInResult>
+  readonly cancelSignIn?: () => void
+  readonly fetchImpl?: XLocalAuthFetch
+  readonly logError?: (message: string, error?: unknown) => void
+  readonly now?: () => number
+  /** Whether this device can prompt hardware-backed user presence (e.g. Touch ID). */
+  readonly canPromptUserPresence?: () => boolean
+  /** Prompts hardware-backed user presence (throws if cancelled/denied). */
+  readonly promptUserPresence?: (reason: string) => Promise<void>
+  /**
+   * Out-of-renderer main-process confirmation (biometric prompt or native OS
+   * dialog) required before weakening active X write/presence protections.
+   */
+  readonly confirmPolicyDowngrade?: (reason: string) => Promise<void>
+  /** Test-only endpoint overrides. */
+  readonly verifyCredentialsUrl?: string
+  readonly logoutUrl?: string
+}
+
+export interface XMediaPresenceGrant {
+  readonly release: () => void
+}
+
+export interface XMediaPresenceSessionOptions {
+  readonly userApproved?: boolean
+  readonly presenceReason?: string
+}
+
+export interface XAuthorizedRequestOptions {
+  readonly url: string
+  readonly method?: string
+  readonly headers?: Record<string, string>
+  readonly body?: BodyInit | null
+  readonly signal?: AbortSignal
+  /** Set true for posts, replies, quotes, reposts, DMs, media uploads, etc. */
+  readonly mutating?: boolean
+  /**
+   * Set true by the sibling approval-card flow once the user explicitly
+   * confirmed this mutating action. Required when `writeApprovalMode === "always_ask"`.
+   */
+  readonly userApproved?: boolean
+  /** Reason displayed by OS biometric prompt when `requireUserPresence` is enabled. */
+  readonly presenceReason?: string
+  /**
+   * Main-process-only presence grant minted by `beginMediaUploadPresenceSession()`
+   * so a single multi-chunk media upload prompts hardware user presence once
+   * instead of once per chunk. Strictly scoped to `upload.x.com` /
+   * `upload.twitter.com` `/i/media/` endpoints and invalidated on release or
+   * disconnect/sign-out/shutdown.
+   */
+  readonly presenceGrant?: XMediaPresenceGrant
+}
+
+const MEDIA_UPLOAD_PRESENCE_HOSTS = new Set([
+  "upload.x.com",
+  "upload.twitter.com",
+])
+
+function isMediaUploadPresenceEndpoint(targetUrl: URL): boolean {
+  return (
+    targetUrl.protocol === "https:" &&
+    MEDIA_UPLOAD_PRESENCE_HOSTS.has(targetUrl.hostname.toLowerCase()) &&
+    targetUrl.pathname.startsWith("/i/media/")
+  )
+}
+
+export function assertAllowedXWebUrl(rawUrl: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new XLocalAuthError("disallowed_host", "Invalid X URL.")
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (parsed.protocol !== "https:" || !ALLOWED_X_WEB_HOSTS.has(host)) {
+    throw new XLocalAuthError(
+      "disallowed_host",
+      `Refused to transmit X session cookies to non-X host: ${host}`
+    )
+  }
+  return parsed
+}
+
+interface XVerifyCredentialsResponse {
+  id_str?: unknown
+  id?: unknown
+  screen_name?: unknown
+  name?: unknown
+  profile_image_url_https?: unknown
+}
+
+function buildXWebAuthHeaders(
+  cookies: Readonly<Record<string, string>>,
+  extra?: Record<string, string>
+): Headers {
+  const headers = new Headers(extra)
+  const cookieHeader = buildXCookieHeader(cookies)
+  if (!cookieHeader || !cookies.ct0) {
+    throw new XLocalAuthError("not_connected")
+  }
+  headers.set("Cookie", cookieHeader)
+  headers.set("x-csrf-token", cookies.ct0)
+  headers.set("x-twitter-auth-type", "OAuth2Session")
+  headers.set("x-twitter-active-user", "yes")
+  if (!headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${X_WEB_PUBLIC_BEARER}`)
+  }
+  return headers
+}
+
+export class XLocalAuthManager {
+  private readonly vault: XLocalVault
+  private readonly runSignIn: () => Promise<XLocalSignInResult>
+  private readonly cancelSignInImpl: () => void
+  private readonly fetchImpl: XLocalAuthFetch
+  private readonly logError: (message: string, error?: unknown) => void
+  private readonly now: () => number
+  private readonly canPromptUserPresence: () => boolean
+  private readonly promptUserPresence: (reason: string) => Promise<void>
+  private readonly confirmPolicyDowngrade: (reason: string) => Promise<void>
+  private readonly verifyCredentialsUrl: string
+  private readonly logoutUrl: string
+
+  private pendingSignIn = false
+  private sessionGeneration = 0
+  private activeAbortController = new AbortController()
+  private readonly activeMediaPresenceGrants = new Map<
+    XMediaPresenceGrant,
+    number
+  >()
+  private stopped = false
+
+  constructor(options: XLocalAuthManagerOptions) {
+    this.vault = options.vault
+    this.runSignIn = options.runSignIn ?? (() => signInToXLocal())
+    this.cancelSignInImpl =
+      options.cancelSignIn ?? (() => cancelXLocalSignIn("closed"))
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
+    this.logError = options.logError ?? (() => undefined)
+    this.now = options.now ?? (() => Date.now())
+    this.canPromptUserPresence = options.canPromptUserPresence ?? (() => false)
+    this.promptUserPresence =
+      options.promptUserPresence ??
+      (async () => {
+        throw new XLocalAuthError("user_presence_unavailable")
+      })
+    this.confirmPolicyDowngrade =
+      options.confirmPolicyDowngrade ??
+      (async (reason: string) => {
+        if (!this.safeCanPromptUserPresence()) {
+          throw new XLocalAuthError("user_presence_unavailable")
+        }
+        await this.promptUserPresence(reason)
+      })
+    this.verifyCredentialsUrl =
+      options.verifyCredentialsUrl ?? X_VERIFY_CREDENTIALS_URL
+    this.logoutUrl = options.logoutUrl ?? X_LOGOUT_URL
+  }
+
+  private resetActionKillSwitch(reason: string): void {
+    this.sessionGeneration += 1
+    this.activeMediaPresenceGrants.clear()
+    const previous = this.activeAbortController
+    this.activeAbortController = new AbortController()
+    previous.abort(new Error(reason))
+  }
+
+  status(): XLocalConnectionStatus {
+    const vaultAvailable = this.vault.available()
+    const storageBackend = this.vault.storageBackend()
+    const userPresenceSupported = this.safeCanPromptUserPresence()
+    const record = vaultAvailable ? this.vault.read() : null
+    if (!record) {
+      return {
+        connected: false,
+        vaultAvailable,
+        storageBackend,
+        pendingAuth: this.pendingSignIn,
+        userPresenceSupported,
+        account: null,
+        connectedAt: null,
+        policy: { ...DEFAULT_X_LOCAL_POLICY },
+      }
+    }
+    return {
+      connected: true,
+      vaultAvailable,
+      storageBackend,
+      pendingAuth: this.pendingSignIn,
+      userPresenceSupported,
+      account: { ...record.account },
+      connectedAt: record.connectedAt,
+      policy: { ...record.policy },
+    }
+  }
+
+  getSessionPolicy(): XLocalSessionPolicy {
+    const record = this.vault.available() ? this.vault.read() : null
+    return record ? { ...record.policy } : { ...DEFAULT_X_LOCAL_POLICY }
+  }
+
+  private safeCanPromptUserPresence(): boolean {
+    try {
+      return this.canPromptUserPresence()
+    } catch {
+      return false
+    }
+  }
+
+  cancelPendingConnect(): boolean {
+    if (!this.pendingSignIn) return false
+    this.cancelSignInImpl()
+    return true
+  }
+
+  async connect(): Promise<XLocalConnectionStatus> {
+    if (this.stopped) {
+      throw new XLocalAuthError("stopped", "App is shutting down.")
+    }
+    if (!this.vault.available()) {
+      throw new XLocalAuthError(
+        "unavailable",
+        "OS keychain encryption is unavailable on this computer."
+      )
+    }
+    if (this.pendingSignIn) {
+      throw new XLocalAuthError(
+        "already_in_progress",
+        "An X sign-in window is already open."
+      )
+    }
+
+    assertAllowedXWebUrl(this.verifyCredentialsUrl)
+
+    const connectGeneration = this.sessionGeneration
+    this.pendingSignIn = true
+    try {
+      const signInResult = await this.runSignIn()
+      if (!signInResult.ok) {
+        if (signInResult.code === "timeout") {
+          throw new XLocalAuthError("timeout")
+        }
+        if (
+          signInResult.code === "closed" ||
+          signInResult.code === "superseded"
+        ) {
+          throw new XLocalAuthError("cancelled")
+        }
+        throw new XLocalAuthError("failed")
+      }
+
+      if (this.stopped || connectGeneration !== this.sessionGeneration) {
+        throw new XLocalAuthError("cancelled")
+      }
+
+      const account = await this.resolveConnectedAccount(signInResult.cookies)
+
+      if (this.stopped || connectGeneration !== this.sessionGeneration) {
+        throw new XLocalAuthError("cancelled")
+      }
+
+      const record: XLocalSessionRecord = {
+        cookies: { ...signInResult.cookies },
+        connectedAt: new Date(this.now()).toISOString(),
+        account,
+        policy: this.getSessionPolicy(),
+      }
+      this.vault.save(record)
+      return this.status()
+    } finally {
+      this.pendingSignIn = false
+    }
+  }
+
+  async updatePolicy(
+    patch: XLocalPolicyPatch
+  ): Promise<XLocalConnectionStatus> {
+    if (this.stopped) {
+      throw new XLocalAuthError("stopped")
+    }
+    if (!this.vault.available()) {
+      throw new XLocalAuthError("unavailable")
+    }
+    const generation = this.sessionGeneration
+    const existing = this.vault.read()
+    if (!existing) {
+      throw new XLocalAuthError("not_connected")
+    }
+
+    const nextRequirePresence =
+      typeof patch.requireUserPresence === "boolean"
+        ? patch.requireUserPresence
+        : existing.policy.requireUserPresence
+    if (nextRequirePresence && !this.safeCanPromptUserPresence()) {
+      throw new XLocalAuthError(
+        "user_presence_unavailable",
+        "Hardware-backed user presence (Touch ID) is not available on this device."
+      )
+    }
+
+    const nextApprovalMode: XWriteApprovalMode =
+      patch.writeApprovalMode === "allow_autonomous" ||
+      patch.writeApprovalMode === "always_ask"
+        ? patch.writeApprovalMode
+        : existing.policy.writeApprovalMode
+
+    const weakensPresence =
+      existing.policy.requireUserPresence && !nextRequirePresence
+    const weakensApproval =
+      existing.policy.writeApprovalMode === "always_ask" &&
+      nextApprovalMode === "allow_autonomous"
+
+    // Always require out-of-renderer confirmation (biometrics when available,
+    // native OS dialog otherwise) before weakening either write-approval or
+    // user-presence protections so a compromised renderer cannot silently
+    // enable autonomous writes or disable Touch ID.
+    if (weakensPresence || weakensApproval) {
+      try {
+        await this.confirmPolicyDowngrade("change X session security settings")
+      } catch (err) {
+        if (err instanceof XLocalAuthError) throw err
+        throw new XLocalAuthError("user_presence_denied")
+      }
+    }
+
+    if (this.stopped || generation !== this.sessionGeneration) {
+      throw new XLocalAuthError("cancelled")
+    }
+
+    const latest = this.vault.read()
+    if (!latest) {
+      throw new XLocalAuthError("not_connected")
+    }
+
+    this.vault.save({
+      ...latest,
+      policy: {
+        requireUserPresence: nextRequirePresence,
+        writeApprovalMode: nextApprovalMode,
+      },
+    })
+    return this.status()
+  }
+
+  private async resolveConnectedAccount(
+    cookies: Readonly<Record<string, string>>
+  ): Promise<XLocalAccountMetadata> {
+    const endpoint = assertAllowedXWebUrl(this.verifyCredentialsUrl)
+    try {
+      const response = await this.fetchImpl(endpoint.toString(), {
+        method: "GET",
+        headers: buildXWebAuthHeaders(cookies, { Accept: "application/json" }),
+        signal: this.activeAbortController.signal,
+      })
+      if (response.ok) {
+        const parsed = (await response.json()) as XVerifyCredentialsResponse
+        const id =
+          typeof parsed.id_str === "string" && parsed.id_str.trim()
+            ? parsed.id_str.trim()
+            : typeof parsed.id === "number" && Number.isFinite(parsed.id)
+              ? String(parsed.id)
+              : ""
+        const username =
+          typeof parsed.screen_name === "string"
+            ? parsed.screen_name.trim()
+            : ""
+        const name =
+          typeof parsed.name === "string" && parsed.name.trim()
+            ? parsed.name.trim()
+            : username
+        const profileImageUrl =
+          typeof parsed.profile_image_url_https === "string" &&
+          parsed.profile_image_url_https.trim()
+            ? parsed.profile_image_url_https.trim()
+            : undefined
+        if (id && username) {
+          return {
+            id,
+            username,
+            name,
+            ...(profileImageUrl ? { profileImageUrl } : {}),
+          }
+        }
+      } else {
+        // Never log raw response body or cookies.
+        this.logError(`X local profile lookup returned HTTP ${response.status}`)
+        if (response.status === 401 || response.status === 403) {
+          throw new XLocalAuthError(
+            "failed",
+            "X rejected the captured session cookies; sign in again."
+          )
+        }
+      }
+    } catch (error) {
+      if (error instanceof XLocalAuthError) throw error
+      this.logError("X local profile lookup failed")
+    }
+
+    throw new XLocalAuthError(
+      "failed",
+      "Could not verify the X account; check your connection and try again."
+    )
+  }
+
+  /**
+   * One-tap disconnect:
+   * 1. Immediately aborts every in-flight local X request & cancels sign-in.
+   * 2. Calls X's session logout endpoint (`POST https://x.com/i/api/1.1/account/logout.json`)
+   *    directly from this device to invalidate the session on X.
+   * 3. Unconditionally wipes the local keychain vault even if offline.
+   */
+  async disconnect(): Promise<XLocalDisconnectResult> {
+    this.resetActionKillSwitch("x_disconnected")
+    this.cancelPendingConnect()
+
+    const record = this.vault.read()
+    let revokedRemotely = record !== null
+    let revokeErrorCode: string | undefined
+
+    try {
+      if (record) {
+        const logoutEndpoint = assertAllowedXWebUrl(this.logoutUrl)
+        const ok = await this.revokeWebSession(logoutEndpoint, record.cookies)
+        if (!ok) {
+          revokedRemotely = false
+          revokeErrorCode = "logout_http_failed"
+        }
+      }
+    } catch {
+      this.logError("X session logout failed; local cookies still deleted")
+      revokedRemotely = false
+      revokeErrorCode = "logout_network_error"
+    } finally {
+      // Unconditionally remove local session regardless of remote logout status.
+      this.vault.clear()
+    }
+
+    return {
+      disconnected: true,
+      revokedRemotely,
+      ...(revokeErrorCode ? { revokeErrorCode } : {}),
+    }
+  }
+
+  private async revokeWebSession(
+    logoutEndpoint: URL,
+    cookies: Readonly<Record<string, string>>
+  ): Promise<boolean> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS)
+    try {
+      const response = await this.fetchImpl(logoutEndpoint.toString(), {
+        method: "POST",
+        headers: buildXWebAuthHeaders(cookies, {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        }),
+        body: "",
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        this.logError(`X session logout returned HTTP ${response.status}`)
+        return false
+      }
+      return true
+    } catch {
+      this.logError("X session logout failed due to network error")
+      return false
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * Main-process-only helper that prompts hardware user presence once for a
+   * single multi-chunk X media upload session (INIT / APPEND* / FINALIZE /
+   * metadata / subtitles). The returned grant is valid ONLY for
+   * `upload.x.com` / `upload.twitter.com` `/i/media/*` endpoints during the
+   * current session generation and MUST be released in a `finally` block.
+   */
+  async beginMediaUploadPresenceSession(
+    options: XMediaPresenceSessionOptions = {}
+  ): Promise<XMediaPresenceGrant> {
+    if (this.stopped) {
+      throw new XLocalAuthError("stopped")
+    }
+    const generation = this.sessionGeneration
+    const record = this.vault.read()
+    if (!record) {
+      throw new XLocalAuthError("not_connected")
+    }
+    if (
+      record.policy.writeApprovalMode === "always_ask" &&
+      !options.userApproved
+    ) {
+      throw new XLocalAuthError(
+        "approval_required",
+        "X write approval is required before this request can run."
+      )
+    }
+
+    if (!record.policy.requireUserPresence) {
+      // Do not register an unprompted grant: if requireUserPresence is turned
+      // on mid-upload, subsequent requests must still prompt.
+      return Object.freeze({ release: () => undefined })
+    }
+
+    if (!this.safeCanPromptUserPresence()) {
+      throw new XLocalAuthError("user_presence_unavailable")
+    }
+    try {
+      await this.promptUserPresence(
+        options.presenceReason ?? "upload media to X from Ditto"
+      )
+    } catch (err) {
+      if (err instanceof XLocalAuthError) throw err
+      throw new XLocalAuthError("user_presence_denied")
+    }
+
+    if (this.stopped || generation !== this.sessionGeneration) {
+      throw new XLocalAuthError("cancelled")
+    }
+
+    const grant: XMediaPresenceGrant = Object.freeze({
+      release: () => {
+        this.activeMediaPresenceGrants.delete(grant)
+      },
+    })
+    this.activeMediaPresenceGrants.set(grant, generation)
+    return grant
+  }
+
+  /**
+   * Main-process-only boundary for sibling local X write/media/DM actions.
+   * Never exposed over IPC: session cookies stay inside Electron main process,
+   * requests are strictly restricted to allowed X hosts, optional hardware user
+   * presence is enforced when enabled by the user, and disconnecting or
+   * quitting immediately aborts any in-flight request.
+   */
+  async executeAuthorizedXRequest(
+    options: XAuthorizedRequestOptions
+  ): Promise<Response> {
+    if (this.stopped) {
+      throw new XLocalAuthError("stopped")
+    }
+    const targetUrl = assertAllowedXWebUrl(options.url)
+    const generation = this.sessionGeneration
+    const record = this.vault.read()
+    if (!record) {
+      throw new XLocalAuthError("not_connected")
+    }
+
+    const isMutating =
+      options.mutating === true ||
+      (options.method !== undefined &&
+        !["GET", "HEAD", "OPTIONS"].includes(options.method.toUpperCase()))
+
+    if (
+      isMutating &&
+      record.policy.writeApprovalMode === "always_ask" &&
+      !options.userApproved
+    ) {
+      throw new XLocalAuthError(
+        "approval_required",
+        "X write approval is required before this request can run."
+      )
+    }
+
+    if (isMutating && record.policy.requireUserPresence) {
+      const hasValidMediaGrant =
+        options.presenceGrant !== undefined &&
+        this.activeMediaPresenceGrants.get(options.presenceGrant) ===
+          generation &&
+        isMediaUploadPresenceEndpoint(targetUrl)
+
+      if (!hasValidMediaGrant) {
+        if (!this.safeCanPromptUserPresence()) {
+          throw new XLocalAuthError("user_presence_unavailable")
+        }
+        try {
+          await this.promptUserPresence(
+            options.presenceReason ?? "approve an X action from Ditto"
+          )
+        } catch (err) {
+          if (err instanceof XLocalAuthError) throw err
+          throw new XLocalAuthError("user_presence_denied")
+        }
+      }
+    }
+
+    if (this.stopped || generation !== this.sessionGeneration) {
+      throw new XLocalAuthError("cancelled")
+    }
+
+    const combinedSignal = options.signal
+      ? AbortSignal.any([this.activeAbortController.signal, options.signal])
+      : this.activeAbortController.signal
+
+    const headers = buildXWebAuthHeaders(record.cookies, options.headers)
+
+    return this.fetchImpl(targetUrl.toString(), {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body,
+      signal: combinedSignal,
+    })
+  }
+
+  /**
+   * Main-process-only helper for sibling local browser executors (e.g. running
+   * GraphQL / PIN-encrypted DMs inside an isolated browser context). Never
+   * exposed over IPC.
+   */
+  readSessionCookiesForMainProcess(): Readonly<Record<string, string>> | null {
+    if (this.stopped) return null
+    const record = this.vault.read()
+    return record ? { ...record.cookies } : null
+  }
+
+  /**
+   * Immediately aborts in-flight local X actions, cancels any open sign-in, and
+   * synchronously wipes the local Keychain vault so sign-out / account-switch
+   * IPC returns without waiting on network I/O, while dispatching best-effort
+   * session logout to `x.com` in the background.
+   */
+  clearForSignOut(): Promise<void> {
+    this.resetActionKillSwitch("x_sign_out")
+    this.cancelPendingConnect()
+    const record = this.vault.read()
+    this.vault.clear()
+    if (record) {
+      try {
+        const logoutEndpoint = assertAllowedXWebUrl(this.logoutUrl)
+        void this.revokeWebSession(logoutEndpoint, record.cookies).catch(() => {
+          // Best-effort remote logout; local vault is already wiped.
+        })
+      } catch {
+        // Local vault is already wiped.
+      }
+    }
+    return Promise.resolve()
+  }
+
+  shutdown(): void {
+    this.stopped = true
+    this.resetActionKillSwitch("app_quit")
+    this.cancelPendingConnect()
+  }
+}
+
+export type XLocalAuthIpcResult =
+  | {
+      ok: true
+      value: XLocalConnectionStatus | XLocalDisconnectResult | boolean
+    }
+  | { ok: false; code: XLocalAuthErrorCode | "unauthorized" }
+
+export interface RegisterXLocalAuthOptions {
+  readonly trustedSender: (event: IpcMainInvokeEvent) => boolean
+  readonly isQuitting: () => boolean
+  readonly logError: (message: string, error?: unknown) => void
+  readonly registerSignInWebContents?: (contents: WebContents) => void
+  readonly getParentWindow?: () => BrowserWindow | null
+  readonly cipher?: SecretCipher
+}
+
+export function registerXLocalAuth(
+  options: RegisterXLocalAuthOptions
+): XLocalAuthManager {
+  const vault = new XLocalVault(
+    join(app.getPath("userData"), X_LOCAL_VAULT_DIR),
+    options.cipher ?? safeStorage
+  )
+
+  const canPromptTouchID = (): boolean => {
+    if (process.platform !== "darwin") return false
+    try {
+      return systemPreferences.canPromptTouchID()
+    } catch {
+      return false
+    }
+  }
+
+  const promptTouchID = async (reason: string): Promise<void> => {
+    if (!canPromptTouchID()) {
+      throw new XLocalAuthError("user_presence_unavailable")
+    }
+    try {
+      await systemPreferences.promptTouchID(reason)
+    } catch {
+      throw new XLocalAuthError("user_presence_denied")
+    }
+  }
+
+  const confirmPolicyDowngrade = async (reason: string): Promise<void> => {
+    if (canPromptTouchID()) {
+      await promptTouchID(reason)
+      return
+    }
+    const parent = options.getParentWindow?.() ?? null
+    const dialogOptions = {
+      type: "warning" as const,
+      buttons: ["Cancel", "Confirm"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: "Confirm X Security Change",
+      message: `Allow Ditto to ${reason}?`,
+      detail:
+        "Weakening X write approval or Touch ID settings allows actions to run with fewer confirmation prompts on this computer.",
+    }
+    const result =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, dialogOptions)
+        : await dialog.showMessageBox(dialogOptions)
+    if (result.response !== 1) {
+      throw new XLocalAuthError("user_presence_denied")
+    }
+  }
+
+  const manager = new XLocalAuthManager({
+    vault,
+    runSignIn: () =>
+      signInToXLocal({
+        registerWebContents: options.registerSignInWebContents,
+        parent: options.getParentWindow?.() ?? null,
+        logError: options.logError,
+      }),
+    cancelSignIn: () => cancelXLocalSignIn("closed"),
+    logError: options.logError,
+    canPromptUserPresence: canPromptTouchID,
+    promptUserPresence: promptTouchID,
+    confirmPolicyDowngrade,
+  })
+
+  ipcMain.handle(
+    X_LOCAL_AUTH_CHANNEL,
+    async (
+      event,
+      method: unknown,
+      payload?: unknown
+    ): Promise<XLocalAuthIpcResult> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return { ok: false, code: "unauthorized" }
+      }
+      const req =
+        payload && typeof payload === "object" && !Array.isArray(payload)
+          ? (payload as {
+              requireUserPresence?: unknown
+              writeApprovalMode?: unknown
+            })
+          : {}
+
+      try {
+        switch (method) {
+          case "status":
+            return { ok: true, value: manager.status() }
+          case "connect":
+            return { ok: true, value: await manager.connect() }
+          case "cancel":
+            return { ok: true, value: manager.cancelPendingConnect() }
+          case "disconnect":
+            return { ok: true, value: await manager.disconnect() }
+          case "update-policy":
+            return {
+              ok: true,
+              value: await manager.updatePolicy({
+                ...(typeof req.requireUserPresence === "boolean"
+                  ? { requireUserPresence: req.requireUserPresence }
+                  : {}),
+                ...(req.writeApprovalMode === "always_ask" ||
+                req.writeApprovalMode === "allow_autonomous"
+                  ? { writeApprovalMode: req.writeApprovalMode }
+                  : {}),
+              }),
+            }
+          default:
+            return { ok: false, code: "unauthorized" }
+        }
+      } catch (error) {
+        if (error instanceof XLocalAuthError) {
+          return { ok: false, code: error.code }
+        }
+        options.logError("X local auth IPC failed")
+        return { ok: false, code: "failed" }
+      }
+    }
+  )
+
+  return manager
+}

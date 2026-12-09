@@ -112,7 +112,18 @@ export interface DesktopIdentityHandle {
   updateComputerUseCapabilities: (
     snapshot: ComputerUseCapabilitiesSnapshot | null
   ) => void
+  getDeviceRelayIdentity(uid: string): {
+    hasKey: boolean
+    deviceId: string
+    hostId: string | null
+    keyAlg: "ed25519" | "p256" | null
+    publicKey: string | null
+  }
   signEgressChallenge(uid: string, challenge: string): Promise<string | null>
+  signComputerRelayChallenge(
+    uid: string,
+    challenge: string
+  ): Promise<string | null>
   handleEgressRevoked(uid: string): void
 }
 
@@ -332,8 +343,11 @@ export function registerDesktopIdentity(options: {
       latestComputerUseCapabilities = snapshot
       identity?.updateComputerUseCapabilities(snapshot)
     },
+    getDeviceRelayIdentity: (uid) => getIdentity().getDeviceRelayIdentity(uid),
     signEgressChallenge: (uid, challenge) =>
       getIdentity().signEgressChallenge(uid, challenge),
+    signComputerRelayChallenge: (uid, challenge) =>
+      getIdentity().signComputerRelayChallenge(uid, challenge),
     handleEgressRevoked: (uid) => {
       getIdentity().handleDeviceRevoked(uid)
     },

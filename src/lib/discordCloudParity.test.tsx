@@ -2,6 +2,7 @@ import { render } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import {
+  discordAccountShortLabel,
   discordChannelPrefix,
   isSafeDiscordCDNURL,
   parseDiscordSessionDisplay,
@@ -261,6 +262,7 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
         desktopChannelId: "ch-1",
         guildId: "guild-0",
         guildName: "First Server",
+        guildPosition: "5",
         position: "1",
       }),
     ]
@@ -273,6 +275,7 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
       "First Server",
       "Second Server",
     ])
+    expect(model.servers[0].guildPosition).toBe(0)
     expect(
       model.servers[0].categories[0].channels.map(
         (node) => node.channel.display.title
@@ -290,5 +293,134 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
     )
     expect(display.title).toBe("work · chat")
     expect(display.guildName).toBe("")
+  })
+
+  it("formats Desktop-matching short account labels for account switcher chips", () => {
+    expect(
+      discordAccountShortLabel("Peyton (@futuretrees)", "", "acct-1")
+    ).toBe("@futuretrees")
+    expect(discordAccountShortLabel("Peyton", "futuretrees", "acct-1")).toBe(
+      "@futuretrees"
+    )
+    expect(discordAccountShortLabel("Alex", "", "acct-2")).toBe("Alex")
+    expect(discordAccountShortLabel("", "", "acct-fallback")).toBe(
+      "acct-fallback"
+    )
+  })
+
+  it("applies custom server order, pinned channels, unread counts, and known desktop accounts", () => {
+    const sessions: Session[] = [
+      makeSession("external:discord-ch1", "general · Alpha", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "ch-1",
+        guildId: "guild-alpha",
+        guildName: "Alpha",
+        guildPosition: "0",
+        categoryId: "cat-1",
+        categoryName: "Main",
+        position: "0",
+      }),
+      makeSession("external:discord-ch2", "announcements · Alpha", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "announcement",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "ch-2",
+        guildId: "guild-alpha",
+        guildName: "Alpha",
+        guildPosition: "0",
+        categoryId: "cat-1",
+        categoryName: "Main",
+        position: "1",
+      }),
+      makeSession("external:discord-th2", "launch-thread · Alpha", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "thread",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "th-2",
+        parentId: "ch-2",
+        guildId: "guild-alpha",
+        guildName: "Alpha",
+      }),
+      makeSession("external:discord-beta", "ops · Beta", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "ch-beta",
+        guildId: "guild-beta",
+        guildName: "Beta",
+        guildPosition: "1",
+        position: "0",
+      }),
+      makeSession("external:discord-unnamed", "misc", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopChannelId: "ch-unnamed",
+        guildId: "guild-unnamed",
+        guildPosition: "2",
+      }),
+    ]
+
+    const model = organizeCloudDiscordSessions(sessions, "", "all", {
+      knownAccounts: [
+        {
+          accountId: "acct-1",
+          displayName: "Peyton",
+          handle: "futuretrees",
+        },
+        {
+          accountId: "acct-empty",
+          displayName: "Alt",
+          handle: "altacct",
+        },
+      ],
+      isSessionUnread: (session) => session.id === "external:discord-ch1",
+      resolvePinnedIds: (guildId) =>
+        guildId === "guild-alpha" ? ["ch-2"] : [],
+      resolveServerOrderIndex: (guildId) => {
+        if (guildId === "guild-beta") return 0
+        if (guildId === "guild-alpha") return 1
+        return -1
+      },
+    })
+
+    expect(model.accounts).toEqual([
+      {
+        accountId: "acct-1",
+        label: "Peyton (@futuretrees)",
+        handle: "futuretrees",
+      },
+      {
+        accountId: "acct-empty",
+        label: "Alt (@altacct)",
+        handle: "altacct",
+      },
+    ])
+    expect(model.servers.map((s) => s.guildName)).toEqual([
+      "Beta",
+      "Alpha",
+      "Discord server",
+    ])
+    const alpha = model.servers[1]
+    expect(alpha.unreadCount).toBe(1)
+    expect(alpha.pinnedChannels).toHaveLength(1)
+    expect(alpha.pinnedChannels[0].channel.display.title).toBe("announcements")
+    expect(alpha.pinnedChannels[0].threads).toHaveLength(1)
+    expect(alpha.pinnedChannels[0].threads[0].display.title).toBe(
+      "launch-thread"
+    )
+    // Pinned channel is promoted out of its category so it isn't duplicated.
+    expect(
+      alpha.categories.flatMap((c) =>
+        c.channels.map((n) => n.channel.display.title)
+      )
+    ).toEqual(["general"])
   })
 })

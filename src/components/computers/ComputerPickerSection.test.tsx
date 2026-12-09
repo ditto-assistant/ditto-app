@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   fetchDittoAPIOrThrow: vi.fn(),
   browserOpen: vi.fn(() => false),
   requestBrowser: vi.fn(),
+  requestLocalComputerLiveView: vi.fn(),
   confirm: vi.fn().mockResolvedValue(true),
   toastSuccess: vi.fn(),
   notifyError: vi.fn(),
@@ -39,6 +40,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => mocks.browserOpen(),
   requestBrowser: (...args: unknown[]) => mocks.requestBrowser(...args),
+  requestLocalComputerLiveView: (...args: unknown[]) =>
+    mocks.requestLocalComputerLiveView(...args),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ requestConfirmation: mocks.confirm }),
@@ -142,6 +145,9 @@ describe("ComputerPickerSection", () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
+    queryClient.setQueryData(["features", "user-1"], {
+      features: { local_computers: true },
+    })
   })
 
   afterEach(() => {
@@ -205,8 +211,15 @@ describe("ComputerPickerSection", () => {
       )
     })
 
-    // Read-only P1 note appears when a Mac is selected
-    await screen.findByTestId("computer-picker-readonly-note")
+    // View button opens live view for the enrolled Mac
+    const viewBtn = await screen.findByTestId(
+      "computer-row-view-11111111-1111-4111-8111-111111111111"
+    )
+    await fireEvent.click(viewBtn)
+    expect(mocks.requestLocalComputerLiveView).toHaveBeenCalledWith({
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      computerName: "MacBook Pro",
+    })
   })
 
   it("stops all computers after confirmation", async () => {
@@ -241,6 +254,127 @@ describe("ComputerPickerSection", () => {
         "/api/v5/computers/stop-all",
         expect.anything(),
         expect.objectContaining({ method: "POST" })
+      )
+    })
+  })
+
+  it("shows primary default badge, resets cloud primary, and displays multi-computer task activity", async () => {
+    const macId = "host:11111111-1111-4111-8111-111111111111"
+    const cloudId = "cloud:0f4d8c3a-51be-4a62-9a14-27c68b11e301"
+    const list = sampleComputersList(macId)
+    list.primaryComputerId = macId
+    list.computers = list.computers.map((c) => ({
+      ...c,
+      isPrimary: c.id === macId,
+    }))
+
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      (url: string, _schema: unknown, opts?: { method?: string }) => {
+        if (url.startsWith("/api/v5/computers?")) {
+          return Promise.resolve(list)
+        }
+        if (url.startsWith("/api/v5/computers/actions?")) {
+          if (url.includes("before=cursor-page-2")) {
+            return Promise.resolve({
+              actions: [
+                {
+                  id: "act-older-1",
+                  computerId: cloudId,
+                  computerName: "Cloud computer",
+                  computerKind: "cloud",
+                  chatId: "thread-alpha",
+                  toolName: "computer_run",
+                  actionClass: "act",
+                  summary: "Earlier research step on Cloud computer",
+                  decision: "lifecycle",
+                  outcome: "succeeded",
+                  startedAt: "2026-12-05T17:55:00Z",
+                  createdAt: "2026-12-05T17:55:00Z",
+                },
+              ],
+            })
+          }
+          return Promise.resolve({
+            nextBefore: "cursor-page-2",
+            actions: [
+              {
+                id: "act-cloud-1",
+                computerId: cloudId,
+                computerName: "Cloud computer",
+                computerKind: "cloud",
+                chatId: "thread-alpha",
+                toolName: "computer_browser",
+                actionClass: "observe",
+                summary: "Read page in Cloud computer",
+                decision: "lifecycle",
+                outcome: "succeeded",
+                startedAt: "2026-12-05T18:00:00Z",
+                createdAt: "2026-12-05T18:00:00Z",
+              },
+              {
+                id: "act-mac-1",
+                computerId: macId,
+                computerName: "MacBook Pro",
+                computerKind: "local",
+                chatId: "thread-alpha",
+                toolName: "computer_click",
+                actionClass: "act",
+                summary: "Fill form on MacBook Pro",
+                decision: "approved",
+                outcome: "succeeded",
+                startedAt: "2026-12-05T18:01:00Z",
+                createdAt: "2026-12-05T18:01:00Z",
+              },
+            ],
+          })
+        }
+        if (url === "/api/v5/computers/primary" && opts?.method === "PUT") {
+          return Promise.resolve({
+            primaryComputerId: cloudId,
+            defaultComputerId: cloudId,
+          })
+        }
+        return Promise.reject(new Error(`unexpected url ${url}`))
+      }
+    )
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ComputerPickerSection />
+      </QueryClientProvider>
+    ))
+
+    // Primary badge appears on MacBook Pro
+    expect(
+      await screen.findByTestId(
+        "computer-primary-badge-11111111-1111-4111-8111-111111111111"
+      )
+    ).toBeVisible()
+
+    // Expand multi-computer Task activity and load older page via nextBefore cursor
+    await fireEvent.click(screen.getByTestId("computer-task-activity-toggle"))
+    expect(await screen.findByText("Read page in Cloud computer")).toBeVisible()
+    expect(screen.getByText("Fill form on MacBook Pro")).toBeVisible()
+
+    const loadOlderBtn = await screen.findByTestId(
+      "computer-task-activity-load-older"
+    )
+    await fireEvent.click(loadOlderBtn)
+    expect(
+      await screen.findByText("Earlier research step on Cloud computer")
+    ).toBeVisible()
+    expect(screen.getByText("Read page in Cloud computer")).toBeVisible()
+
+    // Reset default back to Cloud computer
+    await fireEvent.click(screen.getByTestId("computer-reset-cloud-primary"))
+    await waitFor(() => {
+      expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+        "/api/v5/computers/primary",
+        expect.anything(),
+        expect.objectContaining({
+          method: "PUT",
+          body: { computerId: "cloud" },
+        })
       )
     })
   })

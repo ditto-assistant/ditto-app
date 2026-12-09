@@ -7,6 +7,10 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { parse } from "yaml"
+import {
+  assertAllowedDesktopWrappedURL,
+  DEFAULT_DESKTOP_WRAPPED_URL,
+} from "../desktop-url-config.mjs"
 
 const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n")
 const failures = []
@@ -30,10 +34,31 @@ check(
   !("desktop:build:google-messages" in pkg.scripts),
   "the AGPL Google Messages bridge must not be buildable for the desktop app"
 )
+check(
+  pkg.scripts["desktop:build:renderer"] === "vite build" &&
+    pkg.scripts["desktop:build"]?.includes("bun run desktop:build:renderer"),
+  "desktop:build must build the local Vite renderer for packaged desktop apps"
+)
+check(
+  pkg.scripts["desktop:build:browser-launcher"] ===
+    "node scripts/desktop/build-browser-launcher.mjs" &&
+    pkg.scripts["desktop:build"]?.includes(
+      "bun run desktop:build:browser-launcher"
+    ),
+  "desktop:build must build the Ditto Browser.app macOS launcher shim (DITTO-3617)"
+)
 
 const stage = read("scripts/stage-desktop-package.mjs")
 for (const [snippet, reason] of [
   ['process.argv.includes("--release")', "select release mode explicitly"],
+  [
+    'existsSync("build/index.html")',
+    "require the built web renderer before packaging",
+  ],
+  [
+    'copy("build", join(app, "dist-renderer")',
+    "stage the built web renderer inside the app bundle",
+  ],
   ['{ target: "dmg", arch: ["arm64"] }', "build the Apple silicon DMG"],
   [
     'DITTO_DESKTOP_REQUIRE_SIGNING === "true"',
@@ -41,8 +66,12 @@ for (const [snippet, reason] of [
   ],
   ["config.mac.hardenedRuntime = true", "sign with the hardened runtime"],
   [
+    "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser",
+    "require Ditto Browser.app before packaging on macOS (DITTO-3617)",
+  ],
+  [
     'config.mac.sign = join(root, "scripts/desktop/sign-mac.cjs")',
-    "sign Ditto Computer Use.app and sidecars with minimal sidecar entitlements and staple the helper (DITTO-3255)",
+    "sign Ditto Computer Use.app, Ditto Browser.app and sidecars with minimal sidecar entitlements and staple embedded apps (DITTO-3255, DITTO-3617)",
   ],
   ["config.mac.notarize = notarizing", "notarize when credentials exist"],
   [
@@ -53,6 +82,19 @@ for (const [snippet, reason] of [
     'join(root, "scripts/desktop/notarize-dmg.mjs")',
     "notarize and staple the DMG after electron-builder (DITTO-2435)",
   ],
+  [
+    'copy("desktop/installer", installer)',
+    "stage branded DMG installer assets inside the immutable snapshot",
+  ],
+  [
+    'background: join(installer, "dmg-background.png")',
+    "point dmg.background at the immutable snapshot installer artwork",
+  ],
+  [
+    'badgeIcon: join(app, "public/icons/desktop/icon.icns")',
+    "point dmg.badgeIcon at the staged macOS app icon",
+  ],
+  ["inventory(installer)", "record installer assets in snapshot.json"],
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
@@ -63,6 +105,10 @@ for (const [snippet, reason] of [
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
 
 const builder = parse(read("electron-builder.yml"))
+check(
+  Array.isArray(builder.files) && builder.files.includes("dist-renderer/**"),
+  "electron-builder.yml must package dist-renderer/** inside the signed app bundle"
+)
 check(
   builder.mac?.identity === null,
   "electron-builder.yml stays unsigned by default; signing is injected by the release stage"
@@ -76,6 +122,31 @@ check(
     "string" &&
     builder.mac.extendInfo.NSScreenCaptureUsageDescription.trim().length > 0,
   "electron-builder.yml must declare NSScreenCaptureUsageDescription for macOS Screen Recording"
+)
+check(
+  JSON.stringify(builder.extraResources ?? []).includes("Ditto Browser.app/**"),
+  "electron-builder.yml must bundle Ditto Browser.app in channel-sidecars (DITTO-3617)"
+)
+check(
+  Array.isArray(builder.mac?.extendInfo?.CFBundleURLTypes) &&
+    builder.mac.extendInfo.CFBundleURLTypes.some(
+      (entry) =>
+        Array.isArray(entry?.CFBundleURLSchemes) &&
+        entry.CFBundleURLSchemes.includes("ditto")
+    ),
+  "electron-builder.yml must register the ditto:// URL scheme for Ditto Browser.app handoff (DITTO-3617)"
+)
+check(
+  builder.dmg?.title === "Ditto" &&
+    builder.dmg?.format === "ULFO" &&
+    builder.dmg?.background === "desktop/installer/dmg-background.png" &&
+    builder.dmg?.badgeIcon === "public/icons/desktop/icon.icns" &&
+    Array.isArray(builder.dmg?.contents) &&
+    builder.dmg.contents.some((entry) => entry?.type === "file") &&
+    builder.dmg.contents.some(
+      (entry) => entry?.type === "link" && entry?.path === "/Applications"
+    ),
+  "electron-builder.yml must configure the branded ULFO macOS DMG layout, Retina background, badge icon, and Applications drop link"
 )
 
 const entitlements = read("desktop/entitlements.mac.plist")
@@ -159,6 +230,22 @@ for (const [snippet, reason] of [
 ])
   check(steps.includes(snippet), `desktop-release.yml must ${reason}`)
 
+const buildStep = workflow.jobs.build.steps.find(
+  (step) => step.name === "Build, sign and notarize"
+)
+for (const secretName of [
+  "VITE_APP_VERSION",
+  "VITE_FIREBASE_API_KEY",
+  "VITE_FIREBASE_AUTH_DOMAIN",
+  "VITE_FIREBASE_PROJECT_ID",
+  "VITE_FIREBASE_APP_ID",
+]) {
+  check(
+    Boolean(buildStep?.env?.[secretName]),
+    `desktop-release.yml Build, sign and notarize step must pass ${secretName} for the bundled renderer build`
+  )
+}
+
 check(
   /^[A-Z0-9]{10}$/.test(workflow.env?.DESKTOP_TEAM_ID ?? ""),
   "desktop-release.yml must pin the expected Apple team"
@@ -192,6 +279,18 @@ for (const [snippet, reason] of [
   ],
 ])
   check(verifyDmg.includes(snippet), `verify-dmg.sh must ${reason}`)
+const signMac = read("scripts/desktop/sign-mac.cjs")
+for (const [snippet, reason] of [
+  [
+    'BROWSER_LAUNCHER_BUNDLE_ID = "ai.heyditto.browser"',
+    "pin Ditto Browser.app bundle identifier (DITTO-3617)",
+  ],
+  [
+    'BROWSER_LAUNCHER_APP_NAME = "Ditto Browser.app"',
+    "sign, notarize and staple Ditto Browser.app alongside Ditto Computer Use.app (DITTO-3617)",
+  ],
+])
+  check(signMac.includes(snippet), `sign-mac.cjs must ${reason}`)
 const verifySignatures = read("scripts/desktop/verify-signatures.sh")
 for (const [snippet, reason] of [
   ['--verify --deep --strict --verbose=2 "$app"', "deep-verify Ditto.app"],
@@ -202,6 +301,18 @@ for (const [snippet, reason] of [
   [
     'require_notarized "Ditto Computer Use.app" "$helper"',
     "require Gatekeeper + stapled ticket on Ditto Computer Use.app",
+  ],
+  [
+    '--verify --deep --strict --verbose=2 "$browser_launcher"',
+    "deep-verify Ditto Browser.app (DITTO-3617)",
+  ],
+  [
+    'require_notarized "Ditto Browser.app" "$browser_launcher"',
+    "require Gatekeeper + stapled ticket on Ditto Browser.app (DITTO-3617)",
+  ],
+  [
+    "ai.heyditto.browser",
+    "pin Ditto Browser.app bundle identifier (DITTO-3617)",
   ],
   ["NSScreenCaptureUsageDescription", "require Screen Recording usage copy"],
   ["NSAccessibilityUsageDescription", "require Accessibility usage copy"],
@@ -227,6 +338,33 @@ check(
   (publish.match(/"\$dmg" SHA256SUMS\.txt/g) ?? []).length === 2,
   "the publisher must bind the DMG and checksums to GitHub's recorded bytes before and after rechecking"
 )
+
+check(
+  assertAllowedDesktopWrappedURL("ditto-desktop://app") ===
+    DEFAULT_DESKTOP_WRAPPED_URL &&
+    assertAllowedDesktopWrappedURL("ditto-desktop://app/") ===
+      DEFAULT_DESKTOP_WRAPPED_URL,
+  "desktop-url-config.mjs must accept the canonical bundled origin with or without trailing slash"
+)
+for (const rejectedURL of [
+  "https://assistant.heyditto.ai",
+  "https://staging-app.heyditto.ai/",
+  "ditto-desktop://evil/",
+  "ditto-desktop://app:8080/",
+  "ditto-desktop://app/chat",
+  "ditto-desktop://app/?foo=bar",
+]) {
+  let threw = false
+  try {
+    assertAllowedDesktopWrappedURL(rejectedURL)
+  } catch {
+    threw = true
+  }
+  check(
+    threw,
+    `desktop-url-config.mjs must reject unsupported wrapped URL override: ${rejectedURL}`
+  )
+}
 
 if (failures.length) {
   for (const failure of failures) console.error(`✗ ${failure}`)

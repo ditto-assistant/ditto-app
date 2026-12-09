@@ -49,6 +49,14 @@ describe("DeviceKeyStore", () => {
         VALID_CHALLENGE.replace("purpose:hostbridge", "purpose:desktop_egress")
       )
     ).toBe(true)
+    expect(
+      isValidHostAuthChallenge(
+        VALID_CHALLENGE.replace(
+          "purpose:hostbridge",
+          "purpose:desktop_computer"
+        )
+      )
+    ).toBe(true)
     expect(isValidHostAuthChallenge("arbitrary text to sign")).toBe(false)
     expect(
       isValidHostAuthChallenge(

@@ -1,5 +1,25 @@
 # Kobalte menu fixes
 
+## Solid `<Show>` narrowed accessor during held `<Loading>` transitions
+
+`solid-js@2.0.0-rc.19`'s `Show` stores its active flag in a plain mutable
+closure variable (`let shown = false; ... shown = c;`). When an update inside a
+`<Loading>` boundary flips `props.when` to falsy while another read in the same
+flush suspends (`NotReadyError`), `<Loading>` keeps the committed `<Show>`
+children mounted while the uncommitted transition has already overwritten
+`shown` to `false`. Any unrelated reactive update inside those still-mounted
+children then reads the narrowed accessor and throws `Stale read from <Show>.`,
+crashing the surrounding error boundary (such as `ChatFeedErrorBoundary` during
+a space switch) even though the branch is still committed and mounted.
+
+`Switch`/`Match` in the same file already avoids this by reading its
+transactional memo (`untrack(switchFunc)()`). The patch drops `let shown` and
+checks `!untrack(condition)` in `dist/solid.js`, `dist/solid.dev.js`, and
+`dist/solid.observe.js`, so committed reads stay valid while a transition is
+held and genuinely post-unmount stale reads still throw.
+`src/lib/solidShowTransition.test.tsx` fails without the patch. Remove this
+patch when an upstream `solid-js` release fixes `Show`.
+
 ## Solid pending-marker sharing (DITTO-2529)
 
 `@solidjs/signals@2.0.0-rc.19`'s `settlePendingSource` walks every dependent

@@ -44,6 +44,10 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+}))
 // Cards that navigate (a Home turn's "See it on Home") only need the
 // commands to exist here; navigation has its own tests.
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({

@@ -161,9 +161,11 @@ export const AutomationApprovalCard: Component<{
   const healed = useAutomationByKey(() => props.idempotencyKey, healEnabled)
 
   // Guard the query data read at the source. This card lives in ChatFeed, so a
-  // cold by-key lookup must never suspend the surrounding message surface.
+  // cold or failed by-key lookup must never suspend or crash the message surface.
   const healedAutomation = (): Automation | null =>
-    healed.isPending ? null : (healed.data ?? null)
+    healed.isPending || (healed.isError && !healed.isRefetchError)
+      ? null
+      : (healed.data ?? null)
   const currentAutomation = (): Automation | null =>
     persistedAutomation() ?? healedAutomation()
 

@@ -43,10 +43,15 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => state.graph,
 }))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+}))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
-vi.mock("@/api/recipes", () => ({
+vi.mock("@/api/recipes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/recipes")>()),
   // The outline is a reading aid with its own tests (WorkflowOutline.test.tsx).
   outlineRecipe: () => Promise.resolve({ ok: [] }),
   createRecipe: (...args: unknown[]) => state.create(...args),

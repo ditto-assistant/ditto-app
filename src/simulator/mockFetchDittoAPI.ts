@@ -35,14 +35,22 @@ import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
   createSimulatorComputerGrant,
+  dispatchSimulatorComputerLiveInput,
   getSimulatorAllHosts,
+  getSimulatorComputerControl,
   getSimulatorComputersList,
+  handBackSimulatorComputer,
+  listSimulatorAllComputerActions,
   listSimulatorComputerActions,
   listSimulatorComputerGrants,
+  mintSimulatorComputerLiveViewToken,
+  resumeSimulatorComputerControl,
   revokeSimulatorComputerGrant,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
+  setSimulatorPrimaryComputer,
   stopAllSimulatorComputers,
+  takeOverSimulatorComputer,
   updateSimulatorLocalHost,
 } from "./mockComputersState"
 import { handleMockRecipes } from "./mockRecipes"
@@ -65,12 +73,12 @@ import {
 } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
+  awaitSimulatorLatency,
   beginSimulatorRequest,
   decodeSimulatorBody,
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
-  awaitSimulatorLatency,
   parseSimulatorResponseText,
   simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
@@ -116,7 +124,11 @@ import {
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   setSimulatorCardFields,
+  listSimulatorMutedThreads,
+  listSimulatorThreadMuteAudit,
+  muteSimulatorThread,
   setSimulatorSessionMemorySaving,
+  unmuteSimulatorThread,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -818,6 +830,9 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Desktop Video Studio (Settings → On this computer). Only Desktop builds
+  // render it; the simulator answers the flag so a fake Desktop bridge can.
+  "video_studio",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -919,6 +934,7 @@ const resolvedSimulatorFeatures = () => ({
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
+  mobile_egress_tunnel: false,
   ...simulatorFlagOverrides(),
 })
 
@@ -1019,10 +1035,10 @@ export const simulatorUser = {
   lastName: "Rivera",
   username: "mayarivera",
   profileDescription:
-    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+    "Product designer using Ditto to keep research, decisions and design work connected.",
   profileLinks: [
     { title: "Website", url: "https://heyditto.ai" },
-    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+    { title: "Portfolio", url: "https://example.com/portfolio" },
   ],
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
@@ -1585,7 +1601,7 @@ const simulatorOpenRouterModels = [
   ...Array.from({ length: 32 }, (_, index) => ({
     id: `simulator/catalog-${index + 1}`,
     canonicalSlug: `simulator/catalog-${index + 1}`,
-    name: `Simulator Catalog ${index + 1}`,
+    name: `Open Model ${index + 1}`,
     created: 1760000000 - index,
     description: "Catalog-sized simulator entry for scroll stability coverage.",
     contextLength: 128000,
@@ -2369,8 +2385,8 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
       {
         id: "sim-connection-slack",
         provider: "slack",
-        name: "omniaura",
-        displayName: "Omni Aura",
+        name: "riverastudio",
+        displayName: "Rivera Studio",
         // Seeded in the NEEDS-ATTENTION state so the notification path has
         // something to render; Settings -> Apps shows the matching label.
         status: "error",
@@ -3336,6 +3352,12 @@ const handleSimulatorRequest = (
       body: { deleted: true },
     }
   }
+  // Every app boot reports its browser environment. Answered here so the
+  // simulator never sends it to the real API, and so a recorder that blocks
+  // external hosts does not leave it in flight (sim ready() would time out).
+  if (method === "PUT" && path === "/api/v5/desktop/egress/environment") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
   if (method === "GET" && path === "/api/v5/desktop/security-keys/status") {
     return {
       handled: true,
@@ -3390,7 +3412,7 @@ const handleSimulatorRequest = (
           status: "pending",
           toolName: "mcp__t3-code__t3_thread_launch",
           toolTitle:
-            "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+            "Launch T3 Code thread. https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
           arguments: longArgs,
           expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         },
@@ -3428,7 +3450,7 @@ const handleSimulatorRequest = (
           status: "applied",
           toolName: "mcp__t3-code__t3_thread_launch",
           toolTitle:
-            "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+            "Launch T3 Code thread. https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
           arguments: longArgs,
           standingApproval: {
             eligible: true,
@@ -5159,11 +5181,119 @@ const handleSimulatorRequest = (
         body: { error: "Connected chat not found" },
       }
     }
+    if (saved.mutedConflict) {
+      return {
+        handled: true,
+        status: 409,
+        body: { error: "Unmute this thread before enabling memory saving" },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: { sessionId, ...saved },
+      body: {
+        sessionId,
+        memorySaving: saved.memorySaving,
+        catchUpQueued: saved.catchUpQueued,
+      },
       delayMs: 250,
+    }
+  }
+  const mutedThreadsAuditMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads\/audit(?:\?|$)/
+  )
+  if (method === "GET" && mutedThreadsAuditMatch) {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const entries = listSimulatorThreadMuteAudit({
+      sessionId: query.get("session_id") ?? undefined,
+      limit: Number(query.get("limit") ?? "50") || 50,
+    })
+    return {
+      handled: true,
+      status: 200,
+      body: { entries },
+    }
+  }
+  const mutedThreadsDeleteMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "DELETE" && mutedThreadsDeleteMatch) {
+    const sessionId = decodeURIComponent(mutedThreadsDeleteMatch[1])
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const result = unmuteSimulatorThread(
+      sessionId,
+      query.get("reason") ?? undefined
+    )
+    if (!result) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Muted thread not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: result,
+    }
+  }
+  const mutedThreadsListMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads(?:\?|$)/
+  )
+  if (mutedThreadsListMatch && method === "GET") {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const mutedThreads = listSimulatorMutedThreads({
+      source: query.get("source") ?? undefined,
+      includeExpired: query.get("include_expired") === "true",
+    })
+    return {
+      handled: true,
+      status: 200,
+      body: { mutedThreads },
+    }
+  }
+  if (mutedThreadsListMatch && method === "POST") {
+    let body: Record<string, unknown> = {}
+    try {
+      const rawBody: unknown =
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body
+      if (rawBody !== null && typeof rawBody === "object") {
+        body = rawBody as Record<string, unknown>
+      }
+    } catch {
+      // handled below
+    }
+    const result = muteSimulatorThread({
+      sessionId:
+        typeof body.sessionId === "string" ? body.sessionId : undefined,
+      source: typeof body.source === "string" ? body.source : undefined,
+      sourceThreadId:
+        typeof body.sourceThreadId === "string"
+          ? body.sourceThreadId
+          : undefined,
+      scope: body.scope === "until_time" ? "until_time" : "until_revoked",
+      mutedUntil:
+        typeof body.mutedUntil === "string" ? body.mutedUntil : undefined,
+      durationMinutes:
+        typeof body.durationMinutes === "number"
+          ? body.durationMinutes
+          : undefined,
+      label: typeof body.label === "string" ? body.label : undefined,
+      reason: typeof body.reason === "string" ? body.reason : undefined,
+    })
+    if (!result) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "invalid mute scope or expiry" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: result,
     }
   }
   // --- Per-message operations: react, edit, delete, and the mention roster ---
@@ -5654,6 +5784,64 @@ const handleSimulatorRequest = (
   }
 
   if (path.startsWith("/api/v5/key-storage")) {
+    // Saving, updating and deleting keys change the stored list for the rest
+    // of the page, so provider cards read what the UI just did. The key itself
+    // is never kept, only a hint, as the backend does.
+    const indexOf = (provider: string, label?: string) =>
+      simulatorKeyStorage.findIndex(
+        (stored) =>
+          stored.provider === provider &&
+          ("label" in stored ? stored.label : "") === (label ?? "")
+      )
+    const body = (options.body ?? {}) as {
+      keys?: Array<{
+        provider: string
+        label?: string
+        key?: string
+        enabled?: boolean
+        keyType?: string
+      }>
+      providers?: string[]
+    }
+    if (method === "PUT") {
+      for (const key of body.keys ?? []) {
+        // An empty key is not a key: the backend rejects it, so never report
+        // it as configured.
+        if (!key.key?.trim()) continue
+        const at = indexOf(key.provider, key.label)
+        const previous = at >= 0 ? simulatorKeyStorage[at] : undefined
+        const entry = {
+          configured: true,
+          provider: key.provider,
+          label: key.label ?? "",
+          enabled: key.enabled ?? true,
+          keyHint:
+            key.key.length > 10
+              ? `${key.key.slice(0, 6)}...${key.key.slice(-4)}`
+              : "...",
+          keyType: key.keyType ?? previous?.keyType ?? "bearer",
+        }
+        if (at >= 0) simulatorKeyStorage.splice(at, 1, entry)
+        else simulatorKeyStorage.push(entry)
+      }
+    } else if (method === "PATCH") {
+      for (const key of body.keys ?? []) {
+        const at = indexOf(key.provider, key.label)
+        if (at < 0) continue
+        const stored = simulatorKeyStorage[at]
+        if (key.enabled !== undefined) stored.enabled = key.enabled
+        if (key.keyType !== undefined) stored.keyType = key.keyType
+      }
+    } else if (method === "DELETE") {
+      const refs = [
+        ...(body.providers ?? []).map((provider) => ({ provider })),
+        ...(body.keys ?? []),
+      ] as Array<{ provider: string; label?: string }>
+      for (const ref of refs) {
+        const at = indexOf(ref.provider, ref.label)
+        if (at >= 0) simulatorKeyStorage.splice(at, 1)
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -6072,6 +6260,32 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/computers/primary" && method === "PUT") {
+    const body = (options.body ?? {}) as { computerId?: string }
+    const res = setSimulatorPrimaryComputer(body.computerId || "")
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/computers\/actions(?:\?|$)/.test(path)) {
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const limitParam = parsedUrl.searchParams.get("limit")
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : undefined
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorAllComputerActions({
+        threadId: parsedUrl.searchParams.get("threadId") || undefined,
+        computerId: parsedUrl.searchParams.get("computerId") || undefined,
+        before: parsedUrl.searchParams.get("before") || undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      }),
+    }
+  }
+
   if (path === "/api/v5/computers/stop-all" && method === "POST") {
     return {
       handled: true,
@@ -6127,10 +6341,102 @@ const handleSimulatorRequest = (
   )
   if (computerActionsMatch && method === "GET") {
     const computerId = decodeURIComponent(computerActionsMatch[1] || "")
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const limitParam = parsedUrl.searchParams.get("limit")
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : undefined
     return {
       handled: true,
       status: 200,
-      body: listSimulatorComputerActions(computerId),
+      body: listSimulatorComputerActions(computerId, {
+        before: parsedUrl.searchParams.get("before") || undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      }),
+    }
+  }
+
+  const computerLiveTokenMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/token$/
+  )
+  if (computerLiveTokenMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerLiveTokenMatch[1] || "")
+    const body = (options.body ?? {}) as { viewerSessionId?: string }
+    const res = mintSimulatorComputerLiveViewToken(
+      computerId,
+      body.viewerSessionId || "sim-viewer"
+    )
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_not_found", message: "Computer not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerControlMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/control(?:\/(take-over|hand-back|resume))?$/
+  )
+  if (computerControlMatch) {
+    const computerId = decodeURIComponent(computerControlMatch[1] || "")
+    const action = computerControlMatch[2] || ""
+    if (!action && method === "GET") {
+      const res = getSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "take-over" && method === "POST") {
+      const res = takeOverSimulatorComputer(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "hand-back" && method === "POST") {
+      const body = (options.body ?? {}) as { note?: string }
+      const res = handBackSimulatorComputer(computerId, body.note)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "resume" && method === "POST") {
+      const res = resumeSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+  }
+
+  const computerInputMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/input$/
+  )
+  if (computerInputMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerInputMatch[1] || "")
+    const res = dispatchSimulatorComputerLiveInput(computerId)
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
     }
   }
 
@@ -6821,9 +7127,9 @@ const handleSimulatorRequest = (
           {
             id: "sim-gmail",
             status: "ACTIVE",
-            alias: "peyton@example.com",
+            alias: "maya@example.com",
             label: "Personal",
-            identity: { email: "peyton@example.com", name: "Peyton" },
+            identity: { email: "maya@example.com", name: "Maya Rivera" },
           },
         ],
         connectionStatus: "connected",

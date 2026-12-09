@@ -65,6 +65,10 @@ import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import type { JSX } from "@solidjs/web"
 
+// A store trial is a paid plan in its free period: show plan management, not the upsell.
+const isPaidSubscriptionStatus = (status: string | null | undefined) =>
+  status === "active" || status === "trialing"
+
 interface AccountSurfaceProps {
   settingsSurface: JSX.Element
   navigateToAccountLogin?: (path: string) => void
@@ -497,7 +501,7 @@ function AccountLanding(props: {
         ? t(msg("Loading plan…"))
         : t(msg("Plan unavailable"))
     const planTier = data.planTier ?? 0
-    return data.subscriptionStatus === "active" || planTier > 0
+    return isPaidSubscriptionStatus(data.subscriptionStatus) || planTier > 0
       ? t(msg("{{tier}} · Active"), {
           tier: planTierDisplayName(planTier || 1),
         })
@@ -529,7 +533,7 @@ function AccountLanding(props: {
     const versioned = versionedPlan()
     if (versioned) return versioned.planKey !== "free"
     return (
-      profileData()?.subscriptionStatus === "active" ||
+      isPaidSubscriptionStatus(profileData()?.subscriptionStatus) ||
       (profileData()?.planTier ?? 0) > 0
     )
   })
