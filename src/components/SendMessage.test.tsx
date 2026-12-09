@@ -13417,33 +13417,43 @@ describe("SendMessage", () => {
     it("does not touch the composer when stopping a replayed turn", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("already completed prompt")
+      // The turn's frames replay while turn.submit is still unanswered, and
+      // Stop is pressed in that window. Hold the submit ack so the frames and
+      // the Stop land there however long the local card lookup before
+      // dispatch takes.
+      const submitAck = createDeferred<void>()
       mockSocketExecuteCommand.mockImplementation(
-        async (command: {
-          name: string
-          payload: Record<string, unknown>
-        }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-complete",
-            messageID: "turn-command-complete",
-            disposition:
-              command.name === "turn.submit" ? "starting" : "canceled",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-complete",
+        async (command: { name: string; payload: Record<string, unknown> }) => {
+          if (command.name === "turn.submit") await submitAck.promise
+          return {
+            type: "command.ack",
+            data: {
+              turnID: "turn-command-complete",
               messageID: "turn-command-complete",
-              clientMessageID: String(command.payload.clientMessageID ?? ""),
-              content: "already completed prompt",
-              status: command.name === "turn.submit" ? "running" : "canceled",
-            }),
-          },
-        })
+              disposition:
+                command.name === "turn.submit" ? "starting" : "canceled",
+              revision: 1,
+              message: queueRow({
+                id: "turn-command-complete",
+                messageID: "turn-command-complete",
+                clientMessageID: String(command.payload.clientMessageID ?? ""),
+                content: "already completed prompt",
+                status: command.name === "turn.submit" ? "running" : "canceled",
+              }),
+            },
+          }
+        }
       )
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
       await waitFor(() => {
         expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "turn.submit" })
+        )
       })
 
       emitSocketEvent({
@@ -13462,10 +13472,17 @@ describe("SendMessage", () => {
         turnID: "turn-command-complete",
       })
       fireEvent.click(screen.getByLabelText("Stop generation"))
+      submitAck.resolve()
 
       await waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
       })
+      expect(mockSocketExecuteCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          name: "turn.cancel",
+          payload: { turnID: "turn-command-complete" },
+        })
+      )
       expect(mockSetMessage).not.toHaveBeenCalled()
       expect(toast.info).not.toHaveBeenCalled()
     })
