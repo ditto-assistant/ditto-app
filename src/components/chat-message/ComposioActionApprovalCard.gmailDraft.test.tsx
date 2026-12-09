@@ -12,7 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioActionProposalResponse } from "@/api/composio"
 import { FLAG_GMAIL_SEND_DRAFT_REVIEW } from "@/api/features"
 import { featuresQueryKey } from "@/hooks/useFeatures"
-import { clearHydratedChatCardStates } from "@/lib/chatCardState"
+import {
+  clearHydratedChatCardStates,
+  composioActionCardKey,
+  hydrateChatCardStates,
+} from "@/lib/chatCardState"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 
@@ -27,12 +31,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
-vi.mock("@/api/composio", () => ({
-  getComposioActionProposal: mocks.get,
-  approveComposioActionProposal: mocks.approve,
-  editComposioActionDraft: mocks.editDraft,
-  denyComposioActionProposal: mocks.deny,
-}))
+vi.mock("@/api/composio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/composio")>()
+  return {
+    ...actual,
+    getComposioActionProposal: mocks.get,
+    approveComposioActionProposal: mocks.approve,
+    editComposioActionDraft: mocks.editDraft,
+    denyComposioActionProposal: mocks.deny,
+  }
+})
 vi.mock("@/api/approvalContacts", () => ({
   searchApprovalContacts: mocks.contacts,
 }))
@@ -318,6 +326,7 @@ describe("Gmail send-draft approval card", () => {
     await screen.findByText(/your edits weren't saved/i)
     expect(screen.getByLabelText("Subject")).toHaveValue("Edited Subject")
     expect(mocks.approve).not.toHaveBeenCalled()
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
   })
 
   it("handles rejected draft-save promises, locks fields while saving, and fences sibling cards", async () => {
@@ -406,6 +415,63 @@ describe("Gmail send-draft approval card", () => {
       /Draft updated\. Review and click Send to approve\./
     )
     expect(mocks.approve).not.toHaveBeenCalled()
+  })
+
+  it("retries hydrated Gmail drafts whose hydrated presentation had draftFetchFailed", async () => {
+    const recoveredId = "6c9d2b54-8a42-4c6e-9c71-22a0d3877b41"
+    const failedHydrated = {
+      ...gmailDraftResponse("pending", {
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: "",
+        body: "",
+        editable: false,
+        editableFields: [],
+        recipientUnknown: true,
+        draftFetchFailed: true,
+      }),
+      proposalId: recoveredId,
+    }
+    mocks.get.mockResolvedValue({
+      ok: {
+        ...gmailDraftResponse("pending", { subject: "Recovered Draft" }),
+        proposalId: recoveredId,
+      },
+      err: undefined,
+    })
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(featuresQueryKey("u1"), {
+      features: { [FLAG_GMAIL_SEND_DRAFT_REVIEW]: true },
+    })
+    hydrateChatCardStates(client, "u1", {
+      [composioActionCardKey(recoveredId)]: {
+        cardKey: composioActionCardKey(recoveredId),
+        kind: "composio_action_proposal",
+        cardId: recoveredId,
+        status: "pending",
+        updatedAt: new Date().toISOString(),
+        composioAction: failedHydrated,
+      },
+    })
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ComposioActionApprovalCard
+          proposal={{
+            ...draftEnvelope(),
+            proposalId: recoveredId,
+            spec: { ...draftEnvelope().spec, proposalId: recoveredId },
+          }}
+        />
+      </QueryClientProvider>
+    ))
+
+    await screen.findByRole("heading", { name: "Recovered Draft" })
+    expect(mocks.get).toHaveBeenCalledWith("u1", recoveredId)
   })
 
   it("leaves GMAIL_SEND_EMAIL and GMAIL_REPLY_TO_THREAD cards unchanged", async () => {
