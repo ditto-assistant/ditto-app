@@ -684,6 +684,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       window.setTimeout(resolve, ms)
     })
 
+  const retryReplyJump = (
+    scope: string,
+    target: { pairID: string; role: MessageReplyRole },
+    staleCursor: boolean
+  ) => {
+    if (feedKey() !== scope) return
+    if (!staleCursor) {
+      void jumpToReplyTarget(target)
+      return
+    }
+    if (conversationHistory.hasActivePendingMessage()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = true
+      resumeReplyJumpTarget = { scope, target }
+      return
+    }
+    void conversationHistory
+      .refetch({ cancelRefetch: false, throwOnError: true })
+      .then(() => {
+        if (feedKey() === scope) void jumpToReplyTarget(target)
+      })
+      .catch((refetchError) => {
+        if (isRequestCancelledError(refetchError)) {
+          if (feedKey() === scope) {
+            resumeOlderPage = scope
+            resumeOlderPageStaleCursor = true
+            resumeReplyJumpTarget = { scope, target }
+          }
+          return
+        }
+        if (feedKey() === scope) {
+          notifyError(refetchError, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => retryReplyJump(scope, target, true),
+          })
+        }
+      })
+  }
+
   const jumpToReplyTarget = async (target: {
     pairID: string
     role: MessageReplyRole
@@ -692,6 +732,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!view || !view.isConnected) return
     const runId = ++replyJumpRunId
     const scope = feedKey()
+    resumeReplyJumpTarget = undefined
 
     let targetEl = findReplyTargetElement(view, target)
     let pagesLoaded = 0
@@ -719,23 +760,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             notifyError(error, t, {
               operation: t(msg("Couldn't load older messages")),
               where: "Chat history",
-              onRetry: () => {
-                if (feedKey() !== scope) return
-                if (staleCursor) {
-                  if (conversationHistory.hasActivePendingMessage()) {
-                    resumeOlderPage = scope
-                    resumeOlderPageStaleCursor = true
-                    return
-                  }
-                  void conversationHistory
-                    .refetch({ cancelRefetch: false, throwOnError: false })
-                    .then(() => {
-                      if (feedKey() === scope) void jumpToReplyTarget(target)
-                    })
-                  return
-                }
-                void jumpToReplyTarget(target)
-              },
+              onRetry: () => retryReplyJump(scope, target, staleCursor),
             })
           }
           return
@@ -1275,6 +1300,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   ) => {
     autoLoadFailed.delete(scope)
     if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    if (resumeReplyJumpTarget?.scope === scope)
+      resumeReplyJumpTarget = undefined
     if (feedKey() !== scope) return
     // A retry pressed away from the transcript runs on return.
     if (!canPageHistory()) {
@@ -1905,6 +1932,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // ask is kept until a page for it has landed.
   let resumeOlderPage: string | undefined
   let resumeOlderPageStaleCursor = false
+  let resumeReplyJumpTarget:
+    | { scope: string; target: { pairID: string; role: MessageReplyRole } }
+    | undefined
   createEffect(transcriptShown, (shown, wasShown) => {
     if (
       !shown &&
@@ -1932,9 +1962,20 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         if (feedKey() !== scope || !feedScroll?.element.isConnected) return
         if (resumeOlderPage === scope) {
           if (resumeOlderPageStaleCursor) {
-            if (hasPending) return
+            if (hasPending || conversationHistory.hasActivePendingMessage())
+              return
             resumeOlderPageStaleCursor = false
-            void retryOlderMessages(scope, true)
+            const deferredJump =
+              resumeReplyJumpTarget?.scope === scope
+                ? resumeReplyJumpTarget.target
+                : undefined
+            resumeReplyJumpTarget = undefined
+            if (deferredJump) {
+              resumeOlderPage = undefined
+              retryReplyJump(scope, deferredJump, true)
+            } else {
+              void retryOlderMessages(scope, true)
+            }
           } else {
             void fetchApproachingOlderMessages()
           }
@@ -1978,6 +2019,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setRetryingOlderLoad(false)
       resumeOlderPage = undefined
       resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
     },
     { defer: true }
   )
