@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
+import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
@@ -1960,11 +1961,7 @@ export const WorkflowEditor: Component<{
         try {
           await deleteAutomation.mutate(existingAutomationId)
         } catch (delErr) {
-          const status =
-            typeof delErr === "object" && delErr !== null && "status" in delErr
-              ? (delErr as { status?: unknown }).status
-              : undefined
-          if (status !== 404) throw delErr
+          if (!hasErrorStatus(delErr, 404)) throw delErr
         }
         preDeletedAutomationId = existingAutomationId
         scheduleDeletedBeforeUpdate = true

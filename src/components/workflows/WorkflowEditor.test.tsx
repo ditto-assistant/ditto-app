@@ -3184,4 +3184,49 @@ describe("bounded schedule run limits", () => {
     expect(state.promote).toHaveBeenCalledTimes(2)
     expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
   })
+
+  it("treats a wrapped 404 from schedule pre-delete as already deleted", async () => {
+    const wrapped404 = new Error("Not Found", {
+      cause: Object.assign(new Error("HTTP 404"), { status: 404 }),
+    })
+    state.deleteSchedule.mockReset()
+    state.deleteSchedule.mockRejectedValueOnce(wrapped404)
+    state.promote.mockReset()
+    state.promote.mockResolvedValueOnce({ id: "recipe-sched-404", kgId: "" })
+    const onDone = vi.fn()
+
+    render(() => (
+      <WorkflowEditor
+        existing={{
+          recipeId: "recipe-sched-404",
+          automationId: "auto-sched-404",
+          keepAutomation: {
+            name: "Daily brief",
+            executionMode: "recipe",
+            recipeId: "recipe-sched-404",
+            triggerType: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+          },
+        }}
+        seedName="Daily brief"
+        seedSteps={[{ type: "agentic", goal: "Summarize {{inputs.topic}}" }]}
+        seedInputs={[
+          {
+            name: "topic",
+            type: "string",
+            required: true,
+            description: "Topic to summarize",
+          },
+        ]}
+        seedSchedule={{ runMode: "manual" }}
+        onDone={onDone}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+    expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
+    expect(state.promote).toHaveBeenCalledTimes(1)
+  })
 })
