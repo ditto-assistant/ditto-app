@@ -4787,7 +4787,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     anchorRestoreScheduled = true
     const step = () => {
       anchorRestoreScheduled = false
-      if (!anchorRestorePending) return
+      // A transcript that started reloading (a reset) is not missing the row;
+      // the landing effect owns the restore again once the rows are back.
+      if (!anchorRestorePending || thread.isPending()) return
       if (restoreReaderAnchor()) {
         anchorRestorePending = false
         return
