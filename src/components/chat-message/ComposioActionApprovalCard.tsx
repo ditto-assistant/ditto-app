@@ -339,10 +339,14 @@ export const ComposioActionApprovalCard: Component<{
           targetProposalId
         )
         if (response.err) throw response.err
-        // Record every successful recovery GET, including one that still
-        // could not load the draft, so remounts do not repeat it; Check
-        // again stays the explicit retry.
-        if (spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT") {
+        // Record a recovery GET that settled the card: a decided proposal, or
+        // any presentation, including a draft-fetch failure (that card offers
+        // Check again). A pending response with no presentation renders the
+        // generic card, which has no retry, so it keeps retrying on remount.
+        if (
+          spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
+          (response.ok.status !== "pending" || response.ok.presentation != null)
+        ) {
           const currentHydrated = hydratedCardState(
             userId,
             composioActionCardKey(targetProposalId)
