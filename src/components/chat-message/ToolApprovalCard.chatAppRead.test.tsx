@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
+import { DittoHTTPError } from "@/types/errors"
 import {
   parseToolApprovalProposal,
   ToolApprovalCard,
@@ -93,10 +94,12 @@ function chatReadRow(
   }
 }
 
-function renderCard() {
-  const proposal = parseToolApprovalProposal(
-    chatReadEnvelope()
-  ) as ToolApprovalProposal
+function renderCard(envelopeOverrides: Record<string, unknown> = {}) {
+  const base = chatReadEnvelope()
+  const proposal = parseToolApprovalProposal({
+    ...base,
+    spec: { ...base.spec, ...envelopeOverrides },
+  }) as ToolApprovalProposal
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -208,8 +211,9 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
 
   it("renders a read-only waiting notice with no decision buttons for non-owner space members", async () => {
     api.user = () => ({ uid: "member-2" })
-    const notFound = Object.assign(new Error("not found"), { status: 404 })
-    api.get.mockRejectedValue(notFound)
+    api.get.mockRejectedValue(
+      new DittoHTTPError(404, "HTTP 404", { payload: { status: 404 } })
+    )
 
     renderCard()
 
@@ -242,7 +246,7 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
       })
     )
 
-    renderCard()
+    renderCard({ alwaysAllowKey: "whatsapp_list_conversations" })
 
     expect(await screen.findByText(/Requested by @alex/i)).toBeInTheDocument()
     const allowOnceBtn = await screen.findByRole("button", {
@@ -251,5 +255,25 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
     await waitFor(() => expect(allowOnceBtn).not.toBeDisabled())
     expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
     expect(screen.getByRole("button", { name: /Reject/i })).toBeInTheDocument()
+  })
+
+  it("does not classify the known owner as a non-owner when the approval row is unavailable", async () => {
+    api.user = () => ({ uid: "user-1" })
+    api.get.mockRejectedValue(
+      new DittoHTTPError(404, "HTTP 404", { payload: { status: 404 } })
+    )
+
+    renderCard()
+
+    expect(
+      await screen.findByText(
+        "Only the account owner can approve this request."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "Waiting for the space owner to approve reading their WhatsApp messages."
+      )
+    ).toBeNull()
   })
 })

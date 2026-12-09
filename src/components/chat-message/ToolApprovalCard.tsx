@@ -597,9 +597,9 @@ export const ToolApprovalCard: Component<{
   const isNonOwnerChatAppReadViewer = () => {
     const info = chatAppRead()
     if (!info) return false
-    if (state() === "unavailable") return true
     const viewerUid = auth.user()?.uid
-    return Boolean(info.ownerUid && viewerUid && viewerUid !== info.ownerUid)
+    if (info.ownerUid && viewerUid) return viewerUid !== info.ownerUid
+    return state() === "unavailable"
   }
 
   const isMemberTriggeredChatAppRead = () => {
@@ -642,10 +642,9 @@ export const ToolApprovalCard: Component<{
     row()?.presentation?.kind === "tweet_send" ||
     row()?.presentation?.standingApprovalDisabled === true
   const offersAlwaysAllow = () =>
-    ((Boolean(chatAppRead()) &&
-      !isMemberTriggeredChatAppRead() &&
-      !isNonOwnerChatAppReadViewer()) ||
-      !!props.proposal.spec.alwaysAllowKey) &&
+    (chatAppRead()
+      ? !isMemberTriggeredChatAppRead() && !isNonOwnerChatAppReadViewer()
+      : !!props.proposal.spec.alwaysAllowKey) &&
     !row()?.requiresPasskey &&
     !isGitHubReview() &&
     !isXWrite()
