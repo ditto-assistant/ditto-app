@@ -373,6 +373,44 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     }
   })
 
+  it("stops profile lookups and keeps nothing when disconnect lands mid-lookup", async () => {
+    const vault = makeVault()
+    const requested: string[] = []
+    let manager: XLocalAuthManager | null = null
+    manager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({
+        ok: true,
+        cookies: {
+          auth_token: AUTH_TOKEN_SECRET,
+          ct0: CT0_SECRET,
+          twid: "u%3D9001",
+        },
+      }),
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        requested.push(url)
+        if (url.includes("/logout.json")) {
+          return new Response("{}", { status: 200 })
+        }
+        // Disconnect while the first lookup is in flight; the fetch then
+        // rejects on the aborted signal it was given.
+        const signal = init?.signal
+        const aborted = new Promise<never>((_, reject) => {
+          signal?.addEventListener("abort", () => reject(new Error("aborted")))
+        })
+        void manager!.disconnect()
+        return aborted
+      },
+      logError: () => undefined,
+    })
+
+    await expect(manager.connect()).rejects.toMatchObject({ code: "cancelled" })
+    const lookups = requested.filter((u) => !u.includes("/logout.json"))
+    expect(lookups).toEqual([X_PROFILE_LOOKUP_URLS[0]])
+    expect(vault.read()).toBeNull()
+  })
+
   it("parses every profile lookup shape and refuses an account that contradicts twid", () => {
     expect(
       parseXProfileLookup({ id_str: "42", screen_name: "a", name: "A" }, null)

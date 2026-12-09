@@ -565,7 +565,12 @@ export class XLocalAuthManager {
     cookies: Readonly<Record<string, string>>
   ): Promise<XLocalAccountMetadata> {
     const twidUserId = extractUserIdFromTwid(cookies.twid)
+    // Bind every lookup to the kill switch that was live when the lookup
+    // started: disconnect/sign-out replace the controller and abort this one,
+    // and no further route may receive the captured cookies after that.
+    const signal = this.activeAbortController.signal
     for (const url of this.profileLookupUrls) {
+      if (signal.aborted) throw new XLocalAuthError("cancelled")
       const endpoint = assertAllowedXWebUrl(url)
       const route = endpoint.hostname + endpoint.pathname
       let response: Response
@@ -577,11 +582,11 @@ export class XLocalAuthManager {
             { Accept: "application/json" },
             this.userAgent
           ),
-          signal: this.activeAbortController.signal,
+          signal,
         })
       } catch (error) {
         if (error instanceof XLocalAuthError) throw error
-        if (this.activeAbortController.signal.aborted) {
+        if (signal.aborted) {
           throw new XLocalAuthError("cancelled")
         }
         // Never log raw errors: they can echo request headers.
@@ -593,6 +598,8 @@ export class XLocalAuthManager {
         this.logError(
           `X local profile lookup returned HTTP ${response.status} (${route})`
         )
+        // Release the connection before trying the next route.
+        await response.body?.cancel().catch(() => undefined)
         // One host or route refusing (401/403/404) does not mean the
         // session is bad; the next lookup decides.
         continue
