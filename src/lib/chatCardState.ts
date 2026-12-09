@@ -7,7 +7,12 @@ import {
   type ComposioActionProposalResponse,
   ComposioActionProposalResponseSchema,
 } from "@/api/composio"
+import {
+  type FeaturesResponse,
+  FLAG_RECIPE_RUN_APPROVAL_NOTICES,
+} from "@/api/features"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
+import { featuresQueryKey } from "@/hooks/useFeatures"
 import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import { clearGenUIDraft } from "@/lib/genUIDrafts"
@@ -172,9 +177,58 @@ const SETTLED_TOOL_STATUSES = new Set([
   "cancelled",
 ])
 
+export const RECIPE_RUN_STARTED_STATUSES: ReadonlySet<string> = new Set([
+  "applied",
+  "committed",
+  "started",
+  "ran",
+  "confirmed",
+])
+
+function recipeRunApprovalNoticesEnabled(
+  queryClient: QueryClient,
+  uid: string
+): boolean {
+  if (!uid) return false
+  const data = queryClient.getQueryData<FeaturesResponse>(featuresQueryKey(uid))
+  return data?.features?.[FLAG_RECIPE_RUN_APPROVAL_NOTICES] === true
+}
+
+function normalizeIncomingCardState(
+  existing: ChatCardState | undefined,
+  incoming: ChatCardState,
+  recipeRunNoticesEnabled: boolean
+): ChatCardState {
+  if (
+    !recipeRunNoticesEnabled ||
+    incoming.kind !== "recipe_run_proposal" ||
+    !existing ||
+    !RECIPE_RUN_STARTED_STATUSES.has(existing.status)
+  ) {
+    return incoming
+  }
+  // Once a workflow Run card has already started (started, applied, etc.),
+  // never let an outcome frame with status "approved" (and no runId) or a late
+  // "dismissed" frame downgrade it.
+  if (
+    incoming.status === "approved" ||
+    incoming.status === "dismissed" ||
+    incoming.status === "started"
+  ) {
+    return {
+      ...incoming,
+      status: existing.status,
+      runId: incoming.runId || existing.runId,
+      recipeId: incoming.recipeId || existing.recipeId,
+    }
+  }
+  return incoming
+}
+
 function shouldAdoptCardState(
   existing: ChatCardState | undefined,
-  incoming: ChatCardState
+  incoming: ChatCardState,
+  recipeRunNoticesEnabled = false
 ): boolean {
   if (!existing) return true
   const existingMs = existing.updatedAt
@@ -190,10 +244,14 @@ function shouldAdoptCardState(
   ) {
     return false
   }
+  const existingSettled =
+    SETTLED_STATUSES.has(existing.status) ||
+    (recipeRunNoticesEnabled &&
+      RECIPE_RUN_STARTED_STATUSES.has(existing.status))
   // Never let a stale pending snapshot downgrade a settled state unless it
   // carries a strictly newer server timestamp.
   if (
-    SETTLED_STATUSES.has(existing.status) &&
+    existingSettled &&
     PENDING_LIKE_STATUSES.has(incoming.status) &&
     !(
       Number.isFinite(existingMs) &&
@@ -222,10 +280,19 @@ const VALID_COMPOSIO_STATUSES = new Set<
 function patchCardStateIntoQueryCaches(
   queryClient: QueryClient,
   uid: string,
-  state: ChatCardState
+  rawState: ChatCardState
 ): void {
-  const existing = hydratedCardMap.get(scopedKey(uid, state.cardKey))
-  if (!shouldAdoptCardState(existing, state)) return
+  const recipeRunNoticesEnabled = recipeRunApprovalNoticesEnabled(
+    queryClient,
+    uid
+  )
+  const existing = hydratedCardMap.get(scopedKey(uid, rawState.cardKey))
+  if (!shouldAdoptCardState(existing, rawState, recipeRunNoticesEnabled)) return
+  const state = normalizeIncomingCardState(
+    existing,
+    rawState,
+    recipeRunNoticesEnabled
+  )
 
   switch (state.kind) {
     case "tool_approval_proposal": {
@@ -431,6 +498,10 @@ function patchConversationFeedCaches(
   state: ChatCardState
 ): void {
   if (state.kind === "gen_ui") return
+  const recipeRunNoticesEnabled = recipeRunApprovalNoticesEnabled(
+    queryClient,
+    uid
+  )
   queryClient.setQueriesData<InfiniteData<ConversationPage>>(
     { queryKey: ["conversations", uid] },
     (existing) => {
@@ -453,9 +524,23 @@ function patchConversationFeedCaches(
               try {
                 const parsed = JSON.parse(tcr.output) as Record<string, unknown>
                 if (parsed && typeof parsed === "object") {
+                  const existingStatus =
+                    typeof parsed.status === "string" ? parsed.status : ""
+                  const alreadyStartedRun =
+                    recipeRunNoticesEnabled &&
+                    parsed.kind === "recipe_run_proposal" &&
+                    (RECIPE_RUN_STARTED_STATUSES.has(existingStatus) ||
+                      (typeof parsed.runId === "string" &&
+                        parsed.runId.length > 0))
+                  const nextStatus =
+                    alreadyStartedRun &&
+                    (state.status === "approved" ||
+                      state.status === "dismissed")
+                      ? existingStatus || "started"
+                      : state.status
                   const nextObj: Record<string, unknown> = {
                     ...parsed,
-                    status: state.status,
+                    status: nextStatus,
                   }
                   if (state.recipeId) nextObj.appliedRecipeId = state.recipeId
                   if (state.automationId)
@@ -567,9 +652,19 @@ export function applyChatCardRealtimeEvent(
   if (event.type !== CHAT_CARD_UPDATED_EVENT) return false
   const parsed = ChatCardStateSchema.safeParse(event.data)
   if (!parsed.success) return true
-  const state = parsed.data
-  const existing = hydratedCardMap.get(scopedKey(uid, state.cardKey))
-  if (!shouldAdoptCardState(existing, state)) return true
+  const recipeRunNoticesEnabled = recipeRunApprovalNoticesEnabled(
+    queryClient,
+    uid
+  )
+  const existing = hydratedCardMap.get(scopedKey(uid, parsed.data.cardKey))
+  if (!shouldAdoptCardState(existing, parsed.data, recipeRunNoticesEnabled)) {
+    return true
+  }
+  const state = normalizeIncomingCardState(
+    existing,
+    parsed.data,
+    recipeRunNoticesEnabled
+  )
   patchCardStateIntoQueryCaches(queryClient, uid, state)
   patchConversationFeedCaches(queryClient, uid, state)
   if (
