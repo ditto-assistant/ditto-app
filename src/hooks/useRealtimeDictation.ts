@@ -24,6 +24,7 @@ import {
   finalizeDictationTranscript,
   renderDictationTranscript,
 } from "@/lib/dictation/transcriptMerge"
+import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   classifyMicrophoneError,
@@ -438,6 +439,7 @@ export function useRealtimeDictation(
     }
 
     const tokenInfo = tokenResult.ok
+    const [primaryLanguage, ...otherLanguages] = getSpeechLanguages()
     const client = new ElevenLabsRealtimeClient(
       {
         wsUrl: tokenInfo.wsUrl,
@@ -446,6 +448,8 @@ export function useRealtimeDictation(
         sampleRate: tokenInfo.sampleRate,
         audioFormat: tokenInfo.audioFormat,
         commitStrategy: tokenInfo.commitStrategy,
+        languageCode: primaryLanguage,
+        secondaryLanguages: otherLanguages,
         connectTimeoutMs: options.connectTimeoutMs,
         maxBufferedChunks: maxPreSessionChunks,
         createSocket: options.createSocket,

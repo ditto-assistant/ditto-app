@@ -80,6 +80,25 @@ describe("ElevenLabsRealtimeClient", () => {
     ).toThrow(/wss:\/\//)
   })
 
+  it("limits language detection to the speaker's languages", () => {
+    const parsed = new URL(
+      buildElevenLabsRealtimeUrl({
+        token: "sutkn_lang",
+        languageCode: "en",
+        secondaryLanguages: ["en", "es", "de"],
+      })
+    )
+    expect(parsed.searchParams.get("language_code")).toBe("en")
+    expect(parsed.searchParams.getAll("secondary_languages")).toEqual([
+      "es",
+      "de",
+    ])
+
+    const auto = new URL(buildElevenLabsRealtimeUrl({ token: "sutkn_auto" }))
+    expect(auto.searchParams.has("language_code")).toBe(false)
+    expect(auto.searchParams.has("secondary_languages")).toBe(false)
+  })
+
   it("completes a full round-trip: buffers pre-start audio, streams partials/commits, and flushes on stop", async () => {
     let socket!: MockRealtimeSocket
     const partials: string[] = []
