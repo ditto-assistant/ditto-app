@@ -182,6 +182,14 @@ export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
 // user-scroll override. Ships OFF globally; fails closed while unresolved.
 export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 
+// Guard composer draft restoration against finished or accepted streams:
+// prevents SSE teardown errors after stream open or finalization, reconnect
+// queue snapshots, late turn reconciliation, and cleared hydrated drafts from
+// restoring already-sent text into the composer. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
+  "composer_finished_stream_draft_guard"
+
 // Chat link preview cards: renders pasted and agent-written HTTP(S) links as
 // compact Open Graph preview cards in chat messages. Ships OFF globally; fails
 // closed while unresolved.
