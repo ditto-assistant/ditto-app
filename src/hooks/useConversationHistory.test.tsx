@@ -8417,4 +8417,79 @@ describe("composer_single_send_guard (first-send reply rendering)", () => {
         .map((m) => m.id)
     ).toEqual([`remote-${turnID}`])
   })
+
+  it("releases adopted-send bookkeeping when the adopted row is finalized without a command.ack", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-adopt-finalize-1"
+    const turnID = "turn-adopt-finalize-1"
+    const input = [{ type: "text" as const, content: "Lost ack finalized" }]
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+    expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
+      true
+    )
+    flush()
+
+    // Stream finishes and finalizes the adopted row without command.ack ever
+    // arriving. Both adopted bookkeeping and the graph pin must be released.
+    get().startRemoteStream(
+      "main",
+      "Lost ack finalized",
+      "",
+      { streamID: "stream-finalize-1", turnID },
+      undefined,
+      true
+    )
+    flush()
+    get().appendRemoteStream("main", "Final answer", "", {
+      streamID: "stream-finalize-1",
+      turnID,
+    })
+    flush()
+    get().finishRemoteStream("main", "pair-final-1", "", {
+      streamID: "stream-finalize-1",
+      turnID,
+    })
+    flush()
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-final-1"])
+    )
+
+    // A late send-finally discard leaves the finalized row intact.
+    get().discardSendingCommandMessage("main", "", cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["pair-final-1"])
+
+    // Switching graphs and reusing cmid no longer routes to the released ""
+    // graph pin, confirming sendingRowGraphs was cleaned up on finalization.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "After release" }],
+      "main",
+      "turn-after-release",
+      {},
+      cmid
+    )
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["remote-turn-after-release"])
+  })
 })
