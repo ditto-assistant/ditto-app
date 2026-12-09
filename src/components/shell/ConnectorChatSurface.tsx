@@ -137,9 +137,8 @@ import {
 } from "@/hooks/useConnectorMessages"
 import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
 import {
-  awaitedBotReply,
-  BOT_REPLY_WAIT_MS,
   connectorReplyProgress,
+  replyWaitDeadline,
 } from "@/lib/connectorReplyProgress"
 import {
   activeConnectorMentions,
@@ -5618,17 +5617,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // The participant list says which senders are bots. It loads for the
   // mention picker, and also right after the user writes, so the thread can
   // tell that it is waiting on a bot (FB-116).
-  const userJustWrote = createMemo(() => {
-    let latest: { sentAt: string; isFromSelf: boolean } | undefined
-    for (const message of thread.messages()) {
-      if (!latest || Date.parse(message.sentAt) >= Date.parse(latest.sentAt))
-        latest = message
-    }
-    return (
-      !!latest?.isFromSelf &&
-      Date.parse(latest.sentAt) + BOT_REPLY_WAIT_MS > replyClock()
-    )
-  })
+  const userJustWrote = createMemo(
+    () => replyWaitDeadline(thread.messages()) > replyClock()
+  )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
     () => mentionsRequested() || userJustWrote()
@@ -6076,13 +6067,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       now: replyClock(),
     })
   )
+  // End the wait on time, whether or not a bot was ever identified, so the
+  // participant lookup it enabled turns off with it.
   createEffect(
-    () => {
-      if (!userJustWrote()) return 0
-      return (
-        awaitedBotReply(thread.messages(), botIds(), replyClock())?.until ?? 0
-      )
-    },
+    () => (userJustWrote() ? replyWaitDeadline(thread.messages()) : 0),
     (until) => {
       if (!until) return
       const timer = setTimeout(

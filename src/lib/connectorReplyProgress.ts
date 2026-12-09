@@ -51,7 +51,39 @@ export interface ConnectorReplyProgressInput {
 
 function sentAtMs(message: ReplyProgressMessage): number {
   const at = Date.parse(message.sentAt)
+  // An unparseable timestamp sorts as the oldest, never as NaN: a NaN would
+  // lose every comparison and hide the newer message after it.
   return Number.isFinite(at) ? at : 0
+}
+
+/** The thread's newest message by timestamp, whatever the array order. */
+function latestMessage(
+  messages: readonly ReplyProgressMessage[]
+): ReplyProgressMessage | undefined {
+  let latest: ReplyProgressMessage | undefined
+  for (const message of messages) {
+    if (!latest || sentAtMs(message) >= sentAtMs(latest)) latest = message
+  }
+  return latest
+}
+
+/**
+ * When the user's wait for a reply runs out: their newest message's time plus
+ * the wait window, or 0 when there is nothing to wait for. A wait needs the
+ * user to have written last AND someone else to have spoken before, because
+ * only a thread with another sender can have a bot in it. The surface uses
+ * this both to decide when to look up which senders are bots and to arm the
+ * timer that ends the wait, so neither outlives the window.
+ */
+export function replyWaitDeadline(
+  messages: readonly ReplyProgressMessage[]
+): number {
+  const latest = latestMessage(messages)
+  if (!latest?.isFromSelf) return 0
+  if (!messages.some((message) => !message.isFromSelf && message.senderId)) {
+    return 0
+  }
+  return sentAtMs(latest) + BOT_REPLY_WAIT_MS
 }
 
 /**
@@ -59,7 +91,8 @@ function sentAtMs(message: ReplyProgressMessage): number {
  * message is the user's, it is recent, and everyone else who has spoken in
  * the thread is a bot. A person on the other side is not "working" on a reply
  * just because they have not answered yet, so a thread with any human in it
- * never shows this line.
+ * never shows this line. The bot is named only when it is the one bot in the
+ * thread; with several, nothing says which one the user addressed.
  */
 export function awaitedBotReply(
   messages: readonly ReplyProgressMessage[],
@@ -67,21 +100,17 @@ export function awaitedBotReply(
   now: number
 ): { name: string; until: number } | null {
   if (botIds.size === 0) return null
-  let latest: ReplyProgressMessage | undefined
-  for (const message of messages) {
-    if (!latest || sentAtMs(message) >= sentAtMs(latest)) latest = message
-  }
-  if (!latest?.isFromSelf) return null
-  const until = sentAtMs(latest) + BOT_REPLY_WAIT_MS
+  const until = replyWaitDeadline(messages)
   if (until <= now) return null
-  let bot: ReplyProgressMessage | undefined
+  const senders = new Map<string, string>()
   for (const message of messages) {
     if (message.isFromSelf || !message.senderId) continue
     if (!botIds.has(message.senderId)) return null
-    if (!bot || sentAtMs(message) >= sentAtMs(bot)) bot = message
+    senders.set(message.senderId, message.senderName.trim())
   }
-  if (!bot) return null
-  return { name: bot.senderName.trim(), until }
+  if (senders.size === 0) return null
+  const name = senders.size === 1 ? [...senders.values()][0] : ""
+  return { name, until }
 }
 
 /** The one line to show under the thread, or null for none. */

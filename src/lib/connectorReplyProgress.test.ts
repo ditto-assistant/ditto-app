@@ -5,6 +5,7 @@ import {
   BOT_REPLY_WAIT_MS,
   connectorReplyProgress,
   type ReplyProgressMessage,
+  replyWaitDeadline,
 } from "./connectorReplyProgress"
 
 const T0 = Date.parse("2026-12-09T19:00:00Z")
@@ -71,9 +72,44 @@ describe("awaitedBotReply", () => {
     ).toBeNull()
   })
 
+  it("does not guess which bot when several have spoken", () => {
+    const messages = [
+      message(T0),
+      message(T0 + 100, { senderId: "bot-2", senderName: "Hermes" }),
+      mine(T0 + 1_000),
+    ]
+    expect(
+      awaitedBotReply(messages, new Set(["bot-1", "bot-2"]), T0 + 2_000)
+    ).toEqual({ name: "", until: T0 + 1_000 + BOT_REPLY_WAIT_MS })
+  })
+
   it("reads order from timestamps, not array position", () => {
     const messages = [mine(T0 + 1_000), message(T0)]
     expect(awaitedBotReply(messages, bots, T0 + 2_000)?.name).toBe("OpenClaw")
+  })
+})
+
+describe("replyWaitDeadline", () => {
+  it("is the user's newest message time plus the window", () => {
+    expect(replyWaitDeadline([message(T0), mine(T0 + 1_000)])).toBe(
+      T0 + 1_000 + BOT_REPLY_WAIT_MS
+    )
+  })
+
+  it("is 0 when nobody else has spoken, so no roster is fetched", () => {
+    expect(replyWaitDeadline([mine(T0), mine(T0 + 1_000)])).toBe(0)
+    expect(replyWaitDeadline([])).toBe(0)
+  })
+
+  it("is 0 when the newest message is not the user's", () => {
+    expect(replyWaitDeadline([mine(T0), message(T0 + 1_000)])).toBe(0)
+  })
+
+  it("treats an unparseable timestamp as oldest, not as a wall", () => {
+    const broken = { ...message(T0), sentAt: "not a date" }
+    expect(replyWaitDeadline([broken, mine(T0 + 1_000)])).toBe(
+      T0 + 1_000 + BOT_REPLY_WAIT_MS
+    )
   })
 })
 
