@@ -12750,14 +12750,22 @@ export const ArtifactBody: Component<{
       >
         <div class="flex h-full min-h-0 flex-col bg-background">
           <div class="min-h-0 flex-1 overflow-hidden bg-background">
-            <PdfPreview
-              url={openURL()}
-              filename={filename()}
-              loadFallback={loadPdfFallback()}
-              onDownload={() => void downloadFile()}
-              downloading={downloading()}
-              preferDownloadRecovery={linkRefreshEnabled()}
-            />
+            <Show
+              when={`${resolvedAgentId()}:${props.artifact.id}:${activeKgID() ?? ""}`}
+              keyed
+            >
+              {(previewKey) => (
+                <PdfPreview
+                  sourceKey={previewKey}
+                  url={openURL()}
+                  filename={filename()}
+                  loadFallback={loadPdfFallback()}
+                  onDownload={() => void downloadFile()}
+                  downloading={downloading()}
+                  preferDownloadRecovery={linkRefreshEnabled()}
+                />
+              )}
+            </Show>
           </div>
         </div>
       </Match>

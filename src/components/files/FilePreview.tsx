@@ -3008,7 +3008,8 @@ function ArtifactPreview(props: {
   onOpenImage: (src: string) => void
 }) {
   const androidRenderingStability = useAndroidRenderingStability()
-  const openURL = () =>
+  const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const pdfOpenURL = () =>
     artifactOpenURL(props.artifact, props.attachment, {
       preferSigned: props.linkRefreshEnabled,
     })
@@ -3239,7 +3240,8 @@ function ArtifactPreview(props: {
       <Match
         when={
           props.displayKind === "pdf" &&
-          (!!openURL() || (props.linkRefreshEnabled && !!props.loadPdfFallback))
+          (!!pdfOpenURL() ||
+            (props.linkRefreshEnabled && !!props.loadPdfFallback))
         }
       >
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
@@ -3251,15 +3253,23 @@ function ArtifactPreview(props: {
             </div>
           }
         >
-          <PdfPreview
-            url={openURL()}
-            filename={props.artifact.title || props.artifact.path}
-            loadFallback={props.loadPdfFallback}
-            downloading={props.downloading}
-            onDownload={props.onDownload}
-            preferDownloadRecovery={props.linkRefreshEnabled}
-            class="pdf-preview"
-          />
+          <Show
+            when={`${props.artifact.agentId || "main"}:${props.artifact.id}:${props.kg ?? ""}`}
+            keyed
+          >
+            {(previewKey) => (
+              <PdfPreview
+                sourceKey={previewKey}
+                url={pdfOpenURL()}
+                filename={props.artifact.title || props.artifact.path}
+                loadFallback={props.loadPdfFallback}
+                downloading={props.downloading}
+                onDownload={props.onDownload}
+                preferDownloadRecovery={props.linkRefreshEnabled}
+                class="pdf-preview"
+              />
+            )}
+          </Show>
         </Loading>
       </Match>
       <Match when={props.plainText}>
