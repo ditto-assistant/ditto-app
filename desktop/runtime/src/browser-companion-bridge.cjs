@@ -1055,15 +1055,29 @@ class BrowserCompanionBridge {
    */
   async unregisterNativeHost({ clearCustomExtensionId = false } = {}) {
     const manifestPath = this.getNativeManifestPath();
+    let registeredManifestPath = manifestPath;
+    try {
+      registeredManifestPath = path.join(
+        fs.realpathSync(this.runtime.getProfileDir()),
+        NATIVE_HOSTS_DIRNAME,
+        NATIVE_MANIFEST_FILENAME,
+      );
+    } catch {
+      // Keep the unresolved path if the profile directory is unavailable.
+    }
     const manifestStat = safeLstat(manifestPath);
     if (manifestStat && !manifestStat.isSymbolicLink()) {
       await fsp.rm(manifestPath, { force: true }).catch(() => {});
     }
     if (this._platform === "win32") {
+      const ownedPaths = new Set([
+        manifestPath.toLowerCase(),
+        registeredManifestPath.toLowerCase(),
+      ]);
       await Promise.all(
         WINDOWS_NATIVE_MESSAGING_REG_KEYS.map(async (regKey) => {
           const current = await queryRegDefaultValue(regKey, this._execFile);
-          if (!current || current.toLowerCase() !== manifestPath.toLowerCase()) {
+          if (!current || !ownedPaths.has(current.toLowerCase())) {
             return;
           }
           await execReg(["delete", regKey, "/f"], this._execFile);

@@ -378,4 +378,26 @@ test("BrowserCompanionBridge fails on Windows registry write errors and preserve
   // Unregistering B removes its own entries cleanly.
   await bridgeB.unregisterNativeHost();
   assert.equal(registry.size, 0);
+
+  // 3. Ancestor symlink/junction resolves to canonical realpath at registration:
+  // unregistering through the alias path must still remove its own registry entries.
+  const realBase = path.join(root, "real-base");
+  const realProfile = path.join(realBase, "profile-junction");
+  fs.mkdirSync(realProfile, { recursive: true });
+  const linkBase = path.join(root, "link-base");
+  fs.symlinkSync(realBase, linkBase, "dir");
+  const aliasProfile = path.join(linkBase, "profile-junction");
+  const bridgeJunction = new BrowserCompanionBridge({
+    runtime: makeRuntime(aliasProfile),
+    userDataDir: path.join(root, "user-junction"),
+    platform: "win32",
+    execFile: fakeReg,
+  });
+  t.after(async () => {
+    await bridgeJunction.close();
+  });
+  await bridgeJunction.registerNativeHost(extId);
+  assert.ok(registry.size > 0);
+  await bridgeJunction.unregisterNativeHost();
+  assert.equal(registry.size, 0);
 });
