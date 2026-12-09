@@ -13,19 +13,7 @@ import { SettingsRow } from "./SettingsPrimitives"
 function isActiveMute(mutedUntil?: string | null): boolean {
   if (!mutedUntil) return true
   const ms = Date.parse(mutedUntil)
-  return Number.isNaN(ms) ? true : ms > Date.now()
-}
-
-function formatSnoozeUntil(mutedUntil?: string | null): string {
-  if (!mutedUntil) return "Muted until you unmute it."
-  const parsed = new Date(mutedUntil)
-  if (Number.isNaN(parsed.getTime())) return "Muted."
-  return `Snoozed until ${parsed.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })}.`
+  return !Number.isNaN(ms) && ms > Date.now()
 }
 
 /**
@@ -61,17 +49,27 @@ export default function ChatMemorySavingToggle() {
     const current = session()
     if (!current || !canMuteCurrent()) return null
     const fromList = (queryData(mutedQ) ?? []).find(
-      (entry) => entry.sessionId === current.id && entry.active
+      (entry) =>
+        entry.sessionId === current.id &&
+        entry.active &&
+        isActiveMute(entry.mutedUntil)
     )
-    if (fromList) return fromList
-    if (current.memorySaving === false && isActiveMute(current.mutedUntil)) {
-      return {
-        sessionId: current.id,
-        mutedUntil: current.mutedUntil ?? null,
-      }
-    }
-    return null
+    return fromList ?? null
   })
+
+  const formatSnoozeUntil = (mutedUntil?: string | null): string => {
+    if (!mutedUntil) return t(msg("Muted until you unmute it."))
+    const parsed = new Date(mutedUntil)
+    if (Number.isNaN(parsed.getTime())) return t(msg("Muted."))
+    return t(msg("Snoozed until {{when}}."), {
+      when: parsed.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    })
+  }
 
   const muteCurrent = (hours?: number) => {
     const current = session()
@@ -81,21 +79,25 @@ export default function ChatMemorySavingToggle() {
         ? current.metadata.provider
         : "ditto"
     if (hours && hours > 0) {
-      muteActions.mute({
+      void muteActions
+        .mute({
+          sessionId: current.id,
+          source: provider,
+          label: current.title?.trim() || undefined,
+          scope: "until_time",
+          mutedUntil: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+        })
+        .catch(() => {})
+      return
+    }
+    void muteActions
+      .mute({
         sessionId: current.id,
         source: provider,
         label: current.title?.trim() || undefined,
-        scope: "until_time",
-        mutedUntil: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+        scope: "until_revoked",
       })
-      return
-    }
-    muteActions.mute({
-      sessionId: current.id,
-      source: provider,
-      label: current.title?.trim() || undefined,
-      scope: "until_revoked",
-    })
+      .catch(() => {})
   }
 
   return (
@@ -180,7 +182,9 @@ export default function ChatMemorySavingToggle() {
                   type="button"
                   disabled={muteActions.isUnmuting()}
                   class="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                  onClick={() => muteActions.unmute(record().sessionId)}
+                  onClick={() => {
+                    void muteActions.unmute(record().sessionId).catch(() => {})
+                  }}
                 >
                   <Volume2 size={12} aria-hidden="true" />
                   <span>

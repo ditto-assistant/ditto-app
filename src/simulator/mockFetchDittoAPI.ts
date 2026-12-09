@@ -5258,9 +5258,20 @@ const handleSimulatorRequest = (
       scope: body.scope === "until_time" ? "until_time" : "until_revoked",
       mutedUntil:
         typeof body.mutedUntil === "string" ? body.mutedUntil : undefined,
+      durationMinutes:
+        typeof body.durationMinutes === "number"
+          ? body.durationMinutes
+          : undefined,
       label: typeof body.label === "string" ? body.label : undefined,
       reason: typeof body.reason === "string" ? body.reason : undefined,
     })
+    if (!result) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "invalid mute scope or expiry" },
+      }
+    }
     return {
       handled: true,
       status: 200,

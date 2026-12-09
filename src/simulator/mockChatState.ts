@@ -2244,6 +2244,7 @@ type SimulatorMuteAuditEntry = {
 }
 
 const simulatorMutedThreads = new Map<string, SimulatorMutedThread>()
+const simulatorPreMuteMemorySaving = new Map<string, boolean | undefined>()
 const simulatorMuteAudit: SimulatorMuteAuditEntry[] = []
 let simulatorMuteAuditSeq = 0
 
@@ -2256,8 +2257,8 @@ export const listSimulatorMutedThreads = (options?: {
   for (const row of simulatorMutedThreads.values()) {
     const expired =
       row.mutedUntil != null &&
-      !Number.isNaN(Date.parse(row.mutedUntil)) &&
-      Date.parse(row.mutedUntil) <= now
+      (Number.isNaN(Date.parse(row.mutedUntil)) ||
+        Date.parse(row.mutedUntil) <= now)
     const active = row.active && !expired && !row.revokedAt
     if (!options?.includeExpired && !active) continue
     if (options?.source && row.source !== options.source) continue
@@ -2272,17 +2273,35 @@ export const muteSimulatorThread = (input: {
   sourceThreadId?: string
   scope?: "until_revoked" | "until_time"
   mutedUntil?: string
+  durationMinutes?: number
   label?: string
   reason?: string
-}): { mutedThread: SimulatorMutedThread; auditId: string } => {
-  const now = new Date().toISOString()
+}): { mutedThread: SimulatorMutedThread; auditId: string } | null => {
+  const nowMs = Date.now()
+  const now = new Date(nowMs).toISOString()
   const source = input.source?.trim().toLowerCase() || ""
   const sourceThreadId = input.sourceThreadId?.trim() || ""
   const sessionId =
     input.sessionId?.trim() ||
     `muted:${source || "external"}:${sourceThreadId || "thread"}`
   const scope = input.scope === "until_time" ? "until_time" : "until_revoked"
-  const mutedUntil = scope === "until_time" ? (input.mutedUntil ?? null) : null
+  let mutedUntil: string | null = null
+  if (scope === "until_time") {
+    if (input.mutedUntil?.trim()) {
+      const parsed = Date.parse(input.mutedUntil.trim())
+      if (Number.isNaN(parsed) || parsed <= nowMs) return null
+      mutedUntil = new Date(parsed).toISOString()
+    } else if (
+      typeof input.durationMinutes === "number" &&
+      input.durationMinutes > 0
+    ) {
+      mutedUntil = new Date(
+        nowMs + input.durationMinutes * 60_000
+      ).toISOString()
+    } else {
+      return null
+    }
+  }
   const label = input.label?.trim() || sourceThreadId || sessionId
   const record: SimulatorMutedThread = {
     sessionId,
@@ -2300,6 +2319,12 @@ export const muteSimulatorThread = (input: {
   simulatorMutedThreads.set(sessionId, record)
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx !== -1) {
+    if (!simulatorPreMuteMemorySaving.has(sessionId)) {
+      simulatorPreMuteMemorySaving.set(
+        sessionId,
+        simulatorSessions[idx].memorySaving
+      )
+    }
     simulatorSessions[idx] = {
       ...simulatorSessions[idx],
       memorySaving: false,
@@ -2340,9 +2365,13 @@ export const unmuteSimulatorThread = (
   }
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx !== -1) {
+    const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
+      ? simulatorPreMuteMemorySaving.get(sessionId)
+      : simulatorSessions[idx].memorySaving
+    simulatorPreMuteMemorySaving.delete(sessionId)
     simulatorSessions[idx] = {
       ...simulatorSessions[idx],
-      memorySaving: true,
+      memorySaving: restoredMemorySaving,
       mutedUntil: null,
     }
   }

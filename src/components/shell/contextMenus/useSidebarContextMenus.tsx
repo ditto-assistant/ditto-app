@@ -4,7 +4,8 @@ import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS, FLAG_THREAD_MUTE } from "@/api/features"
-import { muteThread, unmuteThread } from "@/api/threadMutes"
+import { type MutedThread, muteThread, unmuteThread } from "@/api/threadMutes"
+import { mutedThreadsQueryKey } from "@/hooks/useThreadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
   canMoveChatAgent,
@@ -274,6 +275,39 @@ export function useSidebarContextMenus() {
         operation: t(msg("Could not change memory saving for this chat")),
       })
     }
+  }
+
+  const invalidateMuteQueries = (
+    queryClient: ResolvedDeps["queryClient"],
+    uid: string,
+    scope?: { kgID: string; uid: string } | null
+  ) => {
+    void queryClient.invalidateQueries({ queryKey: mutedThreadsQueryKey(uid) })
+    void queryClient.invalidateQueries({
+      queryKey: ["muted-threads-audit", uid],
+    })
+    if (scope) {
+      void queryClient.invalidateQueries({
+        queryKey: ["sessions", scope.kgID, scope.uid],
+      })
+    }
+  }
+
+  const isSessionActivelyMuted = (
+    deps: ResolvedDeps,
+    sessionId: string
+  ): boolean => {
+    const uid = deps.auth.user()?.uid
+    if (!uid) return false
+    const list =
+      deps.queryClient.getQueryData<MutedThread[]>(mutedThreadsQueryKey(uid)) ??
+      []
+    return list.some((entry) => {
+      if (entry.sessionId !== sessionId || !entry.active) return false
+      if (!entry.mutedUntil) return true
+      const ms = Date.parse(entry.mutedUntil)
+      return !Number.isNaN(ms) && ms > Date.now()
+    })
   }
 
   const openEntries = (
@@ -753,9 +787,7 @@ export function useSidebarContextMenus() {
                       )
                     )
                   )
-                  void deps.queryClient.invalidateQueries({
-                    queryKey: ["muted-threads", principal.uid],
-                  })
+                  invalidateMuteQueries(deps.queryClient, principal.uid)
                 } catch (error) {
                   notifyError(error, t, {
                     operation: t(msg("Could not mute this agent")),
@@ -957,87 +989,81 @@ export function useSidebarContextMenus() {
           session.id !== "main" &&
           !session.id.startsWith("main:"))) &&
       deps.threadMuteEnabled()
-        ? [
-            {
-              kind: "item" as const,
-              id: "toggle-thread-mute",
-              label:
-                session.memorySaving === false
+        ? (() => {
+            const activelyMuted = isSessionActivelyMuted(deps, session.id)
+            return [
+              {
+                kind: "item" as const,
+                id: "toggle-thread-mute",
+                label: activelyMuted
                   ? t(msg("Unmute thread"))
                   : t(msg("Mute thread")),
-              icon: () =>
-                session.memorySaving === false ? (
-                  <Volume2 size={15} />
-                ) : (
-                  <BellOff size={15} />
-                ),
-              onSelect: async () => {
-                const principal = deps.auth.user()
-                const scope = deps.threads.captureThreadWriteScope()
-                if (!principal || !scope) return
-                const isMuted = session.memorySaving === false
-                try {
-                  if (isMuted) {
-                    const res = await unmuteThread(
-                      session.id,
-                      undefined,
-                      principal
-                    )
-                    if (res.err) throw res.err
-                    scope.patch(session.id, {
-                      memorySaving: true,
-                      mutedUntil: null,
-                    })
-                    toast.success(
-                      t(
-                        msg(
-                          "Thread unmuted. Future messages and notifications will resume immediately."
+                icon: () =>
+                  activelyMuted ? <Volume2 size={15} /> : <BellOff size={15} />,
+                onSelect: async () => {
+                  const principal = deps.auth.user()
+                  const scope = deps.threads.captureThreadWriteScope()
+                  if (!principal || !scope) return
+                  try {
+                    if (activelyMuted) {
+                      const res = await unmuteThread(
+                        session.id,
+                        undefined,
+                        principal
+                      )
+                      if (res.err) throw res.err
+                      if (res.ok.unmuted) {
+                        scope.patch(session.id, { mutedUntil: null })
+                      }
+                      toast.success(
+                        t(
+                          msg(
+                            "Thread unmuted. Future messages and notifications will resume immediately."
+                          )
                         )
                       )
-                    )
-                  } else {
-                    const provider =
-                      typeof session.metadata?.provider === "string"
-                        ? session.metadata.provider
-                        : "ditto"
-                    const res = await muteThread(
-                      {
-                        sessionId: session.id,
-                        source: provider,
-                        label: session.title?.trim() || undefined,
-                        scope: "until_revoked",
-                      },
-                      principal
-                    )
-                    if (res.err) throw res.err
-                    scope.patch(session.id, {
-                      memorySaving: false,
-                      mutedUntil: null,
-                    })
-                    toast.success(
-                      t(
-                        msg(
-                          "Thread muted. Excluded from memory, summaries, and notifications until unmuted."
+                    } else {
+                      const provider =
+                        typeof session.metadata?.provider === "string"
+                          ? session.metadata.provider
+                          : "ditto"
+                      const res = await muteThread(
+                        {
+                          sessionId: session.id,
+                          source: provider,
+                          label: session.title?.trim() || undefined,
+                          scope: "until_revoked",
+                        },
+                        principal
+                      )
+                      if (res.err) throw res.err
+                      scope.patch(session.id, {
+                        mutedUntil: res.ok.mutedThread.mutedUntil ?? null,
+                      })
+                      toast.success(
+                        t(
+                          msg(
+                            "Thread muted. Excluded from memory, summaries, and notifications until unmuted."
+                          )
                         )
                       )
+                    }
+                    invalidateMuteQueries(
+                      deps.queryClient,
+                      principal.uid,
+                      scope
                     )
+                  } catch (error) {
+                    notifyError(error, t, {
+                      operation: activelyMuted
+                        ? t(msg("Could not unmute this thread"))
+                        : t(msg("Could not mute this thread")),
+                    })
                   }
-                  void deps.queryClient.invalidateQueries({
-                    queryKey: ["muted-threads", principal.uid],
-                  })
-                  void deps.queryClient.invalidateQueries({
-                    queryKey: ["sessions", scope.kgID, scope.uid],
-                  })
-                } catch (error) {
-                  notifyError(error, t, {
-                    operation: isMuted
-                      ? t(msg("Could not unmute this thread"))
-                      : t(msg("Could not mute this thread")),
-                  })
-                }
+                },
               },
-            },
-          ]
+            ]
+          })()
         : []),
       {
         kind: "item",
