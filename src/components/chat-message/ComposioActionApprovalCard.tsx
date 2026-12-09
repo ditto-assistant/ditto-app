@@ -292,11 +292,13 @@ export const ComposioActionApprovalCard: Component<{
       hState !== undefined &&
       hState.composioAction !== undefined &&
       (hState.status === "executing" || hState.status === "applying")
+    const hydratedPresentation = (
+      hState?.composioAction as
+        | { presentation?: { draftFetchFailed?: boolean } | null }
+        | undefined
+    )?.presentation
     const hydratedHasPresentation =
-      typeof hState?.composioAction === "object" &&
-      hState.composioAction !== null &&
-      "presentation" in hState.composioAction &&
-      (hState.composioAction as { presentation?: unknown }).presentation != null
+      hydratedPresentation != null && !hydratedPresentation.draftFetchFailed
     const hydratedRevision = hState?.updatedAt ?? "hydrated"
     const alreadyRecoveredDraft =
       !!uid &&
@@ -764,18 +766,21 @@ export const ComposioActionApprovalCard: Component<{
               )
           )
         }
-        return
-      }
-      const key = composioActionProposalQueryKey(userId, proposalId)
-      await queryClient.cancelQueries({ queryKey: key })
-      queryClient.setQueryData<ComposioActionProposalResponse>(key, response.ok)
-      if (stillSameCard()) {
-        setEmailDraft({})
-        setDraftSavedMessage(
-          t(msg("Draft updated. Review and click Send to approve."))
+      } else {
+        const key = composioActionProposalQueryKey(userId, proposalId)
+        await queryClient.cancelQueries({ queryKey: key })
+        queryClient.setQueryData<ComposioActionProposalResponse>(
+          key,
+          response.ok
         )
-      } else if (originalDraftKey) {
-        clearGenUIDraft(originalDraftKey)
+        if (stillSameCard()) {
+          setEmailDraft({})
+          setDraftSavedMessage(
+            t(msg("Draft updated. Review and click Send to approve."))
+          )
+        } else if (originalDraftKey) {
+          clearGenUIDraft(originalDraftKey)
+        }
       }
     } catch {
       failed = true
