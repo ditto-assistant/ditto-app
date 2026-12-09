@@ -12592,6 +12592,37 @@ describe("SendMessage", () => {
           expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
         })
 
+        it("uses the dispatch-time flag snapshot when the flag turns off before an SSE teardown error", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Snapshot flag prompt")
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            opts?.onPairID?.("pair-snapshot-1")
+            // Features refetch disables the flag mid-flight before teardown throws.
+            finishedStreamDraftGuardFeature.enabled = false
+            throw new Error("network connection lost during teardown")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+              "pair-snapshot-1"
+            )
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).toHaveBeenCalledWith("")
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Snapshot flag prompt"
+          )
+          expect(unsent()).toEqual([])
+          expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+        })
+
         it("preserves legacy restore behavior when composer_finished_stream_draft_guard is off by default", async () => {
           mockCommandProtocolEnabled[1](false)
           mockMessage[1]("Legacy flag-off prompt")

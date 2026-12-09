@@ -6294,9 +6294,10 @@ export default function SendMessage(props: SendMessageProps) {
       unsubscribeQueueCache = null
       turnAcceptance?.dispose()
     }
-    // Snapshot of the flag at command dispatch so grace, reconcile, and
-    // cleanup paths stay consistent for one submission.
-    let guardEnabledAtDispatch = false
+    // Snapshot of the flag at submission start so SSE, grace, reconcile, and
+    // cleanup paths stay consistent for one submission even if features refetch
+    // mid-flight.
+    const guardEnabledAtDispatch = finishedStreamDraftGuardEnabled()
     // Recovery card id if an unconfirmed send was retained instead of put
     // directly back into the composer.
     let retainedFailedSubmissionID: number | null = null
@@ -7233,7 +7234,6 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
-          guardEnabledAtDispatch = finishedStreamDraftGuardEnabled()
           turnAcceptance = watchTurnAcceptance(
             chatSocket.client(),
             interactiveClientMessageID,
@@ -7673,7 +7673,7 @@ export default function SendMessage(props: SendMessageProps) {
           ownedSubmission.dispatched &&
           !messageEditDeleted &&
           sameSubmissionAccount() &&
-          finishedStreamDraftGuardEnabled() &&
+          guardEnabledAtDispatch &&
           ownedSubmission.pairFinalized
         ) {
           // The server already persisted the reply (pair.created arrived and
@@ -7696,7 +7696,7 @@ export default function SendMessage(props: SendMessageProps) {
           ownedSubmission.dispatched &&
           !messageEditDeleted &&
           sameSubmissionAccount() &&
-          finishedStreamDraftGuardEnabled() &&
+          guardEnabledAtDispatch &&
           ownedSubmission.streamOpened
         ) {
           // The server accepted the prompt and opened the reply stream. Even
