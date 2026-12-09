@@ -3563,9 +3563,12 @@ export const simulatorConnectorParticipants = (
       ? person.name.split(" ")[0].toLowerCase()
       : "",
     isSelf: person.isSelf,
-    isBot: false,
+    isBot: simulatorBotSenderIds.has(id),
   }))
 }
+
+/** Speakers the simulated provider reports as bots (`?botQA=1`). */
+const simulatorBotSenderIds = new Set<string>()
 
 /**
  * Subjects the V2 "New agent" sheet offers as context seeds. Deliberately
@@ -3676,6 +3679,47 @@ if (
       .get("external:telegram-sim-1")
       ?.slice(0, 2) ?? []
   )
+}
+
+// Opt-in browser QA fixture for FB-116: `?botQA=1` adds a Telegram DM with a
+// bot (an OpenClaw-style agent) so the "Waiting for <bot> to reply…" line can
+// be exercised without a real bot account.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("botQA") &&
+  !simulatorSessions.some(
+    (session) => session.id === "external:telegram-bot-qa"
+  )
+) {
+  const now = new Date().toISOString()
+  simulatorSessions.unshift({
+    id: "external:telegram-bot-qa",
+    type: "external",
+    title: "OpenClaw",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "telegram",
+      provider: "telegram",
+      logoKey: "telegram",
+      connector: "Telegram",
+      chat: "OpenClaw",
+      threadId: "user:900100",
+      threadKind: "dm",
+    },
+    createdAt: now,
+    updatedAt: now,
+  })
+  simulatorBotSenderIds.add("900100")
+  simulatorConnectorThreadMessages.set("external:telegram-bot-qa", [
+    cm(
+      "tgbot",
+      "900100",
+      "OpenClaw",
+      "Hi! I'm your OpenClaw agent. What should I work on?",
+      daysAgoAt(0, 9, 0)
+    ),
+  ])
 }
 
 // ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).
