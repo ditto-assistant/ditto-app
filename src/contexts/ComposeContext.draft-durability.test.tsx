@@ -24,6 +24,8 @@ import {
   consumeComposerPrefill,
   queueComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
+import { FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD } from "@/api/features"
+import { featuresQueryKey } from "@/hooks/useFeatures"
 
 const api = vi.hoisted(() => ({
   save: vi.fn(
@@ -76,6 +78,12 @@ vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     get isPending() {
       return server.isPending
+    },
+    get isSuccess() {
+      return !server.isPending && server.data !== undefined
+    },
+    get dataUpdatedAt() {
+      return server.data?.updatedAt ?? 0
     },
     get data() {
       return server.data
@@ -433,6 +441,92 @@ describe("Ditto composer draft durability", () => {
     const second = mountComposer()
     await waitFor(() =>
       expect(second.compose().message()).toBe("the real draft")
+    )
+  })
+
+  it("does not rehydrate a cleared hydrated draft when composer_finished_stream_draft_guard is on", async () => {
+    queryClient.setQueryData(featuresQueryKey("user-a"), {
+      features: { [FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD]: true },
+    })
+
+    // Seed local mirror directly so ComposeProvider hydrates it without typing.
+    localStorage.setItem(
+      'ditto:composer-draft:v1:[0,"user-a","main",""]',
+      JSON.stringify({ prompt: "hydrated draft to send", updatedAt: 1000 })
+    )
+    server = {
+      isPending: false,
+      data: { prompt: "hydrated draft to send", updatedAt: 1000 },
+    }
+
+    const { compose } = mountComposer()
+    await waitFor(() =>
+      expect(compose().message()).toBe("hydrated draft to send")
+    )
+
+    // User sends the hydrated draft without typing anything else first.
+    compose().setMessage("")
+    flush()
+    expect(compose().message()).toBe("")
+
+    // Simulate local mirror loss (for example quota eviction) followed by a
+    // late server draft update carrying the already-sent text.
+    localStorage.clear()
+    server = {
+      isPending: false,
+      data: { prompt: "hydrated draft to send", updatedAt: 2000 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "hydrated draft to send",
+        updatedAt: 2000,
+      }
+    )
+    // useQueryCacheRevision notifies via setTimeout(0).
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    flush()
+
+    expect(compose().message()).toBe("")
+  })
+
+  it("leaves composer_finished_stream_draft_guard off by default", async () => {
+    localStorage.setItem(
+      'ditto:composer-draft:v1:[0,"user-a","main",""]',
+      JSON.stringify({ prompt: "hydrated draft default off", updatedAt: 1000 })
+    )
+    server = {
+      isPending: false,
+      data: { prompt: "hydrated draft default off", updatedAt: 1000 },
+    }
+    const { compose } = mountComposer()
+    await waitFor(() =>
+      expect(compose().message()).toBe("hydrated draft default off")
+    )
+    compose().setMessage("")
+    flush()
+    expect(compose().message()).toBe("")
+
+    // With the flag off by default, losing the local mirror and receiving a
+    // late server draft still reproduces the legacy rehydration path.
+    localStorage.clear()
+    server = {
+      isPending: false,
+      data: { prompt: "hydrated draft default off", updatedAt: 2000 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "hydrated draft default off",
+        updatedAt: 2000,
+      }
+    )
+    await waitFor(() =>
+      expect(compose().message()).toBe("hydrated draft default off")
     )
   })
 })

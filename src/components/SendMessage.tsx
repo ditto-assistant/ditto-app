@@ -122,6 +122,7 @@ import {
   FLAG_AGENT_MENTIONS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
+  FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
   FLAG_COMPOSER_SCROLL_FOLLOW,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
@@ -976,6 +977,9 @@ export default function SendMessage(props: SendMessageProps) {
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
   const composerScrollFollowEnabled = useFeature(FLAG_COMPOSER_SCROLL_FOLLOW)
+  const finishedStreamDraftGuardEnabled = useFeature(
+    FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
+  )
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -3749,17 +3753,18 @@ export default function SendMessage(props: SendMessageProps) {
     revision: ComposerRevision,
     data: RollbackData,
     mentions: ComposerContextMention[]
-  ): void => {
+  ): number | null => {
     const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
     if (
       uid !== authUser()?.uid ||
       accountVersion !== accountScopedStateVersion()
     )
-      return
+      return null
+    const id = ++failedComposerSubmissionID
     setFailedComposerSubmissions((items) => [
       ...items,
       {
-        id: ++failedComposerSubmissionID,
+        id,
         uid,
         accountVersion,
         scope: revision.scope,
@@ -3767,11 +3772,19 @@ export default function SendMessage(props: SendMessageProps) {
         mentions,
       },
     ])
+    return id
+  }
+  const discardRetainedFailedSubmission = (id: number | null): void => {
+    if (id === null) return
+    setFailedComposerSubmissions((items) =>
+      items.filter((item) => item.id !== id)
+    )
   }
   const recoverSubmission = (
     revision: ComposerRevision,
     data: RollbackData,
-    mentions: ComposerContextMention[]
+    mentions: ComposerContextMention[],
+    onRetained?: (id: number | null) => void
   ): boolean => {
     if (composerRevisions.owns(revision, observeComposerRevision())) {
       {
@@ -3780,7 +3793,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       return true
     }
-    retainFailedSubmission(revision, data, mentions)
+    const retainedId = retainFailedSubmission(revision, data, mentions)
+    onRetained?.(retainedId)
     return false
   }
   type ActiveSubmission = {
@@ -3790,6 +3804,8 @@ export default function SendMessage(props: SendMessageProps) {
     dispatched: boolean
     /** The server accepted the prompt (its reply stream opened). */
     streamOpened?: boolean
+    /** The server persisted the conversation pair and finalized the row. */
+    pairFinalized?: boolean
     consumed: boolean
     cancelBeforeDispatch?: () => boolean
     pairID: string
@@ -6272,6 +6288,18 @@ export default function SendMessage(props: SendMessageProps) {
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
     let turnAcceptance: TurnAcceptanceWatch | null = null
+    let unsubscribeQueueCache: (() => void) | null = null
+    const disposeAcceptanceWatch = () => {
+      unsubscribeQueueCache?.()
+      unsubscribeQueueCache = null
+      turnAcceptance?.dispose()
+    }
+    // Snapshot of the flag at command dispatch so grace, reconcile, and
+    // cleanup paths stay consistent for one submission.
+    let guardEnabledAtDispatch = false
+    // Recovery card id if an unconfirmed send was retained instead of put
+    // directly back into the composer.
+    let retainedFailedSubmissionID: number | null = null
     // Kept past `finally` only while a held Stop waits for the turn's name.
     let keepAcceptanceWatch = false
     // Renames the row drawn at send into the server's turn: the same step the
@@ -6779,7 +6807,10 @@ export default function SendMessage(props: SendMessageProps) {
         return recoverSubmission(
           submissionRevision,
           submittedDraft,
-          submittedMentions
+          submittedMentions,
+          (id) => {
+            retainedFailedSubmissionID = id
+          }
         )
           ? "full"
           : "none"
@@ -7202,10 +7233,39 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
+          guardEnabledAtDispatch = finishedStreamDraftGuardEnabled()
           turnAcceptance = watchTurnAcceptance(
             chatSocket.client(),
-            interactiveClientMessageID
+            interactiveClientMessageID,
+            guardEnabledAtDispatch ? { observeSnapshots: true } : undefined
           )
+          if (guardEnabledAtDispatch) {
+            const queueQueryKey = chatQueueKey(target.kgID, targetAgentID)
+            const inspectQueueCache = () => {
+              const cached =
+                queryClient.getQueryData<ChatQueueState>(queueQueryKey)
+              if (cached?.items?.length) {
+                turnAcceptance?.observeQueueItems(cached.items)
+              }
+            }
+            inspectQueueCache()
+            unsubscribeQueueCache = queryClient
+              .getQueryCache()
+              .subscribe((event) => {
+                if (event.type !== "updated" && event.type !== "added") return
+                const key = event.query?.queryKey
+                if (
+                  !Array.isArray(key) ||
+                  key.length !== queueQueryKey.length ||
+                  key[0] !== queueQueryKey[0] ||
+                  key[1] !== queueQueryKey[1] ||
+                  key[2] !== queueQueryKey[2]
+                ) {
+                  return
+                }
+                inspectQueueCache()
+              })
+          }
           adoptAcceptedTurn = (turnID: string) => {
             placementPairIds.add(
               addCommandMessage(
@@ -7403,6 +7463,7 @@ export default function SendMessage(props: SendMessageProps) {
             },
             onPairID: (id) => {
               if (!sameSubmissionAccount()) return
+              ownedSubmission.pairFinalized = true
               placementPairIds.add(id)
               finalizeOptimisticMessage(id)
               // Legacy sends have no queue receipt to name the turn; record
@@ -7610,6 +7671,55 @@ export default function SendMessage(props: SendMessageProps) {
           receipt = { status: "cancelled", reason: "The send was cancelled." }
         } else if (
           ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          finishedStreamDraftGuardEnabled() &&
+          ownedSubmission.pairFinalized
+        ) {
+          // The server already persisted the reply (pair.created arrived and
+          // finalized the optimistic row). A late transport/close error during
+          // stream teardown must never restore the already-sent draft.
+          console.warn(
+            "[SendMessage] Stream closed with error after pair finalized:",
+            error
+          )
+          finishSubmissionWaiting()
+          setRollbackData(null)
+          if (!user.isLoading) {
+            user.refetch()
+          }
+          dispatchMemoryUpdated({ action: "created" })
+          if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
+            promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
+          receipt = { status: "completed" }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          finishedStreamDraftGuardEnabled() &&
+          ownedSubmission.streamOpened
+        ) {
+          // The server accepted the prompt and opened the reply stream. Even
+          // if a background stream or refetch already settled or cleared the
+          // pending optimistic row (so interruptOptimisticMessage returns
+          // false), never fall through to restoreInputAfterError() and
+          // restore an already-sent draft.
+          const interrupted = interruptOptimisticMessage({
+            uid: userID,
+            accountVersion: submissionAccountVersion,
+            sessionId: targetAgentID,
+            graphID: target.kgID,
+            pendingMessageID: ownedSubmission.pairID,
+          })
+          console.error("❌ [SendMessage] Reply interrupted:", error)
+          setRollbackData(null)
+          finishSubmissionWaiting()
+          if (!interrupted) {
+            void refetchConversationHistory()
+          }
+          receipt = { status: "failed", reason: "The reply was interrupted." }
+        } else if (
+          ownedSubmission.dispatched &&
           // Accepted by the server, or the composer it came from is gone (a
           // Home send that moved into its chat). A send with attachments keeps
           // the explicit Restore instead: Retry resends text only.
@@ -7663,20 +7773,22 @@ export default function SendMessage(props: SendMessageProps) {
             "❌ [SendMessage] Failed after the server accepted the turn:",
             error
           )
+          const accepted = turnAcceptance?.accepted() ?? null
+          const acceptedTerminal = Boolean(
+            guardEnabledAtDispatch && accepted?.terminal
+          )
           const acceptedTurnID =
-            ownedSubmission.ackedTurnID ??
-            turnAcceptance?.accepted()?.turnID ??
-            null
+            ownedSubmission.ackedTurnID ?? accepted?.turnID ?? null
           // A Stop pressed while the send was in flight is carried out on the
           // accepted turn below, which needs the turn to read as running here.
           // When no frame has named the turn yet, the Stop waits for one.
-          const holdStop = !!ownedSubmission.stopOnAck
+          const holdStop = !!ownedSubmission.stopOnAck && !acceptedTerminal
           if (!ownedSubmission.acked) {
-            // A named turn takes over the row drawn at send. Without a name the
-            // row cannot be renamed, so `finally` discards it by its
-            // clientMessageID and the refetch below shows the server's row:
-            // one row either way, never both.
-            if (acceptedTurnID && adoptAcceptedTurn)
+            // A named turn takes over the row drawn at send. Without a name
+            // (or when the background stream already finished), `finally`
+            // discards the sending row by clientMessageID and the refetch
+            // below shows the server's durable row: one row, never both.
+            if (acceptedTurnID && adoptAcceptedTurn && !acceptedTerminal)
               adoptAcceptedTurn(acceptedTurnID)
             // The server has the turn here too: a first message finishes
             // conversational onboarding, as on the ack and stream-open paths.
@@ -7707,7 +7819,7 @@ export default function SendMessage(props: SendMessageProps) {
                 acceptedTurnID ??
                 (await watch?.named(HELD_STOP_NAME_WAIT_MS)) ??
                 null
-              if (keepAcceptanceWatch) watch?.dispose()
+              if (keepAcceptanceWatch) disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
               if (!turnID) {
                 // This send marked its own thread waiting for the Stop. With no
@@ -7729,7 +7841,7 @@ export default function SendMessage(props: SendMessageProps) {
             })()
           }
           receipt = {
-            status: "started",
+            status: acceptedTerminal ? "completed" : "started",
             ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
           }
         } else if (
@@ -7787,11 +7899,14 @@ export default function SendMessage(props: SendMessageProps) {
             keepAcceptanceWatch = true
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
+              const lateTerminal = Boolean(
+                guardEnabledAtDispatch && late?.terminal
+              )
               const lateTurnID =
-                late && holdStop && !late.turnID
+                late && holdStop && !lateTerminal && !late.turnID
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
-              watch.dispose()
+              disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
               if (!late) {
                 // Never confirmed: a Stop held for it says it found nothing
@@ -7799,8 +7914,13 @@ export default function SendMessage(props: SendMessageProps) {
                 if (holdStop) carryOutHeldStop(null, heldScope)
                 return
               }
-              if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
-              if (holdStop)
+              if (guardEnabledAtDispatch) {
+                discardRetainedFailedSubmission(retainedFailedSubmissionID)
+                retainedFailedSubmissionID = null
+              }
+              if (lateTurnID && adoptAcceptedTurn && !lateTerminal)
+                adoptAcceptedTurn(lateTurnID)
+              if (holdStop && !lateTerminal)
                 carryOutHeldStop(lateTurnID, heldScope, () => {
                   // Waiting was released while the outcome was unknown. A
                   // turn still streaming shows as running while the Stop is
@@ -7906,7 +8026,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
-      if (!keepAcceptanceWatch) turnAcceptance?.dispose()
+      if (!keepAcceptanceWatch) disposeAcceptanceWatch()
       // A send that never reached the server (rejected, cancelled, failed or
       // moved to another account) takes the row it drew at send with it.
       if (sendingRow) {

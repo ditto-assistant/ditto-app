@@ -103,6 +103,7 @@ const homePlacement = vi.hoisted(() => ({
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
+const finishedStreamDraftGuardFeature = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
@@ -112,7 +113,9 @@ vi.mock("@/hooks/useFeatures", () => ({
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
         (key === "composer_scroll_follow" &&
-          composerScrollFollowFeature.enabled),
+          composerScrollFollowFeature.enabled) ||
+        (key === "composer_finished_stream_draft_guard" &&
+          finishedStreamDraftGuardFeature.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -2076,6 +2079,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   agentMentionsFeature.enabled = false
+  finishedStreamDraftGuardFeature.enabled = false
   mockSidebarAgents[1]([])
   mockMentionFileItems = []
   mockMentionDataAbsent = false
@@ -12557,6 +12561,238 @@ describe("SendMessage", () => {
         expect(unsent()).toEqual([])
         expect(unconfirmed()).toEqual([])
       }, 10_000)
+
+      describe("finished-stream draft guard (composer_finished_stream_draft_guard)", () => {
+        it("never restores an already-sent draft when SSE throws after pair finalization (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Send this exactly once")
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            opts?.onPairID?.("pair-finished-1")
+            throw new Error("network connection lost during teardown")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+              "pair-finished-1"
+            )
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).toHaveBeenCalledWith("")
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Send this exactly once"
+          )
+          expect(unsent()).toEqual([])
+          expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+        })
+
+        it("preserves legacy restore behavior when composer_finished_stream_draft_guard is off by default", async () => {
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Legacy flag-off prompt")
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            opts?.onPairID?.("pair-legacy-1")
+            throw new Error("network connection lost during teardown")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockSetMessage).toHaveBeenCalledWith(
+              "Legacy flag-off prompt"
+            )
+          )
+        })
+
+        it("never restores an already-sent draft when SSE drops after stream open and the pending row was already settled in the background (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Background stream prompt")
+          // Background stream / refetch already cleared the pending slot, so
+          // interruptOptimisticMessage returns false.
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            throw new Error("Failed to fetch")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Background stream prompt"
+          )
+          expect(unsent()).toEqual([])
+          expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+        })
+
+        it("treats a completed turn in queue.messages.snapshot during grace period as finished without restoring the draft or adding a pending row (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Completed in background snapshot")
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => {
+              emitSocketEvent({
+                type: "queue.messages.snapshot",
+                data: {
+                  items: [
+                    queueRow({
+                      id: "turn-bg-done",
+                      messageID: "turn-bg-done",
+                      clientMessageID: command.payload.clientMessageID,
+                      status: "completed",
+                      content: "Completed in background snapshot",
+                    }),
+                  ],
+                },
+              })
+              throw new Error("Chat command acknowledgement timed out")
+            }
+          )
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Completed in background snapshot"
+          )
+          // Already completed on the server: never add a pending remote row.
+          expect(mockAddCommandMessage).not.toHaveBeenCalled()
+          expect(unsent()).toEqual([])
+          expect(unconfirmed()).toEqual([])
+        })
+
+        it("clears a restored draft when a background-completed turn arrives via queue.messages.snapshot after grace period (flag on)", async () => {
+          vi.useFakeTimers()
+          try {
+            finishedStreamDraftGuardFeature.enabled = true
+            mockCommandProtocolEnabled[1](true)
+            mockMessage[1]("Background snapshot after grace")
+            let clientMessageID = ""
+            mockSocketExecuteCommand.mockImplementationOnce(
+              async (command: { payload: Record<string, unknown> }) => {
+                clientMessageID = String(command.payload.clientMessageID)
+                throw new Error("Chat command acknowledgement timed out")
+              }
+            )
+            renderSendMessage()
+
+            fireEvent.click(screen.getByLabelText("Send message"))
+            await vi.advanceTimersByTimeAsync(50)
+            expect(clientMessageID).not.toBe("")
+
+            // Grace period expires with no frame yet, restoring the draft.
+            await vi.advanceTimersByTimeAsync(4_100)
+            expect(unconfirmed()).toHaveLength(1)
+            expect(mockSetMessage).toHaveBeenLastCalledWith(
+              "Background snapshot after grace"
+            )
+
+            // Reconnect delivers a queue.messages.snapshot showing the turn
+            // already completed in the background.
+            emitSocketEvent({
+              type: "queue.messages.snapshot",
+              data: {
+                items: [
+                  queueRow({
+                    id: "turn-bg-snap-done",
+                    messageID: "turn-bg-snap-done",
+                    clientMessageID,
+                    status: "completed",
+                    content: "Background snapshot after grace",
+                  }),
+                ],
+              },
+            })
+            await vi.advanceTimersByTimeAsync(50)
+
+            expect(mockSetMessage).toHaveBeenLastCalledWith("")
+            expect(mockAddCommandMessage).not.toHaveBeenCalled()
+            expect(toastedWith(toast.info, "sent after all")).toHaveLength(1)
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
+        it("clears retained recovery entry when a background-completed turn arrives via queue cache after grace period (flag on)", async () => {
+          vi.useFakeTimers()
+          try {
+            finishedStreamDraftGuardFeature.enabled = true
+            mockCommandProtocolEnabled[1](true)
+            mockMessage[1]("Retained recovery prompt")
+            let clientMessageID = ""
+            mockSocketExecuteCommand.mockImplementationOnce(
+              async (command: { payload: Record<string, unknown> }) => {
+                clientMessageID = String(command.payload.clientMessageID)
+                throw new Error("Chat command acknowledgement timed out")
+              }
+            )
+            renderSendMessage()
+
+            fireEvent.click(screen.getByLabelText("Send message"))
+            await vi.advanceTimersByTimeAsync(50)
+            expect(clientMessageID).not.toBe("")
+
+            // User starts typing a new draft during the grace period, so when
+            // the grace period expires the unconfirmed prompt is held in the
+            // recovery tray instead of overwriting the composer.
+            mockMessage[1]("New unrelated draft")
+            await vi.advanceTimersByTimeAsync(4_100)
+            expect(unconfirmed()).toHaveLength(1)
+            expect(
+              screen.getByText("Message kept for recovery")
+            ).toBeInTheDocument()
+
+            // Android foreground resume refetches the queue via REST and finds
+            // the turn already completed in the background.
+            mockCacheClient.setQueryData(["chatQueue", "", "main"], {
+              agentID: "main",
+              agentTitle: "",
+              items: [
+                queueRow({
+                  id: "turn-bg-rest-done",
+                  messageID: "turn-bg-rest-done",
+                  clientMessageID,
+                  status: "completed",
+                  content: "Retained recovery prompt",
+                }),
+              ],
+              queuedCount: 0,
+              runningCount: 0,
+              lastActivityAt: "",
+            })
+            await vi.advanceTimersByTimeAsync(50)
+
+            expect(toastedWith(toast.info, "sent after all")).toHaveLength(1)
+            expect(
+              screen.queryByText("Message kept for recovery")
+            ).not.toBeInTheDocument()
+            expect(mockAddCommandMessage).not.toHaveBeenCalled()
+            // The user's newer draft stays untouched.
+            expect(mockMessage[0]()).toBe("New unrelated draft")
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+      })
     })
 
     it("uses the prompt transport when chat commands are disabled locally", async () => {

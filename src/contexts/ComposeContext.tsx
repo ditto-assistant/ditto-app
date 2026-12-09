@@ -9,6 +9,8 @@ import {
   useContext,
 } from "solid-js"
 import { createStore } from "solid-js"
+import { FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD } from "@/api/features"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -147,6 +149,9 @@ const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
 export function ComposeProvider(props: { children: JSX.Element }) {
   // Don't destructure promptData - access via object to maintain getter reactivity
   const promptStorage = usePromptStorage()
+  const finishedStreamDraftGuardEnabled = useCachedFeature(
+    FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
+  )
   const { user, accountScopedStateVersion } = useAuth()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
@@ -399,8 +404,14 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // (a delayed save would read the agent id after a mid-typing switch).
   const setMessage = (msg: string) => {
     flush()
-    // Mark that user has typed - prevents draft from overwriting
-    if (!userHasTyped() && msg !== "") {
+    // Mark that user has typed - prevents draft from overwriting. Clearing a
+    // non-empty hydrated draft (for example on send) is also an explicit edit,
+    // so late hydration cannot put already-sent text back in the composer.
+    if (
+      !userHasTyped() &&
+      (msg !== "" ||
+        (finishedStreamDraftGuardEnabled() && localMessage() !== ""))
+    ) {
       setUserHasTyped(true)
     }
     setLocalMessage(msg)
