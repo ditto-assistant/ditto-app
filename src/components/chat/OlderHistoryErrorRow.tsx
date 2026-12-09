@@ -40,6 +40,8 @@ export const OlderHistoryErrorRow: Component<OlderHistoryErrorRowProps> = (
     }
   })
 
+  const isRetrying = () => Boolean(props.retrying && !nonRetryAction())
+
   const handleAction = () => {
     const action = nonRetryAction()
     if (action) {
@@ -69,13 +71,13 @@ export const OlderHistoryErrorRow: Component<OlderHistoryErrorRowProps> = (
         <button
           type="button"
           onClick={handleAction}
-          disabled={props.retrying}
-          aria-busy={props.retrying ? "true" : "false"}
+          disabled={isRetrying()}
+          aria-busy={isRetrying() ? "true" : "false"}
           data-testid="older-history-retry"
           class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-60"
         >
           <Show
-            when={props.retrying}
+            when={isRetrying()}
             fallback={
               <>
                 <Show when={!nonRetryAction()}>

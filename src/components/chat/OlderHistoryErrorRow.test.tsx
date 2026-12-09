@@ -93,4 +93,31 @@ describe("OlderHistoryErrorRow", () => {
     expect(signInHandler).toHaveBeenCalledWith(error)
     expect(onRetry).not.toHaveBeenCalled()
   })
+
+  it("keeps non-retry actions enabled and visible even when retrying is true", () => {
+    const onRetry = vi.fn()
+    const signInHandler = vi.fn()
+    setErrorActionHandlers({ sign_in: signInHandler })
+
+    const error = toUserFacingError(
+      new DittoHTTPError(401, "HTTP 401", {
+        payload: { code: "unauthenticated", status: 401 },
+      }),
+      undefined,
+      { operation: "Couldn't load older messages" }
+    )
+
+    const { getByTestId } = render(() => (
+      <OlderHistoryErrorRow error={error} retrying onRetry={onRetry} />
+    ))
+
+    const actionButton = getByTestId("older-history-retry") as HTMLButtonElement
+    expect(actionButton.disabled).toBe(false)
+    expect(actionButton.getAttribute("aria-busy")).toBe("false")
+    expect(actionButton.textContent).toContain("Sign in again")
+    expect(actionButton.textContent).not.toContain("Trying again")
+    fireEvent.click(actionButton)
+    expect(signInHandler).toHaveBeenCalledWith(error)
+    expect(onRetry).not.toHaveBeenCalled()
+  })
 })
