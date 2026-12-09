@@ -138,4 +138,30 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(htmlWrappedArtifact)
     expect(openSpy).not.toHaveBeenCalled()
   })
+
+  it("uses authenticated download for contentless stored .html.md list rows when flag is on", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    const listRow = {
+      id: "art-html-md-list-1",
+      agentId: "main",
+      title: "Landing List Row",
+      path: "pages/landing.html.md",
+      artifactType: "html",
+      fileType: "md",
+      contentType: "text/markdown",
+      storageKey: "u1/artifacts/landing.html.md",
+      downloadURL:
+        "https://s3.hippius.com/ditto/u1/landing.html.md?X-Amz-Signature=expired",
+      createdAt: "2026-08-01T12:00:00Z",
+      updatedAt: "2026-08-02T12:00:00Z",
+    } as AgentArtifact
+
+    render(() => <FileRowMenu artifact={listRow} onOpen={vi.fn()} />)
+    await openRowMenu(/file actions for landing list row/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(listRow)
+    expect(openSpy).not.toHaveBeenCalled()
+  })
 })
