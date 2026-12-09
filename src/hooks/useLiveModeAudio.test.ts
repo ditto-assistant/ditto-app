@@ -838,7 +838,9 @@ describe("useLiveModeAudio", () => {
     audio().playPCM(pcmBase64([0, 3000, -3000]))
     const newSource = MockAudioBufferSourceNode.instances[2]
     flush()
-    expect(newSource.start).toHaveBeenCalledWith(10)
+    // A flush ends the reply: the next one starts a fresh run with the
+    // initial lead, not one grown as if this were an underrun.
+    expect(newSource.start.mock.calls[0][0]).toBeCloseTo(10.12, 6)
     oldSources.forEach((source) => source.finish())
     flush()
     expect(audio().isPlaying()).toBe(true)
@@ -884,6 +886,97 @@ describe("useLiveModeAudio", () => {
     audio().stopCapture()
     flush()
     expect(lastAudioTracks[0].stop).toHaveBeenCalledOnce()
+  })
+
+  it("buffers the first chunk of a reply and queues the rest seamlessly behind it", () => {
+    const audio = renderLiveModeAudio()
+    const samples = new Array(2400).fill(1000) // 100 ms at 24 kHz
+
+    audio().playPCM(pcmBase64(samples))
+    audio().playPCM(pcmBase64(samples))
+    audio().playPCM(pcmBase64(samples))
+
+    const starts = MockAudioBufferSourceNode.instances.map(
+      (source) => source.start.mock.calls[0][0] as number
+    )
+    expect(starts[0]).toBeCloseTo(10.12, 6)
+    expect(starts[1]).toBeCloseTo(10.22, 6)
+    expect(starts[2]).toBeCloseTo(10.32, 6)
+  })
+
+  it("rides out a late chunk instead of playing it the moment it arrives", () => {
+    const audio = renderLiveModeAudio()
+    const ctx = () => MockAudioContext.instances[0]
+    const samples = new Array(2400).fill(1000) // 100 ms
+
+    audio().playPCM(pcmBase64(samples)) // plays 10.12 to 10.22
+    // The next chunk is 50 ms later than the lead could absorb: it lands
+    // while the first is still queued, so it plays back to back.
+    ctx().currentTime = 10.17
+    audio().playPCM(pcmBase64(samples))
+    expect(
+      MockAudioBufferSourceNode.instances[1].start.mock.calls[0][0]
+    ).toBeCloseTo(10.22, 6)
+  })
+
+  it("grows the lead after an underrun within a reply, up to a cap", () => {
+    const audio = renderLiveModeAudio()
+    const ctx = () => MockAudioContext.instances[0]
+    const samples = new Array(240).fill(1000) // 10 ms
+    const lastStart = () =>
+      MockAudioBufferSourceNode.instances.at(-1)!.start.mock.calls[0][0]
+
+    audio().playPCM(pcmBase64(samples)) // 10.12 to 10.13
+    // Queue ran dry 20 ms before the next chunk: an underrun.
+    ctx().currentTime = 10.15
+    audio().playPCM(pcmBase64(samples))
+    expect(lastStart()).toBeCloseTo(10.15 + 0.18, 6)
+
+    for (let i = 0; i < 10; i++) {
+      ctx().currentTime += 0.5
+      audio().playPCM(pcmBase64(samples))
+    }
+    expect(lastStart() - ctx().currentTime).toBeCloseTo(0.4, 6)
+  })
+
+  it("does not treat a new reply after a pause as an underrun", () => {
+    const audio = renderLiveModeAudio()
+    const ctx = () => MockAudioContext.instances[0]
+    const samples = new Array(240).fill(1000)
+
+    audio().playPCM(pcmBase64(samples)) // ends 10.13
+    ctx().currentTime = 13
+    audio().playPCM(pcmBase64(samples))
+    expect(
+      MockAudioBufferSourceNode.instances[1].start.mock.calls[0][0]
+    ).toBeCloseTo(13.12, 6)
+  })
+
+  it("fades in only the chunk that starts after a gap", () => {
+    const audio = renderLiveModeAudio()
+    const samples = new Array(240).fill(16384)
+
+    audio().playPCM(pcmBase64(samples))
+    audio().playPCM(pcmBase64(samples))
+
+    const buffers = MockAudioContext.instances[0].createBuffer.mock.results.map(
+      (result) => result.value as unknown as MockAudioBuffer
+    )
+    const first = buffers[0].copyToChannel.mock.calls[0][0] as Float32Array
+    const second = buffers[1].copyToChannel.mock.calls[0][0] as Float32Array
+    expect(first[0]).toBe(0)
+    expect(first[48]).toBeCloseTo(0.25, 6)
+    expect(first[96]).toBeCloseTo(0.5, 6)
+    expect(second[0]).toBeCloseTo(0.5, 6)
+  })
+
+  it("plays a chunk with an odd trailing byte instead of dropping it", () => {
+    const audio = renderLiveModeAudio()
+    const bytes = new Uint8Array(new Int16Array([1000, -1000]).buffer)
+    const odd = btoa(String.fromCharCode(...bytes, 7))
+
+    expect(() => audio().playPCM(odd)).not.toThrow()
+    expect(MockAudioBufferSourceNode.instances).toHaveLength(1)
   })
 
   it("samples the audible output and clears its amplitude when playback ends", () => {

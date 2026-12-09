@@ -64,6 +64,23 @@ const LIVE_MODE_BARGE_IN = {
 // barge-in confirmation and let a blip interrupt the rest of the reply.
 const LIVE_MODE_PLAYBACK_GAP_GRACE_MS = 500
 
+// Jitter buffer for streamed reply audio. Chunks arrive over the network at
+// uneven intervals; scheduling each one the instant it lands means any late
+// chunk leaves a hole and the reply stutters. Instead, whenever the queue is
+// empty the next chunk starts this far in the future, so the chunks behind it
+// have time to arrive and queue up seamlessly.
+const LIVE_MODE_PLAYBACK_LEAD_S = 0.12
+// A chunk that arrives shortly after the queue ran dry means the lead was too
+// short for this connection: grow it (up to the cap) for the rest of the
+// session. A chunk after a longer silence is a new reply, not an underrun.
+const LIVE_MODE_PLAYBACK_LEAD_STEP_S = 0.06
+const LIVE_MODE_PLAYBACK_MAX_LEAD_S = 0.4
+const LIVE_MODE_PLAYBACK_UNDERRUN_WINDOW_S = 1
+// Ramp the first samples after a gap so restarting mid-waveform does not click.
+const LIVE_MODE_PLAYBACK_FADE_IN_SAMPLES = Math.round(
+  LIVE_MODE_OUTPUT_SAMPLE_RATE * 0.004
+)
+
 function speechProbability(probabilities: unknown): number | undefined {
   if (typeof probabilities !== "object" || probabilities === null)
     return undefined
@@ -95,8 +112,11 @@ function float32FrameToBase64(frame: Float32Array): string {
 
 function base64ToInt16Array(base64: string): Int16Array {
   const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) {
+  // An odd trailing byte would make the Int16Array constructor throw and drop
+  // the whole chunk; drop only the incomplete sample instead.
+  const length = binary.length - (binary.length % 2)
+  const bytes = new Uint8Array(length)
+  for (let i = 0; i < length; i++) {
     bytes[i] = binary.charCodeAt(i)
   }
   return new Int16Array(bytes.buffer)
@@ -173,6 +193,7 @@ export function useLiveModeAudio(
   let playbackAnalyserDataArray: Uint8Array<ArrayBuffer> | null = null
   let playbackAmplitudeFrameId: number | null = null
   let nextPlayTime = 0
+  let playbackLead = LIVE_MODE_PLAYBACK_LEAD_S
   let activeSources: AudioBufferSourceNode[] = []
 
   async function resumeAudioContext(ctx: AudioContext | null): Promise<void> {
@@ -749,6 +770,7 @@ export function useLiveModeAudio(
       )
       playbackAnalyser.connect(playbackContext.destination)
       nextPlayTime = 0
+      playbackLead = LIVE_MODE_PLAYBACK_LEAD_S
     }
     return playbackContext
   }
@@ -782,9 +804,31 @@ export function useLiveModeAudio(
       void resumeAudioContext(ctx)
     }
     const int16 = base64ToInt16Array(base64)
+    if (int16.length === 0) return
     const float32 = new Float32Array(int16.length)
     for (let i = 0; i < int16.length; i++) {
       float32[i] = int16[i] / 32768
+    }
+
+    const now = ctx.currentTime
+    const startsRun = nextPlayTime < now
+    if (startsRun) {
+      // nextPlayTime is 0 only before the first chunk or after a flush; any
+      // other drained queue means this chunk is late within a reply.
+      if (
+        nextPlayTime > 0 &&
+        now - nextPlayTime < LIVE_MODE_PLAYBACK_UNDERRUN_WINDOW_S
+      ) {
+        playbackLead = Math.min(
+          LIVE_MODE_PLAYBACK_MAX_LEAD_S,
+          playbackLead + LIVE_MODE_PLAYBACK_LEAD_STEP_S
+        )
+      }
+      nextPlayTime = now + playbackLead
+      const fade = Math.min(LIVE_MODE_PLAYBACK_FADE_IN_SAMPLES, float32.length)
+      for (let i = 0; i < fade; i++) {
+        float32[i] *= i / fade
+      }
     }
 
     const buffer = ctx.createBuffer(
@@ -798,10 +842,6 @@ export function useLiveModeAudio(
     source.buffer = buffer
     source.connect(playbackAnalyser ?? ctx.destination)
 
-    const now = ctx.currentTime
-    if (nextPlayTime < now) {
-      nextPlayTime = now
-    }
     source.start(nextPlayTime)
     nextPlayTime += buffer.duration
 
