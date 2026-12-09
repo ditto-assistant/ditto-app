@@ -952,6 +952,45 @@ describe("useLiveModeAudio", () => {
     ).toBeCloseTo(13.12, 6)
   })
 
+  it("buffers the first chunk when a fresh context is still at time zero", () => {
+    const audio = renderLiveModeAudio()
+    audio().preparePlayback()
+    MockAudioContext.instances[0].currentTime = 0
+
+    audio().playPCM(pcmBase64(new Array(240).fill(1000)))
+
+    expect(
+      MockAudioBufferSourceNode.instances[0].start.mock.calls[0][0]
+    ).toBeCloseTo(0.12, 6)
+  })
+
+  it("does not treat a quick reply after the user speaks as an underrun", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000)
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    const samples = new Array(240).fill(1000) // 10 ms
+
+    audio().playPCM(pcmBase64(samples)) // 10.12 to 10.13
+    const playback = MockAudioContext.instances.at(-1)!
+    MockAudioBufferSourceNode.instances[0].finish()
+    now.mockReturnValue(1600)
+    playback.currentTime = 10.4
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+    flush()
+    expect(events).toEqual(["start"])
+
+    // The next reply lands within a second of the old queue end.
+    playback.currentTime = 10.9
+    audio().playPCM(pcmBase64(samples))
+    expect(
+      MockAudioBufferSourceNode.instances[1].start.mock.calls[0][0]
+    ).toBeCloseTo(10.9 + 0.12, 6)
+    now.mockRestore()
+  })
+
   it("fades in only the chunk that starts after a gap", () => {
     const audio = renderLiveModeAudio()
     const samples = new Array(240).fill(16384)

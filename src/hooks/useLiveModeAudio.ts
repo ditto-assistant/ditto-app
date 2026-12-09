@@ -468,6 +468,9 @@ export function useLiveModeAudio(
           // interrupt. Gemini sends none once it has finished generating, yet
           // seconds of that reply can still be queued for playback.
           if (playing) flushPlayback()
+          // The user taking the floor ends the previous reply even when it
+          // already drained, so the next reply is a new run, not an underrun.
+          else if (activeSources.length === 0) nextPlayTime = 0
           handlers.onActivityStart?.()
           break
         case "activity_end":
@@ -811,7 +814,9 @@ export function useLiveModeAudio(
     }
 
     const now = ctx.currentTime
-    const startsRun = nextPlayTime < now
+    // <=: a fresh, still-suspended context reports currentTime 0, the same as
+    // the reset nextPlayTime, and its first chunk must be buffered too.
+    const startsRun = nextPlayTime <= now
     if (startsRun) {
       // nextPlayTime is 0 only before the first chunk or after a flush; any
       // other drained queue means this chunk is late within a reply.
