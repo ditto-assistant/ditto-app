@@ -1,5 +1,6 @@
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
+import { armComposerTapGuard } from "@/lib/iosComposerTapGuard"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import {
@@ -9668,6 +9669,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  let disarmComposerTapGuard: (() => void) | undefined
   const focusNativeComposerOnPointerDown = (
     event: PointerEvent & { currentTarget: ComposerTextElement }
   ) => {
@@ -9691,6 +9693,13 @@ export default function SendMessage(props: SendMessageProps) {
     // dismissal retains DOM focus, so an explicit tap must also pass these
     // options when reopening the keyboard on that still-active textarea.
     textarea.focus({ preventScroll: true })
+    // The keyboard lifts the composer before this tap's compatibility
+    // mousedown arrives at the old point, which would blur it again (FB-29).
+    disarmComposerTapGuard?.()
+    disarmComposerTapGuard =
+      document.activeElement === textarea
+        ? armComposerTapGuard(textarea)
+        : undefined
   }
 
   const clearPendingFocusTimeouts = () => {
