@@ -2715,6 +2715,119 @@ const simulatorEncryptionProblem = (
   },
 })
 
+// "Talk to this agent" conversations, one per agent, kept for the page's life.
+type SimulatorPeerParty = {
+  handle: string
+  address: string
+  name: string
+  kind: string
+}
+type SimulatorPeerTalkParties = {
+  key: string
+  me: SimulatorPeerParty
+  agent: SimulatorPeerParty
+}
+type SimulatorPeerTalkMessage = {
+  message_id: string
+  thread_id: string
+  direction: "sent" | "received"
+  status: string
+  body: string
+  sent_at: string
+  from: SimulatorPeerParty
+  to: SimulatorPeerParty
+  fee_credits: number
+}
+const simulatorPeerTalkThreads = new Map<string, SimulatorPeerTalkMessage[]>()
+
+function simulatorPeerTalkParties(
+  username: string,
+  address: string
+): SimulatorPeerTalkParties {
+  return {
+    key: `${username}/${address}`,
+    me: {
+      handle: `@${simulatorUser.username}`,
+      address: "app",
+      name: `${simulatorUser.firstName} ${simulatorUser.lastName}`,
+      kind: "person",
+    },
+    agent: {
+      handle: `@${username}`,
+      address,
+      name: "Trip planner",
+      kind: "agent",
+    },
+  }
+}
+
+function simulatorPeerTalkMessages(
+  party: SimulatorPeerTalkParties
+): SimulatorPeerTalkMessage[] {
+  let thread = simulatorPeerTalkThreads.get(party.key)
+  if (!thread) {
+    const started = Date.now() - 10 * 60 * 1000
+    const row = (
+      index: number,
+      direction: "sent" | "received",
+      body: string
+    ): SimulatorPeerTalkMessage => ({
+      message_id: `peer-${party.key}-${index}`,
+      thread_id: `peer-thread-${party.key}`,
+      direction,
+      status: direction === "sent" ? "answered" : "delivered",
+      body,
+      sent_at: new Date(started + index * 60 * 1000).toISOString(),
+      from: direction === "sent" ? party.me : party.agent,
+      to: direction === "sent" ? party.agent : party.me,
+      fee_credits: 0,
+    })
+    thread = [
+      row(0, "sent", "Any ideas for a rainy weekend in Lisbon?"),
+      row(
+        1,
+        "received",
+        "Rain on Saturday, clearing Sunday. Try this:\n\n- **Saturday:** the tile museum, then a long lunch in Alfama\n- **Sunday:** the tram to Belém once it dries out\n\nWant train times to Sintra too?"
+      ),
+    ]
+    simulatorPeerTalkThreads.set(party.key, thread)
+  }
+  return thread
+}
+
+function simulatorPeerTalkSend(
+  party: SimulatorPeerTalkParties,
+  body: string
+): SimulatorPeerTalkMessage {
+  const thread = simulatorPeerTalkMessages(party)
+  const sent: SimulatorPeerTalkMessage = {
+    message_id: `peer-${party.key}-${thread.length}`,
+    thread_id: `peer-thread-${party.key}`,
+    direction: "sent",
+    status: "agent_answering",
+    body,
+    sent_at: new Date().toISOString(),
+    from: party.me,
+    to: party.agent,
+    fee_credits: 0,
+  }
+  thread.push(sent)
+  setTimeout(() => {
+    sent.status = "answered"
+    thread.push({
+      ...sent,
+      message_id: `peer-${party.key}-${thread.length}`,
+      direction: "received",
+      status: "delivered",
+      body: "Got it. I'll keep that in mind for the plan.",
+      sent_at: new Date().toISOString(),
+      from: party.agent,
+      to: party.me,
+    })
+  }, 4000)
+  return sent
+}
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -4861,6 +4974,61 @@ const handleSimulatorRequest = (
       body: createSimulatorWalletChallenge({ address, cryptoType, purpose }),
     }
   }
+  // "Talk to this agent" (/talk/@username/<address>): one published agent
+  // with a short conversation. A send is answered a few seconds later, so the
+  // answering state and the poll that ends it are both visible.
+  {
+    const peerMatch = path.match(
+      /^\/api\/v5\/peer\/agents\/([^/?]+)\/([^/?]+)(\/messages)?(?:\?|$)/
+    )
+    if (peerMatch) {
+      const username = decodeURIComponent(peerMatch[1])
+      const address = decodeURIComponent(peerMatch[2])
+      const party = simulatorPeerTalkParties(username, address)
+      if (method === "GET" && !peerMatch[3]) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            agent: {
+              handle: party.agent.handle,
+              username,
+              address,
+              name: party.agent.name,
+              description:
+                "Plans weekend trips around the weather, trains and your budget.",
+              own: false,
+              price: {
+                fee_credits: 0,
+                fee_usd: "",
+                fee_label: "Free",
+                via: "public",
+              },
+              turn_deposit: {
+                fee_credits: 50_000_000,
+                fee_usd: "0.05",
+                fee_label: "50,000,000 credits (≈ $0.05)",
+              },
+              shared_note: "Only public travel plans and saved itineraries.",
+            },
+          },
+        }
+      }
+      if (method === "GET" && peerMatch[3]) {
+        return {
+          handled: true,
+          status: 200,
+          body: { messages: simulatorPeerTalkMessages(party) },
+        }
+      }
+      if (method === "POST" && peerMatch[3]) {
+        const body = (options.body ?? {}) as { body?: string }
+        const sent = simulatorPeerTalkSend(party, body.body ?? "")
+        return { handled: true, status: 200, body: { message: sent } }
+      }
+    }
+  }
+
   // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
   // and the public code lookup.
   if (method === "GET" && path === "/api/v5/referrals/me") {
