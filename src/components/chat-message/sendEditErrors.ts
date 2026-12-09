@@ -73,6 +73,16 @@ export function sendEditRefusalText(
           "Discord messages can't mention @everyone or @here. Edit the message and try again."
         )
       )
+    case "approval_draft_unavailable":
+      return t(
+        msg(
+          "Ditto couldn't load this Gmail draft, so nothing was sent. Check that the draft still exists and try again."
+        )
+      )
+    case "approval_draft_edit_required":
+      return t(
+        msg("Save your changes to the draft first, then approve sending it.")
+      )
     default:
       return undefined
   }

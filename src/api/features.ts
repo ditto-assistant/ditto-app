@@ -298,6 +298,12 @@ export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
 // takeover handoff. Ships OFF globally; fails closed while unresolved.
 export const FLAG_MOBILE_CLOUD_BROWSER = "mobile_cloud_browser"
 
+// Gmail send-draft approval card review: fetches full draft recipients,
+// subject, and body for GMAIL_SEND_DRAFT, shows Draft ID in Details, allows
+// editing the draft in place before a separate send approval, and blocks
+// approval when the draft cannot be fetched. Ships OFF globally; fails closed.
+export const FLAG_GMAIL_SEND_DRAFT_REVIEW = "gmail_send_draft_review"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
