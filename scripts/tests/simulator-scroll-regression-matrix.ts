@@ -149,11 +149,9 @@ interface MatrixReport {
 
 // Known open bugs cleared one PR at a time:
 //   - PR 1 (DITTO-3698): fixes column-reverse shrink clamp + lifted shrink drift
-//   - PR 2 (DITTO-3699): removes W4-3a / W4-3b from this map
+//   - PR 2 (DITTO-3699): fixes in-chat search reveal (W4-3a / W4-3b now enforced)
 //   - PR 3 (DITTO-3700): removes W1-s4c-* / W2-6a-* and deletes this map
 const KNOWN_OPEN_ISSUES: Record<string, string> = {
-  "W4-3a-search-reveal-bottom": "DITTO-3699",
-  "W4-3b-search-reveal-mid": "DITTO-3699",
   "W1-s4c-connector-desktop": "DITTO-3700",
   "W1-s4c-connector-mobile": "DITTO-3700",
   "W2-6a-connector-mid-reset": "DITTO-3700",
@@ -1257,8 +1255,17 @@ async function runPositiveControls(
     await page.waitForTimeout(320)
 
     // PC3: DOM detach + reattach same node + composer focus loss
-    await page.getByTestId("chat-composer-textarea").click()
-    await page.waitForTimeout(120)
+    const pc3Composer = page.getByTestId("chat-composer-textarea")
+    await pc3Composer.click()
+    await pc3Composer.focus()
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.matches(
+          '[data-testid="chat-composer-textarea"]'
+        ) ?? false,
+      undefined,
+      { timeout: 3000 }
+    )
     await resetProbe(page, { armed: true, watchFocus: true })
     await page.waitForTimeout(100)
     await page.evaluate(function injectDetachAndBlur() {
