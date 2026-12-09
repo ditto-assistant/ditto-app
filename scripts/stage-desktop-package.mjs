@@ -57,24 +57,42 @@ if (
   throw new Error(
     "DMG installer assets are missing. Run bun run generate:desktop-dmg-assets before packaging."
   )
-// --release builds the distributable DMG and ZIP from the same immutable
+// --release builds the distributable installer/archive from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
 const release = process.argv.includes("--release")
-const env = process.env
-// Developer ID signing needs a certificate; notarization needs either an App
-// Store Connect API key or an Apple ID app-specific password.
-const signing = Boolean(env.CSC_LINK || env.CSC_NAME)
-const notarizing = Boolean(
-  (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) ||
-  (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
+const env = { ...process.env }
+const isMac = process.platform === "darwin"
+const isWin = process.platform === "win32"
+// macOS Developer ID signing needs a certificate + notarization credentials.
+// Windows signing uses either a PFX certificate (WIN_CSC_LINK / CSC_LINK) or
+// Azure Trusted Signing (WIN_AZURE_SIGNING_*).
+const azureSigning = Boolean(
+  env.WIN_AZURE_SIGNING_ENDPOINT &&
+  env.WIN_AZURE_SIGNING_ACCOUNT &&
+  env.WIN_AZURE_SIGNING_CERT_PROFILE &&
+  env.WIN_PUBLISHER_NAME
 )
+const winPfxSigning = Boolean(
+  env.WIN_CSC_LINK || env.CSC_LINK || env.WIN_CERTIFICATE_SUBJECT_NAME
+)
+const signing = isWin
+  ? azureSigning || winPfxSigning
+  : Boolean(env.CSC_LINK || env.CSC_NAME)
+const notarizing =
+  isMac &&
+  Boolean(
+    (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) ||
+    (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
+  )
 if (
   release &&
   env.DITTO_DESKTOP_REQUIRE_SIGNING === "true" &&
-  !(signing && notarizing)
+  (isMac ? !(signing && notarizing) : !signing)
 )
   throw new Error(
-    "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
+    isWin
+      ? "Signed Windows release requested, but WIN_CSC_LINK/CSC_LINK or Azure Trusted Signing credentials are missing."
+      : "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
   )
 mkdirSync(".tmp", { recursive: true })
 const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
@@ -106,12 +124,15 @@ copy("public/icons", join(app, "public/icons"))
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
     !/^(tests|vendor|native-src)(\/|$)/.test(
-      relative("desktop/runtime", source)
+      relative("desktop/runtime", source).replaceAll("\\", "/")
     ),
 })
 // Google Messages is excluded from the desktop build (its bridge is AGPL through
 // libgm; owner decision 2026-10-29). Refuse a stale local copy instead of shipping it.
-if (existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge"))
+if (
+  existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge") ||
+  existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge.exe")
+)
   throw new Error(
     "Remove desktop/runtime/native/bin/ditto-google-messages-bridge before packaging."
   )
@@ -134,7 +155,7 @@ for (const service of ["discord", "telegram"]) {
     filter: (file) =>
       statSync(file).isDirectory() ||
       /(^|\/)(LICENSE|NOTICE\.md|THIRD_PARTY_LICENSES\/.*)$/.test(
-        relative(source, file)
+        relative(source, file).replaceAll("\\", "/")
       ),
   })
 }
@@ -177,7 +198,7 @@ const updaterBundle = await build({
 // including nested Bun dependencies (which can differ from the top-level one).
 const updaterPackages = new Set()
 for (const input of Object.keys(updaterBundle.metafile.inputs)) {
-  if (!input.includes("node_modules/")) continue
+  if (!input.replaceAll("\\", "/").includes("node_modules/")) continue
   let dir = dirname(resolve(input))
   while (
     dir.startsWith(join(root, "node_modules")) &&
@@ -307,7 +328,7 @@ if (release) {
     { target: "dmg", arch: ["arm64"] },
     { target: "zip", arch: ["arm64"] },
   ]
-  if (signing) {
+  if (isMac && signing) {
     delete config.mac.identity
     config.mac.hardenedRuntime = true
     config.mac.gatekeeperAssess = false
@@ -326,6 +347,42 @@ if (release) {
     // it is notarized and stapled after electron-builder finishes. Stapling
     // rewrites the DMG, so skip its blockmap, which nothing ships or reads.
     config.dmg = { ...config.dmg, sign: true, writeUpdateInfo: false }
+  }
+  if (isWin) {
+    const winArch = process.arch === "arm64" ? "arm64" : "x64"
+    config.win.target = [{ target: "nsis", arch: [winArch] }]
+    if (azureSigning) {
+      delete config.win.signtoolOptions
+      config.win.azureSignOptions = {
+        endpoint: env.WIN_AZURE_SIGNING_ENDPOINT,
+        codeSigningAccountName: env.WIN_AZURE_SIGNING_ACCOUNT,
+        certificateProfileName: env.WIN_AZURE_SIGNING_CERT_PROFILE,
+        publisherName: env.WIN_PUBLISHER_NAME,
+        fileDigest: "SHA256",
+        timestampDigest: "SHA256",
+        timestampRfc3161:
+          env.WIN_TIMESTAMP_URL || "http://timestamp.acs.microsoft.com",
+      }
+      config.win.forceCodeSigning = true
+    } else if (winPfxSigning) {
+      config.win.signtoolOptions = {
+        ...(config.win.signtoolOptions ?? {}),
+        signingHashAlgorithms: ["sha256"],
+        ...(env.WIN_PUBLISHER_NAME
+          ? { publisherName: [env.WIN_PUBLISHER_NAME] }
+          : {}),
+        ...(env.WIN_CERTIFICATE_SUBJECT_NAME
+          ? { certificateSubjectName: env.WIN_CERTIFICATE_SUBJECT_NAME }
+          : {}),
+        ...(env.WIN_TIMESTAMP_URL
+          ? { rfc3161TimeStampServer: env.WIN_TIMESTAMP_URL }
+          : {}),
+      }
+      config.win.forceCodeSigning = true
+    } else {
+      config.win.forceCodeSigning = false
+      config.win.verifyUpdateCodeSignature = false
+    }
   }
 }
 const configFile = join(snapshot, "electron-builder.yml")
@@ -376,6 +433,14 @@ const builderPath = (env.PATH ?? "")
     (dir) => !dir.replace(/[\\/]+$/, "").endsWith(join("node_modules", ".bin"))
   )
   .join(delimiter)
+const releasePlatformArgs = isWin
+  ? ["--win", process.arch === "arm64" ? "--arm64" : "--x64"]
+  : isMac
+    ? ["--mac", "--arm64"]
+    : ["--linux"]
+if (isWin && !signing) {
+  env.CSC_IDENTITY_AUTO_DISCOVERY = "false"
+}
 const result = spawnSync(
   process.execPath,
   [
@@ -384,13 +449,13 @@ const result = spawnSync(
     configFile,
     "--publish",
     "never",
-    ...(release ? ["--mac", "--arm64"] : ["--dir"]),
+    ...(release ? releasePlatformArgs : ["--dir"]),
   ],
   { cwd: root, stdio: "inherit", env: { ...env, PATH: builderPath } }
 )
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
-if (release && signing && notarizing) {
+if (isMac && release && signing && notarizing) {
   // electron-builder notarized the app only; notarize and staple the DMG too.
   const dmg = join(
     root,

@@ -31,6 +31,21 @@ test("metadata describes the exact release ZIP and rejects mismatches", (t) => {
   )
   assert.notEqual(run("3.30.1", zip, output).status, 0)
   assert.notEqual(run("3.30.0-beta.1", zip, output).status, 0)
+
+  const exe = join(dir, "Ditto-3.30.0-win-x64.exe")
+  const winOutput = join(dir, "latest.yml")
+  const exeBytes = Buffer.from("test windows installer")
+  writeFileSync(exe, exeBytes)
+  assert.equal(run("3.30.0", exe, winOutput).status, 0)
+  const winMetadata = parse(readFileSync(winOutput, "utf8"))
+  assert.equal(winMetadata.version, "3.30.0")
+  assert.equal(winMetadata.path, "Ditto-3.30.0-win-x64.exe")
+  assert.equal(winMetadata.files[0].url, "Ditto-3.30.0-win-x64.exe")
+  assert.equal(winMetadata.files[0].size, exeBytes.length)
+  assert.equal(
+    winMetadata.files[0].sha512,
+    createHash("sha512").update(exeBytes).digest("base64")
+  )
 })
 
 test("stable publication accepts only a strictly newer desktop version", (t) => {

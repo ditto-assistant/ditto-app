@@ -5,52 +5,88 @@ const { spawnLocalTask, wasLocalTaskCancelled } = require("./local-task.cjs");
 
 const names = { codex: "Codex", claude: "Claude Code", cursor: "Cursor Agent", grok: "Grok" };
 const MAX_RESPONSE_CHARS = 200000;
-function binaryFor(provider) {
-  const home = os.homedir();
+function binaryFor(provider, { platform = process.platform, env = process.env, home = os.homedir() } = {}) {
+  const grokName = platform === "win32" ? "grok.exe" : "grok";
   const bundledGrok = process.resourcesPath
-    ? path.join(process.resourcesPath, "channel-sidecars", "grok")
-    : path.join(__dirname, "..", "native", "bin", "grok");
-  const candidates = {
-    codex: [
-      path.join(home, ".local", "bin", "codex"),
-      "/opt/homebrew/bin/codex",
-      "/usr/local/bin/codex",
-      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-    ],
-    claude: [
-      path.join(home, ".local", "bin", "claude"),
-      "/opt/homebrew/bin/claude",
-      "/usr/local/bin/claude",
-    ],
-    cursor: [
-      path.join(home, ".local", "bin", "cursor-agent"),
-      "/opt/homebrew/bin/cursor-agent",
-      "/usr/local/bin/cursor-agent",
-    ],
-    grok: [
-      bundledGrok,
-      path.join(__dirname, "..", "native", "bin", "grok"),
-      path.join(home, ".local", "bin", "grok"),
-      "/opt/homebrew/bin/grok",
-      "/usr/local/bin/grok",
-    ],
-  }[provider];
+    ? path.join(process.resourcesPath, "channel-sidecars", grokName)
+    : path.join(__dirname, "..", "native", "bin", grokName);
+  const pathDirs = String(env.PATH || env.Path || "")
+    .split(platform === "win32" ? ";" : path.delimiter)
+    .filter(Boolean);
+  const winExtraDirs =
+    platform === "win32"
+      ? [
+          env.APPDATA ? path.join(env.APPDATA, "npm") : "",
+          env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, "Programs") : "",
+          path.join(home, ".local", "bin"),
+          path.join(home, ".bun", "bin"),
+        ].filter(Boolean)
+      : [];
+  const winCandidatesFor = (binName) =>
+    [...new Set([...winExtraDirs, ...pathDirs])].flatMap((dir) =>
+      [".exe", ".cmd", ".bat"].map((ext) => path.join(dir, `${binName}${ext}`)),
+    );
+  const candidates =
+    platform === "win32"
+      ? {
+          codex: winCandidatesFor("codex"),
+          claude: winCandidatesFor("claude"),
+          cursor: winCandidatesFor("cursor-agent"),
+          grok: [
+            bundledGrok,
+            path.join(__dirname, "..", "native", "bin", "grok.exe"),
+            ...winCandidatesFor("grok"),
+          ],
+        }[provider]
+      : {
+          codex: [
+            path.join(home, ".local", "bin", "codex"),
+            "/opt/homebrew/bin/codex",
+            "/usr/local/bin/codex",
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            ...pathDirs.map((dir) => path.join(dir, "codex")),
+          ],
+          claude: [
+            path.join(home, ".local", "bin", "claude"),
+            "/opt/homebrew/bin/claude",
+            "/usr/local/bin/claude",
+            ...pathDirs.map((dir) => path.join(dir, "claude")),
+          ],
+          cursor: [
+            path.join(home, ".local", "bin", "cursor-agent"),
+            "/opt/homebrew/bin/cursor-agent",
+            "/usr/local/bin/cursor-agent",
+            ...pathDirs.map((dir) => path.join(dir, "cursor-agent")),
+          ],
+          grok: [
+            bundledGrok,
+            path.join(__dirname, "..", "native", "bin", "grok"),
+            path.join(home, ".local", "bin", "grok"),
+            "/opt/homebrew/bin/grok",
+            "/usr/local/bin/grok",
+            ...pathDirs.map((dir) => path.join(dir, "grok")),
+          ],
+        }[provider];
   if (!candidates) throw new Error("Unsupported coding provider.");
   return candidates.find((candidate) => fs.existsSync(candidate)) || null;
 }
 
 function providerAvailability() {
+  const hostLabel = process.platform === "darwin" ? "Mac" : "computer";
   return Object.entries(names).map(([id, name]) => ({
     id,
     name,
     available: Boolean(binaryFor(id)),
-    detail: binaryFor(id) ? "Installed on this Mac" : `${name} CLI is not installed on this Mac.`,
+    detail: binaryFor(id)
+      ? `Installed on this ${hostLabel}`
+      : `${name} CLI is not installed on this ${hostLabel}.`,
   }));
 }
 
 function startProvider(provider, prompt, workspace, onText, options = {}) {
   const binary = binaryFor(provider);
-  if (!binary) throw new Error(`${names[provider]} CLI is not installed on this Mac.`);
+  const hostLabel = process.platform === "darwin" ? "Mac" : "computer";
+  if (!binary) throw new Error(`${names[provider]} CLI is not installed on this ${hostLabel}.`);
   const worker = path.join(
     __dirname,
     "..",
@@ -60,6 +96,14 @@ function startProvider(provider, prompt, workspace, onText, options = {}) {
   );
   if (!fs.existsSync(worker))
     throw new Error("Coding runtime is missing. Rebuild Ditto Desktop before running this engine.");
+  const extraPathDirs =
+    process.platform === "win32"
+      ? [
+          process.env.APPDATA ? path.join(process.env.APPDATA, "npm") : "",
+          path.join(os.homedir(), ".local", "bin"),
+          path.join(os.homedir(), ".bun", "bin"),
+        ].filter(Boolean)
+      : [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   const child = spawnLocalTask(process.execPath, [worker], {
     onCancel: () => send({ type: "cancel" }),
     cwd: workspace,
@@ -67,12 +111,7 @@ function startProvider(provider, prompt, workspace, onText, options = {}) {
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
-      PATH: [
-        path.join(os.homedir(), ".local", "bin"),
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        process.env.PATH || "",
-      ].join(":"),
+      PATH: [...extraPathDirs, process.env.PATH || ""].filter(Boolean).join(path.delimiter),
     },
   });
   let answer = "";

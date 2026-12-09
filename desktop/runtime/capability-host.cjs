@@ -515,6 +515,24 @@ class CapabilityRuntime {
         if (!this.piScript || !fs.existsSync(this.piScript))
           throw new Error("Ditto Code is not included in this build.")
         fs.mkdirSync(context.agentDir, { recursive: true, mode: 0o700 })
+        if (process.platform === "win32") {
+          const escapeCmd = (v) => String(v).replaceAll("%", "%%")
+          const file = path.join(context.dir, "Set up Ditto Code model.cmd")
+          await this.writeCommand(
+            file,
+            [
+              "@echo off",
+              "setlocal",
+              `cd /d "${escapeCmd(os.homedir())}"`,
+              `set "PI_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
+              `set "DITTO_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
+              "set ELECTRON_RUN_AS_NODE=1",
+              `"${escapeCmd(this.execPath)}" "${escapeCmd(this.piScript)}"`,
+              "",
+            ].join("\r\n")
+          )
+          return { command: file }
+        }
         const file = path.join(context.dir, "Set up Ditto Code model.command")
         await this.writeCommand(
           file,
@@ -536,6 +554,23 @@ class CapabilityRuntime {
         if (!binary) throw new Error("This coding engine is not installed.")
         // The engine's own sign-in runs in Terminal under its own credential
         // store; Ditto never sees or stores the provider credential.
+        if (process.platform === "win32") {
+          const escapeCmd = (v) => String(v).replaceAll("%", "%%")
+          const file = path.join(context.dir, `Sign in to ${provider}.cmd`)
+          await this.writeCommand(
+            file,
+            [
+              "@echo off",
+              "setlocal",
+              `cd /d "${escapeCmd(os.homedir())}"`,
+              [binary, ...LOGIN_ARGS[provider]]
+                .map((part) => `"${escapeCmd(part)}"`)
+                .join(" "),
+              "",
+            ].join("\r\n")
+          )
+          return { command: file }
+        }
         const file = path.join(context.dir, `Sign in to ${provider}.command`)
         await this.writeCommand(
           file,

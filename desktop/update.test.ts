@@ -547,4 +547,81 @@ describe("desktop updater wiring", () => {
       expect.any(Error)
     )
   })
+
+  it("uses NsisUpdater and listens on updater instance events on Windows x64", async () => {
+    const winProcess = Object.create(process)
+    Object.defineProperties(winProcess, {
+      platform: { value: "win32" },
+      arch: { value: "x64" },
+    })
+    vi.stubGlobal("process", winProcess)
+    const winFile = "Ditto-3.30.0-win-x64.exe"
+    const winInfo = {
+      version: "3.30.0",
+      files: [{ url: winFile, sha512: hash, size: 4 }],
+      path: winFile,
+      sha512: hash,
+    }
+    fake.net.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        draft: false,
+        prerelease: false,
+        published_at: "2026-11-03T00:00:00Z",
+        tag_name: tag,
+        assets: [winFile, "latest.yml"].map((name) => ({
+          name,
+          state: "uploaded",
+          browser_download_url: `${base}/${name}`,
+        })),
+      }),
+    })
+    const quitAndInstall = vi.fn()
+    let instance!: FakeNsisUpdater
+    class FakeNsisUpdater extends EventEmitter {
+      updateConfigPath = ""
+      autoDownload = true
+      allowDowngrade = true
+      allowPrerelease = true
+      autoInstallOnAppQuit = false
+      constructor() {
+        super()
+        instance = this
+      }
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: winInfo,
+      }))
+      downloadUpdate = vi.fn(async () => {
+        this.emit("update-downloaded")
+      })
+      quitAndInstall = quitAndInstall
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ NsisUpdater: FakeNsisUpdater }),
+      releaseChannel: "production",
+      appOrigin: "ditto-desktop://app",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    expect(api).toBeDefined()
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    const sender = page as unknown as Electron.WebContents
+    await api.handle("state", sender)
+    await api.handle("check", sender)
+    expect(instance.setFeedURL).toHaveBeenCalledWith({
+      provider: "generic",
+      url: base,
+    })
+    expect(await api.handle("download", sender)).toMatchObject({
+      kind: "ready",
+      version: "3.30.0",
+    })
+    await api.handle("install", sender)
+    expect(quitAndInstall).toHaveBeenCalledOnce()
+  })
 })

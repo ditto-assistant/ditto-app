@@ -87,7 +87,9 @@ function buildCandidateEntries({ platform, env, homeDir }) {
   } else if (platform === "win32") {
     const roots = [
       env?.LOCALAPPDATA,
+      env?.ProgramFiles,
       env?.PROGRAMFILES,
+      env?.["ProgramFiles(x86)"],
       env?.["PROGRAMFILES(X86)"],
     ].filter((value) => typeof value === "string" && value.length > 0);
     const defs = [
@@ -116,6 +118,13 @@ function buildCandidateEntries({ platform, env, homeDir }) {
         id: "vivaldi",
         name: "Vivaldi",
         rel: path.join("Vivaldi", "Application", "vivaldi.exe"),
+        isPrimary: false,
+        isFallback: true,
+      },
+      {
+        id: "chrome-canary",
+        name: "Google Chrome Canary",
+        rel: path.join("Google", "Chrome SxS", "Application", "chrome.exe"),
         isPrimary: false,
         isFallback: true,
       },
@@ -184,8 +193,9 @@ function discoverChromiumBrowsers(deps = {}) {
   const seen = new Set();
   const installed = [];
   for (const entry of candidates) {
-    if (seen.has(entry.binaryPath)) continue;
-    seen.add(entry.binaryPath);
+    const dedupeKey = platform === "win32" ? entry.binaryPath.toLowerCase() : entry.binaryPath;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
     if (fileExists(entry.binaryPath)) {
       installed.push(entry);
     }

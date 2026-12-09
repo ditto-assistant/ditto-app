@@ -187,12 +187,22 @@ const externalOpenLogPath = join(userDataDir, "external-open.jsonl")
 const channelFixtureDir = join(userDataDir, "channel-fixtures")
 mkdirSync(channelFixtureDir)
 const quoteFixture = (value) => `'${value.replaceAll("'", "'\\''")}'`
+const channelFixtureScript = resolve(
+  "desktop/runtime/tests/fixtures/channel-sidecar.cjs"
+)
 for (const service of ["discord", "telegram"]) {
-  writeFileSync(
-    join(channelFixtureDir, `ditto-${service}-sidecar`),
-    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(resolve("desktop/runtime/tests/fixtures/channel-sidecar.cjs"))} "$@"\n`,
-    { mode: 0o700 }
-  )
+  if (process.platform === "win32") {
+    writeFileSync(
+      join(channelFixtureDir, `ditto-${service}-sidecar.cmd`),
+      `@echo off\r\nsetlocal\r\nset "DITTO_CHANNEL_FIXTURE_SERVICE=${service}"\r\n"${process.execPath}" "${channelFixtureScript}" %*\r\n`
+    )
+  } else {
+    writeFileSync(
+      join(channelFixtureDir, `ditto-${service}-sidecar`),
+      `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(channelFixtureScript)} "$@"\n`,
+      { mode: 0o700 }
+    )
+  }
 }
 const env = {
   ...process.env,
@@ -432,22 +442,27 @@ async function closeServer(server) {
   })
 }
 
-async function closeChildProcess(process) {
-  if (!process || process.exitCode !== null || process.signalCode !== null) {
+async function closeChildProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
     return
   }
 
   await new Promise((resolve) => {
     const forceKillTimer = setTimeout(() => {
-      process.kill("SIGKILL")
+      if (process.platform === "win32" && child.pid) {
+        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+          stdio: "ignore",
+        })
+      }
+      child.kill("SIGKILL")
     }, 5_000)
 
-    process.once("exit", () => {
+    child.once("exit", () => {
       clearTimeout(forceKillTimer)
       resolve()
     })
 
-    process.kill()
+    child.kill()
   })
 }
 

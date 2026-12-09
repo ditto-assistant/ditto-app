@@ -90,7 +90,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { classifyChannelError } from "./channelErrors"
@@ -133,6 +133,31 @@ declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
 declare const __DITTO_DESKTOP_SIGNED_RELEASE__: boolean | undefined
 
 installUserDataDirOverride()
+app.setAppUserModelId("ai.omniaura.ditto.desktop")
+
+if (!areSmokeHooksEnabled()) {
+  const gotSingleInstanceLock = app.requestSingleInstanceLock()
+  if (!gotSingleInstanceLock) {
+    app.quit()
+  } else {
+    app.on("second-instance", (_event, commandLine) => {
+      const launchUrl = extractDittoBrowserLaunchUrlFromArgv(commandLine)
+      if (launchUrl) {
+        forwardBrowserLaunchUrl(launchUrl)
+        return
+      }
+      const existing = BrowserWindow.getAllWindows().find(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+      if (existing) {
+        if (existing.isMinimized()) existing.restore()
+        existing.show()
+        existing.focus()
+      }
+    })
+  }
+}
 
 // Register the local privileged scheme for the bundled Ditto UI before the
 // Electron app becomes ready so WebCrypto, IndexedDB, localStorage, fetch,
@@ -206,7 +231,12 @@ function getChannelRuntime() {
     const fixtureDir = process.env.DITTO_DESKTOP_CHANNEL_FIXTURE_DIR
     if (areSmokeHooksEnabled() && fixtureDir) {
       const fixture = realpathSync(fixtureDir)
-      if (!fixture.startsWith(realpathSync(app.getPath("userData")) + "/"))
+      const userDataPrefix = `${realpathSync(app.getPath("userData"))}${sep}`
+      const insideProfile =
+        process.platform === "win32"
+          ? fixture.toLowerCase().startsWith(userDataPrefix.toLowerCase())
+          : fixture.startsWith(userDataPrefix)
+      if (!insideProfile)
         throw new Error(
           "Channel fixture must stay inside the disposable smoke profile."
         )
@@ -259,6 +289,7 @@ function getChannelRuntime() {
           if (result.ok && parent && !parent.isDestroyed()) {
             if (parent.isMinimized()) parent.restore()
             parent.show()
+            parent.focus()
             app.focus({ steal: true })
           }
           return result
@@ -290,6 +321,7 @@ function getChannelRuntime() {
           if (result.ok && parent && !parent.isDestroyed()) {
             if (parent.isMinimized()) parent.restore()
             parent.show()
+            parent.focus()
             app.focus({ steal: true })
           }
           return result
@@ -1063,6 +1095,10 @@ function getPreloadPath(): string {
 }
 
 function getAppIconPath(): string {
+  if (process.platform === "win32") {
+    const icoPath = join(app.getAppPath(), "public/icons/desktop/icon.ico")
+    if (existsSync(icoPath)) return icoPath
+  }
   return join(app.getAppPath(), "public/icons/desktop/icon.png")
 }
 
@@ -1655,6 +1691,7 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
   if (result.ok && parent && !parent.isDestroyed()) {
     if (parent.isMinimized()) parent.restore()
     parent.show()
+    parent.focus()
     app.focus({ steal: true })
   }
   return result
@@ -1711,6 +1748,7 @@ ipcMain.handle("desktop:ditto-sign-in", async (event, options: unknown) => {
     if (window && !window.isDestroyed()) {
       if (window.isMinimized()) window.restore()
       window.show()
+      window.focus()
     }
     app.focus({ steal: true })
   } else if (result.code === "failed") {
@@ -1766,6 +1804,7 @@ ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
     if (window && !window.isDestroyed()) {
       if (window.isMinimized()) window.restore()
       window.show()
+      window.focus()
     }
     app.focus({ steal: true })
   } else if (result.code === "failed") {
@@ -1904,6 +1943,13 @@ app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
+  if (
+    process.platform === "win32" &&
+    app.isPackaged &&
+    !app.isDefaultProtocolClient("ditto")
+  ) {
+    app.setAsDefaultProtocolClient("ditto")
+  }
 
   const initialBrowserLaunchUrl = extractDittoBrowserLaunchUrlFromArgv(
     process.argv

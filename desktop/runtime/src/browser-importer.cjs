@@ -12,6 +12,7 @@ const {
   deriveChromiumAesKey,
   encryptChromiumV10Value,
   readMacKeychainPassword,
+  readWindowsChromiumMasterKey,
   sha256Hex,
   zeroBuffer,
 } = require("./browser-import-crypto.cjs");
@@ -39,6 +40,7 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Chrome Safe Storage",
     keychainAccount: "Chrome",
     macRelPath: ["Library", "Application Support", "Google", "Chrome"],
+    winRelPath: ["Google", "Chrome", "User Data"],
   },
   {
     id: "brave",
@@ -46,6 +48,7 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Brave Safe Storage",
     keychainAccount: "Brave",
     macRelPath: ["Library", "Application Support", "BraveSoftware", "Brave-Browser"],
+    winRelPath: ["BraveSoftware", "Brave-Browser", "User Data"],
   },
   {
     id: "arc",
@@ -53,6 +56,14 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Arc Safe Storage",
     keychainAccount: "Arc",
     macRelPath: ["Library", "Application Support", "Arc", "User Data"],
+    winRelPath: [
+      "Packages",
+      "TheBrowserCompany.Arc_ttt1ap7aakyb4",
+      "LocalCache",
+      "Local",
+      "Arc",
+      "User Data",
+    ],
   },
   {
     id: "edge",
@@ -60,6 +71,15 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Microsoft Edge Safe Storage",
     keychainAccount: "Microsoft Edge",
     macRelPath: ["Library", "Application Support", "Microsoft Edge"],
+    winRelPath: ["Microsoft", "Edge", "User Data"],
+  },
+  {
+    id: "vivaldi",
+    name: "Vivaldi",
+    keychainService: "Vivaldi Safe Storage",
+    keychainAccount: "Vivaldi",
+    macRelPath: ["Library", "Application Support", "Vivaldi"],
+    winRelPath: ["Vivaldi", "User Data"],
   },
 ]);
 
@@ -96,6 +116,10 @@ function isSafeChildSegment(name) {
   return true;
 }
 
+function pathsMatch(a, b) {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 function resolveSafeChildDir(rootDir, childName) {
   if (!isSafeChildSegment(childName)) return null;
   try {
@@ -104,7 +128,7 @@ function resolveSafeChildDir(rootDir, childName) {
     const stat = fs.lstatSync(candidate);
     if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
     const realCandidate = fs.realpathSync(candidate);
-    if (realCandidate !== path.join(realRoot, childName)) return null;
+    if (!pathsMatch(realCandidate, path.join(realRoot, childName))) return null;
     return realCandidate;
   } catch {
     return null;
@@ -130,7 +154,7 @@ function resolveSafeRegularFile(dirPath, ...segments) {
       current = next;
     }
     const realTarget = fs.realpathSync(current);
-    if (realTarget !== path.join(realDir, ...segments)) return null;
+    if (!pathsMatch(realTarget, path.join(realDir, ...segments))) return null;
     return realTarget;
   } catch {
     return null;
@@ -177,12 +201,18 @@ function findCookiesDbPath(profileDir) {
   );
 }
 
-function resolveBrowserUserDataDir(browserDef, { platform, homeDir }) {
+function resolveBrowserUserDataDir(browserDef, { platform, homeDir, env = process.env }) {
   if (typeof browserDef.userDataDir === "string" && browserDef.userDataDir.trim()) {
     return browserDef.userDataDir.trim();
   }
   if (platform === "darwin" && Array.isArray(browserDef.macRelPath)) {
     return path.join(homeDir, ...browserDef.macRelPath);
+  }
+  if (platform === "win32" && Array.isArray(browserDef.winRelPath)) {
+    const localAppData =
+      (typeof env?.LOCALAPPDATA === "string" && env.LOCALAPPDATA.trim()) ||
+      path.join(homeDir, "AppData", "Local");
+    return path.join(localAppData, ...browserDef.winRelPath);
   }
   return "";
 }
@@ -212,11 +242,12 @@ function readJsonFileSafe(filePath, maxBytes = 16 * 1024 * 1024) {
 function discoverImportProfiles(deps = {}) {
   const platform = deps.platform ?? process.platform;
   const homeDir = deps.homeDir ?? os.homedir();
+  const env = deps.env ?? process.env;
   const browsers = buildSourceBrowserList(deps.sourceBrowsers);
   const profiles = [];
 
   for (const browser of browsers) {
-    const userDataDir = resolveBrowserUserDataDir(browser, { platform, homeDir });
+    const userDataDir = resolveBrowserUserDataDir(browser, { platform, homeDir, env });
     if (!userDataDir) continue;
     let rootStat;
     try {
@@ -304,6 +335,7 @@ function discoverImportProfiles(deps = {}) {
         avatarDataUrl,
         available,
         _profileDir: profileDir,
+        _userDataDir: userDataDir,
       });
     }
   }
@@ -341,9 +373,31 @@ function toPublicProfile(profile) {
   };
 }
 
-function copyFileWithSidecars(srcFile, destFile) {
-  fs.copyFileSync(srcFile, destFile);
-  fs.chmodSync(destFile, 0o600);
+function tryChmodSync(target, mode) {
+  try {
+    fs.chmodSync(target, mode);
+  } catch {
+    // POSIX permissions are ignored on Windows.
+  }
+}
+
+function copyFileWithSidecars(srcFile, destFile, browserName = "your browser") {
+  try {
+    fs.copyFileSync(srcFile, destFile);
+  } catch (err) {
+    if (
+      process.platform === "win32" &&
+      (err?.code === "EBUSY" || err?.code === "EPERM" || err?.code === "EACCES")
+    ) {
+      const locked = new Error(
+        `${browserName} is currently locking "${path.basename(srcFile)}". Close ${browserName} and try the import again.`,
+      );
+      locked.code = "browser_locked";
+      throw locked;
+    }
+    throw err;
+  }
+  tryChmodSync(destFile, 0o600);
   for (const suffix of ["-wal", "-shm", "-journal"]) {
     const sidecarSrc = `${srcFile}${suffix}`;
     try {
@@ -351,7 +405,7 @@ function copyFileWithSidecars(srcFile, destFile) {
       if (!st.isSymbolicLink() && st.isFile()) {
         const sidecarDest = `${destFile}${suffix}`;
         fs.copyFileSync(sidecarSrc, sidecarDest);
-        fs.chmodSync(sidecarDest, 0o600);
+        tryChmodSync(sidecarDest, 0o600);
       }
     } catch {
       // Sidecar is optional.
@@ -1521,12 +1575,14 @@ class BrowserProfileImporter {
     localPolicy = null,
     platform = process.platform,
     homeDir = os.homedir(),
+    env = process.env,
     tempBaseDir = os.tmpdir(),
     sourceBrowsers = null,
     safariDir = null,
     includeSafari = undefined,
     fsImpl = null,
     getSafeStoragePassword = null,
+    readWindowsMasterKey = null,
     onProgress = () => {},
     logError = () => {},
     now = () => new Date(),
@@ -1543,16 +1599,23 @@ class BrowserProfileImporter {
     this.platform = platform;
     this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.homeDir = homeDir;
+    this.env = env;
     this.tempBaseDir = tempBaseDir;
     this.sourceBrowsers = sourceBrowsers;
     this.safariDir = safariDir;
     this.includeSafari = includeSafari;
     this.fsImpl = fsImpl;
+    this._hasCustomSafeStorage = typeof getSafeStoragePassword === "function";
     this.getSafeStoragePassword =
       typeof getSafeStoragePassword === "function"
         ? getSafeStoragePassword
         : (service, account) =>
             readMacKeychainPassword(service, account, { platform: this.platform });
+    this.readWindowsMasterKey =
+      typeof readWindowsMasterKey === "function"
+        ? readWindowsMasterKey
+        : (localStatePath) =>
+            readWindowsChromiumMasterKey(localStatePath, { platform: this.platform });
     this.onProgress = typeof onProgress === "function" ? onProgress : () => {};
     this.logError = typeof logError === "function" ? logError : () => {};
     this.now = typeof now === "function" ? now : () => new Date();
@@ -1604,6 +1667,7 @@ class BrowserProfileImporter {
     const rawProfiles = discoverImportProfiles({
       platform: this.platform,
       homeDir: this.homeDir,
+      env: this.env,
       sourceBrowsers: this.sourceBrowsers,
       safariDir: this.safariDir,
       includeSafari: this.includeSafari,
@@ -1612,6 +1676,7 @@ class BrowserProfileImporter {
     return {
       supported:
         this.platform === "darwin" ||
+        this.platform === "win32" ||
         Boolean(this.sourceBrowsers) ||
         Boolean(this.safariDir),
       platform: this.platform,
@@ -1828,6 +1893,7 @@ class BrowserProfileImporter {
     const discovered = discoverImportProfiles({
       platform: this.platform,
       homeDir: this.homeDir,
+      env: this.env,
       sourceBrowsers: this.sourceBrowsers,
       safariDir: this.safariDir,
       includeSafari: this.includeSafari,
@@ -1868,7 +1934,7 @@ class BrowserProfileImporter {
       //    live browser SQLite locks never block or corrupt the source profile.
       this._emitProgress("copying", 8, "Copying selected profile files safely…");
       tempDir = fs.mkdtempSync(path.join(this.tempBaseDir, "ditto-browser-import-"));
-      fs.chmodSync(tempDir, 0o700);
+      tryChmodSync(tempDir, 0o700);
 
       const copied = {};
       let safariStaged = null;
@@ -1883,28 +1949,28 @@ class BrowserProfileImporter {
           const srcCookies = findCookiesDbPath(sourceProfile._profileDir);
           if (srcCookies) {
             copied.cookies = path.join(tempDir, "Cookies");
-            copyFileWithSidecars(srcCookies, copied.cookies);
+            copyFileWithSidecars(srcCookies, copied.cookies, sourceProfile.browserName);
           }
         }
         if (categories.bookmarks) {
           const srcBookmarks = resolveSafeRegularFile(sourceProfile._profileDir, "Bookmarks");
           if (srcBookmarks) {
             copied.bookmarks = path.join(tempDir, "Bookmarks");
-            copyFileWithSidecars(srcBookmarks, copied.bookmarks);
+            copyFileWithSidecars(srcBookmarks, copied.bookmarks, sourceProfile.browserName);
           }
         }
         if (categories.history) {
           const srcHistory = resolveSafeRegularFile(sourceProfile._profileDir, "History");
           if (srcHistory) {
             copied.history = path.join(tempDir, "History");
-            copyFileWithSidecars(srcHistory, copied.history);
+            copyFileWithSidecars(srcHistory, copied.history, sourceProfile.browserName);
           }
         }
         if (categories.passwords) {
           const srcLogins = resolveSafeRegularFile(sourceProfile._profileDir, "Login Data");
           if (srcLogins) {
             copied.passwords = path.join(tempDir, "Login Data");
-            copyFileWithSidecars(srcLogins, copied.passwords);
+            copyFileWithSidecars(srcLogins, copied.passwords, sourceProfile.browserName);
           }
         }
         if (categories.extensions) {
@@ -1913,50 +1979,70 @@ class BrowserProfileImporter {
             const srcPref = resolveSafeRegularFile(sourceProfile._profileDir, prefName);
             if (srcPref) {
               const dstPref = path.join(tempDir, prefName);
-              copyFileWithSidecars(srcPref, dstPref);
+              copyFileWithSidecars(srcPref, dstPref, sourceProfile.browserName);
               copied.prefs.push(dstPref);
             }
           }
         }
       }
 
-      // 2. Read macOS Keychain Safe Storage item(s) only when encrypted categories are selected.
+      // 2. Read OS encryption key(s) only when encrypted categories are selected.
+      const useWindowsDpapi = this.platform === "win32" && !this._hasCustomSafeStorage;
       const needsSourceKey = Boolean(copied.cookies || copied.passwords);
       if (needsSourceKey) {
-        this._emitProgress(
-          "keychain",
-          18,
-          `Reading "${sourceProfile.keychainService}" from macOS Keychain…`,
-        );
-        const sourcePassBuf = await this.getSafeStoragePassword(
-          sourceProfile.keychainService,
-          sourceProfile.keychainAccount,
-        );
-        try {
-          sourceKey = deriveChromiumAesKey(sourcePassBuf);
-        } finally {
-          zeroBuffer(sourcePassBuf);
-        }
+        if (useWindowsDpapi) {
+          this._emitProgress(
+            "keychain",
+            18,
+            `Unlocking ${sourceProfile.browserName} Windows DPAPI key…`,
+          );
+          const sourceLocalState = sourceProfile._userDataDir
+            ? resolveSafeRegularFile(sourceProfile._userDataDir, "Local State")
+            : null;
+          if (!sourceLocalState) {
+            const err = new Error(
+              `Could not find Local State for ${sourceProfile.browserName}. Open the browser once and try again.`,
+            );
+            err.code = "local_state_missing";
+            throw err;
+          }
+          sourceKey = await this.readWindowsMasterKey(sourceLocalState);
+        } else {
+          this._emitProgress(
+            "keychain",
+            18,
+            `Reading "${sourceProfile.keychainService}" from macOS Keychain…`,
+          );
+          const sourcePassBuf = await this.getSafeStoragePassword(
+            sourceProfile.keychainService,
+            sourceProfile.keychainAccount,
+          );
+          try {
+            sourceKey = deriveChromiumAesKey(sourcePassBuf);
+          } finally {
+            zeroBuffer(sourcePassBuf);
+          }
 
-        if (copied.passwords) {
-          this._throwIfRevoked();
-          const targetKeychain = resolveTargetBrowserKeychain(this.runtime, this.launchOptions);
-          if (targetKeychain.service === sourceProfile.keychainService) {
-            targetKey = Buffer.from(sourceKey);
-          } else {
-            this._emitProgress(
-              "keychain",
-              24,
-              `Reading "${targetKeychain.service}" for Ditto Browser…`,
-            );
-            const targetPassBuf = await this.getSafeStoragePassword(
-              targetKeychain.service,
-              targetKeychain.account,
-            );
-            try {
-              targetKey = deriveChromiumAesKey(targetPassBuf);
-            } finally {
-              zeroBuffer(targetPassBuf);
+          if (copied.passwords) {
+            this._throwIfRevoked();
+            const targetKeychain = resolveTargetBrowserKeychain(this.runtime, this.launchOptions);
+            if (targetKeychain.service === sourceProfile.keychainService) {
+              targetKey = Buffer.from(sourceKey);
+            } else {
+              this._emitProgress(
+                "keychain",
+                24,
+                `Reading "${targetKeychain.service}" for Ditto Browser…`,
+              );
+              const targetPassBuf = await this.getSafeStoragePassword(
+                targetKeychain.service,
+                targetKeychain.account,
+              );
+              try {
+                targetKey = deriveChromiumAesKey(targetPassBuf);
+              } finally {
+                zeroBuffer(targetPassBuf);
+              }
             }
           }
         }
@@ -1982,9 +2068,12 @@ class BrowserProfileImporter {
       //    SQLite schemas (meta.version + columns) before we merge rows into them.
       const targetHistoryPath = path.join(targetDefaultDir, "History");
       const targetLoginPath = path.join(targetDefaultDir, "Login Data");
+      const targetLocalStatePath = path.join(safeTargetProfileDir, "Local State");
       const needsProfileBootstrap =
         (hasStagedHistory && !fs.existsSync(targetHistoryPath)) ||
-        (Boolean(copied.passwords) && !fs.existsSync(targetLoginPath));
+        (Boolean(copied.passwords) &&
+          (!fs.existsSync(targetLoginPath) ||
+            (useWindowsDpapi && !fs.existsSync(targetLocalStatePath))));
 
       if (needsProfileBootstrap && !this.runtime.isRunning()) {
         this._emitProgress("preparing", 27, "Initializing Ditto Browser profile…");
@@ -1995,7 +2084,9 @@ class BrowserProfileImporter {
           while (Date.now() < deadline) {
             const histReady = !hasStagedHistory || fs.existsSync(targetHistoryPath);
             const loginReady = !copied.passwords || fs.existsSync(targetLoginPath);
-            if (histReady && loginReady) break;
+            const localStateReady =
+              !useWindowsDpapi || !copied.passwords || fs.existsSync(targetLocalStatePath);
+            if (histReady && loginReady && localStateReady) break;
             await new Promise((r) => setTimeout(r, 150));
           }
         }
@@ -2007,6 +2098,19 @@ class BrowserProfileImporter {
         this._emitProgress("preparing", 30, "Pausing Ditto Browser to merge profile data…");
         await this.runtime.close("browser_import");
         closedForOfflineMerge = true;
+      }
+
+      if (copied.passwords && useWindowsDpapi) {
+        this._throwIfRevoked();
+        const safeTargetLocalState = resolveSafeRegularFile(safeTargetProfileDir, "Local State");
+        if (!safeTargetLocalState) {
+          const err = new Error(
+            "Could not initialize Ditto Browser Local State for Windows password encryption.",
+          );
+          err.code = "local_state_missing";
+          throw err;
+        }
+        targetKey = await this.readWindowsMasterKey(safeTargetLocalState);
       }
 
       // 4. Bookmarks merge (idempotent).

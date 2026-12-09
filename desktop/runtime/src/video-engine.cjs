@@ -64,28 +64,42 @@ const DEPENDENCIES = Object.freeze({
 // A GUI app's PATH usually lacks Homebrew, uv and bun. Children get the same
 // search path so tools find their own helpers.
 function searchPath(env = process.env, home = os.homedir()) {
-  const extra = [
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    path.join(home, ".local", "bin"),
-    path.join(home, ".bun", "bin"),
-    "/usr/bin",
-    "/bin",
-  ];
-  const parts = String(env.PATH || "")
+  const extra =
+    process.platform === "win32"
+      ? [
+          env.APPDATA ? path.join(env.APPDATA, "npm") : "",
+          path.join(home, ".local", "bin"),
+          path.join(home, ".bun", "bin"),
+        ].filter(Boolean)
+      : [
+          "/opt/homebrew/bin",
+          "/usr/local/bin",
+          path.join(home, ".local", "bin"),
+          path.join(home, ".bun", "bin"),
+          "/usr/bin",
+          "/bin",
+        ];
+  const parts = String(env.PATH || env.Path || "")
     .split(path.delimiter)
     .filter(Boolean);
   return [...new Set([...parts, ...extra])].join(path.delimiter);
 }
 
 function which(bin, env = process.env, home = os.homedir()) {
+  const names =
+    process.platform === "win32" && !/\.(?:exe|cmd|bat)$/i.test(bin)
+      ? [`${bin}.exe`, `${bin}.cmd`, `${bin}.bat`, bin]
+      : [bin];
+  const accessMode = process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK;
   for (const dir of searchPath(env, home).split(path.delimiter)) {
-    const candidate = path.join(dir, bin);
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      if (fs.statSync(candidate).isFile()) return candidate;
-    } catch {
-      /* not here */
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      try {
+        fs.accessSync(candidate, accessMode);
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch {
+        /* not here */
+      }
     }
   }
   return null;
@@ -95,10 +109,11 @@ function which(bin, env = process.env, home = os.homedir()) {
 // checkout's engine works without a global install. Packaged apps have none.
 function devEngineBin(start = __dirname) {
   let dir = start;
+  const accessMode = process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK;
   for (let i = 0; i < 6; i++) {
     const candidate = path.join(dir, "packages", "video-engine", "bin", "video-engine");
     try {
-      fs.accessSync(candidate, fs.constants.X_OK);
+      fs.accessSync(candidate, accessMode);
       if (fs.statSync(candidate).isFile()) return candidate;
     } catch {
       /* not here */
@@ -111,7 +126,15 @@ function devEngineBin(start = __dirname) {
 }
 
 function chromiumInstalled(home = os.homedir()) {
-  const cache = path.join(home, "Library", "Caches", "ms-playwright");
+  const cache =
+    process.platform === "win32"
+      ? path.join(
+          process.env.LOCALAPPDATA || path.join(home, "AppData", "Local"),
+          "ms-playwright",
+        )
+      : process.platform === "darwin"
+        ? path.join(home, "Library", "Caches", "ms-playwright")
+        : path.join(home, ".cache", "ms-playwright");
   try {
     return fs.readdirSync(cache).some((entry) => /^chromium(_headless_shell)?-\d+$/.test(entry));
   } catch {

@@ -31,10 +31,10 @@ function createMockPopupWindow() {
       winEmitter.on(event, listener)
     },
     webContents: {
-      on: (event: string, listener: (...args: unknown[]) => void) => {
+      on: ((event: string, listener: (...args: unknown[]) => void) => {
         wcEmitter.on(event, listener)
         return wcEmitter as never
-      },
+      }) as Electron.WebContents["on"],
       getUserAgent: () =>
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/136.0.0.0 Electron/43.0.0 Ditto/3.268.0 Safari/537.36",
     },

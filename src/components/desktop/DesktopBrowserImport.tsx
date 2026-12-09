@@ -928,7 +928,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                   </label>
                 </div>
 
-                {/* Pre-prompt macOS Keychain explainer */}
+                {/* Pre-prompt OS credential explainer */}
                 <Show when={needsKeychainPrompt()}>
                   <div
                     class="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs text-foreground"
@@ -940,18 +940,29 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                         aria-hidden="true"
                       />
                       <span>
-                        {t(msg("macOS Keychain prompt: {{service}}"), {
-                          service: profile().keychainService,
-                        })}
+                        {discovery()?.platform === "win32"
+                          ? t(msg("Windows DPAPI decryption: {{browser}}"), {
+                              browser: profile().browserName,
+                            })
+                          : t(msg("macOS Keychain prompt: {{service}}"), {
+                              service: profile().keychainService,
+                            })}
                       </span>
                     </div>
                     <p class="mt-1 text-muted-foreground">
-                      {t(
-                        msg(
-                          'When you start the import, macOS will ask to allow Ditto to read "{{service}}" in your Keychain. Choose Allow for a one-time import (or Always Allow if you plan to re-import later). Decrypted cookies and passwords stay strictly on this Mac and are never sent to Ditto servers.'
-                        ),
-                        { service: profile().keychainService }
-                      )}
+                      {discovery()?.platform === "win32"
+                        ? t(
+                            msg(
+                              "Ditto decrypts {{browser}} cookies and saved passwords locally using your Windows user profile (DPAPI). Close {{browser}} first if it locks profile files. Decrypted data stays strictly on this computer and is never sent to Ditto servers."
+                            ),
+                            { browser: profile().browserName }
+                          )
+                        : t(
+                            msg(
+                              'When you start the import, macOS will ask to allow Ditto to read "{{service}}" in your Keychain. Choose Allow for a one-time import (or Always Allow if you plan to re-import later). Decrypted cookies and passwords stay strictly on this Mac and are never sent to Ditto servers.'
+                            ),
+                            { service: profile().keychainService }
+                          )}
                     </p>
                   </div>
                 </Show>

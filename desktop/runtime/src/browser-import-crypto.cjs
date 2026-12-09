@@ -2,10 +2,15 @@
 
 const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 
 const PBKDF2_SALT = Buffer.from("saltysalt", "utf8");
 const PBKDF2_ITERATIONS = 1003;
 const AES_KEY_BYTES = 16;
+const AES_256_KEY_BYTES = 32;
+const GCM_NONCE_BYTES = 12;
+const GCM_TAG_BYTES = 16;
+const DPAPI_PREFIX = Buffer.from("DPAPI", "ascii");
 const AES_IV = Buffer.alloc(16, 0x20); // 16 ASCII space bytes (macOS Chromium os_crypt)
 const PREFIX_V10 = Buffer.from("v10", "ascii");
 const PREFIX_V11 = Buffer.from("v11", "ascii");
@@ -200,12 +205,150 @@ function deriveChromiumAesKey(passwordInput) {
 }
 
 /**
- * Encrypts a UTF-8 string into macOS Chromium v10 AES-128-CBC format.
+ * Unprotects a Windows DPAPI CurrentUser blob into a raw Buffer without
+ * embedding secret bytes in process argv or error messages.
+ */
+async function unprotectWindowsDpapi(encryptedBuf, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  if (platform !== "win32") {
+    const err = new Error("Windows DPAPI decryption is only supported on Windows.");
+    err.code = "dpapi_unsupported_platform";
+    throw err;
+  }
+  if (!Buffer.isBuffer(encryptedBuf) || encryptedBuf.length === 0) {
+    const err = new Error("DPAPI payload must be a non-empty Buffer.");
+    err.code = "dpapi_invalid_payload";
+    throw err;
+  }
+  if (typeof deps.unprotectDpapi === "function") {
+    const out = await deps.unprotectDpapi(encryptedBuf);
+    if (!Buffer.isBuffer(out) || out.length === 0) {
+      const err = new Error("Windows DPAPI returned an empty key.");
+      err.code = "dpapi_failed";
+      throw err;
+    }
+    return out;
+  }
+
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.Security",
+    "$b64 = [Console]::In.ReadToEnd().Trim()",
+    "$raw = [Convert]::FromBase64String($b64)",
+    "$plain = [System.Security.Cryptography.ProtectedData]::Unprotect($raw, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
+    "[Console]::Out.Write([Convert]::ToBase64String($plain))",
+  ].join("; ");
+
+  const inputB64 = encryptedBuf.toString("base64");
+  const stdoutBuf = await new Promise((resolve, reject) => {
+    const child = execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", script],
+      {
+        encoding: "buffer",
+        timeout: deps.timeoutMs ?? KEYCHAIN_TIMEOUT_MS,
+        maxBuffer: 16 * 1024,
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          zeroBuffer(stdout);
+          zeroBuffer(stderr);
+          const outErr = new Error("Failed to unprotect Windows DPAPI browser key.");
+          outErr.code = "dpapi_failed";
+          reject(outErr);
+          return;
+        }
+        resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || ""));
+      },
+    );
+    child.stdin?.end(inputB64, "ascii");
+  });
+
+  try {
+    const clean = stripTrailingNewlines(stdoutBuf);
+    try {
+      const decoded = Buffer.from(clean.toString("ascii"), "base64");
+      if (decoded.length === 0) {
+        zeroBuffer(decoded);
+        const err = new Error("Windows DPAPI returned an empty key.");
+        err.code = "dpapi_failed";
+        throw err;
+      }
+      return decoded;
+    } finally {
+      zeroBuffer(clean);
+    }
+  } finally {
+    zeroBuffer(stdoutBuf);
+  }
+}
+
+/**
+ * Reads and unprotects the 32-byte AES-256-GCM master key from a Windows
+ * Chromium-family browser's `Local State` file (`os_crypt.encrypted_key`).
+ */
+async function readWindowsChromiumMasterKey(localStatePath, deps = {}) {
+  let rawJson;
+  try {
+    const stat = fs.lstatSync(localStatePath);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 16 * 1024 * 1024) {
+      const err = new Error("Browser Local State file is unavailable.");
+      err.code = "local_state_missing";
+      throw err;
+    }
+    rawJson = JSON.parse(fs.readFileSync(localStatePath, "utf8"));
+  } catch (err) {
+    if (err?.code === "local_state_missing") throw err;
+    const out = new Error("Could not read browser Local State file.");
+    out.code = "local_state_missing";
+    throw out;
+  }
+
+  const encoded = rawJson?.os_crypt?.encrypted_key;
+  if (typeof encoded !== "string" || !encoded.trim()) {
+    const err = new Error("Browser Local State is missing os_crypt.encrypted_key.");
+    err.code = "dpapi_key_missing";
+    throw err;
+  }
+
+  const decoded = Buffer.from(encoded.trim(), "base64");
+  try {
+    if (decoded.length <= DPAPI_PREFIX.length || !decoded.subarray(0, DPAPI_PREFIX.length).equals(DPAPI_PREFIX)) {
+      const err = new Error("Unsupported Windows Chromium encrypted_key prefix.");
+      err.code = "dpapi_invalid_key";
+      throw err;
+    }
+    const dpapiBlob = Buffer.from(decoded.subarray(DPAPI_PREFIX.length));
+    try {
+      const masterKey = await unprotectWindowsDpapi(dpapiBlob, deps);
+      if (masterKey.length !== AES_256_KEY_BYTES) {
+        zeroBuffer(masterKey);
+        const err = new Error("Windows Chromium master key has unexpected length.");
+        err.code = "dpapi_invalid_key";
+        throw err;
+      }
+      return masterKey;
+    } finally {
+      zeroBuffer(dpapiBlob);
+    }
+  } finally {
+    zeroBuffer(decoded);
+  }
+}
+
+/**
+ * Encrypts a UTF-8 string into Chromium v10 format:
+ * - 16-byte key: macOS AES-128-CBC (`v10` + ciphertext)
+ * - 32-byte key: Windows AES-256-GCM (`v10` + 12-byte nonce + ciphertext + 16-byte tag)
  * Pass `{ domainHashHost }` when generating Chrome 130+ (DB v24+) cookie fixtures.
  */
 function encryptChromiumV10Value(plaintext, keyBuf, options = {}) {
-  if (!Buffer.isBuffer(keyBuf) || keyBuf.length !== AES_KEY_BYTES) {
-    throw new Error("Chromium AES key must be a 16-byte Buffer.");
+  if (
+    !Buffer.isBuffer(keyBuf) ||
+    (keyBuf.length !== AES_KEY_BYTES && keyBuf.length !== AES_256_KEY_BYTES)
+  ) {
+    throw new Error("Chromium AES key must be a 16-byte or 32-byte Buffer.");
   }
   const valueBuf = Buffer.from(String(plaintext ?? ""), "utf8");
   let payload = valueBuf;
@@ -214,6 +357,16 @@ function encryptChromiumV10Value(plaintext, keyBuf, options = {}) {
     if (typeof options.domainHashHost === "string" && options.domainHashHost.length > 0) {
       hashBuf = sha256Buffer(options.domainHashHost);
       payload = Buffer.concat([hashBuf, valueBuf]);
+    }
+    if (keyBuf.length === AES_256_KEY_BYTES) {
+      const nonce =
+        Buffer.isBuffer(options.nonce) && options.nonce.length === GCM_NONCE_BYTES
+          ? options.nonce
+          : crypto.randomBytes(GCM_NONCE_BYTES);
+      const cipher = crypto.createCipheriv("aes-256-gcm", keyBuf, nonce);
+      const enc = Buffer.concat([cipher.update(payload), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      return Buffer.concat([PREFIX_V10, nonce, enc, tag]);
     }
     const cipher = crypto.createCipheriv("aes-128-cbc", keyBuf, AES_IV);
     const enc = Buffer.concat([cipher.update(payload), cipher.final()]);
@@ -250,10 +403,29 @@ function isPlausibleDecryptedUtf8(buf) {
 }
 
 function decryptRawV10Payload(ciphertext, keyBuf) {
-  if (!Buffer.isBuffer(keyBuf) || keyBuf.length !== AES_KEY_BYTES) {
-    const err = new Error("Chromium AES key must be a 16-byte Buffer.");
+  if (
+    !Buffer.isBuffer(keyBuf) ||
+    (keyBuf.length !== AES_KEY_BYTES && keyBuf.length !== AES_256_KEY_BYTES)
+  ) {
+    const err = new Error("Chromium AES key must be a 16-byte or 32-byte Buffer.");
     err.code = "invalid_key";
     throw err;
+  }
+  if (keyBuf.length === AES_256_KEY_BYTES) {
+    if (ciphertext.length < GCM_NONCE_BYTES + GCM_TAG_BYTES) {
+      return { ok: false, skipped: false, reason: "invalid_ciphertext_length" };
+    }
+    try {
+      const nonce = ciphertext.subarray(0, GCM_NONCE_BYTES);
+      const tag = ciphertext.subarray(ciphertext.length - GCM_TAG_BYTES);
+      const body = ciphertext.subarray(GCM_NONCE_BYTES, ciphertext.length - GCM_TAG_BYTES);
+      const decipher = crypto.createDecipheriv("aes-256-gcm", keyBuf, nonce);
+      decipher.setAuthTag(tag);
+      const plain = Buffer.concat([decipher.update(body), decipher.final()]);
+      return { ok: true, buffer: plain };
+    } catch {
+      return { ok: false, skipped: false, reason: "decryption_failed" };
+    }
   }
   if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) {
     return { ok: false, skipped: false, reason: "invalid_ciphertext_length" };
@@ -358,10 +530,13 @@ function decryptChromiumValue(encryptedInput, keyBuf, options = {}) {
 }
 
 module.exports = {
+  AES_256_KEY_BYTES,
   AES_IV,
   AES_KEY_BYTES,
   CHROME_DOMAIN_HASH_MIN_DB_VERSION,
   DOMAIN_HASH_BYTES,
+  GCM_NONCE_BYTES,
+  GCM_TAG_BYTES,
   PBKDF2_ITERATIONS,
   PBKDF2_SALT,
   decryptChromiumValue,
@@ -369,7 +544,9 @@ module.exports = {
   encryptChromiumV10Value,
   isPlausibleDecryptedUtf8,
   readMacKeychainPassword,
+  readWindowsChromiumMasterKey,
   sha256Buffer,
   sha256Hex,
+  unprotectWindowsDpapi,
   zeroBuffer,
 };

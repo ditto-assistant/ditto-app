@@ -144,6 +144,12 @@ export function buildDesktopMenuTemplate({
           click: onOpenDocs,
           label: "Ditto Docs",
         },
+        ...(!isMac && onCheckUpdates
+          ? [
+              { type: "separator" as const },
+              { label: "Check for Updates…", click: onCheckUpdates },
+            ]
+          : []),
       ],
     },
   ]

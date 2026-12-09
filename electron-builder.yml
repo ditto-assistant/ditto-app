@@ -4,6 +4,10 @@ executableName: Ditto
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 asar: true
 npmRebuild: false
+protocols:
+  - name: Ditto
+    schemes:
+      - ditto
 directories:
   output: release/desktop
 files:
@@ -21,10 +25,13 @@ extraResources:
     to: channel-sidecars
     filter:
       - ditto-discord-sidecar
+      - ditto-discord-sidecar.exe
       - ditto-telegram-sidecar
+      - ditto-telegram-sidecar.exe
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
       - ditto-harness.node
       - grok
+      - grok.exe
       # Computer Use (DITTO-1001, DITTO-3255). Local dev packs stay unsigned
       # (`mac.identity: null`); release builds (`scripts/stage-desktop-package.mjs
       # --release`) Developer ID sign, harden, notarize and staple the helper and
@@ -88,10 +95,22 @@ dmg:
       path: /Applications
 win:
   icon: public/icons/desktop/icon.ico
+  verifyUpdateCodeSignature: true
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
   target:
     - target: nsis
       arch:
         - x64
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ditto
+  uninstallDisplayName: Ditto
 linux:
   category: Utility
   icon: public/icons/desktop/icon.png

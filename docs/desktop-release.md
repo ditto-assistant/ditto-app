@@ -1,4 +1,4 @@
-# Desktop release (macOS)
+# Desktop release (macOS & Windows)
 
 The desktop app ships from this repository. The web app, PWA and Capacitor
 builds are unaffected: desktop code only runs inside Electron, behind the
@@ -172,12 +172,14 @@ Desktop Release** from `main` with `signed_update_qa=true` and a reviewed
 verify update consent, archive and signing checks, installation on quit,
 and reopening with the same test profile.
 
-Signed Apple-silicon macOS builds check the public repository's latest stable
-release and require a strictly newer version and the exact arm64 ZIP and
-metadata. Ditto asks before downloading; a verified update is staged for the
-next normal quit and reopen, without interrupting work. Staging, dev, Intel,
-Windows, Linux, web and mobile builds do not use this feed. A build that
-predates the updater cannot update itself and needs one manual upgrade.
+Signed Apple-silicon macOS builds (`Ditto-<version>-mac-arm64.zip` + `latest-mac.yml`)
+and signed Windows x64 builds (`Ditto-<version>-win-x64.exe` + `latest.yml`, via
+`NsisUpdater`) check the public repository's latest stable release and require a
+strictly newer version and the exact platform asset and metadata. Ditto asks before
+downloading; a verified update is staged for the next normal quit and reopen,
+without interrupting work. Staging, dev, Intel macOS, Linux, web and mobile builds
+do not use this feed. A build that predates the updater cannot update itself and
+needs one manual upgrade.
 
 If a release is faulty, publish a corrected, signed release with a **higher**
 version. Removing or replacing an asset is not a rollback for people who
@@ -189,18 +191,51 @@ publication, test a profile from the previously published version with the
 candidate and verify real drafts, sessions and local runtime/mirror migrations;
 record the result with the candidate tag and artifact hashes.
 
+## Windows builds, CI, and signing
+
+### Windows CI (`.github/workflows/desktop-windows.yml`)
+
+PRs touching desktop, Electron packaging, or native sidecar files run the
+`Desktop Windows CI` workflow on `windows-2022`. It compiles the Windows Go
+sidecars (`ditto-discord-sidecar.exe`, `ditto-telegram-sidecar.exe`,
+`ditto-security-key.exe`), builds the NSIS per-user installer
+(`Ditto-<version>-win-x64.exe`) from the immutable staging snapshot, generates
+`latest.yml` and `SHA256SUMS.txt`, runs `bun run test:desktop-windows-smoke`
+(ASAR layout, sidecars, `NsisUpdater` bundle, and bundled `Ditto.exe` launch),
+runs `bun run test:desktop-install-smoke` (silent NSIS install, launch, and
+uninstall), and uploads the installer as a workflow artifact.
+
+### Windows signing configuration
+
+`scripts/stage-desktop-package.mjs --release` supports two Windows signing
+modes (both stamp SHA-256 Authenticode signatures with RFC 3161 timestamps and
+require `DITTO_DESKTOP_REQUIRE_SIGNING=true` to fail closed if missing):
+
+| Mode                                    | Environment variables                                                                                                                                                                                      |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Azure Trusted Signing (recommended)** | `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME`, plus Azure SP credentials (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`) |
+| **PFX / EV certificate**                | `WIN_CSC_LINK` (or `CSC_LINK`), `WIN_CSC_KEY_PASSWORD`, optional `WIN_PUBLISHER_NAME`, `WIN_CERTIFICATE_SUBJECT_NAME`, `WIN_TIMESTAMP_URL`                                                                 |
+
+To build a Windows release artifact manually, dispatch **Actions → Desktop
+Release** with `platform=windows` (or `platform=all`).
+
 ## One-time owner setup
 
 Add these repository secrets to ditto-app:
 
-- `MAC_CSC_LINK`: `base64 -i DeveloperIDApplication.p12`
-- `MAC_CSC_KEY_PASSWORD`
-- `APPLE_API_KEY_P8`: the contents of the App Store Connect `.p8` key
-- `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
-- `DESKTOP_RELEASES_TOKEN`: a fine-grained token with Contents read/write on
-  `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and
-  rotate the repository secret before it expires.
+- **macOS**:
+  - `MAC_CSC_LINK`: `base64 -i DeveloperIDApplication.p12`
+  - `MAC_CSC_KEY_PASSWORD`
+  - `APPLE_API_KEY_P8`: the contents of the App Store Connect `.p8` key
+  - `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
+- **Windows** (configure either Azure Trusted Signing or PFX):
+  - Azure Trusted Signing: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` (secrets) and `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME` (variables)
+  - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and optional `WIN_PUBLISHER_NAME`, `WIN_TIMESTAMP_URL` (variables)
+- **Shared**:
+  - `DESKTOP_RELEASES_TOKEN`: a fine-grained token with Contents read/write on
+    `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and
+    rotate the repository secret before it expires.
 
 Not configured yet: the passkey platform-authenticator entitlement
-(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal builds
-(the native helpers are built for the host architecture), and Windows/Linux.
+(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal macOS builds
+(the native helpers are built for the host architecture), Windows ARM64, and Linux.

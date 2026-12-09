@@ -142,6 +142,27 @@ describe("buildDesktopMenuTemplate", () => {
         (item) => item.label === "Check for Updates…"
       )
     ).toBe(false)
+
+    const onCheckWinUpdates = vi.fn()
+    const winTemplate = buildDesktopMenuTemplate({
+      appName: "Ditto",
+      isMac: false,
+      isPackaged: true,
+      onCommand: vi.fn(),
+      onOpenDocs: vi.fn(),
+      onCheckUpdates: onCheckWinUpdates,
+    })
+    child(winTemplate, "Help", "Check for Updates…").click?.(
+      undefined as never,
+      undefined,
+      undefined as never
+    )
+    expect(onCheckWinUpdates).toHaveBeenCalledOnce()
+    expect(
+      submenu(topLevel(buildMenu({ isMac: false }).template, "Help")).some(
+        (item) => item.label === "Check for Updates…"
+      )
+    ).toBe(false)
   })
 
   it("keeps expected edit, window, and help menu affordances", () => {

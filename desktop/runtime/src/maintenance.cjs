@@ -16,15 +16,19 @@ const NAMES = {
   cursor: "Cursor Agent",
   grok: "Grok",
 };
-const processEnv = () => ({
-  ...process.env,
-  PATH: [
-    path.join(os.homedir(), ".local/bin"),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    process.env.PATH || "",
-  ].join(":"),
-});
+const processEnv = () => {
+  const extraDirs =
+    process.platform === "win32"
+      ? [
+          process.env.APPDATA ? path.join(process.env.APPDATA, "npm") : "",
+          path.join(os.homedir(), ".local", "bin"),
+        ].filter(Boolean)
+      : [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  return {
+    ...process.env,
+    PATH: [...extraDirs, process.env.PATH || ""].filter(Boolean).join(path.delimiter),
+  };
+};
 
 // Resolve ownership from the executable's real path. Never replace a vendor
 // app's bundled binary or turn an unknown installation into an npm install.
@@ -33,26 +37,31 @@ function updatePlan(provider, binary) {
   if (provider === "pi")
     return { supported: false, detail: "Ditto Code updates with Ditto Desktop." };
   if (!binary || !fs.existsSync(binary))
-    return { supported: false, detail: "Not installed on this Mac." };
+    return {
+      supported: false,
+      detail:
+        process.platform === "darwin" ? "Not installed on this Mac." : "Not installed on this computer.",
+    };
   const real = fs.realpathSync(binary);
+  const realPosix = real.replaceAll("\\", "/");
   if (
     real.startsWith(path.resolve(__dirname, "..") + path.sep) ||
-    real.includes("/channel-sidecars/")
+    realPosix.includes("/channel-sidecars/")
   ) {
     return { supported: false, detail: "This engine updates with Ditto Desktop." };
   }
-  if (real.includes(".app/Contents/"))
+  if (realPosix.includes(".app/Contents/"))
     return { supported: false, detail: "Update the app that installed this engine." };
   const pkg = PACKAGES[provider];
   if (pkg) {
     const segment = `/lib/node_modules/${pkg}/`;
-    const at = real.lastIndexOf(segment);
-    if (at > 0 && !real.slice(0, at).includes("/node_modules/")) {
+    const at = realPosix.lastIndexOf(segment);
+    if (at > 0 && !realPosix.slice(0, at).includes("/node_modules/")) {
       const prefix = real.slice(0, at);
-      const npm = path.join(prefix, "bin/npm");
+      const npm = path.join(prefix, "bin", "npm");
       try {
         const manifest = JSON.parse(
-          fs.readFileSync(path.join(prefix, "lib/node_modules", pkg, "package.json"), "utf8"),
+          fs.readFileSync(path.join(prefix, "lib", "node_modules", pkg, "package.json"), "utf8"),
         );
         if (manifest.name === pkg && fs.existsSync(npm))
           return {
@@ -66,9 +75,33 @@ function updatePlan(provider, binary) {
         /* Ownership must be verifiable. */
       }
     }
+    if (process.platform === "win32") {
+      const winSegment = `/node_modules/${pkg}/`;
+      const winAt = realPosix.lastIndexOf(winSegment);
+      if (winAt > 0 && !realPosix.slice(0, winAt).includes("/node_modules/")) {
+        const prefix = real.slice(0, winAt);
+        const npmCmd = path.join(prefix, "npm.cmd");
+        try {
+          const manifest = JSON.parse(
+            fs.readFileSync(path.join(prefix, "node_modules", pkg, "package.json"), "utf8"),
+          );
+          if (manifest.name === pkg && fs.existsSync(npmCmd)) {
+            return {
+              supported: true,
+              detail: "Managed by npm.",
+              executable: npmCmd,
+              args: ["install", "-g", "--prefix", prefix, `--allow-scripts=${pkg}`, `${pkg}@latest`],
+              lock: `npm:${prefix}`,
+            };
+          }
+        } catch {
+          /* Ownership must be verifiable. */
+        }
+      }
+    }
   }
   const brew = /^(\/opt\/homebrew|\/usr\/local)\/(Cellar|Caskroom)\/([a-z0-9@._-]+)\/[^/]+\//.exec(
-    real,
+    realPosix,
   );
   if (brew && fs.existsSync(path.join(brew[1], "bin/brew")))
     return {
@@ -79,12 +112,12 @@ function updatePlan(provider, binary) {
       lock: `brew:${brew[1]}`,
     };
   const home = os.homedir();
+  const cursorVersions = path.join(home, ".local", "share", "cursor-agent", "versions") + path.sep;
+  const claudeVersions = path.join(home, ".local", "share", "claude", "versions") + path.sep;
   if (
-    (provider === "cursor" &&
-      real.startsWith(path.join(home, ".local/share/cursor-agent/versions") + "/")) ||
-    (provider === "claude" &&
-      real.startsWith(path.join(home, ".local/share/claude/versions") + "/")) ||
-    (provider === "codex" && real.includes("/packages/standalone/"))
+    (provider === "cursor" && real.startsWith(cursorVersions)) ||
+    (provider === "claude" && real.startsWith(claudeVersions)) ||
+    (provider === "codex" && realPosix.includes("/packages/standalone/"))
   ) {
     return {
       supported: true,

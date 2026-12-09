@@ -418,7 +418,9 @@ export class XLocalAuthManager {
     if (nextRequirePresence && !this.safeCanPromptUserPresence()) {
       throw new XLocalAuthError(
         "user_presence_unavailable",
-        "Hardware-backed user presence (Touch ID) is not available on this device."
+        process.platform === "darwin"
+          ? "Hardware-backed user presence (Touch ID) is not available on this device."
+          : "Hardware-backed user presence is not available on this device."
       )
     }
 

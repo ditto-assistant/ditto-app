@@ -10,7 +10,7 @@ const mockState = vi.hoisted(() => {
   >()
   const appListeners = new Map<string, ((...args: unknown[]) => void)[]>()
   let userDataDir = ""
-  const subscribeWorkspaceNotification = vi.fn(() => 77)
+  const subscribeWorkspaceNotification = vi.fn((..._args: unknown[]) => 77)
   const unsubscribeWorkspaceNotification = vi.fn()
   const appQuit = vi.fn()
   return {

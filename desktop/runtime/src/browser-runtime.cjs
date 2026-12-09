@@ -1,6 +1,6 @@
 "use strict";
 
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -20,12 +20,23 @@ const READY_TIMEOUT_MS = 15_000;
 const SYNC_DISCLOSURE =
   "Google sign-in and Chrome Sync are optional inside Ditto's browser profile. Sync stays off unless you turn it on in Chrome; if enabled, Chrome syncs bookmarks/passwords to your Google Account and revoking this Mac wipes only the local profile folder.";
 
-function defaultDittoProfileDir(platform = process.platform, homeDir = os.homedir(), userDataDir = "") {
+function defaultDittoProfileDir(
+  platform = process.platform,
+  homeDir = os.homedir(),
+  userDataDir = "",
+  env = process.env,
+) {
   if (platform === "darwin") {
     return path.join(homeDir, "Library", "Application Support", "Ditto", DEFAULT_PROFILE_DIRNAME);
   }
   if (userDataDir) {
     return path.join(userDataDir, DEFAULT_PROFILE_DIRNAME);
+  }
+  if (platform === "win32") {
+    const appData =
+      (typeof env?.APPDATA === "string" && env.APPDATA.trim()) ||
+      path.join(homeDir, "AppData", "Roaming");
+    return path.join(appData, "Ditto", DEFAULT_PROFILE_DIRNAME);
   }
   return path.join(homeDir, ".ditto", DEFAULT_PROFILE_DIRNAME);
 }
@@ -112,7 +123,11 @@ async function ensureSafeProfileDir(profileDir) {
   const realParent = await fsp.realpath(parent);
   const realProfile = await fsp.realpath(resolved);
   const expected = path.join(realParent, path.basename(resolved));
-  if (realProfile !== expected) {
+  const matches =
+    process.platform === "win32"
+      ? realProfile.toLowerCase() === expected.toLowerCase()
+      : realProfile === expected;
+  if (!matches) {
     throw new Error(`Refusing symlinked browser profile path: ${resolved}`);
   }
   return realProfile;
@@ -202,6 +217,18 @@ function waitForExit(child, timeoutMs) {
  */
 function signalSpawnedTree(child, signal, detached) {
   if (!child || typeof child.pid !== "number" || child.pid <= 1) return;
+  if (process.platform === "win32" && signal === "SIGKILL") {
+    try {
+      execFile(
+        "taskkill",
+        ["/PID", String(child.pid), "/T", "/F"],
+        { windowsHide: true, timeout: 3_000 },
+        () => {},
+      );
+    } catch {
+      // Fall through to child.kill().
+    }
+  }
   if (detached && process.platform !== "win32") {
     try {
       process.kill(-child.pid, signal);

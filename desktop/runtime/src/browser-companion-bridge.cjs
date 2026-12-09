@@ -1,5 +1,6 @@
 "use strict";
 
+const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -53,6 +54,21 @@ function safeLstat(filePath) {
   }
 }
 
+const WINDOWS_NATIVE_MESSAGING_REG_KEYS = Object.freeze([
+  `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\Vivaldi\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+]);
+
+function execReg(args, execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl("reg.exe", args, { windowsHide: true, timeout: 5_000 }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
 function writeFileAtomic(filePath, content, mode = 0o600) {
   const existing = safeLstat(filePath);
   if (existing && existing.isSymbolicLink()) {
@@ -60,7 +76,11 @@ function writeFileAtomic(filePath, content, mode = 0o600) {
   }
   const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(tmp, content, { mode });
-  fs.chmodSync(tmp, mode);
+  try {
+    fs.chmodSync(tmp, mode);
+  } catch {
+    // POSIX permissions ignored on Windows.
+  }
   fs.renameSync(tmp, filePath);
 }
 
@@ -82,7 +102,12 @@ function ensureSafeDirSync(dirPath) {
   }
   const realParent = fs.realpathSync(path.dirname(resolved));
   const realDir = fs.realpathSync(resolved);
-  if (realDir !== path.join(realParent, path.basename(resolved))) {
+  const expected = path.join(realParent, path.basename(resolved));
+  const matches =
+    process.platform === "win32"
+      ? realDir.toLowerCase() === expected.toLowerCase()
+      : realDir === expected;
+  if (!matches) {
     throw new Error(`Refusing symlinked directory path: ${resolved}`);
   }
   return realDir;
@@ -945,11 +970,13 @@ class BrowserCompanionBridge {
 
     const launcherPath = path.join(companionDir, HOST_LAUNCHER_FILENAME);
     if (process.platform === "win32") {
+      const escapeCmd = (v) => String(v).replaceAll("%", "%%");
       const lines = [
         "@echo off",
+        "setlocal",
         ...(this.isElectron ? ["set ELECTRON_RUN_AS_NODE=1"] : []),
-        `set "DITTO_COMPANION_CONFIG=${hostConfigPath}"`,
-        `"${this.execPath}" "${hostScriptDest}" %*`,
+        `set "DITTO_COMPANION_CONFIG=${escapeCmd(hostConfigPath)}"`,
+        `"${escapeCmd(this.execPath)}" "${escapeCmd(hostScriptDest)}" %*`,
       ];
       writeFileAtomic(launcherPath, `${lines.join("\r\n")}\r\n`, 0o700);
     } else {
@@ -974,6 +1001,15 @@ class BrowserCompanionBridge {
     };
     writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
 
+    // On Windows, Chromium browsers look up Native Messaging hosts via HKCU Registry keys.
+    if (process.platform === "win32") {
+      await Promise.all(
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map((regKey) =>
+          execReg(["add", regKey, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"]),
+        ),
+      );
+    }
+
     this.runtime.registerExtensionBridge?.(this);
     this._invalidateProfileCache();
     this._recordAudit("local_browser_companion_register", "succeeded", {
@@ -993,6 +1029,13 @@ class BrowserCompanionBridge {
     const manifestStat = safeLstat(manifestPath);
     if (manifestStat && !manifestStat.isSymbolicLink()) {
       await fsp.rm(manifestPath, { force: true }).catch(() => {});
+    }
+    if (process.platform === "win32") {
+      await Promise.all(
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map((regKey) =>
+          execReg(["delete", regKey, "/f"]),
+        ),
+      );
     }
 
     await this._closeSocketServer();
