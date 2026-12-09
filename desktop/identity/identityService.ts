@@ -371,7 +371,6 @@ export class DesktopIdentity {
       throw new IdentityError("Invalid Ditto account.")
     if (uid === this.active) return this.status()
     const previousUid = this.active
-    const previousHasActivatedOnce = this.hasActivatedOnce
     const preserveOnColdStart =
       !this.hasActivatedOnce &&
       previousUid === null &&
@@ -396,8 +395,8 @@ export class DesktopIdentity {
         await this.deps.onAccountActivated?.(uid)
       }
     } catch (error) {
-      this.active = previousUid
-      this.hasActivatedOnce = previousHasActivatedOnce
+      this.active = null
+      this.hasActivatedOnce = true
       throw error
     }
     if (uid && this.deps.vault.hasKey(uid)) {
@@ -466,7 +465,11 @@ export class DesktopIdentity {
       const tailnet = this.deps.vault.readSettings(uid).tailnet
       await this.stopAccountServices()
       await this.notifyAccountSwitch()
-      await this.deps.onAccountSignedOut?.(uid)
+      try {
+        await this.deps.onAccountSignedOut?.(uid)
+      } catch {
+        // The hook handles its own logging; sign-out must continue if it fails.
+      }
       if (tailnet?.enrolled)
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null

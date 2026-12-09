@@ -2249,6 +2249,19 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
           e.data?.reconnectRequired === true,
       ),
     );
+    // Canceling a reconnect emits the same invalidated status (connected: false, reconnectRequired: true).
+    const eventsBeforeCancel = events.length;
+    const cancelResult = await channels.googleMessages.cancelLogin();
+    assert.equal(cancelResult.connected, false);
+    assert.equal(cancelResult.reconnectRequired, true);
+    const cancelEvent = events
+      .slice(eventsBeforeCancel)
+      .find(
+        (e) => e.service === "googlemessages" && e.event === "connection.status",
+      );
+    assert.ok(cancelEvent);
+    assert.equal(cancelEvent.data?.connected, false);
+    assert.equal(cancelEvent.data?.reconnectRequired, true);
     assert.equal((await channels.status("discord")).connected, true);
     assert.equal((await channels.status("telegram")).connected, true);
 

@@ -1110,11 +1110,12 @@ class GoogleMessagesChannel {
 
   async cancelLogin() {
     this.abortPendingLogin()
+    const status = await this.status()
     this.onEvent({
       event: "connection.status",
-      data: { connected: Boolean(this.readSavedSession()), loginPending: false },
+      data: status,
     })
-    return this.status()
+    return status
   }
 
   async logout() {

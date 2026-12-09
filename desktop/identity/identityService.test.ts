@@ -408,4 +408,53 @@ describe("DesktopIdentity session persistence hooks", () => {
       dir.remove()
     }
   })
+
+  it("completes sign-out cleanup when onAccountSignedOut rejects and leaves identity signed out if activation hook rejects", async () => {
+    const dir = tempDir("ditto-identity-")
+    try {
+      let rejectActivation = false
+      const h = harness({
+        dir: dir.path,
+        onAccountActivated: async () => {
+          if (rejectActivation) throw new Error("activation hook failed")
+        },
+        onAccountSignedOut: async () => {
+          throw new Error("sign-out hook failed")
+        },
+      })
+      h.vault.saveKey("uid-a", KEY_A, "https://api.heyditto.test")
+      h.vault.saveKey("uid-b", KEY_B, "https://api.heyditto.test")
+
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      await h.identity.dispatch("devices.start", [])
+
+      // If switching to uid-b fails in onAccountActivated after stopping uid-a's services,
+      // identity stays signed out instead of claiming uid-a is still active.
+      rejectActivation = true
+      await expect(
+        h.identity.dispatch("account.set-active", ["uid-b"])
+      ).rejects.toThrow(/activation hook failed/)
+      expect(await h.identity.dispatch("account.status", [])).toMatchObject({
+        account: "none",
+      })
+      expect(h.devices[0].stopped).toBe(1)
+
+      // Retry activation succeeds once hook recovers.
+      rejectActivation = false
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      expect(await h.identity.dispatch("account.status", [])).toMatchObject({
+        account: "signed-in",
+        linked: true,
+      })
+
+      // Even if onAccountSignedOut rejects, signOut still clears active account and vault key.
+      const afterSignOut = await h.identity.dispatch("account.sign-out", [
+        "uid-a",
+      ])
+      expect(afterSignOut).toMatchObject({ account: "none", linked: false })
+      expect(h.vault.readKey("uid-a")).toBeNull()
+    } finally {
+      dir.remove()
+    }
+  })
 })
