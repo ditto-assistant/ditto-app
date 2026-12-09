@@ -684,10 +684,15 @@ class ChannelRelay {
             `${conv.title || ""} ${conv.guildName || ""} ${conv.topic || ""}`.toLowerCase()
           return hay.includes(query)
         })
+        const offset =
+          Number.isSafeInteger(params.offset) && params.offset >= 0
+            ? Math.min(params.offset, filtered.length)
+            : 0
+        const page = filtered.slice(offset, offset + limit)
         return {
           service,
           accountId: target.accountId,
-          conversations: filtered.slice(0, limit).map((conv) => ({
+          conversations: page.map((conv) => ({
             id: conv.id,
             title: conv.title,
             kind: conv.kind,
@@ -697,6 +702,8 @@ class ChannelRelay {
             latestMessageAt: conv.latestMessageAt || "",
           })),
           total: filtered.length,
+          offset,
+          hasMore: offset + page.length < filtered.length,
         }
       }
       case "read_messages": {

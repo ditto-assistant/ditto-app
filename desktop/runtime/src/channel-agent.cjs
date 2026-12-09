@@ -162,10 +162,15 @@ async function startChannelAgent({
             const hay = `${conv.title || ""} ${conv.guildName || ""} ${conv.topic || ""}`.toLowerCase()
             return hay.includes(query)
           })
+          const offset =
+            Number.isSafeInteger(input.offset) && input.offset >= 0
+              ? Math.min(input.offset, filtered.length)
+              : 0
+          const page = filtered.slice(offset, offset + limit)
           result = {
             service,
             accountId: target.accountId,
-            conversations: filtered.slice(0, limit).map((conv) => ({
+            conversations: page.map((conv) => ({
               id: conv.id,
               title: conv.title,
               kind: conv.kind,
@@ -175,6 +180,8 @@ async function startChannelAgent({
               latestMessageAt: conv.latestMessageAt || "",
             })),
             total: filtered.length,
+            offset,
+            hasMore: offset + page.length < filtered.length,
           }
           break
         }
