@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   // The schedule (automation) writes, and the hook options they were made with.
   createSchedule: vi.fn(),
   updateSchedule: vi.fn(),
+  deleteSchedule: vi.fn(),
   scheduleHookOptions: [] as unknown[],
   // The person's tool catalog (undefined: not loaded).
   toolCatalog: undefined as { name: string }[] | undefined,
@@ -84,29 +85,29 @@ vi.mock("@/hooks/useRecipes", () => ({
     return { isPending: false, mutate: state.promote }
   },
 }))
-vi.mock("@/hooks/useAutomations", () => {
-  const mutation = () => ({ isPending: false, mutate: vi.fn() })
-  return {
-    useCreateAutomation: (opts: unknown) => {
-      state.scheduleHookOptions.push(opts)
-      return { isPending: false, mutate: state.createSchedule }
+vi.mock("@/hooks/useAutomations", () => ({
+  useCreateAutomation: (opts: unknown) => {
+    state.scheduleHookOptions.push(opts)
+    return { isPending: false, mutate: state.createSchedule }
+  },
+  useUpdateAutomation: () => ({
+    isPending: false,
+    mutate: state.updateSchedule,
+  }),
+  useDeleteAutomation: () => ({
+    isPending: false,
+    mutate: state.deleteSchedule,
+  }),
+  useAutomationTools: () => ({
+    get isSuccess() {
+      return !!state.toolCatalog
     },
-    useUpdateAutomation: () => ({
-      isPending: false,
-      mutate: state.updateSchedule,
-    }),
-    useDeleteAutomation: mutation,
-    useAutomationTools: () => ({
-      get isSuccess() {
-        return !!state.toolCatalog
-      },
-      dataUpdatedAt: 1,
-      get data() {
-        return state.toolCatalog ? { tools: state.toolCatalog } : undefined
-      },
-    }),
-  }
-})
+    dataUpdatedAt: 1,
+    get data() {
+      return state.toolCatalog ? { tools: state.toolCatalog } : undefined
+    },
+  }),
+}))
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
@@ -156,6 +157,7 @@ beforeEach(() => {
   state.copied = []
   state.createSchedule.mockReset().mockResolvedValue({ id: "schedule-1" })
   state.updateSchedule.mockReset().mockResolvedValue({ id: "schedule-1" })
+  state.deleteSchedule.mockReset().mockResolvedValue(undefined)
   state.scheduleHookOptions = []
   state.toolCatalog = undefined
   state.track.mockReset()
@@ -3082,5 +3084,54 @@ describe("bounded schedule run limits", () => {
         }),
       })
     )
+  })
+
+  it("deletes the schedule before updating the workflow when switching to manual with an unset required input", async () => {
+    const order: string[] = []
+    state.deleteSchedule.mockReset()
+    state.deleteSchedule.mockImplementation(async () => {
+      order.push("deleteSchedule")
+    })
+    state.promote.mockReset()
+    state.promote.mockImplementation(async () => {
+      order.push("updateRecipe")
+      return { id: "recipe-sched-1", kgId: "" }
+    })
+
+    render(() => (
+      <WorkflowEditor
+        existing={{
+          recipeId: "recipe-sched-1",
+          automationId: "auto-sched-1",
+          keepAutomation: {
+            name: "Daily brief",
+            executionMode: "recipe",
+            recipeId: "recipe-sched-1",
+            triggerType: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+          },
+        }}
+        seedName="Daily brief"
+        seedSteps={[{ type: "agentic", goal: "Summarize {{inputs.topic}}" }]}
+        seedInputs={[
+          {
+            name: "topic",
+            type: "string",
+            required: true,
+            description: "Topic to summarize",
+          },
+        ]}
+        seedSchedule={{ runMode: "manual" }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() =>
+      expect(order).toEqual(["deleteSchedule", "updateRecipe"])
+    )
+    expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
+    expect(state.deleteSchedule).toHaveBeenCalledWith("auto-sched-1")
   })
 })

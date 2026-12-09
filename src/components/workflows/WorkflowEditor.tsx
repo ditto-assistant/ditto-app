@@ -1930,6 +1930,20 @@ export const WorkflowEditor: Component<{
       // 1. The steps always live in a recipe. Reuse the workflow this review
       // already created, the autosaved draft row, or the existing recipe, and
       // promote/update it; otherwise create fresh.
+      // When switching an existing scheduled workflow to manual while removing
+      // defaults on required inputs, clear the schedule first so the backend
+      // required-input validation on active schedules accepts the update.
+      let scheduleDeletedBeforeUpdate = false
+      if (
+        plan.automation === "delete" &&
+        props.existing?.automationId &&
+        missingUsualValues(spec.inputSchema).length > 0
+      ) {
+        setSavePhase("schedule")
+        await deleteAutomation.mutate(props.existing.automationId)
+        scheduleDeletedBeforeUpdate = true
+        if (disposed || user()?.uid !== editorUserID) return
+      }
       const existingId =
         props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
       if (disposed || user()?.uid !== editorUserID) return
@@ -1944,7 +1958,7 @@ export const WorkflowEditor: Component<{
       } else {
         const saved = await createRecipe.mutate({ ...spec, idempotencyKey })
         recipeId = saved.id
-        if (typeof saved.kgId === "string") recipeKgId = saved.kgId
+        if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
@@ -1965,8 +1979,11 @@ export const WorkflowEditor: Component<{
       }
       // 2. Reconcile the schedule (an automation that triggers the recipe).
       if (disposed || user()?.uid !== editorUserID) return
-      if (plan.automation !== "none") setSavePhase("schedule")
-      let automationId = props.existing?.automationId
+      if (plan.automation !== "none" && !scheduleDeletedBeforeUpdate)
+        setSavePhase("schedule")
+      let automationId = scheduleDeletedBeforeUpdate
+        ? undefined
+        : props.existing?.automationId
       try {
         if (
           (plan.automation === "create" || plan.automation === "update") &&
@@ -1995,7 +2012,9 @@ export const WorkflowEditor: Component<{
             })
             break
           case "delete":
-            await deleteAutomation.mutate(props.existing!.automationId!)
+            if (!scheduleDeletedBeforeUpdate) {
+              await deleteAutomation.mutate(props.existing!.automationId!)
+            }
             automationId = undefined
             break
         }
