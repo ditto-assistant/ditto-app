@@ -448,6 +448,7 @@ export class InstagramWriteService {
 
   private readonly inFlightProposals = new Set<string>()
   private readonly publishingScheduleIds = new Set<string>()
+  private readonly persistenceBlockedIds = new Set<string>()
   private readonly userPickedPaths = new Set<string>()
   private nextTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -512,38 +513,57 @@ export class InstagramWriteService {
     if (this.disposed) return
     const nowMs = this.now()
     let changed = false
+    let hadPersistenceFailure = false
     for (const rec of this.scheduleStore.list()) {
       if (rec.status === "publishing") {
         // App quit/crashed mid-publish; mark uncertain (NOT one-click retriable)
         // so the user checks Instagram before attempting another post.
-        this.scheduleStore.upsert({
-          ...rec,
-          status: "uncertain",
-          updatedAt: new Date(nowMs).toISOString(),
-          errorMessage:
-            "Ditto Desktop closed while publishing this scheduled post. Check Instagram before retrying — it may already be published.",
-        })
-        changed = true
+        try {
+          this.scheduleStore.upsert({
+            ...rec,
+            status: "uncertain",
+            updatedAt: new Date(nowMs).toISOString(),
+            errorMessage:
+              "Ditto Desktop closed while publishing this scheduled post. Check Instagram before retrying — it may already be published.",
+          })
+          changed = true
+        } catch (persistErr) {
+          hadPersistenceFailure = true
+          this.persistenceBlockedIds.add(rec.id)
+          this.logError(
+            `Failed to persist startup recovery for Instagram post ${rec.id}`,
+            persistErr
+          )
+        }
         continue
       }
       if (rec.status !== "scheduled") continue
       const dueMs = Date.parse(rec.scheduledFor)
       if (!Number.isFinite(dueMs)) continue
       if (nowMs - dueMs > MISSED_GRACE_WINDOW_MS) {
-        this.scheduleStore.upsert({
-          ...rec,
-          status: "missed",
-          updatedAt: new Date(nowMs).toISOString(),
-          errorMessage:
-            "Scheduled time passed while Ditto Desktop was closed. Click Publish now or Cancel.",
-        })
-        changed = true
+        try {
+          this.scheduleStore.upsert({
+            ...rec,
+            status: "missed",
+            updatedAt: new Date(nowMs).toISOString(),
+            errorMessage:
+              "Scheduled time passed while Ditto Desktop was closed. Click Publish now or Cancel.",
+          })
+          changed = true
+        } catch (persistErr) {
+          hadPersistenceFailure = true
+          this.persistenceBlockedIds.add(rec.id)
+          this.logError(
+            `Failed to persist missed status for Instagram post ${rec.id}`,
+            persistErr
+          )
+        }
       }
     }
     if (changed) {
       this.emitScheduleChange()
     }
-    this.armNextTimer()
+    this.armNextTimer(hadPersistenceFailure ? 60_000 : 0)
   }
 
   stopScheduler(): void {
@@ -562,6 +582,7 @@ export class InstagramWriteService {
     this.sessionGeneration += 1
     this.stopScheduler()
     this.scheduleStore.clearAll()
+    this.persistenceBlockedIds.clear()
     this.userPickedPaths.clear()
     this.emitScheduleChange()
   }
@@ -599,7 +620,7 @@ export class InstagramWriteService {
     }
   }
 
-  private armNextTimer(): void {
+  private armNextTimer(minDelayMs = 0): void {
     this.stopScheduler()
     if (this.disposed || !this.featureEnabled || this.authManager.isStopped()) {
       return
@@ -607,7 +628,8 @@ export class InstagramWriteService {
     const nowMs = this.now()
     let earliestDue: number | null = null
     for (const rec of this.scheduleStore.list()) {
-      if (rec.status !== "scheduled") continue
+      if (rec.status !== "scheduled" || this.persistenceBlockedIds.has(rec.id))
+        continue
       const dueMs = Date.parse(rec.scheduledFor)
       if (!Number.isFinite(dueMs)) continue
       if (earliestDue === null || dueMs < earliestDue) {
@@ -616,12 +638,15 @@ export class InstagramWriteService {
     }
     if (earliestDue === null) return
     const delayMs = Math.max(
-      0,
+      minDelayMs,
       Math.min(earliestDue - nowMs, MAX_TIMEOUT_CHUNK_MS)
     )
     this.nextTimer = setTimeout(() => {
       this.nextTimer = null
-      void this.runDueScheduledPosts()
+      void this.runDueScheduledPosts().catch((err) => {
+        this.logError("Scheduled Instagram timer tick failed", err)
+        this.armNextTimer(60_000)
+      })
     }, delayMs)
     this.nextTimer.unref?.()
   }
@@ -637,14 +662,32 @@ export class InstagramWriteService {
         (rec) =>
           rec.status === "scheduled" &&
           Date.parse(rec.scheduledFor) <= nowMs &&
-          !this.publishingScheduleIds.has(rec.id)
+          !this.publishingScheduleIds.has(rec.id) &&
+          !this.persistenceBlockedIds.has(rec.id)
       )
-    for (const rec of due) {
-      if (this.disposed || !this.featureEnabled || this.authManager.isStopped())
-        break
-      await this.executeScheduledRecord(rec, { isManualTrigger: false })
+    let hadError = false
+    try {
+      for (const rec of due) {
+        if (
+          this.disposed ||
+          !this.featureEnabled ||
+          this.authManager.isStopped()
+        ) {
+          break
+        }
+        try {
+          await this.executeScheduledRecord(rec, { isManualTrigger: false })
+        } catch (err) {
+          hadError = true
+          this.logError(
+            `Unexpected scheduler error for Instagram post ${rec.id}`,
+            err
+          )
+        }
+      }
+    } finally {
+      this.armNextTimer(hadError ? 60_000 : 0)
     }
-    this.armNextTimer()
   }
 
   async publishScheduledNow(
@@ -856,7 +899,18 @@ export class InstagramWriteService {
       if (this.sessionGeneration !== generation) {
         return published
       }
-      this.scheduleStore.upsert(published)
+      try {
+        this.scheduleStore.upsert(published)
+        this.persistenceBlockedIds.delete(rec.id)
+      } catch (persistErr) {
+        // Post is already live on Instagram: block automatic retries so a
+        // persistence failure can never cause a duplicate post.
+        this.persistenceBlockedIds.add(rec.id)
+        this.logError(
+          `Failed to persist published status for scheduled Instagram post ${rec.id}`,
+          persistErr
+        )
+      }
       this.scheduleStore.cleanupStagedMedia(rec.id)
       this.emitScheduleChange()
       return published
@@ -878,7 +932,16 @@ export class InstagramWriteService {
           : message,
       }
       if (this.sessionGeneration === generation) {
-        this.scheduleStore.upsert(failed)
+        try {
+          this.scheduleStore.upsert(failed)
+          this.persistenceBlockedIds.delete(rec.id)
+        } catch (persistErr) {
+          this.persistenceBlockedIds.add(rec.id)
+          this.logError(
+            `Failed to persist ${nextStatus} status for scheduled Instagram post ${rec.id}`,
+            persistErr
+          )
+        }
         this.emitScheduleChange()
       }
       if (opts.isManualTrigger) {

@@ -620,7 +620,9 @@ describe("InstagramWriteService", () => {
     }
     expect(mem.list()).toHaveLength(INSTAGRAM_MAX_SCHEDULED_ENTRIES)
     expect(mem.get("earliest")).not.toBeNull()
-    expect(mem.get(`later-${INSTAGRAM_MAX_SCHEDULED_ENTRIES}`)).toBeNull()
+    // Newly inserted later-dated record is protected; the previous latest-due record is evicted instead.
+    expect(mem.get(`later-${INSTAGRAM_MAX_SCHEDULED_ENTRIES}`)).not.toBeNull()
+    expect(mem.get(`later-${INSTAGRAM_MAX_SCHEDULED_ENTRIES - 1}`)).toBeNull()
 
     // 3. Flush failure (destination path is a directory so rename fails) rethrows and cleans up temp file.
     const badDir = makeTempDir()
@@ -747,5 +749,89 @@ describe("InstagramWriteService", () => {
       .find((p) => p.id === sched2.scheduledPostId)
     expect(recovered?.status).toBe("uncertain")
     restarted.shutdown()
+  })
+
+  it("survives schedule-store upsert failures during startup recovery and due runs without aborting remaining posts or re-publishing blocked records", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "photo.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    const backing = new MemoryInstagramScheduleStore()
+    let failUpsertForId: string | null = null
+    let failOnStatus: string | null = null
+    const flakyStore: typeof backing = {
+      list: () => backing.list(),
+      get: (id) => backing.get(id),
+      upsert: (rec) => {
+        if (
+          failUpsertForId &&
+          rec.id === failUpsertForId &&
+          (!failOnStatus || rec.status === failOnStatus)
+        ) {
+          throw new Error("Simulated disk full during flush")
+        }
+        backing.upsert(rec)
+      },
+      stageMediaFiles: (scheduleId, items) =>
+        backing.stageMediaFiles(scheduleId, items),
+      cleanupStagedMedia: (id) => backing.cleanupStagedMedia(id),
+      clearAll: () => backing.clearAll(),
+    }
+
+    let currentNow = Date.parse("2026-12-09T14:00:00.000Z")
+    const publishedCaptions: string[] = []
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: {
+        publishPost: vi.fn(async (input) => {
+          publishedCaptions.push(input.caption)
+          if (input.caption === "Failing post") {
+            throw new Error("Simulated publish error")
+          }
+          return {
+            postId: "C9ok2",
+            postUrl: "https://www.instagram.com/p/C9ok2/",
+            mediaCount: 1,
+            isCarousel: false,
+            publishedAt: new Date(currentNow).toISOString(),
+          }
+        }),
+      },
+      confirmWriteAction: vi.fn(async () => true),
+      scheduleStore: flakyStore,
+      allowedMediaRoots: [dir],
+      now: () => currentNow,
+    })
+
+    const first = await service.execute({
+      proposalId: "prop-flaky-1",
+      action: "schedule_post",
+      caption: "Failing post",
+      scheduledFor: "2026-12-09T14:05:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+    const second = await service.execute({
+      proposalId: "prop-flaky-2",
+      action: "schedule_post",
+      caption: "Healthy second post",
+      scheduledFor: "2026-12-09T14:06:00.000Z",
+      mediaFiles: [{ filePath: img }],
+    })
+
+    // Start recovery with an un-persistable failure must not throw.
+    failUpsertForId = first.scheduledPostId!
+    failOnStatus = "failed"
+    expect(() => service.startScheduler()).not.toThrow()
+
+    // When both are due, first fails publish AND fails to persist its failed status,
+    // yet second must still publish and a second runDueScheduledPosts must NOT re-attempt first.
+    currentNow = Date.parse("2026-12-09T14:07:00.000Z")
+    await expect(service.runDueScheduledPosts()).resolves.toBeUndefined()
+    expect(publishedCaptions).toEqual(["Failing post", "Healthy second post"])
+    expect(backing.get(second.scheduledPostId!)?.status).toBe("published")
+
+    await expect(service.runDueScheduledPosts()).resolves.toBeUndefined()
+    expect(publishedCaptions).toEqual(["Failing post", "Healthy second post"])
+    service.shutdown()
   })
 })

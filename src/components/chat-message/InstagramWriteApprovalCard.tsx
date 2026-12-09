@@ -171,6 +171,9 @@ export const InstagramWriteApprovalCard: Component<{
   const [scheduledForIso, setScheduledForIso] = createSignal(
     spec().scheduledFor ?? ""
   )
+  const [scheduleDraft, setScheduleDraft] = createSignal(
+    toDatetimeLocalValue(spec().scheduledFor)
+  )
   const [mediaSlides, setMediaSlides] = createSignal<
     InstagramSelectedMediaSlide[]
   >([...(props.initialMediaSlides ?? [])])
@@ -196,6 +199,7 @@ export const InstagramWriteApprovalCard: Component<{
         lastProposalId = id
         setDraftCaption(spec().caption ?? "")
         setScheduledForIso(spec().scheduledFor ?? "")
+        setScheduleDraft(toDatetimeLocalValue(spec().scheduledFor))
         setMediaSlides([...(props.initialMediaSlides ?? [])])
         setCardState(initialStateForProposalStatus(props.proposal.status))
         setSettledProposalId(null)
@@ -819,13 +823,13 @@ export const InstagramWriteApprovalCard: Component<{
                     data-testid="instagram-schedule-time-input"
                     type="datetime-local"
                     class="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                    value={toDatetimeLocalValue(scheduledForIso())}
+                    value={scheduleDraft()}
                     disabled={cardState() === "submitting"}
                     onInput={(e) => {
                       setNowMs(getCurrentTimeMs())
-                      setScheduledForIso(
-                        fromDatetimeLocalValue(e.currentTarget.value)
-                      )
+                      const raw = e.currentTarget.value
+                      setScheduleDraft(raw)
+                      setScheduledForIso(fromDatetimeLocalValue(raw))
                     }}
                   />
                   <Show when={!hasValidSchedule()}>

@@ -221,11 +221,20 @@ describe("InstagramWriteApprovalCard", () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(approveBtn.disabled).toBe(true)
 
-    // Set a new future time, then clear the input — clearing must disarm approval.
+    // Set a new future time, then enter an incomplete edit, complete it, and finally clear it.
     const timeInput = screen.getByTestId(
       "instagram-schedule-time-input"
     ) as HTMLInputElement
     fireEvent.input(timeInput, { target: { value: "2026-12-10T18:00" } })
+    flush()
+    expect(approveBtn.disabled).toBe(false)
+
+    // Incomplete/unparseable draft disables approval without wiping the draft signal.
+    fireEvent.input(timeInput, { target: { value: "2026-12-" } })
+    flush()
+    expect(approveBtn.disabled).toBe(true)
+
+    fireEvent.input(timeInput, { target: { value: "2026-12-10T19:30" } })
     flush()
     expect(approveBtn.disabled).toBe(false)
 

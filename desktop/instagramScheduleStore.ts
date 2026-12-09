@@ -328,14 +328,19 @@ const TERMINAL_SCHEDULE_STATUSES = new Set<InstagramScheduledPostStatus>([
 ])
 
 function evictOneScheduleRecord(
-  recordsMap: Map<string, InstagramScheduledPostRecord>
+  recordsMap: Map<string, InstagramScheduledPostRecord>,
+  protectId?: string
 ): void {
-  const records = Array.from(recordsMap.values())
-  if (records.length === 0) return
-  const terminal = records.find((r) => TERMINAL_SCHEDULE_STATUSES.has(r.status))
+  const all = Array.from(recordsMap.values())
+  if (all.length === 0) return
+  const candidates =
+    protectId && all.length > 1 ? all.filter((r) => r.id !== protectId) : all
+  const terminal = candidates.find((r) =>
+    TERMINAL_SCHEDULE_STATUSES.has(r.status)
+  )
   const evict =
     terminal ??
-    records.reduce((latest, r) =>
+    candidates.reduce((latest, r) =>
       Date.parse(r.scheduledFor) > Date.parse(latest.scheduledFor) ? r : latest
     )
   recordsMap.delete(evict.id)
@@ -360,7 +365,7 @@ export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
     }
     this.items.set(record.id, record)
     while (this.items.size > INSTAGRAM_MAX_SCHEDULED_ENTRIES) {
-      evictOneScheduleRecord(this.items)
+      evictOneScheduleRecord(this.items, record.id)
     }
   }
 
@@ -537,7 +542,7 @@ export class FileInstagramScheduleStore implements InstagramScheduleStore {
     const previousSnapshot = new Map(this.cache)
     this.cache.set(record.id, record)
     while (this.cache.size > INSTAGRAM_MAX_SCHEDULED_ENTRIES) {
-      evictOneScheduleRecord(this.cache)
+      evictOneScheduleRecord(this.cache, record.id)
     }
     try {
       this.flush()
