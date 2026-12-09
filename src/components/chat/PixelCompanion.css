@@ -71,17 +71,23 @@
 }
 
 .pixel-companion-rig.is-slow {
-  transition: transform 0.42s cubic-bezier(0.5, 0, 0.9, 0.5);
+  transition:
+    transform 0.42s cubic-bezier(0.5, 0, 0.9, 0.5),
+    translate 0.32s ease;
 }
 
 /* Phase 1 duck-down when switching out of the previous agent. */
 .pixel-companion-rig.is-burrowing {
-  transition: transform 110ms cubic-bezier(0.55, 0.05, 0.85, 0.25);
+  transition:
+    transform 110ms cubic-bezier(0.55, 0.05, 0.85, 0.25),
+    translate 0.32s ease;
 }
 
 /* Phase 2 ("zoot!") spring pop-up from beneath the composer rim. */
 .pixel-companion-rig.is-zooting {
-  transition: transform 360ms cubic-bezier(0.22, 1.42, 0.48, 1);
+  transition:
+    transform 360ms cubic-bezier(0.22, 1.42, 0.48, 1),
+    translate 0.32s ease;
 }
 
 .pixel-companion-fx {
