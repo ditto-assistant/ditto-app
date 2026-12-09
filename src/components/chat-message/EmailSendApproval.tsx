@@ -303,7 +303,8 @@ export const EmailSendApproval: Component<{
       return "recipient"
     return undefined
   }
-  const editBeforeSend = () => !!p()?.editBeforeSend && !!props.onSaveDraft
+  const editBeforeSend = () =>
+    !!p()?.editBeforeSend && !!props.onSaveDraft && anyEditable()
   const canSend = (draft?: EmailDraft) =>
     props.state() === "pending" &&
     !!p() &&

@@ -90,7 +90,8 @@ export function sendEditRefusalText(
 
 /**
  * Copy for refusals when saving edits back to a Gmail draft in place (before
- * sending). Keeps copy focused on saving the draft rather than sending.
+ * sending). Keeps copy focused on saving the draft rather than sending;
+ * unrelated codes return undefined so the caller shows its generic save error.
  */
 export function draftSaveRefusalText(
   t: Translate,
@@ -115,7 +116,35 @@ export function draftSaveRefusalText(
           "Your edits weren't saved. Ask Ditto for a new draft of this email."
         )
       )
+    case "approval_edit_empty":
+      return t(msg("Write a subject or message before saving this draft."))
+    case "approval_edit_too_long":
+      return t(
+        msg("This message is too long to save. Shorten it and try again.")
+      )
+    case "approval_edit_not_allowed":
+      return t(
+        msg("This draft can't be edited here. Your changes weren't saved.")
+      )
+    case "approval_edit_invalid_recipient":
+      return t(
+        msg(
+          "One of the addresses isn't valid. Check the recipients and try saving again."
+        )
+      )
+    case "approval_edit_no_recipient":
+      return t(
+        msg("Add at least one recipient in To before saving this draft.")
+      )
+    case "approval_edit_too_many_recipients":
+      return t(msg("Too many recipients. Remove some and try saving again."))
+    case "approval_edit_invalid_subject":
+      return t(
+        msg(
+          "The subject can't have line breaks or be that long. Fix it and try saving again."
+        )
+      )
     default:
-      return sendEditRefusalText(t, code)
+      return undefined
   }
 }
