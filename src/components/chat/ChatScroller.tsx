@@ -85,6 +85,13 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   let lastFromLatest = 0
   let wasAwayFromLatest = false
   let lastScrollHeight = 0
+  // Set when this scroller asks for older history, cleared by the next
+  // content growth: only growth that can be the requested page follows up.
+  let olderRequested = false
+  const requestOlder = () => {
+    olderRequested = true
+    props.onApproachingOlder?.()
+  }
   let olderIntentUntil = 0
   const nearOldest = (metrics: ReturnType<typeof readChatScroll>) =>
     metrics.maxScroll > 0 && metrics.fromOldest <= metrics.clientHeight * 2
@@ -98,7 +105,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     // to move. Ask for older history directly.
     const metrics = readChatScroll(scrollRef)
     if (metrics.maxScroll === 0 || metrics.atOldest) {
-      queueMicrotask(() => props.onApproachingOlder?.())
+      queueMicrotask(requestOlder)
     }
   }
   const measure = () => {
@@ -109,7 +116,8 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     // Content grew (an older page landed, or a page that was in flight while
     // the reader reached the top). Without this, a reader still near the
     // oldest edge would need to scroll away and back to ask for the next page.
-    const grew = metrics.scrollHeight > lastScrollHeight
+    const grew = olderRequested && metrics.scrollHeight > lastScrollHeight
+    if (grew) olderRequested = false
     scrollPending = false
     lastFromLatest = metrics.fromLatest
     lastScrollHeight = metrics.scrollHeight
@@ -138,7 +146,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       performance.now() <= olderIntentUntil &&
       nearOldest(metrics)
     ) {
-      props.onApproachingOlder?.()
+      requestOlder()
     }
   }
   const scheduleMeasure = () => {
@@ -189,6 +197,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       scrollPending = false
       lastFromLatest = 0
       lastScrollHeight = 0
+      olderRequested = false
       // Opening another feed at its latest message is not a return to it.
       wasAwayFromLatest = false
       setAwayFromLatest(false)

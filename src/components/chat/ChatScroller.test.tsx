@@ -264,6 +264,44 @@ describe("ChatScroller", () => {
     expect(approach).toHaveBeenCalledTimes(2)
   })
 
+  it("does not treat unrelated content growth near the top as a page landing", async () => {
+    let resize: (() => void) | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    let scrollHeight = 5000
+    Object.defineProperties(view, {
+      // 900px from the oldest edge: near it, but not at it.
+      scrollTop: { configurable: true, writable: true, value: -3600 },
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    // A gesture opens the intent window but asks for nothing yet.
+    fireEvent.wheel(view, { deltaY: -100 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+    // A streaming reply or an image grows the content: no page was requested.
+    scrollHeight = 5050
+    resize?.()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+  })
+
   // DITTO-2802: the feed releases older history only after a real return.
   it("reports a return to the latest message, not an open at it", async () => {
     vi.stubGlobal(
