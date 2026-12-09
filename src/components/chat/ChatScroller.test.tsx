@@ -293,8 +293,8 @@ describe("ChatScroller", () => {
     composer.remove()
   })
 
-  it("suppresses streaming Jump-to-latest flicker on small offsets and uses hysteresis when android_rendering_stability is on", async () => {
-    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+  it("suppresses streaming Jump-to-latest flicker on small offsets and uses hysteresis on every platform", async () => {
+    // No flag: the show threshold applies with default (off) feature flags.
     vi.stubGlobal(
       "ResizeObserver",
       class {
