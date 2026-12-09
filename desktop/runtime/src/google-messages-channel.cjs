@@ -696,6 +696,10 @@ class GoogleMessagesChannel {
         ? this.vault.inspect({ expectedOwnerAccountHash })
         : null
 
+    const vaultAvailable =
+      typeof this.vault?.available !== "function" || this.vault.available()
+    const bridgeConfigured = this.isConfigured() && vaultAvailable
+
     if (persistenceEnabled && this.sessionInvalidated) {
       const staleRecord =
         inspection && inspection.state === "valid"
@@ -703,7 +707,7 @@ class GoogleMessagesChannel {
           : this.readSavedSession() || null
       return {
         connected: false,
-        configured: true,
+        configured: bridgeConfigured,
         loginPending: false,
         reconnectRequired: true,
         reconnectReason: this.sessionInvalidated.reason,
@@ -722,7 +726,8 @@ class GoogleMessagesChannel {
     if (persistenceEnabled && inspection && inspection.state === "invalid") {
       return {
         connected: false,
-        configured: inspection.reason !== "keychain_unavailable",
+        configured:
+          bridgeConfigured && inspection.reason !== "keychain_unavailable",
         loginPending: false,
         reconnectRequired: true,
         reconnectReason: inspection.reason,

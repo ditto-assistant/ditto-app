@@ -227,13 +227,14 @@ function getDesktopSessionPersistence(): DesktopSessionPersistence {
   return desktopSessionPersistence
 }
 
+function getLocalChannelsDir(): string {
+  return join(app.getPath("userData"), "local-channels")
+}
+
 function migrateDesktopSessionsForAccount(uid: string): void {
   try {
     const ownerAccountHash = hashDesktopAccountUid(uid)
-    const vault = new GoogleMessagesVault(
-      join(app.getPath("userData"), "local-channels"),
-      safeStorage
-    )
+    const vault = new GoogleMessagesVault(getLocalChannelsDir(), safeStorage)
     vault.migrate({
       ownerAccountHash,
       appVersion: app.getVersion(),
@@ -289,7 +290,7 @@ function getChannelRuntime() {
         )
       binaryDir = fixture
     }
-    const localChannelsHome = join(app.getPath("userData"), "local-channels")
+    const localChannelsHome = getLocalChannelsDir()
     const googleMessagesSidecar = new GoogleMessagesSidecarManager({
       userDataDir: app.getPath("userData"),
       isPackaged: app.isPackaged,
@@ -1091,15 +1092,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     ),
   onAccountActivated: (uid) => {
     const persistence = getDesktopSessionPersistence()
-    if (!uid) {
-      try {
-        persistence.clearActiveAccount()
-      } catch (error) {
-        logDesktopError("Failed to clear active desktop account state", error)
-      }
-      return
-    }
-    if (!persistence.isEnabled()) return
+    if (!uid || !persistence.isEnabled()) return
     try {
       persistence.recordActiveAccount(uid, app.getVersion())
     } catch (error) {
@@ -1124,10 +1117,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountSwitch: async () => {
     const clearGoogleMessagesVault = () => {
-      new GoogleMessagesVault(
-        join(app.getPath("userData"), "local-channels"),
-        safeStorage
-      ).clear()
+      new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear()
     }
     try {
       if (quitting) {
@@ -1747,13 +1737,11 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     return { error: "Unauthorized desktop auth session cleanup", ok: false }
   }
 
+  let authSessionCleared = false
   try {
     await clearDesktopAuthProviderSessionData()
     const clearGoogleMessagesVault = () => {
-      new GoogleMessagesVault(
-        join(app.getPath("userData"), "local-channels"),
-        safeStorage
-      ).clear()
+      new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear()
     }
     if (!quitting && channelRuntime) {
       const runtime = channelRuntime
@@ -1769,15 +1757,18 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     } else {
       clearGoogleMessagesVault()
     }
+    authSessionCleared = true
     return { ok: true }
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
   } finally {
-    try {
-      getDesktopSessionPersistence().clearActiveAccount()
-    } catch (error) {
-      logDesktopError("Failed to clear active desktop account state", error)
+    if (authSessionCleared) {
+      try {
+        getDesktopSessionPersistence().clearActiveAccount()
+      } catch (error) {
+        logDesktopError("Failed to clear active desktop account state", error)
+      }
     }
     await clearPlaidLocalForSignOut()
     await clearXLocalAuthForSignOut()

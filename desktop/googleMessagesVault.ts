@@ -215,11 +215,22 @@ export class GoogleMessagesVault {
     }
 
     const displayName = parsed.displayName || "Android phone"
+    const rawExpectedOwner = options?.expectedOwnerAccountHash
+    if (rawExpectedOwner !== undefined && rawExpectedOwner !== null) {
+      if (
+        typeof rawExpectedOwner !== "string" ||
+        !OWNER_HASH_RE.test(rawExpectedOwner)
+      ) {
+        return {
+          state: "invalid",
+          reason: "owner_mismatch",
+          accountId: parsed.accountId,
+          displayName,
+        }
+      }
+    }
     const expectedOwner =
-      typeof options?.expectedOwnerAccountHash === "string" &&
-      OWNER_HASH_RE.test(options.expectedOwnerAccountHash)
-        ? options.expectedOwnerAccountHash
-        : null
+      typeof rawExpectedOwner === "string" ? rawExpectedOwner : null
 
     if (
       parsed.v === 2 &&
@@ -268,7 +279,6 @@ export class GoogleMessagesVault {
       if (
         parsed.v === 2 &&
         parsed.ownerAccountHash &&
-        payload.ownerAccountHash !== undefined &&
         payload.ownerAccountHash !== parsed.ownerAccountHash
       ) {
         return {

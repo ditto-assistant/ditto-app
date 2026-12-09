@@ -399,7 +399,6 @@ describe("DesktopIdentity session persistence hooks", () => {
         "activated:uid-b",
         "switch",
         "signed-out:uid-b",
-        "activated:null",
         "switch",
         "activated:uid-a",
         "switch",

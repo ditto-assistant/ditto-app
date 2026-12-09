@@ -618,21 +618,35 @@ class LocalChannels {
     const structuredCode = String(status.code || restoreError?.code || "")
       .trim()
       .toLowerCase();
-    const combined = `${detailText} ${errText}`.trim();
-    const isDecryptionError =
+    const diagnosticCode = classifyDiagnosticError(
+      structuredCode,
+      `${detailText} ${errText}`.trim(),
+    );
+    // Never misclassify transient transport, rate-limit, timeout, or captcha
+    // failures as an invalidated session.
+    if (
       [
-        "decryption_failed",
-        "keychain_unavailable",
-        "vault_corrupt",
-        "vault_unreadable",
-      ].includes(structuredCode) ||
-      /keychain|decrypt|vault/i.test(errText);
-    const isInvalid =
-      isDecryptionError ||
-      classifyDiagnosticError(structuredCode, combined) ===
-        "authentication_failed" ||
-      /session expired|was signed out|invalid session|unpaired/i.test(combined);
-    if (!isInvalid) return status;
+        "timeout",
+        "network_error",
+        "rate_limited",
+        "transport_failed",
+        "captcha_required",
+      ].includes(diagnosticCode)
+    ) {
+      return status;
+    }
+    const isDecryptionError = [
+      "decryption_failed",
+      "keychain_unavailable",
+      "vault_corrupt",
+      "vault_unreadable",
+    ].includes(structuredCode);
+    const isAuthFailure =
+      structuredCode === "authentication_failed" ||
+      structuredCode === "session_expired" ||
+      classifyDiagnosticError(structuredCode, detailText) ===
+        "authentication_failed";
+    if (!isDecryptionError && !isAuthFailure) return status;
     const serviceLabel =
       service === "discord"
         ? "Discord"

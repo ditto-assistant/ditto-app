@@ -376,7 +376,6 @@ export class DesktopIdentity {
       previousUid === null &&
       uid !== null &&
       this.deps.shouldSkipInitialAccountSwitch?.(uid) === true
-    this.hasActivatedOnce = true
     // Everything running belongs to the previous account; stop it before any
     // state of the next account is read. Skip wiping local vaults only on the
     // initial startup activation when the same Ditto account is restoring.
@@ -386,10 +385,14 @@ export class DesktopIdentity {
     }
     this.pending = null
     this.active = uid
-    if (uid === null && previousUid !== null) {
-      await this.deps.onAccountSignedOut?.(previousUid)
+    this.hasActivatedOnce = true
+    if (uid === null) {
+      if (previousUid !== null) {
+        await this.deps.onAccountSignedOut?.(previousUid)
+      }
+    } else {
+      await this.deps.onAccountActivated?.(uid)
     }
-    await this.deps.onAccountActivated?.(uid)
     if (uid && this.deps.vault.hasKey(uid)) {
       const settings = this.deps.vault.readSettings(uid)
       if (settings.deviceNetworkEnabled) this.ensureDevices().start()

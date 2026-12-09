@@ -19,6 +19,7 @@ export default function DesktopSessionPersistenceController() {
   const featuresCurrent = useFeaturesCurrent()
   const preserveSessions = useFeature(FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE)
 
+  let lastRequestedKey = ""
   let lastSyncedKey = ""
   let syncGeneration = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -46,15 +47,22 @@ export default function DesktopSessionPersistenceController() {
       // Cancel any pending retry or in-flight sync so sign-out or unresolved
       // features can never flush a stale target to the main process.
       syncGeneration += 1
+      lastRequestedKey = ""
+      lastSyncedKey = ""
       clearRetryTimer()
       return
     }
     const syncFn = window.dittoDesktop?.identity?.setSessionPersistenceEnabled
     if (!syncFn) return
     const key = `${target.uid}:${target.enabled ? "1" : "0"}`
-    if (key === lastSyncedKey) return
+    // Only skip when this exact target is already synced AND no divergent
+    // request was issued after it (prevents A -> in-flight B -> A from leaving
+    // B's stale write in the main process).
+    if (key === lastSyncedKey && key === lastRequestedKey) return
 
     const generation = ++syncGeneration
+    lastRequestedKey = key
+    lastSyncedKey = ""
     clearRetryTimer()
 
     const scheduleRetry = (retryIndex: number) => {
@@ -74,7 +82,8 @@ export default function DesktopSessionPersistenceController() {
       void syncFn(target.enabled)
         .then((res) => {
           if (generation !== syncGeneration) return
-          if (res?.ok) {
+          if (res?.ok && res.value?.enabled === target.enabled) {
+            lastRequestedKey = key
             lastSyncedKey = key
             clearRetryTimer()
             return
