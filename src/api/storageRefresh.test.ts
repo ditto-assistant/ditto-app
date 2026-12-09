@@ -19,12 +19,28 @@ describe("storageRefresh", () => {
     fetchDittoAPIOrThrow.mockReset()
   })
 
-  it("identifies remote HTTP(S) storage URLs and excludes API, blob, and data URLs", () => {
+  it("identifies known storage or presigned URLs and excludes third-party, API, blob, and data URLs", () => {
     expect(
       isRefreshableStorageURL(
         "https://s3.hippius.com/ditto/u1/attachments/report.pdf?X-Amz-Signature=old"
       )
     ).toBe(true)
+    expect(
+      isRefreshableStorageURL(
+        "https://s3.us-west-004.backblazeb2.com/ditto/u1/attachments/report.pdf"
+      )
+    ).toBe(true)
+    expect(
+      isRefreshableStorageURL(
+        "https://custom-hippius.example.com/u1/attachments/report.pdf?X-Amz-Signature=old"
+      )
+    ).toBe(true)
+    expect(isRefreshableStorageURL("https://example.com/public.pdf")).toBe(
+      false
+    )
+    expect(
+      isRefreshableStorageURL("https://example.com/docs/report.pdf?page=2")
+    ).toBe(false)
     expect(
       isRefreshableStorageURL("https://api.heyditto.ai/api/v5/sealed-objects/t")
     ).toBe(false)
