@@ -71,6 +71,14 @@ describe("armComposerTapGuard", () => {
     expect(fire(root, "mousedown").defaultPrevented).toBe(false)
   })
 
+  it("lets a click through when no stale mousedown preceded it", () => {
+    armComposerTapGuard(composer)
+    const clickSpy = vi.fn()
+    other.addEventListener("click", clickSpy)
+    expect(fire(other, "click").defaultPrevented).toBe(false)
+    expect(clickSpy).toHaveBeenCalledOnce()
+  })
+
   it("does nothing once the composer has lost focus another way", () => {
     armComposerTapGuard(composer)
     other.focus()
