@@ -594,6 +594,11 @@
   margin: 0;
   padding: 2px 6px 4px;
   list-style: none;
+  /* Keeps the tiles' raised badges, edit badges and drag grips stacked
+     inside the grid. Without it their z-index competes with Ditto's pinned
+     card (.bot-primary__sticky, z-index 2) and, coming later in the pane,
+     paints over it as the list scrolls underneath. */
+  isolation: isolate;
 }
 
 .bot-apps-grid[data-labels="shown"] {
