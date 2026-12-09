@@ -556,6 +556,86 @@ describe("Ditto composer draft durability", () => {
     expect(compose().message()).toBe("")
   })
 
+  it("keeps the cleared-prompt marker across a matching stale hydration that arrived before the flag resolved", async () => {
+    localStorage.setItem(
+      'ditto:composer-draft:v1:[0,"user-a","main",""]',
+      JSON.stringify({ prompt: "cleared before flag loaded", updatedAt: 1000 })
+    )
+    server = {
+      isPending: false,
+      data: { prompt: "cleared before flag loaded", updatedAt: 1000 },
+    }
+
+    const { compose } = mountComposer()
+    await waitFor(() =>
+      expect(compose().message()).toBe("cleared before flag loaded")
+    )
+
+    // Clear while the feature flag is still pending.
+    compose().setMessage("")
+    flush()
+    expect(compose().message()).toBe("")
+
+    // A matching stale copy arrives while the flag is still pending; this must
+    // preserve the cleared-prompt marker rather than erasing it.
+    localStorage.clear()
+    server = {
+      isPending: false,
+      data: { prompt: "cleared before flag loaded", updatedAt: 2000 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "cleared before flag loaded",
+        updatedAt: 2000,
+      }
+    )
+    await waitFor(() =>
+      expect(compose().message()).toBe("cleared before flag loaded")
+    )
+
+    // Server clears the draft via hydration (without calling setMessage("")),
+    // then the flag resolves ON and another stale copy arrives: the preserved
+    // marker must still suppress rehydration.
+    server = {
+      isPending: false,
+      data: { prompt: "", updatedAt: 2500 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "",
+        updatedAt: 2500,
+      }
+    )
+    await waitFor(() => expect(compose().message()).toBe(""))
+
+    queryClient.setQueryData(featuresQueryKey("user-a"), {
+      features: { [FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD]: true },
+    })
+    localStorage.clear()
+    server = {
+      isPending: false,
+      data: { prompt: "cleared before flag loaded", updatedAt: 3000 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "cleared before flag loaded",
+        updatedAt: 3000,
+      }
+    )
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    flush()
+    expect(compose().message()).toBe("")
+  })
+
   it("leaves composer_finished_stream_draft_guard off by default", async () => {
     localStorage.setItem(
       'ditto:composer-draft:v1:[0,"user-a","main",""]',

@@ -407,7 +407,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           return
         }
         if (message === resolved.prompt) return
-        if (resolved.prompt !== "") setClearedDraftPrompt(null)
+        if (resolved.prompt !== "" && resolved.prompt !== clearedPrompt)
+          setClearedDraftPrompt(null)
         setLocalMessage(resolved.prompt)
       })
     }
