@@ -177,6 +177,14 @@ const SETTLED_TOOL_STATUSES = new Set([
   "cancelled",
 ])
 
+export const RECIPE_RUN_STARTED_STATUSES: ReadonlySet<string> = new Set([
+  "applied",
+  "committed",
+  "started",
+  "ran",
+  "confirmed",
+])
+
 function recipeRunApprovalNoticesEnabled(
   queryClient: QueryClient,
   uid: string
@@ -195,12 +203,13 @@ function normalizeIncomingCardState(
     !recipeRunNoticesEnabled ||
     incoming.kind !== "recipe_run_proposal" ||
     !existing ||
-    existing.status !== "started"
+    !RECIPE_RUN_STARTED_STATUSES.has(existing.status)
   ) {
     return incoming
   }
-  // Once a workflow Run card has started, never let an outcome frame with
-  // status "approved" (and no runId) or a late "dismissed" frame downgrade it.
+  // Once a workflow Run card has already started (started, applied, etc.),
+  // never let an outcome frame with status "approved" (and no runId) or a late
+  // "dismissed" frame downgrade it.
   if (
     incoming.status === "approved" ||
     incoming.status === "dismissed" ||
@@ -208,7 +217,7 @@ function normalizeIncomingCardState(
   ) {
     return {
       ...incoming,
-      status: "started",
+      status: incoming.status === "started" ? "started" : existing.status,
       runId: incoming.runId || existing.runId,
       recipeId: incoming.recipeId || existing.recipeId,
     }
@@ -237,7 +246,8 @@ function shouldAdoptCardState(
   }
   const existingSettled =
     SETTLED_STATUSES.has(existing.status) ||
-    (recipeRunNoticesEnabled && existing.status === "started")
+    (recipeRunNoticesEnabled &&
+      RECIPE_RUN_STARTED_STATUSES.has(existing.status))
   // Never let a stale pending snapshot downgrade a settled state unless it
   // carries a strictly newer server timestamp.
   if (
@@ -514,17 +524,19 @@ function patchConversationFeedCaches(
               try {
                 const parsed = JSON.parse(tcr.output) as Record<string, unknown>
                 if (parsed && typeof parsed === "object") {
+                  const existingStatus =
+                    typeof parsed.status === "string" ? parsed.status : ""
                   const alreadyStartedRun =
                     recipeRunNoticesEnabled &&
                     parsed.kind === "recipe_run_proposal" &&
-                    (parsed.status === "started" ||
+                    (RECIPE_RUN_STARTED_STATUSES.has(existingStatus) ||
                       (typeof parsed.runId === "string" &&
                         parsed.runId.length > 0))
                   const nextStatus =
                     alreadyStartedRun &&
                     (state.status === "approved" ||
                       state.status === "dismissed")
-                      ? "started"
+                      ? existingStatus || "started"
                       : state.status
                   const nextObj: Record<string, unknown> = {
                     ...parsed,

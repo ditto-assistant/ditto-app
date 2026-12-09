@@ -19,7 +19,11 @@ import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { msg, T, useT } from "@/i18n"
-import { chatCardStateKey, hydratedCardState } from "@/lib/chatCardState"
+import {
+  chatCardStateKey,
+  hydratedCardState,
+  RECIPE_RUN_STARTED_STATUSES,
+} from "@/lib/chatCardState"
 import { useCardOutcome } from "./cardOutcome"
 import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
@@ -57,20 +61,18 @@ export function parseRecipeRunProposal(
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/started status means the user already kicked off this run, so on a
 // chat reload the card should render terminal instead of a fresh Run button.
-const STARTED_PROPOSAL_STATUSES = new Set([
-  "applied",
-  "committed",
-  "started",
-  "ran",
-  "confirmed",
-])
+const STARTED_PROPOSAL_STATUSES = RECIPE_RUN_STARTED_STATUSES
 
 const ENHANCED_STARTED_STATUSES = new Set([
   ...STARTED_PROPOSAL_STATUSES,
   "approved",
 ])
 
-const CANCELLED_PROPOSAL_STATUSES = new Set(["dismissed", "cancelled"])
+const CANCELLED_PROPOSAL_STATUSES = new Set([
+  "dismissed",
+  "cancelled",
+  "superseded",
+])
 
 type RunCardSessionDecision = {
   status: "started" | "cancelled"
@@ -243,16 +245,41 @@ export const RecipeRunProposalCard: Component<{
       ) {
         return
       }
-      if (props.toolCallId) {
+      const toolCallId = props.toolCallId
+      if (toolCallId) {
         const uid = authUser()?.uid
-        runCardDecisions.set(runCardDecisionKey(uid, props.toolCallId), {
+        const decisionKey = runCardDecisionKey(uid, toolCallId)
+        runCardDecisions.set(decisionKey, {
           status: "cancelled",
         })
         setRunCardDecisionsVersion((v) => v + 1)
+        setState("cancelled")
         if (uid) {
-          void setChatCardStatus(uid, props.toolCallId, {
+          const revertDismissal = (err: unknown) => {
+            runCardDecisions.delete(decisionKey)
+            setRunCardDecisionsVersion((v) => v + 1)
+            setState("error")
+            setErrorMsg(
+              t(msg("The dismissal couldn't be saved. Please try again."))
+            )
+            console.warn("could not record run card dismissal", err)
+          }
+          void setChatCardStatus(uid, toolCallId, {
             status: "dismissed",
-          })
+          }).then((res) => {
+            if (res.err) {
+              revertDismissal(res.err)
+              return
+            }
+            if (res.ok?.status === "started") {
+              runCardDecisions.set(decisionKey, { status: "started" })
+              setRunCardDecisionsVersion((v) => v + 1)
+              setState("started")
+              return
+            }
+            reportOutcome("dismissed", props.proposal.recipeName)
+          }, revertDismissal)
+          return
         }
       }
     }

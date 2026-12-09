@@ -543,4 +543,80 @@ describe("chatCardState realtime mirroring and history hydration", () => {
     expect(patchedEnv.status).toBe("started")
     expect(patchedEnv.runId).toBe("run-2")
   })
+
+  it("preserves persisted applied recipe_run_proposal status without runId across approved and dismissed frames", () => {
+    const qc = new QueryClient()
+    qc.setQueryData(featuresQueryKey(UID), {
+      features: { [FLAG_RECIPE_RUN_APPROVAL_NOTICES]: true },
+    })
+    const cardId = "code:toolu_applied_legacy:1"
+    const cardKey = chatCardStateKey(cardId)
+    qc.setQueryData(["conversations", UID, "", "main"], {
+      pages: [
+        {
+          items: [
+            {
+              id: "pair-applied-1",
+              timestamp: 1,
+              input: [],
+              output: [
+                {
+                  type: "tool_call_response",
+                  toolCallResponse: {
+                    id: cardId,
+                    output: JSON.stringify({
+                      kind: "recipe_run_proposal",
+                      status: "applied",
+                      recipeId: "recipe-1",
+                      recipeName: "Digest workflow",
+                      kgId: "",
+                    }),
+                  },
+                },
+              ],
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    hydrateChatCardStates(qc, UID, {
+      [cardKey]: {
+        cardKey,
+        kind: "recipe_run_proposal",
+        cardId,
+        status: "applied",
+        recipeId: "recipe-1",
+        updatedAt: "2026-12-08T18:11:00.000Z",
+      },
+    })
+
+    for (const incomingStatus of ["approved", "dismissed"] as const) {
+      applyChatCardRealtimeEvent(
+        wsEvent({
+          cardKey,
+          kind: "recipe_run_proposal",
+          cardId,
+          status: incomingStatus,
+          updatedAt: "2026-12-08T18:12:00.000Z",
+        }),
+        UID,
+        qc
+      )
+      expect(hydratedCardState(UID, cardKey)?.status).toBe("applied")
+      const feed = qc.getQueryData<{
+        pages: Array<{
+          items: Array<{
+            output: Array<{ toolCallResponse?: { output: string } }>
+          }>
+        }>
+      }>(["conversations", UID, "", "main"])
+      const patchedEnv = JSON.parse(
+        feed!.pages[0].items[0].output[0].toolCallResponse!.output
+      ) as { status: string }
+      expect(patchedEnv.status).toBe("applied")
+    }
+  })
 })

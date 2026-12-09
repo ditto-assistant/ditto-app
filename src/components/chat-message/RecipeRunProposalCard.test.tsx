@@ -23,9 +23,13 @@ const mocks = vi.hoisted(() => ({
   reportOutcome: vi.fn(async (..._args: unknown[]) => ({
     ok: { status: "accepted" },
   })),
-  setChatCardStatus: vi.fn(async (..._args: unknown[]) => ({
-    ok: { status: "dismissed" },
-  })),
+  setChatCardStatus: vi.fn(
+    async (
+      ..._args: unknown[]
+    ): Promise<{ ok?: { status: string }; err?: unknown }> => ({
+      ok: { status: "dismissed" },
+    })
+  ),
   uid: undefined as string | undefined,
 }))
 vi.mock("@/api/chatCardOutcome", () => ({
@@ -448,6 +452,11 @@ describe("RecipeRunProposalCard multi-click and state sync", () => {
     qcOn.setQueryData(featuresQueryKey("user-1"), {
       features: { [FLAG_RECIPE_RUN_APPROVAL_NOTICES]: true },
     })
+    const reported = Promise.withResolvers<void>()
+    mocks.reportOutcome.mockImplementationOnce(async () => {
+      reported.resolve()
+      return { ok: { status: "accepted" } }
+    })
     render(() => (
       <QueryClientProvider client={qcOn}>
         <CardChatProvider sessionId={() => "main"}>
@@ -471,5 +480,73 @@ describe("RecipeRunProposalCard multi-click and state sync", () => {
       "code:call-on:1",
       { status: "dismissed" }
     )
+    await reported.promise
+    expect(mocks.reportOutcome).toHaveBeenCalledWith(
+      "user-1",
+      "code:call-on:1",
+      expect.objectContaining({ decision: "dismissed" })
+    )
+  })
+
+  it("surfaces a retryable error and restores Dismiss when dismissal persistence fails", async () => {
+    const qc = new QueryClient()
+    qc.setQueryData(featuresQueryKey("user-1"), {
+      features: { [FLAG_RECIPE_RUN_APPROVAL_NOTICES]: true },
+    })
+    const reported = Promise.withResolvers<void>()
+    mocks.reportOutcome.mockImplementationOnce(async () => {
+      reported.resolve()
+      return { ok: { status: "accepted" } }
+    })
+    mocks.setChatCardStatus
+      .mockResolvedValueOnce({ err: new Error("write failed") })
+      .mockResolvedValueOnce({ ok: { status: "dismissed" } })
+
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <CardChatProvider sessionId={() => "main"}>
+          <CardOutcomeProvider
+            scope={{
+              kind: "recipe_run_proposal",
+              toolCallId: "code:call-dismiss-err:1",
+            }}
+          >
+            <RecipeRunProposalCard
+              proposal={{ ...proposal, kgId: "" }}
+              toolCallId="code:call-dismiss-err:1"
+            />
+          </CardOutcomeProvider>
+        </CardChatProvider>
+      </QueryClientProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The dismissal couldn't be saved. Please try again."
+    )
+    expect(mocks.reportOutcome).not.toHaveBeenCalled()
+
+    // User can retry Dismiss after failure and succeed.
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(await screen.findByText("Dismissed")).toBeInTheDocument()
+    await reported.promise
+    expect(mocks.reportOutcome).toHaveBeenCalledTimes(1)
+  })
+
+  it("renders a superseded proposal as terminal without offering Run now", () => {
+    const qc = new QueryClient()
+    qc.setQueryData(featuresQueryKey("user-1"), {
+      features: { [FLAG_RECIPE_RUN_APPROVAL_NOTICES]: true },
+    })
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <RecipeRunProposalCard
+          proposal={{ ...proposal, kgId: "", status: "superseded" }}
+          toolCallId="code:call-superseded:1"
+        />
+      </QueryClientProvider>
+    ))
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull()
+    expect(screen.getByText("Dismissed")).toBeInTheDocument()
   })
 })
