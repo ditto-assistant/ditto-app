@@ -29,6 +29,8 @@ vi.mock("electron", () => ({
 import type { SecretCipher } from "./localWallet"
 import {
   assertAllowedXWebUrl,
+  parseXProfileLookup,
+  X_PROFILE_LOOKUP_URLS,
   XLocalAuthError,
   type XLocalAuthFetch,
   XLocalAuthManager,
@@ -99,9 +101,7 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
       const headers = new Headers(init?.headers)
 
       if (
-        url.startsWith(
-          "https://x.com/i/api/1.1/account/verify_credentials.json"
-        )
+        url.startsWith("https://api.x.com/1.1/account/verify_credentials.json")
       ) {
         expect(headers.get("cookie")).toContain(
           `auth_token=${AUTH_TOKEN_SECRET}`
@@ -148,7 +148,7 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
 
     // 2. Outbound HTTP requests went strictly to x.com (ZERO Ditto cloud calls).
     expect(outboundUrls.length).toBe(1)
-    expect(new URL(outboundUrls[0]!).hostname).toBe("x.com")
+    expect(new URL(outboundUrls[0]!).hostname).toBe("api.x.com")
 
     // 3. Vault file on disk has no plaintext cookies.
     const rawVaultFile = readFileSync(vault.file, "utf8")
@@ -305,6 +305,96 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     })
     expect(dialogApproved.policy.writeApprovalMode).toBe("allow_autonomous")
     expect(dialogConfirm).toHaveBeenCalledTimes(2)
+  })
+
+  it("connects when the old x.com verify_credentials route 404s, falling back across profile lookups (regression: 2026-12-09)", async () => {
+    // What X answered on 2026-12-09 for a freshly signed-in session: the
+    // x.com/i/api verify_credentials route is gone (HTTP 404). The lookup must
+    // fall through to a route that still serves the account.
+    for (const [servedRoute, body] of [
+      [
+        "https://x.com/i/api/1.1/account/multi/list.json",
+        {
+          users: [
+            { user_id: "777", screen_name: "someoneelse", name: "Other" },
+            {
+              user_id: "9001",
+              screen_name: "localfirst",
+              name: "Local First",
+              avatar_image_url: "https://pbs.twimg.com/a.jpg",
+            },
+          ],
+        },
+      ],
+      [
+        "https://x.com/i/api/1.1/account/settings.json",
+        { screen_name: "localfirst" },
+      ],
+    ] as const) {
+      const vault = makeVault()
+      const requested: string[] = []
+      const logLines: string[] = []
+      const manager = new XLocalAuthManager({
+        vault,
+        userAgent: "Mozilla/5.0 Chrome/150.0.0.0 Safari/537.36",
+        runSignIn: async () => ({
+          ok: true,
+          cookies: {
+            auth_token: AUTH_TOKEN_SECRET,
+            ct0: CT0_SECRET,
+            twid: "u%3D9001",
+          },
+        }),
+        fetchImpl: async (input, init) => {
+          const url = typeof input === "string" ? input : input.toString()
+          requested.push(url)
+          const headers = new Headers(init?.headers)
+          expect(headers.get("user-agent")).toContain("Chrome/150")
+          expect(headers.get("origin")).toBe("https://x.com")
+          if (url.startsWith(servedRoute)) {
+            return new Response(JSON.stringify(body), { status: 200 })
+          }
+          return new Response('{"errors":[{"code":34}]}', { status: 404 })
+        },
+        logError: (msg) => logLines.push(msg),
+      })
+
+      const status = await manager.connect()
+      expect(status.connected).toBe(true)
+      expect(status.account).toMatchObject({
+        id: "9001",
+        username: "localfirst",
+      })
+      expect(requested[0]).toBe(X_PROFILE_LOOKUP_URLS[0])
+      expect(requested.at(-1)!.startsWith(servedRoute)).toBe(true)
+      expect(vault.read()?.account.username).toBe("localfirst")
+      expect(logLines.join("\n")).toContain("HTTP 404 (api.x.com/")
+      expect(logLines.join("\n")).not.toContain(CT0_SECRET)
+    }
+  })
+
+  it("parses every profile lookup shape and refuses an account that contradicts twid", () => {
+    expect(
+      parseXProfileLookup({ id_str: "42", screen_name: "a", name: "A" }, null)
+    ).toEqual({ id: "42", username: "a", name: "A" })
+    expect(parseXProfileLookup({ screen_name: "a" }, "42")).toEqual({
+      id: "42",
+      username: "a",
+      name: "a",
+    })
+    // settings.json without a twid cookie has no id to bind to.
+    expect(parseXProfileLookup({ screen_name: "a" }, null)).toBeNull()
+    expect(
+      parseXProfileLookup({ id_str: "41", screen_name: "a" }, "42")
+    ).toBeNull()
+    expect(
+      parseXProfileLookup(
+        { users: [{ user_id: "41", screen_name: "b" }] },
+        "42"
+      )
+    ).toBeNull()
+    expect(parseXProfileLookup([], "42")).toBeNull()
+    expect(parseXProfileLookup({ screen_name: "" }, "42")).toBeNull()
   })
 
   it("rejects failed/unusable verify_credentials responses without saving cookies and preserves mid-reconnect policy updates", async () => {
