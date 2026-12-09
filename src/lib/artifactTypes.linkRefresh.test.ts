@@ -51,4 +51,29 @@ describe("artifactOpenURL preferSigned option", () => {
       )
     ).toBe(unsignedFileURL)
   })
+
+  it("prefers a refreshed signed downloadURL over a stale previewURL when preferSigned is true", () => {
+    const stalePreviewURL =
+      "https://s3.hippius.com/ditto/u1/report.pdf?X-Amz-Date=20261101T120000Z&X-Amz-Expires=86400&X-Amz-Signature=stale"
+    expect(
+      artifactOpenURL(
+        { previewURL: stalePreviewURL, downloadURL: signedDownloadURL },
+        null,
+        { preferSigned: true }
+      )
+    ).toBe(signedDownloadURL)
+    expect(
+      artifactOpenURL(
+        { previewURL: stalePreviewURL },
+        { previewURL: stalePreviewURL, url: signedAttachmentURL },
+        { preferSigned: true }
+      )
+    ).toBe(signedAttachmentURL)
+    expect(
+      artifactOpenURL({
+        previewURL: stalePreviewURL,
+        downloadURL: signedDownloadURL,
+      })
+    ).toBe(stalePreviewURL)
+  })
 })

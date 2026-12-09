@@ -377,10 +377,10 @@ export const artifactOpenURL = (
   if (!artifact) return ""
   if (options?.preferSigned) {
     return safeBrowserURL(
-      artifact.previewURL ||
-        attachment?.previewURL ||
-        artifact.downloadURL ||
+      artifact.downloadURL ||
         attachment?.url ||
+        artifact.previewURL ||
+        attachment?.previewURL ||
         artifact.fileURL ||
         attachment?.fileURL
     )

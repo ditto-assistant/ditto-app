@@ -91,11 +91,17 @@ export default function FileRowMenu(props: {
   const isAudio = (): boolean => isAudioArtifact(props.artifact)
   const canDownloadAudio = (): boolean =>
     isAudio() && activeGraph().canAdminister === true
+  // List projections omit content, so a stored .html.md wrapper is recognized
+  // from its path and storage key instead.
+  const isStoredHtmlWrapperRow = (): boolean =>
+    /\.html?\.md$/i.test(props.artifact.path || "") &&
+    Boolean(props.artifact.storageKey)
   const useAuthenticatedDownload = (): boolean =>
     linkRefreshEnabled() &&
     !isAudio() &&
     (artifactActionCapabilities(props.artifact).canDownloadFile ||
-      isHtmlWrappedArtifact(props.artifact, props.artifact.content ?? ""))
+      isHtmlWrappedArtifact(props.artifact, props.artifact.content ?? "") ||
+      isStoredHtmlWrapperRow())
   const downloadURL = (): string =>
     isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>
