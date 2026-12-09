@@ -7819,11 +7819,15 @@ export default function SendMessage(props: SendMessageProps) {
                 acceptedTurnID ??
                 (await watch?.named(HELD_STOP_NAME_WAIT_MS)) ??
                 null
+              const namedTerminal = Boolean(
+                guardEnabledAtDispatch && watch?.accepted()?.terminal
+              )
               if (keepAcceptanceWatch) disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
-              if (!turnID) {
+              if (!turnID || namedTerminal) {
                 // This send marked its own thread waiting for the Stop. With no
-                // turn to stop, release that thread, wherever the reader went,
+                // turn to stop (or when the turn already ended while waiting
+                // for its name), release that thread, wherever the reader went,
                 // unless a newer send now owns the same thread's waiting state.
                 const sameTargetOwner =
                   activeSubmission !== null &&
@@ -7834,15 +7838,37 @@ export default function SendMessage(props: SendMessageProps) {
                   flush()
                   setIsWaitingForResponse(isAnyThreadWaiting())
                 }
+                if (namedTerminal) return
               }
               // This thread's waiting state was released above; a newer
               // send's is its own.
               carryOutHeldStop(turnID, heldScope)
             })()
           }
-          receipt = {
-            status: acceptedTerminal ? "completed" : "started",
-            ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+          if (acceptedTerminal) {
+            if (accepted?.terminalOutcome === "failed") {
+              receipt = {
+                status: "failed",
+                reason: "The reply failed.",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            } else if (accepted?.terminalOutcome === "canceled") {
+              receipt = {
+                status: "cancelled",
+                reason: "The send was cancelled.",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            } else {
+              receipt = {
+                status: "completed",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            }
+          } else {
+            receipt = {
+              status: "started",
+              ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+            }
           }
         } else if (
           ownedSubmission.dispatched &&
@@ -7906,6 +7932,10 @@ export default function SendMessage(props: SendMessageProps) {
                 late && holdStop && !lateTerminal && !late.turnID
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
+              const lateNowTerminal = Boolean(
+                lateTerminal ||
+                (guardEnabledAtDispatch && watch.accepted()?.terminal)
+              )
               disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
               if (!late) {
@@ -7918,9 +7948,9 @@ export default function SendMessage(props: SendMessageProps) {
                 discardRetainedFailedSubmission(retainedFailedSubmissionID)
                 retainedFailedSubmissionID = null
               }
-              if (lateTurnID && adoptAcceptedTurn && !lateTerminal)
+              if (lateTurnID && adoptAcceptedTurn && !lateNowTerminal)
                 adoptAcceptedTurn(lateTurnID)
-              if (holdStop && !lateTerminal)
+              if (holdStop && !lateNowTerminal)
                 carryOutHeldStop(lateTurnID, heldScope, () => {
                   // Waiting was released while the outcome was unknown. A
                   // turn still streaming shows as running while the Stop is

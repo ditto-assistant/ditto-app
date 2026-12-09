@@ -66,10 +66,12 @@ describe("watchTurnAcceptance", () => {
     expect(guardedWatch.accepted()).toEqual({
       turnID: "turn-snap-1",
       terminal: true,
+      terminalOutcome: "completed",
     })
     await expect(guardedWatch.wait(10)).resolves.toEqual({
       turnID: "turn-snap-1",
       terminal: true,
+      terminalOutcome: "completed",
     })
     defaultWatch.dispose()
     guardedWatch.dispose()
@@ -101,8 +103,61 @@ describe("watchTurnAcceptance", () => {
     expect(snapWatch.accepted()).toEqual({
       turnID: "turn-arr-1",
       terminal: true,
+      terminalOutcome: "completed",
     })
     snapWatch.dispose()
+  })
+
+  it("recognizes legacy stream.chat.done, stream.error, and canceled rows with distinct terminal outcomes", () => {
+    const { client, emit } = createFakeSocket()
+    const legacyDone = watchTurnAcceptance(client, "cmid-legacy", {
+      observeSnapshots: true,
+    })
+    const failedTurn = watchTurnAcceptance(client, "cmid-fail", {
+      observeSnapshots: true,
+    })
+    const canceledTurn = watchTurnAcceptance(client, "cmid-cancel", {
+      observeSnapshots: true,
+    })
+
+    emit({
+      type: "stream.chat.done",
+      clientMessageID: "cmid-legacy",
+      turnID: "turn-legacy-1",
+    })
+    emit({
+      type: "stream.error",
+      clientMessageID: "cmid-fail",
+      turnID: "turn-fail-1",
+    })
+    canceledTurn.observeQueueItems([
+      {
+        type: "message",
+        clientMessageID: "cmid-cancel",
+        id: "turn-cancel-1",
+        status: "canceled",
+      } as ChatSocketEvent,
+    ])
+
+    expect(legacyDone.accepted()).toEqual({
+      turnID: "turn-legacy-1",
+      terminal: true,
+      terminalOutcome: "completed",
+    })
+    expect(failedTurn.accepted()).toEqual({
+      turnID: "turn-fail-1",
+      terminal: true,
+      terminalOutcome: "failed",
+    })
+    expect(canceledTurn.accepted()).toEqual({
+      turnID: "turn-cancel-1",
+      terminal: true,
+      terminalOutcome: "canceled",
+    })
+
+    legacyDone.dispose()
+    failedTurn.dispose()
+    canceledTurn.dispose()
   })
 
   it("resolves pending waiters when observeQueueItems matches a REST-refetched completed row", async () => {
@@ -121,10 +176,15 @@ describe("watchTurnAcceptance", () => {
       } as ChatSocketEvent,
     ])
 
-    expect(matched).toEqual({ turnID: "turn-rest-9", terminal: true })
+    expect(matched).toEqual({
+      turnID: "turn-rest-9",
+      terminal: true,
+      terminalOutcome: "completed",
+    })
     await expect(pending).resolves.toEqual({
       turnID: "turn-rest-9",
       terminal: true,
+      terminalOutcome: "completed",
     })
     watch.dispose()
   })

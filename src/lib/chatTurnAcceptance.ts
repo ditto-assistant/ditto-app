@@ -17,11 +17,15 @@ export const TURN_RECONCILE_MS: number = 60_000
 /** How long a Stop held during a send waits for a frame to name the turn. */
 export const HELD_STOP_NAME_WAIT_MS: number = 15_000
 
+export type TurnTerminalOutcome = "completed" | "failed" | "canceled"
+
 /** Proof the server holds a turn. `turnID` is null when no frame named it. */
 export interface TurnAcceptance {
   turnID: string | null
   /** True when the matched server frame or queue row is already terminal. */
   terminal?: boolean
+  /** Terminal outcome when `terminal` is true. */
+  terminalOutcome?: TurnTerminalOutcome
 }
 
 export interface WatchTurnAcceptanceOptions {
@@ -56,14 +60,23 @@ function turnIDOf(
   return id && id !== clientMessageID ? id : null
 }
 
-function isTerminalTurnItem(event: Partial<ChatSocketEvent>): boolean {
-  return (
+function terminalOutcomeOf(
+  event: Partial<ChatSocketEvent>
+): TurnTerminalOutcome | null {
+  if (event.type === "stream.error" || event.status === "failed") {
+    return "failed"
+  }
+  if (event.status === "canceled") {
+    return "canceled"
+  }
+  if (
     event.type === "stream.done" ||
-    event.type === "stream.error" ||
-    event.status === "completed" ||
-    event.status === "failed" ||
-    event.status === "canceled"
-  )
+    event.type === "stream.chat.done" ||
+    event.status === "completed"
+  ) {
+    return "completed"
+  }
+  return null
 }
 
 function snapshotItemsFromData(data: unknown): readonly unknown[] {
@@ -87,8 +100,11 @@ function matchTurnItem(
     return null
   }
   const turnID = turnIDOf(candidate, clientMessageID)
-  if (includeTerminal && isTerminalTurnItem(candidate)) {
-    return { turnID, terminal: true }
+  if (includeTerminal) {
+    const terminalOutcome = terminalOutcomeOf(candidate)
+    if (terminalOutcome) {
+      return { turnID, terminal: true, terminalOutcome }
+    }
   }
   return { turnID }
 }
@@ -116,7 +132,14 @@ export function watchTurnAcceptance(
     } else {
       const turnID = acceptance.turnID ?? next.turnID
       const terminal = Boolean(acceptance.terminal || next.terminal)
-      acceptance = terminal ? { turnID, terminal: true } : { turnID }
+      const terminalOutcome = acceptance.terminalOutcome ?? next.terminalOutcome
+      acceptance = terminal
+        ? {
+            turnID,
+            terminal: true,
+            ...(terminalOutcome ? { terminalOutcome } : {}),
+          }
+        : { turnID }
     }
     const settled = acceptance
     for (const resolve of waiters) resolve(settled)
