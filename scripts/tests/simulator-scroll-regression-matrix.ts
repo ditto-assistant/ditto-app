@@ -1072,7 +1072,13 @@ async function wheelToFromTopBand(
     await page.mouse.wheel(0, delta)
     await page.waitForTimeout(55)
   }
-  return readSample(page)
+  const finalSample = await readSample(page)
+  if (finalSample.fromTop >= minFromTop && finalSample.fromTop <= maxFromTop) {
+    return finalSample
+  }
+  throw new Error(
+    `wheelToFromTopBand did not reach [${minFromTop}, ${maxFromTop}] after ${maxSteps} steps (fromTop=${finalSample.fromTop}, max=${finalSample.max})`
+  )
 }
 
 /** Wheel until an exact button is in viewport while `fromTop <= maxFromTop`. */
@@ -2645,29 +2651,48 @@ function buildScenarios(): ScenarioDef[] {
         })
         await page.waitForTimeout(500)
         const resetSnap = await readProbe(page)
+        const resetResult = summarizeProbe(resetSnap)
+        const extraFailures = resetResult.failures.map(
+          (f) => `resetQueries: ${f}`
+        )
         const editPos = await wheelButtonIntoView(page, "Edit", { last: true })
         await waitScrollSettled(page)
-        if (editPos) {
-          const settledEdit = await wheelButtonIntoView(page, "Edit", {
-            last: true,
-          })
-          if (settledEdit) {
-            await page.mouse.click(settledEdit.cx, settledEdit.cy)
-            await page.waitForTimeout(700)
-            const cancelPos = await wheelButtonIntoView(page, "Cancel")
-            await waitScrollSettled(page)
-            if (cancelPos) {
-              const settledCancel = await wheelButtonIntoView(page, "Cancel")
-              if (settledCancel) {
-                await resetProbe(page, { armed: true, watchFocus: false })
-                await page.mouse.click(settledCancel.cx, settledCancel.cy)
-                await page.waitForTimeout(500)
-                return summarizeProbe(await readProbe(page))
-              }
-            }
-          }
+        if (!editPos) {
+          return summarizeProbe(resetSnap, [
+            ...extraFailures,
+            "Edit/Cancel flow never ran (Edit button not found or not clickable in viewport)",
+          ])
         }
-        return summarizeProbe(resetSnap)
+        const settledEdit = await wheelButtonIntoView(page, "Edit", {
+          last: true,
+        })
+        if (!settledEdit) {
+          return summarizeProbe(resetSnap, [
+            ...extraFailures,
+            "Edit/Cancel flow never ran (Edit button left viewport after scroll settle)",
+          ])
+        }
+        await page.mouse.click(settledEdit.cx, settledEdit.cy)
+        await page.waitForTimeout(700)
+        const cancelPos = await wheelButtonIntoView(page, "Cancel")
+        await waitScrollSettled(page)
+        if (!cancelPos) {
+          return summarizeProbe(resetSnap, [
+            ...extraFailures,
+            "Edit/Cancel flow never ran (Cancel button not found after clicking Edit)",
+          ])
+        }
+        const settledCancel = await wheelButtonIntoView(page, "Cancel")
+        if (!settledCancel) {
+          return summarizeProbe(resetSnap, [
+            ...extraFailures,
+            "Edit/Cancel flow never ran (Cancel button left viewport after scroll settle)",
+          ])
+        }
+        await resetProbe(page, { armed: true, watchFocus: false })
+        await page.mouse.click(settledCancel.cx, settledCancel.cy)
+        await page.waitForTimeout(500)
+        return summarizeProbe(await readProbe(page), extraFailures)
       } finally {
         await context.close()
       }
