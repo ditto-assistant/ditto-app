@@ -127,6 +127,15 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRecipesList: () => ({ isSuccess: false, data: undefined }),
 }))
 
+vi.mock("@/hooks/useThreadMutes", () => ({
+  useMutedThreads: () => ({ isSuccess: false, data: undefined }),
+  useThreadMuteAudit: () => ({ isSuccess: false, data: undefined }),
+  useThreadMuteActions: () => ({
+    mute: { mutateAsync: vi.fn(), isPending: false },
+    unmute: { mutateAsync: vi.fn(), isPending: false },
+  }),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.graphState?.kgID ?? "",
   useActiveGraphState: () => () =>
