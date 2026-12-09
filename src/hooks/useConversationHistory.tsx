@@ -54,6 +54,7 @@ import {
 } from "@/lib/spaceTools"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
+import { isRequestCancelledError } from "@/lib/errors"
 import { hydrateChatCardStates } from "@/lib/chatCardState"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
@@ -1425,8 +1426,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    const ownerGraphID = ownerKey[2] ?? ""
+    const ownerSessionID = ownerKey[3] ?? "main"
+    const queueTurnID = current.queueTurnID
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    if (pendingMessageID?.startsWith("remote-")) {
+      discardCommandRow(
+        ownerSessionID,
+        ownerGraphID,
+        pendingMessageID,
+        ownerKey
+      )
+    }
+    if (queueTurnID) {
+      discardCommandMessage(ownerSessionID, ownerGraphID, queueTurnID, ownerKey)
+    }
     refreshOtherConversationViews(ownerKey)
   }
 
@@ -2612,18 +2627,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let olderPageInFlight: { cancelled: boolean } | undefined
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = async (throwOnError = false): Promise<boolean> => {
+    const scopeKey = currentConversationScopeKey()
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
     if (checkHasUnrevealedPages()) {
       // Revealing a cached older page prepends rows at the visual top; in
       // the column-reverse feed they land beyond the scroll origin, so the
       // reader's position needs no restore.
       const pages =
-        queryClient.getQueryData<InfiniteData<ConversationResponse>>(
-          conversationKeys.list(
-            user()?.uid ?? "",
-            activeConversationGraphID(),
-            currentConversationSessionId()
-          )
-        )?.pages ?? []
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+          ?.pages ?? []
       if (pages.length === 0) return false
       let next = visiblePageCount()
       while (next < pages.length && pages[next].items.length === 0) next += 1
@@ -2648,13 +2664,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (allEmpty) {
       setVisiblePageCount(1)
       await queryClient.resetQueries({
-        queryKey: conversationKeys.list(
-          user()?.uid ?? "",
-          activeConversationGraphID(),
-          activeThreadId() ?? "main"
-        ),
+        queryKey,
       })
       return true
+    }
+
+    const pagesBefore =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+        ?.pages.length ?? 0
+    const restoreVisiblePageCount = () => {
+      if (currentConversationScopeKey() !== scopeKey) return
+      const held =
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+          ?.pages.length ?? 1
+      setVisiblePageCount((prev) => Math.min(prev, Math.max(1, held)))
     }
 
     // Fetch from server AND increment visiblePageCount so new page is shown
@@ -2664,21 +2687,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     olderPageInFlight = attempt
     try {
       await query.fetchNextPage({ cancelRefetch: false, throwOnError })
+    } catch (error) {
+      restoreVisiblePageCount()
+      // Overlapping invalidations (e.g. away-digest + socket pair.created) or
+      // cancelQueries can reject fetchNextPage with TanStack's CancelledError
+      // (or AbortError). A cancelled read is not a failure; callers treat false
+      // as "no page added" and resume once the superseding refresh settles.
+      // Only swallow recognized cancellation errors so a real failure racing
+      // with cancelOlderPageFetch still propagates to throwOnError callers.
+      if (isRequestCancelledError(error)) return false
+      if (throwOnError) throw error
+      return false
     } finally {
       if (olderPageInFlight === attempt) olderPageInFlight = undefined
     }
-    if (!attempt.cancelled) return true
-    // The cancel put back the pages the cache held; reveal exactly those.
-    const held =
-      queryClient.getQueryData<InfiniteData<ConversationResponse>>(
-        conversationKeys.list(
-          user()?.uid ?? "",
-          activeConversationGraphID(),
-          currentConversationSessionId()
-        )
-      )?.pages.length ?? 1
-    setVisiblePageCount((prev) => Math.min(prev, Math.max(1, held)))
-    return false
+    const pagesAfter =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+        ?.pages.length ?? 0
+    if (attempt.cancelled || pagesAfter <= pagesBefore) {
+      // Either cancelOlderPageFetch aborted this page, or a head refetch
+      // silently superseded it without appending an older page. Keep the held
+      // page count accurate and tell callers no older page landed.
+      restoreVisiblePageCount()
+      return false
+    }
+    return true
   }
 
   const loadMoreIfIdle = async (): Promise<boolean> => {
@@ -3249,22 +3282,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const discardCommandMessage = (
     sessionId: string | null,
     graphID: string,
-    turnID: string
+    turnID: string,
+    ownerKey?: readonly string[]
   ): void => {
     if (!turnID) return
-    discardCommandRow(sessionId, graphID, `remote-${turnID}`)
+    discardCommandRow(sessionId, graphID, `remote-${turnID}`, ownerKey)
   }
 
   function discardCommandRow(
     sessionId: string | null,
     graphID: string,
-    pendingMessageId: string
+    pendingMessageId: string,
+    ownerKey?: readonly string[]
   ): void {
     sendingRowDrawnAt.delete(pendingMessageId)
-    const cacheSessionId = getConversationSessionId(sessionId)
+    const uid = ownerKey?.[1] ?? user()?.uid ?? ""
+    const cacheSessionId = ownerKey?.[3] ?? getConversationSessionId(sessionId)
+    const cacheGraphID = ownerKey?.[2] ?? graphID
     const commandScopeKey = pendingCommandScopeKey(
-      user()?.uid ?? "",
-      graphID,
+      uid,
+      cacheGraphID,
       cacheSessionId
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
@@ -3276,8 +3313,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       else pendingCommandMessages.set(commandScopeKey, remaining)
       setPendingCommandRevision((revision) => revision + 1)
     }
+    const queryKey =
+      ownerKey ?? conversationKeys.list(uid, cacheGraphID, cacheSessionId)
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         removeMemoryFromAllPages(oldData, pendingMessageId)
     )
