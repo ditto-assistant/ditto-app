@@ -5091,11 +5091,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       }
       // A remount, an uncached switch and a reset arrive with the transcript
       // still loading; the rows land a moment later and this runs again.
-      if (loading) return
-      // Settled with nothing to show (empty, or the load failed): there is no
-      // row to restore to, so stop owing one and record the reader again.
+      if (loading) {
+        // A landing queued before the reload would measure emptied rows.
+        landingToken += 1
+        return
+      }
       if (count === 0) {
-        anchorRestorePending = false
+        // Settled empty: there is no row to restore to, so stop owing one.
+        // A failed load keeps the debt for the recovery poll's rows.
+        if (!thread.isError()) anchorRestorePending = false
         return
       }
       // NOT synchronously. The store this effect keys on is written at once,
