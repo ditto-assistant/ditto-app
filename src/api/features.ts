@@ -242,6 +242,12 @@ export const FLAG_AGENT_PANEL_WORKFLOWS = "agent_panel_workflows"
 // unresolved.
 export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
 
+// Redesigned Settings Approvals page: groups standing approvals by tool with
+// collapsible lists, clear scope labels, and explicit user-confirmed
+// consolidation into a single tool-wide standing grant. Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
