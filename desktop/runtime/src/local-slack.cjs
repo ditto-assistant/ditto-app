@@ -1502,10 +1502,39 @@ function defaultMacSlackCandidates(homeDir = os.homedir()) {
   ]
 }
 
+function defaultWinSlackCandidates(homeDir = os.homedir(), env = process.env) {
+  const candidates = []
+  const appData =
+    (typeof env?.APPDATA === "string" && env.APPDATA.trim()) ||
+    path.join(homeDir, "AppData", "Roaming")
+  candidates.push({
+    kind: "direct",
+    dir: path.join(appData, "Slack"),
+  })
+  const localAppData =
+    (typeof env?.LOCALAPPDATA === "string" && env.LOCALAPPDATA.trim()) ||
+    path.join(homeDir, "AppData", "Local")
+  const packagesDir = path.join(localAppData, "Packages")
+  try {
+    for (const entry of fs.readdirSync(packagesDir)) {
+      if (/^91750D7E\.Slack_/i.test(entry)) {
+        candidates.push({
+          kind: "appstore",
+          dir: path.join(packagesDir, entry, "LocalCache", "Roaming", "Slack"),
+        })
+      }
+    }
+  } catch {
+    // Microsoft Store Packages directory may not exist.
+  }
+  return candidates
+}
+
 class LocalSlackReader {
   constructor(options = {}) {
     this.platform = options.platform ?? process.platform
     this.homeDir = options.homeDir ?? os.homedir()
+    this.env = options.env ?? process.env
     this.customDirs = Array.isArray(options.dataDirs)
       ? options.dataDirs.map((dir) => ({ kind: "custom", dir }))
       : typeof options.dataDir === "string" && options.dataDir.trim()
@@ -1546,6 +1575,9 @@ class LocalSlackReader {
 
   candidates() {
     if (this.customDirs) return this.customDirs
+    if (this.platform === "win32") {
+      return defaultWinSlackCandidates(this.homeDir, this.env)
+    }
     return defaultMacSlackCandidates(this.homeDir)
   }
 
@@ -1558,12 +1590,12 @@ class LocalSlackReader {
    * availability and macOS TCC permission requirements.
    */
   probeLocation() {
-    if (this.platform !== "darwin" && !this.customDirs) {
+    if (this.platform !== "darwin" && this.platform !== "win32" && !this.customDirs) {
       return {
         state: "unsupported_platform",
         dir: "",
         installKind: "",
-        detail: "Direct local Slack data access is currently supported on macOS.",
+        detail: "Direct local Slack data access is supported on macOS and Windows.",
       }
     }
 
@@ -1630,7 +1662,9 @@ class LocalSlackReader {
       dir: "",
       installKind: "",
       detail:
-        "Slack Desktop local data was not found on this Mac. Install and open Slack Desktop to read cached workspaces locally.",
+        this.platform === "darwin"
+          ? "Slack Desktop local data was not found on this Mac. Install and open Slack Desktop to read cached workspaces locally."
+          : "Slack Desktop local data was not found. Install and open Slack Desktop to read cached workspaces locally.",
     }
   }
 

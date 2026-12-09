@@ -84,6 +84,14 @@ export function getBundledAssetContentType(filePath: string): string {
 }
 
 function isWithinRoot(root: string, candidate: string): boolean {
+  if (process.platform === "win32") {
+    const normalizedRoot = root.toLowerCase()
+    const normalizedCandidate = candidate.toLowerCase()
+    return (
+      normalizedCandidate === normalizedRoot ||
+      normalizedCandidate.startsWith(`${normalizedRoot}${sep}`)
+    )
+  }
   return candidate === root || candidate.startsWith(`${root}${sep}`)
 }
 

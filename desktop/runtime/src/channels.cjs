@@ -56,6 +56,48 @@ function classifyDiagnosticError(code, rawMessage) {
   return "";
 }
 
+function resolveSidecarBinary(binaryDir, baseName, platform = process.platform) {
+  if (platform === "win32") {
+    for (const ext of [".exe", ".cmd", ""]) {
+      const candidate = path.join(binaryDir, `${baseName}${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return path.join(binaryDir, `${baseName}.exe`);
+  }
+  return path.join(binaryDir, baseName);
+}
+
+function buildSidecarEnv(sourceEnv = process.env, platform = process.platform) {
+  if (platform !== "win32") {
+    return { PATH: sourceEnv.PATH, HOME: sourceEnv.HOME };
+  }
+  const allowed = [
+    "PATH",
+    "Path",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "PATHEXT",
+    "ComSpec",
+    "COMSPEC",
+  ];
+  const env = {};
+  for (const key of allowed) {
+    if (typeof sourceEnv[key] === "string" && sourceEnv[key].length > 0) {
+      env[key] = sourceEnv[key];
+    }
+  }
+  return env;
+}
+
 class Sidecar {
   constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {}, onExit = () => {} } = {}) {
     this.binary = binary;
@@ -73,9 +115,15 @@ class Sidecar {
     if (this.child && this.child.exitCode === null) return this.child;
     if (!fs.existsSync(this.binary))
       throw new Error(`Local channel component is missing: ${path.basename(this.binary)}.`);
-    const child = spawn(this.binary, ["--state-dir", this.stateDir], {
+    const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(this.binary);
+    const spawnCmd = isWinCmd ? process.env.ComSpec || "cmd.exe" : this.binary;
+    const spawnArgs = isWinCmd
+      ? ["/d", "/s", "/c", this.binary, "--state-dir", this.stateDir]
+      : ["--state-dir", this.stateDir];
+    const child = spawn(spawnCmd, spawnArgs, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      env: buildSidecarEnv(process.env, process.platform),
+      windowsHide: true,
     });
     this.child = child;
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
@@ -357,12 +405,12 @@ class LocalChannels {
     this.discordLoginCancelling = 0;
     this.clients = {
       discord: new Sidecar(
-        path.join(binaryDir, "ditto-discord-sidecar"),
+        resolveSidecarBinary(binaryDir, "ditto-discord-sidecar"),
         stateDir,
         hooks("discord"),
       ),
       telegram: new Sidecar(
-        path.join(binaryDir, "ditto-telegram-sidecar"),
+        resolveSidecarBinary(binaryDir, "ditto-telegram-sidecar"),
         stateDir,
         hooks("telegram"),
       ),
@@ -1265,4 +1313,4 @@ class LocalChannels {
   }
 }
 
-module.exports = { LocalChannels };
+module.exports = { LocalChannels, resolveSidecarBinary, buildSidecarEnv };

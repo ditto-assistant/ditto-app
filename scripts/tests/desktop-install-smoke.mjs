@@ -281,7 +281,11 @@ function smokeWindowsInstall() {
   mkdirSync(windowsEnv.APPDATA, { recursive: true })
   mkdirSync(windowsEnv.LOCALAPPDATA, { recursive: true })
   mkdirSync(windowsEnv.USERPROFILE, { recursive: true })
-  run(installerPath, ["/S", `/D=${installDir}`], { env: windowsEnv })
+  run(installerPath, ["/S", `/D=${installDir}`], {
+    env: windowsEnv,
+    stdio: "ignore",
+    timeout: 120_000,
+  })
 
   const installedExecutable = findExecutable(installDir, ["Ditto.exe"])
   assert.ok(
@@ -294,7 +298,11 @@ function smokeWindowsInstall() {
 
   const uninstaller = findExecutable(installDir, ["Uninstall Ditto.exe"])
   assert.ok(uninstaller, "Expected Windows uninstaller")
-  run(uninstaller, ["/S"], { env: windowsEnv })
+  run(uninstaller, ["/S"], {
+    env: windowsEnv,
+    stdio: "ignore",
+    timeout: 120_000,
+  })
   waitForRemoval(installedExecutable)
   removePathWithRetries(installDir, "Temporary Windows install removed")
 

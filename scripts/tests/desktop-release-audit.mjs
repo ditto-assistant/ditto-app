@@ -366,6 +366,71 @@ for (const rejectedURL of [
   )
 }
 
+check(
+  Array.isArray(builder.protocols) &&
+    builder.protocols.some(
+      (entry) =>
+        Array.isArray(entry?.schemes) && entry.schemes.includes("ditto")
+    ),
+  "electron-builder.yml must declare top-level ditto:// protocol registration for Windows/Linux installers"
+)
+check(
+  builder.win?.verifyUpdateCodeSignature === true &&
+    builder.nsis?.oneClick === true &&
+    builder.nsis?.perMachine === false,
+  "electron-builder.yml must configure per-user one-click NSIS installer and verify update signatures on Windows"
+)
+check(
+  stage.includes("WIN_AZURE_SIGNING_ENDPOINT") &&
+    stage.includes("config.win.azureSignOptions") &&
+    stage.includes("config.win.signtoolOptions") &&
+    stage.includes("buildDesktopUpdateConfig"),
+  "stage-desktop-package.mjs must support PFX/Azure Trusted Signing and emit publisherName into update-config.yml on Windows"
+)
+const winCiWorkflow = parse(read(".github/workflows/desktop-windows.yml"))
+check(
+  winCiWorkflow.permissions?.contents === "read" &&
+    winCiWorkflow.jobs?.["windows-installer"]?.["runs-on"] === "windows-2025",
+  "desktop-windows.yml must run on windows-2025 with read-only contents permission"
+)
+const winCiSteps = (winCiWorkflow.jobs?.["windows-installer"]?.steps ?? [])
+  .map((step) => step.run ?? "")
+  .join("\n")
+for (const [snippet, reason] of [
+  ["bun run desktop:dist", "build the Windows NSIS installer via desktop:dist"],
+  ["bun run test:desktop-windows-smoke", "run packaged Windows smoke checks"],
+  [
+    "bun run test:desktop-install-smoke",
+    "run Windows NSIS silent install/uninstall smoke",
+  ],
+]) {
+  check(winCiSteps.includes(snippet), `desktop-windows.yml must ${reason}`)
+}
+const winReleaseJob = workflow.jobs?.["build-windows"]
+check(
+  winReleaseJob?.["runs-on"] === "windows-2025",
+  "desktop-release.yml must provide a build-windows job on windows-2025"
+)
+const attachWinJob = workflow.jobs?.["attach-windows-release"]
+const attachWinScript = (attachWinJob?.steps ?? [])
+  .map((step) => step.run ?? "")
+  .join("\n")
+check(
+  Boolean(attachWinJob) &&
+    String(attachWinJob.if ?? "").includes("inputs.platform == 'windows'") &&
+    String(attachWinJob.if ?? "").includes("inputs.platform == 'all'") &&
+    attachWinScript.includes("--json isPrerelease") &&
+    attachWinScript.includes('"$PLATFORM" = "windows"') &&
+    steps.includes("--json isPrerelease"),
+  "desktop-release.yml must guard channel mismatches on both macOS and Windows uploads and refuse creating Windows-only stable releases"
+)
+check(
+  Array.isArray(workflow.jobs?.dispatch_publisher?.needs) &&
+    workflow.jobs.dispatch_publisher.needs.includes("build") &&
+    workflow.jobs.dispatch_publisher.needs.includes("attach-windows-release"),
+  "desktop-release.yml must dispatch desktop-publish.yml after both build and attach-windows-release for all-platform stable runs"
+)
+
 if (failures.length) {
   for (const failure of failures) console.error(`✗ ${failure}`)
   process.exit(1)

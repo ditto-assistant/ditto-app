@@ -654,4 +654,71 @@ describe("DesktopBrowserImport", () => {
       expect(screen.getByTestId("browser-import-start")).toBeDisabled()
     })
   })
+
+  it("shows Windows DPAPI copy, platform-neutral consent, and DPAPI-specific wrong_key guidance on win32", async () => {
+    const mockApi = installMockLocalBrowser()
+    mockApi.discoverImportProfiles.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        supported: true,
+        platform: "win32",
+        safariNote: "",
+        syncDisclosure: "Google Sync stays off unless you enable it in Chrome.",
+        profiles: [
+          {
+            id: "chrome:Default",
+            browserId: "chrome",
+            browserName: "Google Chrome",
+            keychainService: "",
+            profileDirName: "Default",
+            displayName: "Personal",
+            email: "alice@example.com",
+            avatarDataUrl: null,
+            available: {
+              cookies: true,
+              bookmarks: true,
+              history: true,
+              passwords: true,
+              extensions: true,
+            },
+          },
+        ],
+      },
+    })
+    mockApi.runImport.mockResolvedValueOnce({
+      ok: false,
+      code: "wrong_key",
+      error: "Decryption failed.",
+    })
+
+    render(() => <DesktopBrowserImport />)
+    flush()
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("browser-import-keychain-explainer")
+      ).toHaveTextContent("Windows DPAPI decryption: Google Chrome")
+    })
+
+    const consentCheckbox = screen.getByTestId(
+      "browser-import-consent-checkbox"
+    )
+    expect(consentCheckbox.closest("label")).toHaveTextContent(
+      "on this computer"
+    )
+    expect(consentCheckbox.closest("label")?.textContent).not.toMatch(
+      /on this Mac/i
+    )
+
+    await fireEvent.click(consentCheckbox)
+    await fireEvent.click(screen.getByTestId("browser-import-start"))
+
+    await waitFor(() => {
+      const errorBox = screen.getByTestId("browser-import-error")
+      expect(errorBox).toHaveTextContent(
+        "Could not decrypt encrypted items with this profile's saved encryption key."
+      )
+      expect(errorBox.textContent).not.toMatch(/Keychain/i)
+    })
+  })
 })

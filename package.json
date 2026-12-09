@@ -136,6 +136,7 @@
     "desktop:artifact-manifest": "node scripts/desktop-artifact-manifest.mjs",
     "test:desktop-dev-smoke": "node scripts/tests/desktop-dev-smoke.mjs",
     "test:desktop-install-smoke": "node scripts/tests/desktop-install-smoke.mjs",
+    "test:desktop-windows-smoke": "node scripts/tests/desktop-windows-smoke.mjs",
     "test:desktop-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs",
     "test:desktop-simulator-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs --simulator",
     "test:desktop-security": "bun run desktop:build && node scripts/tests/desktop-security-audit.mjs",

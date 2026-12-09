@@ -663,6 +663,46 @@ describe("desktop security policy", () => {
     ).toBe(false)
   })
 
+  it("allows trusted main-frame notifications and denies untrusted or subframe notifications", () => {
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        permission: "notifications",
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
+      })
+    ).toBe(true)
+    expect(
+      shouldGrantDesktopPermissionCheck({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        permission: "notifications",
+        requestingOrigin: bundledOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
+      })
+    ).toBe(true)
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: false,
+        permission: "notifications",
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
+      })
+    ).toBe(false)
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        permission: "notifications",
+        requestingUrl: "https://evil.example/chat",
+        securityOrigin: "https://evil.example",
+      })
+    ).toBe(false)
+  })
+
   it("allows trusted main-frame clipboard writes", () => {
     expect(
       shouldGrantDesktopPermissionRequest({

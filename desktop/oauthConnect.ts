@@ -211,6 +211,7 @@ export function startDesktopOAuthAuthorize(
           minWidth: 420,
           minHeight: 540,
           show: true,
+          autoHideMenuBar: true,
           title: "Connect account",
           webPreferences: createSecureWebPreferences({
             devTools: !options.isPackaged,

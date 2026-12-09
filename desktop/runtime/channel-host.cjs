@@ -68,7 +68,11 @@ const services = new Set([
   "discord",
   "telegram",
   "googlemessages",
-  ...(process.platform === "darwin" ? ["imessage", "slack"] : []),
+  ...(process.platform === "darwin"
+    ? ["imessage", "slack"]
+    : process.platform === "win32"
+      ? ["slack"]
+      : []),
 ])
 // Messages on this Mac has no per-account identity; the local database is the account.
 const IMESSAGE_ACCOUNT = "this-mac"

@@ -19,18 +19,26 @@ const sourceDirectory = NodePath.join(
 const archArgumentIndex = process.argv.indexOf("--arch")
 const outputArgumentIndex = process.argv.indexOf("--output")
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone native build script.
+const platform = NodeOS.platform()
 const arch =
   archArgumentIndex >= 0 ? process.argv[archArgumentIndex + 1] : process.arch
+const binaryName =
+  platform === "win32" ? "ditto-telegram-sidecar.exe" : "ditto-telegram-sidecar"
 const output =
   outputArgumentIndex >= 0
     ? NodePath.resolve(process.argv[outputArgumentIndex + 1])
-    : NodePath.join(desktopRoot, "native", "bin", "ditto-telegram-sidecar")
+    : NodePath.join(desktopRoot, "native", "bin", binaryName)
 
-// oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone native build script.
-if (NodeOS.platform() !== "darwin") process.exit(0)
-if (arch !== "arm64" && arch !== "x64" && arch !== "universal") {
+if (platform !== "darwin" && platform !== "win32") process.exit(0)
+if (
+  arch !== "arm64" &&
+  arch !== "x64" &&
+  (platform !== "darwin" || arch !== "universal")
+) {
   throw new Error(`Unsupported Telegram sidecar architecture: ${String(arch)}`)
 }
+
+const goos = platform === "win32" ? "windows" : "darwin"
 
 function build(targetArch, destination) {
   const { configured, apiID, apiHash } = resolveTelegramBuildCredentials(
@@ -60,7 +68,7 @@ function build(targetArch, destination) {
       env: {
         ...process.env,
         CGO_ENABLED: "0",
-        GOOS: "darwin",
+        GOOS: goos,
         GOARCH: targetArch,
         GOTOOLCHAIN: "local",
       },
@@ -97,4 +105,4 @@ if (arch === "universal") {
 } else {
   build(arch === "x64" ? "amd64" : "arm64", output)
 }
-NodeFS.chmodSync(output, 0o755)
+if (platform !== "win32") NodeFS.chmodSync(output, 0o755)

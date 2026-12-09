@@ -349,6 +349,17 @@ export function shouldGrantDesktopPermissionRequest({
     })
   }
 
+  if (permission === "notifications") {
+    return isTrustedDesktopPermissionSource({
+      desktopAppOrigin,
+      isMainFrame,
+      permission,
+      requestingUrl,
+      securityOrigin,
+      webContentsUrl,
+    })
+  }
+
   if (!CLIPBOARD_WRITE_PERMISSIONS.has(permission)) return false
 
   return isTrustedDesktopPermissionSource({
@@ -374,6 +385,18 @@ export function shouldGrantDesktopPermissionCheck({
   if (permission === "media") {
     if (mediaType !== "audio") return false
 
+    return isTrustedDesktopPermissionSource({
+      desktopAppOrigin,
+      isMainFrame,
+      permission,
+      requestingOrigin,
+      requestingUrl,
+      securityOrigin,
+      webContentsUrl,
+    })
+  }
+
+  if (permission === "notifications") {
     return isTrustedDesktopPermissionSource({
       desktopAppOrigin,
       isMainFrame,

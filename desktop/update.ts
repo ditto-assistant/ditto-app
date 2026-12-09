@@ -1,6 +1,6 @@
 import { app, autoUpdater, dialog, net, Notification } from "electron"
 import type { WebContents } from "electron"
-import type { MacUpdater } from "electron-updater"
+import type { MacUpdater, NsisUpdater } from "electron-updater"
 import { join } from "node:path"
 import { BUNDLED_APP_ORIGIN } from "./bundledRenderer"
 import {
@@ -55,8 +55,9 @@ export interface DesktopUpdaterHandle {
   ): Promise<DesktopUpdateSnapshot | null>
 }
 
-// This path runs only in packaged Apple-silicon macOS apps. Web, mobile,
-// development, and non-production desktop builds never initialize the updater.
+// This path runs only in packaged signed Apple-silicon macOS or Windows x64
+// apps. Web, mobile, development, and non-production desktop builds never
+// initialize the updater.
 export function installDesktopUpdater(options: {
   nativeRequire: (id: string) => unknown
   releaseChannel: string
@@ -64,23 +65,26 @@ export function installDesktopUpdater(options: {
   signedBuild: boolean
   logError: (message: string, error?: unknown) => void
 }): DesktopUpdaterHandle | undefined {
+  const isMacArm64 = process.platform === "darwin" && process.arch === "arm64"
+  const isWinX64 = process.platform === "win32" && process.arch === "x64"
   if (
     !app.isPackaged ||
     !options.signedBuild ||
-    process.platform !== "darwin" ||
-    process.arch !== "arm64" ||
+    (!isMacArm64 && !isWinX64) ||
     !["", "production"].includes(options.releaseChannel.trim().toLowerCase()) ||
     options.appOrigin !== BUNDLED_APP_ORIGIN
   )
     return
 
-  // Native updater errors can arrive before the first check or after its
-  // one-shot staging listeners have been removed.
-  autoUpdater.on("error", (error) =>
-    options.logError("Native updater error", error)
-  )
+  // Native Squirrel.Mac updater errors can arrive before the first check or
+  // after its one-shot staging listeners have been removed.
+  if (isMacArm64) {
+    autoUpdater.on("error", (error) =>
+      options.logError("Native updater error", error)
+    )
+  }
 
-  let updater: MacUpdater | undefined
+  let updater: MacUpdater | NsisUpdater | undefined
   let dialogOpen = false
   let declinedVersion: string | undefined
   let percent: number | null = null
@@ -137,24 +141,26 @@ export function installDesktopUpdater(options: {
       )
     },
     (release) => {
+      const feedSuffix = isWinX64 ? /\/latest\.yml$/ : /\/latest-mac\.yml$/
       if (!updater) {
         const module = options.nativeRequire(
           join(app.getAppPath(), "desktop/runtime/updater.cjs")
         ) as typeof import("electron-updater")
-        updater = new module.MacUpdater()
+        updater = isWinX64 ? new module.NsisUpdater() : new module.MacUpdater()
         updater.updateConfigPath = join(
           app.getAppPath(),
           "desktop/runtime/update-config.yml"
         )
         updater.setFeedURL({
           provider: "generic",
-          url: release.feedURL.replace(/\/latest-mac\.yml$/, ""),
+          url: release.feedURL.replace(feedSuffix, ""),
         })
         updater.autoDownload = false
         updater.allowDowngrade = false
         updater.allowPrerelease = false
-        // Squirrel stages only after the person accepts download. Once staged,
-        // it installs on a normal quit/reopen; no updater-initiated quit occurs.
+        // Squirrel (macOS) and NSIS (Windows) stage only after the person
+        // accepts download. Once staged, updates install on normal quit/reopen;
+        // no updater-initiated quit occurs.
         updater.autoInstallOnAppQuit = true
         updater.logger = null
         updater.on("error", (error) =>
@@ -174,7 +180,7 @@ export function installDesktopUpdater(options: {
       } else {
         updater.setFeedURL({
           provider: "generic",
-          url: release.feedURL.replace(/\/latest-mac\.yml$/, ""),
+          url: release.feedURL.replace(feedSuffix, ""),
         })
       }
       const instance = updater
@@ -189,6 +195,39 @@ export function installDesktopUpdater(options: {
             : null
         },
         async downloadUpdate() {
+          if (isWinX64) {
+            // NsisUpdater downloads, checks SHA-512, verifies Authenticode
+            // signature (when signed), and emits "update-downloaded" on itself
+            // rather than Electron's macOS autoUpdater.
+            let removeListeners = () => {}
+            const staged = new Promise<void>((resolve, reject) => {
+              const timer = setTimeout(
+                () =>
+                  reject(new UpdateStagingTimeout("Windows staging timed out")),
+                15 * 60_000
+              )
+              const onReady = () => resolve()
+              const onError = (err: unknown) =>
+                reject(
+                  err instanceof Error
+                    ? err
+                    : new Error("Windows update verification failed")
+                )
+              instance.once("update-downloaded", onReady)
+              instance.once("error", onError)
+              removeListeners = () => {
+                clearTimeout(timer)
+                instance.removeListener("update-downloaded", onReady)
+                instance.removeListener("error", onError)
+              }
+            })
+            try {
+              await Promise.all([instance.downloadUpdate(), staged])
+            } finally {
+              removeListeners()
+            }
+            return
+          }
           // The library's own downloaded event fires before native signature
           // validation; wait for Squirrel's event as well before saying ready.
           let removeListeners = () => {}
@@ -322,8 +361,9 @@ export function installDesktopUpdater(options: {
           await dialog.showMessageBox({
             type: "warning",
             message: "Couldn’t download or verify the update",
-            detail:
-              "Check your connection and try again from Ditto → Check for Updates.",
+            detail: isWinX64
+              ? "Check your connection and try again from Help → Check for Updates."
+              : "Check your connection and try again from Ditto → Check for Updates.",
           })
         }
       } else if (manual && state.kind === "current") {

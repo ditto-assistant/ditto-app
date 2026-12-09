@@ -18,7 +18,7 @@
  * - Every exit path (success, close, cancel, supersede, timeout, launch error)
  *   closes the temporary browser and deletes the temp profile directory.
  */
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { chmod, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -196,6 +196,16 @@ async function shutdownBrowserProcess(
     return
   }
   if (await waitForChildExit(child, CHILD_KILL_GRACE_MS)) return
+  if (process.platform === "win32" && typeof child.pid === "number") {
+    await new Promise<void>((done) => {
+      execFile(
+        "taskkill",
+        ["/PID", String(child.pid), "/T", "/F"],
+        { windowsHide: true, timeout: 3_000 },
+        () => done()
+      )
+    })
+  }
   try {
     child.kill("SIGKILL")
   } catch {
@@ -446,8 +456,8 @@ export async function signInWithIsolatedBrowser(
       rm(dir, {
         recursive: true,
         force: true,
-        maxRetries: 5,
-        retryDelay: 150,
+        maxRetries: process.platform === "win32" ? 10 : 5,
+        retryDelay: process.platform === "win32" ? 250 : 150,
       }))
   const cleanupProfile = (dir: string) =>
     removeProfileDir(dir, logError, removeDir)
