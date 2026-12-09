@@ -4510,7 +4510,8 @@ function LocalChatSurfaceInner(props: {
             <Show
               when={
                 Boolean(state()?.status?.reconnectRequired) &&
-                !state()?.status?.connected
+                !state()?.status?.connected &&
+                !state()?.status?.loginPending
               }
             >
               <div

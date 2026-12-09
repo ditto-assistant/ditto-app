@@ -644,8 +644,7 @@ class LocalChannels {
     const isAuthFailure =
       structuredCode === "authentication_failed" ||
       structuredCode === "session_expired" ||
-      classifyDiagnosticError(structuredCode, detailText) ===
-        "authentication_failed";
+      diagnosticCode === "authentication_failed";
     if (!isDecryptionError && !isAuthFailure) return status;
     const serviceLabel =
       service === "discord"

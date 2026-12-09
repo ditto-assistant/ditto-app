@@ -88,6 +88,16 @@ export default function DesktopSessionPersistenceController() {
             clearRetryTimer()
             return
           }
+          // Stop retrying permanently if the desktop host explicitly refuses
+          // or does not support session persistence.
+          if (
+            res &&
+            !res.ok &&
+            (res.code === "refused" || res.code === "unauthorized")
+          ) {
+            clearRetryTimer()
+            return
+          }
           scheduleRetry(retryIndex)
         })
         .catch(() => {

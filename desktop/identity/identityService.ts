@@ -146,7 +146,7 @@ export interface IdentityDeps {
    */
   shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
   /** Optional hook invoked after an account becomes active (including cold start). */
-  onAccountActivated?: (uid: string | null) => Promise<void> | void
+  onAccountActivated?: (uid: string) => Promise<void> | void
   /** Optional hook invoked after the active account signs out. */
   onAccountSignedOut?: (uid: string) => Promise<void> | void
   /** Optional handler invoked when the renderer syncs `desktop_preserve_sessions_on_update`. */
@@ -361,7 +361,7 @@ export class DesktopIdentity {
       throw new IdentityError("Session persistence flag must be a boolean.")
     }
     if (!this.deps.setSessionPersistenceEnabled) {
-      return { enabled: false }
+      throw new IdentityError("Session persistence is not supported.")
     }
     return this.deps.setSessionPersistenceEnabled(enabled, this.active)
   }
@@ -371,6 +371,7 @@ export class DesktopIdentity {
       throw new IdentityError("Invalid Ditto account.")
     if (uid === this.active) return this.status()
     const previousUid = this.active
+    const previousHasActivatedOnce = this.hasActivatedOnce
     const preserveOnColdStart =
       !this.hasActivatedOnce &&
       previousUid === null &&
@@ -386,12 +387,18 @@ export class DesktopIdentity {
     this.pending = null
     this.active = uid
     this.hasActivatedOnce = true
-    if (uid === null) {
-      if (previousUid !== null) {
-        await this.deps.onAccountSignedOut?.(previousUid)
+    try {
+      if (uid === null) {
+        if (previousUid !== null) {
+          await this.deps.onAccountSignedOut?.(previousUid)
+        }
+      } else {
+        await this.deps.onAccountActivated?.(uid)
       }
-    } else {
-      await this.deps.onAccountActivated?.(uid)
+    } catch (error) {
+      this.active = previousUid
+      this.hasActivatedOnce = previousHasActivatedOnce
+      throw error
     }
     if (uid && this.deps.vault.hasKey(uid)) {
       const settings = this.deps.vault.readSettings(uid)

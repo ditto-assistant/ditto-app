@@ -532,6 +532,8 @@ class GoogleMessagesChannel {
         return "Your saved Google Messages session belongs to a different Ditto account. Reconnect Google Messages for this account."
       case "io_error":
         return "Your saved Google Messages session file could not be read due to a local file permission or disk error. Check file access or reconnect Google Messages."
+      case "unsafe_path":
+        return "Refused to read the Google Messages session file because its path is not a regular file. Check the local-channels directory before reconnecting."
       default:
         return "Your saved Google Messages session is no longer valid. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected."
     }
@@ -727,9 +729,11 @@ class GoogleMessagesChannel {
       return {
         connected: false,
         configured:
-          bridgeConfigured && inspection.reason !== "keychain_unavailable",
+          bridgeConfigured &&
+          inspection.reason !== "keychain_unavailable" &&
+          inspection.reason !== "unsafe_path",
         loginPending: false,
-        reconnectRequired: true,
+        reconnectRequired: inspection.reason !== "unsafe_path",
         reconnectReason: inspection.reason,
         ...(inspection.accountId || inspection.displayName
           ? {
@@ -2398,12 +2402,23 @@ class GoogleMessagesChannel {
       text,
       ...(encodedAttachments.length > 0 ? { attachments: encodedAttachments } : {}),
     }
-    const response =
-      encodedAttachments.length > 0
-        ? await this.sidecar.request("/v1/send", payload, {
-            timeoutMs: MEDIA_UPLOAD_TIMEOUT_MS,
-          })
-        : await this.sidecar.request("/v1/send", payload)
+    let response
+    try {
+      response =
+        encodedAttachments.length > 0
+          ? await this.sidecar.request("/v1/send", payload, {
+              timeoutMs: MEDIA_UPLOAD_TIMEOUT_MS,
+            })
+          : await this.sidecar.request("/v1/send", payload)
+    } catch (error) {
+      if (
+        this.isSessionPersistenceEnabled() &&
+        this.isAuthInvalidationError(error)
+      ) {
+        this.recordSyncError(error, sessionGen)
+      }
+      throw error
+    }
     if (
       this.closed ||
       sessionGen !== this.sessionGeneration ||

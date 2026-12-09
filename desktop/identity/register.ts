@@ -142,7 +142,7 @@ export function registerDesktopIdentity(options: {
   authProviderOrigins: readonly string[]
   onAccountSwitch?: () => Promise<void> | void
   shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
-  onAccountActivated?: (uid: string | null) => Promise<void> | void
+  onAccountActivated?: (uid: string) => Promise<void> | void
   onAccountSignedOut?: (uid: string) => Promise<void> | void
   setSessionPersistenceEnabled?: (
     enabled: boolean,
