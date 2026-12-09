@@ -24,10 +24,15 @@ import { z } from "zod"
 import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveToolApproval,
+  ChatAppReadInfoSchema,
   rejectToolApproval,
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import {
+  spaceChatAppPermissionsQueryKey,
+  spaceChatAppReadAuditQueryKey,
+} from "@/api/spaceChatAppPermissions"
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
 import {
@@ -151,6 +156,8 @@ const ToolApprovalProposalSchema = z.object({
       .catch(undefined),
     /** Present when the card may offer "Always allow". */
     alwaysAllowKey: z.string().nullish(),
+    /** Present when the space chat-app read gate pauses a chat-app read in a shared space. */
+    chatAppRead: ChatAppReadInfoSchema.nullish().catch(undefined),
     /** A send the agent finished talking around: it is not waiting on it. */
     continue: z.boolean().nullish(),
   }),
@@ -581,14 +588,21 @@ export const ToolApprovalCard: Component<{
       : undefined
   }
 
+  const chatAppRead = () =>
+    row()?.chatAppRead ?? props.proposal.spec.chatAppRead ?? undefined
+
   const title = () =>
+    chatAppRead()?.prompt?.trim() ||
     operationTitle() ||
     row()?.toolTitle?.trim() ||
     props.proposal.spec.toolTitle?.trim() ||
     row()?.toolName ||
     props.proposal.spec.toolName
 
-  const appName = () => props.proposal.spec.app?.trim() || undefined
+  const appName = () =>
+    chatAppRead()?.appName?.trim() ||
+    props.proposal.spec.app?.trim() ||
+    undefined
   const isGitHubReview = () =>
     (row()?.toolName ?? props.proposal.spec.toolName) ===
     "personal_github_submit_review"
@@ -597,7 +611,7 @@ export const ToolApprovalCard: Component<{
     row()?.presentation?.kind === "tweet_send" ||
     row()?.presentation?.standingApprovalDisabled === true
   const offersAlwaysAllow = () =>
-    !!props.proposal.spec.alwaysAllowKey &&
+    (Boolean(chatAppRead()) || !!props.proposal.spec.alwaysAllowKey) &&
     !row()?.requiresPasskey &&
     !isGitHubReview() &&
     !isXWrite()
@@ -947,6 +961,18 @@ export const ToolApprovalCard: Component<{
       }
       setConfirmed(response.ok)
       syncToolApprovalCardState(queryClient, uid, response.ok)
+      if (decision !== "reject" && (response.ok.chatAppRead || chatAppRead())) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppReadAuditQueryKey(uid),
+          })
+          .catch(() => {})
+      }
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
@@ -1487,37 +1513,56 @@ export const ToolApprovalCard: Component<{
               </h3>
               <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                 <Show
-                  when={whatsAppApproved()}
+                  when={chatAppRead()}
                   fallback={
-                    <>
-                      <Show when={appName()}>
-                        {(app) => <span class="font-medium">{app()} · </span>}
-                      </Show>
-                      <Show
-                        when={state() === "expired"}
-                        fallback={
+                    <Show
+                      when={whatsAppApproved()}
+                      fallback={
+                        <>
+                          <Show when={appName()}>
+                            {(app) => (
+                              <span class="font-medium">{app()} · </span>
+                            )}
+                          </Show>
                           <Show
-                            when={isSend()}
+                            when={state() === "expired"}
                             fallback={
-                              <T>
-                                Ditto is waiting for your answer and continues
-                                once you decide.
-                              </T>
+                              <Show
+                                when={isSend()}
+                                fallback={
+                                  <T>
+                                    Ditto is waiting for your answer and
+                                    continues once you decide.
+                                  </T>
+                                }
+                              >
+                                <T>Ready for you to review and send.</T>
+                              </Show>
                             }
                           >
-                            <T>Ready for you to review and send.</T>
+                            <T>
+                              No longer waiting. Ask Ditto again if you still
+                              want this.
+                            </T>
                           </Show>
-                        }
-                      >
-                        <T>
-                          No longer waiting. Ask Ditto again if you still want
-                          this.
-                        </T>
-                      </Show>
-                    </>
+                        </>
+                      }
+                    >
+                      <T>Approved for this message.</T>
+                    </Show>
                   }
                 >
-                  <T>Approved for this message.</T>
+                  {(info) => (
+                    <span data-chat-app-read-summary>
+                      <span class="font-medium">{info().spaceName} · </span>
+                      {t(
+                        msg(
+                          "Read-only access to your {{appName}} messages in this space. Sending, editing, reacting, and deleting always stay separately gated."
+                        ),
+                        { appName: info().appName }
+                      )}
+                    </span>
+                  )}
                 </Show>
               </p>
 
@@ -1553,7 +1598,17 @@ export const ToolApprovalCard: Component<{
                   when={row()?.requiresPasskey && isNativePlatform()}
                   fallback={
                     <p class="mt-2 text-xs text-muted-foreground">
-                      <T>Nothing happens unless you tap Approve.</T>
+                      <Show
+                        when={chatAppRead()}
+                        fallback={
+                          <T>Nothing happens unless you tap Approve.</T>
+                        }
+                      >
+                        <T>
+                          Nothing is read unless you choose Allow once or Always
+                          allow.
+                        </T>
+                      </Show>
                     </p>
                   }
                 >
@@ -1650,8 +1705,15 @@ export const ToolApprovalCard: Component<{
                     <Show
                       when={state() === "approving" && deciding() !== "always"}
                       fallback={
-                        <Show when={isSend()} fallback={<T>Approve</T>}>
-                          <T>Send</T>
+                        <Show
+                          when={chatAppRead()}
+                          fallback={
+                            <Show when={isSend()} fallback={<T>Approve</T>}>
+                              <T>Send</T>
+                            </Show>
+                          }
+                        >
+                          <T>Allow once</T>
                         </Show>
                       }
                     >

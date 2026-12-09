@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   FLAG_APPROVALS_PAGE_REDESIGN,
   FLAG_MULTI_LEVEL_ALWAYS_APPROVE,
+  FLAG_SPACE_CHAT_APP_READ_GATE,
 } from "@/api/features"
 import {
   formatStandingTargetLabel,
@@ -25,6 +26,9 @@ const api = vi.hoisted(() => ({
   listAudit: vi.fn(),
   revoke: vi.fn(),
   consolidate: vi.fn(),
+  listChatReadPerms: vi.fn(),
+  listChatReadAudit: vi.fn(),
+  revokeChatReadPerm: vi.fn(),
   toastSuccess: vi.fn(),
   flags: {} as Record<string, boolean>,
   user: () => ({ uid: "user-1" }) as { uid: string } | null,
@@ -40,6 +44,20 @@ vi.mock("@/api/standingApprovals", async (importOriginal) => {
     revokeStandingApproval: (...args: unknown[]) => api.revoke(...args),
     consolidateStandingApprovals: (...args: unknown[]) =>
       api.consolidate(...args),
+  }
+})
+
+vi.mock("@/api/spaceChatAppPermissions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/api/spaceChatAppPermissions")>()
+  return {
+    ...actual,
+    listSpaceChatAppPermissions: (...args: unknown[]) =>
+      api.listChatReadPerms(...args),
+    listSpaceChatAppReadAudit: (...args: unknown[]) =>
+      api.listChatReadAudit(...args),
+    revokeSpaceChatAppPermission: (...args: unknown[]) =>
+      api.revokeChatReadPerm(...args),
   }
 })
 
@@ -113,7 +131,10 @@ describe("StandingApprovalsTabContent", () => {
     api.user = () => ({ uid: "user-1" })
     api.flags[FLAG_MULTI_LEVEL_ALWAYS_APPROVE] = false
     api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = false
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
     api.listAudit.mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadPerms.mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadAudit.mockResolvedValue({ ok: [], err: undefined })
   })
 
   afterEach(() => {
@@ -767,5 +788,83 @@ describe("StandingApprovalsTabContent", () => {
         expect(group.canConsolidate).toBe(false)
       }
     })
+  })
+
+  it("hides space chat-app read permissions when space_chat_app_read_gate is off", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    renderTab()
+    expect(
+      await screen.findByText("No standing approvals yet")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Space chat-app read permissions")).toBeNull()
+    expect(api.listChatReadPerms).not.toHaveBeenCalled()
+  })
+
+  it("lists and immediately revokes per-space chat-app read permissions when space_chat_app_read_gate is on", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    const perm = {
+      id: "perm-wa-1",
+      spaceId: "app_team_1",
+      spaceName: "Engineering Space",
+      app: "whatsapp",
+      appName: "WhatsApp",
+      grantMode: "always" as const,
+      useCount: 4,
+      createdAt: "2026-12-08T10:00:00Z",
+    }
+    api.listChatReadPerms
+      .mockResolvedValueOnce({ ok: [perm], err: undefined })
+      .mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadAudit.mockResolvedValue({
+      ok: [
+        {
+          id: "chat-audit-1",
+          spaceId: "app_team_1",
+          spaceName: "Engineering Space",
+          app: "whatsapp",
+          appName: "WhatsApp",
+          actorUid: "user-1",
+          grantMode: "always",
+          readKind: "tool",
+          toolName: "whatsapp_list_conversations",
+          createdAt: "2026-12-08T10:05:00Z",
+        },
+      ],
+      err: undefined,
+    })
+    api.revokeChatReadPerm.mockResolvedValue({
+      ok: { revoked: true, id: "perm-wa-1" },
+      err: undefined,
+    })
+
+    renderTab()
+
+    expect(
+      await screen.findByText("Space chat-app read permissions")
+    ).toBeInTheDocument()
+    expect(
+      (await screen.findAllByText("Engineering Space")).length
+    ).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText("WhatsApp").length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText("Always allow")).toBeInTheDocument()
+    expect(
+      screen.getByText("Recent chat-app reads in shared spaces")
+    ).toBeInTheDocument()
+
+    const revokeBtn = document.querySelector(
+      '[data-revoke-chat-read-perm="perm-wa-1"]'
+    ) as HTMLButtonElement
+    expect(revokeBtn).not.toBeNull()
+    fireEvent.click(revokeBtn)
+
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-space-chat-read-perm-id="perm-wa-1"]')
+      ).toBeNull()
+    )
+    expect(api.revokeChatReadPerm).toHaveBeenCalledWith("perm-wa-1")
+    expect(api.toastSuccess).toHaveBeenCalled()
   })
 })

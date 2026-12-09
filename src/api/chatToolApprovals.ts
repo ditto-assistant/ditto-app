@@ -23,6 +23,16 @@ const ToolApprovalStatusSchema = z.enum([
   "failed",
 ])
 
+export const ChatAppReadInfoSchema = z.object({
+  app: z.string(),
+  appName: z.string(),
+  spaceId: z.string(),
+  spaceName: z.string(),
+  prompt: z.string(),
+})
+
+export type ChatAppReadInfo = z.infer<typeof ChatAppReadInfoSchema>
+
 /**
  * The server's row. `toolName` and `arguments` are what approving executes, so
  * the card renders them rather than the chat envelope: a tool result can carry
@@ -67,6 +77,8 @@ export const ToolApprovalSchema = z.object({
   requiresPasskey: z.boolean().nullish().catch(undefined),
   /** Narrow standing approval eligibility or active grant metadata. */
   standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
+  /** Per-space, per-app chat-app read approval metadata. */
+  chatAppRead: ChatAppReadInfoSchema.nullish().catch(undefined),
   /** Local computer approval metadata (DITTO-3258). */
   surface: z.string().nullish().catch(undefined),
   computerId: z.string().nullish().catch(undefined),
