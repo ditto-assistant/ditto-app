@@ -497,6 +497,9 @@ export interface DittoDesktopIdentityAPI {
   status(): IdentityCall<DesktopIdentityStatus>
   signOut(uid: string): IdentityCall<DesktopIdentityStatus>
   unlink(): IdentityCall<DesktopIdentityStatus>
+  setSessionPersistenceEnabled?(
+    enabled: boolean
+  ): IdentityCall<{ enabled: boolean }>
   startLink(): IdentityCall<DesktopIdentityStatus>
   pollLink(): IdentityCall<{
     kind: "linked" | "pending" | "slow-down" | "expired" | "denied"

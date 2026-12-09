@@ -139,6 +139,21 @@ export interface IdentityDeps {
   allowLoopbackPeers?: boolean
   /** Optional hook invoked only when the active desktop account actually changes. */
   onAccountSwitch?: () => Promise<void> | void
+  /**
+   * Optional predicate evaluated on cold start (`active === null` -> `uid`).
+   * When true, `onAccountSwitch` is skipped so same-account local chat/app
+   * sessions survive desktop restarts and updates.
+   */
+  shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
+  /** Optional hook invoked after an account becomes active (including cold start). */
+  onAccountActivated?: (uid: string) => Promise<void> | void
+  /** Optional hook invoked after the active account signs out. */
+  onAccountSignedOut?: (uid: string) => Promise<void> | void
+  /** Optional handler invoked when the renderer syncs `desktop_preserve_sessions_on_update`. */
+  setSessionPersistenceEnabled?: (
+    enabled: boolean,
+    activeUid: string | null
+  ) => Promise<{ enabled: boolean }> | { enabled: boolean }
   now?: () => number
 }
 
@@ -209,6 +224,7 @@ export class IdentityError extends Error {}
  */
 export class DesktopIdentity {
   private active: string | null = null
+  private hasActivatedOnce = false
   private pending: PendingLink | null = null
   private devices: DevicesLike | null = null
   private computerUseCapabilities: ComputerUseCapabilitiesSnapshot | null = null
@@ -250,6 +266,8 @@ export class DesktopIdentity {
         return this.signOut(args[0])
       case "account.unlink":
         return this.unlink()
+      case "session-persistence.set-enabled":
+        return this.setSessionPersistenceEnabled(args[0])
       case "link.start":
         return this.startLink()
       case "link.poll":
@@ -336,16 +354,51 @@ export class DesktopIdentity {
     return key
   }
 
+  async setSessionPersistenceEnabled(
+    enabled: unknown
+  ): Promise<{ enabled: boolean }> {
+    if (typeof enabled !== "boolean") {
+      throw new IdentityError("Session persistence flag must be a boolean.")
+    }
+    if (!this.deps.setSessionPersistenceEnabled) {
+      throw new IdentityError("Session persistence is not supported.")
+    }
+    return this.deps.setSessionPersistenceEnabled(enabled, this.active)
+  }
+
   async setActiveAccount(uid: unknown): Promise<IdentityStatus> {
     if (uid !== null && !isAccountId(uid))
       throw new IdentityError("Invalid Ditto account.")
     if (uid === this.active) return this.status()
+    const previousUid = this.active
+    const preserveOnColdStart =
+      !this.hasActivatedOnce &&
+      previousUid === null &&
+      uid !== null &&
+      this.deps.shouldSkipInitialAccountSwitch?.(uid) === true
     // Everything running belongs to the previous account; stop it before any
-    // state of the next account is read.
+    // state of the next account is read. Skip wiping local vaults only on the
+    // initial startup activation when the same Ditto account is restoring.
     await this.stopAccountServices()
-    await this.notifyAccountSwitch()
+    if (!preserveOnColdStart) {
+      await this.notifyAccountSwitch()
+    }
     this.pending = null
     this.active = uid
+    this.hasActivatedOnce = true
+    try {
+      if (uid === null) {
+        if (previousUid !== null) {
+          await this.deps.onAccountSignedOut?.(previousUid)
+        }
+      } else {
+        await this.deps.onAccountActivated?.(uid)
+      }
+    } catch (error) {
+      this.active = null
+      this.hasActivatedOnce = true
+      throw error
+    }
     if (uid && this.deps.vault.hasKey(uid)) {
       const settings = this.deps.vault.readSettings(uid)
       if (settings.deviceNetworkEnabled) this.ensureDevices().start()
@@ -412,6 +465,11 @@ export class DesktopIdentity {
       const tailnet = this.deps.vault.readSettings(uid).tailnet
       await this.stopAccountServices()
       await this.notifyAccountSwitch()
+      try {
+        await this.deps.onAccountSignedOut?.(uid)
+      } catch {
+        // The hook handles its own logging; sign-out must continue if it fails.
+      }
       if (tailnet?.enrolled)
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null

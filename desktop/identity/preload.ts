@@ -10,6 +10,8 @@ export const identityBridge = {
   status: () => call("account.status"),
   signOut: (uid: string) => call("account.sign-out", uid),
   unlink: () => call("account.unlink"),
+  setSessionPersistenceEnabled: (enabled: boolean) =>
+    call("session-persistence.set-enabled", enabled),
   startLink: () => call("link.start"),
   pollLink: () => call("link.poll"),
   cancelLink: () => call("link.cancel"),

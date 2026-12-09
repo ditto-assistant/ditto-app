@@ -1964,3 +1964,396 @@ test("GoogleMessagesChannel logout()/clearCache() clears an existing cache after
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("Google Messages connection state persists across simulated desktop version upgrade while Discord, Telegram, and Slack stay connected", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-upgrade-"));
+  const bridge = await createLoopbackBridgeStub();
+  let persistedRecord = null;
+  let ownerHash = "0123456789abcdef0123456789abcdef";
+  let currentVersion = "3.297.0";
+  const sharedVault = {
+    available: () => true,
+    inspect: ({ expectedOwnerAccountHash } = {}) => {
+      if (!persistedRecord) return { state: "absent" };
+      if (
+        expectedOwnerAccountHash &&
+        persistedRecord.ownerAccountHash &&
+        persistedRecord.ownerAccountHash !== expectedOwnerAccountHash
+      ) {
+        return {
+          state: "invalid",
+          reason: "owner_mismatch",
+          accountId: persistedRecord.accountId,
+          displayName: persistedRecord.displayName,
+        };
+      }
+      return {
+        state: "valid",
+        version: persistedRecord.ownerAccountHash ? 2 : 1,
+        ownerAccountHash: persistedRecord.ownerAccountHash || null,
+        appVersion: persistedRecord.appVersion || null,
+        record: {
+          accountId: persistedRecord.accountId,
+          displayName: persistedRecord.displayName,
+          session: persistedRecord.session,
+        },
+      };
+    },
+    read: () =>
+      persistedRecord
+        ? {
+            accountId: persistedRecord.accountId,
+            displayName: persistedRecord.displayName,
+            session: persistedRecord.session,
+          }
+        : null,
+    save: (next, meta = {}) => {
+      persistedRecord = {
+        ...next,
+        ...(meta.ownerAccountHash ? { ownerAccountHash: meta.ownerAccountHash } : {}),
+        ...(meta.appVersion ? { appVersion: meta.appVersion } : {}),
+      };
+    },
+    clear: () => {
+      persistedRecord = null;
+    },
+  };
+
+  const makeMockSidecar = (serviceName, displayName) => ({
+    child: { pid: 100 },
+    request: async (method) => {
+      if (method === "status") {
+        return {
+          connected: true,
+          configured: true,
+          user: { id: `${serviceName}-1`, displayName },
+        };
+      }
+      if (method === "connection.restore") {
+        return {
+          connected: true,
+          configured: true,
+          user: { id: `${serviceName}-1`, displayName },
+        };
+      }
+      return {};
+    },
+    close: () => {},
+  });
+
+  const makeLocalChannels = (version) => {
+    currentVersion = version;
+    const { LocalChannels } = require("../src/channels.cjs");
+    const channels = new LocalChannels(home, home, () => {}, {
+      isSessionPersistenceEnabled: () => true,
+      localSlack: {
+        statusAsync: async () => ({
+          connected: true,
+          configured: true,
+          readOnly: true,
+          accounts: [{ accountId: "slack-ws-1", connected: true }],
+        }),
+      },
+      googleMessagesDeps: {
+        sidecar: bridge.sidecar,
+        vault: sharedVault,
+        signIn: async () => ({ ok: true, cookies: { SID: "sid-value" } }),
+        getOwnerAccountHash: () => ownerHash,
+        getAppVersion: () => currentVersion,
+        pollIntervalMs: 10,
+        backgroundSyncIntervalMs: 0,
+      },
+    });
+    channels.clients.discord = makeMockSidecar("discord", "Discord User");
+    channels.clients.telegram = makeMockSidecar("telegram", "Telegram User");
+    return channels;
+  };
+
+  try {
+    // Version 3.297.0: pair Google Messages and verify all local chat apps are connected.
+    const v1 = makeLocalChannels("3.297.0");
+    await v1.googleMessages.completePairing(
+      "opaque-sealed-bridge-session-secret",
+      "Pixel 9 Pro",
+    );
+    assert.equal(persistedRecord.ownerAccountHash, ownerHash);
+    assert.equal(persistedRecord.appVersion, "3.297.0");
+    const v1Conversations = await v1.googleMessages.conversations(
+      persistedRecord.accountId,
+    );
+    assert.equal(v1Conversations.length, 1);
+    await v1.close();
+
+    // Version 3.298.0: fresh LocalChannels / GoogleMessagesChannel after simulated update.
+    const v2 = makeLocalChannels("3.298.0");
+    const [gmStatus, discordStatus, telegramStatus, slackStatus] =
+      await Promise.all([
+        v2.status("googlemessages"),
+        v2.status("discord"),
+        v2.status("telegram"),
+        v2.status("slack"),
+      ]);
+    assert.equal(gmStatus.connected, true);
+    assert.equal(gmStatus.user.displayName, "Pixel 9 Pro");
+    assert.equal(gmStatus.reconnectRequired, undefined);
+    assert.equal(discordStatus.connected, true);
+    assert.equal(telegramStatus.connected, true);
+    assert.equal(slackStatus.connected, true);
+
+    const v2Conversations = await v2.googleMessages.conversations(
+      persistedRecord.accountId,
+    );
+    assert.equal(v2Conversations.length, 1);
+    assert.equal(v2Conversations[0].title, "Alice");
+    await v2.close();
+  } finally {
+    await bridge.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("truly invalid Google Messages session shows reconnectRequired for Google Messages only while Discord and Telegram stay connected", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-invalid-"));
+  const { LocalChannels } = require("../src/channels.cjs");
+  const events = [];
+  let flagEnabled = true;
+  let vaultCorrupted = false;
+  let syncUnauthorized = false;
+  let savedRecord = {
+    accountId: "gm-pixel-invalid",
+    displayName: "Pixel 9",
+    session: "stale-session-secret",
+  };
+  let vaultCleared = false;
+
+  const vault = {
+    available: () => true,
+    inspect: () => {
+      if (vaultCorrupted) {
+        return {
+          state: "invalid",
+          reason: "decryption_failed",
+          accountId: savedRecord.accountId,
+          displayName: savedRecord.displayName,
+        };
+      }
+      if (!savedRecord) return { state: "absent" };
+      return {
+        state: "valid",
+        version: 2,
+        ownerAccountHash: "0123456789abcdef0123456789abcdef",
+        appVersion: "3.298.0",
+        record: { ...savedRecord },
+      };
+    },
+    read: () => (vaultCorrupted || !savedRecord ? null : { ...savedRecord }),
+    save: (next) => {
+      vaultCorrupted = false;
+      savedRecord = { ...next };
+    },
+    clear: () => {
+      vaultCleared = true;
+      savedRecord = null;
+    },
+  };
+
+  const channels = new LocalChannels(
+    home,
+    home,
+    (evt) => {
+      events.push(evt);
+    },
+    {
+      isSessionPersistenceEnabled: () => flagEnabled,
+      googleMessagesDeps: {
+        vault,
+        sidecar: {
+          isConfigured: () => true,
+          ensureRunning: async () => {},
+          request: async (endpoint) => {
+            if (endpoint === "/v1/sync" && syncUnauthorized) {
+              const err = new Error("HTTP 401: session unpaired on phone");
+              err.httpStatus = 401;
+              throw err;
+            }
+            return { threads: [], messages: [], nextCursor: "" };
+          },
+          stop: async () => {},
+          close: async () => {},
+        },
+        backgroundSyncIntervalMs: 0,
+      },
+    },
+  );
+  channels.clients.discord = {
+    child: { pid: 201 },
+    request: async () => ({
+      connected: true,
+      configured: true,
+      user: { id: "d-1", displayName: "Discord User" },
+    }),
+    close: () => {},
+  };
+  channels.clients.telegram = {
+    child: { pid: 202 },
+    request: async () => ({
+      connected: true,
+      configured: true,
+      user: { id: "t-1", displayName: "Telegram User" },
+    }),
+    close: () => {},
+  };
+
+  try {
+    // Case 1: Vault decryption failure after an update -> reconnectRequired on Google Messages only, vault preserved.
+    vaultCorrupted = true;
+    const [gmVaultInvalid, discordAfterVaultInvalid, telegramAfterVaultInvalid] =
+      await Promise.all([
+        channels.status("googlemessages"),
+        channels.status("discord"),
+        channels.status("telegram"),
+      ]);
+    assert.equal(gmVaultInvalid.connected, false);
+    assert.equal(gmVaultInvalid.reconnectRequired, true);
+    assert.equal(gmVaultInvalid.reconnectReason, "decryption_failed");
+    assert.equal(vaultCleared, false, "invalid vault must not be deleted");
+    assert.equal(discordAfterVaultInvalid.connected, true);
+    assert.equal(discordAfterVaultInvalid.reconnectRequired, undefined);
+    assert.equal(telegramAfterVaultInvalid.connected, true);
+    assert.equal(telegramAfterVaultInvalid.reconnectRequired, undefined);
+
+    // Flag OFF preserves legacy status behavior (no reconnectRequired).
+    flagEnabled = false;
+    const gmFlagOff = await channels.status("googlemessages");
+    assert.equal(gmFlagOff.connected, false);
+    assert.equal(gmFlagOff.reconnectRequired, undefined);
+
+    // Case 2: Runtime HTTP 401 / unpaired sync error -> emits connection.status with reconnectRequired for Google Messages only.
+    flagEnabled = true;
+    vaultCorrupted = false;
+    syncUnauthorized = true;
+    await assert.rejects(
+      () => channels.googleMessages.syncNow({ force: true }),
+      /401/,
+    );
+    const gmExpired = await channels.status("googlemessages");
+    assert.equal(gmExpired.connected, false);
+    assert.equal(gmExpired.reconnectRequired, true);
+    assert.equal(gmExpired.reconnectReason, "session_expired");
+    assert.equal(vaultCleared, false);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.service === "googlemessages" &&
+          e.event === "connection.status" &&
+          e.data?.reconnectRequired === true,
+      ),
+    );
+    // Canceling a reconnect emits the same invalidated status (connected: false, reconnectRequired: true).
+    const eventsBeforeCancel = events.length;
+    const cancelResult = await channels.googleMessages.cancelLogin();
+    assert.equal(cancelResult.connected, false);
+    assert.equal(cancelResult.reconnectRequired, true);
+    const cancelEvent = events
+      .slice(eventsBeforeCancel)
+      .find(
+        (e) => e.service === "googlemessages" && e.event === "connection.status",
+      );
+    assert.ok(cancelEvent);
+    assert.equal(cancelEvent.data?.connected, false);
+    assert.equal(cancelEvent.data?.reconnectRequired, true);
+    assert.equal((await channels.status("discord")).connected, true);
+    assert.equal((await channels.status("telegram")).connected, true);
+
+    // Re-pairing clears reconnectRequired and restores connected state; stale-generation 401 is ignored.
+    const oldGeneration = channels.googleMessages.sessionGeneration;
+    syncUnauthorized = false;
+    await channels.googleMessages.completePairing("fresh-session-token", "Pixel 9");
+    const staleErr = new Error("HTTP 401: stale");
+    staleErr.httpStatus = 401;
+    channels.googleMessages.recordSyncError(staleErr, oldGeneration);
+    const gmRecovered = await channels.status("googlemessages");
+    assert.equal(gmRecovered.connected, true);
+    assert.equal(gmRecovered.reconnectRequired, undefined);
+
+    // Owner mismatch blocks both status() and syncNow() so another account's session is never used.
+    channels.googleMessages.getOwnerAccountHash = () => "fedcba9876543210fedcba9876543210";
+    const origInspect = vault.inspect;
+    vault.inspect = ({ expectedOwnerAccountHash } = {}) => {
+      if (
+        expectedOwnerAccountHash &&
+        expectedOwnerAccountHash !== "0123456789abcdef0123456789abcdef"
+      ) {
+        return {
+          state: "invalid",
+          reason: "owner_mismatch",
+          accountId: savedRecord.accountId,
+          displayName: savedRecord.displayName,
+        };
+      }
+      return origInspect();
+    };
+    const gmMismatch = await channels.status("googlemessages");
+    assert.equal(gmMismatch.connected, false);
+    assert.equal(gmMismatch.reconnectRequired, true);
+    assert.equal(gmMismatch.reconnectReason, "owner_mismatch");
+    await assert.rejects(
+      () => channels.googleMessages.syncNow({ force: true }),
+      /No connected Google Messages account/,
+    );
+  } finally {
+    await channels.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Discord restore failure persists reconnectRequired across subsequent settled status polls without touching Telegram", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-restore-"));
+  const { LocalChannels } = require("../src/channels.cjs");
+  const channels = new LocalChannels(home, home, () => {}, {
+    isSessionPersistenceEnabled: () => true,
+  });
+  let restoreCalls = 0;
+  channels.clients.discord = {
+    child: { pid: 301 },
+    request: async (method) => {
+      if (method === "connection.restore") {
+        restoreCalls += 1;
+        const err = new Error("keychain decrypt failed for discord vault");
+        err.code = "decryption_failed";
+        throw err;
+      }
+      return {
+        connected: false,
+        configured: true,
+        loginPending: false,
+        detail: "Not connected.",
+      };
+    },
+    close: () => {},
+  };
+  channels.clients.telegram = {
+    child: { pid: 302 },
+    request: async () => ({
+      connected: true,
+      configured: true,
+      user: { id: "t-1", displayName: "Telegram User" },
+    }),
+    close: () => {},
+  };
+  try {
+    const first = await channels.status("discord");
+    const second = await channels.status("discord");
+    const telegram = await channels.status("telegram");
+    assert.equal(restoreCalls, 1);
+    assert.equal(first.reconnectRequired, true);
+    assert.equal(first.reconnectReason, "decryption_failed");
+    assert.equal(second.reconnectRequired, true);
+    assert.equal(second.reconnectReason, "decryption_failed");
+    assert.equal(telegram.connected, true);
+    assert.equal(telegram.reconnectRequired, undefined);
+  } finally {
+    await channels.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
