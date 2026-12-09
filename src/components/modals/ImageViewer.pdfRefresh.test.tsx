@@ -272,6 +272,27 @@ describe("ImageViewer PDF link expiry recovery", () => {
     )
   })
 
+  it("keeps Open PDF recovery for an artifact without a graph scope", () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    mocks.mediaMetadata = {
+      contentType: "application/pdf",
+      filename: "brief.pdf",
+      artifact: {
+        id: "art-pdf-no-kg",
+        agentId: "main",
+        originalFilename: "brief.pdf",
+      },
+    }
+
+    render(() => (
+      <AppTranslationProvider>
+        <ImageViewer />
+      </AppTranslationProvider>
+    ))
+
+    expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(false)
+  })
+
   it("does not refresh or retry download on non-expiry failures", async () => {
     mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
     mocks.saveRemoteFile.mockRejectedValueOnce(new Error("Disk full"))

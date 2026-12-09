@@ -229,6 +229,18 @@ describe("PdfPreview expiry recovery", () => {
     )
   })
 
+  it("does not offer Open PDF or promise direct opening when there is no URL", async () => {
+    const loadFallback = vi.fn(async () => {
+      throw new Error("fallback failed")
+    })
+
+    renderPdfPreview({ url: "", loadFallback, preferDownloadRecovery: false })
+
+    expect(await screen.findByText("PDF preview unavailable")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Open PDF" })).toBeNull()
+    expect(screen.queryByText(/open the file directly/i)).toBeNull()
+  })
+
   it("does not restart rendering when loadFallback closure identity changes", async () => {
     fetchPdfPreviewBlob.mockResolvedValue(
       new Blob(["%PDF-1.4"], { type: "application/pdf" })

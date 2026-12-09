@@ -243,10 +243,12 @@ const PdfPreview: Component<{
                   <Show
                     when={props.preferDownloadRecovery && props.onDownload}
                     fallback={
-                      <T>
-                        Ditto could not render this PDF inline. You can still
-                        open the file directly.
-                      </T>
+                      <Show when={props.url}>
+                        <T>
+                          Ditto could not render this PDF inline. You can still
+                          open the file directly.
+                        </T>
+                      </Show>
                     }
                   >
                     <T>
@@ -259,15 +261,12 @@ const PdfPreview: Component<{
               <Show
                 when={props.preferDownloadRecovery && props.onDownload}
                 fallback={
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!props.url}
-                    onClick={openPDF}
-                  >
-                    <ExternalLink class="h-4 w-4" />
-                    <T>Open PDF</T>
-                  </Button>
+                  <Show when={props.url}>
+                    <Button size="sm" variant="outline" onClick={openPDF}>
+                      <ExternalLink class="h-4 w-4" />
+                      <T>Open PDF</T>
+                    </Button>
+                  </Show>
                 }
               >
                 <Button
