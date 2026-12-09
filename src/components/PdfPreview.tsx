@@ -29,6 +29,7 @@ const PDF_RENDER_SCALE = 1.5
 const MAX_RENDER_WIDTH = 1400
 
 const PdfPreview: Component<{
+  sourceKey?: string
   url: string
   filename: string
   loadFallback?: (signal: AbortSignal) => Promise<Blob>
@@ -72,19 +73,23 @@ const PdfPreview: Component<{
 
   const renderSpec = createMemo(
     () => ({
+      sourceKey: props.sourceKey ?? "",
       sourceURL: props.url,
       width: containerWidth(),
+      fallback: props.loadFallback,
       hasFallback: Boolean(props.loadFallback),
     }),
     {
       equals: (prev, next) =>
+        prev.sourceKey === next.sourceKey &&
         prev.sourceURL === next.sourceURL &&
         prev.width === next.width &&
-        prev.hasFallback === next.hasFallback,
+        prev.hasFallback === next.hasFallback &&
+        (prev.sourceURL !== "" || prev.fallback === next.fallback),
     }
   )
 
-  createEffect(renderSpec, ({ sourceURL, width, hasFallback }) => {
+  createEffect(renderSpec, ({ sourceURL, width, fallback, hasFallback }) => {
     if ((!sourceURL && !hasFallback) || width <= 0) return
 
     let disposed = false
@@ -101,6 +106,9 @@ const PdfPreview: Component<{
     const render = async () => {
       const loadPdfDocument = async (blob: Blob) => {
         const bytes = new Uint8Array(await blob.arrayBuffer())
+        if (disposed || controller.signal.aborted) {
+          throw new DOMException("PDF preview disposed", "AbortError")
+        }
         loadingTask = pdfjs.getDocument({ data: bytes })
         return loadingTask.promise
       }
@@ -111,20 +119,20 @@ const PdfPreview: Component<{
           const blob = await fetchPdfPreviewBlob(sourceURL, controller.signal)
           pdf = await loadPdfDocument(blob)
         } catch (primaryError) {
-          const fallback = latestFallback
-          if (!fallback || disposed || controller.signal.aborted) {
+          const currentFallback = latestFallback
+          if (!currentFallback || disposed || controller.signal.aborted) {
             throw primaryError
           }
           await loadingTask?.destroy()
           loadingTask = undefined
-          const fallbackBlob = await fallback(controller.signal)
+          const fallbackBlob = await currentFallback(controller.signal)
           if (disposed || controller.signal.aborted) return
           pdf = await loadPdfDocument(fallbackBlob)
         }
       } else {
-        const fallback = latestFallback
-        if (!fallback) throw new Error("No PDF source is available")
-        const fallbackBlob = await fallback(controller.signal)
+        const currentFallback = fallback ?? latestFallback
+        if (!currentFallback) throw new Error("No PDF source is available")
+        const fallbackBlob = await currentFallback(controller.signal)
         if (disposed || controller.signal.aborted) return
         pdf = await loadPdfDocument(fallbackBlob)
       }

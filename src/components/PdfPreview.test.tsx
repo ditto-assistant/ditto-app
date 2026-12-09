@@ -251,4 +251,55 @@ describe("PdfPreview expiry recovery", () => {
     expect(firstFallback).not.toHaveBeenCalled()
     expect(secondFallback).not.toHaveBeenCalled()
   })
+
+  it("does not create a pdf.js task if disposed while blob.arrayBuffer is pending", async () => {
+    let resolveBytes!: (value: ArrayBuffer) => void
+    const pendingBlob = {
+      arrayBuffer: () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          resolveBytes = resolve
+        }),
+    } as unknown as Blob
+    fetchPdfPreviewBlob.mockResolvedValueOnce(pendingBlob)
+
+    const { unmount } = renderPdfPreview()
+    await waitFor(() => expect(fetchPdfPreviewBlob).toHaveBeenCalledOnce())
+
+    unmount()
+    resolveBytes(new TextEncoder().encode("%PDF-1.4").buffer)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(getDocument).not.toHaveBeenCalled()
+  })
+
+  it("restarts rendering when switching between fallback-only PDF loaders", async () => {
+    stubRenderablePdf(1)
+    const firstFallback = vi.fn(
+      async () => new Blob(["%PDF-1.4-first"], { type: "application/pdf" })
+    )
+    const secondFallback = vi.fn(
+      async () => new Blob(["%PDF-1.4-second"], { type: "application/pdf" })
+    )
+    const [fallback, setFallback] = createSignal<
+      ((signal: AbortSignal) => Promise<Blob>) | undefined
+    >(() => firstFallback)
+
+    render(() => (
+      <AppTranslationProvider>
+        <PdfPreview url="" filename="Report.pdf" loadFallback={fallback()} />
+      </AppTranslationProvider>
+    ))
+
+    expect(
+      await screen.findByRole("img", { name: "Report.pdf, page 1" })
+    ).toBeVisible()
+    expect(firstFallback).toHaveBeenCalledOnce()
+
+    setFallback(() => secondFallback)
+    flush()
+
+    await waitFor(() => expect(secondFallback).toHaveBeenCalledOnce())
+    expect(fetchPdfPreviewBlob).not.toHaveBeenCalled()
+  })
 })
