@@ -36,20 +36,28 @@ export function useSubjectPrivacy() {
 
   const state = (): SubjectPrivacyState | undefined => queryData(query)
 
-  /** Store a grant from any unlock method for the signed-in account. */
-  const acceptGrant = (grant: SubjectUnlockGrant) => {
+  /**
+   * Store a grant from any unlock method for the signed-in account. Returns
+   * false when nothing was stored (signed out, or the grant already expired).
+   */
+  const acceptGrant = (grant: SubjectUnlockGrant): boolean => {
     const uid = user()?.uid
-    if (!uid) return
-    setSubjectUnlock(grant.token, grant.expiresAt, uid)
+    if (!uid) return false
+    return setSubjectUnlock(grant.token, grant.expiresAt, uid)
   }
 
-  /** Lock again here and end every unlock session on the server. */
-  const lockNow = async () => {
+  /**
+   * Lock again here and end every unlock session on the server. This tab
+   * locks even when the request fails; the error is returned so the caller
+   * can say that other devices may still be unlocked.
+   */
+  const lockNow = async (): Promise<unknown> => {
     clearSubjectUnlock()
-    await lockSubjects()
+    const res = await lockSubjects()
     void queryClient.invalidateQueries({
       queryKey: [SUBJECT_PRIVACY_QUERY_ROOT],
     })
+    return res.err ?? undefined
   }
 
   const refresh = () =>

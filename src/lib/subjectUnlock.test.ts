@@ -5,8 +5,9 @@ import {
   clearSubjectUnlock,
   isSubjectPrivacyQuery,
   setSubjectUnlock,
-  subjectUnlockHeaderFor,
   subjectsUnlockedNow,
+  subjectUnlockHeaderFor,
+  syncSubjectUnlockAccount,
 } from "@/lib/subjectUnlock"
 import { shouldPersistQuery } from "./queryClient"
 import type { Query } from "@tanstack/solid-query"
@@ -31,9 +32,42 @@ describe("subject unlock session", () => {
     expect(subjectUnlockHeaderFor("u1")).toBeUndefined()
   })
 
-  it("ignores an already-expired grant", () => {
-    setSubjectUnlock(token, later(-1_000), "u1")
+  it("ignores an already-expired grant and says so", () => {
+    expect(setSubjectUnlock(token, later(-1_000), "u1")).toBe(false)
+    expect(setSubjectUnlock("", later(60_000), "u1")).toBe(false)
     expect(subjectsUnlockedNow()).toBe(false)
+    expect(setSubjectUnlock(token, later(60_000), "u1")).toBe(true)
+  })
+
+  it("locks when the active account changes, even switching back", () => {
+    setSubjectUnlock(token, later(60_000), "u1")
+    syncSubjectUnlockAccount("u1")
+    expect(subjectUnlockHeaderFor("u1")).toBe(token)
+    syncSubjectUnlockAccount("u2")
+    expect(subjectsUnlockedNow()).toBe(false)
+    syncSubjectUnlockAccount("u1")
+    expect(subjectUnlockHeaderFor("u1")).toBeUndefined()
+  })
+
+  it("never persists unlocked answers in the gap after expiry", () => {
+    vi.useFakeTimers()
+    const privacyQuery = {
+      queryKey: ["subject-memories", "u1", "s1", true],
+      state: { status: "success" },
+    } as unknown as Query
+    const other = {
+      queryKey: ["threads", "u1"],
+      state: { status: "success" },
+    } as unknown as Query
+    setSubjectUnlock(token, later(5_000), "u1")
+    // Past expiresAt, but the expiry timer has not run yet.
+    vi.setSystemTime(Date.now() + 6_000)
+    expect(subjectsUnlockedNow()).toBe(false)
+    expect(shouldPersistQuery(privacyQuery)).toBe(false)
+    expect(shouldPersistQuery(other)).toBe(true)
+    // Replacing the session keeps it excluded too.
+    setSubjectUnlock(token, later(5_000), "u1")
+    expect(shouldPersistQuery(privacyQuery)).toBe(false)
   })
 
   it("drops cached subject answers when it locks", () => {

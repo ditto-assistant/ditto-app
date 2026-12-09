@@ -56,9 +56,20 @@ export function subjectsUnlocked(): boolean {
   return !!s && s.expiresAt > Date.now()
 }
 
-/** Non-reactive form for code outside a tracking scope (the persister). */
+/** Non-reactive form for code outside a tracking scope. */
 export function subjectsUnlockedNow(): boolean {
   return !!current && current.expiresAt > Date.now()
+}
+
+/**
+ * True from the moment a session starts until its answers have been dropped
+ * from the cache, including the gap between `expiresAt` passing and the
+ * expiry timer clearing it. The persister uses this rather than
+ * `subjectsUnlockedNow()` so data fetched while unlocked can never be written
+ * to disk in that gap.
+ */
+export function subjectUnlockSessionHeld(): boolean {
+  return current !== null
 }
 
 /** When the current unlock ends (ms since epoch), or undefined. */
@@ -101,18 +112,22 @@ function refreshSubjectQueries(dropCached: boolean): void {
   void client.invalidateQueries({ predicate: isSubjectPrivacyQuery })
 }
 
-/** Store a fresh unlock session minted by the backend. */
+/**
+ * Store a fresh unlock session minted by the backend. Returns false, storing
+ * nothing, when the grant is unusable (no token, or already expired).
+ */
 export function setSubjectUnlock(
   token: string,
   expiresAt: string,
   uid: string
-): void {
+): boolean {
   const exp = Date.parse(expiresAt)
-  if (!token || !uid || !Number.isFinite(exp) || exp <= Date.now()) return
+  if (!token || !uid || !Number.isFinite(exp) || exp <= Date.now()) return false
   setSession({ token, expiresAt: exp, uid })
   if (expiryTimer) clearTimeout(expiryTimer)
   expiryTimer = setTimeout(() => clearSubjectUnlock(), exp - Date.now())
   refreshSubjectQueries(false)
+  return true
 }
 
 /** End the local unlock session (the server session is ended separately). */

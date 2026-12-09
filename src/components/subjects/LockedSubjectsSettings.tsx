@@ -135,7 +135,18 @@ export function LockedSubjectsSettings() {
                 <ModalButton
                   variant="outline"
                   size="sm"
-                  onClick={() => void privacy.lockNow()}
+                  onClick={() =>
+                    void privacy.lockNow().then((err) => {
+                      if (err)
+                        notifyError(err, t, {
+                          operation: t(
+                            msg(
+                              "Locked here, but couldn't lock your other devices"
+                            )
+                          ),
+                        })
+                    })
+                  }
                 >
                   <T>Lock now</T>
                 </ModalButton>

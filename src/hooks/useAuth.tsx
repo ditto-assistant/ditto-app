@@ -88,6 +88,10 @@ import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
 import { isWebPushSupported } from "@/lib/webPush"
 import type { JSX } from "@solidjs/web"
+import {
+  clearSubjectUnlock,
+  syncSubjectUnlockAccount,
+} from "@/lib/subjectUnlock"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -489,6 +493,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
   )
 
+  // Locked subjects lock again whenever the signed-in account changes.
+  createEffect(
+    () => (isLoading() ? undefined : (user()?.uid ?? null)),
+    (uid) => {
+      if (uid !== undefined) syncSubjectUnlockAccount(uid ?? undefined)
+    }
+  )
+
   createEffect(user, (currentUser) => {
     if (!currentUser) return
 
@@ -509,6 +521,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     // account's composer would target it, but removing some other saved
     // account says nothing about the one still in use.
     if (options.activeAccountChanged !== false) {
+      // An unlock of locked subjects belongs to the account that unlocked.
+      clearSubjectUnlock()
       clearPendingAgentThread()
       resetChatEmotes()
       resetChatProgress()

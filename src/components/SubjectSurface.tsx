@@ -29,6 +29,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
+import { notifyError } from "@/lib/errors"
 import {
   type ActiveSubjectData,
   activeSubjectData,
@@ -248,7 +249,16 @@ const SubjectPrivacyBar: Component = () => {
             <button
               type="button"
               class="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 font-medium text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-              onClick={() => void privacy.lockNow()}
+              onClick={() =>
+                void privacy.lockNow().then((err) => {
+                  if (err)
+                    notifyError(err, t, {
+                      operation: t(
+                        msg("Locked here, but couldn't lock your other devices")
+                      ),
+                    })
+                })
+              }
               data-testid="subject-lock-now"
             >
               <Lock size={14} aria-hidden="true" />
@@ -270,7 +280,7 @@ const SubjectList: Component<{
   sidebar?: boolean
 }> = (props) => {
   const t = useT()
-  const topSubjects = useTopSubjects()
+  const topSubjects = useTopSubjects({ includeHidden: showHiddenSubjects })
   const atlas = useAtlasStatus()
   const selected = activeSubjectData
 
@@ -498,7 +508,7 @@ const SubjectDetail: Component<{
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { viewArtifact } = useArtifactViewer()
-  const topSubjects = useTopSubjects()
+  const topSubjects = useTopSubjects({ includeHidden: showHiddenSubjects })
   // A subscribed graph is read-only — hide the edit affordances (the backend
   // also rejects edits to a graph the caller doesn't own).
   const writable = useSelectedKgWritable()
@@ -579,6 +589,7 @@ const SubjectDetail: Component<{
         name: updated.subjectText,
         description: updated.description,
         pairCount: props.subject.pairCount,
+        privacy: props.subject.privacy,
       })
       // Update the sidebar list cache immediately
       topSubjects.updateSubjectInCache(updated.id, {
@@ -822,6 +833,9 @@ const SubjectDetail: Component<{
           onChanged={(mode) =>
             setPrivacyOverride({ id: props.subject.id, mode })
           }
+          // Once the server state has caught up, it is the source of truth
+          // again (a later change on another device must show here).
+          onRefreshed={() => setPrivacyOverride(null)}
         />
       </div>
 

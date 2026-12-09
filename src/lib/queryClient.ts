@@ -17,7 +17,7 @@ import {
   bindSubjectUnlockQueryClient,
   clearSubjectUnlock,
   isSubjectPrivacyQuery,
-  subjectsUnlockedNow,
+  subjectUnlockSessionHeld,
 } from "@/lib/subjectUnlock"
 
 // Cache configuration
@@ -264,7 +264,7 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
 export function shouldPersistQuery(query: Query): boolean {
   // Never write subject answers to disk while locked subjects are open: the
   // persisted cache outlives the unlock session.
-  if (subjectsUnlockedNow() && isSubjectPrivacyQuery(query)) return false
+  if (subjectUnlockSessionHeld() && isSubjectPrivacyQuery(query)) return false
   const root = query.queryKey[0]
   if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
     if (root === "agentDraft") {

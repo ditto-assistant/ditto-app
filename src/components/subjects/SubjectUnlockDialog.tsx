@@ -46,7 +46,16 @@ export function SubjectUnlockDialog(props: {
   const pinAvailable = () => Boolean(privacy.state()?.pinSet)
 
   const finish = (grant: { token: string; expiresAt: string }) => {
-    privacy.acceptGrant(grant)
+    if (!privacy.acceptGrant(grant)) {
+      setError(
+        t(
+          msg(
+            "Couldn't start the unlock session. Check your device clock and try again."
+          )
+        )
+      )
+      return
+    }
     setPin("")
     setError(null)
     props.onOpenChange(false)

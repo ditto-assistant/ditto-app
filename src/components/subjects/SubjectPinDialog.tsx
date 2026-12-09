@@ -41,6 +41,8 @@ export function SubjectPinDialog(props: {
   }
 
   const save = async () => {
+    // Whether this is a set or a change depends on the loaded state.
+    if (!privacy.state()) return
     const value = pin()
     if (
       value.length < MIN_PIN ||
@@ -79,8 +81,9 @@ export function SubjectPinDialog(props: {
       return
     }
     reset()
-    void privacy.refresh()
     props.onOpenChange(false)
+    // The caller may retry a pending lock, which needs the new PIN state.
+    await privacy.refresh()
     props.onSaved?.()
   }
 
@@ -162,7 +165,11 @@ export function SubjectPinDialog(props: {
             >
               <T>Cancel</T>
             </Button>
-            <Button type="submit" class="min-h-11" disabled={busy()}>
+            <Button
+              type="submit"
+              class="min-h-11"
+              disabled={busy() || !privacy.state()}
+            >
               <T>Save PIN</T>
             </Button>
           </div>

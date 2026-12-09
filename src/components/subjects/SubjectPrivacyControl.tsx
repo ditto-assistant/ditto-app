@@ -23,6 +23,8 @@ export function SubjectPrivacyControl(props: {
   kgId?: string
   mode: SubjectPrivacyMode
   onChanged?: (mode: SubjectPrivacyMode) => void
+  /** Called once the privacy state has been refetched after a change. */
+  onRefreshed?: () => void
 }) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -83,7 +85,7 @@ export function SubjectPrivacyControl(props: {
     }
     setPending(null)
     props.onChanged?.(mode)
-    void privacy.refresh()
+    void privacy.refresh().then(() => props.onRefreshed?.())
     void queryClient.invalidateQueries({ predicate: isSubjectPrivacyQuery })
     toast.success(
       mode === "locked"
@@ -94,9 +96,11 @@ export function SubjectPrivacyControl(props: {
     )
   }
 
-  const retryPending = () => {
+  const retryPending = async () => {
     const next = pending()
-    if (next) void apply(next)
+    if (!next) return
+    await privacy.refresh()
+    void apply(next)
   }
 
   return (
@@ -133,14 +137,14 @@ export function SubjectPrivacyControl(props: {
         <SubjectPinDialog
           open={pinOpen()}
           onOpenChange={setPinOpen}
-          onSaved={retryPending}
+          onSaved={() => void retryPending()}
         />
       </Show>
       <Show when={unlockOpen()}>
         <SubjectUnlockDialog
           open={unlockOpen()}
           onOpenChange={setUnlockOpen}
-          onUnlocked={retryPending}
+          onUnlocked={() => void retryPending()}
         />
       </Show>
     </>

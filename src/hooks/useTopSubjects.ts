@@ -6,7 +6,7 @@ import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { showHiddenSubjects, subjectsUnlocked } from "@/lib/subjectUnlock"
+import { subjectsUnlocked } from "@/lib/subjectUnlock"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
@@ -44,7 +44,16 @@ interface TopSubjectsResult {
  * Uses infinite query for pagination support.
  * Both the sidebar list and AI context derive from this.
  */
-export function useTopSubjects(): TopSubjectsResult {
+export function useTopSubjects(
+  options: {
+    /**
+     * Include hidden subjects. Only the Memories subject list, which owns the
+     * "Show hidden" toggle, passes this; pickers elsewhere never show them.
+     */
+    includeHidden?: () => boolean
+  } = {}
+): TopSubjectsResult {
+  const includeHidden = () => options.includeHidden?.() ?? false
   const { user } = useAuth()
   const queryClient = useQueryClient()
   // Scope to the RESOLVED kg_id (app_<appID>_<ownerUid> / "" for main), NOT the
@@ -60,7 +69,7 @@ export function useTopSubjects(): TopSubjectsResult {
       "top-subjects",
       user()?.uid,
       activeKgID(),
-      showHiddenSubjects(),
+      includeHidden(),
       subjectsUnlocked(),
     ],
     queryFn: async ({ pageParam = 0 }) => {
@@ -79,7 +88,7 @@ export function useTopSubjects(): TopSubjectsResult {
         limit: PAGE_SIZE,
         offset: pageParam,
         kg,
-        includeHidden: showHiddenSubjects(),
+        includeHidden: includeHidden(),
       })
       const subjects = result.results ?? []
       return {
@@ -124,13 +133,7 @@ export function useTopSubjects(): TopSubjectsResult {
     if (!uid) return
 
     queryClient.setQueryData(
-      [
-        "top-subjects",
-        uid,
-        activeKgID(),
-        showHiddenSubjects(),
-        subjectsUnlocked(),
-      ],
+      ["top-subjects", uid, activeKgID(), includeHidden(), subjectsUnlocked()],
       (
         oldData:
           | {
