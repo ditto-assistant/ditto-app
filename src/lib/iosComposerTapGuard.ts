@@ -21,6 +21,7 @@ export function armComposerTapGuard(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const view = doc.defaultView ?? window
   let mousedownSeen = false
+  let staleMouseDownSeen = false
   let disarmed = false
 
   const isStale = (event: Event): boolean => {
@@ -33,11 +34,17 @@ export function armComposerTapGuard(
     if (mousedownSeen) return
     mousedownSeen = true
     // preventDefault on mousedown keeps focus where it is.
-    if (isStale(event)) event.preventDefault()
+    if (isStale(event)) {
+      staleMouseDownSeen = true
+      event.preventDefault()
+    }
   }
 
   const onClick = (event: MouseEvent) => {
-    if (isStale(event)) {
+    // Only the click that completes the swallowed mousedown is stale; a click
+    // with no compatibility mousedown before it (assistive technology,
+    // element.click()) is a real activation.
+    if (staleMouseDownSeen && isStale(event)) {
       event.preventDefault()
       event.stopPropagation()
     }
