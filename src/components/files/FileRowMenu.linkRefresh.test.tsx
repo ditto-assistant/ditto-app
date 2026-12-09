@@ -15,6 +15,18 @@ const mocks = vi.hoisted(() => ({
   flags: {} as Record<string, boolean>,
   download: vi.fn(),
   downloading: vi.fn(() => false),
+  saveRemoteFile: vi.fn(),
+  refreshStorageURL: vi.fn(),
+}))
+
+vi.mock("@/lib/artifactFileDownload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/artifactFileDownload")>()),
+  saveRemoteFile: mocks.saveRemoteFile,
+}))
+
+vi.mock("@/api/storageRefresh", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/storageRefresh")>()),
+  refreshStorageURL: mocks.refreshStorageURL,
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -70,6 +82,8 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     mocks.canAdminister = false
     mocks.flags = {}
     mocks.download.mockReset()
+    mocks.saveRemoteFile.mockReset()
+    mocks.refreshStorageURL.mockReset()
     mocks.downloading.mockReturnValue(false)
   })
 
@@ -162,6 +176,48 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
 
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(listRow)
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+
+  it("refreshes an expired legacy URL-only row once before saving when flag is on", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    const expiredURL =
+      "https://s3.hippius.com/ditto/u1/legacy.bin?X-Amz-Signature=expired"
+    const freshURL =
+      "https://s3.hippius.com/ditto/u1/legacy.bin?X-Amz-Signature=fresh"
+    const legacyRow = {
+      id: "art-legacy-1",
+      agentId: "main",
+      title: "Legacy Blob",
+      path: "uploads/legacy.bin",
+      artifactType: "attachment",
+      fileType: "unknown",
+      contentType: "application/octet-stream",
+      downloadURL: expiredURL,
+      createdAt: "2026-08-01T12:00:00Z",
+      updatedAt: "2026-08-02T12:00:00Z",
+    } as AgentArtifact
+    const { RemoteFileHTTPError } = await import("@/lib/artifactFileDownload")
+    mocks.saveRemoteFile
+      .mockRejectedValueOnce(new RemoteFileHTTPError(403))
+      .mockResolvedValueOnce(undefined)
+    mocks.refreshStorageURL.mockResolvedValueOnce({
+      url: freshURL,
+      expiresAt: "2026-12-11T00:00:00Z",
+    })
+
+    render(() => <FileRowMenu artifact={legacyRow} onOpen={vi.fn()} />)
+    await openRowMenu(/file actions for legacy blob/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+    await waitFor(() => expect(mocks.saveRemoteFile).toHaveBeenCalledTimes(2))
+    expect(mocks.refreshStorageURL).toHaveBeenCalledExactlyOnceWith(expiredURL)
+    expect(mocks.saveRemoteFile).toHaveBeenLastCalledWith(
+      freshURL,
+      "legacy.bin"
+    )
+    expect(mocks.download).not.toHaveBeenCalled()
     expect(openSpy).not.toHaveBeenCalled()
   })
 })

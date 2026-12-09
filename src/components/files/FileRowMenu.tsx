@@ -25,6 +25,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  isExpiredStorageDownloadError,
+  saveRemoteFile,
+} from "@/lib/artifactFileDownload"
+import {
+  isRefreshableStorageURL,
+  refreshStorageURL,
+} from "@/api/storageRefresh"
 import { track } from "@/lib/analytics"
 import { msg, useT } from "@/i18n"
 
@@ -115,7 +123,33 @@ export default function FileRowMenu(props: {
     const url = downloadURL()
     if (!url) return
     track("files", { action: "download" })
+    if (linkRefreshEnabled() && isRefreshableStorageURL(url)) {
+      void saveWithLinkRefresh(url)
+      return
+    }
     window.open(url, "_blank", "noopener,noreferrer")
+  }
+
+  // Legacy rows with no storage key still carry a presigned URL. Save it, and
+  // retry once with a refreshed URL when the signature has expired.
+  const saveWithLinkRefresh = async (url: string): Promise<void> => {
+    const filename =
+      props.artifact.originalFilename ||
+      props.artifact.path?.split("/").pop() ||
+      props.artifact.title ||
+      "file"
+    try {
+      try {
+        await saveRemoteFile(url, filename)
+      } catch (primaryError) {
+        if (!isExpiredStorageDownloadError(primaryError)) throw primaryError
+        const refreshed = await refreshStorageURL(url)
+        await saveRemoteFile(refreshed.url, filename)
+      }
+    } catch (error) {
+      console.error("Failed to download file:", error)
+      toast.error(t(msg("Failed to download file")))
+    }
   }
 
   const copyPath = async (): Promise<void> => {

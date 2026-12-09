@@ -39,6 +39,11 @@ describe("storageRefresh", () => {
       false
     )
     expect(
+      isRefreshableStorageURL(
+        "https://app.example.com/reset?sig=secret&se=2026-12-10T00%3A00%3A00Z"
+      )
+    ).toBe(false)
+    expect(
       isRefreshableStorageURL("https://example.com/docs/report.pdf?page=2")
     ).toBe(false)
     expect(

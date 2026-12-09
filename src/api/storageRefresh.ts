@@ -31,8 +31,7 @@ function hasPresignQueryParams(params: URLSearchParams): boolean {
   return (
     params.has("X-Amz-Signature") ||
     params.has("X-Amz-Algorithm") ||
-    params.has("X-Goog-Signature") ||
-    (params.has("sig") && params.has("se"))
+    params.has("X-Goog-Signature")
   )
 }
 

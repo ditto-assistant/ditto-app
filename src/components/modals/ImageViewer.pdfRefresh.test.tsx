@@ -237,6 +237,41 @@ describe("ImageViewer PDF link expiry recovery", () => {
     expect(mocks.refreshStorageURL).not.toHaveBeenCalled()
   })
 
+  it("defaults an empty artifact agentId to main for the authenticated PDF fallback", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    mocks.mediaMetadata = {
+      contentType: "application/pdf",
+      filename: "brief.pdf",
+      artifact: {
+        id: "art-pdf-empty-agent",
+        agentId: "",
+        kg: "",
+        originalFilename: "brief.pdf",
+      },
+    }
+    mocks.fetchAgentArtifactContent.mockResolvedValueOnce(
+      new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }))
+    )
+
+    render(() => (
+      <AppTranslationProvider>
+        <ImageViewer />
+      </AppTranslationProvider>
+    ))
+
+    const loadFallback = mocks.lastPdfPreviewProps?.loadFallback as
+      | ((signal: AbortSignal) => Promise<Blob>)
+      | undefined
+    expect(loadFallback).toBeTypeOf("function")
+    const controller = new AbortController()
+    await loadFallback!(controller.signal)
+    expect(mocks.fetchAgentArtifactContent).toHaveBeenCalledWith(
+      "main",
+      "art-pdf-empty-agent",
+      { kg: "", signal: controller.signal }
+    )
+  })
+
   it("does not refresh or retry download on non-expiry failures", async () => {
     mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
     mocks.saveRemoteFile.mockRejectedValueOnce(new Error("Disk full"))
