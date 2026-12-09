@@ -68,6 +68,7 @@ export function useSettleCodeThread() {
 }
 
 export function useRefreshCodeThreadPRs() {
+  const t = useT()
   const activeKgID = useActiveGraphKgID()
   const queryClient = useQueryClient()
   return useMutation(() => ({
@@ -83,7 +84,9 @@ export function useRefreshCodeThreadPRs() {
       })
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Could not refresh pull requests")
+      toast.error(
+        error.message || t(msg("Could not refresh pull requests"))
+      )
     },
   }))
 }
