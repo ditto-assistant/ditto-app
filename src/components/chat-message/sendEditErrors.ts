@@ -87,3 +87,35 @@ export function sendEditRefusalText(
       return undefined
   }
 }
+
+/**
+ * Copy for refusals when saving edits back to a Gmail draft in place (before
+ * sending). Keeps copy focused on saving the draft rather than sending.
+ */
+export function draftSaveRefusalText(
+  t: Translate,
+  code: string | undefined
+): string | undefined {
+  switch (code) {
+    case "approval_draft_unavailable":
+      return t(
+        msg(
+          "Ditto couldn't load this Gmail draft, so your edits weren't saved. Your changes are kept. Check that the draft still exists and try again."
+        )
+      )
+    case "approval_edit_sender_changed":
+      return t(
+        msg(
+          "The account for this draft changed, so your edits weren't saved. Ask Ditto for a new draft."
+        )
+      )
+    case "approval_edit_review_changed":
+      return t(
+        msg(
+          "Your edits weren't saved. Ask Ditto for a new draft of this email."
+        )
+      )
+    default:
+      return sendEditRefusalText(t, code)
+  }
+}
