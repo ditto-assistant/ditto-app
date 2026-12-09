@@ -1852,6 +1852,11 @@ export const WorkflowEditor: Component<{
   // second fails, a retry reuses this id and only writes the schedule.
   let created: { recipeId: string; specKey: string; kgId?: string } | null =
     null
+  // When switching a scheduled workflow to manual while clearing required-input
+  // defaults, the schedule is deleted before updateRecipe. Remember the deleted
+  // id across save attempts so a retry after a failed recipe update does not
+  // repeat the DELETE and hit a 404.
+  let preDeletedAutomationId: string | undefined
   const [createdId, setCreatedId] = createSignal<string | null>(null)
   const [scheduleUnsaved, setScheduleUnsaved] = createSignal(false)
   // Any change to "When it runs" makes the next press a fresh attempt.
@@ -1896,7 +1901,18 @@ export const WorkflowEditor: Component<{
       ...(props.entry && !isEdit() ? { entry: props.entry } : {}),
     }
     const specKey = JSON.stringify(spec)
-    const plan = planWorkflowSave(props.existing ?? {}, scheduled())
+    const existingAutomationId = props.existing?.automationId
+    const scheduleAlreadyDeleted =
+      !!existingAutomationId && preDeletedAutomationId === existingAutomationId
+    const effectiveExisting = scheduleAlreadyDeleted
+      ? { ...props.existing, automationId: undefined }
+      : (props.existing ?? {})
+    const plan = planWorkflowSave(effectiveExisting, scheduled())
+    const deletesScheduleBeforeUpdate =
+      plan.automation === "delete" &&
+      !!existingAutomationId &&
+      !scheduleAlreadyDeleted &&
+      missingUsualValues(spec.inputSchema).length > 0
     // The writes this press will make, in order, for the progress list.
     const waitsForDraft =
       !props.existing && !created && (draft.saving() || draft.pending())
@@ -1904,6 +1920,11 @@ export const WorkflowEditor: Component<{
     const steps: SaveStep[] = []
     if (waitsForDraft)
       steps.push({ phase: "draft", label: t(msg("Saving your last edits")) })
+    if (deletesScheduleBeforeUpdate)
+      steps.push({
+        phase: "schedule",
+        label: t(msg("Removing its schedule")),
+      })
     if (writesWorkflow)
       steps.push({
         phase: "workflow",
@@ -1911,7 +1932,7 @@ export const WorkflowEditor: Component<{
           ? t(msg("Saving the workflow"))
           : t(msg("Creating the workflow")),
       })
-    if (plan.automation !== "none")
+    if (plan.automation !== "none" && !deletesScheduleBeforeUpdate)
       steps.push({
         phase: "schedule",
         label:
@@ -1926,6 +1947,7 @@ export const WorkflowEditor: Component<{
       if (!disposed) setSaveSlow(true)
     }, SLOW_SAVE_MS)
     setSubmitting(true)
+    let scheduleDeletedBeforeUpdate = scheduleAlreadyDeleted
     try {
       // 1. The steps always live in a recipe. Reuse the workflow this review
       // already created, the autosaved draft row, or the existing recipe, and
@@ -1933,14 +1955,18 @@ export const WorkflowEditor: Component<{
       // When switching an existing scheduled workflow to manual while removing
       // defaults on required inputs, clear the schedule first so the backend
       // required-input validation on active schedules accepts the update.
-      let scheduleDeletedBeforeUpdate = false
-      if (
-        plan.automation === "delete" &&
-        props.existing?.automationId &&
-        missingUsualValues(spec.inputSchema).length > 0
-      ) {
+      if (deletesScheduleBeforeUpdate && existingAutomationId) {
         setSavePhase("schedule")
-        await deleteAutomation.mutate(props.existing.automationId)
+        try {
+          await deleteAutomation.mutate(existingAutomationId)
+        } catch (delErr) {
+          const status =
+            typeof delErr === "object" && delErr !== null && "status" in delErr
+              ? (delErr as { status?: unknown }).status
+              : undefined
+          if (status !== 404) throw delErr
+        }
+        preDeletedAutomationId = existingAutomationId
         scheduleDeletedBeforeUpdate = true
         if (disposed || user()?.uid !== editorUserID) return
       }
@@ -2056,9 +2082,15 @@ export const WorkflowEditor: Component<{
       // review's idempotency key.) Once the editor is gone, a toast is the
       // only place left to say it.
       if (!workflowInvalidReason(err)) {
-        const operation = isEdit()
-          ? t(msg("Couldn't save the workflow"))
-          : t(msg("Couldn't create the workflow"))
+        const operation = scheduleDeletedBeforeUpdate
+          ? t(
+              msg(
+                "The schedule was removed, but the workflow edits couldn't be saved"
+              )
+            )
+          : isEdit()
+            ? t(msg("Couldn't save the workflow"))
+            : t(msg("Couldn't create the workflow"))
         const where = isEdit() ? "Workflows › update" : "Workflows › create"
         if (disposed) notifyError(err, t, { operation, where })
         else {

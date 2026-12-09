@@ -3134,4 +3134,54 @@ describe("bounded schedule run limits", () => {
     expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
     expect(state.deleteSchedule).toHaveBeenCalledWith("auto-sched-1")
   })
+
+  it("does not repeat the pre-delete when retrying after a failed recipe update", async () => {
+    state.deleteSchedule.mockReset()
+    state.deleteSchedule.mockResolvedValue(undefined)
+    state.promote.mockReset()
+    state.promote
+      .mockRejectedValueOnce(new Error("temporary save failure"))
+      .mockResolvedValueOnce({ id: "recipe-sched-retry", kgId: "" })
+    const onDone = vi.fn()
+
+    render(() => (
+      <WorkflowEditor
+        existing={{
+          recipeId: "recipe-sched-retry",
+          automationId: "auto-sched-retry",
+          keepAutomation: {
+            name: "Daily brief",
+            executionMode: "recipe",
+            recipeId: "recipe-sched-retry",
+            triggerType: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+          },
+        }}
+        seedName="Daily brief"
+        seedSteps={[{ type: "agentic", goal: "Summarize {{inputs.topic}}" }]}
+        seedInputs={[
+          {
+            name: "topic",
+            type: "string",
+            required: true,
+            description: "Topic to summarize",
+          },
+        ]}
+        seedSchedule={{ runMode: "manual" }}
+        onDone={onDone}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() => expect(state.promote).toHaveBeenCalledTimes(1))
+    expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
+
+    const retryBtn = await screen.findByRole("button", { name: "Try again" })
+    fireEvent.click(retryBtn)
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+    expect(state.promote).toHaveBeenCalledTimes(2)
+    expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
+  })
 })
