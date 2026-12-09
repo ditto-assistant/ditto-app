@@ -26,7 +26,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, flush, Loading, omit } from "solid-js"
+import { createSignal, flush, Loading, omit, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
@@ -1285,7 +1285,10 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   useQueryClient: () => realComposerQueryClient ?? mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
-    const key = options().queryKey
+    // Real @tanstack/solid-query evaluates `options()` inside a tracked
+    // computation. This stub only peeks at `queryKey` once at setup to pick a
+    // canned response, so read it explicitly untracked.
+    const key = untrack(() => options().queryKey)
     const realQuery = realComposerQueries.get(String(key[0]))
     if (realQuery) return realQuery()
     if (key.at(-1) === "mention-preview") {
@@ -18149,5 +18152,31 @@ describe("sending from Home without a draft", () => {
     expect(mockPrompt.mock.calls[0]![0].voiceAgent).toBeFalsy()
     expect(mainSurface()).toBe("chat")
     expect(document.querySelector("[data-failed-submission]")).toBeNull()
+  })
+})
+
+describe("Solid 2 reactivity hygiene (DITTO-3703)", () => {
+  it("emits zero STRICT_READ_UNTRACKED diagnostics across mount, Code mode, account switch, and unmount", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const view = renderSendMessage()
+      requestCode()
+      flush()
+      mockAccountStateVersion[1]((version) => version + 1)
+      flush()
+      setMainSurface("chat")
+      flush()
+      view.unmount()
+
+      const strictReadWarnings = warnSpy.mock.calls.filter(
+        (args) =>
+          typeof args[0] === "string" &&
+          args[0].includes("STRICT_READ_UNTRACKED")
+      )
+      expect(strictReadWarnings).toEqual([])
+    } finally {
+      setMainSurface("chat")
+      warnSpy.mockRestore()
+    }
   })
 })

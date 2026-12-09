@@ -1080,9 +1080,8 @@ export default function SendMessage(props: SendMessageProps) {
     writeChatAppRecallPreference(next)
   }
   createEffect(
-    () => [connections.isSuccess, queryData(connections), chatAppRecall()],
     () => {
-      if (!connections.isSuccess) return
+      if (!connections.isSuccess) return null
       const preference = chatAppRecall()
       const disconnectedProviders = new Set(
         (queryData(connections) ?? [])
@@ -1095,7 +1094,10 @@ export default function SendMessage(props: SendMessageProps) {
           (provider) => !disconnectedProviders.has(provider)
         )
       )
-      if (next !== preference) setChatAppRecallPreference(next)
+      return next !== preference ? next : null
+    },
+    (next) => {
+      if (next) setChatAppRecallPreference(next)
     }
   )
   const memorySourceProviders = (): string[] =>
@@ -1599,17 +1601,17 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastMissingModelFallback = ""
   createEffect(
-    () => [
-      currentModelName(),
-      currentModelQuery.isError,
-      preferences.isPending,
-    ],
-    () => {
-      const modelName = currentModelName()
+    () =>
+      [
+        currentModelName(),
+        currentModelQuery.isError,
+        preferences.isPending,
+      ] as const,
+    ([modelName, isModelError, isPrefsPending]) => {
       if (
         !modelName ||
-        !currentModelQuery.isError ||
-        preferences.isPending ||
+        !isModelError ||
+        isPrefsPending ||
         modelName === DEFAULT_PREFERENCES.mainModel ||
         // Auto is not a catalog model. A failure to load its details is the
         // base model's catalog failing, not a reason to take the user off Auto.
@@ -1619,10 +1621,12 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       lastMissingModelFallback = modelName
-      preferences.updatePreferences({
-        mainModel: DEFAULT_PREFERENCES.mainModel,
-        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
-      })
+      untrack(() =>
+        preferences.updatePreferences({
+          mainModel: DEFAULT_PREFERENCES.mainModel,
+          reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+        })
+      )
     }
   )
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
@@ -1761,10 +1765,10 @@ export default function SendMessage(props: SendMessageProps) {
   // Ask again while they are missing, so "Try again" can work even where the
   // attachment buttons are disabled. Each failed attempt re-arms the timer.
   createEffect(
-    () => [autoCapabilitiesUnknown(), currentModelQuery.errorUpdatedAt],
-    () => {
-      if (!autoCapabilitiesUnknown()) return
-      void currentModelQuery.errorUpdatedAt
+    () =>
+      [autoCapabilitiesUnknown(), currentModelQuery.errorUpdatedAt] as const,
+    ([capabilitiesUnknown]) => {
+      if (!capabilitiesUnknown) return
       const recheck = setTimeout(recheckAutoCapabilities, 30_000)
       return () => clearTimeout(recheck)
     }
@@ -1958,11 +1962,11 @@ export default function SendMessage(props: SendMessageProps) {
   // aside and leaving gives them back; leaving a temporary chat (New, another
   // chat) drops its unsent ones, which were never uploaded.
   const takeComposerAttachments = (): TemporaryChatAttachments => {
-    const taken = {
+    const taken = untrack(() => ({
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
-    }
+    }))
     setImages([])
     setDocuments([])
     setAudios([])
@@ -2009,8 +2013,8 @@ export default function SendMessage(props: SendMessageProps) {
   createEffect(temporaryChatAttachmentRestore, (restore) => {
     if (restore.seq <= seenAttachmentRestoreSeq) return
     seenAttachmentRestoreSeq = restore.seq
-    if (!temporaryComposerActive()) return
-    if (activeTemporaryChatID() !== restore.chatID) return
+    if (!untrack(temporaryComposerActive)) return
+    if (untrack(activeTemporaryChatID) !== restore.chatID) return
     setImages((current) => [...restore.attachments.images, ...current])
     setDocuments((current) => [...restore.attachments.documents, ...current])
     setAudios((current) => [...restore.attachments.audios, ...current])
@@ -2061,60 +2065,67 @@ export default function SendMessage(props: SendMessageProps) {
     composerFieldAccountScope === activeComposerAccountScope()
   onCleanup(() => {
     composerDisposed = true
-    const scope = activeComposerAccountScope()
-    for (const [restore, record] of accountDraftRestores) {
-      if (
-        isCurrentPrincipal() &&
-        record.scope === scope &&
-        record.identity === actionDraftIdentity() &&
-        appliedAccountScope() === scope
-      )
-        restore()
-      else {
-        record.orphan()
+    untrack(() => {
+      const scope = activeComposerAccountScope()
+      for (const [restore, record] of accountDraftRestores) {
+        if (
+          isCurrentPrincipal() &&
+          record.scope === scope &&
+          record.identity === actionDraftIdentity() &&
+          appliedAccountScope() === scope
+        )
+          restore()
+        else {
+          record.orphan()
+        }
       }
-    }
+    })
   })
   // A cross-tab Firebase change can return to this account while an IME was
   // still open, without publishing an intervening user. Restore only actions
   // that finished and explicitly deferred their draft in that window.
   createEffect(
-    () =>
-      [
-        authUser(),
-        accountScopedStateVersion(),
-        isCurrentPrincipal(),
-        appliedAccountScope(),
-        promptComposing(),
-        accountTransitionMasked(),
-        transitionInputScope(),
-        composerSurfaceBelongsToActiveAccount(),
-        deferredRestoreRevision(),
-        actionDraftRecoveryRevision(),
-      ] as const,
     () => {
+      void authUser()
+      void accountScopedStateVersion()
+      const currentPrincipal = isCurrentPrincipal()
+      const appliedScope = appliedAccountScope()
+      const composing = promptComposing()
+      const masked = accountTransitionMasked()
+      const inputScope = transitionInputScope()
+      const surfaceBelongs = composerSurfaceBelongsToActiveAccount()
+      void deferredRestoreRevision()
+      void actionDraftRecoveryRevision()
       const scope = activeComposerAccountScope()
-      if (
-        !isCurrentPrincipal() ||
-        promptComposing() ||
-        accountTransitionMasked() ||
-        !transitionInputScope().graphReady ||
-        !composerSurfaceBelongsToActiveAccount() ||
-        appliedAccountScope() !== scope
-      )
-        return
-      for (const [restore, record] of accountDraftRestores) {
-        if (record.deferred && record.identity === actionDraftIdentity())
-          restore()
+      const ready =
+        currentPrincipal &&
+        !composing &&
+        !masked &&
+        inputScope.graphReady &&
+        surfaceBelongs &&
+        appliedScope === scope
+      return {
+        ready,
+        identity: ready ? actionDraftIdentity() : "",
       }
-      for (const snapshot of takeActionDraftRecoveries(actionDraftIdentity())) {
-        setMessage(restoreAsideText(snapshot.draft, snapshot.placed, message()))
-        setComposerMentions(
-          restoreAsideList(snapshot.mentions, composerMentions())
-        )
-        setImages(restoreAsideList(snapshot.images, images()))
-        setDocuments(restoreAsideList(snapshot.documents, documents()))
-        setAudios(restoreAsideList(snapshot.audios, audios()))
+    },
+    ({ ready, identity }) => {
+      if (!ready) return
+      for (const [restore, record] of accountDraftRestores) {
+        if (record.deferred && record.identity === identity) untrack(restore)
+      }
+      for (const snapshot of takeActionDraftRecoveries(identity)) {
+        untrack(() => {
+          setMessage(
+            restoreAsideText(snapshot.draft, snapshot.placed, message())
+          )
+          setComposerMentions(
+            restoreAsideList(snapshot.mentions, composerMentions())
+          )
+          setImages(restoreAsideList(snapshot.images, images()))
+          setDocuments(restoreAsideList(snapshot.documents, documents()))
+          setAudios(restoreAsideList(snapshot.audios, audios()))
+        })
       }
     }
   )
@@ -2155,7 +2166,7 @@ export default function SendMessage(props: SendMessageProps) {
         ? takeTransitionInput(inputScope)
         : undefined
       const nextText = pending ?? text
-      if (pending !== undefined) setComposerText(pending)
+      if (pending !== undefined) untrack(() => setComposerText(pending))
       const isScopeSwitch =
         (composerFieldAccountScope !== null &&
           composerFieldAccountScope !== scope) ||
@@ -2230,8 +2241,8 @@ export default function SendMessage(props: SendMessageProps) {
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
-    () => {
-      if (!isMobileModelPickerOpen()) return
+    (open) => {
+      if (!open) return
       // Measured against the visible viewport, so an open keyboard counts.
       // Read afresh on open so a keyboard transition or previous picker
       // cannot leave stale room.
@@ -2264,8 +2275,8 @@ export default function SendMessage(props: SendMessageProps) {
   )
   createEffect(
     () => isMobileModelPickerOpen(),
-    () => {
-      if (isMobileModelPickerOpen()) {
+    (open) => {
+      if (open) {
         setIsMobileModelPickerMounted(true)
         const frame = requestAnimationFrame(() =>
           mobileModelPickerRef?.focus({ preventScroll: true })
@@ -2460,21 +2471,21 @@ export default function SendMessage(props: SendMessageProps) {
     user.isPending ? undefined : queryData(user)?.balance
   )
   createEffect(
-    () => [
-      paymentError(),
-      user.dataUpdatedAt,
-      paymentErrorDataUpdatedAt(),
-      userBalance(),
-    ],
-    () => {
-      if (!paymentError()) return
+    () =>
+      [
+        paymentError(),
+        user.dataUpdatedAt,
+        paymentErrorDataUpdatedAt(),
+        userBalance(),
+      ] as const,
+    ([hasPaymentError, rawDataUpdatedAt, paymentErrorAt, balance]) => {
+      if (!hasPaymentError) return
 
-      const dataUpdatedAt = user.dataUpdatedAt ?? 0
-      const paymentErrorAt = paymentErrorDataUpdatedAt()
+      const dataUpdatedAt = rawDataUpdatedAt ?? 0
       if (
         paymentErrorAt !== null &&
         dataUpdatedAt > paymentErrorAt &&
-        (userBalance() ?? 0) > 0
+        (balance ?? 0) > 0
       ) {
         setPaymentError(false)
         setPaymentErrorDataUpdatedAt(null)
@@ -2493,8 +2504,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   createEffect(
     () => showSalesPitch(),
-    () => {
-      if (!showSalesPitch()) setUsageLimitCardDismissed(false)
+    (visible) => {
+      if (!visible) setUsageLimitCardDismissed(false)
     }
   )
 
@@ -3935,11 +3946,10 @@ export default function SendMessage(props: SendMessageProps) {
     isLocalStreamOnActiveAgent()
 
   createEffect(
-    () => [stopRequest(), isLegacyStopTargetBusy()],
-    () => {
-      const request = stopRequest()
+    () => [stopRequest(), isLegacyStopTargetBusy()] as const,
+    ([request, busy]) => {
       if (!request || request.state === "requesting") return
-      if (!isLegacyStopTargetBusy()) {
+      if (!busy) {
         setStopRequest(null)
         return
       }
@@ -4848,7 +4858,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (status.isPlaceholderData) return
       if (isArtifactAssistantStreamActive()) return
       // Detect active stream (started on this or another device)
-      if (status.isStreaming && !isWaitingForResponse()) {
+      if (status.isStreaming && !untrack(isWaitingForResponse)) {
         setIsWaitingForResponse(true)
       }
       // Reset state when stream completes (for streams detected via polling)
@@ -4856,8 +4866,8 @@ export default function SendMessage(props: SendMessageProps) {
       // which is fine - idempotent state reset
       if (
         !status.isStreaming &&
-        isWaitingForResponse() &&
-        !isLocalStreamActive()
+        untrack(isWaitingForResponse) &&
+        !untrack(isLocalStreamActive)
       ) {
         setIsWaitingForResponse(false)
         // This branch is a NON-local completion (the stream ran on another
@@ -5546,9 +5556,9 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(
-    () => [isContextMenuOpen(), isMobileModelPickerOpen()],
-    () => {
-      if (!isContextMenuOpen() && !isMobileModelPickerOpen()) return
+    () => [isContextMenuOpen(), isMobileModelPickerOpen()] as const,
+    ([contextOpen, mobilePickerOpen]) => {
+      if (!contextOpen && !mobilePickerOpen) return
 
       const closeFromOutside = (event: PointerEvent): void => {
         if (
@@ -5921,10 +5931,10 @@ export default function SendMessage(props: SendMessageProps) {
         showUsageLimitCard(),
         composerExpanded(),
         hasComposerAttachments(),
+        isDesktopViewport(),
       ] as const,
-    ([textarea, , blocked]) => {
-      if (textarea && !blocked && !isDesktopViewport())
-        publishComposerGrowth(textarea)
+    ([textarea, , blocked, , , desktop]) => {
+      if (textarea && !blocked && !desktop) publishComposerGrowth(textarea)
     }
   )
 
@@ -9995,12 +10005,12 @@ export default function SendMessage(props: SendMessageProps) {
     // on later navigation. Pending-agent assignment is bootstrap state, not a
     // scope change; it can legitimately land after this composer mounts.
     const request: NonNullable<Window["__dittoInitialComposerFocusRequest"]> =
-      (window.__dittoInitialComposerFocusRequest ??= {
+      (window.__dittoInitialComposerFocusRequest ??= untrack(() => ({
         surface: mainSurface(),
         threadId: activeThreadId(),
         kgID: activeGraph().kgID,
         expiresAt: null,
-      })
+      })))
     const finish = () => {
       window.__dittoDesktopInitialComposerAutofocusDone = true
       delete request.focusedTextarea

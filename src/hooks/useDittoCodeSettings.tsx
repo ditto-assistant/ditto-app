@@ -1,6 +1,6 @@
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, createSignal } from "solid-js"
+import { createEffect, createMemo, createSignal, untrack } from "solid-js"
 import type { DittoCodePreferences, User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
@@ -21,24 +21,17 @@ export function useDittoCodeSettings() {
   const queryClient = useQueryClient()
   const userQuery = useUser()
   const [resolvedUser, setResolvedUser] = createSignal<User>()
-  let resolvedUID = user()?.uid
+  let resolvedUID = untrack(() => user()?.uid)
 
   createEffect(
     () => [user()?.uid, userQuery.dataUpdatedAt, userQuery.error] as const,
-    () => {
-      const uid = user()?.uid
-      // Subscribe to successful cache replacements without reading the query
-      // resource while its reset is pending.
-      void userQuery.dataUpdatedAt
+    ([uid, , error]) => {
       if (!uid || uid !== resolvedUID) {
         resolvedUID = uid
         setResolvedUser(undefined)
       }
       if (!uid) return
-      if (
-        hasErrorStatus(userQuery.error, 401) ||
-        hasErrorStatus(userQuery.error, 403)
-      ) {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
         setResolvedUser(undefined)
         return
       }
