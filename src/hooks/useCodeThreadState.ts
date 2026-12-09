@@ -84,9 +84,7 @@ export function useRefreshCodeThreadPRs() {
       })
     },
     onError: (error: Error) => {
-      toast.error(
-        error.message || t(msg("Could not refresh pull requests"))
-      )
+      toast.error(error.message || t(msg("Could not refresh pull requests")))
     },
   }))
 }
