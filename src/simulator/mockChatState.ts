@@ -3717,7 +3717,8 @@ if (
       "900100",
       "OpenClaw",
       "Hi! I'm your OpenClaw agent. What should I work on?",
-      daysAgoAt(0, 9, 0)
+      // Relative to now, so it is always before the user's send.
+      new Date(Date.now() - 60 * 60 * 1000).toISOString()
     ),
   ])
 }
