@@ -133,6 +133,7 @@ vi.mock("./MessagePartsRenderer", () => ({
   ),
 }))
 
+import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import ChatMessage from "./ChatMessage"
 
 function setPhone(phone: boolean) {
@@ -221,36 +222,44 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     ).toBeNull()
     expect(within(sheet).queryByTestId("message-reply-action")).toBeNull()
 
-    // Opening More actions inside the sheet must not repeat Reply either.
+    // Opening More actions inside the sheet must mount into the sheet's own
+    // top-drawer stacking context (after the sheet in DOM order) so the menu
+    // paints above the sheet and stays accessible without hidden: true.
     const moreButton = within(sheet).getByRole("button", {
       name: "More actions",
     })
-    fireEvent.pointerDown(moreButton, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerDown(moreButton, { button: 0, pointerType: "touch" })
+    fireEvent.pointerUp(moreButton, { button: 0, pointerType: "touch" })
+    fireEvent.click(moreButton)
     flush()
     await settle()
 
-    const menu = screen.getByRole("menu", { hidden: true })
+    expect(moreButton).toHaveAttribute("aria-expanded", "true")
+    const menu = screen.getByRole("menu")
+    const drawerRoot = getTopDrawerPortalRoot()
+    expect(drawerRoot.contains(menu)).toBe(true)
+    expect(
+      Boolean(
+        sheet.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true)
     expect(
       within(menu).getByRole("menuitem", {
         name: "Bookmark",
-        hidden: true,
       })
     ).toBeInTheDocument()
     for (const removed of ["Helpful response", "Unhelpful response"]) {
-      expect(
-        within(menu).queryByRole("menuitem", { name: removed, hidden: true })
-      ).toBeNull()
+      expect(within(menu).queryByRole("menuitem", { name: removed })).toBeNull()
     }
     // The sheet row is the report entry. More does not repeat it.
     expect(
       within(menu).queryByRole("menuitem", {
         name: "Report response",
-        hidden: true,
       })
     ).toBeNull()
     expect(within(menu).queryByTestId("message-reply-menu-item")).toBeNull()
     expect(
-      within(menu).queryByRole("menuitem", { name: /^Reply$/i, hidden: true })
+      within(menu).queryByRole("menuitem", { name: /^Reply$/i })
     ).toBeNull()
 
     // Dismiss the nested dropdown and verify the single Reply row works.

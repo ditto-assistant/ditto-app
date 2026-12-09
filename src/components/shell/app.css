@@ -13854,7 +13854,9 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
 .composer-action-menu {
   min-width: min(300px, calc(100vw - 32px)) !important;
-  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
   border-radius: 17px !important;
   padding: 0 !important;
   color: var(--app-ink, var(--popover-foreground)) !important;

@@ -25,9 +25,25 @@
 
 .launcher.floating-menu {
   width: min(360px, calc(100vw - 24px));
-  max-height: min(560px, calc(100vh - 96px));
+  max-height: min(
+    560px,
+    calc(100dvh - 96px),
+    var(--kb-popper-content-available-height, 100dvh)
+  );
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
+}
+
+.launcher.floating-menu.is-mobile-home-menu {
+  max-height: min(
+    560px,
+    calc(
+      100dvh - 168px - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px)
+    ),
+    var(--kb-popper-content-available-height, 100dvh)
+  );
 }
 
 .launcher__group + .launcher__group {

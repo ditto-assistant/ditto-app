@@ -2106,6 +2106,130 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("keeps mobile header drawers above the composer on short viewports", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "chat"
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 420,
+    })
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("shell-header")) return box(0, 0, 390, 60)
+        if (this.classList.contains("composer-shell-root"))
+          return box(16, 360, 358, 52)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => <Shell chatFeed={<div class="composer-shell-root" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      toggleNotificationsPopover(true)
+      flush()
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe(`${360 - 12 - 55}px`)
+      )
+      toggleNotificationsPopover(false)
+      flush()
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("")
+      )
+    } finally {
+      rects.mockRestore()
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalInnerHeight,
+      })
+    }
+  })
+
+  it("clamps mobile drawer max-height below 120px and accounts for visualViewport.offsetTop", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "chat"
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const visualViewport = Object.assign(new EventTarget(), {
+      height: 240,
+      offsetTop: 80,
+    })
+    const originalVisualViewport = window.visualViewport
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: visualViewport,
+    })
+    let composerTop = 140
+    let composerBottom = 310
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("shell-header")) return box(0, 0, 390, 60)
+        if (this.classList.contains("composer-shell-root"))
+          return box(16, composerTop, 358, composerBottom - composerTop)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => <Shell chatFeed={<div class="composer-shell-root" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      toggleNotificationsPopover(true)
+      flush()
+      // visualViewport bottom is 80 + 240 = 320; composer bottom 310 is docked within 160px.
+      // Drawer top 55, composer top 140 less 12px gap = 128; 128 - 55 = 73px (< 120px floor).
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("73px")
+      )
+
+      // When composer sits higher than drawerTop + 12 at offsetTop 0, clamp at 0px rather than negative.
+      visualViewport.offsetTop = 0
+      composerTop = 60
+      composerBottom = 200
+      visualViewport.dispatchEvent(new Event("scroll"))
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("0px")
+      )
+      toggleNotificationsPopover(false)
+      flush()
+    } finally {
+      rects.mockRestore()
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: originalVisualViewport,
+      })
+    }
+  })
+
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
     async (desktop) => {

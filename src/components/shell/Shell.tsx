@@ -1666,6 +1666,81 @@ function ShellHeader(props: {
       }
     }
   )
+  // On mobile, attached header drawers (Chat details and Notifications) hang
+  // directly below the bar. Keep their max-height 12px above a bottom-docked
+  // composer so they do not overlap the input on short or keyboard-open screens.
+  createEffect(
+    () => !props.isDesktop && (contextMounted() || notificationsPopoverOpen()),
+    (active) => {
+      const header = headerRef
+      if (!active || !header) return
+      let frame = 0
+      let observed: Element | null = null
+      const resize =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => schedule())
+      resize?.observe(header)
+      const measure = () => {
+        frame = 0
+        const composer = document.querySelector(".composer-shell-root")
+        if (composer !== observed) {
+          if (observed) resize?.unobserve(observed)
+          if (composer) resize?.observe(composer)
+          observed = composer
+        }
+        const visualViewport = window.visualViewport
+        const viewportTop = visualViewport?.offsetTop ?? 0
+        const viewportBottom =
+          viewportTop + (visualViewport?.height ?? window.innerHeight)
+        const headerBox = header.getBoundingClientRect()
+        const drawerTop = Math.max(0, headerBox.bottom - 5)
+        const box = composer?.getBoundingClientRect()
+        const bottomDocked = !!box && viewportBottom - box.bottom < 160
+        const overlaps =
+          bottomDocked && box.bottom > viewportTop && box.top < viewportBottom
+        const limit = overlaps
+          ? Math.max(box.top, viewportTop) - 12
+          : viewportBottom - 12
+        header.style.setProperty(
+          "--app-header-drawer-max-height",
+          `${Math.max(0, Math.round(limit - drawerTop))}px`
+        )
+      }
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(measure)
+      }
+      const addsComposer = (records: MutationRecord[]) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches(".composer-shell-root") ||
+                node.querySelector(".composer-shell-root"))
+            )
+              return true
+        return false
+      }
+      const mutations = new MutationObserver((records) => {
+        if (observed ? !observed.isConnected : addsComposer(records)) schedule()
+      })
+      mutations.observe(document.body, { childList: true, subtree: true })
+      const visual = window.visualViewport
+      window.addEventListener("resize", schedule)
+      visual?.addEventListener("resize", schedule)
+      visual?.addEventListener("scroll", schedule)
+      measure()
+      return () => {
+        cancelAnimationFrame(frame)
+        mutations.disconnect()
+        resize?.disconnect()
+        window.removeEventListener("resize", schedule)
+        visual?.removeEventListener("resize", schedule)
+        visual?.removeEventListener("scroll", schedule)
+        header.style.removeProperty("--app-header-drawer-max-height")
+      }
+    }
+  )
   createEffect(notificationsPopoverOpen, (open) => {
     if (!open || !contextDrawerOpen()) return
     // Keep a dirty file editor mounted until its existing leave guard agrees.

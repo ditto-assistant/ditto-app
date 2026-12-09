@@ -36,6 +36,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { engagement } from "@/lib/engagement"
 import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { ensureConversationMemoryShare } from "@/api/memoryShares"
@@ -263,6 +264,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     props.onReply?.()
   }
   const compactUserActions = () => props.isUser && props.compactUser === true
+  const inEnclosingDialog = Boolean(useDialogOverlayMount())
 
   const handleCopyLink = async () => {
     triggerLightHaptic()
@@ -590,9 +592,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
-        {/* Overflow menu - secondary actions */}
+        {/* Overflow menu - secondary actions. When opened inside a modal dialog
+            or phone action sheet, keep modal={true} so the menu un-hides itself
+            from the parent dialog's aria-hide-outside isolation. */}
         <DropdownMenu
-          modal={false}
+          modal={inEnclosingDialog}
+          gutter={6}
           onOpenChange={(open) => {
             if (open) props.onMenuOpen?.()
           }}
@@ -604,7 +609,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             as={Button}
             variant="ghost"
             size="icon"
-            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20 active:bg-background/30 data-[expanded]:bg-background/30 data-[expanded]:text-foreground transition-colors"
             disabled={props.isOptimistic && !compactUserActions()}
             aria-label={t(msg("More actions"))}
           >
