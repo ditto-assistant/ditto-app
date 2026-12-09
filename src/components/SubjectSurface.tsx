@@ -835,7 +835,11 @@ const SubjectDetail: Component<{
           }
           // Once the server state has caught up, it is the source of truth
           // again (a later change on another device must show here).
-          onRefreshed={() => setPrivacyOverride(null)}
+          onRefreshed={(subjectId) =>
+            setPrivacyOverride((current) =>
+              current?.id === subjectId ? null : current
+            )
+          }
         />
       </div>
 

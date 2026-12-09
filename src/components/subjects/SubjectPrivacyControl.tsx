@@ -24,7 +24,8 @@ export function SubjectPrivacyControl(props: {
   mode: SubjectPrivacyMode
   onChanged?: (mode: SubjectPrivacyMode) => void
   /** Called once the privacy state has been refetched after a change. */
-  onRefreshed?: () => void
+  /** Called with the subject whose refresh succeeded. */
+  onRefreshed?: (subjectId: string) => void
 }) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -85,7 +86,10 @@ export function SubjectPrivacyControl(props: {
     }
     setPending(null)
     props.onChanged?.(mode)
-    void privacy.refresh().then(() => props.onRefreshed?.())
+    const refreshedId = props.subjectId
+    void privacy.refresh().then(() => {
+      if (!privacy.query.isError) props.onRefreshed?.(refreshedId)
+    })
     void queryClient.invalidateQueries({ predicate: isSubjectPrivacyQuery })
     toast.success(
       mode === "locked"
