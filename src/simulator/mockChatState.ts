@@ -2205,7 +2205,11 @@ export const updateSimulatorSession = (
 export const setSimulatorSessionMemorySaving = (
   sessionId: string,
   enabled: boolean
-): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+): {
+  memorySaving: boolean
+  catchUpQueued: boolean
+  mutedConflict?: boolean
+} | null => {
   listSimulatorMutedThreads()
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   const session = simulatorSessions[idx]
@@ -2213,6 +2217,16 @@ export const setSimulatorSessionMemorySaving = (
     return null
   const activeMute = simulatorMutedThreads.get(sessionId)
   if (activeMute && activeMute.active && !activeMute.revokedAt) {
+    if (enabled) {
+      return {
+        memorySaving: false,
+        catchUpQueued: false,
+        mutedConflict: true,
+      }
+    }
+    simulatorPreMuteMemorySaving.set(sessionId, false)
+    simulatorSessions[idx] = { ...session, memorySaving: false }
+    persistSimulatorSessionMemorySaving(sessionId, false)
     return { memorySaving: false, catchUpQueued: false }
   }
   const wasOn = session.memorySaving ?? true

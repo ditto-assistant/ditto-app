@@ -5181,10 +5181,21 @@ const handleSimulatorRequest = (
         body: { error: "Connected chat not found" },
       }
     }
+    if (saved.mutedConflict) {
+      return {
+        handled: true,
+        status: 409,
+        body: { error: "Unmute this thread before enabling memory saving" },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: { sessionId, ...saved },
+      body: {
+        sessionId,
+        memorySaving: saved.memorySaving,
+        catchUpQueued: saved.catchUpQueued,
+      },
       delayMs: 250,
     }
   }
