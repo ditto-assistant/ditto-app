@@ -87,7 +87,7 @@ export function listMutedThreads(
     (uid: string) => `${mutedThreadsURL(uid)}${qs ? `?${qs}` : ""}`,
     ListMutedThreadsResponseSchema,
     { method: "GET", user }
-  ).then((res) => (res.err ? res : { ok: res.ok.mutedThreads }))
+  ).then((res) => (res.err ? res : { ok: res.ok?.mutedThreads ?? [] }))
 }
 
 export function muteThread(
@@ -130,5 +130,5 @@ export function listThreadMuteAudit(
     (uid: string) => `${mutedThreadsURL(uid)}/audit${qs ? `?${qs}` : ""}`,
     ListThreadMuteAuditResponseSchema,
     { method: "GET", user }
-  ).then((res) => (res.err ? res : { ok: res.ok.entries }))
+  ).then((res) => (res.err ? res : { ok: res.ok?.entries ?? [] }))
 }

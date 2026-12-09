@@ -23,9 +23,9 @@ const SOURCE_OPTIONS = [
 
 type DurationPreset = "until_revoked" | "1h" | "24h" | "7d"
 
-function presetToUntil(preset: DurationPreset): {
+function presetToDuration(preset: DurationPreset): {
   scope: ThreadMuteScope
-  mutedUntil?: string
+  durationMinutes?: number
 } {
   if (preset === "until_revoked") {
     return { scope: "until_revoked" }
@@ -33,7 +33,7 @@ function presetToUntil(preset: DurationPreset): {
   const hours = preset === "1h" ? 1 : preset === "24h" ? 24 : 24 * 7
   return {
     scope: "until_time",
-    mutedUntil: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+    durationMinutes: hours * 60,
   }
 }
 
@@ -108,13 +108,13 @@ export const AgentMutedThreadsSection: Component<{
       return
     }
     setFormError(null)
-    const { scope, mutedUntil } = presetToUntil(duration())
+    const { scope, durationMinutes } = presetToDuration(duration())
     try {
       await actions.mute({
         source: source(),
         sourceThreadId: targetId,
         scope,
-        mutedUntil,
+        durationMinutes,
         label: label().trim() || undefined,
       })
       setSourceThreadId("")

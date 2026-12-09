@@ -144,4 +144,14 @@ describe("threadMutes API client", () => {
     expect(res.ok).toHaveLength(1)
     expect(res.ok?.[0]?.action).toBe("muted")
   })
+
+  it("handles empty successful responses for list endpoints", async () => {
+    fetchDittoAPIMock.mockResolvedValue({ ok: undefined })
+
+    const mutesRes = await listMutedThreads({}, { uid: "user-1" } as never)
+    expect(mutesRes).toEqual({ ok: [] })
+
+    const auditRes = await listThreadMuteAudit({}, { uid: "user-1" } as never)
+    expect(auditRes).toEqual({ ok: [] })
+  })
 })

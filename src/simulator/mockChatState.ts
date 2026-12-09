@@ -2119,6 +2119,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
 ])
 
 export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  listSimulatorMutedThreads()
   if (isNewUserScenario()) return { items: [], nextCursor: "" }
   const status = params.get("status") ?? "active"
   const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
@@ -2205,10 +2206,15 @@ export const setSimulatorSessionMemorySaving = (
   sessionId: string,
   enabled: boolean
 ): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+  listSimulatorMutedThreads()
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   const session = simulatorSessions[idx]
   if (!session || session.type !== "external" || !session.metadata?.provider)
     return null
+  const activeMute = simulatorMutedThreads.get(sessionId)
+  if (activeMute && activeMute.active && !activeMute.revokedAt) {
+    return { memorySaving: false, catchUpQueued: false }
+  }
   const wasOn = session.memorySaving ?? true
   simulatorSessions[idx] = { ...session, memorySaving: enabled }
   persistSimulatorSessionMemorySaving(sessionId, enabled)
@@ -2262,6 +2268,20 @@ export const listSimulatorMutedThreads = (options?: {
     if (expired && row.active) {
       const updatedRow: SimulatorMutedThread = { ...row, active: false }
       simulatorMutedThreads.set(sessionId, updatedRow)
+      const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+      simulatorMuteAudit.unshift({
+        id: auditId,
+        sessionId,
+        source: row.source,
+        sourceThreadId: row.sourceThreadId,
+        label: row.label,
+        action: "expired",
+        scope: row.scope,
+        mutedUntil: row.mutedUntil,
+        reason: row.reason,
+        actor: "system",
+        createdAt: new Date(now).toISOString(),
+      })
       const idx = simulatorSessions.findIndex((s) => s.id === sessionId)
       if (idx !== -1) {
         const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)

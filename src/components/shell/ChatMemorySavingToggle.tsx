@@ -85,7 +85,7 @@ export default function ChatMemorySavingToggle() {
           source: provider,
           label: current.title?.trim() || undefined,
           scope: "until_time",
-          mutedUntil: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+          durationMinutes: Math.round(hours * 60),
         })
         .catch(() => {})
       return

@@ -298,17 +298,17 @@ export function useSidebarContextMenus() {
     }
   }
 
-  const isSessionActivelyMuted = (
+  const getSessionMuteState = (
     deps: ResolvedDeps,
     sessionId: string
-  ): boolean => {
+  ): "unknown" | "muted" | "unmuted" => {
     const principal = deps.auth.user()
-    if (!principal) return false
+    if (!principal) return "unknown"
     const key = mutedThreadsQueryKey(principal.uid)
     const cached = deps.queryClient.getQueryData<MutedThread[]>(key)
     if (cached === undefined) {
       // Warm the muted-threads cache in the background when cold so subsequent
-      // menu opens and toggles reflect server mute state accurately.
+      // menu opens reflect server mute state accurately instead of assuming unmuted.
       void deps.queryClient.prefetchQuery({
         queryKey: key,
         staleTime: 30_000,
@@ -318,14 +318,15 @@ export function useSidebarContextMenus() {
           return res.ok
         },
       })
-      return false
+      return "unknown"
     }
-    return cached.some((entry) => {
+    const muted = cached.some((entry) => {
       if (entry.sessionId !== sessionId || !entry.active) return false
       if (!entry.mutedUntil) return true
       const ms = Date.parse(entry.mutedUntil)
       return !Number.isNaN(ms) && ms > Date.now()
     })
+    return muted ? "muted" : "unmuted"
   }
 
   const openEntries = (
@@ -1008,7 +1009,9 @@ export function useSidebarContextMenus() {
           !session.id.startsWith("main:"))) &&
       deps.threadMuteEnabled()
         ? (() => {
-            const activelyMuted = isSessionActivelyMuted(deps, session.id)
+            const muteState = getSessionMuteState(deps, session.id)
+            if (muteState === "unknown") return []
+            const activelyMuted = muteState === "muted"
             return [
               {
                 kind: "item" as const,
@@ -1039,14 +1042,14 @@ export function useSidebarContextMenus() {
                               (row) => row.sessionId !== session.id
                             )
                         )
-                      }
-                      toast.success(
-                        t(
-                          msg(
-                            "Thread unmuted. Future messages and notifications will resume immediately."
+                        toast.success(
+                          t(
+                            msg(
+                              "Thread unmuted. Future messages and notifications will resume immediately."
+                            )
                           )
                         )
-                      )
+                      }
                     } else {
                       const provider =
                         typeof session.metadata?.provider === "string"
