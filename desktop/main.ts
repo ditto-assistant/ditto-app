@@ -82,6 +82,8 @@ import {
 } from "./bundledRenderer"
 import {
   type DesktopOAuthAuthorizeHandle,
+  extractDesktopOAuthCallbackUrlFromArgv,
+  parseDesktopOAuthCallbackUrl,
   startDesktopOAuthAuthorize,
 } from "./oauthConnect"
 import {
@@ -144,6 +146,11 @@ if (!areSmokeHooksEnabled()) {
     app.exit(0)
   } else {
     app.on("second-instance", (_event, commandLine) => {
+      const oauthCallbackUrl =
+        extractDesktopOAuthCallbackUrlFromArgv(commandLine)
+      if (oauthCallbackUrl) {
+        pendingDesktopOAuth?.handle.handleCallbackUrl?.(oauthCallbackUrl)
+      }
       const launchUrl = extractDittoBrowserLaunchUrlFromArgv(commandLine)
       if (launchUrl) {
         forwardBrowserLaunchUrl(launchUrl)
@@ -1709,6 +1716,8 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
           authorizationUrl?: unknown
           redirectUri?: unknown
           flowId?: unknown
+          mode?: unknown
+          fallbackToPopup?: unknown
         })
       : {}
   if (
@@ -1721,6 +1730,8 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
     typeof request.flowId === "string" && request.flowId.trim()
       ? request.flowId.trim()
       : null
+  const mode = request.mode === "system-browser" ? "system-browser" : "popup"
+  const fallbackToPopup = request.fallbackToPopup === true
 
   pendingDesktopOAuth?.handle.cancel()
   const parent = BrowserWindow.fromWebContents(event.sender)
@@ -1730,7 +1741,12 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
     desktopAppOrigin,
     isPackaged: app.isPackaged,
     allowLoopbackRedirect: !app.isPackaged || areSmokeHooksEnabled(),
+    mode,
+    fallbackToPopup,
     parent,
+    openExternal: async (url) => {
+      if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
+    },
     registerWebContents: (contents) => {
       connectionPopupWebContents.add(contents)
     },
@@ -1966,6 +1982,11 @@ function forwardBrowserLaunchUrl(rawUrl: string): void {
 }
 
 app.on("open-url", (event, url) => {
+  if (parseDesktopOAuthCallbackUrl(url).ok) {
+    event.preventDefault()
+    pendingDesktopOAuth?.handle.handleCallbackUrl?.(url)
+    return
+  }
   if (!parseDittoBrowserLaunchUrl(url).ok) return
   event.preventDefault()
   forwardBrowserLaunchUrl(url)
@@ -2010,6 +2031,16 @@ if (hasSingleInstanceLock) {
     )
     if (initialBrowserLaunchUrl) {
       forwardBrowserLaunchUrl(initialBrowserLaunchUrl)
+    }
+
+    // A cold-start ditto://oauth/callback cannot match an in-memory pending
+    // desktop OAuth flow (expected state and redirect URI are bound to the
+    // initiating process). Refuse unsolicited cold-start callbacks rather than
+    // accepting unverified OAuth codes across process restarts.
+    if (extractDesktopOAuthCallbackUrlFromArgv(process.argv)) {
+      logDesktopError(
+        "Ignored cold-start ditto://oauth/callback because no OAuth flow is active in this process"
+      )
     }
 
     installCrashLogging()

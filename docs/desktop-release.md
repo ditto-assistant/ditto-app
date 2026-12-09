@@ -29,12 +29,17 @@ or any other remote origin:
   the local Vite dev server (`http://localhost:3000`), and packaged smoke/QA
   harnesses can opt into a loopback fixture only when
   `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true`.
-- Third-party OAuth connectors (Google Workspace, Slack, Discord, GitHub, and
-  chat history connectors) run in a hardened, preload-free Electron popup
-  (`desktop/oauthConnect.ts`, `desktop:oauth-authorize`) using registered
-  `https://assistant.heyditto.ai/...` callback URIs; Electron intercepts the
-  redirect in main before any remote callback page loads and returns the
-  callback URL to the bundled renderer.
+- Third-party OAuth connectors (Google Workspace, Slack, Discord, GitHub, chat
+  history connectors, Composio connectors, MCP servers, and native connected
+  apps) default to the existing hardened, preload-free Electron popup
+  (`desktop/oauthConnect.ts`, `desktop:oauth-authorize` or `openSignInPopup`).
+  When the `desktop_system_browser_oauth` feature flag is enabled, Ditto Desktop
+  opens OAuth sign-in in the user's default system browser so OS passkeys and
+  existing browser sessions work, returning through the registered
+  `ditto://oauth/callback` URL scheme with constant-time OAuth `state`
+  verification and automatic popup fallback if launching the system browser
+  fails. See [docs/desktop-oauth-signin.md](./desktop-oauth-signin.md) for the
+  full entry-point map, security invariants, and Google Messages isolation.
 - WebAuthn passkeys bound to `rpId: heyditto.ai` cannot be created or asserted
   from the local `ditto-desktop://app` origin, so Settings → Security keys and
   passkey-gated purchase approvals direct Desktop users to `heyditto.ai` in

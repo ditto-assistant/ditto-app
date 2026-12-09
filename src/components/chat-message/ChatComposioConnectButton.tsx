@@ -1,6 +1,8 @@
 import { createSignal, flush, onCleanup, Show } from "solid-js"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useThreads } from "@/hooks/useThreads"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
@@ -45,6 +47,9 @@ export function ChatComposioConnectButton(props: {
 }) {
   const t = useT()
   const { user } = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const { activeThreadId } = useThreads()
   const graph = useActiveGraphState()
   const [started, setStarted] = createSignal(false)
@@ -154,7 +159,7 @@ export function ChatComposioConnectButton(props: {
     // provider's consent can open from this single user gesture.
     const popup = openComposioConnectPopup(props.slug, {
       closeButtonText: t(msg("Cancel")),
-      ...(props.gscRecovery
+      ...(props.gscRecovery || desktopSystemBrowserOAuth()
         ? {
             useDesktopSystemBrowser: true,
             onDesktopOpenFailed: () => {

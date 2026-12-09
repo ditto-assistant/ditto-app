@@ -259,15 +259,28 @@ export interface DittoDesktopPlaidLocalAPI {
   disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
 }
 
+export type DittoDesktopOAuthAuthorizeMode = "popup" | "system-browser"
+
 export type DittoDesktopOAuthAuthorizeResult =
-  | { ok: true; callbackUrl: string }
-  | { ok: false; code: "cancelled" | "timeout" | "failed" | "invalid" }
+  | { ok: true; callbackUrl: string; usedFallbackPopup?: boolean }
+  | {
+      ok: false
+      code:
+        | "cancelled"
+        | "timeout"
+        | "failed"
+        | "invalid"
+        | "open_failed"
+        | "state_mismatch"
+    }
 
 export interface DittoDesktopOAuthAPI {
   authorize(options: {
     authorizationUrl: string
     redirectUri: string
     flowId?: string
+    mode?: DittoDesktopOAuthAuthorizeMode
+    fallbackToPopup?: boolean
   }): Promise<DittoDesktopOAuthAuthorizeResult>
   cancel(flowId?: string): Promise<{ ok: boolean }>
 }

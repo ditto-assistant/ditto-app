@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  isDesktopExternalSignInPopup,
   openSignInPopup,
   requireSafeAuthorizationURL,
   safeAuthorizationURL,
@@ -70,6 +71,137 @@ describe("openSignInPopup", () => {
   it("returns null when the popup is blocked", () => {
     vi.spyOn(window, "open").mockReturnValue(null)
     expect(openSignInPopup()).toBeNull()
+  })
+
+  it("opens the default system browser on Electron when useDesktopSystemBrowser is enabled", async () => {
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    const windowOpen = vi.spyOn(window, "open")
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+
+    try {
+      const handle = openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: true,
+      })
+      expect(handle).not.toBeNull()
+      expect(isDesktopExternalSignInPopup(handle)).toBe(true)
+      expect(windowOpen).not.toHaveBeenCalled()
+
+      handle!.location.href = "https://mcp.example/authorize?state=s1"
+      await Promise.resolve()
+
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+        "https://mcp.example/authorize?state=s1"
+      )
+      expect(windowOpen).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
+    }
+  })
+
+  it("falls back to window.open popup when Electron openExternal fails", async () => {
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    const fallbackPopup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      focus: vi.fn(),
+    } as unknown as Window
+    const windowOpen = vi.spyOn(window, "open").mockReturnValue(fallbackPopup)
+    const onFallbackToPopup = vi.fn()
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+
+    try {
+      const handle = openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: true,
+        onFallbackToPopup,
+      })
+      handle!.location.href = "http://127.0.0.1:4123/authorize?state=s2"
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(openExternal).toHaveBeenCalledTimes(1)
+      expect(onFallbackToPopup).toHaveBeenCalledTimes(1)
+      expect(windowOpen).toHaveBeenCalledWith(
+        "http://127.0.0.1:4123/authorize?state=s2",
+        "_blank",
+        "width=600,height=720"
+      )
+      expect(fallbackPopup.opener).toBeNull()
+    } finally {
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
+    }
+  })
+
+  it("marks handle closed and notifies onOpenFailed without invoking onFallbackToPopup when fallback window.open is blocked", async () => {
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    vi.spyOn(window, "open").mockReturnValue(null)
+    const onFallbackToPopup = vi.fn()
+    const onOpenFailed = vi.fn()
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+
+    try {
+      const handle = openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: true,
+        onFallbackToPopup,
+        onOpenFailed,
+      })
+      handle!.location.href = "https://mcp.example/authorize?state=s3"
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(onFallbackToPopup).not.toHaveBeenCalled()
+      expect(onOpenFailed).toHaveBeenCalledTimes(1)
+      expect(handle!.closed).toBe(true)
+    } finally {
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
+    }
+  })
+
+  it("keeps the embedded popup when useDesktopSystemBrowser is false on Electron", () => {
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    const popup = { opener: window } as unknown as Window
+    const windowOpen = vi.spyOn(window, "open").mockReturnValue(popup)
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+
+    try {
+      const handle = openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: false,
+      })
+      expect(handle).toBe(popup)
+      expect(isDesktopExternalSignInPopup(handle)).toBe(false)
+      expect(windowOpen).toHaveBeenCalledTimes(1)
+      expect(openExternal).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
+    }
   })
 })
 
