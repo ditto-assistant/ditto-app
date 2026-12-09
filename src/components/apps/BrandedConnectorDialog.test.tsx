@@ -225,7 +225,7 @@ describe("BrandedConnectorDialog", () => {
       renderDialog(optia, [], false, { replacing: false })
       const field = keyField()
       expect(field.type).toBe("password")
-      expect(field.getAttribute("autocomplete")).toBe("off")
+      expect(field.getAttribute("autocomplete")).toBe("new-password")
       expect(
         screen.getByText(optia.api_key!.help!, { exact: false })
       ).toBeInTheDocument()

@@ -118,7 +118,9 @@ const BrandedConnectorKeyForm: Component<{
           // keyboard and screen-reader users are not left on the page body.
           ref={(el: HTMLInputElement) => queueMicrotask(() => el.focus())}
           type="password"
-          autocomplete="off"
+          // "new-password": Chrome and Safari ignore "off" on a password
+          // field, but this stops them saving the key or filling another one.
+          autocomplete="new-password"
           autocapitalize="off"
           autocorrect="off"
           spellcheck={false}

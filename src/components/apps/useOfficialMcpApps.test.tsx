@@ -950,6 +950,14 @@ describe("useOfficialMcpApps", () => {
       expect(await official.submitKey(optia, KEY)).toBe(false)
       expect(mocks.updateServer).not.toHaveBeenCalled()
       expect(mocks.createServer).not.toHaveBeenCalled()
+      // The form closes and says why, instead of a save that can never work.
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe("")
+      )
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        `That ${optia.name} connection was removed. Connect ${optia.name} again to add a key.`
+      )
+      expectKeyNowhere(KEY)
     })
 
     it("moves a row saved for OAuth onto the key", async () => {

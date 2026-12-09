@@ -39,10 +39,10 @@ import {
   findOfficialMcpServer,
   forgetOfficialMcpRedirect,
   hasOfficialMcpKey,
-  officialMcpDeclaresAPIKey,
   officialMcpAPIKey,
   type OfficialMcpApp,
   officialMcpAppStatus,
+  officialMcpDeclaresAPIKey,
   officialMcpKeyConfig,
   officialMcpKeyProblem,
   officialMcpServerRequest,
@@ -336,6 +336,9 @@ export function useOfficialMcpApps(options: {
     const entry = keyEntry()
     if (!spec || entry?.appId !== app.id || busy.has(app.id)) return false
     if (officialMcpKeyProblem(spec, key)) return false
+    // Without the person's real list, an existing connection looks absent
+    // and saving would add a duplicate (as connect() refuses to).
+    if (!entry.serverId && !loaded()) return false
     setBusy(app.id, "connecting")
     try {
       // The app's id only: the key never reaches analytics.
@@ -345,7 +348,19 @@ export function useOfficialMcpApps(options: {
       const server = entry.serverId
         ? servers().find((each) => each.id === entry.serverId)
         : findOfficialMcpServer(app, servers())
-      if (entry.serverId && !server) return false
+      if (entry.serverId && !server) {
+        // Nothing to retry against: close the form and say so.
+        setKeyEntry(undefined)
+        toast.error(
+          t(
+            msg(
+              "That {{name}} connection was removed. Connect {{name}} again to add a key."
+            ),
+            { name: app.name }
+          )
+        )
+        return false
+      }
       if (server)
         await updateServer.mutate({
           id: server.id,
