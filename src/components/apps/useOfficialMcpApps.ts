@@ -38,6 +38,7 @@ import { toast } from "@/lib/toast"
 import {
   findOfficialMcpServer,
   forgetOfficialMcpRedirect,
+  hasOfficialMcpKey,
   officialMcpAPIKey,
   type OfficialMcpApp,
   officialMcpAppStatus,
@@ -346,7 +347,9 @@ export function useOfficialMcpApps(options: {
       else await createServer.mutate(officialMcpServerRequest(app, key))
       await serversQuery.refetch()
       setKeyEntry(undefined)
-      toast.success(t(msg("{{name}} connected"), { name: app.name }))
+      // Saved, not yet proven: the partner may still refuse the key, which
+      // the connection's status then shows.
+      toast.success(t(msg("{{name}} key saved"), { name: app.name }))
       return true
     } catch {
       // The mutation hooks already showed their errors.
@@ -453,9 +456,15 @@ export function useOfficialMcpApps(options: {
     },
     keyEntry: (app) => {
       const entry = keyEntry()
-      return entry?.appId === app.id
-        ? { replacing: entry.serverId !== undefined }
+      if (entry?.appId !== app.id) return undefined
+      // "Replace" only when the server already sends a key.
+      const spec = officialMcpAPIKey(app)
+      const server = entry.serverId
+        ? servers().find((each) => each.id === entry.serverId)
         : undefined
+      return {
+        replacing: !!spec && !!server && hasOfficialMcpKey(server, spec),
+      }
     },
     submitKey,
     closeKeyEntry: () => setKeyEntry(undefined),

@@ -784,7 +784,7 @@ describe("useOfficialMcpApps", () => {
       expect(mocks.refetch).toHaveBeenCalled()
       expect(mocks.startOAuth).not.toHaveBeenCalled()
       expect(window.open).not.toHaveBeenCalled()
-      expect(mocks.toastSuccess).toHaveBeenCalledWith(`${optia.name} connected`)
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(`${optia.name} key saved`)
       await vi.waitFor(() =>
         expect(screen.getByTestId("key-entry").textContent).toBe("")
       )
@@ -881,7 +881,7 @@ describe("useOfficialMcpApps", () => {
       )
       await vi.waitFor(() =>
         expect(screen.getByTestId("key-entry").textContent).toBe(
-          `${optia.id}:replace`
+          `${optia.id}:new`
         )
       )
     })
