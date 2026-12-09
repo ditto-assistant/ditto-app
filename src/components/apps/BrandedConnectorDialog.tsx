@@ -14,8 +14,14 @@ import { useMCPServerTools } from "@/hooks/useMCPServers"
 import { msg, T, useT } from "@/i18n"
 import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
 import { queryData } from "@/lib/queryData"
+import BrandedConnectorKeyForm from "./BrandedConnectorKeyForm"
 import type { OfficialMcpApp } from "./officialMcpApps"
-import { officialMcpAppStatus } from "./officialMcpApps"
+import {
+  hasOfficialMcpKey,
+  officialMcpAPIKey,
+  officialMcpAppStatus,
+  officialMcpKeyRejected,
+} from "./officialMcpApps"
 
 /** DOM id of one connection's section, so a reconnect link can focus it. */
 export const brandedConnectionId = (serverId: string) =>
@@ -23,9 +29,9 @@ export const brandedConnectionId = (serverId: string) =>
 
 /**
  * A branded connector's manager, on the Connectors page like every other
- * app's: sign in, turn it off, see what Ditto can use, disconnect. These apps
- * are never listed under Custom tools (MCP), so everything a person can do to
- * one is here.
+ * app's: sign in (or paste a key, for an API-key app), turn it off, see what
+ * Ditto can use, disconnect. These apps are never listed under Custom tools
+ * (MCP), so everything a person can do to one is here.
  */
 const BrandedConnectorDialog: Component<{
   app: OfficialMcpApp | undefined
@@ -37,8 +43,16 @@ const BrandedConnectorDialog: Component<{
   onConnect: (server?: MCPServer) => void
   onSetEnabled: (server: MCPServer, enabled: boolean) => void
   onDisconnect: (server: MCPServer) => void
+  /**
+   * The manager is asking for this API-key app's key (see
+   * useOfficialMcpApps' keyEntry).
+   */
+  keyEntry?: { replacing: boolean }
+  onSubmitKey?: (key: string) => Promise<boolean>
+  onCancelKey?: () => void
 }> = (props) => {
   const t = useT()
+  const skillCount = (app: OfficialMcpApp) => app.skills?.length ?? 0
   return (
     <Show when={props.app}>
       {(app) => (
@@ -59,41 +73,69 @@ const BrandedConnectorDialog: Component<{
           status={props.status}
         >
           <Show
-            when={props.servers.length > 0}
+            when={props.keyEntry && officialMcpAPIKey(app())}
             fallback={
-              <div class="space-y-3">
-                <p class="text-sm text-muted-foreground">
-                  {t(msg("Connect to let Ditto use {{name}} in your chats."), {
-                    name: app().name,
-                  })}
-                </p>
-                <Button
-                  class="min-h-11 w-full"
-                  onClick={() => props.onConnect()}
-                  disabled={props.busy}
-                >
-                  {t(msg("Connect {{name}}"), { name: app().name })}
-                </Button>
-              </div>
+              <Show
+                when={props.servers.length > 0}
+                fallback={
+                  <div class="space-y-3">
+                    <p class="text-sm text-muted-foreground">
+                      {t(
+                        msg("Connect to let Ditto use {{name}} in your chats."),
+                        { name: app().name }
+                      )}
+                    </p>
+                    <Show when={skillCount(app()) > 0}>
+                      <p class="text-sm text-muted-foreground">
+                        {skillCount(app()) === 1
+                          ? t(msg("Includes 1 skill for agents."))
+                          : t(msg("Includes {{count}} skills for agents."), {
+                              count: skillCount(app()),
+                            })}
+                      </p>
+                    </Show>
+                    <Button
+                      class="min-h-11 w-full"
+                      onClick={() => props.onConnect()}
+                      disabled={props.busy}
+                    >
+                      {t(msg("Connect {{name}}"), { name: app().name })}
+                    </Button>
+                  </div>
+                }
+              >
+                <div class="divide-y divide-border">
+                  <For each={props.servers}>
+                    {(server) => (
+                      <BrandedConnection
+                        app={app()}
+                        server={server}
+                        labelled={props.servers.length > 1}
+                        busy={props.busy}
+                        onConnect={() => props.onConnect(server)}
+                        onSetEnabled={(enabled) =>
+                          props.onSetEnabled(server, enabled)
+                        }
+                        onDisconnect={() => props.onDisconnect(server)}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
             }
           >
-            <div class="divide-y divide-border">
-              <For each={props.servers}>
-                {(server) => (
-                  <BrandedConnection
-                    app={app()}
-                    server={server}
-                    labelled={props.servers.length > 1}
-                    busy={props.busy}
-                    onConnect={() => props.onConnect(server)}
-                    onSetEnabled={(enabled) =>
-                      props.onSetEnabled(server, enabled)
-                    }
-                    onDisconnect={() => props.onDisconnect(server)}
-                  />
-                )}
-              </For>
-            </div>
+            {(spec) => (
+              <BrandedConnectorKeyForm
+                app={app()}
+                spec={spec()}
+                replacing={props.keyEntry?.replacing ?? false}
+                busy={props.busy}
+                onSubmit={(key) =>
+                  props.onSubmitKey?.(key) ?? Promise.resolve(false)
+                }
+                onCancel={() => props.onCancelKey?.()}
+              />
+            )}
           </Show>
         </SettingsAppDialog>
       )}
@@ -116,11 +158,42 @@ const BrandedConnection: Component<{
   const name = () => props.app.name
   const isOAuth = () => props.server.config.auth_type === "oauth"
   const signedIn = () => props.server.oauth_status === "connected"
+  // An API-key app: connected by the key its server sends, never a sign-in.
+  const spec = () => officialMcpAPIKey(props.app)
+  const hasKey = () => {
+    const keySpec = spec()
+    return !!keySpec && !isOAuth() && hasOfficialMcpKey(props.server, keySpec)
+  }
   const usable = () =>
-    officialMcpAppStatus(props.server) === "connected" && props.server.enabled
+    officialMcpAppStatus(props.server, props.app) === "connected" &&
+    props.server.enabled
   const tools = useMCPServerTools(props.server.id, usable)
 
+  const keySummary = () => {
+    if (!props.server.enabled)
+      return t(msg("Off. Ditto won't use {{name}} until you turn it on."), {
+        name: name(),
+      })
+    if (!hasKey())
+      return t(
+        msg("No API key saved yet. Add your {{name}} key to use {{name}}."),
+        { name: name() }
+      )
+    if (officialMcpKeyRejected(props.server))
+      return t(
+        msg(
+          "{{name}} didn't accept this key. Replace it to keep using {{name}}."
+        ),
+        { name: name() }
+      )
+    return t(
+      msg("Connected with your API key. Ditto can use {{name}} in your chats."),
+      { name: name() }
+    )
+  }
+
   const summary = () => {
+    if (spec()) return keySummary()
     if (!isOAuth())
       return t(
         msg(
@@ -152,12 +225,19 @@ const BrandedConnection: Component<{
   const confirmDisconnect = () =>
     showConfirmationDialog({
       title: t(msg("Disconnect {{name}}?"), { name: name() }),
-      content: t(
-        msg(
-          "Ditto stops using {{name}} and forgets its sign-in. You can connect it again anytime."
-        ),
-        { name: name() }
-      ),
+      content: spec()
+        ? t(
+            msg(
+              "Ditto stops using {{name}} and forgets your API key. You can connect it again anytime."
+            ),
+            { name: name() }
+          )
+        : t(
+            msg(
+              "Ditto stops using {{name}} and forgets its sign-in. You can connect it again anytime."
+            ),
+            { name: name() }
+          ),
       confirmLabel: t(msg("Disconnect")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
@@ -180,7 +260,7 @@ const BrandedConnection: Component<{
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <Show when={isOAuth()}>
+        <Show when={isOAuth() || spec()}>
           <label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
             <Toggle
               checked={props.server.enabled}
@@ -196,7 +276,20 @@ const BrandedConnection: Component<{
           </label>
         </Show>
         <div class="ml-auto flex flex-wrap justify-end gap-2">
-          <Show when={isOAuth() && props.server.enabled}>
+          <Show when={spec() && props.server.enabled}>
+            <Button
+              variant={hasKey() ? "outline" : "default"}
+              class="min-h-11"
+              onClick={props.onConnect}
+              disabled={props.busy}
+              data-branded-sign-in=""
+            >
+              <Show when={hasKey()} fallback={<T>Add key</T>}>
+                <T>Replace key</T>
+              </Show>
+            </Button>
+          </Show>
+          <Show when={!spec() && isOAuth() && props.server.enabled}>
             <Button
               variant={signedIn() ? "outline" : "default"}
               class="min-h-11"

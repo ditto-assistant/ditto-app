@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import type { PluginList } from "@/api/plugins"
 import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
+import { track } from "@/lib/analytics"
+import type { BrandedConnector } from "@/lib/brandedConnectors"
 import { useOfficialMcpApps } from "./useOfficialMcpApps"
 
 const mocks = vi.hoisted(() => ({
@@ -19,7 +21,9 @@ const mocks = vi.hoisted(() => ({
   updateServer: vi.fn(),
   deleteServer: vi.fn(),
   toastSuccess: vi.fn(),
+  toastError: vi.fn(),
   plugins: undefined as PluginList | undefined,
+  catalog: undefined as BrandedConnector[] | undefined,
 }))
 
 vi.mock("@/hooks/useMCPServers", () => ({
@@ -59,7 +63,9 @@ vi.mock("@/api/brandedConnectors", async () => {
       isSuccess: true,
       isRefetchError: false,
       isError: false,
-      data: { connectors: FIXTURE_CONNECTORS },
+      get data() {
+        return { connectors: mocks.catalog ?? FIXTURE_CONNECTORS }
+      },
       refetch: vi.fn(),
     }),
   }
@@ -83,7 +89,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
-  toast: { success: mocks.toastSuccess, error: vi.fn(), info: vi.fn() },
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+    info: vi.fn(),
+  },
 }))
 
 const granolaServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
@@ -108,6 +118,17 @@ function Harness() {
       <output data-testid="list-error">{String(official.isError())}</output>
       <output data-testid="skills-review">
         {official.skillsReview()?.id ?? ""}
+      </output>
+      <output data-testid="key-entry">
+        {official
+          .catalog()
+          .map((app) => {
+            const entry = official.keyEntry(app)
+            return entry
+              ? `${app.id}:${entry.replacing ? "replace" : "new"}`
+              : ""
+          })
+          .join("")}
       </output>
       <button type="button" onClick={() => official.retry()}>
         Retry list
@@ -162,6 +183,9 @@ const netlifyBundle = {
 
 beforeEach(() => {
   mocks.plugins = undefined
+  mocks.catalog = undefined
+  mocks.toastError.mockReset()
+  vi.mocked(track).mockReset()
   mocks.servers = []
   mocks.loaded = true
   mocks.refetchError = false
@@ -666,5 +690,231 @@ describe("useOfficialMcpApps", () => {
       expect(screen.getByTestId("mcp-netlify").dataset.status).toBe("available")
       expect(screen.getByTestId("list-error").textContent).toBe("false")
     })
+  })
+
+  describe("API-key connectors", () => {
+    const optia = FIXTURE_CONNECTORS.find((app) => app.auth === "api_key")!
+    const KEY = "optia_live_secret123"
+    const keyServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
+      id: "optia-srv",
+      user_id: "u1",
+      name: optia.name,
+      transport: "sse",
+      config: {
+        url: optia.url,
+        headers: { Authorization: "Bearer optia_live_old" },
+      },
+      enabled: true,
+      created_at: new Date(0),
+      updated_at: new Date(0),
+      connector: optia,
+      ...overrides,
+    })
+    // Every place the key could leak to: analytics, toasts and the console.
+    const expectKeyNowhere = (key: string) => {
+      const seen = JSON.stringify([
+        vi.mocked(track).mock.calls,
+        mocks.toastSuccess.mock.calls,
+        mocks.toastError.mock.calls,
+      ])
+      expect(seen).not.toContain(key)
+    }
+
+    it("is in the fixture with the key contract", () => {
+      expect(optia).toBeDefined()
+      expect(optia.api_key?.header).toBeTruthy()
+    })
+
+    it("asks for the key in its manager rather than opening a sign-in", async () => {
+      render(() => <Harness />)
+      expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
+        "available"
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Connect ${optia.name}` })
+      )
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe(
+          `${optia.id}:new`
+        )
+      )
+      expect(mocks.onManage).toHaveBeenCalledWith(optia)
+      expect(window.open).not.toHaveBeenCalled()
+      expect(mocks.startOAuth).not.toHaveBeenCalled()
+      expect(mocks.createServer).not.toHaveBeenCalled()
+    })
+
+    it("opens the key entry from a chat connect link, closing a window it was handed", async () => {
+      render(() => <Harness />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Link connect ${optia.name}` })
+      )
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe(
+          `${optia.id}:new`
+        )
+      )
+      await official.connect(optia, { popup: popup as unknown as Window })
+      expect(popup.close).toHaveBeenCalled()
+      expect(mocks.startOAuth).not.toHaveBeenCalled()
+    })
+
+    it("creates the server with the key in the connector's header and never signs in", async () => {
+      const spec = optia.api_key!
+      mocks.createServer.mockResolvedValue(keyServer())
+      render(() => <Harness />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Connect ${optia.name}` })
+      )
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).not.toBe("")
+      )
+      expect(await official.submitKey(optia, `  ${KEY}  `)).toBe(true)
+      expect(mocks.createServer).toHaveBeenCalledWith({
+        name: optia.name,
+        transport: "sse",
+        config: {
+          url: optia.url,
+          headers: { [spec.header]: `${spec.scheme} ${KEY}` },
+        },
+        enabled: true,
+        metadata: { official_app: optia.id },
+      })
+      expect(mocks.refetch).toHaveBeenCalled()
+      expect(mocks.startOAuth).not.toHaveBeenCalled()
+      expect(window.open).not.toHaveBeenCalled()
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(`${optia.name} connected`)
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe("")
+      )
+      expect(track).toHaveBeenCalledWith("apps", {
+        action: "official_mcp_connect_key",
+        app: optia.id,
+      })
+      expectKeyNowhere(KEY)
+    })
+
+    it.each([
+      ["a key with the wrong prefix", "sk_live_secret123"],
+      ["an empty key", ""],
+      ["a blank key", "   "],
+      ["a key with a space inside", "optia_live_abc def"],
+    ])("never sends %s", async (_, key) => {
+      render(() => <Harness />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Connect ${optia.name}` })
+      )
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).not.toBe("")
+      )
+      expect(await official.submitKey(optia, key)).toBe(false)
+      expect(mocks.createServer).not.toHaveBeenCalled()
+      expect(mocks.updateServer).not.toHaveBeenCalled()
+      if (key.trim()) expectKeyNowhere(key.trim())
+    })
+
+    it("does nothing with a key nobody asked for", async () => {
+      render(() => <Harness />)
+      expect(await official.submitKey(optia, KEY)).toBe(false)
+      expect(mocks.createServer).not.toHaveBeenCalled()
+    })
+
+    it("replaces the key on the existing server, keeping its URL", async () => {
+      const server = keyServer({
+        config: {
+          url: "https://www.tryoptia.com/api/mcp",
+          headers: {
+            authorization: "Bearer optia_live_old",
+            "X-Trace": "keep",
+          },
+        },
+      })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
+        "connected"
+      )
+      await official.connect(optia, { server })
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe(
+          `${optia.id}:replace`
+        )
+      )
+      expect(await official.submitKey(optia, KEY)).toBe(true)
+      expect(mocks.updateServer).toHaveBeenCalledWith({
+        id: server.id,
+        request: {
+          config: {
+            url: "https://www.tryoptia.com/api/mcp",
+            headers: { "X-Trace": "keep", Authorization: `Bearer ${KEY}` },
+          },
+          enabled: true,
+        },
+      })
+      expect(mocks.createServer).not.toHaveBeenCalled()
+      expect(mocks.startOAuth).not.toHaveBeenCalled()
+      expectKeyNowhere(KEY)
+    })
+
+    it("reads a server with the key as connected, whatever oauth_status says", () => {
+      mocks.servers = [keyServer({ oauth_status: "expired" })]
+      render(() => <Harness />)
+      expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
+        "connected"
+      )
+      expect(
+        screen.queryByRole("button", { name: `Connect ${optia.name}` })
+      ).toBeNull()
+    })
+
+    it("asks for a key on a server saved without one", async () => {
+      const server = keyServer({ config: { url: optia.url } })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
+        "attention"
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Connect ${optia.name}` })
+      )
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe(
+          `${optia.id}:replace`
+        )
+      )
+    })
+
+    it("sends a disabled server to its manager to be turned on", async () => {
+      mocks.servers = [keyServer({ enabled: false })]
+      render(() => <Harness />)
+      expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
+        "attention"
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Connect ${optia.name}` })
+      )
+      expect(mocks.onManage).toHaveBeenCalledWith(optia)
+      expect(screen.getByTestId("key-entry").textContent).toBe("")
+      expect(mocks.updateServer).not.toHaveBeenCalled()
+    })
+  })
+
+  // A catalog of OAuth connectors only (every catalog before API keys) is
+  // offered and connected exactly as before.
+  it("offers an OAuth-only catalog unchanged, every connect a sign-in", async () => {
+    mocks.catalog = FIXTURE_CONNECTORS.filter((app) => app.auth === "oauth")
+    mocks.createServer.mockResolvedValue(granolaServer({ id: "created" }))
+    render(() => <Harness />)
+    expect(
+      official.apps().map((app) => [app.slug, app.status, !!app.onConnect])
+    ).toEqual(mocks.catalog.map((app) => [`mcp-${app.id}`, "available", true]))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Connect Granola" })
+    )
+    await vi.waitFor(() =>
+      expect(mocks.startOAuth).toHaveBeenCalledWith("created")
+    )
+    expect(mocks.onManage).not.toHaveBeenCalled()
+    expect(screen.getByTestId("key-entry").textContent).toBe("")
   })
 })
