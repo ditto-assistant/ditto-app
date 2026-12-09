@@ -383,14 +383,15 @@ check(
 check(
   stage.includes("WIN_AZURE_SIGNING_ENDPOINT") &&
     stage.includes("config.win.azureSignOptions") &&
-    stage.includes("config.win.signtoolOptions"),
-  "stage-desktop-package.mjs must support PFX and Azure Trusted Signing on Windows"
+    stage.includes("config.win.signtoolOptions") &&
+    stage.includes("buildDesktopUpdateConfig"),
+  "stage-desktop-package.mjs must support PFX/Azure Trusted Signing and emit publisherName into update-config.yml on Windows"
 )
 const winCiWorkflow = parse(read(".github/workflows/desktop-windows.yml"))
 check(
   winCiWorkflow.permissions?.contents === "read" &&
-    winCiWorkflow.jobs?.["windows-installer"]?.["runs-on"] === "windows-2022",
-  "desktop-windows.yml must run on windows-2022 with read-only contents permission"
+    winCiWorkflow.jobs?.["windows-installer"]?.["runs-on"] === "windows-2025",
+  "desktop-windows.yml must run on windows-2025 with read-only contents permission"
 )
 const winCiSteps = (winCiWorkflow.jobs?.["windows-installer"]?.steps ?? [])
   .map((step) => step.run ?? "")
@@ -407,8 +408,15 @@ for (const [snippet, reason] of [
 }
 const winReleaseJob = workflow.jobs?.["build-windows"]
 check(
-  winReleaseJob?.["runs-on"] === "windows-2022",
-  "desktop-release.yml must provide a build-windows job on windows-2022"
+  winReleaseJob?.["runs-on"] === "windows-2025",
+  "desktop-release.yml must provide a build-windows job on windows-2025"
+)
+const attachWinJob = workflow.jobs?.["attach-windows-release"]
+check(
+  Boolean(attachWinJob) &&
+    String(attachWinJob.if ?? "").includes("inputs.platform == 'windows'") &&
+    String(attachWinJob.if ?? "").includes("inputs.platform == 'all'"),
+  "desktop-release.yml must attach Windows assets to the canonical release for both windows and all platform runs"
 )
 
 if (failures.length) {

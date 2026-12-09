@@ -16,6 +16,7 @@ on:
       - "scripts/stage-desktop-package.mjs"
       - "scripts/build-desktop-provider-runtime.mjs"
       - "scripts/desktop-native-runtime.mjs"
+      - "scripts/desktop-update-config.mjs"
       - "scripts/desktop-update-metadata.mjs"
       - "scripts/desktop-url-config.mjs"
       - "scripts/desktop/**"
@@ -36,7 +37,7 @@ permissions:
 
 jobs:
   windows-installer:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - name: Checkout repository

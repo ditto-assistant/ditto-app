@@ -215,21 +215,36 @@ function waitForExit(child, timeoutMs) {
  * this BrowserRuntime instance. Never kills by binary name or touches any
  * other Chrome profile or user window.
  */
-function signalSpawnedTree(child, signal, detached) {
+function signalSpawnedTree(child, signal, detached, deps = {}) {
   if (!child || typeof child.pid !== "number" || child.pid <= 1) return;
-  if (process.platform === "win32" && signal === "SIGKILL") {
+  const platform = deps.platform ?? process.platform;
+  const execFileImpl = deps.execFile ?? execFile;
+  if (platform === "win32" && signal === "SIGKILL") {
     try {
-      execFile(
+      execFileImpl(
         "taskkill",
         ["/PID", String(child.pid), "/T", "/F"],
         { windowsHide: true, timeout: 3_000 },
-        () => {},
+        (error) => {
+          if (error) {
+            try {
+              child.kill(signal);
+            } catch {
+              // Already exited.
+            }
+          }
+        },
       );
     } catch {
-      // Fall through to child.kill().
+      try {
+        child.kill(signal);
+      } catch {
+        // Already exited.
+      }
     }
+    return;
   }
-  if (detached && process.platform !== "win32") {
+  if (detached && platform !== "win32") {
     try {
       process.kill(-child.pid, signal);
       return;
@@ -862,5 +877,6 @@ module.exports = {
   defaultDittoProfileDir,
   ensureSafeProfileDir,
   normalizeWindowBoundsInput,
+  signalSpawnedTree,
   validateAppModeUrl,
 };

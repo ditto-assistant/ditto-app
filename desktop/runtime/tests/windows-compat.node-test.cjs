@@ -20,6 +20,8 @@ const {
   resolveSidecarBinary,
   buildSidecarEnv,
 } = require("../src/channels.cjs");
+const { signalSpawnedTree } = require("../src/browser-runtime.cjs");
+const { BrowserCompanionBridge } = require("../src/browser-companion-bridge.cjs");
 
 test("Windows Chromium 32-byte AES-256-GCM v10 encrypt/decrypt round-trips cookies (v20 & v24) and passwords", () => {
   const key = crypto.randomBytes(32);
@@ -199,6 +201,17 @@ test("LocalSlackReader discovers Windows APPDATA Slack installation", (t) => {
   const probe = reader.probeLocation();
   assert.equal(probe.state, "readable");
   assert.equal(probe.dir, slackDir);
+
+  const missingDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-win-slack-empty-"));
+  t.after(() => fs.rmSync(missingDir, { recursive: true, force: true }));
+  const missingReader = new LocalSlackReader({
+    platform: "win32",
+    homeDir: missingDir,
+    env: { APPDATA: missingDir, LOCALAPPDATA: missingDir },
+  });
+  const missingProbe = missingReader.probeLocation();
+  assert.equal(missingProbe.state, "not_installed");
+  assert.doesNotMatch(missingProbe.detail, /\bMac\b/i);
 });
 
 test("channels resolveSidecarBinary prefers .exe/.cmd on Windows and buildSidecarEnv keeps Windows runtime vars", (t) => {
@@ -237,4 +250,132 @@ test("channels resolveSidecarBinary prefers .exe/.cmd on Windows and buildSideca
   assert.equal(env.LOCALAPPDATA, "C:\\Users\\Alice\\AppData\\Local");
   assert.equal(env.TEMP, "C:\\Temp");
   assert.equal("SECRET_TOKEN" in env, false);
+});
+
+test("signalSpawnedTree waits for Windows taskkill callback and falls back to child.kill only on failure", () => {
+  const kills = [];
+  let capturedCb = null;
+  const child = {
+    pid: 4242,
+    kill: (sig) => kills.push(sig),
+  };
+  signalSpawnedTree(child, "SIGKILL", false, {
+    platform: "win32",
+    execFile: (_cmd, _args, _opts, cb) => {
+      capturedCb = cb;
+    },
+  });
+  // Root must not be killed synchronously before taskkill enumerates children.
+  assert.deepEqual(kills, []);
+  // Successful taskkill does not call child.kill.
+  capturedCb(null);
+  assert.deepEqual(kills, []);
+
+  // Failed taskkill callback falls back to child.kill.
+  signalSpawnedTree(child, "SIGKILL", false, {
+    platform: "win32",
+    execFile: (_cmd, _args, _opts, cb) => cb(new Error("taskkill failed")),
+  });
+  assert.deepEqual(kills, ["SIGKILL"]);
+
+  // Synchronous execFile throw also falls back to child.kill.
+  signalSpawnedTree(child, "SIGKILL", false, {
+    platform: "win32",
+    execFile: () => {
+      throw new Error("spawn ENOENT");
+    },
+  });
+  assert.deepEqual(kills, ["SIGKILL", "SIGKILL"]);
+});
+
+test("BrowserCompanionBridge fails on Windows registry write errors and preserves another instance on unregister", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-win-companion-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const extId = "abcdefghijklmnopabcdefghijklmnop";
+
+  // 1. Registry write failure must reject registerNativeHost.
+  const failProfile = path.join(root, "profile-fail");
+  fs.mkdirSync(failProfile, { recursive: true });
+  const failBridge = new BrowserCompanionBridge({
+    runtime: {
+      getProfileDir: () => failProfile,
+      isRunning: () => false,
+      registerExtensionBridge: () => {},
+      discoverBrowsers: () => ({ recommended: null }),
+    },
+    userDataDir: path.join(root, "user-fail"),
+    platform: "win32",
+    execFile: (_cmd, _args, _opts, cb) => cb(new Error("access denied")),
+  });
+  t.after(() => failBridge.close());
+  await assert.rejects(
+    () => failBridge.registerNativeHost(extId),
+    (err) => err.code === "registry_register_failed",
+  );
+
+  // 2. Two instances: B overwrites A's HKCU keys; unregistering A must preserve B.
+  const registry = new Map();
+  const fakeReg = (_cmd, args, _opts, cb) => {
+    const [op, key] = args;
+    if (op === "add") {
+      const valueIdx = args.indexOf("/d");
+      registry.set(key, args[valueIdx + 1]);
+      return cb(null, "The operation completed successfully.\r\n");
+    }
+    if (op === "query") {
+      if (!registry.has(key)) return cb(new Error("not found"), "");
+      return cb(null, `\r\n${key}\r\n    (Default)    REG_SZ    ${registry.get(key)}\r\n`);
+    }
+    if (op === "delete") {
+      registry.delete(key);
+      return cb(null, "The operation completed successfully.\r\n");
+    }
+    return cb(new Error(`unexpected reg op ${op}`));
+  };
+
+  const profileA = path.join(root, "profile-a");
+  const profileB = path.join(root, "profile-b");
+  fs.mkdirSync(profileA, { recursive: true });
+  fs.mkdirSync(profileB, { recursive: true });
+  const makeRuntime = (dir) => ({
+    getProfileDir: () => dir,
+    isRunning: () => false,
+    registerExtensionBridge: () => {},
+    discoverBrowsers: () => ({ recommended: null }),
+  });
+  const bridgeA = new BrowserCompanionBridge({
+    runtime: makeRuntime(profileA),
+    userDataDir: path.join(root, "user-a"),
+    platform: "win32",
+    execFile: fakeReg,
+  });
+  const bridgeB = new BrowserCompanionBridge({
+    runtime: makeRuntime(profileB),
+    userDataDir: path.join(root, "user-b"),
+    platform: "win32",
+    execFile: fakeReg,
+  });
+  t.after(async () => {
+    await bridgeA.close();
+    await bridgeB.close();
+  });
+
+  await bridgeA.registerNativeHost(extId);
+  await bridgeB.registerNativeHost(extId);
+  const manifestB = bridgeB.getNativeManifestPath();
+  assert.ok(registry.size > 0);
+  for (const val of registry.values()) {
+    assert.equal(val, manifestB);
+  }
+
+  // Unregistering A must NOT delete B's registry entries.
+  await bridgeA.unregisterNativeHost();
+  assert.ok(registry.size > 0);
+  for (const val of registry.values()) {
+    assert.equal(val, manifestB);
+  }
+
+  // Unregistering B removes its own entries cleanly.
+  await bridgeB.unregisterNativeHost();
+  assert.equal(registry.size, 0);
 });

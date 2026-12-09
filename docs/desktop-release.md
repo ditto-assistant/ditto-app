@@ -196,7 +196,7 @@ record the result with the candidate tag and artifact hashes.
 ### Windows CI (`.github/workflows/desktop-windows.yml`)
 
 PRs touching desktop, Electron packaging, or native sidecar files run the
-`Desktop Windows CI` workflow on `windows-2022`. It compiles the Windows Go
+`Desktop Windows CI` workflow on `windows-2025`. It compiles the Windows Go
 sidecars (`ditto-discord-sidecar.exe`, `ditto-telegram-sidecar.exe`,
 `ditto-security-key.exe`), builds the NSIS per-user installer
 (`Ditto-<version>-win-x64.exe`) from the immutable staging snapshot, generates

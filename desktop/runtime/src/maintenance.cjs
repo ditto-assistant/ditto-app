@@ -136,6 +136,7 @@ function runCommand(executable, args, { timeoutMs = 300000 } = {}) {
       cwd: os.homedir(),
       env: processEnv(),
       stdio: ["ignore", "pipe", "pipe"],
+      shell: process.platform === "win32" && /\.(?:cmd|bat)$/i.test(executable),
     });
     let output = "";
     let expired = false;

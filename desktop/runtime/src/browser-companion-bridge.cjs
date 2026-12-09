@@ -69,6 +69,21 @@ function execReg(args, execFileImpl = execFile) {
   });
 }
 
+function queryRegDefaultValue(regKey, execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl(
+      "reg.exe",
+      ["query", regKey, "/ve"],
+      { windowsHide: true, timeout: 5_000 },
+      (err, stdout = "") => {
+        if (err) return resolve("");
+        const match = String(stdout).match(/REG_SZ\s+([^\r\n]+)/i);
+        resolve(match ? match[1].trim() : "");
+      },
+    );
+  });
+}
+
 function writeFileAtomic(filePath, content, mode = 0o600) {
   const existing = safeLstat(filePath);
   if (existing && existing.isSymbolicLink()) {
@@ -163,6 +178,8 @@ class BrowserCompanionBridge {
     socketPath = "",
     isRevoked = () => false,
     now = () => new Date(),
+    platform = process.platform,
+    execFile: execFileImpl = execFile,
   } = {}) {
     if (!runtime) {
       throw new Error("BrowserCompanionBridge requires a BrowserRuntime instance.");
@@ -189,6 +206,8 @@ class BrowserCompanionBridge {
     this.customSocketPath = socketPath;
     this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.now = typeof now === "function" ? now : () => new Date();
+    this._platform = platform;
+    this._execFile = typeof execFileImpl === "function" ? execFileImpl : execFile;
 
     this.companionDir = path.join(this.userDataDir, COMPANION_DIRNAME);
     this.settingsPath = path.join(this.companionDir, PERSISTED_SETTINGS_FILENAME);
@@ -1002,12 +1021,22 @@ class BrowserCompanionBridge {
     writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
 
     // On Windows, Chromium browsers look up Native Messaging hosts via HKCU Registry keys.
-    if (process.platform === "win32") {
-      await Promise.all(
+    if (this._platform === "win32") {
+      const regResults = await Promise.all(
         WINDOWS_NATIVE_MESSAGING_REG_KEYS.map((regKey) =>
-          execReg(["add", regKey, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"]),
+          execReg(
+            ["add", regKey, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"],
+            this._execFile,
+          ),
         ),
       );
+      if (regResults.some((ok) => !ok)) {
+        const err = new Error(
+          "Could not write Windows Native Messaging registry keys.",
+        );
+        err.code = "registry_register_failed";
+        throw err;
+      }
     }
 
     this.runtime.registerExtensionBridge?.(this);
@@ -1030,11 +1059,15 @@ class BrowserCompanionBridge {
     if (manifestStat && !manifestStat.isSymbolicLink()) {
       await fsp.rm(manifestPath, { force: true }).catch(() => {});
     }
-    if (process.platform === "win32") {
+    if (this._platform === "win32") {
       await Promise.all(
-        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map((regKey) =>
-          execReg(["delete", regKey, "/f"]),
-        ),
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map(async (regKey) => {
+          const current = await queryRegDefaultValue(regKey, this._execFile);
+          if (!current || current.toLowerCase() !== manifestPath.toLowerCase()) {
+            return;
+          }
+          await execReg(["delete", regKey, "/f"], this._execFile);
+        }),
       );
     }
 

@@ -1662,7 +1662,9 @@ class LocalSlackReader {
       dir: "",
       installKind: "",
       detail:
-        "Slack Desktop local data was not found on this Mac. Install and open Slack Desktop to read cached workspaces locally.",
+        this.platform === "darwin"
+          ? "Slack Desktop local data was not found on this Mac. Install and open Slack Desktop to read cached workspaces locally."
+          : "Slack Desktop local data was not found. Install and open Slack Desktop to read cached workspaces locally.",
     }
   }
 

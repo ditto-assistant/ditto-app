@@ -134,7 +134,10 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
 
   const needsKeychainPrompt = createMemo(() => {
     const profile = selectedProfile()
-    if (!profile || !profile.keychainService) return false
+    if (!profile) return false
+    const isWin = discovery()?.platform === "win32"
+    if (!isWin && !profile.keychainService) return false
+    if (isWin && profile.browserId === "safari") return false
     const cats = categories()
     return (
       (cats.cookies && profile.available.cookies) ||
@@ -370,11 +373,17 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                     )
                   )
                 : code === "wrong_key"
-                  ? t(
-                      msg(
-                        "Could not decrypt encrypted items with the Keychain key for this profile."
+                  ? discovery()?.platform === "win32"
+                    ? t(
+                        msg(
+                          "Could not decrypt encrypted items with this profile's saved encryption key."
+                        )
                       )
-                    )
+                    : t(
+                        msg(
+                          "Could not decrypt encrypted items with the Keychain key for this profile."
+                        )
+                      )
                   : code === "unsupported_target_keychain"
                     ? t(
                         msg(
@@ -530,8 +539,8 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
             />
             <span>
               <T>
-                Local-only on this Mac. Source profiles are copied read-only and
-                never modified.
+                Local-only on this computer. Source profiles are copied
+                read-only and never modified.
               </T>
             </span>
           </div>
@@ -992,7 +1001,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                   <span>
                     {t(
                       msg(
-                        "I consent to copying the selected categories from {{browser}} ({{profile}}) into Ditto's local browser profile on this Mac."
+                        "I consent to copying the selected categories from {{browser}} ({{profile}}) into Ditto's local browser profile on this computer."
                       ),
                       {
                         browser: profile().browserName,

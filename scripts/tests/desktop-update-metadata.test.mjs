@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { spawnSync } from "node:child_process"
 import test from "node:test"
 import { parse } from "yaml"
+import { buildDesktopUpdateConfig } from "../desktop-update-config.mjs"
 
 test("metadata describes the exact release ZIP and rejects mismatches", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "ditto-update-metadata-"))
@@ -79,4 +80,50 @@ test("stable publication accepts only a strictly newer desktop version", (t) => 
     })
   )
   assert.notEqual(run("3.10.0").status, 0)
+})
+
+test("buildDesktopUpdateConfig embeds publisherName for signed Windows builds and fails closed when missing", () => {
+  const signedWin = parse(
+    buildDesktopUpdateConfig({
+      isWin: true,
+      release: true,
+      signing: true,
+      publisherName: "Omni Aura Inc.",
+    })
+  )
+  assert.equal(signedWin.updaterCacheDirName, "ditto-desktop-updater")
+  assert.deepEqual(signedWin.publisherName, ["Omni Aura Inc."])
+
+  assert.throws(
+    () =>
+      buildDesktopUpdateConfig({
+        isWin: true,
+        release: true,
+        signing: true,
+        publisherName: "   ",
+      }),
+    /WIN_PUBLISHER_NAME/
+  )
+
+  const unsignedWin = parse(
+    buildDesktopUpdateConfig({
+      isWin: true,
+      release: true,
+      signing: false,
+      publisherName: "",
+    })
+  )
+  assert.equal(unsignedWin.updaterCacheDirName, "ditto-desktop-updater")
+  assert.equal("publisherName" in unsignedWin, false)
+
+  const signedMac = parse(
+    buildDesktopUpdateConfig({
+      isWin: false,
+      release: true,
+      signing: true,
+      publisherName: "",
+    })
+  )
+  assert.equal(signedMac.updaterCacheDirName, "ditto-desktop-updater")
+  assert.equal("publisherName" in signedMac, false)
 })

@@ -316,7 +316,7 @@ jobs:
 
   dispatch_publisher:
     needs: build
-    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && inputs.platform == 'macos' }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -385,8 +385,13 @@ jobs:
 
   build-windows:
     if: ${{ !inputs.signed_update_qa && (inputs.platform == 'windows' || inputs.platform == 'all') }}
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 75
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.version.outputs.source }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -448,7 +453,8 @@ jobs:
           @(
             "version=$version"
             "source=$source"
-            "tag=desktop-win-v$version-$sha"
+            "tag=desktop-v$version-$sha"
+            "artifact_name=desktop-v$version-$sha-win-x64"
           ) | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Refuse unsigned stable releases
@@ -533,46 +539,62 @@ jobs:
       - name: Keep Windows build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.artifact_name }}
           path: |
             release/desktop/Ditto-*-win-x64.exe
             release/desktop/SHA256SUMS-win.txt
             release/desktop/latest.yml
           retention-days: 14
 
-      - name: Create draft Windows release on the download host
-        if: ${{ inputs.platform == 'windows' }}
-        shell: pwsh
+  attach-windows-release:
+    needs: [build, build-windows]
+    if: ${{ !cancelled() && !inputs.signed_update_qa && needs.build-windows.result == 'success' && (inputs.platform == 'windows' || (inputs.platform == 'all' && needs.build.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download Windows build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.build-windows.outputs.artifact_name }}
+          path: windows-release
+
+      - name: Attach Windows assets to canonical release
         env:
           GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ needs.build-windows.outputs.tag }}
+          VERSION: ${{ needs.build-windows.outputs.version }}
+          SOURCE_SHA: ${{ needs.build-windows.outputs.source }}
           SIGNED: ${{ inputs.signed }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          $ErrorActionPreference = "Stop"
-          if (-not $env:GH_TOKEN) {
-            Write-Host "::error::DESKTOP_RELEASES_TOKEN is not configured; no draft release was created."
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::DESKTOP_RELEASES_TOKEN is not configured; no Windows release assets were uploaded."
             exit 1
-          }
-          $headSha = (git rev-parse HEAD).Trim()
-          $notes = Join-Path $env:RUNNER_TEMP "win-notes.md"
-          $body = @(
-            "Ditto for Windows (x64) $env:VERSION."
-            ""
-            "Built from ditto-app $headSha."
+          fi
+          assets=(
+            "windows-release/Ditto-$VERSION-win-x64.exe"
+            "windows-release/SHA256SUMS-win.txt"
           )
-          if ($env:SIGNED -ne "true") {
-            $body += ""
-            $body += "**Unsigned internal build. Do not link publicly.**"
-          }
-          $body | Set-Content -Encoding utf8 -Path $notes
-          $args = @("release", "create", $env:TAG, "-R", "ditto-assistant/ditto-desktop-releases", "--draft", "--target", "main", "--title", "Ditto $env:VERSION (Windows)", "--notes-file", $notes)
-          if ($env:PRERELEASE -eq "true") { $args += "--prerelease" }
-          $args += "release/desktop/Ditto-$env:VERSION-win-x64.exe"
-          $args += "release/desktop/SHA256SUMS-win.txt"
-          if ($env:SIGNED -eq "true" -and $env:PRERELEASE -eq "false") {
-            $args += "release/desktop/latest.yml"
-          }
-          gh @args
-          "Draft Windows release $env:TAG created on ditto-assistant/ditto-desktop-releases" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
+            assets+=("windows-release/latest.yml")
+          fi
+          if gh release view "$TAG" -R ditto-assistant/ditto-desktop-releases > /dev/null 2>&1; then
+            gh release upload "$TAG" -R ditto-assistant/ditto-desktop-releases "${assets[@]}" --clobber
+            echo "Uploaded Windows assets to canonical release $TAG on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          else
+            notes="$RUNNER_TEMP/win-notes.md"
+            {
+              echo "Ditto for Windows (x64) $VERSION."
+              echo
+              echo "Built from ditto-app $SOURCE_SHA."
+              if [ "$SIGNED" != "true" ]; then
+                echo
+                echo "**Unsigned internal build. Do not link publicly.**"
+              fi
+            } > "$notes"
+            flags=(--draft --target main --title "Ditto $VERSION" --notes-file "$notes")
+            [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+            gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" "${assets[@]}"
+            echo "Draft release $TAG created with Windows assets on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -18,6 +18,7 @@ import {
   bundleNativeRuntime,
   verifyNativeRuntime,
 } from "./desktop-native-runtime.mjs"
+import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
 
 const root = resolve(".")
 if (!existsSync("build/index.html"))
@@ -94,6 +95,12 @@ if (
       ? "Signed Windows release requested, but WIN_CSC_LINK/CSC_LINK or Azure Trusted Signing credentials are missing."
       : "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
   )
+const desktopUpdateConfigYaml = buildDesktopUpdateConfig({
+  isWin,
+  release,
+  signing,
+  publisherName: env.WIN_PUBLISHER_NAME,
+})
 mkdirSync(".tmp", { recursive: true })
 const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
 const app = join(snapshot, "app")
@@ -134,7 +141,7 @@ if (
   existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge.exe")
 )
   throw new Error(
-    "Remove desktop/runtime/native/bin/ditto-google-messages-bridge before packaging."
+    "Remove desktop/runtime/native/bin/ditto-google-messages-bridge or desktop/runtime/native/bin/ditto-google-messages-bridge.exe before packaging."
   )
 copy("desktop/runtime/native/bin", join(resources, "channel-sidecars"))
 // The terminal's pseudo-terminal is a native addon and cannot be bundled; ship
@@ -226,9 +233,11 @@ for (const dir of updaterPackages) {
   for (const name of notices) copy(join(dir, name), join(target, name))
 }
 // electron-updater reads this even when its feed URL is set programmatically.
+// On signed Windows releases, publisherName enables NsisUpdater's runtime
+// Authenticode publisher verification.
 writeFileSync(
   join(app, "desktop/runtime/update-config.yml"),
-  "updaterCacheDirName: ditto-desktop-updater\n"
+  desktopUpdateConfigYaml
 )
 // Remote Control and Teleport run the bundled Ditto CLI as a child process.
 // The builder's file patterns exclude node_modules, so stage it as one
