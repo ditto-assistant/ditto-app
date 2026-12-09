@@ -253,7 +253,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
     expect(mocks.refreshStorageURL).not.toHaveBeenCalled()
   })
 
-  it("keeps Open PDF recovery for URL-only PDFs without an artifact fallback", () => {
+  it("keeps Open PDF recovery and skips storage refresh for third-party PDFs without an artifact fallback", () => {
     mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
     mocks.mediaUrl = "https://example.com/public.pdf"
     setMediaUrlSignal(mocks.mediaUrl)
@@ -264,6 +264,7 @@ describe("ImageViewer PDF link expiry recovery", () => {
       </AppTranslationProvider>
     ))
 
+    expect(mocks.lastPdfPreviewProps?.loadFallback).toBeUndefined()
     expect(mocks.lastPdfPreviewProps?.preferDownloadRecovery).toBe(false)
   })
 

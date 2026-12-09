@@ -11,17 +11,48 @@ export type RefreshStorageURLResponse = z.infer<
   typeof RefreshStorageURLResponseSchema
 >
 
+const KNOWN_STORAGE_HOST_SUFFIXES = [
+  "hippius.com",
+  "backblazeb2.com",
+  "amazonaws.com",
+  "blob.core.windows.net",
+  "storage.googleapis.com",
+  "firebasestorage.googleapis.com",
+] as const
+
+function isKnownStorageHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  return KNOWN_STORAGE_HOST_SUFFIXES.some(
+    (suffix) => lower === suffix || lower.endsWith(`.${suffix}`)
+  )
+}
+
+function hasPresignQueryParams(params: URLSearchParams): boolean {
+  return (
+    params.has("X-Amz-Signature") ||
+    params.has("X-Amz-Algorithm") ||
+    params.has("X-Goog-Signature") ||
+    (params.has("sig") && params.has("se"))
+  )
+}
+
 /**
- * Reports whether url is a remote HTTP(S) URL that could be an expired
- * presigned storage URL eligible for backend refresh (excluding blob:, data:,
- * relative paths, and same-origin/Ditto API URLs).
+ * Reports whether url looks like a Ditto-managed or presigned object-storage
+ * URL eligible for backend refresh (excluding Ditto API URLs, relative paths,
+ * blob:/data: URLs, and plain third-party HTTP(S) URLs).
  */
 export function isRefreshableStorageURL(url: string): boolean {
   const trimmed = url.trim()
   if (!trimmed || isDittoAPIURL(trimmed)) return false
   try {
     const parsed = new URL(trimmed)
-    return parsed.protocol === "https:" || parsed.protocol === "http:"
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false
+    }
+    return (
+      isKnownStorageHost(parsed.hostname) ||
+      hasPresignQueryParams(parsed.searchParams)
+    )
   } catch {
     return false
   }
