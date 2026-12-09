@@ -60,14 +60,32 @@ function turnIDOf(
   return id && id !== clientMessageID ? id : null
 }
 
+function streamDoneDataFlag(
+  event: Partial<ChatSocketEvent>,
+  flag: "canceled" | "requeued"
+): boolean {
+  if (event.type !== "stream.done") return false
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
+    return false
+  }
+  return (event.data as Record<string, unknown>)[flag] === true
+}
+
 function terminalOutcomeOf(
   event: Partial<ChatSocketEvent>
 ): TurnTerminalOutcome | null {
   if (event.type === "stream.error" || event.status === "failed") {
     return "failed"
   }
-  if (event.status === "canceled") {
+  if (event.status === "canceled" || streamDoneDataFlag(event, "canceled")) {
     return "canceled"
+  }
+  if (streamDoneDataFlag(event, "requeued")) {
+    return null
   }
   if (
     event.type === "stream.done" ||

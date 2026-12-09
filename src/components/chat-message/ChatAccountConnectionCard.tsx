@@ -12,8 +12,10 @@ import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Check, Loader2, Plug } from "@/components/shell/AppIcons"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { startMCPServerOAuth } from "@/api/mcpServers"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
@@ -23,6 +25,7 @@ import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { notifyError } from "@/lib/errors/notifyError"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
+  isDesktopExternalSignInPopup,
   openSignInPopup,
   requireSafeAuthorizationURL,
   UnsafeAuthorizationURLError,
@@ -399,6 +402,9 @@ function McpServerSignInButton(props: {
   label: string
 }) {
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const servers = useMCPServersList()
   const [busy, setBusy] = createSignal(false)
   const server = () =>
@@ -410,7 +416,17 @@ function McpServerSignInButton(props: {
   const start = async () => {
     if (busy()) return
     // Popup blockers allow a window only inside the click.
-    const popup = openSignInPopup() ?? undefined
+    const popup =
+      openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+        onOpenFailed: () => {
+          stopWatch?.()
+          stopWatch = undefined
+          toast.error(
+            t(msg("Couldn't open your browser or sign-in window. Try again."))
+          )
+        },
+      }) ?? undefined
     setBusy(true)
     try {
       const result = await startMCPServerOAuth(props.serverId)
@@ -429,7 +445,7 @@ function McpServerSignInButton(props: {
             toast.success(t(msg("{{name}} connected"), { name: props.appName }))
           },
         })
-      } else {
+      } else if (!isDesktopExternalSignInPopup(popup)) {
         window.location.assign(authorizationURL)
       }
     } catch (error) {

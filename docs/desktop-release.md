@@ -29,12 +29,17 @@ or any other remote origin:
   the local Vite dev server (`http://localhost:3000`), and packaged smoke/QA
   harnesses can opt into a loopback fixture only when
   `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true`.
-- Third-party OAuth connectors (Google Workspace, Slack, Discord, GitHub, and
-  chat history connectors) run in a hardened, preload-free Electron popup
-  (`desktop/oauthConnect.ts`, `desktop:oauth-authorize`) using registered
-  `https://assistant.heyditto.ai/...` callback URIs; Electron intercepts the
-  redirect in main before any remote callback page loads and returns the
-  callback URL to the bundled renderer.
+- Third-party OAuth connectors (Google Workspace, Slack, Discord, GitHub, chat
+  history connectors, Composio connectors, MCP servers, and native connected
+  apps) default to the existing hardened, preload-free Electron popup
+  (`desktop/oauthConnect.ts`, `desktop:oauth-authorize` or `openSignInPopup`).
+  When the `desktop_system_browser_oauth` feature flag is enabled, Ditto Desktop
+  opens OAuth sign-in in the user's default system browser so OS passkeys and
+  existing browser sessions work, returning through the registered
+  `ditto://oauth/callback` URL scheme with constant-time OAuth `state`
+  verification and automatic popup fallback if launching the system browser
+  fails. See [docs/desktop-oauth-signin.md](./desktop-oauth-signin.md) for the
+  full entry-point map, security invariants, and Google Messages isolation.
 - WebAuthn passkeys bound to `rpId: heyditto.ai` cannot be created or asserted
   from the local `ditto-desktop://app` origin, so Settings → Security keys and
   passkey-gated purchase approvals direct Desktop users to `heyditto.ai` in
@@ -51,6 +56,19 @@ or any other remote origin:
   Computer Use policy) is preserved across the cutover, and all subsequent
   bundled-to-bundled updates (`ditto-desktop://app` → `ditto-desktop://app`)
   preserve browser storage intact.
+- **Local chat-app sessions across desktop updates**: Local chat and app vaults
+  live under Electron `userData` (`local-channels/googlemessages-vault.json`,
+  `local-channels/discord-sessions.enc`, OS Keychain entries for Discord and
+  Telegram, plus Plaid/X/Instagram local vaults). Under the
+  `desktop_preserve_sessions_on_update` feature flag (ships OFF by default),
+  relaunching or updating Ditto Desktop as the same Ditto account skips the
+  startup `onAccountSwitch` wipe, runs idempotent `v1 -> v2` Google Messages
+  vault migration without deleting credentials on failure, and surfaces a
+  per-app reconnect state if an update or keychain change invalidates one app's
+  session without disconnecting sibling apps. Explicit sign-out and switching
+  to a different Ditto account still clear local vaults. See
+  [docs/desktop-chat-sessions.md](./desktop-chat-sessions.md) for the full
+  storage map, update lifecycle, and migration contract.
 - **Firebase API key & build mode**: Production Firebase Auth REST calls from
   `ditto-desktop://app` rely on the production key having no browser HTTP
   referrer allowlist (`allowMissingBrowserRestrictions: true` in

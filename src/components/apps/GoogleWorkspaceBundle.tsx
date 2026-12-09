@@ -11,9 +11,11 @@ import {
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
 import { releaseComposioAppAuthorizations } from "@/hooks/useComposioConnectionCompletion"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
@@ -29,7 +31,8 @@ import {
   resumeNativeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
 import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
-import { isNativePlatform } from "@/lib/platform"
+import { bindDesktopComposioConnection } from "@/lib/desktopComposioConnect"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
@@ -112,6 +115,9 @@ export const GoogleWorkspaceBundleDialog: Component<{
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const connect = useConnectComposioApp()
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
   // The run lives in shared storage because the window making progress is the
@@ -220,10 +226,24 @@ export const GoogleWorkspaceBundleDialog: Component<{
     // this run. This window advances the run when each step returns, and only
     // once the backend confirms that step connected.
     const bundledDesktop = isBundledDesktopOrigin()
-    const openerDriven = isNativePlatform() || bundledDesktop
+    const useDesktopSystemBrowser = desktopSystemBrowserOAuth()
+    const openerDriven =
+      isNativePlatform() ||
+      bundledDesktop ||
+      (useDesktopSystemBrowser && isDesktopApp())
     const openerOptions = openerDriven
       ? {
           closeButtonText: t(msg("Done")),
+          useDesktopSystemBrowser,
+          onDesktopOpenFailed: () => {
+            toast.error(
+              t(
+                msg(
+                  "Couldn't open your browser to connect your Google apps. Try again."
+                )
+              )
+            )
+          },
           onReturn: () => {
             void resumeNativeComposioBundleRun(
               navigator,
@@ -244,20 +264,30 @@ export const GoogleWorkspaceBundleDialog: Component<{
       return
     }
     activePopup = popup
+    let pendingConnectionId = ""
     const navigator: ComposioLinkNavigator = {
       mintLink: async (slug, run) => {
-        const { redirectUrl } = await connect.mutate({
+        const { redirectUrl, connectedAccountId } = await connect.mutate({
           slug,
           bundleRun: run.startedAt,
         })
+        pendingConnectionId = connectedAccountId
         return redirectUrl
       },
       navigate: (url) => {
-        if (openerDriven && popup?.closed) {
+        if (useDesktopSystemBrowser && isDesktopApp() && !bundledDesktop) {
+          popup?.close()
+          popup = openComposioConnectPopup("google-workspace", openerOptions)
+          activePopup = popup
+        } else if (openerDriven && popup?.closed) {
           popup = openComposioConnectPopup("google-workspace", openerOptions)
           activePopup = popup
         }
         if (!popup) throw new Error("Unable to open Google sign-in window")
+        if (pendingConnectionId) {
+          bindDesktopComposioConnection(popup, pendingConnectionId)
+          pendingConnectionId = ""
+        }
         popup.location.href = url
       },
       close: () => {

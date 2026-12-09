@@ -16,6 +16,21 @@ export const agentMentionToken = (name: string, id: string) =>
 export const userMentionToken = (handle: string, uid: string) =>
   `@user:${tokenSlug(handle.replace(/^@/, "")) || "user"}--${uid.trim()}`
 
+export const spaceMentionToken = (alias: string) => {
+  const normalized = alias
+    .trim()
+    .replace(/^@+/, "")
+    .split("/")
+    .map((segment) =>
+      mentionTokenSlug(segment)
+        .replace(/\.{2,}/g, "-")
+        .replace(/^[.-]+|[.-]+$/g, "")
+    )
+    .filter(Boolean)
+    .join("/")
+  return normalized ? `@space:${normalized}` : ""
+}
+
 export const extractStructuredMentions = (
   mentions: readonly PromptContextMention[]
 ): MessageMention[] => {
@@ -134,6 +149,9 @@ export const addComposerMention = (
     type === "agent" || type === "user"
   return [
     ...current.filter(({ mention, displayToken }) => {
+      if (added.mention.type === "space" && mention.type === "space") {
+        return false
+      }
       if (
         isEntity(mention.type) &&
         isEntity(added.mention.type) &&

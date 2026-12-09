@@ -105,6 +105,9 @@ const DesktopSecurityKeyController = lazy(
 const DesktopInstagramSchedulerController = lazy(
   () => import("@/desktop/DesktopInstagramSchedulerController")
 )
+const DesktopSessionPersistenceController = lazy(
+  () => import("@/desktop/DesktopSessionPersistenceController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const AuthAction = lazy(() => import("@/screens/AuthAction"))
@@ -854,6 +857,16 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopInstagramSchedulerController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.identity
+                                    ?.setSessionPersistenceEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSessionPersistenceController />
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />

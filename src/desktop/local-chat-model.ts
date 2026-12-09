@@ -203,6 +203,8 @@ export interface LocalStatus {
   restoring?: boolean
   downloading?: boolean
   loginPending?: boolean
+  reconnectRequired?: boolean
+  reconnectReason?: string
   addAccountPending?: boolean
   multiAccountSupported?: boolean
   multiAccountEnabled?: boolean

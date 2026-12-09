@@ -678,6 +678,20 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T02:30:00.000Z",
   },
   {
+    // FB-128: Travel chat with a Main Agent A2A mention handoff turn and a
+    // direct human @Main Agent turn to verify collapse_cross_agent_messages.
+    id: "sim-cross-agent-reply",
+    type: "chat",
+    title: "Travel Cross-Agent QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "sim-cross-agent-reply",
+    threadKind: "main",
+    createdAt: "2026-04-30T02:35:00.000Z",
+    updatedAt: "2026-04-30T02:38:00.000Z",
+  },
+  {
     id: "sim-usage-footer-race",
     type: "chat",
     title: "Usage Footer Race QA",
@@ -1830,6 +1844,47 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
+  [
+    "sim-cross-agent-reply",
+    [
+      // Newest-first: direct human @Main Agent question (stays inline even when
+      // collapse_cross_agent_messages is on).
+      {
+        ...makeSimulatorMemory(
+          "sim-cross-agent-direct",
+          "@Main Agent what gate does the return flight leave from?",
+          "Your return flight departs from Terminal 1, Gate B14 at 6:40 PM.",
+          "2026-04-30T02:38:00.000Z"
+        ),
+        respondingAgent: { id: "main", name: "Main Agent" },
+      },
+      // A2A mention handoff from Travel to Main Agent (collapses into a preview
+      // with an expand control when collapse_cross_agent_messages is on).
+      {
+        ...makeSimulatorMemory(
+          "sim-cross-agent-handoff",
+          "[Travel mentioned @Main Agent]: check flight and hotel confirmation emails",
+          "I checked your airline and hotel confirmation emails. Your outbound flight leaves at 8:15 AM from Terminal 2 (confirmation XY94K2) and your hotel check-in opens at 3:00 PM with early bag drop included.",
+          "2026-04-30T02:36:30.000Z"
+        ),
+        respondingAgent: { id: "main", name: "Main Agent" },
+        mentionChain: {
+          originAgentID: "sim-cross-agent-reply",
+          triggeredByAgentID: "sim-cross-agent-reply",
+          triggeredByAgentName: "Travel",
+          hop: 1,
+          maxHops: 3,
+        },
+      },
+      // Host Travel agent turn initiating the handoff.
+      makeSimulatorMemory(
+        "sim-cross-agent-ask",
+        "Ask Main Agent to pull my flight and hotel confirmations.",
+        "Checking with @Main Agent for your flight and hotel confirmation details.",
+        "2026-04-30T02:35:00.000Z"
+      ),
+    ],
+  ],
   [
     "sim-usage-footer-race",
     [
@@ -3563,9 +3618,12 @@ export const simulatorConnectorParticipants = (
       ? person.name.split(" ")[0].toLowerCase()
       : "",
     isSelf: person.isSelf,
-    isBot: false,
+    isBot: simulatorBotSenderIds.has(id),
   }))
 }
+
+/** Speakers the simulated provider reports as bots (`?botQA=1`). */
+const simulatorBotSenderIds = new Set<string>()
 
 /**
  * Subjects the V2 "New agent" sheet offers as context seeds. Deliberately
@@ -3676,6 +3734,48 @@ if (
       .get("external:telegram-sim-1")
       ?.slice(0, 2) ?? []
   )
+}
+
+// Opt-in browser QA fixture for FB-116: `?botQA=1` adds a Telegram DM with a
+// bot (an OpenClaw-style agent) so the "Waiting for <bot> to reply…" line can
+// be exercised without a real bot account.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("botQA") &&
+  !simulatorSessions.some(
+    (session) => session.id === "external:telegram-bot-qa"
+  )
+) {
+  const now = new Date().toISOString()
+  simulatorSessions.unshift({
+    id: "external:telegram-bot-qa",
+    type: "external",
+    title: "OpenClaw",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "telegram",
+      provider: "telegram",
+      logoKey: "telegram",
+      connector: "Telegram",
+      chat: "OpenClaw",
+      threadId: "user:900100",
+      threadKind: "dm",
+    },
+    createdAt: now,
+    updatedAt: now,
+  })
+  simulatorBotSenderIds.add("900100")
+  simulatorConnectorThreadMessages.set("external:telegram-bot-qa", [
+    cm(
+      "tgbot",
+      "900100",
+      "OpenClaw",
+      "Hi! I'm your OpenClaw agent. What should I work on?",
+      // Relative to now, so it is always before the user's send.
+      new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    ),
+  ])
 }
 
 // ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).

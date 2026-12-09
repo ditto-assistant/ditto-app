@@ -3,9 +3,12 @@ import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type DittoMobileEgressPlugin,
+  getMobileEgressPlatform,
+  getMobileEgressPlugin,
   type MobileEgressPlatform,
   mobileEgressSettings,
   type MobileEgressStatus,
+  reloadMobileEgressSettingsForTest,
   resetMobileEgressStoreForTest,
   setMobileEgressBridgeForTest,
   updateMobileEgressSettings,
@@ -110,8 +113,38 @@ describe("MobileEgressController", () => {
     resetMobileEgressStoreForTest()
   })
 
-  it("never starts the native relay while mobile_egress_tunnel flag is OFF", async () => {
+  it("never starts, restores, or touches the Android relay even with the flag ON and a saved opt-in (deferred, DITTO-3595)", async () => {
     const { plugin } = makeBridge("android")
+    window.localStorage.setItem(
+      "ditto:mobile-egress:settings:v1",
+      JSON.stringify({
+        enabled: true,
+        consentAccepted: true,
+        mode: "background",
+        wifiOnly: true,
+        chargingOnly: false,
+        dailyCapMB: 250,
+        deviceId: "saved-android-device",
+      })
+    )
+    reloadMobileEgressSettingsForTest()
+    setMockUser({ uid: "u-and", getIdToken: async () => "and-tok" })
+    setMockFlag(true)
+    setMockBrowserOpen(true)
+
+    expect(getMobileEgressPlatform()).toBeNull()
+    expect(getMobileEgressPlugin()).toBeNull()
+
+    render(() => <MobileEgressController />)
+    await flushMicrotasks()
+
+    expect(plugin.start).not.toHaveBeenCalled()
+    expect(plugin.addListener).not.toHaveBeenCalled()
+    expect(plugin.getStatus).not.toHaveBeenCalled()
+  })
+
+  it("never starts the native relay while mobile_egress_tunnel flag is OFF", async () => {
+    const { plugin } = makeBridge("ios")
     resetMobileEgressStoreForTest()
     updateMobileEgressSettings({ consentAccepted: true, enabled: true })
     setMockUser({ uid: "u-1", getIdToken: async () => "id-tok" })
@@ -159,12 +192,12 @@ describe("MobileEgressController", () => {
   })
 
   it("disables mobile egress settings when native notification killSwitch fires", async () => {
-    const { plugin, fireKillSwitch } = makeBridge("android")
+    const { plugin, fireKillSwitch } = makeBridge("ios")
     resetMobileEgressStoreForTest()
     updateMobileEgressSettings({
       consentAccepted: true,
       enabled: true,
-      mode: "background",
+      mode: "foreground",
     })
     setMockUser({ uid: "u-and", getIdToken: async () => "and-tok" })
     setMockFlag(true)
@@ -179,12 +212,12 @@ describe("MobileEgressController", () => {
   })
 
   it("does not retry on online event after revoked, replaced, auth_failed, or cap_reached", async () => {
-    const { plugin, fireStatus } = makeBridge("android")
+    const { plugin, fireStatus } = makeBridge("ios")
     resetMobileEgressStoreForTest()
     updateMobileEgressSettings({
       consentAccepted: true,
       enabled: true,
-      mode: "background",
+      mode: "foreground",
     })
     setMockUser({ uid: "u-term", getIdToken: async () => "term-tok" })
     setMockFlag(true)
@@ -194,7 +227,7 @@ describe("MobileEgressController", () => {
     expect(plugin.start).toHaveBeenCalledTimes(1)
 
     fireStatus(
-      makeStatus("android", {
+      makeStatus("ios", {
         seq: 2,
         state: "disconnected",
         connected: false,
@@ -208,12 +241,12 @@ describe("MobileEgressController", () => {
   })
 
   it("retries on online event after a retryable wifi_required pause", async () => {
-    const { plugin, fireStatus } = makeBridge("android")
+    const { plugin, fireStatus } = makeBridge("ios")
     resetMobileEgressStoreForTest()
     updateMobileEgressSettings({
       consentAccepted: true,
       enabled: true,
-      mode: "background",
+      mode: "foreground",
     })
     setMockUser({ uid: "u-wifi", getIdToken: async () => "wifi-tok" })
     setMockFlag(true)
@@ -223,7 +256,7 @@ describe("MobileEgressController", () => {
     expect(plugin.start).toHaveBeenCalledTimes(1)
 
     fireStatus(
-      makeStatus("android", {
+      makeStatus("ios", {
         seq: 2,
         state: "paused",
         connected: false,
@@ -238,12 +271,12 @@ describe("MobileEgressController", () => {
   it("schedules reconnect when a recoverable cap_reached pause transitions to disconnected on usage reset, but not on explicit off", async () => {
     vi.useFakeTimers()
     try {
-      const { plugin, fireStatus } = makeBridge("android")
+      const { plugin, fireStatus } = makeBridge("ios")
       resetMobileEgressStoreForTest()
       updateMobileEgressSettings({
         consentAccepted: true,
         enabled: true,
-        mode: "background",
+        mode: "foreground",
       })
       setMockUser({ uid: "u-cap", getIdToken: async () => "cap-tok" })
       setMockFlag(true)
@@ -253,7 +286,7 @@ describe("MobileEgressController", () => {
       expect(plugin.start).toHaveBeenCalledTimes(1)
 
       fireStatus(
-        makeStatus("android", {
+        makeStatus("ios", {
           seq: 2,
           state: "paused",
           connected: false,
@@ -262,7 +295,7 @@ describe("MobileEgressController", () => {
       )
       // Explicit stop ("off") after a recoverable pause must NOT reconnect.
       fireStatus(
-        makeStatus("android", {
+        makeStatus("ios", {
           seq: 3,
           state: "off",
           connected: false,
@@ -275,7 +308,7 @@ describe("MobileEgressController", () => {
 
       // Usage reset emits "disconnected" with empty pauseReason -> reconnects.
       fireStatus(
-        makeStatus("android", {
+        makeStatus("ios", {
           seq: 4,
           state: "disconnected",
           connected: false,

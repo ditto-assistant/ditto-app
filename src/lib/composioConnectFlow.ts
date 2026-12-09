@@ -249,8 +249,30 @@ export function openComposioConnectPopup(
 ): ComposioConnectWindow | null {
   if (isNativePlatform()) return openNativeComposioConnectWindow(scope, options)
   if (options?.useDesktopSystemBrowser && isDesktopApp()) {
+    const useBundledFallback =
+      isBundledDesktopOrigin() && Boolean(window.dittoDesktop?.oauth?.authorize)
     return openDesktopExternalComposioConnectWindow({
+      onReturn: options.onReturn,
       onOpenFailed: options.onDesktopOpenFailed,
+      fallbackToBundledPopup: useBundledFallback,
+      ...(!useBundledFallback && !isBundledDesktopOrigin()
+        ? {
+            fallbackToWebPopup: (url: string) => {
+              const popup = window.open(
+                url,
+                `ditto-composio-connect-${window.location.host}-${scope}`,
+                "popup,width=560,height=760"
+              )
+              if (!popup) return null
+              try {
+                popup.opener = null
+              } catch {
+                // Some embedded browsers expose opener as read-only.
+              }
+              return popup
+            },
+          }
+        : {}),
     })
   }
   if (isBundledDesktopOrigin()) {

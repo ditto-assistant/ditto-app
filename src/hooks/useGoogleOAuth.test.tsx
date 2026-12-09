@@ -1,11 +1,14 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
+import { featuresQueryKey } from "@/hooks/useFeatures"
 import {
   clearGoogleNativeOAuthPendingFlow,
   GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
   GOOGLE_WORKSPACE_CONNECT_SCOPES,
 } from "@/lib/googleOAuth"
+import { toast } from "@/lib/toast"
 import { useGoogleOAuth } from "./useGoogleOAuth"
 
 const mocks = vi.hoisted(() => {
@@ -214,6 +217,157 @@ describe("useGoogleOAuth", () => {
       expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
       expect(oauth().isConnecting()).toBe(false)
     } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("uses system-browser mode when desktop_system_browser_oauth is enabled and completes connection", async () => {
+    mocks.state.isNativePlatform = false
+    queryClient.setQueryData(featuresQueryKey("user-1"), {
+      features: { [FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH]: true },
+    })
+    const originalLocation = window.location
+    const authorize = vi.fn(async () => ({
+      ok: true as const,
+      callbackUrl: `${GOOGLE_NATIVE_HTTPS_CALLBACK_URL}?code=browser-code-1&state=state-1`,
+    }))
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      oauth: { authorize, cancel: vi.fn(async () => ({ ok: true })) },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const oauth = renderOAuth()
+      await oauth().connect()
+
+      expect(authorize).toHaveBeenCalledWith({
+        authorizationUrl:
+          "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=state-1",
+        redirectUri: GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+        mode: "system-browser",
+        fallbackToPopup: true,
+      })
+      expect(mocks.exchangeGoogleCode).toHaveBeenCalledWith(
+        "user-1",
+        "browser-code-1",
+        GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+        "state-1"
+      )
+    } finally {
+      delete window.dittoDesktop
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("rejects mismatched OAuth state without exchanging the authorization code", async () => {
+    mocks.state.isNativePlatform = false
+    queryClient.setQueryData(featuresQueryKey("user-1"), {
+      features: { [FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH]: true },
+    })
+    const originalLocation = window.location
+    const authorize = vi.fn(async () => ({
+      ok: true as const,
+      callbackUrl: `${GOOGLE_NATIVE_HTTPS_CALLBACK_URL}?code=stolen-code&state=wrong-state`,
+    }))
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      oauth: { authorize, cancel: vi.fn(async () => ({ ok: true })) },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const oauth = renderOAuth()
+      await oauth().connect()
+
+      expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
+      expect(oauth().isConnecting()).toBe(false)
+    } finally {
+      delete window.dittoDesktop
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("offers an in-app popup fallback action when system-browser redirect times out", async () => {
+    mocks.state.isNativePlatform = false
+    queryClient.setQueryData(featuresQueryKey("user-1"), {
+      features: { [FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH]: true },
+    })
+    const toastError = vi.spyOn(toast, "error")
+    const originalLocation = window.location
+    const authorize = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false as const, code: "timeout" as const })
+      .mockResolvedValueOnce({
+        ok: true as const,
+        callbackUrl: `${GOOGLE_NATIVE_HTTPS_CALLBACK_URL}?code=popup-fallback-code&state=state-1`,
+      })
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      oauth: { authorize, cancel: vi.fn(async () => ({ ok: true })) },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const oauth = renderOAuth()
+      await oauth().connect()
+
+      expect(authorize).toHaveBeenNthCalledWith(1, {
+        authorizationUrl:
+          "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=state-1",
+        redirectUri: GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+        mode: "system-browser",
+        fallbackToPopup: true,
+      })
+      const toastOptions = toastError.mock.calls[0]?.[1] as
+        | { action?: { label: string; onClick: () => void } }
+        | undefined
+      expect(toastOptions?.action?.label).toBe("Use in-app window")
+
+      toastOptions!.action!.onClick()
+      await waitFor(() => {
+        expect(authorize).toHaveBeenCalledTimes(2)
+      })
+      expect(authorize).toHaveBeenNthCalledWith(2, {
+        authorizationUrl:
+          "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=state-1",
+        redirectUri: GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+      })
+      await waitFor(() => {
+        expect(mocks.exchangeGoogleCode).toHaveBeenCalledWith(
+          "user-1",
+          "popup-fallback-code",
+          GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+          "state-1"
+        )
+      })
+    } finally {
+      toastError.mockRestore()
+      delete window.dittoDesktop
       vi.unstubAllGlobals()
     }
   })

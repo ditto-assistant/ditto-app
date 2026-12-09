@@ -794,3 +794,95 @@ test("ChannelRelay enforces Google Messages attachment limits and provider-speci
   assert.equal(runtime.calls.filter((c) => c.method === "send").length, 0)
   relay.stop()
 })
+
+test("ChannelRelay paginates list_conversations with offset, limit, total, and hasMore", async () => {
+  FakeWebSocket.instances = []
+  const manyConversations = Array.from({ length: 125 }, (_, i) => ({
+    id: `conv-${i}`,
+    title: i === 120 ? "Beyond Page Contact" : `Contact ${String(i).padStart(3, "0")}`,
+    kind: "dm",
+    hasUnread: false,
+    latestMessageAt: "2026-12-09T00:00:00Z",
+  }))
+  const baseRuntime = makeRuntime([
+    { service: "googlemessages", accountId: "gm-1", displayName: "Owner", handle: "+15550192834" },
+  ])
+  const runtime = {
+    calls: baseRuntime.calls,
+    async call(method, service, ...args) {
+      if (method === "conversations") {
+        baseRuntime.calls.push({ method, service, args })
+        return manyConversations
+      }
+      return baseRuntime.call(method, service, ...args)
+    },
+  }
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+  })
+  const linkPromise = relay.link("uid-page", fakeJwt("uid-page"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const deadline = Math.floor(Date.now() / 1000) + 60
+  const listPage = (params) => {
+    const id = crypto.randomUUID()
+    const replyPromise = socket.waitFor((m) => m.id === id)
+    socket.emit(
+      "message",
+      JSON.stringify({
+        id,
+        service: "googlemessages",
+        action: "list_conversations",
+        params: { accountId: "gm-1", ...params },
+        deadline,
+      }),
+    )
+    return replyPromise
+  }
+
+  const page1 = await listPage({ limit: 100, offset: 0 })
+  assert.equal(page1.error, undefined)
+  assert.equal(page1.result.conversations.length, 100)
+  assert.equal(page1.result.conversations[0].id, "conv-0")
+  assert.equal(page1.result.conversations[99].id, "conv-99")
+  assert.equal(page1.result.total, 125)
+  assert.equal(page1.result.offset, 0)
+  assert.equal(page1.result.hasMore, true)
+
+  const page2 = await listPage({ limit: 100, offset: 100 })
+  assert.equal(page2.error, undefined)
+  assert.equal(page2.result.conversations.length, 25)
+  assert.equal(page2.result.conversations[0].id, "conv-100")
+  assert.equal(page2.result.conversations[20].id, "conv-120")
+  assert.equal(page2.result.total, 125)
+  assert.equal(page2.result.offset, 100)
+  assert.equal(page2.result.hasMore, false)
+
+  const pastEnd = await listPage({ limit: 100, offset: 500 })
+  assert.equal(pastEnd.error, undefined)
+  assert.equal(pastEnd.result.conversations.length, 0)
+  assert.equal(pastEnd.result.total, 125)
+  assert.equal(pastEnd.result.offset, 125)
+  assert.equal(pastEnd.result.hasMore, false)
+
+  const invalidOffset = await listPage({ limit: 10, offset: -5 })
+  assert.equal(invalidOffset.error, undefined)
+  assert.equal(invalidOffset.result.conversations.length, 10)
+  assert.equal(invalidOffset.result.conversations[0].id, "conv-0")
+  assert.equal(invalidOffset.result.offset, 0)
+  assert.equal(invalidOffset.result.hasMore, true)
+
+  const filteredPage = await listPage({ query: "contact 0", limit: 5, offset: 5 })
+  assert.equal(filteredPage.error, undefined)
+  assert.equal(filteredPage.result.conversations.length, 5)
+  assert.equal(filteredPage.result.conversations[0].id, "conv-5")
+  assert.equal(filteredPage.result.total, 100)
+  assert.equal(filteredPage.result.offset, 5)
+  assert.equal(filteredPage.result.hasMore, true)
+
+  relay.stop()
+})

@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast"
 import { exchangeGoogleCode } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import { resolveOAuthReturnUrl } from "@/lib/desktopOAuthReturn"
 import {
   consumeGoogleNativeOAuthPendingFlow,
   createGoogleNativeCallbackURL,
@@ -120,10 +121,13 @@ export default function GoogleOAuthCallback() {
       return
     }
 
-    const nativeURL = createGoogleNativeCallbackURL(window.location.search)
-    setNativeReturnURL(nativeURL)
+    const returnURL = resolveOAuthReturnUrl({
+      hostedCallbackUrl: window.location.href,
+      nativeMobileUrl: createGoogleNativeCallbackURL(window.location.search),
+    })
+    setNativeReturnURL(returnURL)
     setMessage(t(msg("Returning to Ditto...")))
-    window.location.replace(nativeURL)
+    window.location.replace(returnURL)
 
     window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting Google.")))

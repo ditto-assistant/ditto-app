@@ -7,10 +7,12 @@ import {
   snapshot,
 } from "solid-js"
 import { useBrandedConnectors } from "@/api/brandedConnectors"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import type { MCPServer } from "@/api/mcpServers"
 import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
 import type { SettingsAppStatus } from "@/components/modals/Settings/SettingsAppShell"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   useCreateMCPServer,
   useDeleteMCPServer,
@@ -25,6 +27,7 @@ import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
 import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
+  isDesktopExternalSignInPopup,
   openSignInPopup,
   requireSafeAuthorizationURL,
   severOpener,
@@ -94,6 +97,9 @@ export function useOfficialMcpApps(options: {
   onManage: (app: OfficialMcpApp) => void
 }): OfficialMcpApps {
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const serversQuery = useMCPServersList()
   const catalogQuery = useBrandedConnectors()
   // These are the partner's app to the person, so the copy is the app's own.
@@ -229,7 +235,19 @@ export function useOfficialMcpApps(options: {
     // Open the window inside the click: popup blockers allow nothing later.
     const popup =
       request.popup === undefined
-        ? (openSignInPopup() ?? undefined)
+        ? (openSignInPopup("width=600,height=720", {
+            useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+            onOpenFailed: () => {
+              stops.get(app.id)?.()
+              toast.error(
+                t(
+                  msg(
+                    "Couldn't open your browser or sign-in window. Try again."
+                  )
+                )
+              )
+            },
+          }) ?? undefined)
         : (request.popup ?? undefined)
     // A caller's window may have been opened without this.
     severOpener(popup)
@@ -252,7 +270,7 @@ export function useOfficialMcpApps(options: {
       if (popup && !popup.closed) {
         popup.location.href = authorizationURL
         watch(app, server.id, wasConnected)
-      } else {
+      } else if (!isDesktopExternalSignInPopup(popup)) {
         rememberOfficialMcpRedirect(app.id)
         window.location.assign(authorizationURL)
       }

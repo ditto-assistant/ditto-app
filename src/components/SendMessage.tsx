@@ -127,6 +127,7 @@ import {
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
+  FLAG_SPACE_MENTIONS,
 } from "@/api/features"
 import {
   type ConversationSurfaceContext,
@@ -461,7 +462,14 @@ import {
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
+import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useMentionableParticipants } from "@/hooks/useMentionableParticipants"
+import {
+  buildSpaceMentionOptions,
+  rehydrateSpaceMentions,
+  removeSpaceMentionFromText,
+  resolveSpaceScopeChipInfo,
+} from "@/lib/spaceMentions"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
@@ -976,6 +984,7 @@ export default function SendMessage(props: SendMessageProps) {
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
+  const spaceMentionsEnabled = useFeature(FLAG_SPACE_MENTIONS)
   const composerScrollFollowEnabled = useFeature(FLAG_COMPOSER_SCROLL_FOLLOW)
   const finishedStreamDraftGuardEnabled = useFeature(
     FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
@@ -983,6 +992,7 @@ export default function SendMessage(props: SendMessageProps) {
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
+  const cachedAccessibleSpaces = useCachedAccessibleKnowledgeGraphs()
   const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
@@ -3050,6 +3060,44 @@ export default function SendMessage(props: SendMessageProps) {
     })
     return [...addressableAgents, ...addressablePeople]
   })
+  const activeSpaceContext = createMemo(() => {
+    const kgID = activeKgID() ?? ""
+    const graphs = cachedAccessibleSpaces()
+    const current = kgID
+      ? graphs.find((g) => g.kgID === kgID)
+      : graphs.find((g) => g.isMain)
+    if (kgID && !current) {
+      return {
+        kgID,
+        unresolved: true,
+      }
+    }
+    return {
+      kgID,
+      mode: current?.mode,
+      companyID: current?.companyID,
+    }
+  })
+  const spaceMentionOptions = createMemo<MentionOption[]>(() => {
+    if (
+      !spaceMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive()
+    ) {
+      return []
+    }
+    return buildSpaceMentionOptions(
+      cachedAccessibleSpaces(),
+      activeSpaceContext(),
+      {
+        currentLabel: t(msg("Current")),
+        readOnlyLabel: t(msg("Read-only")),
+        personalDetail: t(msg("Personal space")),
+        companyDetail: t(msg("Company space")),
+        sharedDetail: t(msg("Shared space")),
+      }
+    )
+  })
 
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
@@ -3281,6 +3329,7 @@ export default function SendMessage(props: SendMessageProps) {
             })
     retainedMentionItems = [
       ...addressableMentionOptions(),
+      ...spaceMentionOptions(),
       ...workflows,
       ...files,
       ...apps,
@@ -3340,6 +3389,7 @@ export default function SendMessage(props: SendMessageProps) {
     const kinds: MentionOption["kind"][] = [
       // Addressable agents and workspace people lead when @agent mentions are enabled.
       ...(agentMentionsEnabled() ? (["agent", "user"] as const) : []),
+      ...(spaceMentionsEnabled() ? (["space"] as const) : []),
       // Connected apps come first, including when files or workflows also match.
       "app",
       "workflow",
@@ -3505,10 +3555,35 @@ export default function SendMessage(props: SendMessageProps) {
     const insertedToken = item.contextMention
       ? composerMentionDisplayToken(item.displayLabel ?? item.label)
       : item.token
-    const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
-    const nextMessage = before + insertedToken + trailingSpace + after
+    let adjustedBefore = before
+    let adjustedAfter = after
+    if (item.contextMention?.type === "space") {
+      const previousSpace = activeComposerContextMentions(
+        msg,
+        composerMentions()
+      ).find(
+        (m) =>
+          m.mention.type === "space" &&
+          m.displayToken &&
+          m.displayToken !== insertedToken
+      )
+      if (previousSpace) {
+        adjustedBefore = removeSpaceMentionFromText(
+          adjustedBefore,
+          previousSpace.displayToken
+        )
+        adjustedAfter = removeSpaceMentionFromText(
+          adjustedAfter,
+          previousSpace.displayToken
+        )
+      }
+    }
+    const trailingSpace =
+      item.contextMention && !/^\s/.test(adjustedAfter) ? " " : ""
+    const nextMessage =
+      adjustedBefore + insertedToken + trailingSpace + adjustedAfter
     const caretPosition =
-      before.length + insertedToken.length + trailingSpace.length
+      adjustedBefore.length + insertedToken.length + trailingSpace.length
     if (item.contextMention) {
       setComposerMentions((current) =>
         addComposerMention(current, {
@@ -5572,6 +5647,39 @@ export default function SendMessage(props: SendMessageProps) {
     ).filter(({ mention }) => mention.type === "artifact")
     return artifacts.length > 0 ? artifacts : EMPTY_VISIBLE_MENTIONS
   })
+  const visibleSpaceScope = createMemo(() => {
+    if (
+      accountTransitionMasked() ||
+      !spaceMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive() ||
+      !mentionAllowedByPolicy({ kind: "space", id: "" }, mentionPolicy())
+    ) {
+      return null
+    }
+    const committed = composerMentions()
+    if (committed.length === 0) return null
+    const activeSpaceMention = activeComposerContextMentions(
+      composerText(),
+      committed
+    ).find(({ mention }) => mention.type === "space")
+    if (!activeSpaceMention) return null
+    return resolveSpaceScopeChipInfo(
+      activeSpaceMention,
+      cachedAccessibleSpaces(),
+      activeSpaceContext()
+    )
+  })
+  const clearSpaceScopeMention = () => {
+    const scope = visibleSpaceScope()
+    if (!scope) return
+    setComposerMentions((current) =>
+      current.filter(({ mention }) => mention.type !== "space")
+    )
+    setComposerText(
+      removeSpaceMentionFromText(composerText(), scope.displayToken)
+    )
+  }
   const composerForceExpanded = createMemo(() => {
     if (showUsageLimitCard()) return false
     if (isLiveDictating()) return true
@@ -5580,6 +5688,7 @@ export default function SendMessage(props: SendMessageProps) {
       (!accountTransitionMasked() && hasBlockMarkdownSyntax(composerText())) ||
       hasComposerAttachments() ||
       visibleArtifactMentions().length > 0 ||
+      !!visibleSpaceScope() ||
       (!accountTransitionMasked() && !!editingMessage()) ||
       (!accountTransitionMasked() &&
         !editingMessage() &&
@@ -6229,9 +6338,45 @@ export default function SendMessage(props: SendMessageProps) {
             )
           )
         : []
-      const effectiveSubmittedMentions = rehydratedDisplayMentions.reduce(
+      const spaceMentionsAllowed =
+        spaceMentionsEnabled() &&
+        mentionAllowedByPolicy({ kind: "space", id: "" }, mentionPolicy())
+      const flagFilteredSubmittedMentions = spaceMentionsAllowed
+        ? submittedMentions
+        : submittedMentions.filter((m) => m.mention.type !== "space")
+      const hasActiveSubmittedSpaceMention = activeComposerContextMentions(
+        submittedMessageText,
+        flagFilteredSubmittedMentions
+      ).some((m) => m.mention.type === "space")
+      const agentCatalogReady =
+        !agentMentionsEnabled() ||
+        (mentionAgents.status !== "pending" && mentionAgents.status !== "error")
+      const rehydratedSpaceMentions =
+        spaceMentionsAllowed &&
+        agentCatalogReady &&
+        !codeChromeActive() &&
+        !temporaryComposerActive() &&
+        !hasActiveSubmittedSpaceMention
+          ? rehydrateSpaceMentions(
+              submittedMessageText,
+              cachedAccessibleSpaces(),
+              activeSpaceContext(),
+              new Set(
+                liveAddressableCatalog.flatMap((item) => {
+                  const vals = [item.label, item.displayLabel ?? ""]
+                    .map((v) => v.trim().replace(/^@+/, "").toLowerCase())
+                    .filter(Boolean)
+                  return vals
+                })
+              )
+            )
+          : []
+      const effectiveSubmittedMentions = [
+        ...rehydratedDisplayMentions,
+        ...rehydratedSpaceMentions,
+      ].reduce(
         (acc, added) => addComposerMention(acc, added),
-        submittedMentions
+        flagFilteredSubmittedMentions
       )
       // Consent can stay open while the user edits another draft. Resolve this
       // turn's display tokens and trusted context from its original snapshot.
@@ -10780,6 +10925,39 @@ export default function SendMessage(props: SendMessageProps) {
                     )}
                   </For>
                 </div>
+              </Show>
+              <Show when={visibleSpaceScope()}>
+                {(scope) => (
+                  <div
+                    role="group"
+                    data-testid="composer-space-scope-chip"
+                    class="mb-2 flex items-center gap-1.5"
+                    aria-label={t(msg("Space in scope"))}
+                  >
+                    <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                      <Layers class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span class="truncate">
+                        <T>Space in scope:</T> {scope().label}
+                      </span>
+                      <span class="truncate text-[11px] text-primary/75">
+                        @{scope().alias}
+                      </span>
+                      <Show when={scope().canWrite === false}>
+                        <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium">
+                          <T>Read-only</T>
+                        </span>
+                      </Show>
+                      <button
+                        type="button"
+                        class="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-primary/80 transition-colors hover:bg-primary/20 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={t(msg("Remove space scope"))}
+                        onClick={clearSpaceScopeMention}
+                      >
+                        <X class="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  </div>
+                )}
               </Show>
               <Show when={visibleArtifactMentions().length > 0}>
                 <div

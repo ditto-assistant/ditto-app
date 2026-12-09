@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto"
 import { BrowserWindow, type WebContents } from "electron"
 import { stripEmbeddedBrowserTokens } from "./googleMessagesCookies"
 import {
@@ -6,6 +7,10 @@ import {
 } from "./security"
 
 export const DESKTOP_OAUTH_TIMEOUT_MS = 5 * 60 * 1000
+export const DESKTOP_OAUTH_CALLBACK_SCHEME = "ditto"
+export const DESKTOP_OAUTH_CALLBACK_HOST = "oauth"
+export const DESKTOP_OAUTH_CALLBACK_PATH = "/callback"
+const MAX_CALLBACK_URL_LENGTH = 8192
 
 const ALLOWED_OAUTH_REDIRECT_HOSTS = new Set([
   "assistant.heyditto.ai",
@@ -31,13 +36,52 @@ const CONNECTOR_OAUTH_CALLBACK_PATH = /^\/connect\/oauth\/[a-z0-9_-]+$/i
 const COMPOSIO_CALLBACK_PATH = "/settings/apps"
 const COMPOSIO_CALLBACK_PARAM = "composio_connection"
 
+export type DesktopOAuthAuthorizeMode = "popup" | "system-browser"
+
 export type DesktopOAuthAuthorizeResult =
-  | { ok: true; callbackUrl: string }
-  | { ok: false; code: "cancelled" | "timeout" | "failed" | "invalid" }
+  | { ok: true; callbackUrl: string; usedFallbackPopup?: boolean }
+  | {
+      ok: false
+      code:
+        | "cancelled"
+        | "timeout"
+        | "failed"
+        | "invalid"
+        | "open_failed"
+        | "state_mismatch"
+    }
+
+export type DesktopOAuthCallbackDispatchResult =
+  | { handled: true; accepted: true }
+  | {
+      handled: boolean
+      accepted: false
+      reason:
+        | "ignored"
+        | "settled"
+        | "redirect_mismatch"
+        | "state_mismatch"
+        | "not_system_browser"
+    }
 
 export type DesktopOAuthAuthorizeHandle = {
   result: Promise<DesktopOAuthAuthorizeResult>
   cancel(): void
+  handleCallbackUrl?(rawUrl: unknown): DesktopOAuthCallbackDispatchResult
+}
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+function sameSecret(expected: string, actual: string): boolean {
+  const a = Buffer.from(expected)
+  const b = Buffer.from(actual)
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 function normalizeCallbackPath(pathname: string): string {
@@ -64,6 +108,103 @@ function isAllowedDesktopOAuthHost(
   }
 
   return false
+}
+
+/**
+ * Only web HTTPS URLs (and loopback HTTP URLs when explicitly allowed in dev)
+ * may be handed to the OS default browser via shell.openExternal. Never pass
+ * custom schemes (such as ditto-desktop:// or file://) or credentials.
+ */
+export function isAllowedSystemBrowserOAuthAuthorizationUrl(
+  value: string,
+  { allowLoopback = false }: { allowLoopback?: boolean } = {}
+): boolean {
+  if (hasControlChar(value)) return false
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  if (url.username || url.password || !url.hostname) return false
+  if (url.protocol === "https:") return true
+  return (
+    allowLoopback &&
+    url.protocol === "http:" &&
+    LOOPBACK_HOSTS.has(url.hostname)
+  )
+}
+
+/**
+ * Strictly parses incoming `ditto://oauth/callback` deep links from the system
+ * browser. Rejects control characters, credentials, ports, fragments, and
+ * malformed or missing `callback_url` parameters.
+ */
+export function parseDesktopOAuthCallbackUrl(
+  rawUrl: unknown
+): { ok: true; callbackUrl: string } | { ok: false } {
+  if (typeof rawUrl !== "string" || hasControlChar(rawUrl)) return { ok: false }
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed.length > MAX_CALLBACK_URL_LENGTH * 3 + 64) {
+    return { ok: false }
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return { ok: false }
+  }
+
+  if (parsed.protocol !== `${DESKTOP_OAUTH_CALLBACK_SCHEME}:`) {
+    return { ok: false }
+  }
+  if (parsed.hostname.toLowerCase() !== DESKTOP_OAUTH_CALLBACK_HOST) {
+    return { ok: false }
+  }
+  if (normalizeCallbackPath(parsed.pathname) !== DESKTOP_OAUTH_CALLBACK_PATH) {
+    return { ok: false }
+  }
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.port !== "" ||
+    parsed.hash !== ""
+  ) {
+    return { ok: false }
+  }
+
+  const callbackUrl = parsed.searchParams.get("callback_url")
+  if (
+    !callbackUrl ||
+    callbackUrl.length > MAX_CALLBACK_URL_LENGTH ||
+    hasControlChar(callbackUrl)
+  ) {
+    return { ok: false }
+  }
+
+  let parsedCallback: URL
+  try {
+    parsedCallback = new URL(callbackUrl)
+  } catch {
+    return { ok: false }
+  }
+  if (parsedCallback.username || parsedCallback.password) {
+    return { ok: false }
+  }
+
+  return { ok: true, callbackUrl: parsedCallback.href }
+}
+
+export function extractDesktopOAuthCallbackUrlFromArgv(
+  argv: readonly string[]
+): string | null {
+  for (const arg of argv) {
+    if (parseDesktopOAuthCallbackUrl(arg).ok) {
+      return arg.trim()
+    }
+  }
+  return null
 }
 
 export function isAllowedDesktopOAuthRedirectUri(
@@ -141,37 +282,21 @@ export interface StartDesktopOAuthAuthorizeOptions {
   desktopAppOrigin: string
   isPackaged: boolean
   allowLoopbackRedirect?: boolean
+  mode?: DesktopOAuthAuthorizeMode
+  fallbackToPopup?: boolean
   parent?: BrowserWindow | null
   timeoutMs?: number
   registerWebContents?: (contents: WebContents) => void
   createWindow?: () => DesktopOAuthPopupWindowLike
+  openExternal?: (url: string) => Promise<void>
   logError?: (message: string, error?: unknown) => void
 }
 
-/**
- * Runs a third-party connector OAuth authorization in a sandboxed, preload-free
- * Electron popup window and intercepts the redirect back to Ditto's registered
- * HTTPS callback URI before any remote callback page loads.
- */
-export function startDesktopOAuthAuthorize(
-  options: StartDesktopOAuthAuthorizeOptions
+function startDesktopOAuthPopupAuthorize(
+  options: StartDesktopOAuthAuthorizeOptions,
+  allowLoopback: boolean,
+  usedFallbackPopup = false
 ): DesktopOAuthAuthorizeHandle {
-  const allowLoopback = options.allowLoopbackRedirect ?? !options.isPackaged
-  if (
-    !isConnectionPopupNavigationURL(
-      options.authorizationUrl,
-      options.desktopAppOrigin
-    ) ||
-    !isAllowedDesktopOAuthRedirectUri(options.redirectUri, {
-      allowLoopback,
-    })
-  ) {
-    return {
-      result: Promise.resolve({ ok: false, code: "invalid" }),
-      cancel: () => undefined,
-    }
-  }
-
   let settled = false
   let settle: (result: DesktopOAuthAuthorizeResult) => void = () => undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -236,7 +361,11 @@ export function startDesktopOAuthAuthorize(
       return false
     }
     event?.preventDefault?.()
-    settle({ ok: true, callbackUrl: url })
+    settle(
+      usedFallbackPopup
+        ? { ok: true, callbackUrl: url, usedFallbackPopup: true }
+        : { ok: true, callbackUrl: url }
+    )
     return true
   }
 
@@ -259,7 +388,11 @@ export function startDesktopOAuthAuthorize(
       if (
         matchesDesktopOAuthRedirect(url, options.redirectUri, { allowLoopback })
       ) {
-        settle({ ok: true, callbackUrl: url })
+        settle(
+          usedFallbackPopup
+            ? { ok: true, callbackUrl: url, usedFallbackPopup: true }
+            : { ok: true, callbackUrl: url }
+        )
         return
       }
       options.logError?.(
@@ -295,5 +428,196 @@ export function startDesktopOAuthAuthorize(
   return {
     result,
     cancel: () => settle({ ok: false, code: "cancelled" }),
+    handleCallbackUrl: () => ({
+      handled: false,
+      accepted: false,
+      reason: "not_system_browser",
+    }),
   }
+}
+
+function extractExpectedOAuthState(authorizationUrl: string): string | null {
+  try {
+    const value = new URL(authorizationUrl).searchParams.get("state")
+    return value && value.length > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
+function startDesktopOAuthSystemBrowserAuthorize(
+  options: StartDesktopOAuthAuthorizeOptions,
+  allowLoopback: boolean
+): DesktopOAuthAuthorizeHandle {
+  if (
+    !isAllowedSystemBrowserOAuthAuthorizationUrl(options.authorizationUrl, {
+      allowLoopback,
+    })
+  ) {
+    return {
+      result: Promise.resolve({ ok: false, code: "invalid" }),
+      cancel: () => undefined,
+      handleCallbackUrl: () => ({
+        handled: false,
+        accepted: false,
+        reason: "settled",
+      }),
+    }
+  }
+
+  const expectedState = extractExpectedOAuthState(options.authorizationUrl)
+  if (!expectedState) {
+    options.logError?.(
+      "Rejected system-browser desktop OAuth request without an OAuth state parameter"
+    )
+    return {
+      result: Promise.resolve({ ok: false, code: "invalid" }),
+      cancel: () => undefined,
+      handleCallbackUrl: () => ({
+        handled: false,
+        accepted: false,
+        reason: "settled",
+      }),
+    }
+  }
+  let settled = false
+  let settle: (result: DesktopOAuthAuthorizeResult) => void = () => undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let fallbackHandle: DesktopOAuthAuthorizeHandle | null = null
+
+  const result = new Promise<DesktopOAuthAuthorizeResult>((resolve) => {
+    settle = (value) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      const activeFallback = fallbackHandle
+      fallbackHandle = null
+      if (activeFallback) {
+        activeFallback.cancel()
+      }
+      resolve(value)
+    }
+  })
+
+  const fallbackToPopup = (reason: string, error?: unknown) => {
+    if (settled) return
+    options.logError?.(reason, error)
+    if (!options.fallbackToPopup) {
+      settle({ ok: false, code: "open_failed" })
+      return
+    }
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    const popupHandle = startDesktopOAuthPopupAuthorize(
+      options,
+      allowLoopback,
+      true
+    )
+    fallbackHandle = popupHandle
+    void popupHandle.result.then((popupResult) => {
+      settle(popupResult)
+    })
+  }
+
+  if (!options.openExternal) {
+    fallbackToPopup("System browser opener is unavailable for desktop OAuth")
+  } else {
+    timer = setTimeout(
+      () => settle({ ok: false, code: "timeout" }),
+      options.timeoutMs ?? DESKTOP_OAUTH_TIMEOUT_MS
+    )
+    timer.unref?.()
+
+    void options.openExternal(options.authorizationUrl).catch((error) => {
+      fallbackToPopup(
+        "Failed to open default system browser for desktop OAuth",
+        error
+      )
+    })
+  }
+
+  return {
+    result,
+    cancel: () => {
+      fallbackHandle?.cancel()
+      settle({ ok: false, code: "cancelled" })
+    },
+    handleCallbackUrl(rawUrl: unknown): DesktopOAuthCallbackDispatchResult {
+      const parsed = parseDesktopOAuthCallbackUrl(rawUrl)
+      if (!parsed.ok) {
+        return { handled: false, accepted: false, reason: "ignored" }
+      }
+      if (settled) {
+        return { handled: true, accepted: false, reason: "settled" }
+      }
+      if (
+        !matchesDesktopOAuthRedirect(parsed.callbackUrl, options.redirectUri, {
+          allowLoopback,
+        })
+      ) {
+        options.logError?.(
+          "Rejected desktop OAuth callback with mismatched redirect URI"
+        )
+        return { handled: true, accepted: false, reason: "redirect_mismatch" }
+      }
+      if (expectedState !== null) {
+        let returnedState = ""
+        try {
+          returnedState =
+            new URL(parsed.callbackUrl).searchParams.get("state") ?? ""
+        } catch {
+          returnedState = ""
+        }
+        if (!returnedState || !sameSecret(expectedState, returnedState)) {
+          options.logError?.(
+            "Rejected desktop OAuth callback with mismatched OAuth state"
+          )
+          settle({ ok: false, code: "state_mismatch" })
+          return { handled: true, accepted: false, reason: "state_mismatch" }
+        }
+      }
+      settle({ ok: true, callbackUrl: parsed.callbackUrl })
+      return { handled: true, accepted: true }
+    },
+  }
+}
+
+/**
+ * Runs a third-party connector OAuth authorization either in the user's
+ * default system browser (returning via the registered `ditto://oauth/callback`
+ * URL scheme with exact redirect and constant-time state checks, plus popup
+ * fallback when enabled) or in a sandboxed, preload-free Electron popup window
+ * that intercepts the redirect back to Ditto's registered HTTPS callback URI.
+ */
+export function startDesktopOAuthAuthorize(
+  options: StartDesktopOAuthAuthorizeOptions
+): DesktopOAuthAuthorizeHandle {
+  const allowLoopback = options.allowLoopbackRedirect ?? !options.isPackaged
+  if (
+    !isConnectionPopupNavigationURL(
+      options.authorizationUrl,
+      options.desktopAppOrigin
+    ) ||
+    !isAllowedDesktopOAuthRedirectUri(options.redirectUri, {
+      allowLoopback,
+    })
+  ) {
+    return {
+      result: Promise.resolve({ ok: false, code: "invalid" }),
+      cancel: () => undefined,
+      handleCallbackUrl: () => ({
+        handled: false,
+        accepted: false,
+        reason: "settled",
+      }),
+    }
+  }
+
+  if (options.mode === "system-browser") {
+    return startDesktopOAuthSystemBrowserAuthorize(options, allowLoopback)
+  }
+
+  return startDesktopOAuthPopupAuthorize(options, allowLoopback)
 }

@@ -102,6 +102,7 @@ const homePlacement = vi.hoisted(() => ({
 }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
+const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
 const finishedStreamDraftGuardFeature = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
@@ -112,6 +113,7 @@ vi.mock("@/hooks/useFeatures", () => ({
         (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+        (key === "space_mentions" && spaceMentionsFeature.enabled) ||
         (key === "composer_scroll_follow" &&
           composerScrollFollowFeature.enabled) ||
         (key === "composer_finished_stream_draft_guard" &&
@@ -2079,6 +2081,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   agentMentionsFeature.enabled = false
+  spaceMentionsFeature.enabled = false
   finishedStreamDraftGuardFeature.enabled = false
   mockSidebarAgents[1]([])
   mockMentionFileItems = []
@@ -5111,6 +5114,101 @@ describe("SendMessage", () => {
       ])
       expect(agentItems[0]?.agent).toEqual(searchAgent)
       expect(agentItems[1]?.agent).toEqual(alphaResearchAgent)
+    })
+
+    it("offers readable spaces on @ when space_mentions is enabled and renders a dismissible scope chip", () => {
+      mockCacheClient.setQueryData(
+        ["accessibleKnowledgeGraphs", "test-user-123"],
+        {
+          knowledgeGraphs: [
+            {
+              alias: "main",
+              kgID: "user_memories_test-user-123",
+              isMain: true,
+              isCompanyMain: false,
+              appID: "",
+              graphSlug: "main",
+              mode: "personal",
+              role: "owner",
+              canRead: true,
+              canWrite: true,
+              name: "Personal Space",
+              owned: true,
+            },
+            {
+              alias: "omniaura/ditto/crm",
+              kgID: "app_crm_owner1",
+              isMain: false,
+              isCompanyMain: false,
+              appID: "crm",
+              graphSlug: "crm",
+              graphPath: "ditto/crm",
+              mode: "company",
+              role: "viewer",
+              canRead: true,
+              canWrite: false,
+              name: "CRM",
+              owned: false,
+              companyID: "comp-1",
+              companySlug: "omniaura",
+            },
+          ],
+        }
+      )
+
+      // Flag off: no spaces offered and no scope chip.
+      spaceMentionsFeature.enabled = false
+      const { unmount } = renderSendMessage()
+      const textareaOff = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textareaOff, {
+        target: { value: "@crm", selectionStart: 4 },
+      })
+      flush()
+      const pickerOff = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(
+        (pickerOff?.items ?? []).some((item) => item.kind === "space")
+      ).toBe(false)
+      expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
+      unmount()
+
+      // Flag on: typing @crm offers CRM space; selecting shows visible scope chip and dismiss removes it.
+      spaceMentionsFeature.enabled = true
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, {
+        target: { value: "@crm", selectionStart: 4 },
+      })
+      flush()
+      const pickerOn = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const spaceItems = (pickerOn?.items ?? []).filter(
+        (item) => item.kind === "space"
+      )
+      expect(spaceItems).toHaveLength(1)
+      expect(spaceItems[0]?.label).toBe("CRM")
+      expect(spaceItems[0]?.contextMention).toEqual({
+        type: "space",
+        id: "omniaura/ditto/crm",
+        token: "@space:omniaura/ditto/crm",
+      })
+
+      pickerOn?.onSelect(spaceItems[0]!)
+      flush()
+      const chip = screen.getByTestId("composer-space-scope-chip")
+      expect(chip.textContent).toContain("CRM")
+      expect(chip.textContent).toContain("@omniaura/ditto/crm")
+      expect(chip.textContent).toContain("Read-only")
+
+      const removeBtn = chip.querySelector(
+        'button[aria-label="Remove space scope"]'
+      ) as HTMLButtonElement
+      expect(removeBtn).toBeTruthy()
+      fireEvent.click(removeBtn)
+      flush()
+      expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
 
     it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {

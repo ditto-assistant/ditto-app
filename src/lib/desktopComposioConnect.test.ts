@@ -224,4 +224,82 @@ describe("desktopComposioConnect", () => {
     expect(openComposioConnectPopup("google-workspace")).toBeNull()
     expect(windowOpen).not.toHaveBeenCalled()
   })
+
+  it("opens the system browser on bundled desktop when useDesktopSystemBrowser is enabled, settles on backend completion, and falls back to bundled popup if openExternal fails", async () => {
+    const originalLocation = window.location
+    const pending = Promise.withResolvers<
+      | { ok: true; callbackUrl: string }
+      | {
+          ok: false
+          code: "cancelled" | "timeout" | "failed" | "invalid" | "open_failed"
+        }
+    >()
+    const authorize = vi.fn(() => pending.promise)
+    const cancel = vi.fn(async () => ({ ok: true }))
+    const onReturn = vi.fn()
+
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        platform: "electron",
+        openExternal,
+        oauth: { authorize, cancel },
+      },
+    })
+
+    const handle = openComposioConnectPopup("google-workspace", {
+      onReturn,
+      useDesktopSystemBrowser: true,
+    })
+    expect(handle).not.toBeNull()
+    bindDesktopComposioConnection(handle, "ca-google-1")
+    handle!.location.href = "https://connect.composio.dev/gmail"
+    await Promise.resolve()
+
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+      "https://connect.composio.dev/gmail"
+    )
+    expect(authorize).not.toHaveBeenCalled()
+
+    notifyDesktopComposioConnectionSettled("ca-google-1")
+    expect(handle!.closed).toBe(true)
+    expect(onReturn).toHaveBeenCalledExactlyOnceWith("callback")
+
+    // When openExternal fails on bundled desktop, fall back to the bundled OAuth popup.
+    openExternal.mockResolvedValueOnce({ ok: false, error: "blocked" })
+    const onReturnFallback = vi.fn()
+    const onOpenFailed = vi.fn()
+    const fallbackHandle = openComposioConnectPopup("google-workspace", {
+      onReturn: onReturnFallback,
+      onDesktopOpenFailed: onOpenFailed,
+      useDesktopSystemBrowser: true,
+    })
+    bindDesktopComposioConnection(fallbackHandle, "ca-google-2")
+    fallbackHandle!.location.href = "https://connect.composio.dev/drive"
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorizationUrl: "https://connect.composio.dev/drive",
+        redirectUri: "https://app.heyditto.ai/settings/apps",
+        flowId: expect.any(String),
+      })
+    )
+    expect(onOpenFailed).not.toHaveBeenCalled()
+
+    pending.resolve({
+      ok: true,
+      callbackUrl:
+        "https://assistant.heyditto.ai/settings/apps?composio_connection=complete",
+    })
+    await Promise.resolve()
+    expect(fallbackHandle!.closed).toBe(true)
+    expect(onReturnFallback).toHaveBeenCalledExactlyOnceWith("callback")
+  })
 })

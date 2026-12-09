@@ -36,3 +36,29 @@ font, palette literal or mark is introduced.
 Validation and paired preview receipts belong in the implementation PRs.
 The simulator's Agent Message QA conversation covers short/multiline agent
 turns, adjacent human turns, and forged metadata/text on an ordinary turn.
+
+## Cross-agent replies inside another agent's chat
+
+When another Ditto agent steps into the active conversation via an
+agent-to-agent mention handoff (for example, Travel bringing Main Agent into
+the Travel chat), the server projects top-level `respondingAgent` and
+`mentionChain` fields on both the v5 conversation feed and live WebSocket
+stream frames.
+
+Behind the `collapse_cross_agent_messages` feature flag (off by default, fails
+closed), agent-to-agent mention handoff replies whose server-owned
+`respondingAgent.id` differs from the resolved host chat agent collapse by
+default into an inline preview row showing the responding agent's name,
+`mentioned by <agent>` provenance, a clipped text preview, any hop-cap notice,
+and an explicit Expand/Collapse control. Expanding reveals the full assistant
+message inline with all markdown, cards, attachments, and message actions
+intact; collapsing hides it again.
+
+Only top-level server-owned `respondingAgent` and `mentionChain` establish
+cross-agent handoff identity (never caller `metadata.respondingAgent`, text
+prefixes, or `source`). Replies from the host agent itself, turns with an
+unresolved host agent ID or missing responder ID, direct human `@Agent`
+questions (without an agent-to-agent `mentionChain`), interrupted turns, and
+turns waiting on the person (unanswered tool calls or unsettled
+approval/proposal cards) remain expanded inline. Personal Main (`main`) and a
+Space's Main (`main:<kg>`) are kept distinct, matching `foldedAgentID`.

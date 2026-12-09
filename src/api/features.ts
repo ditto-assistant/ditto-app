@@ -122,6 +122,10 @@ export const FLAG_OBSIDIAN = "obsidian"
 // routing, and bounded agent-to-agent follow-ups. Ships off globally
 // (omniaura.ai override); fails closed.
 export const FLAG_AGENT_MENTIONS = "agent_mentions"
+// @space mentions in composer autocomplete (e.g. @crm, @ditto/crm), visible
+// space scope chip, and turn-scoped memory search, space tools, and workflows.
+// Ships off globally; fails closed while unresolved.
+export const FLAG_SPACE_MENTIONS = "space_mentions"
 // Multi-agent + multi-human group chats (Track 3). Ships off globally
 // (omniaura.ai domain override); fails closed while unresolved.
 export const FLAG_AGENT_GROUP_CHATS = "agent_group_chats"
@@ -136,6 +140,12 @@ export const FLAG_SHARED_AGENTS = "shared_agents"
 // lasts up to 30 days, and the consent screen says so.
 export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
   "oauth_connections_until_revoked"
+// Gates Ditto Code T3-parity features: workspace-preserving follow-ups, thread
+// settle/unsettle, and automatic GitHub PR tracking. Ships OFF by default.
+export const FLAG_DITTO_CODE_T3_PARITY = "ditto_code_t3_parity"
+// Gates end-to-end Teleport handoff (cloud-to-local, local-to-cloud, Cloud Local,
+// and Pi harness handoff). Ships OFF by default.
+export const FLAG_TELEPORT_SESSION_HANDOFF = "teleport_session_handoff"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 // Pay with TAO (DITTO-2803): the Settings → Usage card that mints SN118
@@ -205,6 +215,22 @@ export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
 // fails closed while unresolved.
 export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
 
+// Desktop system-browser OAuth: opens Ditto Desktop connector, MCP server, and
+// native-app OAuth flows in the user's default system browser with registered
+// ditto://oauth/callback return and popup fallback so passkey-based accounts
+// and existing browser sessions work. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
+
+// Desktop session persistence across updates: preserves local desktop chat and
+// app sessions (such as Google Messages) when the same Ditto account launches
+// after a Ditto Desktop update, runs idempotent vault migration without
+// deleting credentials on failure, and surfaces per-app reconnect states when a
+// saved session becomes invalid. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
+  "desktop_preserve_sessions_on_update"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.
@@ -259,6 +285,12 @@ export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
 // consolidation into a single tool-wide standing grant. Ships OFF globally;
 // fails closed while unresolved.
 export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
+
+// Collapse cross-agent replies (for example, Main Agent replying inside another
+// agent's chat) into a compact preview with an inline expand control. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
+  "collapse_cross_agent_messages"
 
 // Per-space, per-app read approval gate for personal chat apps (WhatsApp,
 // Telegram, Discord, Slack, Google Messages, GroupMe) outside single-member

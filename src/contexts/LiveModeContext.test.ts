@@ -257,6 +257,7 @@ beforeEach(() => {
   mocks.camera.cameraOn.mockReturnValue(false)
   mocks.camera.cameraBusy.mockReturnValue(false)
   mocks.camera.startCamera.mockResolvedValue(undefined)
+  mocks.camera.stopCamera.mockReset()
   mocks.camera.selectCamera.mockResolvedValue(undefined)
   mocks.camera.flipCamera.mockResolvedValue(undefined)
   mocks.getToken.mockReset()
@@ -4531,6 +4532,129 @@ describe("Live camera connection safety", () => {
 
     flush()
     expect(socket.send).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the live session connected when camera mode is toggled on and off", async () => {
+    let cameraActive = false
+    let capturedCameraOptions:
+      | {
+          onFrame: (data: string, mime: string) => void
+          canSendFrame: () => boolean
+        }
+      | undefined
+    mocks.camera.cameraOn.mockImplementation(() => cameraActive)
+    mocks.camera.startCamera.mockImplementation(async (opts: unknown) => {
+      cameraActive = true
+      capturedCameraOptions = opts as typeof capturedCameraOptions
+    })
+    mocks.camera.stopCamera.mockImplementation(() => {
+      cameraActive = false
+      capturedCameraOptions = undefined
+    })
+
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+
+    const audioHandlers = mocks.audio.startCapture.mock.calls[0][0] as {
+      onAudioChunk: (base64: string) => void
+    }
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    flush()
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "session_started",
+        sessionId: "live-video-toggle-1",
+        resumeToken: "resume-token-video-toggle",
+        resumed: false,
+      }),
+    } as MessageEvent)
+    flush()
+
+    socket.send.mockClear()
+
+    // Toggle video on and emit a camera frame on the active socket.
+    await live.toggleCamera()
+    flush()
+    expect(live.cameraOn()).toBe(true)
+    expect(capturedCameraOptions?.canSendFrame()).toBe(true)
+    capturedCameraOptions?.onFrame("frame-1", "image/jpeg")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "image",
+        data: "frame-1",
+        mimeType: "image/jpeg",
+      })
+    )
+
+    // Toggle video off: only camera capture stops; socket and audio stay active.
+    await live.toggleCamera()
+    flush()
+    expect(live.cameraOn()).toBe(false)
+    expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(1)
+    expect(live.isActive()).toBe(true)
+    expect(live.state()).toBe("listening")
+
+    // Continue audio and transcript traffic after video is turned off.
+    audioHandlers.onAudioChunk("cGNt")
+    live.sendText("still here")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "audio", data: "cGNt" })
+    )
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "text", text: "still here" })
+    )
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "Still connected.",
+      }),
+    } as MessageEvent)
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "audio", data: "YXVkaW8=" }),
+    } as MessageEvent)
+    flush()
+
+    expect(live.transcripts()).toEqual([
+      expect.objectContaining({ role: "assistant", text: "Still connected." }),
+    ])
+    expect(mocks.audio.playPCM).toHaveBeenCalledWith("YXVkaW8=")
+    expect(live.state()).toBe("speaking")
+
+    // Toggle video on and off a second time while speaking on the same connection.
+    await live.toggleCamera()
+    flush()
+    expect(live.cameraOn()).toBe(true)
+    expect(capturedCameraOptions?.canSendFrame()).toBe(true)
+    capturedCameraOptions?.onFrame("frame-2", "image/jpeg")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "image",
+        data: "frame-2",
+        mimeType: "image/jpeg",
+      })
+    )
+    await live.toggleCamera()
+    flush()
+
+    expect(live.cameraOn()).toBe(false)
+    expect(mocks.camera.stopCamera).toHaveBeenCalledTimes(2)
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(1)
+    expect(live.isActive()).toBe(true)
+    expect(live.state()).toBe("speaking")
+
+    mocks.playbackHandlers?.onPlaybackEnd?.()
+    flush()
+    expect(live.state()).toBe("listening")
   })
 })
 

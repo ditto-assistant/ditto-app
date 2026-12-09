@@ -11,11 +11,15 @@ import {
   listConnections,
   listConnectors,
 } from "@/api/connectors"
-import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
+import {
+  FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH,
+  FLAG_DISCORD,
+  FLAG_SLACK,
+} from "@/api/features"
 import { connectorProjectionRevision } from "@/api/chatSocket"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
-import { useFeature } from "@/hooks/useFeatures"
+import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
@@ -71,6 +75,9 @@ export function useChatApps(
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const slackStatus = useSlackStatus()
   const discordStatus = useDiscordStatus()
 
@@ -262,6 +269,8 @@ export function useChatApps(
        * OAuth step loads there instead of leaving this tab (DITTO-2778).
        */
       oauthWindow?: Window | null
+      /** Bypass system-browser OAuth and use the embedded Electron popup. */
+      forcePopup?: boolean
     } = {}
   ): Promise<ConnectStep> => {
     let billingSnapshot = resourceBilling.snapshot()
@@ -321,20 +330,53 @@ export function useChatApps(
       }
       signal?.addEventListener("abort", cancelOAuth, { once: true })
       let authResult: Awaited<ReturnType<typeof oauthBridge.authorize>>
+      const useSystemBrowser =
+        !connectOptions.forcePopup && desktopSystemBrowserOAuth()
       try {
         authResult = await oauthBridge.authorize({
           authorizationUrl: challenge.prompt,
           redirectUri: connectorOAuthRedirectUri(provider),
           flowId,
+          ...(useSystemBrowser
+            ? { mode: "system-browser" as const, fallbackToPopup: true }
+            : {}),
         })
       } finally {
         signal?.removeEventListener("abort", cancelOAuth)
       }
       if (signal?.aborted) return { kind: "error" }
       if (!authResult.ok) {
-        if (authResult.code !== "cancelled") {
+        if (authResult.code === "state_mismatch") {
+          track("connectors", { action: "connect_failed", provider })
+          toast.error(t(msg("Sign-in failed: invalid OAuth state")))
+        } else if (authResult.code === "invalid") {
           track("connectors", { action: "connect_failed", provider })
           toast.error(t(msg("Couldn't finish connecting.")))
+        } else if (authResult.code !== "cancelled") {
+          track("connectors", { action: "connect_failed", provider })
+          if (useSystemBrowser) {
+            toast.error(
+              t(
+                msg(
+                  "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+                )
+              ),
+              {
+                action: {
+                  label: t(msg("Use in-app window")),
+                  onClick: () => {
+                    if (signal?.aborted) return
+                    void handleConnect(provider, creds, signal, {
+                      ...connectOptions,
+                      forcePopup: true,
+                    })
+                  },
+                },
+              }
+            )
+          } else {
+            toast.error(t(msg("Couldn't finish connecting.")))
+          }
         }
         return { kind: "error" }
       }
