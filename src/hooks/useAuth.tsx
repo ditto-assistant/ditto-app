@@ -510,7 +510,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   })
 
   const resetAccountScopedState = (
-    options: { activeAccountChanged?: boolean } = {}
+    options: {
+      activeAccountChanged?: boolean
+      /** Keep the subject unlock while the active account stays the same. */
+      preserveSubjectUnlock?: boolean
+    } = {}
   ) => {
     setAccountScopedStateVersion((version) => version + 1)
     // Reset the Memories KG selection so an app-KG alias from the previous
@@ -522,7 +526,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     // account says nothing about the one still in use.
     if (options.activeAccountChanged !== false) {
       // An unlock of locked subjects belongs to the account that unlocked.
-      clearSubjectUnlock()
+      if (!options.preserveSubjectUnlock) clearSubjectUnlock()
       clearPendingAgentThread()
       resetChatEmotes()
       resetChatProgress()
@@ -580,7 +584,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await runAccountTransition(
       () => {
         beginAddAccountSession()
-        resetAccountScopedState()
+        // Adding an account leaves the active one in place; a cancelled or
+        // failed add must not relock its subjects. A real switch to the new
+        // account changes the uid, which relocks them (syncSubjectUnlockAccount).
+        resetAccountScopedState({ preserveSubjectUnlock: true })
       },
       () => attempt === accountTransitionAttempt && stillOriginal(),
       stillOriginal

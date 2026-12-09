@@ -515,17 +515,30 @@ const SubjectDetail: Component<{
   const activeKgID = useActiveGraphKgID()
   const privacy = useSubjectPrivacy()
   const [unlockOpen, setUnlockOpen] = createSignal(false)
+  // The mode just saved here, shown until the privacy state is next written
+  // by a successful fetch (basis = its dataUpdatedAt when the change landed).
   const [privacyOverride, setPrivacyOverride] = createSignal<{
     id: string
     mode: "visible" | "hidden" | "locked"
+    basis: number
   } | null>(null)
   const privacyMode = (): "visible" | "hidden" | "locked" => {
     const override = privacyOverride()
-    if (override && override.id === props.subject.id) return override.mode
-    const marked = privacy
-      .state()
-      ?.subjects.find((item) => item.subjectId === props.subject.id)
-    return marked?.mode ?? props.subject.privacy ?? "visible"
+    if (
+      override &&
+      override.id === props.subject.id &&
+      privacy.query.dataUpdatedAt <= override.basis
+    )
+      return override.mode
+    const state = privacy.state()
+    // Once the privacy state has loaded it is authoritative: a subject it
+    // does not mark is visible, whatever an older list row said.
+    if (state)
+      return (
+        state.subjects.find((item) => item.subjectId === props.subject.id)
+          ?.mode ?? "visible"
+      )
+    return props.subject.privacy ?? "visible"
   }
 
   let focusFrame: number | undefined
@@ -831,7 +844,11 @@ const SubjectDetail: Component<{
           kgId={activeKgID() || undefined}
           mode={privacyMode()}
           onChanged={(mode) =>
-            setPrivacyOverride({ id: props.subject.id, mode })
+            setPrivacyOverride({
+              id: props.subject.id,
+              mode,
+              basis: privacy.query.dataUpdatedAt,
+            })
           }
           // Once the server state has caught up, it is the source of truth
           // again (a later change on another device must show here).

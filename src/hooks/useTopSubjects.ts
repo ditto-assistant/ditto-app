@@ -132,8 +132,9 @@ export function useTopSubjects(
     const uid = user()?.uid
     if (!uid) return
 
-    queryClient.setQueryData(
-      ["top-subjects", uid, activeKgID(), includeHidden(), subjectsUnlocked()],
+    // Every visibility variant of this graph's list holds the subject.
+    queryClient.setQueriesData(
+      { queryKey: ["top-subjects", uid, activeKgID()] },
       (
         oldData:
           | {
