@@ -260,6 +260,12 @@ export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
 // fails closed while unresolved.
 export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 
+// Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
+// domains under app_domains, Ditto Code jobs can stage and publish multi-file
+// sites behind approval cards, and job results report live vs staged vs pending
+// publish state. Ships OFF globally; fails closed while unresolved.
+export const FLAG_UNIFIED_SITE_PUBLISHING = "unified_site_publishing"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

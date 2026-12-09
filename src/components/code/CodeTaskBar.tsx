@@ -16,6 +16,7 @@ import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { harnessOption } from "@/lib/harness"
+import { effectiveTaskStatusLabel, JobPublishStatus } from "./JobPublishStatus"
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import { clearCodeTask } from "./codeModeState"
 import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
@@ -96,7 +97,9 @@ export function TaskBarFrame(props: {
                   class="code-task-bar-status"
                   data-testid="code-task-status"
                 >
-                  <span>{t(TASK_STATUS_LABEL[job().status])}</span>
+                  <span>
+                    {t(effectiveTaskStatusLabel(job(), TASK_STATUS_LABEL))}
+                  </span>
                   {props.meta}
                 </span>
                 <Show
@@ -251,10 +254,13 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
       below={
         <Show when={job()}>
           {(current) => (
-            <TaskRecoveryStatus
-              job={current()}
-              canMutate={!!writableActiveGraphTarget(graph())}
-            />
+            <>
+              <JobPublishStatus job={current()} />
+              <TaskRecoveryStatus
+                job={current()}
+                canMutate={!!writableActiveGraphTarget(graph())}
+              />
+            </>
           )}
         </Show>
       }

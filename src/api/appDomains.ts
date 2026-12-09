@@ -4,6 +4,9 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 /** Feature flag that gates app domains end to end (DITTO-3548). */
 export const APP_CUSTOM_DOMAINS_FLAG = "app_custom_domains"
 
+/** Feature flag that gates unified Sites/Artifacts domains and multi-file publishing. */
+export const UNIFIED_SITE_PUBLISHING_FLAG = "unified_site_publishing"
+
 export const AppDomainRecordSchema = z.object({
   type: z.enum(["CNAME", "TXT"]),
   name: z.string(),
@@ -39,6 +42,9 @@ export const AppDomainSchema = z.object({
   id: z.string(),
   hostname: z.string(),
   kind: z.enum(["platform", "custom"]),
+  targetKind: z.enum(["site", "artifact", "static_bundle"]).optional(),
+  targetArtifactId: z.string().optional(),
+  targetBundleId: z.string().optional(),
   status: z.enum(["pending", "provisioning", "active"]),
   url: z.string(),
   lastError: z.string().optional(),
@@ -71,18 +77,52 @@ export type CloudflareApplyResponse = z.infer<
   typeof CloudflareApplyResponseSchema
 >
 
-/** Identifies one published app the way the redeploy route does. */
-export interface AppDomainTarget {
+/** Identifies one published Site (app project) under the unified domain model. */
+export interface SiteAppDomainTarget {
+  kind?: "site"
   userId: string
   projectDir: string
   kgID: string
 }
 
+/** Identifies one published Artifact under the unified domain model. */
+export interface ArtifactAppDomainTarget {
+  kind: "artifact"
+  userId: string
+  artifactId: string
+  agentId?: string
+  kgID: string
+}
+
+/** Identifies one published Site (app project) or Artifact under the unified domain model. */
+export type AppDomainTarget = SiteAppDomainTarget | ArtifactAppDomainTarget
+
+export function appDomainTargetKey(target: AppDomainTarget): string {
+  if (target.kind === "artifact") {
+    return `artifact:${target.userId}:${target.kgID}:${target.agentId ?? "main"}:${target.artifactId}`
+  }
+  return `site:${target.userId}:${target.kgID}:${target.projectDir}`
+}
+
 export function appDomainsPath(target: AppDomainTarget, suffix = ""): string {
+  if (target.kind === "artifact") {
+    const agent = encodeURIComponent(target.agentId || "main")
+    return `/api/v2/users/${encodeURIComponent(target.userId)}/artifacts/${encodeURIComponent(target.artifactId)}/domains${suffix}?kg=${encodeURIComponent(target.kgID)}&agentId=${agent}`
+  }
   return `/api/v2/users/${encodeURIComponent(target.userId)}/agent/apps/${encodeURIComponent(target.projectDir)}/domains${suffix}?kg=${encodeURIComponent(target.kgID)}`
 }
 
 export function appDomainsQueryKey(target: AppDomainTarget) {
+  if (target.kind === "artifact") {
+    return [
+      "app-domains",
+      "artifact",
+      target.userId,
+      target.kgID,
+      target.agentId ?? "main",
+      target.artifactId,
+    ] as const
+  }
   return ["app-domains", target.userId, target.kgID, target.projectDir] as const
 }
 

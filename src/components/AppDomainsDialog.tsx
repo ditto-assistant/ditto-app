@@ -18,6 +18,7 @@ import {
   type AppDomainRecord,
   appDomainsQueryKey,
   type AppDomainTarget,
+  appDomainTargetKey,
   applyCloudflareDomainDNS,
   checkAppDomain,
   listAppDomains,
@@ -144,9 +145,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
       const loaded = data()
       return {
         open: props.open,
-        key: target
-          ? `${target.userId}:${target.kgID}:${target.projectDir}`
-          : "",
+        key: target ? appDomainTargetKey(target) : "",
         ready: loaded !== undefined,
         hasPlatform:
           loaded?.domains.some((d) => d.kind === "platform") ?? false,

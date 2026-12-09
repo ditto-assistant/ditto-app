@@ -26,6 +26,7 @@ import {
   Eye,
   FileText,
   FolderOpen,
+  Globe,
   Loader2,
   Pencil,
   WandSparkles,
@@ -39,8 +40,12 @@ import type {
 import { readAgentArtifact } from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
 import type { ShareVisibility } from "@/api/artifactShares"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import {
+  FLAG_DOCX_ARTIFACTS,
+  FLAG_UNIFIED_SITE_PUBLISHING,
+} from "@/api/features"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
@@ -99,7 +104,11 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
-import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import { useUser } from "@/hooks/useUser"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
@@ -148,6 +157,7 @@ import type { JSX } from "@solidjs/web"
 
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+const AppDomainsDialog = lazy(() => import("@/components/AppDomainsDialog"))
 export const DOCUMENT_AUTOSAVE_DELAY_MS = 800
 const artifactImageURLCacheKey = (
   kgID: string,
@@ -211,6 +221,8 @@ export default function FilePreview(props: {
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
+  const [domainsTarget, setDomainsTarget] =
+    createSignal<AppDomainTarget | null>(null)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
   const [assistantPrompt, setAssistantPrompt] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
@@ -293,6 +305,20 @@ export default function FilePreview(props: {
   const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const appCustomDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
+  const canManageArtifactDomains = createMemo(() => {
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return false
+    if (!writableActiveGraphTarget(activeGraph())) return false
+    if (!appCustomDomainsEnabled() || !unifiedSitePublishingEnabled()) {
+      return false
+    }
+    const kind = displayKind()
+    return kind === "html" || kind === "markdown"
+  })
   const allAgentIds = () => sessions().map((session) => session.id)
 
   const readQuery = useAgentArtifactRead(
@@ -2285,6 +2311,33 @@ export default function FilePreview(props: {
                 <T>Share</T>
               </span>
             </button>
+            <Show when={canManageArtifactDomains()}>
+              <button
+                type="button"
+                class="preview-ribbon-action preview-secondary"
+                data-testid="artifact-domains-button"
+                onClick={() => {
+                  const file = artifact()
+                  const uid = authUser()?.uid
+                  const kg = activeKgID()
+                  if (!file || !uid || kg === undefined) return
+                  setActionsOpen(false)
+                  setShareOpen(false)
+                  setDomainsTarget({
+                    kind: "artifact",
+                    userId: uid,
+                    artifactId: file.id,
+                    agentId: file.agentId,
+                    kgID: kg,
+                  })
+                }}
+              >
+                <Globe class="h-3.5 w-3.5" />
+                <span>
+                  <T>Domains</T>
+                </span>
+              </button>
+            </Show>
             <Show when={displayKind() !== "markdown"}>
               <button
                 type="button"
@@ -2882,6 +2935,20 @@ export default function FilePreview(props: {
             }}
           />
         )}
+      </Show>
+
+      <Show when={domainsTarget() !== null}>
+        <Loading>
+          <AppDomainsDialog
+            open={domainsTarget() !== null}
+            target={domainsTarget()}
+            projectName={title()}
+            onClose={() => {
+              setDomainsTarget(null)
+              restoreDialogFocus()
+            }}
+          />
+        </Loading>
       </Show>
 
       <ArtifactDetailsDialog

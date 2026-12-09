@@ -21,6 +21,50 @@ export const AgentJobStatusSchema = z.enum([
 ])
 export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
 
+export const JobPublishLiveItemSchema = z.object({
+  targetKind: z.string(),
+  hostname: z.string().optional(),
+  url: z.string(),
+  bundleId: z.string().optional(),
+  artifactId: z.string().optional(),
+  shareId: z.string().optional(),
+  fileCount: z.number().optional(),
+})
+export type JobPublishLiveItem = z.infer<typeof JobPublishLiveItemSchema>
+
+export const JobPublishStagedItemSchema = z.object({
+  bundleId: z.string(),
+  projectDir: z.string(),
+  title: z.string().optional(),
+  entrypoint: z.string(),
+  fileCount: z.number(),
+  totalBytes: z.number(),
+  status: z.string(),
+})
+export type JobPublishStagedItem = z.infer<typeof JobPublishStagedItemSchema>
+
+export const JobPublishPendingItemSchema = z.object({
+  approvalId: z.string(),
+  toolName: z.string(),
+  status: z.string(),
+  summary: z.string().optional(),
+  hostname: z.string().optional(),
+  subdomain: z.string().optional(),
+  createdAt: z.string(),
+})
+export type JobPublishPendingItem = z.infer<typeof JobPublishPendingItemSchema>
+
+export const JobPublishSummarySchema = z.object({
+  state: z.enum(["live", "pending_approval", "staged", "partial", "none"]),
+  summary: z.string(),
+  live: z.array(JobPublishLiveItemSchema).default([]),
+  staged: z.array(JobPublishStagedItemSchema).default([]),
+  pendingApprovals: z.array(JobPublishPendingItemSchema).default([]),
+  rejectedCount: z.number().optional(),
+  failedCount: z.number().optional(),
+})
+export type JobPublishSummary = z.infer<typeof JobPublishSummarySchema>
+
 export const AgentJobSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -123,6 +167,7 @@ export const AgentJobSchema = z.object({
   firstEventAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   updatedAt: z.string(),
+  publishSummary: JobPublishSummarySchema.nullish(),
 })
 export type AgentJob = z.infer<typeof AgentJobSchema>
 
