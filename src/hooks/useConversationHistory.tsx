@@ -3096,6 +3096,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // removal must reach that same row even if the active graph has changed
   // since, or the caller names the send's target graph.
   const sendingRowGraphs = new Map<string, string>()
+  const adoptedSendingRowIDs = new Map<string, string>()
 
   const addSendingCommandMessage = (
     input: PromptV2Content[],
@@ -3106,6 +3107,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!clientMessageID) return ""
     rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
+    adoptedSendingRowIDs.delete(clientMessageID)
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
       input,
@@ -3124,7 +3126,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const sendingGraph = sendingClientMessageID
       ? sendingRowGraphs.get(sendingClientMessageID)
       : undefined
-    if (sendingClientMessageID) sendingRowGraphs.delete(sendingClientMessageID)
+    if (sendingClientMessageID) {
+      sendingRowGraphs.delete(sendingClientMessageID)
+      adoptedSendingRowIDs.delete(sendingClientMessageID)
+    }
     return writeCommandMessage(
       `remote-${turnID}`,
       input,
@@ -3144,11 +3149,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ): void => {
     if (!clientMessageID) return
     const drawnIn = sendingRowGraphs.get(clientMessageID)
+    const adoptedID = adoptedSendingRowIDs.get(clientMessageID)
     sendingRowGraphs.delete(clientMessageID)
+    adoptedSendingRowIDs.delete(clientMessageID)
     discardCommandRow(
       sessionId,
       drawnIn ?? graphID,
-      sendingCommandMessageID(clientMessageID)
+      adoptedID ?? sendingCommandMessageID(clientMessageID)
     )
   }
 
@@ -3171,11 +3178,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       .get(commandScopeKey)
       ?.find((message) => message.id === sendingID)
     if (!existing) return false
+    const adoptedID = `remote-${turnID}`
     // Keep sendingRowGraphs[clientMessageID] intact until the delayed
     // addCommandMessage ack (or discardSendingCommandMessage) consumes it so a
     // graph switch between stream.start and command.ack still targets drawnGraph.
+    adoptedSendingRowIDs.set(clientMessageID, adoptedID)
     writeCommandMessage(
-      `remote-${turnID}`,
+      adoptedID,
       existing.input ?? [],
       sessionId,
       {

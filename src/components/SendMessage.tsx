@@ -1287,12 +1287,14 @@ export default function SendMessage(props: SendMessageProps) {
   }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
-  let submitEntryInFlight = false
+  let activeSubmitEntryCount = 0
+  let guardedSubmitEntryCount = 0
   const [submitLocked, setSubmitLocked] = createSignal(false)
   let unconfirmedResendKey: {
     scope: string
     revision: ComposerRevision
     clientMessageID: string
+    disposeWatch?: () => void
   } | null = null
   let submitCancelled = false
   let pendingGenUIAction: A2UIClientAction | undefined
@@ -1498,7 +1500,7 @@ export default function SendMessage(props: SendMessageProps) {
   // composition (Gboard), do not treat the stale DOM text as an unsent draft.
   const currentComposerMessage = () => {
     if (
-      (singleSendGuardEnabled() || submitEntryInFlight) &&
+      (singleSendGuardEnabled() || guardedSubmitEntryCount > 0) &&
       composerField.hasHeldClear()
     ) {
       return ""
@@ -6056,20 +6058,28 @@ export default function SendMessage(props: SendMessageProps) {
     // the card waits; this holds for every other composer too.
     const consentHeld = consentHold()
     if (consentHeld) return consentHeld
-    const singleSendGuard = singleSendGuardEnabled() || submitEntryInFlight
-    if (singleSendGuard && (submitEntryInFlight || submitInFlight)) {
+    const flagOnAtEntry = singleSendGuardEnabled()
+    if (
+      guardedSubmitEntryCount > 0 ||
+      (flagOnAtEntry && (activeSubmitEntryCount > 0 || submitInFlight))
+    ) {
       return { status: "blocked", reason: "A message is already being sent." }
     }
+    const singleSendGuard = flagOnAtEntry
+    activeSubmitEntryCount += 1
     if (singleSendGuard) {
-      submitEntryInFlight = true
+      guardedSubmitEntryCount += 1
       setSubmitLocked(true)
     }
     try {
       return await runHandleSubmit(options, singleSendGuard)
     } finally {
+      activeSubmitEntryCount = Math.max(0, activeSubmitEntryCount - 1)
       if (singleSendGuard) {
-        submitEntryInFlight = false
-        setSubmitLocked(false)
+        guardedSubmitEntryCount = Math.max(0, guardedSubmitEntryCount - 1)
+        if (guardedSubmitEntryCount === 0) {
+          setSubmitLocked(false)
+        }
       }
     }
   }
@@ -6486,6 +6496,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Client idempotency key for the active interactive submission; kept in
     // outer scope so the unknown-outcome catch path can bind it for resend.
     let submittedClientMessageID = ""
+    let reusedUnconfirmedResend = false
     // Frames the server sends about this turn, which prove it accepted the
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
@@ -7209,9 +7220,11 @@ export default function SendMessage(props: SendMessageProps) {
         // socket bridge suppresses only them. Without it, a rapidly-queued
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
-        // When resending an unchanged draft restored after an unconfirmed send,
-        // reuse the original clientMessageID so backend idempotency deduplicates
-        // it if the first attempt landed on the server.
+        // When resending an unchanged draft restored after an unconfirmed send
+        // within TURN_RECONCILE_MS, reuse the original clientMessageID once so
+        // backend EnqueueAgentChatMessage deduplicates while the first row is
+        // still queued, and dispose the earlier late-acceptance watch so it
+        // cannot match the resend's frames or apply an earlier held Stop.
         const matchingUnconfirmedResend =
           singleSendGuard &&
           !messageEdit &&
@@ -7225,6 +7238,10 @@ export default function SendMessage(props: SendMessageProps) {
             ? unconfirmedResendKey
             : null
         unconfirmedResendKey = null
+        if (matchingUnconfirmedResend) {
+          reusedUnconfirmedResend = true
+          matchingUnconfirmedResend.disposeWatch?.()
+        }
         const interactiveClientMessageID =
           matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
         submittedClientMessageID = interactiveClientMessageID
@@ -8113,8 +8130,13 @@ export default function SendMessage(props: SendMessageProps) {
           const restoredRevision = restored ? observeComposerRevision() : null
           const resendClientMessageID = submittedClientMessageID
           let createdResendKey: typeof unconfirmedResendKey = null
+          // Only arm one idempotent resend per original attempt (while the
+          // first row may still be queued); never re-arm on a resend that
+          // already reused the key so a non-queued backend conflict cannot trap
+          // the user in a repeated "Couldn't confirm" loop.
           if (
             singleSendGuard &&
+            !reusedUnconfirmedResend &&
             restored &&
             restoredRevision &&
             resendClientMessageID
@@ -8146,6 +8168,9 @@ export default function SendMessage(props: SendMessageProps) {
           const watch = turnAcceptance
           if (watch) {
             keepAcceptanceWatch = true
+            if (createdResendKey) {
+              createdResendKey.disposeWatch = disposeAcceptanceWatch
+            }
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
               const lateTerminal = Boolean(
@@ -8160,8 +8185,9 @@ export default function SendMessage(props: SendMessageProps) {
                 (guardEnabledAtDispatch && watch.accepted()?.terminal)
               )
               disposeAcceptanceWatch()
+              // Expire this resend key once the reconcile window ends (whether
+              // confirmed late or timed out) so stale keys cannot loop.
               if (
-                (late || !sameSubmissionAccount()) &&
                 createdResendKey !== null &&
                 unconfirmedResendKey === createdResendKey
               ) {
@@ -8312,6 +8338,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Cleanup blob URLs when component unmounts
   onCleanup(() => {
+    unconfirmedResendKey?.disposeWatch?.()
     unconfirmedResendKey = null
     blobUrlsRef.forEach((url) => {
       URL.revokeObjectURL(url)
@@ -8547,7 +8574,7 @@ export default function SendMessage(props: SendMessageProps) {
   const enqueueAside = createAsideQueue({
     isBusy: () =>
       submitInFlight ||
-      submitEntryInFlight ||
+      guardedSubmitEntryCount > 0 ||
       !!editingMessage() ||
       (!canUseThreadQueue() && isWaitingForResponse()),
   })

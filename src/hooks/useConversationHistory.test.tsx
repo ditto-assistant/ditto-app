@@ -8361,4 +8361,32 @@ describe("composer_single_send_guard (first-send reply rendering)", () => {
         .map((m) => m.id)
     ).toEqual([`remote-${turnID}`])
   })
+
+  it("discards an adopted sending row when send cleanup runs after stream.start adoption", async () => {
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-adopt-discard-1"
+    const turnID = "turn-adopt-discard-1"
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Will be discarded after adoption" }],
+      "main",
+      cmid
+    )
+    flush()
+    expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
+      true
+    )
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+
+    get().discardSendingCommandMessage("main", "", cmid)
+    flush()
+    expect(get().messages()).toEqual([])
+  })
 })
