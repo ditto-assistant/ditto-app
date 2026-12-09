@@ -260,15 +260,12 @@ describe("Gmail send-draft approval card", () => {
     })
     flush()
 
-    // While unsaved edits exist, Send is disabled and Cmd+Enter never sends.
+    // While unsaved edits exist, Send is disabled and Save draft is enabled.
     const sendBtn = screen.getByRole("button", { name: /^send$/i })
     expect(sendBtn).toBeDisabled()
-    fireEvent.keyDown(
-      view.container.querySelector('[data-tool-approval-kind="email"]')!,
-      { key: "Enter", metaKey: true }
-    )
-    flush()
-    expect(mocks.approve).not.toHaveBeenCalled()
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).not.toBeNull()
 
     // Save draft calls edit-draft (GMAIL_UPDATE_DRAFT) and never approves/sends.
     const saveBtn = screen.getByRole("button", { name: /save draft/i })
@@ -318,8 +315,96 @@ describe("Gmail send-draft approval card", () => {
     fireEvent.click(screen.getByRole("button", { name: /save draft/i }))
     flush()
 
-    await screen.findByText(/Ditto couldn't load this Gmail draft/i)
+    await screen.findByText(/your edits weren't saved/i)
     expect(screen.getByLabelText("Subject")).toHaveValue("Edited Subject")
+    expect(mocks.approve).not.toHaveBeenCalled()
+  })
+
+  it("handles rejected draft-save promises, locks fields while saving, and fences sibling cards", async () => {
+    mocks.get.mockResolvedValue({
+      ok: gmailDraftResponse("pending"),
+      err: undefined,
+    })
+    let rejectSave!: (reason?: unknown) => void
+    mocks.editDraft.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject
+        })
+    )
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(featuresQueryKey("u1"), {
+      features: { [FLAG_GMAIL_SEND_DRAFT_REVIEW]: true },
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ComposioActionApprovalCard proposal={draftEnvelope()} />
+        <ComposioActionApprovalCard proposal={draftEnvelope()} />
+      </QueryClientProvider>
+    ))
+
+    const subjects = await screen.findAllByLabelText("Subject")
+    expect(subjects).toHaveLength(2)
+
+    fireEvent.input(subjects[0]!, {
+      target: { value: "In-Flight Subject" },
+    })
+    flush()
+
+    const saveButtons = screen.getAllByRole("button", { name: /save draft/i })
+    fireEvent.click(saveButtons[0]!)
+    flush()
+
+    // While the save is in flight, fields lock (no editable subject input) and
+    // neither card can approve/send.
+    await waitFor(() => expect(mocks.editDraft).toHaveBeenCalledTimes(1))
+    expect(screen.queryAllByLabelText("Subject")).toHaveLength(0)
+    for (const btn of screen.getAllByRole("button", { name: /^send$/i })) {
+      expect(btn).toBeDisabled()
+    }
+
+    rejectSave(new Error("network down"))
+    const errors = await screen.findAllByText(
+      /Couldn't update this draft\. Your changes are kept/i
+    )
+    expect(errors.length).toBeGreaterThan(0)
+    expect(mocks.approve).not.toHaveBeenCalled()
+    expect(screen.getAllByLabelText("Subject")[0]).toHaveValue(
+      "In-Flight Subject"
+    )
+  })
+
+  it("routes Cmd+Enter with unsaved edits to save draft and never sends", async () => {
+    mocks.get.mockResolvedValue({
+      ok: gmailDraftResponse("pending"),
+      err: undefined,
+    })
+    mocks.editDraft.mockResolvedValue({
+      ok: gmailDraftResponse("pending", { subject: "Saved via Shortcut" }),
+      err: undefined,
+    })
+
+    mount(draftEnvelope(), true)
+    const subjectInput = await screen.findByLabelText("Subject")
+    fireEvent.input(subjectInput, {
+      target: { value: "Saved via Shortcut" },
+    })
+    flush()
+
+    fireEvent.keyDown(subjectInput, { key: "Enter", metaKey: true })
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.editDraft).toHaveBeenCalledWith("u1", ID, {
+        subject: "Saved via Shortcut",
+      })
+    )
+    await screen.findByText(
+      /Draft updated\. Review and click Send to approve\./
+    )
     expect(mocks.approve).not.toHaveBeenCalled()
   })
 

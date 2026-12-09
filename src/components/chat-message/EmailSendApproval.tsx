@@ -130,6 +130,7 @@ export const EmailSendApproval: Component<{
   const app = () => appName(resolvedProvider())
   const editable = (field: string) =>
     props.state() === "pending" &&
+    !props.savingDraft?.() &&
     !!p()?.editable &&
     !!p()?.editableFields?.includes(field)
   const anyEditable = () =>
@@ -160,11 +161,13 @@ export const EmailSendApproval: Component<{
   )
   const bodyEditable = () => editable("body") && htmlInPlace()
   // May the field still change, versus whose value the card shows. While
-  // Sending, the fields lock but keep showing what was submitted: drawing
-  // the server's original there would show a different email than the one
-  // being sent, until the outcome arrives with the sent values.
+  // Sending or saving a draft, the fields lock but keep showing what was
+  // submitted: drawing the server's original there would show a different
+  // email than the one being sent or saved, until the response arrives.
   const shows = (field: string) =>
-    (props.state() === "pending" || props.state() === "approving") &&
+    (props.state() === "pending" ||
+      props.state() === "approving" ||
+      !!props.savingDraft?.()) &&
     !!p()?.editable &&
     !!p()?.editableFields?.includes(field)
 
@@ -300,7 +303,7 @@ export const EmailSendApproval: Component<{
       return "recipient"
     return undefined
   }
-  const editBeforeSend = () => !!p()?.editBeforeSend
+  const editBeforeSend = () => !!p()?.editBeforeSend && !!props.onSaveDraft
   const canSend = (draft?: EmailDraft) =>
     props.state() === "pending" &&
     !!p() &&
@@ -313,7 +316,6 @@ export const EmailSendApproval: Component<{
     props.state() === "pending" &&
     !!p() &&
     editBeforeSend() &&
-    !!props.onSaveDraft &&
     edited() &&
     !props.refused?.() &&
     !blocked() &&
@@ -482,7 +484,10 @@ export const EmailSendApproval: Component<{
     if (isComposingKey(event)) return
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
-      if (editBeforeSend() && edited()) return
+      if (editBeforeSend() && edited()) {
+        saveDraft()
+        return
+      }
       send()
     }
   }
@@ -1066,8 +1071,11 @@ export const EmailSendApproval: Component<{
                           <span aria-hidden="true">·</span>
                           <button
                             type="button"
-                            class="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6"
-                            onClick={() => writeDraft({})}
+                            disabled={busy()}
+                            class="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:min-h-6"
+                            onClick={() => {
+                              if (!busy()) writeDraft({})
+                            }}
                           >
                             <T>Undo changes</T>
                           </button>

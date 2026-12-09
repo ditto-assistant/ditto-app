@@ -49,7 +49,11 @@ import {
   emailSendConfirmed,
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
-import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import {
+  draftSaveRefusalText,
+  sendEditRefusalText,
+  TERMINAL_EDIT_REFUSALS,
+} from "./sendEditErrors"
 import {
   CHAT_SEND_APPS,
   type TelegramCardState as SendCardState,
@@ -157,7 +161,7 @@ export const composioActionProposalQueryKey = (
  * first request was still out, so it could send a second decision.
  */
 const [inFlightDecisions, setInFlightDecisions] = createSignal<
-  Readonly<Record<string, "approve" | "deny">>
+  Readonly<Record<string, "approve" | "deny" | "save_draft">>
 >({})
 
 const inFlightKey = (userId: string, proposalId: string) =>
@@ -322,7 +326,8 @@ export const ComposioActionApprovalCard: Component<{
     const local = override()
     if (local) return local
     const shared = inFlight()
-    if (shared) return shared === "approve" ? "approving" : "denying"
+    if (shared === "approve") return "approving"
+    if (shared === "deny") return "denying"
     const rawHydratedStatus = hydratedState()?.status
     const normalizedHydratedStatus =
       rawHydratedStatus === "rejected"
@@ -622,11 +627,25 @@ export const ComposioActionApprovalCard: Component<{
         : undefined
     )
   }
+  const isSavingDraft = () => savingDraft() || inFlight() === "save_draft"
   const sendEmail = (draft: EmailDraft) => {
     const p = emailPresentation()
     if (!p) return
     if (p.editBeforeSend) {
-      // Two-step draft review: edits must be saved first; approve sends with no inline edits.
+      // Two-step draft review: never send the saved draft while local edits are unsaved.
+      const pendingEdits = p.editable
+        ? emailEdits(p, draft, p.editableFields ?? [])
+        : {}
+      if (Object.keys(pendingEdits).length > 0) {
+        setEditError(
+          t(
+            msg(
+              "Save your changes to the draft first, then approve sending it."
+            )
+          )
+        )
+        return
+      }
       void runDecision("approve")
       return
     }
@@ -641,19 +660,33 @@ export const ComposioActionApprovalCard: Component<{
     if (!userId || !p || !p.editBeforeSend || !p.editable) return
     const proposalId = spec().proposalId
     const flightKey = inFlightKey(userId, proposalId)
-    if (savingDraft() || inFlightDecisions()[flightKey]) return
+    const active = inFlightDecisions()[flightKey]
+    if (savingDraft() || active) {
+      if (active && active !== "save_draft") {
+        setEditError(
+          t(msg("Another action is already in progress for this draft."))
+        )
+      }
+      return
+    }
     const edits = emailEdits(p, draft, p.editableFields ?? [])
     if (Object.keys(edits).length === 0) return
     setEditError("")
     setDraftSavedMessage("")
     setSavingDraft(true)
+    setInFlightDecisions((current) => ({
+      ...current,
+      [flightKey]: "save_draft",
+    }))
+    let failed = false
     try {
       const response = await editComposioActionDraft(userId, proposalId, edits)
       if (response.err) {
+        failed = true
         const code = getErrorCode(response.err)
         setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
         setEditError(
-          sendEditRefusalText(t, code) ??
+          draftSaveRefusalText(t, code) ??
             t(
               msg(
                 "Couldn't update this draft. Your changes are kept. Try again."
@@ -669,8 +702,22 @@ export const ComposioActionApprovalCard: Component<{
       setDraftSavedMessage(
         t(msg("Draft updated. Review and click Send to approve."))
       )
+    } catch {
+      failed = true
+      setEditError(
+        t(msg("Couldn't update this draft. Your changes are kept. Try again."))
+      )
     } finally {
+      setInFlightDecisions((current) => {
+        if (current[flightKey] !== "save_draft") return current
+        const rest = { ...current }
+        delete rest[flightKey]
+        return rest
+      })
       setSavingDraft(false)
+    }
+    if (failed) {
+      void serverQuery.refetch()
     }
   }
   const sendError = () =>
@@ -838,7 +885,7 @@ export const ComposioActionApprovalCard: Component<{
           }
           onSend={sendEmail}
           onSaveDraft={(draft) => void saveEmailDraft(draft)}
-          savingDraft={savingDraft}
+          savingDraft={isSavingDraft}
           draftSavedMessage={draftSavedMessage}
           onDiscard={() => void runDecision("deny")}
           onReload={() => void serverQuery.refetch()}
