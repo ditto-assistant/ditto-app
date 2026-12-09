@@ -12977,6 +12977,77 @@ describe("SendMessage", () => {
             "Acked then terminal prompt"
           )
         })
+
+        it("preserves held Stop handling when an already-acked nonterminal turn throws post-ack (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Acked nonterminal stop prompt")
+          let clientMessageID = ""
+          let resolveSubmit!: (value: unknown) => void
+          mockSocketExecuteCommand.mockImplementation(
+            (command: { name: string; payload: Record<string, unknown> }) => {
+              if (command.name === "turn.submit") {
+                clientMessageID = String(command.payload.clientMessageID)
+                return new Promise((resolve) => {
+                  resolveSubmit = resolve
+                })
+              }
+              return Promise.resolve({
+                type: "command.ack",
+                data: {
+                  turnID: String(command.payload.turnID),
+                  messageID: String(command.payload.turnID),
+                  disposition: "canceled",
+                  revision: 2,
+                  message: queueRow({
+                    id: String(command.payload.turnID),
+                    messageID: String(command.payload.turnID),
+                    status: "canceled",
+                  }),
+                },
+              })
+            }
+          )
+          mockAddCommandMessage.mockImplementationOnce(() => {
+            throw new Error("post-ack UI throw before stream finished")
+          })
+          try {
+            renderSendMessage()
+            fireEvent.click(screen.getByLabelText("Send message"))
+            await waitFor(() => expect(clientMessageID).not.toBe(""))
+
+            fireEvent.click(await screen.findByLabelText("Stop generation"))
+            resolveSubmit({
+              type: "command.ack",
+              data: {
+                turnID: "turn-acked-stop-1",
+                messageID: "turn-acked-stop-1",
+                disposition: "starting",
+                message: queueRow({
+                  id: "turn-acked-stop-1",
+                  messageID: "turn-acked-stop-1",
+                  clientMessageID,
+                  status: "running",
+                  content: "Acked nonterminal stop prompt",
+                }),
+              },
+            })
+
+            await waitFor(() =>
+              expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  name: "turn.cancel",
+                  payload: { turnID: "turn-acked-stop-1" },
+                })
+              )
+            )
+            expect(mockSetMessage).not.toHaveBeenCalledWith(
+              "Acked nonterminal stop prompt"
+            )
+          } finally {
+            mockSocketExecuteCommand.mockReset()
+          }
+        })
       })
     })
 

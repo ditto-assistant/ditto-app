@@ -214,7 +214,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   >(null)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
-  const [userClearedDraft, setUserClearedDraft] = createSignal(false)
+  const [clearedDraftPrompt, setClearedDraftPrompt] = createSignal<
+    string | null
+  >(null)
   // Pending attachments — hoisted from SendMessage so they survive a composer
   // remount (see ComposeContextType.images).
   const [images, setImages] = createSignal<Array<string | File>>([])
@@ -261,7 +263,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
-        setUserClearedDraft(false)
+        setClearedDraftPrompt(null)
         setImages([])
         setDocuments([])
         setAudios([])
@@ -294,7 +296,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
-        setUserClearedDraft(false)
+        setClearedDraftPrompt(null)
         // Re-apply for the scope we just switched to even if its resolved draft
         // is byte-identical to the one last applied for the previous scope.
         lastAppliedHydration = null
@@ -322,11 +324,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       lastAppliedHydration = identity
       untrack(() => {
         const message = accountChanged || scopeChanged ? "" : localMessage()
+        const clearedPrompt =
+          !accountChanged && !scopeChanged ? clearedDraftPrompt() : null
+        const suppressedClearedDraft =
+          finishedStreamDraftGuardEnabled() &&
+          clearedPrompt !== null &&
+          resolved.prompt === clearedPrompt
         const typed =
           !accountChanged &&
           !scopeChanged &&
-          (userHasTyped() ||
-            (finishedStreamDraftGuardEnabled() && userClearedDraft()))
+          (userHasTyped() || suppressedClearedDraft)
         const editing = !accountChanged && !scopeChanged && editingMessage()
         if (
           initialHydration &&
@@ -400,6 +407,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           return
         }
         if (message === resolved.prompt) return
+        if (resolved.prompt !== "") setClearedDraftPrompt(null)
         setLocalMessage(resolved.prompt)
       })
     }
@@ -412,13 +420,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const setMessage = (msg: string) => {
     flush()
     // Mark that user has typed - prevents draft from overwriting. Also record
-    // when a non-empty hydrated draft is cleared (for example on send) before
-    // checking the feature flag, so late flag resolution still suppresses a
-    // subsequent stale hydration.
-    if (msg !== "" && !userHasTyped()) {
-      setUserHasTyped(true)
-    } else if (msg === "" && localMessage() !== "" && !userClearedDraft()) {
-      setUserClearedDraft(true)
+    // the exact prompt cleared from a non-empty hydrated draft (for example on
+    // send) before checking the feature flag, so late flag resolution still
+    // suppresses stale rehydration of that cleared draft without blocking a
+    // distinct new draft later in the same scope.
+    if (msg !== "") {
+      if (!userHasTyped()) setUserHasTyped(true)
+      if (clearedDraftPrompt() !== null) setClearedDraftPrompt(null)
+    } else {
+      const previous = localMessage()
+      if (previous !== "") setClearedDraftPrompt(previous)
     }
     setLocalMessage(msg)
     // Edit text is transactional UI state, not the thread's ordinary draft.

@@ -235,6 +235,26 @@ describe("watchTurnAcceptance", () => {
       terminal: true,
       terminalOutcome: "canceled",
     })
+
+    // A later stale completed snapshot must not overwrite canceled.
+    emit({
+      type: "queue.messages.snapshot",
+      data: {
+        items: [
+          {
+            type: "message",
+            clientMessageID: "cmid-outer",
+            id: "turn-outer-1",
+            status: "completed",
+          },
+        ],
+      },
+    })
+    expect(watch.accepted()).toEqual({
+      turnID: "turn-outer-1",
+      terminal: true,
+      terminalOutcome: "canceled",
+    })
     watch.dispose()
   })
 

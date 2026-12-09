@@ -7674,6 +7674,8 @@ export default function SendMessage(props: SendMessageProps) {
           !messageEditDeleted &&
           sameSubmissionAccount() &&
           guardEnabledAtDispatch &&
+          !ownedSubmission.acked &&
+          turnAcceptance?.accepted() == null &&
           (ownedSubmission.pairFinalized || ownedSubmission.streamOpened)
         ) {
           // The server accepted the prompt (opened the reply stream or already

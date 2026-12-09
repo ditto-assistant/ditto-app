@@ -490,6 +490,25 @@ describe("Ditto composer draft durability", () => {
     flush()
 
     expect(compose().message()).toBe("")
+
+    // A genuinely new distinct draft from another device in the same scope
+    // must still hydrate after the cleared draft was suppressed.
+    server = {
+      isPending: false,
+      data: { prompt: "brand new draft from desktop", updatedAt: 3000 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "brand new draft from desktop",
+        updatedAt: 3000,
+      }
+    )
+    await waitFor(() =>
+      expect(compose().message()).toBe("brand new draft from desktop")
+    )
   })
 
   it("still suppresses stale rehydration when the feature flag resolves after a hydrated draft was cleared", async () => {

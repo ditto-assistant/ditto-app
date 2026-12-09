@@ -136,7 +136,10 @@ export function watchTurnAcceptance(
         acceptance.terminalOutcome === "failed" ||
         next.terminalOutcome === "failed"
           ? "failed"
-          : (next.terminalOutcome ?? acceptance.terminalOutcome)
+          : acceptance.terminalOutcome === "canceled" ||
+              next.terminalOutcome === "canceled"
+            ? "canceled"
+            : (next.terminalOutcome ?? acceptance.terminalOutcome)
       acceptance = terminal
         ? {
             turnID,
