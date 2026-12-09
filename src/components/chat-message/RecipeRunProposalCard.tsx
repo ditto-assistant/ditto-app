@@ -271,7 +271,7 @@ export const RecipeRunProposalCard: Component<{
               revertDismissal(res.err)
               return
             }
-            if (res.ok?.status === "started") {
+            if (RECIPE_RUN_STARTED_STATUSES.has(res.ok?.status ?? "")) {
               runCardDecisions.set(decisionKey, { status: "started" })
               setRunCardDecisionsVersion((v) => v + 1)
               setState("started")

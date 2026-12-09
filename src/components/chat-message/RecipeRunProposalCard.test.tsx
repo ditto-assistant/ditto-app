@@ -533,6 +533,41 @@ describe("RecipeRunProposalCard multi-click and state sync", () => {
     expect(mocks.reportOutcome).toHaveBeenCalledTimes(1)
   })
 
+  it("reconciles to started when dismissal races with an already-applied persisted card", async () => {
+    const qc = new QueryClient()
+    qc.setQueryData(featuresQueryKey("user-1"), {
+      features: { [FLAG_RECIPE_RUN_APPROVAL_NOTICES]: true },
+    })
+    const settled = Promise.withResolvers<void>()
+    mocks.setChatCardStatus.mockImplementationOnce(async () => {
+      queueMicrotask(() => settled.resolve())
+      return { ok: { status: "applied" } }
+    })
+
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <CardChatProvider sessionId={() => "main"}>
+          <CardOutcomeProvider
+            scope={{
+              kind: "recipe_run_proposal",
+              toolCallId: "code:call-dismiss-applied:1",
+            }}
+          >
+            <RecipeRunProposalCard
+              proposal={{ ...proposal, kgId: "" }}
+              toolCallId="code:call-dismiss-applied:1"
+            />
+          </CardOutcomeProvider>
+        </CardChatProvider>
+      </QueryClientProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    await settled.promise
+    expect(await screen.findByText("Run started")).toBeInTheDocument()
+    expect(mocks.reportOutcome).not.toHaveBeenCalled()
+  })
+
   it("renders a superseded proposal as terminal without offering Run now", () => {
     const qc = new QueryClient()
     qc.setQueryData(featuresQueryKey("user-1"), {

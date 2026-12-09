@@ -593,19 +593,28 @@ describe("chatCardState realtime mirroring and history hydration", () => {
       },
     })
 
-    for (const incomingStatus of ["approved", "dismissed"] as const) {
+    for (const incomingStatus of [
+      "approved",
+      "dismissed",
+      "started",
+    ] as const) {
       applyChatCardRealtimeEvent(
         wsEvent({
           cardKey,
           kind: "recipe_run_proposal",
           cardId,
           status: incomingStatus,
-          updatedAt: "2026-12-08T18:12:00.000Z",
+          ...(incomingStatus === "started"
+            ? { runId: "run-late-started" }
+            : { updatedAt: "2026-12-08T18:12:00.000Z" }),
         }),
         UID,
         qc
       )
       expect(hydratedCardState(UID, cardKey)?.status).toBe("applied")
+      if (incomingStatus === "started") {
+        expect(hydratedCardState(UID, cardKey)?.runId).toBe("run-late-started")
+      }
       const feed = qc.getQueryData<{
         pages: Array<{
           items: Array<{
@@ -615,8 +624,11 @@ describe("chatCardState realtime mirroring and history hydration", () => {
       }>(["conversations", UID, "", "main"])
       const patchedEnv = JSON.parse(
         feed!.pages[0].items[0].output[0].toolCallResponse!.output
-      ) as { status: string }
+      ) as { status: string; runId?: string }
       expect(patchedEnv.status).toBe("applied")
+      if (incomingStatus === "started") {
+        expect(patchedEnv.runId).toBe("run-late-started")
+      }
     }
   })
 })

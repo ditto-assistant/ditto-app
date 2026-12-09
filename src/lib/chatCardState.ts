@@ -217,7 +217,7 @@ function normalizeIncomingCardState(
   ) {
     return {
       ...incoming,
-      status: incoming.status === "started" ? "started" : existing.status,
+      status: existing.status,
       runId: incoming.runId || existing.runId,
       recipeId: incoming.recipeId || existing.recipeId,
     }
