@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createChatScrollController } from "@/lib/chat/scrollController"
 import type { Memory } from "@/types/memory"
 import ChatSearchMedia from "./ChatSearchMedia"
 import { requestChatSearch } from "./chatSearchRequest"
@@ -87,36 +88,73 @@ describe("ChatSearchMedia", () => {
     document.body.innerHTML = ""
   })
 
-  it("finds messages in this chat and reveals the one picked", () => {
+  it("finds messages in this chat and reveals the one picked on a column-reverse feed", () => {
     const feed = document.createElement("div")
     feed.className = "messages-scroll-view"
-    feed.innerHTML =
+    const content = document.createElement("div")
+    content.innerHTML =
       '<div data-message-id="p1"><div class="chat-message-row is-user">prompt</div><div class="chat-message-row">reply</div></div>'
+    feed.append(content)
     document.body.append(feed)
-    // The matched prompt is revealed, not the whole (possibly tall) pair.
+
+    // Model a column-reverse feed: scrollTop is 0 at latest and negative above it.
+    let scrollTop = 0
+    const maxScroll = 2400
+    Object.defineProperties(feed, {
+      scrollHeight: { configurable: true, get: () => 3000 },
+      clientHeight: { configurable: true, get: () => 600 },
+      scrollTop: {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => {
+          scrollTop = Math.min(0, Math.max(-maxScroll, value))
+        },
+      },
+    })
+    feed.getBoundingClientRect = () =>
+      ({ top: 48, bottom: 648, height: 600 }) as DOMRect
+    // The matched prompt sits 800px above the feed's top edge at scrollTop 0.
     const row = feed.querySelector<HTMLElement>(".is-user")!
-    feed.getBoundingClientRect = () => ({ top: 48 }) as DOMRect
-    row.getBoundingClientRect = () => ({ top: 348 }) as DOMRect
+    row.getBoundingClientRect = () => {
+      const top = 48 - 800 - scrollTop
+      return { top, bottom: top + 40, height: 40 } as DOMRect
+    }
+    const controller = createChatScrollController(feed, content)
+    window.__dittoChatScrollWrites = {}
     const onReveal = vi.fn()
 
-    render(() => (
-      <ChatSearchMedia threadId="thread-1" onRevealMessage={onReveal} />
-    ))
-    fireEvent.input(
-      screen.getByRole("searchbox", { name: "Search this chat" }),
-      {
-        target: { value: "SEAL" },
-      }
-    )
-    flush()
+    try {
+      render(() => (
+        <ChatSearchMedia threadId="thread-1" onRevealMessage={onReveal} />
+      ))
+      fireEvent.input(
+        screen.getByRole("searchbox", { name: "Search this chat" }),
+        {
+          target: { value: "SEAL" },
+        }
+      )
+      flush()
 
-    expect(screen.getByRole("status")).toHaveTextContent("1 match")
-    const hit = screen.getByRole("button", { name: /seal invoices/i })
-    expect(hit.querySelector("mark")).toHaveTextContent("seal")
-    fireEvent.click(hit)
-    expect(feed.scrollTop).toBe(284)
-    expect(row).toHaveClass("is-search-target")
-    expect(onReveal).toHaveBeenCalled()
+      expect(screen.getByRole("status")).toHaveTextContent("1 match")
+      const hit = screen.getByRole("button", { name: /seal invoices/i })
+      expect(hit.querySelector("mark")).toHaveTextContent("seal")
+      fireEvent.click(hit)
+      // Reveals to negative scrollTop placing row.top at feed.top (48) + 16px margin = 64.
+      expect(feed.scrollTop).toBe(-816)
+      expect(row.getBoundingClientRect().top).toBe(64)
+      expect(window.__dittoChatScrollWrites?.reveal).toBe(1)
+      expect(row).toHaveClass("is-search-target")
+      expect(onReveal).toHaveBeenCalled()
+
+      // Revealing the same match from further up history moves back down toward it.
+      feed.scrollTop = -1600
+      fireEvent.click(hit)
+      expect(feed.scrollTop).toBe(-816)
+      expect(row.getBoundingClientRect().top).toBe(64)
+      expect(window.__dittoChatScrollWrites?.reveal).toBe(2)
+    } finally {
+      controller.dispose()
+    }
   })
 
   it("says so when nothing matches, and offers older messages", () => {
