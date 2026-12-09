@@ -813,10 +813,17 @@ export const revealElement = (
     controller.reveal(target, options)
     return
   }
-  target.scrollIntoView?.({
-    block: options.block ?? "nearest",
-    behavior: options.smooth ? "smooth" : "auto",
-  })
+  const applyInset = options.block === "start" && Boolean(options.insetPx)
+  const prevMarginTop = applyInset ? target.style.scrollMarginTop : ""
+  if (applyInset) target.style.scrollMarginTop = `${options.insetPx}px`
+  try {
+    target.scrollIntoView?.({
+      block: options.block ?? "nearest",
+      behavior: options.smooth ? "smooth" : "auto",
+    })
+  } finally {
+    if (applyInset) target.style.scrollMarginTop = prevMarginTop
+  }
 }
 
 /* ------------------------------------------------------------------------ *
