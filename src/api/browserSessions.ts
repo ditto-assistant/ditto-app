@@ -72,7 +72,15 @@ export async function createBrowserSession(
   )
 }
 
-export const browserViewURL = (path: string) => `${getAPIBaseURL()}${path}`
+export const browserViewURL = (
+  path: string,
+  options?: { mobile?: boolean }
+) => {
+  const base = `${getAPIBaseURL()}${path}`
+  if (!options?.mobile) return base
+  const sep = base.includes("?") ? "&" : "?"
+  return `${base}${sep}mobile=1`
+}
 
 export async function listBrowserTabs(
   scope?: Omit<BrowserSessionScope, "url">
@@ -144,5 +152,120 @@ export async function confirmBrowserAction(token: string) {
     `/api/v5/browser/actions/${encodeURIComponent(token)}/confirm`,
     BrowserActionConfirmationSchema,
     { method: "POST" }
+  )
+}
+
+export const DesktopBrowserOptionSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+})
+export type DesktopBrowserOption = z.infer<typeof DesktopBrowserOptionSchema>
+
+export const DesktopBrowserElementSchema = z.object({
+  ref: z.string(),
+  tag: z.string(),
+  role: z.string(),
+  label: z.string(),
+  href: z.string().optional(),
+  inputType: z.string().optional(),
+  value: z.string().optional(),
+  isSensitive: z.boolean().optional(),
+  isSubmit: z.boolean().optional(),
+  options: z.array(DesktopBrowserOptionSchema).optional(),
+})
+export type DesktopBrowserElement = z.infer<typeof DesktopBrowserElementSchema>
+
+export const DesktopBrowserSnapshotSchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  text: z.string(),
+  textOffset: z.number().default(0),
+  textTotalChars: z.number().default(0),
+  textTruncated: z.boolean().default(false),
+  nextOffset: z.number().optional(),
+  elements: z.array(DesktopBrowserElementSchema).default([]),
+  tabs: z.array(BrowserTabSchema).default([]),
+})
+export type DesktopBrowserSnapshot = z.infer<
+  typeof DesktopBrowserSnapshotSchema
+>
+
+export interface DesktopBrowserActionRequest {
+  action?:
+    | "click"
+    | "type"
+    | "press"
+    | "scroll"
+    | "back"
+    | "forward"
+    | "reload"
+    | "open"
+  ref?: string
+  targetLabel?: string
+  url?: string
+  text?: string
+  key?: string
+  direction?: "up" | "down" | "top" | "bottom"
+  amount?: number
+  clear?: boolean
+  submit?: boolean
+  confirmationToken?: string
+}
+
+export const DesktopBrowserActionDryRunSchema = z.object({
+  action: z.string(),
+  targetLabel: z.string(),
+  description: z.string(),
+})
+export type DesktopBrowserActionDryRun = z.infer<
+  typeof DesktopBrowserActionDryRunSchema
+>
+
+export const DesktopBrowserActionResultSchema = z.object({
+  status: z.enum(["succeeded", "awaiting_confirmation"]),
+  confirmationToken: z.string().optional(),
+  dryRun: DesktopBrowserActionDryRunSchema.optional(),
+  snapshot: DesktopBrowserSnapshotSchema.optional(),
+})
+export type DesktopBrowserActionResult = z.infer<
+  typeof DesktopBrowserActionResultSchema
+>
+
+export async function getBrowserSnapshot(options?: {
+  offset?: number
+  maxChars?: number
+  scope?: Omit<BrowserSessionScope, "url">
+}) {
+  const params = new URLSearchParams()
+  if (options?.scope?.computerSessionId) {
+    params.set("computerSessionId", options.scope.computerSessionId)
+  }
+  if (options?.scope?.sessionId) {
+    params.set("sessionId", options.scope.sessionId)
+  }
+  if (options?.scope?.kgId) {
+    params.set("kgId", options.scope.kgId)
+  }
+  if (typeof options?.offset === "number" && options.offset > 0) {
+    params.set("offset", String(options.offset))
+  }
+  if (typeof options?.maxChars === "number" && options.maxChars > 0) {
+    params.set("maxChars", String(options.maxChars))
+  }
+  const qs = params.toString()
+  return fetchDittoAPIOrThrow(
+    `/api/v5/browser/sessions/current/snapshot${qs ? `?${qs}` : ""}`,
+    DesktopBrowserSnapshotSchema
+  )
+}
+
+export async function executeBrowserAction(
+  request: DesktopBrowserActionRequest,
+  scope?: Omit<BrowserSessionScope, "url">
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/browser/sessions/current/action${buildScopeQuery(scope)}`,
+    DesktopBrowserActionResultSchema,
+    { method: "POST", body: request }
   )
 }

@@ -124,6 +124,7 @@ import {
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
   FLAG_COMPOSER_SCROLL_FOLLOW,
+  FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
@@ -989,6 +990,7 @@ export default function SendMessage(props: SendMessageProps) {
   const finishedStreamDraftGuardEnabled = useFeature(
     FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
   )
+  const singleSendGuardEnabled = useFeature(FLAG_COMPOSER_SINGLE_SEND_GUARD)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1080,9 +1082,8 @@ export default function SendMessage(props: SendMessageProps) {
     writeChatAppRecallPreference(next)
   }
   createEffect(
-    () => [connections.isSuccess, queryData(connections), chatAppRecall()],
     () => {
-      if (!connections.isSuccess) return
+      if (!connections.isSuccess) return null
       const preference = chatAppRecall()
       const disconnectedProviders = new Set(
         (queryData(connections) ?? [])
@@ -1095,7 +1096,10 @@ export default function SendMessage(props: SendMessageProps) {
           (provider) => !disconnectedProviders.has(provider)
         )
       )
-      if (next !== preference) setChatAppRecallPreference(next)
+      return next !== preference ? next : null
+    },
+    (next) => {
+      if (next) setChatAppRecallPreference(next)
     }
   )
   const memorySourceProviders = (): string[] =>
@@ -1283,6 +1287,22 @@ export default function SendMessage(props: SendMessageProps) {
   }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
+  let activeSubmitEntryCount = 0
+  let guardedSubmitEntryCount = 0
+  const [submitLocked, setSubmitLocked] = createSignal(false)
+  const [submitActive, setSubmitActive] = createSignal(false)
+  // Mirrors handleSubmit's latch so the Send button stays disabled exactly
+  // while a submission would be blocked, including across flag transitions:
+  // a guarded submission blocks regardless of the flag, and an unguarded one
+  // blocks once the flag turns on.
+  const sendLatchBlocks = () =>
+    submitLocked() || (singleSendGuardEnabled() && submitActive())
+  let unconfirmedResendKey: {
+    scope: string
+    revision: ComposerRevision
+    clientMessageID: string
+    disposeWatch?: () => void
+  } | null = null
   let submitCancelled = false
   let pendingGenUIAction: A2UIClientAction | undefined
   let pendingGenUIMeta: GenUIProvenance | undefined
@@ -1464,11 +1484,6 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage(text)
   }
 
-  // Submission is a DOM event boundary. Capture the value the user can see at
-  // that boundary instead of trusting a draft signal that may still reflect a
-  // prior graph while Solid finishes a graph/new-chat transition.
-  const currentComposerMessage = () =>
-    textAreaRef?.isConnected ? textAreaRef.value : composerText()
   // The draft machine's third state: an IME composition is open on the field
   // (Gboard keeps the word being typed open until it is committed).
   const [promptComposing, setPromptComposing] = createSignal(false)
@@ -1485,6 +1500,20 @@ export default function SendMessage(props: SendMessageProps) {
       }
     },
   })
+  // Submission is a DOM event boundary. Capture the value the user can see at
+  // that boundary instead of trusting a draft signal that may still reflect a
+  // prior graph while Solid finishes a graph/new-chat transition. When the
+  // single-send guard is enabled and a clear was held behind an open IME
+  // composition (Gboard), do not treat the stale DOM text as an unsent draft.
+  const currentComposerMessage = () => {
+    if (
+      (singleSendGuardEnabled() || guardedSubmitEntryCount > 0) &&
+      composerField.hasHeldClear()
+    ) {
+      return ""
+    }
+    return textAreaRef?.isConnected ? textAreaRef.value : composerText()
+  }
   const composerScrollFollow = createComposerScrollFollow({
     onScrollTopWritten: (scrollTop) => setComposerScrollTop(scrollTop),
   })
@@ -1599,17 +1628,17 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastMissingModelFallback = ""
   createEffect(
-    () => [
-      currentModelName(),
-      currentModelQuery.isError,
-      preferences.isPending,
-    ],
-    () => {
-      const modelName = currentModelName()
+    () =>
+      [
+        currentModelName(),
+        currentModelQuery.isError,
+        preferences.isPending,
+      ] as const,
+    ([modelName, isModelError, isPrefsPending]) => {
       if (
         !modelName ||
-        !currentModelQuery.isError ||
-        preferences.isPending ||
+        !isModelError ||
+        isPrefsPending ||
         modelName === DEFAULT_PREFERENCES.mainModel ||
         // Auto is not a catalog model. A failure to load its details is the
         // base model's catalog failing, not a reason to take the user off Auto.
@@ -1619,10 +1648,12 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       lastMissingModelFallback = modelName
-      preferences.updatePreferences({
-        mainModel: DEFAULT_PREFERENCES.mainModel,
-        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
-      })
+      untrack(() =>
+        preferences.updatePreferences({
+          mainModel: DEFAULT_PREFERENCES.mainModel,
+          reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+        })
+      )
     }
   )
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
@@ -1761,10 +1792,10 @@ export default function SendMessage(props: SendMessageProps) {
   // Ask again while they are missing, so "Try again" can work even where the
   // attachment buttons are disabled. Each failed attempt re-arms the timer.
   createEffect(
-    () => [autoCapabilitiesUnknown(), currentModelQuery.errorUpdatedAt],
-    () => {
-      if (!autoCapabilitiesUnknown()) return
-      void currentModelQuery.errorUpdatedAt
+    () =>
+      [autoCapabilitiesUnknown(), currentModelQuery.errorUpdatedAt] as const,
+    ([capabilitiesUnknown]) => {
+      if (!capabilitiesUnknown) return
       const recheck = setTimeout(recheckAutoCapabilities, 30_000)
       return () => clearTimeout(recheck)
     }
@@ -1958,11 +1989,11 @@ export default function SendMessage(props: SendMessageProps) {
   // aside and leaving gives them back; leaving a temporary chat (New, another
   // chat) drops its unsent ones, which were never uploaded.
   const takeComposerAttachments = (): TemporaryChatAttachments => {
-    const taken = {
+    const taken = untrack(() => ({
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
-    }
+    }))
     setImages([])
     setDocuments([])
     setAudios([])
@@ -2009,8 +2040,8 @@ export default function SendMessage(props: SendMessageProps) {
   createEffect(temporaryChatAttachmentRestore, (restore) => {
     if (restore.seq <= seenAttachmentRestoreSeq) return
     seenAttachmentRestoreSeq = restore.seq
-    if (!temporaryComposerActive()) return
-    if (activeTemporaryChatID() !== restore.chatID) return
+    if (!untrack(temporaryComposerActive)) return
+    if (untrack(activeTemporaryChatID) !== restore.chatID) return
     setImages((current) => [...restore.attachments.images, ...current])
     setDocuments((current) => [...restore.attachments.documents, ...current])
     setAudios((current) => [...restore.attachments.audios, ...current])
@@ -2061,60 +2092,67 @@ export default function SendMessage(props: SendMessageProps) {
     composerFieldAccountScope === activeComposerAccountScope()
   onCleanup(() => {
     composerDisposed = true
-    const scope = activeComposerAccountScope()
-    for (const [restore, record] of accountDraftRestores) {
-      if (
-        isCurrentPrincipal() &&
-        record.scope === scope &&
-        record.identity === actionDraftIdentity() &&
-        appliedAccountScope() === scope
-      )
-        restore()
-      else {
-        record.orphan()
+    untrack(() => {
+      const scope = activeComposerAccountScope()
+      for (const [restore, record] of accountDraftRestores) {
+        if (
+          isCurrentPrincipal() &&
+          record.scope === scope &&
+          record.identity === actionDraftIdentity() &&
+          appliedAccountScope() === scope
+        )
+          restore()
+        else {
+          record.orphan()
+        }
       }
-    }
+    })
   })
   // A cross-tab Firebase change can return to this account while an IME was
   // still open, without publishing an intervening user. Restore only actions
   // that finished and explicitly deferred their draft in that window.
   createEffect(
-    () =>
-      [
-        authUser(),
-        accountScopedStateVersion(),
-        isCurrentPrincipal(),
-        appliedAccountScope(),
-        promptComposing(),
-        accountTransitionMasked(),
-        transitionInputScope(),
-        composerSurfaceBelongsToActiveAccount(),
-        deferredRestoreRevision(),
-        actionDraftRecoveryRevision(),
-      ] as const,
     () => {
+      void authUser()
+      void accountScopedStateVersion()
+      const currentPrincipal = isCurrentPrincipal()
+      const appliedScope = appliedAccountScope()
+      const composing = promptComposing()
+      const masked = accountTransitionMasked()
+      const inputScope = transitionInputScope()
+      const surfaceBelongs = composerSurfaceBelongsToActiveAccount()
+      void deferredRestoreRevision()
+      void actionDraftRecoveryRevision()
       const scope = activeComposerAccountScope()
-      if (
-        !isCurrentPrincipal() ||
-        promptComposing() ||
-        accountTransitionMasked() ||
-        !transitionInputScope().graphReady ||
-        !composerSurfaceBelongsToActiveAccount() ||
-        appliedAccountScope() !== scope
-      )
-        return
-      for (const [restore, record] of accountDraftRestores) {
-        if (record.deferred && record.identity === actionDraftIdentity())
-          restore()
+      const ready =
+        currentPrincipal &&
+        !composing &&
+        !masked &&
+        inputScope.graphReady &&
+        surfaceBelongs &&
+        appliedScope === scope
+      return {
+        ready,
+        identity: ready ? actionDraftIdentity() : "",
       }
-      for (const snapshot of takeActionDraftRecoveries(actionDraftIdentity())) {
-        setMessage(restoreAsideText(snapshot.draft, snapshot.placed, message()))
-        setComposerMentions(
-          restoreAsideList(snapshot.mentions, composerMentions())
-        )
-        setImages(restoreAsideList(snapshot.images, images()))
-        setDocuments(restoreAsideList(snapshot.documents, documents()))
-        setAudios(restoreAsideList(snapshot.audios, audios()))
+    },
+    ({ ready, identity }) => {
+      if (!ready) return
+      for (const [restore, record] of accountDraftRestores) {
+        if (record.deferred && record.identity === identity) untrack(restore)
+      }
+      for (const snapshot of takeActionDraftRecoveries(identity)) {
+        untrack(() => {
+          setMessage(
+            restoreAsideText(snapshot.draft, snapshot.placed, message())
+          )
+          setComposerMentions(
+            restoreAsideList(snapshot.mentions, composerMentions())
+          )
+          setImages(restoreAsideList(snapshot.images, images()))
+          setDocuments(restoreAsideList(snapshot.documents, documents()))
+          setAudios(restoreAsideList(snapshot.audios, audios()))
+        })
       }
     }
   )
@@ -2155,7 +2193,7 @@ export default function SendMessage(props: SendMessageProps) {
         ? takeTransitionInput(inputScope)
         : undefined
       const nextText = pending ?? text
-      if (pending !== undefined) setComposerText(pending)
+      if (pending !== undefined) untrack(() => setComposerText(pending))
       const isScopeSwitch =
         (composerFieldAccountScope !== null &&
           composerFieldAccountScope !== scope) ||
@@ -2230,8 +2268,8 @@ export default function SendMessage(props: SendMessageProps) {
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
-    () => {
-      if (!isMobileModelPickerOpen()) return
+    (open) => {
+      if (!open) return
       // Measured against the visible viewport, so an open keyboard counts.
       // Read afresh on open so a keyboard transition or previous picker
       // cannot leave stale room.
@@ -2264,8 +2302,8 @@ export default function SendMessage(props: SendMessageProps) {
   )
   createEffect(
     () => isMobileModelPickerOpen(),
-    () => {
-      if (isMobileModelPickerOpen()) {
+    (open) => {
+      if (open) {
         setIsMobileModelPickerMounted(true)
         const frame = requestAnimationFrame(() =>
           mobileModelPickerRef?.focus({ preventScroll: true })
@@ -2460,21 +2498,21 @@ export default function SendMessage(props: SendMessageProps) {
     user.isPending ? undefined : queryData(user)?.balance
   )
   createEffect(
-    () => [
-      paymentError(),
-      user.dataUpdatedAt,
-      paymentErrorDataUpdatedAt(),
-      userBalance(),
-    ],
-    () => {
-      if (!paymentError()) return
+    () =>
+      [
+        paymentError(),
+        user.dataUpdatedAt,
+        paymentErrorDataUpdatedAt(),
+        userBalance(),
+      ] as const,
+    ([hasPaymentError, rawDataUpdatedAt, paymentErrorAt, balance]) => {
+      if (!hasPaymentError) return
 
-      const dataUpdatedAt = user.dataUpdatedAt ?? 0
-      const paymentErrorAt = paymentErrorDataUpdatedAt()
+      const dataUpdatedAt = rawDataUpdatedAt ?? 0
       if (
         paymentErrorAt !== null &&
         dataUpdatedAt > paymentErrorAt &&
-        (userBalance() ?? 0) > 0
+        (balance ?? 0) > 0
       ) {
         setPaymentError(false)
         setPaymentErrorDataUpdatedAt(null)
@@ -2493,8 +2531,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   createEffect(
     () => showSalesPitch(),
-    () => {
-      if (!showSalesPitch()) setUsageLimitCardDismissed(false)
+    (visible) => {
+      if (!visible) setUsageLimitCardDismissed(false)
     }
   )
 
@@ -3935,11 +3973,10 @@ export default function SendMessage(props: SendMessageProps) {
     isLocalStreamOnActiveAgent()
 
   createEffect(
-    () => [stopRequest(), isLegacyStopTargetBusy()],
-    () => {
-      const request = stopRequest()
+    () => [stopRequest(), isLegacyStopTargetBusy()] as const,
+    ([request, busy]) => {
       if (!request || request.state === "requesting") return
-      if (!isLegacyStopTargetBusy()) {
+      if (!busy) {
         setStopRequest(null)
         return
       }
@@ -4656,9 +4693,12 @@ export default function SendMessage(props: SendMessageProps) {
         if (rowEnded && !codeThreadComposerActive()) {
           const rowSessionID = streamSessionIDForEvent(event) || eventSessionID
           const rowGraphID = eventGraphID(event)
+          const matchesActiveTurn =
+            !!eventTurnID && activeCommandTurnID() === eventTurnID
           if (
             rowSessionID &&
-            !isSessionStreaming(rowSessionID, rowGraphID) &&
+            (!isSessionStreaming(rowSessionID, rowGraphID) ||
+              matchesActiveTurn) &&
             !isLocalStreamFor(rowSessionID, rowGraphID) &&
             !queueHasOtherRunningRow(rowSessionID, rowGraphID, event)
           ) {
@@ -4669,8 +4709,7 @@ export default function SendMessage(props: SendMessageProps) {
               rowGraphID
             )
             flush()
-            if (eventTurnID && activeCommandTurnID() === eventTurnID)
-              setActiveCommandTurnID("")
+            if (matchesActiveTurn) setActiveCommandTurnID("")
             clearGlobalWaitingIfIdle()
           }
           return
@@ -4846,7 +4885,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (status.isPlaceholderData) return
       if (isArtifactAssistantStreamActive()) return
       // Detect active stream (started on this or another device)
-      if (status.isStreaming && !isWaitingForResponse()) {
+      if (status.isStreaming && !untrack(isWaitingForResponse)) {
         setIsWaitingForResponse(true)
       }
       // Reset state when stream completes (for streams detected via polling)
@@ -4854,8 +4893,8 @@ export default function SendMessage(props: SendMessageProps) {
       // which is fine - idempotent state reset
       if (
         !status.isStreaming &&
-        isWaitingForResponse() &&
-        !isLocalStreamActive()
+        untrack(isWaitingForResponse) &&
+        !untrack(isLocalStreamActive)
       ) {
         setIsWaitingForResponse(false)
         // This branch is a NON-local completion (the stream ran on another
@@ -5544,9 +5583,9 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(
-    () => [isContextMenuOpen(), isMobileModelPickerOpen()],
-    () => {
-      if (!isContextMenuOpen() && !isMobileModelPickerOpen()) return
+    () => [isContextMenuOpen(), isMobileModelPickerOpen()] as const,
+    ([contextOpen, mobilePickerOpen]) => {
+      if (!contextOpen && !mobilePickerOpen) return
 
       const closeFromOutside = (event: PointerEvent): void => {
         if (
@@ -5919,10 +5958,10 @@ export default function SendMessage(props: SendMessageProps) {
         showUsageLimitCard(),
         composerExpanded(),
         hasComposerAttachments(),
+        isDesktopViewport(),
       ] as const,
-    ([textarea, , blocked]) => {
-      if (textarea && !blocked && !isDesktopViewport())
-        publishComposerGrowth(textarea)
+    ([textarea, , blocked, , , desktop]) => {
+      if (textarea && !blocked && !desktop) publishComposerGrowth(textarea)
     }
   )
 
@@ -6026,6 +6065,38 @@ export default function SendMessage(props: SendMessageProps) {
     // the card waits; this holds for every other composer too.
     const consentHeld = consentHold()
     if (consentHeld) return consentHeld
+    const flagOnAtEntry = singleSendGuardEnabled()
+    if (
+      guardedSubmitEntryCount > 0 ||
+      (flagOnAtEntry && (activeSubmitEntryCount > 0 || submitInFlight))
+    ) {
+      return { status: "blocked", reason: "A message is already being sent." }
+    }
+    const singleSendGuard = flagOnAtEntry
+    activeSubmitEntryCount += 1
+    setSubmitActive(true)
+    if (singleSendGuard) {
+      guardedSubmitEntryCount += 1
+      setSubmitLocked(true)
+    }
+    try {
+      return await runHandleSubmit(options, singleSendGuard)
+    } finally {
+      activeSubmitEntryCount = Math.max(0, activeSubmitEntryCount - 1)
+      if (activeSubmitEntryCount === 0) setSubmitActive(false)
+      if (singleSendGuard) {
+        guardedSubmitEntryCount = Math.max(0, guardedSubmitEntryCount - 1)
+        if (guardedSubmitEntryCount === 0) {
+          setSubmitLocked(false)
+        }
+      }
+    }
+  }
+
+  const runHandleSubmit = async (
+    options: { targetThreadID?: string; voiceAgent?: boolean },
+    singleSendGuard: boolean
+  ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
@@ -6262,6 +6333,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     let submissionRevision = observeComposerRevision()
+    const initialSubmissionRevision = submissionRevision
+    const initialDraftScope = actionDraftScope()
     const submittedReplyDraft =
       !messageEdit && !temporaryComposerActive() && !codeChromeActive()
         ? replyingTo()
@@ -6429,6 +6502,10 @@ export default function SendMessage(props: SendMessageProps) {
       graphID: string
       clientMessageID: string
     } | null = null
+    // Client idempotency key for the active interactive submission; kept in
+    // outer scope so the unknown-outcome catch path can bind it for resend.
+    let submittedClientMessageID = ""
+    let reusedUnconfirmedResend = false
     // Frames the server sends about this turn, which prove it accepted the
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
@@ -7152,7 +7229,31 @@ export default function SendMessage(props: SendMessageProps) {
         // socket bridge suppresses only them. Without it, a rapidly-queued
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
-        const interactiveClientMessageID = newClientMessageID()
+        // When resending an unchanged draft restored after an unconfirmed send
+        // within TURN_RECONCILE_MS, reuse the original clientMessageID once so
+        // backend EnqueueAgentChatMessage deduplicates while the first row is
+        // still queued, and dispose the earlier late-acceptance watch so it
+        // cannot match the resend's frames or apply an earlier held Stop.
+        const matchingUnconfirmedResend =
+          singleSendGuard &&
+          !messageEdit &&
+          !submittedGenUIAction &&
+          unconfirmedResendKey !== null &&
+          unconfirmedResendKey.scope === initialDraftScope &&
+          composerRevisions.owns(
+            unconfirmedResendKey.revision,
+            initialSubmissionRevision
+          )
+            ? unconfirmedResendKey
+            : null
+        unconfirmedResendKey = null
+        if (matchingUnconfirmedResend) {
+          reusedUnconfirmedResend = true
+          matchingUnconfirmedResend.disposeWatch?.()
+        }
+        const interactiveClientMessageID =
+          matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
+        submittedClientMessageID = interactiveClientMessageID
         let optimisticPairID = ""
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
@@ -8036,6 +8137,26 @@ export default function SendMessage(props: SendMessageProps) {
           const restored = restoreInputAfterError() === "full"
           flush()
           const restoredRevision = restored ? observeComposerRevision() : null
+          const resendClientMessageID = submittedClientMessageID
+          let createdResendKey: typeof unconfirmedResendKey = null
+          // Only arm one idempotent resend per original attempt (while the
+          // first row may still be queued); never re-arm on a resend that
+          // already reused the key so a non-queued backend conflict cannot trap
+          // the user in a repeated "Couldn't confirm" loop.
+          if (
+            singleSendGuard &&
+            !reusedUnconfirmedResend &&
+            restored &&
+            restoredRevision &&
+            resendClientMessageID
+          ) {
+            createdResendKey = {
+              scope: actionDraftScope(),
+              revision: restoredRevision,
+              clientMessageID: resendClientMessageID,
+            }
+            unconfirmedResendKey = createdResendKey
+          }
           finishSubmissionWaiting()
           // Only say where the text is when it really went back in the box.
           const unconfirmed = restored
@@ -8056,8 +8177,16 @@ export default function SendMessage(props: SendMessageProps) {
           const watch = turnAcceptance
           if (watch) {
             keepAcceptanceWatch = true
+            let watchSuperseded = false
+            if (createdResendKey) {
+              createdResendKey.disposeWatch = () => {
+                watchSuperseded = true
+                disposeAcceptanceWatch()
+              }
+            }
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
+              if (watchSuperseded) return
               const lateTerminal = Boolean(
                 guardEnabledAtDispatch && late?.terminal
               )
@@ -8065,11 +8194,20 @@ export default function SendMessage(props: SendMessageProps) {
                 late && holdStop && !lateTerminal && !late.turnID
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
+              if (watchSuperseded) return
               const lateNowTerminal = Boolean(
                 lateTerminal ||
                 (guardEnabledAtDispatch && watch.accepted()?.terminal)
               )
               disposeAcceptanceWatch()
+              // Expire this resend key once the reconcile window ends (whether
+              // confirmed late or timed out) so stale keys cannot loop.
+              if (
+                createdResendKey !== null &&
+                unconfirmedResendKey === createdResendKey
+              ) {
+                unconfirmedResendKey = null
+              }
               if (!sameSubmissionAccount()) return
               if (!late) {
                 // Never confirmed: a Stop held for it says it found nothing
@@ -8215,6 +8353,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Cleanup blob URLs when component unmounts
   onCleanup(() => {
+    unconfirmedResendKey?.disposeWatch?.()
+    unconfirmedResendKey = null
     blobUrlsRef.forEach((url) => {
       URL.revokeObjectURL(url)
     })
@@ -8449,6 +8589,7 @@ export default function SendMessage(props: SendMessageProps) {
   const enqueueAside = createAsideQueue({
     isBusy: () =>
       submitInFlight ||
+      guardedSubmitEntryCount > 0 ||
       !!editingMessage() ||
       (!canUseThreadQueue() && isWaitingForResponse()),
   })
@@ -9993,12 +10134,12 @@ export default function SendMessage(props: SendMessageProps) {
     // on later navigation. Pending-agent assignment is bootstrap state, not a
     // scope change; it can legitimately land after this composer mounts.
     const request: NonNullable<Window["__dittoInitialComposerFocusRequest"]> =
-      (window.__dittoInitialComposerFocusRequest ??= {
+      (window.__dittoInitialComposerFocusRequest ??= untrack(() => ({
         surface: mainSurface(),
         threadId: activeThreadId(),
         kgID: activeGraph().kgID,
         expiresAt: null,
-      })
+      })))
     const finish = () => {
       window.__dittoDesktopInitialComposerAutofocusDone = true
       delete request.focusedTextarea
@@ -11621,6 +11762,7 @@ export default function SendMessage(props: SendMessageProps) {
                           ? showSalesPitch() ||
                             isUploading() ||
                             isAuthLoading() ||
+                            sendLatchBlocks() ||
                             codeTaskStartPending() ||
                             !!composerWriteBlockedReason() ||
                             !!codeThreadReplyBlockedReason()
@@ -12165,6 +12307,7 @@ export default function SendMessage(props: SendMessageProps) {
                                       (showSalesPitch() ||
                                         isUploading() ||
                                         isAuthLoading() ||
+                                        sendLatchBlocks() ||
                                         codeTaskStartPending() ||
                                         !!composerWriteBlockedReason() ||
                                         !!codeThreadReplyBlockedReason()))

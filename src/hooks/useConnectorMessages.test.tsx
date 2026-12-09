@@ -1463,4 +1463,118 @@ describe("connector message reactions never leak across shifted messages", () =>
       vi.useRealTimers()
     }
   })
+
+  it("ignores CancelledError when overlapping invalidations cancel fetchOlder and still propagates real errors for retry", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const msgNew = makeMessage(2, {
+      id: "m-new",
+      messageId: "m-new",
+      text: "newest",
+      sentAt: "2026-12-09T10:29:00Z",
+    })
+    const msgOld = makeMessage(1, {
+      id: "m-old",
+      messageId: "m-old",
+      text: "older",
+      sentAt: "2026-12-09T10:20:00Z",
+    })
+
+    const page1: ConnectorMessagesPage = {
+      messages: [msgNew],
+      hasMore: true,
+      nextCursor: "older-cursor",
+    }
+    const page2: ConnectorMessagesPage = {
+      messages: [msgOld],
+      hasMore: false,
+      nextCursor: "",
+    }
+
+    let resolveOlder1!: (val: { ok: ConnectorMessagesPage }) => void
+    let resolveHead2!: (val: { ok: ConnectorMessagesPage }) => void
+    let resolveHead3!: (val: { ok: ConnectorMessagesPage }) => void
+    let headCalls = 0
+    let olderCalls = 0
+
+    mocks.listConnectorMessages
+      .mockReset()
+      .mockImplementation(
+        (_sessionID: string, options?: { limit?: number; cursor?: string }) => {
+          if (options?.cursor === "older-cursor") {
+            olderCalls += 1
+            if (olderCalls === 1) {
+              return new Promise((resolve) => {
+                resolveOlder1 = resolve
+              })
+            }
+            if (olderCalls === 2) {
+              return Promise.resolve({
+                err: new DittoHTTPError(503, "connector unavailable"),
+              })
+            }
+            return Promise.resolve({ ok: page2 })
+          }
+          headCalls += 1
+          if (headCalls === 1) return Promise.resolve({ ok: page1 })
+          if (headCalls === 2) {
+            return new Promise((resolve) => {
+              resolveHead2 = resolve
+            })
+          }
+          if (headCalls === 3) {
+            return new Promise((resolve) => {
+              resolveHead3 = resolve
+            })
+          }
+          return Promise.resolve({ ok: page1 })
+        }
+      )
+
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "external:slack-cancel-test"),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.messages().length).toBe(1))
+      expect(result.hasMore()).toBe(true)
+
+      const olderPromise = result.fetchOlder()
+      await waitFor(() => expect(olderCalls).toBe(1))
+
+      const inv1 = queryClient.invalidateQueries({
+        queryKey: ["connector-messages", "u1", "external:slack-cancel-test"],
+      })
+      await waitFor(() => expect(headCalls).toBe(2))
+      const inv2 = queryClient.invalidateQueries({
+        queryKey: ["connector-messages", "u1", "external:slack-cancel-test"],
+      })
+      await waitFor(() => expect(headCalls).toBe(3))
+
+      resolveHead3({ ok: page1 })
+      void resolveOlder1
+      void resolveHead2
+      await Promise.allSettled([inv1, inv2])
+
+      // Cancellation resolves cleanly without surfacing a false error.
+      await expect(olderPromise).resolves.toBeUndefined()
+
+      // A real 503 error still rejects so the UI can report what failed and retry.
+      await expect(result.fetchOlder()).rejects.toThrow("connector unavailable")
+
+      // Retrying succeeds and loads the older message.
+      await expect(result.fetchOlder()).resolves.toBeDefined()
+      await waitFor(() =>
+        expect(result.messages().map((m) => m.id)).toEqual(["m-old", "m-new"])
+      )
+    } finally {
+      cleanup()
+    }
+  })
 })

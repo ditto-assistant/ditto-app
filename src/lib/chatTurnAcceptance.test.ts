@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
 import { watchTurnAcceptance } from "./chatTurnAcceptance"
 
@@ -318,5 +318,23 @@ describe("watchTurnAcceptance", () => {
 
     requeueWatch.dispose()
     cancelWatch.dispose()
+  })
+
+  it("clears pending wait and named timers immediately when disposed", async () => {
+    vi.useFakeTimers()
+    try {
+      const { client } = createFakeSocket()
+      const watch = watchTurnAcceptance(client, "cmid-dispose-1")
+      const pendingWait = watch.wait(60_000)
+      const pendingNamed = watch.named(60_000)
+      expect(vi.getTimerCount()).toBe(2)
+
+      watch.dispose()
+      expect(vi.getTimerCount()).toBe(0)
+      await expect(pendingWait).resolves.toBeNull()
+      await expect(pendingNamed).resolves.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

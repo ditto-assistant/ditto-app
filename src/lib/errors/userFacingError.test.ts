@@ -11,9 +11,11 @@ import { errorActionLabel } from "./notifyError"
 import {
   formatErrorDetails,
   handleRefusalMessage,
+  isRequestCancelledError,
   toUserFacingError,
   workflowInvalidReason,
 } from "./userFacingError"
+import { CancelledError } from "@tanstack/solid-query"
 
 const RAW =
   'pq: relation "billing_ledger" does not exist; POST "https://openrouter.ai/api/v1/chat/completions": 503 {"org":"org_9f2x"}'
@@ -964,4 +966,71 @@ describe("chat failure classification codes", () => {
       expect(`${ue.title} ${ue.message}`).not.toContain("\u2014")
     }
   )
+})
+
+describe("chat history pagination errors and cancellations", () => {
+  it("recognizes TanStack CancelledError, AbortError, and wrapped causes as cancellations", () => {
+    expect(isRequestCancelledError(new CancelledError())).toBe(true)
+    expect(
+      isRequestCancelledError(
+        new DOMException("The user aborted a request.", "AbortError")
+      )
+    ).toBe(true)
+
+    const namedAbort = new Error("aborted")
+    namedAbort.name = "AbortError"
+    expect(isRequestCancelledError(namedAbort)).toBe(true)
+
+    const wrapped = new Error("fetch failed", { cause: new CancelledError() })
+    expect(isRequestCancelledError(wrapped)).toBe(true)
+
+    expect(isRequestCancelledError(new Error("Internal server error"))).toBe(
+      false
+    )
+    expect(isRequestCancelledError(null)).toBe(false)
+  })
+
+  it("pins conversation_feed_invalid to a retryable stale-cursor message even when backend sends fix_input", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(400, "HTTP 400", {
+        payload: {
+          code: "conversation_feed_invalid",
+          status: 400,
+          action: "fix_input",
+          retryable: false,
+          message: RAW,
+        },
+      }),
+      undefined,
+      { operation: "Couldn't load older messages" }
+    )
+    expect(verdict.title).toBe("Couldn't load older messages")
+    expect(verdict.message).toContain("out of date")
+    expect(verdict.action).toBe("retry")
+    expect(verdict.retryable).toBe(true)
+    expect(verdict.reportable).toBe(true)
+    expect(`${verdict.title} ${verdict.message}`).not.toContain("org_9f2x")
+  })
+
+  it("maps conversation_feed_unavailable to a retryable plain-language message", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(503, "HTTP 503", {
+        payload: {
+          code: "conversation_feed_unavailable",
+          status: 503,
+          message: RAW,
+        },
+      }),
+      undefined,
+      { operation: "Couldn't load older messages" }
+    )
+    expect(verdict.title).toBe("Couldn't load older messages")
+    expect(verdict.message).toContain("couldn't be reached")
+    expect(verdict.action).toBe("retry")
+    expect(verdict.retryable).toBe(true)
+    expect(verdict.reportable).toBe(true)
+    expect(`${verdict.title} ${verdict.message}`).not.toContain(
+      "billing_ledger"
+    )
+  })
 })

@@ -50,6 +50,12 @@ export type ComposerField = {
   /** True from compositionstart until compositionend on the attached field. */
   composing(): boolean
   /**
+   * True when an empty write was held because an IME composition stayed open
+   * and no newer user input has superseded it. Prevents callers from reading
+   * stale DOM text as a fresh unsent draft on Android Gboard.
+   */
+  hasHeldClear(): boolean
+  /**
    * The draft is now `value`; show it: now, or at compositionend if one is
    * open. A draft that did not change writes nothing, so the field keeps what
    * the user typed even if the draft signal has not caught up yet.
@@ -72,6 +78,9 @@ export function createComposerField(
   let element: ComposerTextElement | undefined
   let open = false
   let held: string | null = null
+  // True only while an empty write is held behind an open composition and no
+  // newer raw input event has arrived on the field.
+  let heldClearActive = false
   // The draft as last asked for, and whether the user has typed since the
   // field was adopted (until then the field must show the draft).
   let draft = ""
@@ -92,9 +101,11 @@ export function createComposerField(
   const onStart = () => setOpen(true)
   const onInput = () => {
     touched = true
+    heldClearActive = false
   }
   const onEnd = () => {
     setOpen(false)
+    heldClearActive = false
     // Applied inside compositionend, before any input event that follows it
     // (Firefox sends one), so that event already reads the held value.
     if (held !== null) {
@@ -118,6 +129,7 @@ export function createComposerField(
         element = next
         setOpen(false)
         held = null
+        heldClearActive = false
         touched = false
         next.addEventListener("compositionstart", onStart, true)
         next.addEventListener("compositionend", onEnd, true)
@@ -127,6 +139,7 @@ export function createComposerField(
       if (!touched) apply(initial)
     },
     composing: () => open,
+    hasHeldClear: () => open && held === "" && heldClearActive,
     write(value, options) {
       if (value === draft && !options?.replace) {
         // Unchanged draft: only an untouched field is brought back to it.
@@ -138,9 +151,11 @@ export function createComposerField(
         // The draft caught up with what is being composed: nothing to write,
         // and a write held earlier is older than this typing, so it goes.
         held = element?.value === value ? null : value
+        heldClearActive = held === ""
         return
       }
       held = null
+      heldClearActive = false
       apply(value)
     },
     async commitComposition() {

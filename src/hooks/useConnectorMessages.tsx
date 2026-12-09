@@ -84,7 +84,7 @@ import {
   useQueryCacheRevision,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { toUserFacingError } from "@/lib/errors"
+import { isRequestCancelledError, toUserFacingError } from "@/lib/errors"
 import { msg, type TranslateFn, useT } from "@/i18n"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
@@ -968,9 +968,18 @@ export function useConnectorMessages(
       // Only this explicit event handler can invoke provider pagination.
       // Refetches and reconnect recovery read stored messages only.
       if (id !== sessionID()) return
-      if (query.hasNextPage)
-        return query.fetchNextPage({ cancelRefetch: false, throwOnError: true })
-      return query.refetch({ throwOnError: true })
+      try {
+        if (query.hasNextPage) {
+          return await query.fetchNextPage({
+            cancelRefetch: false,
+            throwOnError: true,
+          })
+        }
+        return await query.refetch({ throwOnError: true })
+      } catch (error) {
+        if (isRequestCancelledError(error)) return
+        throw error
+      }
     })().finally(() => {
       olderFlights.delete(scope)
       setOlderRequestRevision((value) => value + 1)

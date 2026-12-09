@@ -99,6 +99,7 @@ import { ConversationStartMarker } from "@/components/chat/ConversationStartMark
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
 import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
+import { OlderHistoryErrorRow } from "@/components/chat/OlderHistoryErrorRow"
 import {
   FoldedThreadBackBar,
   FoldedThreadPill,
@@ -326,7 +327,12 @@ import {
   createChatFeedModeration,
 } from "./ChatFeed/queryProjections"
 import type { JSX } from "@solidjs/web"
-import { notifyError } from "@/lib/errors"
+import {
+  isRequestCancelledError,
+  notifyError,
+  type UserFacingError,
+} from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -691,6 +697,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       window.setTimeout(resolve, ms)
     })
 
+  const retryReplyJump = (
+    scope: string,
+    target: { pairID: string; role: MessageReplyRole },
+    staleCursor: boolean
+  ) => {
+    if (feedKey() !== scope) return
+    if (!staleCursor) {
+      void jumpToReplyTarget(target)
+      return
+    }
+    if (conversationHistory.hasActivePendingMessage()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = true
+      resumeReplyJumpTarget = { scope, target }
+      return
+    }
+    void conversationHistory
+      .refetch({ cancelRefetch: false, throwOnError: true })
+      .then(() => {
+        if (feedKey() === scope) void jumpToReplyTarget(target)
+      })
+      .catch((refetchError) => {
+        if (isRequestCancelledError(refetchError)) {
+          if (feedKey() === scope) {
+            resumeOlderPage = scope
+            resumeOlderPageStaleCursor = true
+            resumeReplyJumpTarget = { scope, target }
+          }
+          return
+        }
+        if (feedKey() === scope) {
+          notifyError(refetchError, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => retryReplyJump(scope, target, true),
+          })
+        }
+      })
+  }
+
   const jumpToReplyTarget = async (target: {
     pairID: string
     role: MessageReplyRole
@@ -699,6 +745,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!view || !view.isConnected) return
     const runId = ++replyJumpRunId
     const scope = feedKey()
+    if (resumeReplyJumpTarget?.scope === scope) {
+      resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
+    }
 
     let targetEl = findReplyTargetElement(view, target)
     let pagesLoaded = 0
@@ -717,16 +768,27 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       try {
         progressed = await conversationHistory.fetchNextPageIfIdle()
       } catch (error) {
-        if (runId === replyJumpRunId && feedKey() === scope) {
-          notifyError(error, t, {
-            operation: t(msg("Couldn't load older messages")),
-            where: "Chat history",
-          })
+        if (isRequestCancelledError(error)) {
+          progressed = false
+        } else {
+          if (runId === replyJumpRunId && feedKey() === scope) {
+            const staleCursor =
+              getErrorCode(error) === "conversation_feed_invalid"
+            notifyError(error, t, {
+              operation: t(msg("Couldn't load older messages")),
+              where: "Chat history",
+              onRetry: () => retryReplyJump(scope, target, staleCursor),
+            })
+          }
+          return
         }
-        return
       }
       if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
         return
+      if (progressed) {
+        autoLoadFailed.delete(scope)
+        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+      }
       if (!progressed) {
         if (
           busyWaits < MAX_BUSY_WAITS &&
@@ -1161,17 +1223,30 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const autoLoadPending = new Set<string>()
   const autoLoadFailed = new Map<string, number>()
   const underfillRounds = new Map<string, number>()
+  const [olderLoadError, setOlderLoadError] = createSignal<{
+    scope: string
+    error: UserFacingError
+    staleCursor: boolean
+  } | null>(null)
+  const [retryingOlderLoad, setRetryingOlderLoad] = createSignal(false)
+  const activeOlderLoadError = createMemo(() => {
+    const current = olderLoadError()
+    return current && current.scope === feedKey() ? current : null
+  })
   const fetchApproachingOlderMessages = async (
     userGesture = false,
-    underfill = false
+    underfill = false,
+    supersededRetries = 0
   ) => {
     // Every automatic page starts here: none for a transcript nobody can see.
     if (!canPageHistory()) return
     const scope = feedKey()
     if (userGesture) underfillRounds.delete(scope)
     const failure = autoLoadFailed.get(scope)
-    if (failure && userGesture && Date.now() - failure > 3000)
+    if (failure && userGesture && Date.now() - failure > 3000) {
       autoLoadFailed.delete(scope)
+      if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    }
     if (
       autoLoadPending.has(scope) ||
       autoLoadFailed.has(scope) ||
@@ -1182,25 +1257,32 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       return
     autoLoadPending.add(scope)
     let succeeded = false
+    let failed = false
     try {
       succeeded = await conversationHistory.fetchNextPageIfIdle()
-      if (succeeded && resumeOlderPage === scope) resumeOlderPage = undefined
-      if (succeeded && underfill && feedKey() === scope)
-        underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+      if (succeeded) {
+        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+        if (resumeOlderPage === scope) {
+          resumeOlderPage = undefined
+          resumeOlderPageStaleCursor = false
+        }
+        if (underfill && feedKey() === scope)
+          underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+      }
     } catch (error) {
-      if (feedKey() === scope) {
-        autoLoadFailed.set(scope, Date.now())
-        notifyError(error, t, {
-          operation: t(msg("Couldn't load older messages")),
-          where: "Chat history",
-          onRetry: () => {
-            autoLoadFailed.delete(scope)
-            if (feedKey() !== scope) return
-            // A retry pressed away from the transcript runs on return.
-            if (canPageHistory()) void fetchApproachingOlderMessages()
-            else resumeOlderPage = scope
-          },
-        })
+      if (!isRequestCancelledError(error)) {
+        failed = true
+        if (feedKey() === scope) {
+          autoLoadFailed.set(scope, Date.now())
+          const staleCursor =
+            getErrorCode(error) === "conversation_feed_invalid"
+          const ue = notifyError(error, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => void retryOlderMessages(scope, staleCursor),
+          })
+          setOlderLoadError({ scope, error: ue, staleCursor })
+        }
       }
     } finally {
       autoLoadPending.delete(scope)
@@ -1213,7 +1295,92 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           )
             fillUnderfilledHistory()
         })
+      } else if (
+        !failed &&
+        feedKey() === scope &&
+        canPageHistory() &&
+        conversationHistory.hasNextPage()
+      ) {
+        // A head refresh superseded or cancelled this older-page fetch. If the
+        // refresh is still in flight, the post-fetch effect resumes via
+        // resumeOlderPage; if it already settled, retry up to twice after paint.
+        if (conversationHistory.isFetching()) {
+          resumeOlderPage = scope
+        } else if (
+          supersededRetries < 2 &&
+          (userGesture || underfill || resumeOlderPage === scope)
+        ) {
+          requestAnimationFrame(() => {
+            if (feedKey() === scope && canPageHistory()) {
+              void fetchApproachingOlderMessages(
+                userGesture,
+                underfill,
+                supersededRetries + 1
+              )
+            }
+          })
+        }
       }
+    }
+  }
+
+  const retryOlderMessages = async (
+    scope = feedKey(),
+    staleCursor = activeOlderLoadError()?.staleCursor ?? false
+  ) => {
+    autoLoadFailed.delete(scope)
+    if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    if (resumeReplyJumpTarget?.scope === scope)
+      resumeReplyJumpTarget = undefined
+    if (feedKey() !== scope) return
+    // A retry pressed away from the transcript runs on return.
+    if (!canPageHistory()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = staleCursor
+      return
+    }
+    setRetryingOlderLoad(true)
+    try {
+      if (staleCursor) {
+        // Never refetch over an active pending/streaming message; defer until
+        // the pending turn settles so server data cannot drop the optimistic pair.
+        if (conversationHistory.hasActivePendingMessage()) {
+          resumeOlderPage = scope
+          resumeOlderPageStaleCursor = true
+          return
+        }
+        // A 400 conversation_feed_invalid means the stored cursor no longer
+        // points to a valid row. Refresh the head window first so the next
+        // page request uses a fresh cursor instead of re-sending the dead one.
+        await conversationHistory.refetch({
+          cancelRefetch: false,
+          throwOnError: true,
+        })
+        if (feedKey() !== scope) return
+      }
+      await fetchApproachingOlderMessages(true)
+    } catch (error) {
+      if (isRequestCancelledError(error)) {
+        if (feedKey() === scope) {
+          resumeOlderPage = scope
+          resumeOlderPageStaleCursor = staleCursor
+        }
+        return
+      }
+      if (feedKey() === scope) {
+        autoLoadFailed.set(scope, Date.now())
+        const nextStaleCursor =
+          getErrorCode(error) === "conversation_feed_invalid"
+        const ue = notifyError(error, t, {
+          operation: t(msg("Couldn't load older messages")),
+          where: "Chat history",
+          onRetry: () => void retryOlderMessages(scope, nextStaleCursor),
+        })
+        setOlderLoadError({ scope, error: ue, staleCursor: nextStaleCursor })
+      }
+      return
+    } finally {
+      setRetryingOlderLoad(false)
     }
   }
 
@@ -1794,6 +1961,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // a reader parked at the oldest row has no scroll left to ask with. The
   // ask is kept until a page for it has landed.
   let resumeOlderPage: string | undefined
+  let resumeOlderPageStaleCursor = false
+  let resumeReplyJumpTarget:
+    | { scope: string; target: { pairID: string; role: MessageReplyRole } }
+    | undefined
   createEffect(transcriptShown, (shown, wasShown) => {
     if (
       !shown &&
@@ -1809,12 +1980,36 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // and when the transcript is shown again: it resumes filling where it left.
   createEffect(
     () =>
-      [feedKey(), transcriptShown(), conversationHistory.isFetching()] as const,
-    ([scope, shown, fetching]) => {
+      [
+        feedKey(),
+        transcriptShown(),
+        conversationHistory.isFetching(),
+        conversationHistory.hasActivePendingMessage(),
+      ] as const,
+    ([scope, shown, fetching, hasPending]) => {
       if (!shown || fetching) return
       requestAnimationFrame(() => {
         if (feedKey() !== scope || !feedScroll?.element.isConnected) return
-        if (resumeOlderPage === scope) void fetchApproachingOlderMessages()
+        if (resumeOlderPage === scope) {
+          if (resumeOlderPageStaleCursor) {
+            if (hasPending || conversationHistory.hasActivePendingMessage())
+              return
+            resumeOlderPageStaleCursor = false
+            const deferredJump =
+              resumeReplyJumpTarget?.scope === scope
+                ? resumeReplyJumpTarget.target
+                : undefined
+            resumeReplyJumpTarget = undefined
+            if (deferredJump) {
+              resumeOlderPage = undefined
+              retryReplyJump(scope, deferredJump, true)
+            } else {
+              void retryOlderMessages(scope, true)
+            }
+          } else {
+            void fetchApproachingOlderMessages()
+          }
+        }
         // Skipped by its own guard when the resumed page just started.
         if (
           feedScroll.metrics().maxScroll === 0 &&
@@ -1850,7 +2045,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setReserveLatestTurn(false)
       autoLoadFailed.clear()
       underfillRounds.clear()
+      setOlderLoadError(null)
+      setRetryingOlderLoad(false)
       resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
     },
     { defer: true }
   )
@@ -2426,6 +2625,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                               onJumpToReplyTarget={(target) =>
                                 void jumpToReplyTarget(target)
                               }
+                              olderLoadError={activeOlderLoadError()?.error}
+                              retryingOlderLoad={retryingOlderLoad()}
+                              onRetryOlderLoad={() => void retryOlderMessages()}
                             />
                           </AccessibleKnowledgeGraphsContext>
                         </Match>
@@ -2698,6 +2900,11 @@ interface MessagesListProps {
   }) => void
   /** The latest turn was sent from here: it reserves the viewport (CSS). */
   reserveLatestTurn: boolean
+  /** Inline error shown above the oldest loaded row when pagination fails. */
+  olderLoadError?: UserFacingError
+  /** True while a manual retry of older history is running. */
+  retryingOlderLoad?: boolean
+  onRetryOlderLoad?: () => void
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -2760,6 +2967,15 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             <PersistedSetupTranscript />
           </Loading>
         </OptionalLazyBoundary>
+      </Show>
+      <Show when={props.olderLoadError}>
+        {(error) => (
+          <OlderHistoryErrorRow
+            error={error()}
+            retrying={props.retryingOlderLoad}
+            onRetry={() => props.onRetryOlderLoad?.()}
+          />
+        )}
       </Show>
       <ServerMessages
         messages={props.messages}
