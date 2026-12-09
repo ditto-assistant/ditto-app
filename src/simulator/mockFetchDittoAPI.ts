@@ -2474,6 +2474,33 @@ if (
   })
 }
 
+// `?tripDemo` (mockChatState.ts): connected WhatsApp and Google Messages
+// accounts so the demo threads can send. Synthetic; nothing leaves the
+// simulator.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("tripDemo")
+) {
+  for (const [provider, displayName] of [
+    ["whatsapp", "WhatsApp"],
+    ["googlemessages", "Google Messages"],
+  ] as const)
+    simulatorConnections.push({
+      id: `sim-connection-trip-${provider}`,
+      provider,
+      name: "+15550123",
+      displayName,
+      status: "active",
+      graphId: `app_${provider}_simulator`,
+      agentId: `sim-agent-${provider}`,
+      messageCount: 3,
+      lastSyncedAt: simulatorTimestamp,
+      lastError: "",
+      logoKey: provider,
+      capabilities: { canSend: true, sendHint: "", sendMode: "user" },
+    })
+}
+
 // `?whatsappReconnectQA` seeds a WhatsApp connection whose linked-device
 // session WhatsApp revoked, so Settings -> Apps -> WhatsApp shows the in-place
 // re-link (DITTO-2584). The QR is synthetic; nothing reaches WhatsApp. Its own
