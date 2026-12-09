@@ -569,6 +569,7 @@ export class XLocalAuthManager {
     // started: disconnect/sign-out replace the controller and abort this one,
     // and no further route may receive the captured cookies after that.
     const signal = this.activeAbortController.signal
+    let sawAuthRejection = false
     for (const url of this.profileLookupUrls) {
       if (signal.aborted) throw new XLocalAuthError("cancelled")
       const endpoint = assertAllowedXWebUrl(url)
@@ -600,6 +601,9 @@ export class XLocalAuthManager {
         )
         // Release the connection before trying the next route.
         await response.body?.cancel().catch(() => undefined)
+        if (response.status === 401 || response.status === 403) {
+          sawAuthRejection = true
+        }
         // One host or route refusing (401/403/404) does not mean the
         // session is bad; the next lookup decides.
         continue
@@ -616,6 +620,12 @@ export class XLocalAuthManager {
       this.logError(`X local profile lookup had no usable account (${route})`)
     }
 
+    if (sawAuthRejection) {
+      throw new XLocalAuthError(
+        "failed",
+        "X rejected the captured session cookies; sign in again."
+      )
+    }
     throw new XLocalAuthError(
       "failed",
       "Could not verify the X account; check your connection and try again."
