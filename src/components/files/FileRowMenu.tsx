@@ -142,7 +142,12 @@ export default function FileRowMenu(props: {
       try {
         await saveRemoteFile(url, filename)
       } catch (primaryError) {
-        if (!isExpiredStorageDownloadError(primaryError)) throw primaryError
+        if (!isExpiredStorageDownloadError(primaryError)) {
+          // Not an expiry (for example a storage host without CORS for the
+          // app origin): keep the pre-flag behavior of opening the link.
+          window.open(url, "_blank", "noopener,noreferrer")
+          return
+        }
         const refreshed = await refreshStorageURL(url)
         await saveRemoteFile(refreshed.url, filename)
       }

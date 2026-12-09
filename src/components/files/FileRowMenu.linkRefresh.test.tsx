@@ -256,4 +256,33 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     expect(mocks.saveRemoteFile).toHaveBeenCalledOnce()
     finish()
   })
+
+  it("falls back to opening the legacy URL when the save fails for a non-expiry reason", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+    const url =
+      "https://oaidalleapiprodscus.blob.core.windows.net/private/img.bin?se=2026-01-01T00%3A00%3A00Z&sig=x"
+    const row = {
+      id: "art-legacy-cors",
+      agentId: "main",
+      title: "Old Image",
+      path: "images/old.bin",
+      artifactType: "attachment",
+      fileType: "unknown",
+      contentType: "application/octet-stream",
+      downloadURL: url,
+      createdAt: "2026-08-01T12:00:00Z",
+      updatedAt: "2026-08-02T12:00:00Z",
+    } as AgentArtifact
+    mocks.saveRemoteFile.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+
+    render(() => <FileRowMenu artifact={row} onOpen={vi.fn()} />)
+    await openRowMenu(/file actions for old image/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+    await waitFor(() =>
+      expect(openSpy).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer")
+    )
+    expect(mocks.refreshStorageURL).not.toHaveBeenCalled()
+  })
 })
