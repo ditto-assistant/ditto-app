@@ -198,6 +198,46 @@ describe("watchTurnAcceptance", () => {
     watch.dispose()
   })
 
+  it("inspects snapshot rows even when the outer snapshot frame carries clientMessageID and lets canceled supersede completed", () => {
+    const { client, emit } = createFakeSocket()
+    const watch = watchTurnAcceptance(client, "cmid-outer", {
+      observeSnapshots: true,
+    })
+
+    emit({
+      type: "queue.messages.snapshot",
+      clientMessageID: "cmid-outer",
+      data: {
+        items: [
+          {
+            type: "message",
+            clientMessageID: "cmid-outer",
+            id: "turn-outer-1",
+            status: "completed",
+          },
+        ],
+      },
+    })
+    expect(watch.accepted()).toEqual({
+      turnID: "turn-outer-1",
+      terminal: true,
+      terminalOutcome: "completed",
+    })
+
+    emit({
+      type: "message",
+      clientMessageID: "cmid-outer",
+      id: "turn-outer-1",
+      status: "canceled",
+    })
+    expect(watch.accepted()).toEqual({
+      turnID: "turn-outer-1",
+      terminal: true,
+      terminalOutcome: "canceled",
+    })
+    watch.dispose()
+  })
+
   it("resolves pending waiters when observeQueueItems matches a REST-refetched completed row", async () => {
     const { client } = createFakeSocket()
     const watch = watchTurnAcceptance(client, "cmid-rest", {

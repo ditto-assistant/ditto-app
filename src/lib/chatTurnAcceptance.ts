@@ -136,7 +136,7 @@ export function watchTurnAcceptance(
         acceptance.terminalOutcome === "failed" ||
         next.terminalOutcome === "failed"
           ? "failed"
-          : (acceptance.terminalOutcome ?? next.terminalOutcome)
+          : (next.terminalOutcome ?? acceptance.terminalOutcome)
       acceptance = terminal
         ? {
             turnID,
@@ -168,18 +168,14 @@ export function watchTurnAcceptance(
   const dispose =
     client && clientMessageID
       ? client.onEvent((event) => {
+          if (observeSnapshots && event.type === "queue.messages.snapshot") {
+            for (const raw of snapshotItemsFromData(event.data)) {
+              const matched = matchTurnItem(raw, clientMessageID, true)
+              if (matched) recordAcceptance(matched)
+            }
+          }
           const direct = matchTurnItem(event, clientMessageID, observeSnapshots)
-          if (direct) {
-            recordAcceptance(direct)
-            return
-          }
-          if (!observeSnapshots || event.type !== "queue.messages.snapshot") {
-            return
-          }
-          for (const raw of snapshotItemsFromData(event.data)) {
-            const matched = matchTurnItem(raw, clientMessageID, true)
-            if (matched) recordAcceptance(matched)
-          }
+          if (direct) recordAcceptance(direct)
         })
       : () => {}
   return {
