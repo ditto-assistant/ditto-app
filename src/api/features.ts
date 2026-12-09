@@ -8,6 +8,7 @@ export const FLAG_COMPANIES = "companies"
 // editing the draft in place before a separate send approval, and blocks
 // approval when the draft cannot be fetched. Ships OFF globally; fails closed.
 export const FLAG_GMAIL_SEND_DRAFT_REVIEW = "gmail_send_draft_review"
+
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
 export const FLAG_APPS = "apps"
