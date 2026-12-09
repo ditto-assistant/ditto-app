@@ -9697,7 +9697,8 @@ export default function SendMessage(props: SendMessageProps) {
     // mousedown arrives at the old point, which would blur it again (FB-29).
     disarmComposerTapGuard?.()
     disarmComposerTapGuard =
-      document.activeElement === textarea && event.pointerType === "touch"
+      document.activeElement === textarea &&
+      (event.pointerType === "touch" || event.pointerType === "pen")
         ? armComposerTapGuard(textarea)
         : undefined
   }
