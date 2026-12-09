@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { Errored, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   setEnabledMutateAsync: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
+  byKeyError: false,
   formSpec: undefined as unknown,
   formIdempotencyKey: undefined as string | undefined,
   formOnCreated: undefined as ((automation: unknown) => void) | undefined,
@@ -30,10 +31,17 @@ vi.mock("@/hooks/useAutomations", () => ({
   }),
   useAutomationByKey: () => ({
     get data() {
+      if (mocks.byKeyError) throw new Error("by-key lookup failed")
       return mocks.byKeyData
     },
     get isPending() {
       return mocks.byKeyPending
+    },
+    get isError() {
+      return mocks.byKeyError
+    },
+    get isRefetchError() {
+      return false
     },
   }),
 }))
@@ -122,6 +130,7 @@ describe("AutomationApprovalCard self-heal", () => {
     mocks.setEnabledMutateAsync.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
+    mocks.byKeyError = false
     mocks.formSpec = undefined
     mocks.formIdempotencyKey = undefined
     mocks.formOnCreated = undefined
@@ -295,5 +304,18 @@ describe("AutomationApprovalCard self-heal", () => {
       expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
     )
     expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
+  })
+
+  it("does not crash the surrounding error boundary when the by-key lookup errors", () => {
+    mocks.byKeyError = true
+    render(
+      withQuery(() => (
+        <Errored fallback={() => <div>chat-crashed</div>}>
+          <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+        </Errored>
+      ))
+    )
+    expect(screen.queryByText("chat-crashed")).toBeNull()
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeTruthy()
   })
 })
