@@ -62,4 +62,60 @@ describe("observeTopDrawerGeometry", () => {
       })
     }
   })
+
+  it("clamps below 120px and accounts for visualViewport.offsetTop when composer is tight", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const originalVisualViewport = window.visualViewport
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: Object.assign(new EventTarget(), { height: 240, offsetTop: 80 }),
+    })
+
+    const header = document.createElement("header")
+    header.className = "shell-header"
+    header.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 390,
+        bottom: 60,
+        width: 390,
+        height: 60,
+      }) as DOMRect
+
+    const composer = document.createElement("div")
+    composer.className = "composer-shell-root"
+    composer.getBoundingClientRect = () =>
+      ({
+        left: 16,
+        top: 140,
+        right: 374,
+        bottom: 310,
+        width: 358,
+        height: 170,
+      }) as DOMRect
+
+    document.body.append(header, composer)
+    const stop = observeTopDrawerGeometry()
+    try {
+      const root = getTopDrawerPortalRoot()
+      // Header bottom 60 -> drawer top 59; composer top 140 less 12px -> 128; 128 - 59 = 69px.
+      expect(root.style.getPropertyValue("--drawer-available-height")).toBe(
+        "69px"
+      )
+    } finally {
+      stop()
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: originalVisualViewport,
+      })
+    }
+  })
 })

@@ -1678,18 +1678,22 @@ function ShellHeader(props: {
           if (composer) resize?.observe(composer)
           observed = composer
         }
-        const viewportHeight =
-          window.visualViewport?.height ?? window.innerHeight
+        const visualViewport = window.visualViewport
+        const viewportTop = visualViewport?.offsetTop ?? 0
+        const viewportBottom =
+          viewportTop + (visualViewport?.height ?? window.innerHeight)
         const headerBox = header.getBoundingClientRect()
         const drawerTop = Math.max(0, headerBox.bottom - 5)
         const box = composer?.getBoundingClientRect()
-        const bottomDocked = !!box && viewportHeight - box.bottom < 160
+        const bottomDocked = !!box && viewportBottom - box.bottom < 160
         const overlaps =
-          bottomDocked && box.bottom > 0 && box.top < viewportHeight
-        const limit = overlaps ? Math.max(box.top, 0) - 12 : viewportHeight - 12
+          bottomDocked && box.bottom > viewportTop && box.top < viewportBottom
+        const limit = overlaps
+          ? Math.max(box.top, viewportTop) - 12
+          : viewportBottom - 12
         header.style.setProperty(
           "--app-header-drawer-max-height",
-          `${Math.max(120, Math.round(limit - drawerTop))}px`
+          `${Math.max(0, Math.round(limit - drawerTop))}px`
         )
       }
       const schedule = () => {
@@ -1713,6 +1717,7 @@ function ShellHeader(props: {
       const visual = window.visualViewport
       window.addEventListener("resize", schedule)
       visual?.addEventListener("resize", schedule)
+      visual?.addEventListener("scroll", schedule)
       measure()
       return () => {
         cancelAnimationFrame(frame)
@@ -1720,6 +1725,7 @@ function ShellHeader(props: {
         resize?.disconnect()
         window.removeEventListener("resize", schedule)
         visual?.removeEventListener("resize", schedule)
+        visual?.removeEventListener("scroll", schedule)
         header.style.removeProperty("--app-header-drawer-max-height")
       }
     }
