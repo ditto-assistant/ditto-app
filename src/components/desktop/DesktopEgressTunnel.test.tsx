@@ -119,7 +119,7 @@ describe("DesktopEgressTunnel", () => {
     const statusEl = await screen.findByTestId("desktop-egress-tunnel-status")
     await waitFor(() =>
       expect(statusEl.textContent).toContain(
-        "Revoked — re-enroll this computer, then turn off and back on to reconnect."
+        "Revoked. Re-enroll this computer, then turn off and back on to reconnect."
       )
     )
   })

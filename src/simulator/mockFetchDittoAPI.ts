@@ -40,9 +40,9 @@ import {
   getSimulatorComputerControl,
   getSimulatorComputersList,
   handBackSimulatorComputer,
+  listSimulatorAllComputerActions,
   listSimulatorComputerActions,
   listSimulatorComputerGrants,
-  listSimulatorAllComputerActions,
   mintSimulatorComputerLiveViewToken,
   resumeSimulatorComputerControl,
   revokeSimulatorComputerGrant,
@@ -73,12 +73,12 @@ import {
 } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
+  awaitSimulatorLatency,
   beginSimulatorRequest,
   decodeSimulatorBody,
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
-  awaitSimulatorLatency,
   parseSimulatorResponseText,
   simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
@@ -3408,7 +3408,7 @@ const handleSimulatorRequest = (
           status: "pending",
           toolName: "mcp__t3-code__t3_thread_launch",
           toolTitle:
-            "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+            "Launch T3 Code thread. https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
           arguments: longArgs,
           expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         },
@@ -3446,7 +3446,7 @@ const handleSimulatorRequest = (
           status: "applied",
           toolName: "mcp__t3-code__t3_thread_launch",
           toolTitle:
-            "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+            "Launch T3 Code thread. https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
           arguments: longArgs,
           standingApproval: {
             eligible: true,

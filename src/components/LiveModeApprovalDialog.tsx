@@ -76,7 +76,7 @@ export function LiveModeApprovalDialog(props: {
             <Show when={exactAction() && exactTarget()}>
               <p class="mt-1 text-xs text-muted-foreground">
                 <span class="font-medium text-foreground">{exactAction()}</span>
-                {" — "}
+                {": "}
                 <span>{exactTarget()}</span>
               </p>
             </Show>

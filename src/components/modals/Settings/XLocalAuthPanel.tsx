@@ -234,9 +234,9 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
             <p>
               <T>
                 Sign in directly to x.com inside an isolated local browser
-                window — no X Developer App and no X API fees. Your session
-                cookies stay sealed in this computer&apos;s Keychain and never
-                reach Ditto servers.
+                window. There is no X Developer App and no X API fees. Your
+                session cookies stay sealed in this computer&apos;s Keychain and
+                never reach Ditto servers.
               </T>
             </p>
             <Show when={status()}>

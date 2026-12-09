@@ -1681,7 +1681,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   approvalId: "sim-long-t3-launch-pending",
                   toolName: "mcp__t3-code__t3_thread_launch",
                   toolTitle:
-                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+                    "Launch T3 Code thread. https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
                   app: "T3 Code",
                   fields: [
                     { key: "message", label: "Message" },
@@ -1795,7 +1795,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   approvalId: "sim-long-t3-launch-decided",
                   toolName: "mcp__t3-code__t3_thread_launch",
                   toolTitle:
-                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+                    "Launch T3 Code thread. https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
                   app: "T3 Code",
                   fields: [
                     { key: "message", label: "Message" },

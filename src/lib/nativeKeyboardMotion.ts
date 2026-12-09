@@ -1,3 +1,5 @@
+import { isAndroidRenderingStabilityEnabled } from "./androidRenderingStability"
+import { ANDROID_VIEWPORT_WIDTH_RESET_PX } from "./androidViewportKeyboard"
 import { getPlatformInfo } from "./platform"
 import { setAndroidKeyboardMotionEnabled } from "./systemBars"
 import {
@@ -35,9 +37,11 @@ export function installNativeKeyboardMotion() {
   let ownsAndroidKeyboard = false
   let ownsGeometry = false
   let ownsIOSGeometry = false
+  let appliedViewportWidth = 0
   const releaseGeometry = () => {
     cancelMotion?.()
     cancelMotion = undefined
+    appliedViewportWidth = 0
     if (!ownsGeometry) return
     ownsGeometry = false
     iosPaddingTracker = undefined
@@ -50,12 +54,30 @@ export function installNativeKeyboardMotion() {
       document.documentElement.style.removeProperty("--ios-keyboard-height")
     }
   }
+  const releaseAndroidOwnership = () => {
+    if (!ownsAndroidKeyboard) return
+    ownsAndroidKeyboard = false
+    releaseGeometry()
+    delete window.__dittoKeyboardMotion
+    void setAndroidKeyboardMotionEnabled(false)
+  }
   const selectOwner = (target: EventTarget | null) => {
     if (!android || !(target instanceof Element)) return
     const editable = target.closest(
       "textarea,input,select,[contenteditable='true']"
     )
-    if (!editable) return
+    if (!editable) {
+      if (
+        isAndroidRenderingStabilityEnabled() &&
+        ownsAndroidKeyboard &&
+        !document.querySelector(
+          ".mobile-command-region:not(.is-composer-hidden)"
+        )
+      ) {
+        releaseAndroidOwnership()
+      }
+      return
+    }
     const composer = !!editable.closest(".mobile-command-region")
     if (composer === ownsAndroidKeyboard) return
     ownsAndroidKeyboard = composer
@@ -67,6 +89,24 @@ export function installNativeKeyboardMotion() {
     }
     void setAndroidKeyboardMotionEnabled(composer)
   }
+  const handleAndroidViewportShift = (orientationChanged = false) => {
+    if (!android || !isAndroidRenderingStabilityEnabled() || !ownsGeometry)
+      return
+    const viewport = window.visualViewport
+    const currentWidth = viewport
+      ? viewport.width * viewport.scale
+      : window.innerWidth
+    const widthShifted =
+      appliedViewportWidth > 0 &&
+      currentWidth > 0 &&
+      Math.abs(currentWidth - appliedViewportWidth) >
+        ANDROID_VIEWPORT_WIDTH_RESET_PX
+    if (orientationChanged || widthShifted) {
+      releaseAndroidOwnership()
+    }
+  }
+  const onOrientationChange = () => handleAndroidViewportShift(true)
+  const onVisualViewportResize = () => handleAndroidViewportShift(false)
   const focus = (event: Event) => selectOwner(event.target)
   const apply = () => {
     if (android && !ownsAndroidKeyboard) return
@@ -91,15 +131,17 @@ export function installNativeKeyboardMotion() {
     cancelMotion?.()
     cancelMotion = undefined
     const viewport = window.visualViewport
-    const scale =
-      (viewport ? viewport.width * viewport.scale : window.innerWidth) /
-      motion.width
+    const viewportWidth = viewport
+      ? viewport.width * viewport.scale
+      : window.innerWidth
+    const scale = viewportWidth / motion.width
     const heights = motion.heights.map((height) => height * scale)
     const end = heights[heights.length - 1]
     const keyboardHeight = Math.max(0, motion.height * scale - end)
     const open = keyboardHeight > 150
     const root = document.documentElement
     ownsGeometry = true
+    appliedViewportWidth = viewportWidth
     document.body.classList.add("native-keyboard-motion")
     document.body.classList.toggle("kb-open", open)
     root.style.setProperty("--native-keyboard-height", `${end}px`)
@@ -234,9 +276,20 @@ export function installNativeKeyboardMotion() {
   document.addEventListener("focusin", focus, true)
   selectOwner(document.activeElement)
   window.addEventListener(NATIVE_KEYBOARD_MOTION_EVENT, apply)
+  if (android) {
+    window.addEventListener("orientationchange", onOrientationChange)
+    window.visualViewport?.addEventListener("resize", onVisualViewportResize)
+  }
   apply()
   return () => {
     window.removeEventListener(NATIVE_KEYBOARD_MOTION_EVENT, apply)
+    if (android) {
+      window.removeEventListener("orientationchange", onOrientationChange)
+      window.visualViewport?.removeEventListener(
+        "resize",
+        onVisualViewportResize
+      )
+    }
     document.removeEventListener("pointerdown", focus, true)
     document.removeEventListener("focusin", focus, true)
     if (ownsAndroidKeyboard) void setAndroidKeyboardMotionEnabled(false)

@@ -7,10 +7,19 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
+import { FLAG_ANDROID_RENDERING_STABILITY } from "@/api/features"
+import { setTestFlags } from "@/test/featureFlags"
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+
 import ChatScroller from "./ChatScroller"
 
 afterEach(() => {
   cleanup()
+  setTestFlags({})
   vi.unstubAllGlobals()
 })
 
@@ -282,5 +291,160 @@ describe("ChatScroller", () => {
     fireEvent.click(jump)
     expect(document.activeElement).not.toBe(composer)
     composer.remove()
+  })
+
+  it("suppresses streaming Jump-to-latest flicker on small offsets and uses hysteresis when android_rendering_stability is on", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const returned = vi.fn()
+    render(() => (
+      <ChatScroller isStreaming onReturnedToLatest={returned}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 2400 },
+      clientHeight: { configurable: true, value: 600 },
+    })
+    const settle = async (top: number) => {
+      view.scrollTop = top
+      fireEvent.scroll(view)
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+
+    // Small drift (40px, above 24px live edge) while streaming must NOT flash the pill.
+    await settle(-40)
+    expect(screen.queryByTestId("chat-jump-to-latest")).toBeNull()
+
+    // Returning from that small drift still fires onReturnedToLatest for history release.
+    await settle(0)
+    expect(returned).toHaveBeenCalledTimes(1)
+
+    // Scrolling meaningfully away (200px >= 160px streaming threshold) shows the pill.
+    await settle(-200)
+    expect(screen.getByTestId("chat-jump-to-latest")).toBeTruthy()
+
+    // Hysteresis keeps the pill visible at 60px so streaming growth cannot make it flicker.
+    await settle(-60)
+    expect(screen.getByTestId("chat-jump-to-latest")).toBeTruthy()
+
+    // Returning inside AT_LATEST_TOLERANCE_PX hides the pill cleanly.
+    await settle(-10)
+    expect(screen.queryByTestId("chat-jump-to-latest")).toBeNull()
+  })
+
+  it("loads older history when an Android touch drag reverses toward older messages without lifting", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: -3000 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    // Finger first nudges upward toward latest (clientY drops by 20px), then reverses
+    // downward toward older messages without lifting.
+    fireEvent.touchStart(view, { touches: [{ clientX: 100, clientY: 200 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 180 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 240 }] })
+    view.scrollTop = -3600
+    fireEvent.scroll(view)
+
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+  })
+
+  it("latches underfilled-feed older intent once per downward drag stretch and re-arms after reversal", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 300 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    // Multiple downward moves in one drag stretch should only trigger once.
+    fireEvent.touchStart(view, { touches: [{ clientX: 100, clientY: 100 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 120 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 145 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 170 }] })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+
+    // Reversing upward and dragging downward again re-arms older intent.
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 140 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 170 }] })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(2))
+  })
+
+  it("refreshes older-history intent during a continuous Android drag longer than 3 seconds", async () => {
+    setTestFlags({ [FLAG_ANDROID_RENDERING_STABILITY]: true })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    let now = 1000
+    vi.spyOn(performance, "now").mockImplementation(() => now)
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: -1000 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    fireEvent.touchStart(view, { touches: [{ clientX: 100, clientY: 100 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 120 }] })
+
+    // More than 3 seconds pass while the user keeps dragging toward older messages.
+    now = 5000
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 150 }] })
+    view.scrollTop = -3600
+    fireEvent.scroll(view)
+
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
   })
 })

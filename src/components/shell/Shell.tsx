@@ -1,8 +1,13 @@
 import { ChevronLeft } from "lucide-solid"
-import { FLAG_FOLD_THREADS, FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import {
+  FLAG_ANDROID_RENDERING_STABILITY,
+  FLAG_FOLD_THREADS,
+  FLAG_LOCAL_COMPUTERS,
+} from "@/api/features"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
+import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
@@ -1057,6 +1062,12 @@ export default function Shell(props: ShellProps) {
     },
     { ignoreInputs: false }
   )
+  const androidRenderingStability = useFeature(FLAG_ANDROID_RENDERING_STABILITY)
+  createEffect(androidRenderingStability, (enabled) => {
+    setAndroidRenderingStabilityEnabled(enabled)
+  })
+  onCleanup(() => setAndroidRenderingStabilityEnabled(false))
+
   onSettled(() => {
     const disposeKeyboardMotion = isNativePlatform()
       ? installNativeKeyboardMotion()
