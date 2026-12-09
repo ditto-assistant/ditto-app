@@ -8362,31 +8362,59 @@ describe("composer_single_send_guard (first-send reply rendering)", () => {
     ).toEqual([`remote-${turnID}`])
   })
 
-  it("discards an adopted sending row when send cleanup runs after stream.start adoption", async () => {
+  it("preserves an adopted sending row and its graph pin when send cleanup runs after stream.start adoption", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
     fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
     const get = renderProvider()
     await waitFor(() => expect(get().isLoading()).toBe(false))
 
     const cmid = "cmid-adopt-discard-1"
     const turnID = "turn-adopt-discard-1"
+    const unacceptedCmid = "cmid-unaccepted-discard-1"
     get().addSendingCommandMessage(
-      [{ type: "text", content: "Will be discarded after adoption" }],
+      [{ type: "text", content: "Accepted via stream.start" }],
       "main",
       cmid
+    )
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Never accepted" }],
+      "main",
+      unacceptedCmid
     )
     flush()
     expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
       true
     )
     flush()
+
+    // Switch graphs before send cleanup runs: cleanup must leave the adopted
+    // turn and its graph pin intact while still discarding unaccepted rows.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    get().discardSendingCommandMessage("main", "graph-other", cmid)
+    get().discardSendingCommandMessage("main", "graph-other", unacceptedCmid)
+    flush()
+
+    // A later confirmation after the graph switch still targets the original
+    // graph cleanly without creating a duplicate in graph-other.
+    get().addCommandMessage(
+      [{ type: "text", content: "Accepted via stream.start" }],
+      "main",
+      turnID,
+      {},
+      cmid
+    )
+    flush()
+    expect(get().messages()).toEqual([])
+
+    setActiveGraph("")
+    flush()
     expect(
       get()
         .messages()
         .map((m) => m.id)
     ).toEqual([`remote-${turnID}`])
-
-    get().discardSendingCommandMessage("main", "", cmid)
-    flush()
-    expect(get().messages()).toEqual([])
   })
 })

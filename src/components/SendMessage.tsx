@@ -8168,11 +8168,16 @@ export default function SendMessage(props: SendMessageProps) {
           const watch = turnAcceptance
           if (watch) {
             keepAcceptanceWatch = true
+            let watchSuperseded = false
             if (createdResendKey) {
-              createdResendKey.disposeWatch = disposeAcceptanceWatch
+              createdResendKey.disposeWatch = () => {
+                watchSuperseded = true
+                disposeAcceptanceWatch()
+              }
             }
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
+              if (watchSuperseded) return
               const lateTerminal = Boolean(
                 guardEnabledAtDispatch && late?.terminal
               )
@@ -8180,6 +8185,7 @@ export default function SendMessage(props: SendMessageProps) {
                 late && holdStop && !lateTerminal && !late.turnID
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
+              if (watchSuperseded) return
               const lateNowTerminal = Boolean(
                 lateTerminal ||
                 (guardEnabledAtDispatch && watch.accepted()?.terminal)

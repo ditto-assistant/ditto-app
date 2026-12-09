@@ -18434,6 +18434,90 @@ describe("sending from Home without a draft", () => {
       }
     })
 
+    it("suppresses stale held-Stop side effects from attempt 1 after a matching resend disposes its watch", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = true
+      mockCommandProtocolEnabled[1](true)
+      const submittedClientIDs: string[] = []
+      let failAttempt1!: (error: unknown) => void
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        if (command.name !== "turn.submit") {
+          return {
+            type: "command.ack",
+            commandID: command.commandID,
+            commandName: command.name,
+            result: {},
+          }
+        }
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        submittedClientIDs.push(payload.clientMessageID)
+        if (submittedClientIDs.length === 1) {
+          return new Promise((_resolve, reject) => {
+            failAttempt1 = reject
+          })
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-held-stop-resend-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-held-stop-resend-1",
+              turnID: "turn-held-stop-resend-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, {
+          target: { value: "Held stop superseded by resend" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(20)
+        expect(submittedClientIDs).toHaveLength(1)
+
+        // Press Stop during attempt 1 so it holds a Stop for the reconcile wait,
+        // then time out the ack so attempt 1 enters the unknown-outcome path.
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        failAttempt1(new Error("Chat command acknowledgement timed out"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+        expect(mockMessage[0]()).toBe("Held stop superseded by resend")
+
+        // Resend the restored unchanged draft: reuses the clientMessageID and
+        // disposes attempt 1's watch (marking it superseded).
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(100)
+        expect(submittedClientIDs).toHaveLength(2)
+        expect(submittedClientIDs[1]).toBe(submittedClientIDs[0])
+
+        // Advance well past TURN_RECONCILE_MS: attempt 1's superseded watch must
+        // not fire carryOutHeldStop or show a stale toast.
+        await vi.advanceTimersByTimeAsync(65_000)
+        expect(toast.info).not.toHaveBeenCalledWith(
+          "Couldn't stop the response yet. Press Stop once it starts."
+        )
+      } finally {
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
     it("expires the unconfirmed resend key after TURN_RECONCILE_MS with no confirmation", async () => {
       vi.useFakeTimers()
       composerSingleSendGuardFeature.enabled = true

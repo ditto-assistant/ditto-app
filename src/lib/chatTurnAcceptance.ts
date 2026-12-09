@@ -199,40 +199,64 @@ export function watchTurnAcceptance(
           if (direct) recordAcceptance(direct)
         })
       : () => {}
+  const cleanups = new Set<() => void>()
+  let disposed = false
   return {
     accepted: () => acceptance,
     observeQueueItems,
     wait: (ms) => {
-      if (acceptance || ms <= 0) return Promise.resolve(acceptance)
+      if (disposed || acceptance || ms <= 0) return Promise.resolve(acceptance)
       return new Promise((resolve) => {
         const timer = setTimeout(() => {
           waiters.delete(done)
+          cleanups.delete(cancel)
           resolve(acceptance)
         }, ms)
         const done = (value: TurnAcceptance) => {
           clearTimeout(timer)
+          cleanups.delete(cancel)
           resolve(value)
         }
+        const cancel = () => {
+          clearTimeout(timer)
+          waiters.delete(done)
+          cleanups.delete(cancel)
+          resolve(acceptance)
+        }
         waiters.add(done)
+        cleanups.add(cancel)
       })
     },
     named: (ms) => {
-      if (acceptance?.turnID || ms <= 0)
+      if (disposed || acceptance?.turnID || ms <= 0)
         return Promise.resolve(acceptance?.turnID ?? null)
       return new Promise((resolve) => {
         const timer = setTimeout(() => {
           namers.delete(done)
+          cleanups.delete(cancel)
           resolve(acceptance?.turnID ?? null)
         }, ms)
         const done = (turnID: string) => {
           clearTimeout(timer)
+          cleanups.delete(cancel)
           resolve(turnID)
         }
+        const cancel = () => {
+          clearTimeout(timer)
+          namers.delete(done)
+          cleanups.delete(cancel)
+          resolve(acceptance?.turnID ?? null)
+        }
         namers.add(done)
+        cleanups.add(cancel)
       })
     },
     dispose: () => {
+      if (disposed) return
+      disposed = true
       dispose()
+      for (const cancel of Array.from(cleanups)) cancel()
+      cleanups.clear()
       waiters.clear()
       namers.clear()
     },
