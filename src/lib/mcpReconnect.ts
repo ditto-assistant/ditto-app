@@ -1,7 +1,10 @@
 import { createSignal } from "solid-js"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { requestSettings } from "@/hooks/useHomeScreen"
-import { openSignInPopup } from "@/lib/oauthNavigation"
+import {
+  openSignInPopup,
+  type OpenSignInPopupOptions,
+} from "@/lib/oauthNavigation"
 
 interface ReconnectRequest {
   serverId: string
@@ -49,7 +52,7 @@ export function mcpReconnectServerId(href: string): string | undefined {
 /** Called synchronously from the notification click, before navigation. */
 export function openMCPReconnect(
   href: string,
-  options?: { useDesktopSystemBrowser?: boolean }
+  options?: OpenSignInPopupOptions
 ): boolean {
   const serverId = mcpReconnectServerId(href)
   if (!serverId) return false

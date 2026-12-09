@@ -685,6 +685,11 @@ export const NotificationList: Component<{
       if (
         openMCPReconnect(entry.href, {
           useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
         })
       )
         return
