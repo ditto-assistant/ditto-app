@@ -71,6 +71,14 @@ describe("AutoUpdateResumeGuard", () => {
     expect(hasAutoUpdateBlocker()).toBe(true)
     mockState.liveState = "idle"
 
+    // Terminal resume_unavailable leaves isActive() true after teardown and
+    // must not suppress silent auto-apply on later resumes.
+    mockState.liveActive = true
+    mockState.liveState = "resume_unavailable"
+    expect(hasAutoUpdateBlocker()).toBe(false)
+    mockState.liveActive = false
+    mockState.liveState = "idle"
+
     mockState.drawerDialogOpen = true
     expect(hasAutoUpdateBlocker()).toBe(true)
     mockState.drawerDialogOpen = false

@@ -18,7 +18,11 @@ export default function AutoUpdateResumeGuard() {
   const unregister = registerAutoUpdateBlocker(() => {
     if (streamingThreadIds().length > 0) return true
     if (temporaryChatStreaming()) return true
-    if (liveMode.isActive() || liveMode.state() !== "idle") return true
+    if (
+      liveMode.state() !== "resume_unavailable" &&
+      (liveMode.isActive() || liveMode.state() !== "idle")
+    )
+      return true
     if (topDrawerDialogOpen()) return true
     if (notificationsPopoverOpen()) return true
     return false
