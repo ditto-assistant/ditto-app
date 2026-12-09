@@ -220,4 +220,40 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     expect(mocks.download).not.toHaveBeenCalled()
     expect(openSpy).not.toHaveBeenCalled()
   })
+
+  it("names an extensionless legacy download from its type and blocks a second click while saving", async () => {
+    mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = true
+    vi.spyOn(window, "open").mockImplementation(() => null)
+    const url = "https://s3.hippius.com/ditto/u1/q3?X-Amz-Signature=valid"
+    const row = {
+      id: "art-legacy-2",
+      agentId: "main",
+      title: "Q3 Report",
+      path: "",
+      artifactType: "attachment",
+      fileType: "zip",
+      contentType: "application/octet-stream",
+      downloadURL: url,
+      createdAt: "2026-08-01T12:00:00Z",
+      updatedAt: "2026-08-02T12:00:00Z",
+    } as AgentArtifact
+    let finish: () => void = () => {}
+    mocks.saveRemoteFile.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    )
+
+    render(() => <FileRowMenu artifact={row} onOpen={vi.fn()} />)
+    await openRowMenu(/file actions for q3 report/i)
+    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    expect(mocks.saveRemoteFile).toHaveBeenCalledExactlyOnceWith(
+      url,
+      "Q3 Report.zip"
+    )
+
+    const item = await screen.findByRole("menuitem", { name: /download/i })
+    await waitFor(() => expect(item).toHaveAttribute("data-disabled"))
+    await fireEvent.click(item)
+    expect(mocks.saveRemoteFile).toHaveBeenCalledOnce()
+    finish()
+  })
 })
