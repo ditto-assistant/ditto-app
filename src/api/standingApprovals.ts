@@ -82,6 +82,8 @@ export const StandingApprovalGrantSchema = z.object({
   useCount: z.number().int().nonnegative().default(0),
   destructive: z.boolean().nullish(),
   outbound: z.boolean().nullish(),
+  consolidated: z.boolean().nullish(),
+  consolidatable: z.boolean().nullish(),
   createdAt: z.string(),
   lastUsedAt: z.string().nullish(),
 })
@@ -118,6 +120,22 @@ const RevokeStandingApprovalResponseSchema = z.object({
   revoked: z.boolean(),
   id: z.string(),
 })
+
+const ConsolidateStandingApprovalsResponseSchema = z.object({
+  grant: StandingApprovalGrantSchema,
+  replacedGrantIds: z.array(z.string()).default([]),
+  auditId: z.string(),
+})
+
+export type ConsolidateStandingApprovalsResult = z.infer<
+  typeof ConsolidateStandingApprovalsResponseSchema
+>
+
+export interface ConsolidateStandingApprovalsInput {
+  actionKey: string
+  grantIds: string[]
+  confirmed: boolean
+}
 
 export const standingApprovalsQueryKey = (userId: string | undefined) =>
   ["standing-approvals", userId] as const
@@ -250,6 +268,23 @@ export function revokeStandingApproval(
     `/api/v5/tool-approvals/standing/${encodeURIComponent(grantId)}`,
     RevokeStandingApprovalResponseSchema,
     { method: "DELETE" }
+  )
+}
+
+export function consolidateStandingApprovals(
+  input: ConsolidateStandingApprovalsInput
+): Promise<Result<ConsolidateStandingApprovalsResult>> {
+  return fetchDittoAPI(
+    "/api/v5/tool-approvals/standing/consolidate",
+    ConsolidateStandingApprovalsResponseSchema,
+    {
+      method: "POST",
+      body: {
+        actionKey: input.actionKey,
+        grantIds: input.grantIds,
+        confirmed: input.confirmed,
+      },
+    }
   )
 }
 
@@ -414,7 +449,8 @@ export function formatStandingTargetLabel(params: {
   if (argsIdx >= 0) label = label.slice(0, argsIdx).trim()
 
   const kind = (params.targetKind ?? "").trim().toLowerCase()
-  if (label === "*" || kind === "tool") return "all targets"
+  if (label === "*") return "all targets"
+  if (kind === "tool") return "all targets"
   if (label && !isOpaqueRawTargetId(label)) return label
 
   const isT3 =
@@ -472,4 +508,367 @@ export function formatStandingExpiry(
     hour: "numeric",
     minute: "2-digit",
   })}`
+}
+
+export type StandingScopeBadgeKind =
+  | "account_wide"
+  | "agent_category"
+  | "conversation"
+  | "workflow"
+  | "narrow"
+
+export interface StandingGrantScopeInfo {
+  kind: StandingScopeBadgeKind
+  label: string
+}
+
+/**
+ * Returns a plain-word scope label for every standing approval entry so the
+ * user can tell at a glance whether a grant is per conversation, per workflow,
+ * or account-wide.
+ */
+export function standingGrantScopeLabel(
+  grant: Pick<StandingApprovalGrant, "scopeLevel" | "targetKind">
+): StandingGrantScopeInfo {
+  const level = (grant.scopeLevel ?? "").trim().toLowerCase()
+  const targetKind = (grant.targetKind ?? "").trim().toLowerCase()
+  if (level === "tool" || targetKind === "tool") {
+    return { kind: "account_wide", label: "Account-wide" }
+  }
+  if (level === "category" || targetKind === "category") {
+    if (level === "category") {
+      return { kind: "agent_category", label: "Agent category" }
+    }
+    return { kind: "narrow", label: "Per category" }
+  }
+  switch (targetKind) {
+    case "conversation":
+    case "thread":
+      return { kind: "conversation", label: "Per conversation" }
+    case "workflow":
+      return { kind: "workflow", label: "Per workflow" }
+    case "project":
+      return { kind: "narrow", label: "Per project" }
+    case "channel":
+      return { kind: "narrow", label: "Per channel" }
+    case "recipient":
+      return { kind: "narrow", label: "Per recipient" }
+    case "calendar":
+      return { kind: "narrow", label: "Per calendar" }
+    case "event":
+      return { kind: "narrow", label: "Per event" }
+    case "document":
+      return { kind: "narrow", label: "Per document" }
+    case "spreadsheet":
+      return { kind: "narrow", label: "Per spreadsheet" }
+    case "file":
+      return { kind: "narrow", label: "Per file" }
+    case "folder":
+      return { kind: "narrow", label: "Per folder" }
+    case "repo":
+      return { kind: "narrow", label: "Per repository" }
+    case "ticket":
+      return { kind: "narrow", label: "Per ticket" }
+    case "space":
+      return { kind: "narrow", label: "Per Space" }
+    case "agent":
+      return { kind: "narrow", label: "Per agent" }
+    default:
+      return { kind: "narrow", label: "Per target" }
+  }
+}
+
+function isT3CodeActionKey(actionKey: string): boolean {
+  const lower = actionKey.trim().toLowerCase()
+  return lower.startsWith("t3_code__") || lower.startsWith("t3code__")
+}
+
+const HARD_EXCLUDED_CONSOLIDATION_PREFIXES = [
+  "telegram_",
+  "telegram__",
+  "discord_",
+  "discord__",
+  "slack_",
+  "slack__",
+  "groupme_",
+  "groupme__",
+  "whatsapp_",
+  "whatsapp__",
+  "google_messages_",
+  "google_messages__",
+  "gmail_",
+  "gmail__",
+  "outlook_",
+  "outlook__",
+  "sms_",
+  "sms__",
+  "email_",
+  "email__",
+  "x_",
+  "x__",
+  "twitter_",
+  "twitter__",
+  "teamsnap_",
+  "teamsnap__",
+  "cloudflare",
+  "route53",
+  "terraform",
+  "ansible",
+  "kubectl",
+  "k8s_",
+  "stripe",
+  "paypal",
+  "composio:telegram:",
+  "composio:discord:",
+  "composio:slack:",
+  "composio:slackbot:",
+  "composio:whatsapp:",
+  "composio:gmail:",
+  "composio:outlook:",
+  "composio:x:",
+  "composio:twitter:",
+  "composio:stripe:",
+  "composio:cloudflare:",
+]
+
+const HARD_EXCLUDED_CONSOLIDATION_TOKENS = new Set([
+  "delete",
+  "remove",
+  "destroy",
+  "purge",
+  "wipe",
+  "drop",
+  "disconnect",
+  "merge",
+  "merges",
+  "merging",
+  "pay",
+  "payout",
+  "purchase",
+  "charge",
+  "refund",
+  "transfer",
+  "withdraw",
+  "wire",
+  "stake",
+  "unstake",
+  "swap",
+  "secret",
+  "secrets",
+  "token",
+  "tokens",
+  "credential",
+  "credentials",
+  "share",
+  "unshare",
+  "acl",
+  "webhook",
+  "webhooks",
+  "deploy",
+  "rollback",
+  "dns",
+  "firewall",
+])
+
+/**
+ * Mirrors backend `core.CanConsolidateStandingGrant` as a fallback when a
+ * server response omits `consolidatable`.
+ */
+export function canConsolidateStandingTool(params: {
+  actionKey: string
+  source?: string | null
+  scopeLevel?: string | null
+  agentId?: string | null
+  destructive?: boolean | null
+  outbound?: boolean | null
+}): boolean {
+  const clean = params.actionKey.trim()
+  if (!clean) return false
+  if (params.destructive) return false
+  if ((params.scopeLevel ?? "").trim().toLowerCase() === "category") {
+    return false
+  }
+  if ((params.agentId ?? "").trim() !== "") return false
+  const lower = clean.toLowerCase()
+  if (lower.startsWith("category:")) return false
+
+  if (lower.startsWith("proposal:")) {
+    return (
+      lower === "proposal:recipe_run" ||
+      lower === "proposal:workflow_action:pause" ||
+      lower === "proposal:workflow_action:resume" ||
+      lower === "proposal:feedback_submit"
+    )
+  }
+
+  const tokens = lower
+    .replace(/^[a-z0-9_-]+__/, "")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+  if (tokens.some((tok) => HARD_EXCLUDED_CONSOLIDATION_TOKENS.has(tok))) {
+    return false
+  }
+
+  if (isT3CodeActionKey(lower)) {
+    return (
+      !lower.includes("mcp_server_update") &&
+      !lower.includes("environment_link") &&
+      !lower.includes("request_secret")
+    )
+  }
+
+  // Non-T3 user MCP tools (`<server>__<tool>`) are capped at exact targeted
+  // grants on the scope ladder and cannot be consolidated tool-wide.
+  if (lower.includes("__")) return false
+
+  if (params.outbound) return false
+  if (
+    HARD_EXCLUDED_CONSOLIDATION_PREFIXES.some((prefix) =>
+      lower.startsWith(prefix)
+    )
+  ) {
+    return false
+  }
+  return true
+}
+
+export interface ConsolidatedScopePreview {
+  toolName: string
+  statement: string
+  scopeLabel: string
+}
+
+/**
+ * Builds the exact plain-English preview shown in the consolidation
+ * confirmation dialog before the user confirms.
+ */
+export function consolidatedScopePreview(params: {
+  actionKey: string
+  actionLabel: string
+}): ConsolidatedScopePreview {
+  const toolName = params.actionLabel.trim() || params.actionKey.trim()
+  const lower = params.actionKey.trim().toLowerCase()
+  let scopeLabel = "All targets"
+  if (isT3CodeActionKey(lower) && lower.includes("thread")) {
+    scopeLabel = "All threads in this environment"
+  } else if (isT3CodeActionKey(lower)) {
+    scopeLabel = "All targets in this environment"
+  } else if (
+    lower === "proposal:recipe_run" ||
+    lower.startsWith("proposal:workflow_action:")
+  ) {
+    scopeLabel = "All workflows"
+  } else if (lower === "proposal:feedback_submit") {
+    scopeLabel = "All feedback categories"
+  }
+  return {
+    toolName,
+    statement: `Any use of ${toolName} is always allowed.`,
+    scopeLabel,
+  }
+}
+
+export interface StandingApprovalToolGroup {
+  groupKey: string
+  actionKey: string
+  actionLabel: string
+  appName: string
+  source: StandingApprovalGrant["source"]
+  kgScope: string
+  grants: StandingApprovalGrant[]
+  count: number
+  isFullyConsolidated: boolean
+  canConsolidate: boolean
+  consolidateGrantIds: string[]
+  preview: ConsolidatedScopePreview
+}
+
+function normalizeStandingKgScope(kgId: string | null | undefined): string {
+  const trimmed = (kgId ?? "").trim()
+  if (!trimmed || trimmed.startsWith("user_memories_")) return ""
+  return trimmed
+}
+
+function isPermanentConsolidatedGrant(grant: StandingApprovalGrant): boolean {
+  const level = (grant.scopeLevel ?? "").trim().toLowerCase()
+  return Boolean(grant.consolidated && level === "tool" && !grant.expiresAt)
+}
+
+/**
+ * Groups active standing approvals by tool (and workspace scope when grants
+ * belong to separate Space graphs), preserving newest-first group ordering and
+ * computing consolidation eligibility per group.
+ */
+export function groupStandingApprovalsByTool(
+  grants: readonly StandingApprovalGrant[]
+): StandingApprovalToolGroup[] {
+  const map = new Map<string, StandingApprovalGrant[]>()
+  for (const grant of grants) {
+    const actionKey =
+      grant.actionKey?.trim() || grant.toolKey.split("@")[0]?.trim() || grant.id
+    const kgScope = normalizeStandingKgScope(grant.kgId)
+    const groupKey = kgScope ? `${actionKey}::${kgScope}` : actionKey
+    const bucket = map.get(groupKey)
+    if (bucket) {
+      bucket.push(grant)
+    } else {
+      map.set(groupKey, [grant])
+    }
+  }
+
+  const groups: StandingApprovalToolGroup[] = []
+  for (const [groupKey, bucket] of map) {
+    const first = bucket[0]
+    const actionKey =
+      first.actionKey?.trim() || first.toolKey.split("@")[0]?.trim() || first.id
+    const actionLabel = first.actionLabel?.trim() || actionKey
+    const appName = first.appName?.trim() || ""
+    const kgScope = normalizeStandingKgScope(first.kgId)
+    const anyDestructive = bucket.some((g) => Boolean(g.destructive))
+    const anyOutbound = bucket.some((g) => Boolean(g.outbound))
+    const anyCategoryOrAgent = bucket.some(
+      (g) =>
+        (g.scopeLevel ?? "").trim().toLowerCase() === "category" ||
+        Boolean(g.agentId?.trim())
+    )
+    const allConsolidated =
+      bucket.length === 1 && isPermanentConsolidatedGrant(bucket[0])
+    const hasNarrowOrTimed = bucket.some(
+      (g) => !isPermanentConsolidatedGrant(g)
+    )
+    const hasToolIdentity = Boolean(
+      first.actionKey?.trim() || first.toolKey.split("@")[0]?.trim()
+    )
+    const anyServerDenied = bucket.some((g) => g.consolidatable === false)
+    const allServerAllowed = bucket.every((g) => g.consolidatable === true)
+    const toolAllowed =
+      hasToolIdentity &&
+      !anyCategoryOrAgent &&
+      !anyServerDenied &&
+      (allServerAllowed ||
+        canConsolidateStandingTool({
+          actionKey,
+          source: first.source,
+          scopeLevel: first.scopeLevel,
+          agentId: first.agentId,
+          destructive: anyDestructive,
+          outbound: anyOutbound,
+        }))
+
+    groups.push({
+      groupKey,
+      actionKey,
+      actionLabel,
+      appName,
+      source: first.source,
+      kgScope,
+      grants: bucket,
+      count: bucket.length,
+      isFullyConsolidated: allConsolidated,
+      canConsolidate: toolAllowed && hasNarrowOrTimed,
+      consolidateGrantIds: bucket.map((g) => g.id),
+      preview: consolidatedScopePreview({ actionKey, actionLabel }),
+    })
+  }
+  return groups
 }
