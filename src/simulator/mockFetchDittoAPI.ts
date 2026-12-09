@@ -5213,6 +5213,13 @@ const handleSimulatorRequest = (
       sessionId,
       query.get("reason") ?? undefined
     )
+    if (!result) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Muted thread not found" },
+      }
+    }
     return {
       handled: true,
       status: 200,

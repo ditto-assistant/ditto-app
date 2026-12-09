@@ -2254,11 +2254,34 @@ export const listSimulatorMutedThreads = (options?: {
 }): SimulatorMutedThread[] => {
   const now = Date.now()
   const rows: SimulatorMutedThread[] = []
-  for (const row of simulatorMutedThreads.values()) {
+  for (const [sessionId, row] of simulatorMutedThreads.entries()) {
     const expired =
       row.mutedUntil != null &&
       (Number.isNaN(Date.parse(row.mutedUntil)) ||
         Date.parse(row.mutedUntil) <= now)
+    if (expired && row.active) {
+      const updatedRow: SimulatorMutedThread = { ...row, active: false }
+      simulatorMutedThreads.set(sessionId, updatedRow)
+      const idx = simulatorSessions.findIndex((s) => s.id === sessionId)
+      if (idx !== -1) {
+        const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
+          ? simulatorPreMuteMemorySaving.get(sessionId)
+          : simulatorSessions[idx].memorySaving
+        simulatorPreMuteMemorySaving.delete(sessionId)
+        simulatorSessions[idx] = {
+          ...simulatorSessions[idx],
+          memorySaving: restoredMemorySaving,
+          mutedUntil: null,
+        }
+      }
+      if (
+        options?.includeExpired &&
+        (!options.source || updatedRow.source === options.source)
+      ) {
+        rows.push(updatedRow)
+      }
+      continue
+    }
     const active = row.active && !expired && !row.revokedAt
     if (!options?.includeExpired && !active) continue
     if (options?.source && row.source !== options.source) continue
@@ -2351,18 +2374,19 @@ export const muteSimulatorThread = (input: {
 export const unmuteSimulatorThread = (
   sessionId: string,
   reason?: string
-): { sessionId: string; unmuted: boolean; auditId: string } => {
-  const now = new Date().toISOString()
+): { sessionId: string; unmuted: boolean; auditId: string } | null => {
   const existing = simulatorMutedThreads.get(sessionId)
-  if (existing) {
-    simulatorMutedThreads.set(sessionId, {
-      ...existing,
-      active: false,
-      mutedUntil: null,
-      revokedAt: now,
-      changedAt: now,
-    })
+  if (!existing || !existing.active || existing.revokedAt) {
+    return null
   }
+  const now = new Date().toISOString()
+  simulatorMutedThreads.set(sessionId, {
+    ...existing,
+    active: false,
+    mutedUntil: null,
+    revokedAt: now,
+    changedAt: now,
+  })
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx !== -1) {
     const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
@@ -2379,9 +2403,9 @@ export const unmuteSimulatorThread = (
   simulatorMuteAudit.unshift({
     id: auditId,
     sessionId,
-    source: existing?.source,
-    sourceThreadId: existing?.sourceThreadId,
-    label: existing?.label,
+    source: existing.source,
+    sourceThreadId: existing.sourceThreadId,
+    label: existing.label,
     action: "unmuted",
     scope: "until_revoked",
     reason: reason?.trim() || "",

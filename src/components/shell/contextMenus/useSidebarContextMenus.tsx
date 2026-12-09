@@ -4,7 +4,12 @@ import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS, FLAG_THREAD_MUTE } from "@/api/features"
-import { type MutedThread, muteThread, unmuteThread } from "@/api/threadMutes"
+import {
+  listMutedThreads,
+  type MutedThread,
+  muteThread,
+  unmuteThread,
+} from "@/api/threadMutes"
 import { mutedThreadsQueryKey } from "@/hooks/useThreadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
@@ -297,12 +302,25 @@ export function useSidebarContextMenus() {
     deps: ResolvedDeps,
     sessionId: string
   ): boolean => {
-    const uid = deps.auth.user()?.uid
-    if (!uid) return false
-    const list =
-      deps.queryClient.getQueryData<MutedThread[]>(mutedThreadsQueryKey(uid)) ??
-      []
-    return list.some((entry) => {
+    const principal = deps.auth.user()
+    if (!principal) return false
+    const key = mutedThreadsQueryKey(principal.uid)
+    const cached = deps.queryClient.getQueryData<MutedThread[]>(key)
+    if (cached === undefined) {
+      // Warm the muted-threads cache in the background when cold so subsequent
+      // menu opens and toggles reflect server mute state accurately.
+      void deps.queryClient.prefetchQuery({
+        queryKey: key,
+        staleTime: 30_000,
+        queryFn: async () => {
+          const res = await listMutedThreads({}, principal)
+          if (res.err) throw res.err
+          return res.ok
+        },
+      })
+      return false
+    }
+    return cached.some((entry) => {
       if (entry.sessionId !== sessionId || !entry.active) return false
       if (!entry.mutedUntil) return true
       const ms = Date.parse(entry.mutedUntil)
@@ -1014,6 +1032,13 @@ export function useSidebarContextMenus() {
                       if (res.err) throw res.err
                       if (res.ok.unmuted) {
                         scope.patch(session.id, { mutedUntil: null })
+                        deps.queryClient.setQueryData<MutedThread[]>(
+                          mutedThreadsQueryKey(principal.uid),
+                          (prev) =>
+                            (prev ?? []).filter(
+                              (row) => row.sessionId !== session.id
+                            )
+                        )
                       }
                       toast.success(
                         t(
@@ -1040,6 +1065,16 @@ export function useSidebarContextMenus() {
                       scope.patch(session.id, {
                         mutedUntil: res.ok.mutedThread.mutedUntil ?? null,
                       })
+                      deps.queryClient.setQueryData<MutedThread[]>(
+                        mutedThreadsQueryKey(principal.uid),
+                        (prev) => [
+                          res.ok.mutedThread,
+                          ...(prev ?? []).filter(
+                            (row) =>
+                              row.sessionId !== res.ok.mutedThread.sessionId
+                          ),
+                        ]
+                      )
                       toast.success(
                         t(
                           msg(
