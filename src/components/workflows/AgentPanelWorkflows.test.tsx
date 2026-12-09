@@ -291,8 +291,19 @@ describe("AgentPanelWorkflows", () => {
 
     mocks.mainAutomationsPending = false
     mocks.automationsError = true
+    const autoErrorView = render(() => (
+      <AgentPanelWorkflows agentId="agent-research" />
+    ))
+    expect(screen.getByText("Workflows could not be loaded")).toBeVisible()
+    expect(screen.queryByText("Daily summary")).not.toBeInTheDocument()
+    autoErrorView.unmount()
+
+    // Error takes precedence over loading when one query fails while another is pending.
+    mocks.automationsError = true
+    mocks.mainAutomationsPending = true
     render(() => <AgentPanelWorkflows agentId="agent-research" />)
     expect(screen.getByText("Workflows could not be loaded")).toBeVisible()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.queryByText("Daily summary")).not.toBeInTheDocument()
   })
 })

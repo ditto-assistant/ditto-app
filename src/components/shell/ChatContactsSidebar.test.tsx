@@ -3240,7 +3240,8 @@ describe("ChatContactsSidebar", () => {
     render(() => <ChatContactsSidebar />, { client })
     flush()
 
-    // Both features and the contact resolve after mount.
+    // Contact resolves first while features are still pending: tablist stays valid
+    // and fail-closed (Chats selected and focusable, Workflows hidden).
     setAgentRows([
       {
         id: "agent-research",
@@ -3258,6 +3259,21 @@ describe("ChatContactsSidebar", () => {
         updatedAt: new Date("2026-12-07T10:00:00Z"),
       },
     ])
+    flush()
+
+    const chatsWhileWaiting = await screen.findByRole("tab", { name: "Chats" })
+    expect(chatsWhileWaiting).toHaveAttribute("aria-selected", "true")
+    expect(chatsWhileWaiting).toHaveAttribute("tabindex", "0")
+    expect(
+      screen.queryByRole("tab", { name: "Workflows" })
+    ).not.toBeInTheDocument()
+    const waitingPanel = screen.getByRole("tabpanel")
+    expect(waitingPanel).toHaveAttribute(
+      "aria-labelledby",
+      chatsWhileWaiting.id
+    )
+
+    // Once features resolve with the flag enabled, the restored Workflows tab activates.
     client.setQueryData(featuresQueryKey("user"), {
       features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
     })
@@ -3265,6 +3281,11 @@ describe("ChatContactsSidebar", () => {
 
     const workflowsTab = await screen.findByRole("tab", { name: "Workflows" })
     expect(workflowsTab).toHaveAttribute("aria-selected", "true")
+    expect(workflowsTab).toHaveAttribute("tabindex", "0")
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      workflowsTab.id
+    )
     expect(
       await screen.findByTestId("agent-panel-workflow-rec-restored")
     ).toHaveTextContent("Restored brief")
@@ -3279,6 +3300,42 @@ describe("ChatContactsSidebar", () => {
         "aria-selected",
         "true"
       )
+    )
+    expect(
+      screen.queryByRole("tab", { name: "Workflows" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("resets a restored workflows tab immediately for a non-agent contact while feature flags are still pending", async () => {
+    saveContactNavigation(
+      mobileChatNavigationScope("user", ""),
+      "app:telegram",
+      "workflows"
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(() => <ChatContactsSidebar />, { client })
+    flush()
+
+    const chatsTab = await screen.findByRole("tab", { name: "Chats" })
+    expect(chatsTab).toHaveAttribute("aria-selected", "true")
+    expect(chatsTab).toHaveAttribute("tabindex", "0")
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      chatsTab.id
+    )
+    expect(screen.getByRole("button", { name: /^Mom/ })).toBeInTheDocument()
+
+    // Even after features resolve with the flag enabled, non-agent contacts keep Chats.
+    client.setQueryData(featuresQueryKey("user"), {
+      features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
+    })
+    flush()
+    expect(screen.getByRole("tab", { name: "Chats" })).toHaveAttribute(
+      "aria-selected",
+      "true"
     )
     expect(
       screen.queryByRole("tab", { name: "Workflows" })

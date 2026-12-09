@@ -1120,6 +1120,12 @@ export default function ChatContactsSidebar(props: {
         tab.id !== "workflows" ||
         (agentPanelWorkflowsEnabled() && isWorkflowAgentContact(contact))
     )
+  const activeTabForContact = (contact: ChatContact): ContactTab => {
+    const current = selectedTab()
+    return visibleContactTabs(contact).some((tab) => tab.id === current)
+      ? current
+      : "chats"
+  }
   const embeddedResourceTabs = (contact: ChatContact) => {
     const base = CONTACT_TABS.filter(
       (tab) => tab.id === "files" || tab.id === "images"
@@ -1147,8 +1153,13 @@ export default function ChatContactsSidebar(props: {
     }),
     ({ tab, answer, enabled, contact }) => {
       if (tab !== "workflows") return
-      if (answer === "waiting" || !contact) return
-      if (!enabled || !isWorkflowAgentContact(contact)) {
+      if (!contact) return
+      if (!isWorkflowAgentContact(contact)) {
+        setSelectedTab("chats")
+        return
+      }
+      if (answer === "waiting") return
+      if (!enabled) {
         setSelectedTab("chats")
       }
     }
@@ -1666,10 +1677,16 @@ export default function ChatContactsSidebar(props: {
                       id={`${instanceId}-v2-chat-contact-tab-${tab.id}`}
                       aria-controls={`${instanceId}-v2-chat-contact-panel-${tab.id}`}
                       aria-selected={
-                        selectedTab() === tab.id ? "true" : "false"
+                        activeTabForContact(contact()) === tab.id
+                          ? "true"
+                          : "false"
                       }
-                      tabindex={selectedTab() === tab.id ? 0 : -1}
-                      class={{ "is-active": selectedTab() === tab.id }}
+                      tabindex={
+                        activeTabForContact(contact()) === tab.id ? 0 : -1
+                      }
+                      class={{
+                        "is-active": activeTabForContact(contact()) === tab.id,
+                      }}
                       onClick={() => setSelectedTab(tab.id)}
                       onKeyDown={(event) => {
                         const available = visibleContactTabs(contact())
@@ -1705,12 +1722,15 @@ export default function ChatContactsSidebar(props: {
               </div>
 
               <section
-                id={`${instanceId}-v2-chat-contact-panel-${selectedTab()}`}
+                id={`${instanceId}-v2-chat-contact-panel-${activeTabForContact(contact())}`}
                 class="chat-contact-panel"
                 role="tabpanel"
-                aria-labelledby={`${instanceId}-v2-chat-contact-tab-${selectedTab()}`}
+                aria-labelledby={`${instanceId}-v2-chat-contact-tab-${activeTabForContact(contact())}`}
               >
-                <ContactResources contact={contact()} tab={selectedTab()} />
+                <ContactResources
+                  contact={contact()}
+                  tab={activeTabForContact(contact())}
+                />
               </section>
             </div>
           )}
