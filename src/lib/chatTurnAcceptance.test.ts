@@ -286,4 +286,37 @@ describe("watchTurnAcceptance", () => {
     })
     watch.dispose()
   })
+
+  it("treats stream.done {requeued: true} as accepted non-terminal and stream.done {canceled: true} as canceled", () => {
+    const { client, emit } = createFakeSocket()
+    const requeueWatch = watchTurnAcceptance(client, "cmid-requeued", {
+      observeSnapshots: true,
+    })
+    const cancelWatch = watchTurnAcceptance(client, "cmid-canceled-done", {
+      observeSnapshots: true,
+    })
+
+    emit({
+      type: "stream.done",
+      clientMessageID: "cmid-requeued",
+      turnID: "turn-requeued-1",
+      data: { requeued: true },
+    })
+    expect(requeueWatch.accepted()).toEqual({ turnID: "turn-requeued-1" })
+
+    emit({
+      type: "stream.done",
+      clientMessageID: "cmid-canceled-done",
+      turnID: "turn-canceled-done-1",
+      data: { canceled: true },
+    })
+    expect(cancelWatch.accepted()).toEqual({
+      turnID: "turn-canceled-done-1",
+      terminal: true,
+      terminalOutcome: "canceled",
+    })
+
+    requeueWatch.dispose()
+    cancelWatch.dispose()
+  })
 })

@@ -878,3 +878,90 @@ describe("TEE-only mode errors", () => {
     expect(modelErr.reportable).toBe(false)
   })
 })
+
+describe("chat failure classification codes", () => {
+  it.each([
+    [
+      "response_not_saved",
+      "Ditto couldn't save the response",
+      "retry",
+      true,
+      true,
+    ],
+    ["turn_interrupted", "Ditto was interrupted", "retry", true, true],
+    [
+      "moderation_unavailable",
+      "Safety checks are temporarily unavailable",
+      "retry",
+      true,
+      true,
+    ],
+    [
+      "turn_setup_failed",
+      "Ditto couldn't start this response",
+      "retry",
+      true,
+      true,
+    ],
+    [
+      "provider_stream_incomplete",
+      "The response was cut off",
+      "retry",
+      true,
+      true,
+    ],
+    [
+      "inference_provider_unavailable",
+      "The AI provider is temporarily unavailable",
+      "retry",
+      true,
+      true,
+    ],
+    ["worker_timeout", "Ditto stopped before finishing", "retry", true, true],
+    [
+      "resource_access_denied",
+      "Organization license required",
+      "request_access",
+      false,
+      false,
+    ],
+    [
+      "resource_subscription_required",
+      "Organization funding requires a Pro plan",
+      "upgrade",
+      false,
+      false,
+    ],
+    [
+      "resource_subscription_expired",
+      "Subscription expired",
+      "upgrade",
+      false,
+      false,
+    ],
+    [
+      "resource_payment_hold",
+      "Billing needs attention",
+      "update_settings",
+      false,
+      false,
+    ],
+  ] as const)(
+    "maps %s to accurate copy without leaking raw backend detail",
+    (code, title, action, retryable, reportable) => {
+      const ue = toUserFacingError({
+        code,
+        ref: "ref-chat-code",
+        error: RAW,
+      })
+      expect(ue.title).toBe(title)
+      expect(ue.action).toBe(action)
+      expect(ue.retryable).toBe(retryable)
+      expect(ue.reportable).toBe(reportable)
+      expect(ue.referenceId).toBe("ref-chat-code")
+      expect(`${ue.title} ${ue.message}`).not.toContain("billing_ledger")
+      expect(`${ue.title} ${ue.message}`).not.toContain("openrouter")
+      expect(`${ue.title} ${ue.message}`).not.toContain("\u2014")
+    }
+  )
+})

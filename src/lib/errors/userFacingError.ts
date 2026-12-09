@@ -444,6 +444,52 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "resource_access_denied") {
+    return {
+      title: t(msg("Organization license required")),
+      message: t(
+        msg(
+          "Ask an organization admin to assign you a license in Usage settings, then try again."
+        )
+      ),
+      action: "request_access",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_subscription_required") {
+    return {
+      title: t(msg("Organization funding requires a Pro plan")),
+      message: t(
+        msg(
+          "Ask the organization owner to activate an eligible Pro plan in Usage settings, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_subscription_expired") {
+    return {
+      title: t(msg("Subscription expired")),
+      message: t(msg("Renew your subscription in Usage settings to continue.")),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_payment_hold") {
+    return {
+      title: t(msg("Billing needs attention")),
+      message: t(
+        msg("Resolve the payment hold in Usage settings to continue.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
     isOutOfCreditsErrorCode(code) ||
@@ -647,7 +693,7 @@ function classify(
   if (vault) return vault
   const connect = connectRefusal(error, code, t)
   if (connect) return connect
-  if (code === "generation_failed" || code === "response_not_saved") {
+  if (code === "generation_failed") {
     return {
       title: t(msg("Ditto couldn't respond")),
       message: t(
@@ -655,6 +701,85 @@ function classify(
           "Your message is saved. Try again, or send feedback if it keeps happening."
         )
       ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "response_not_saved") {
+    return {
+      title: t(msg("Ditto couldn't save the response")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "turn_interrupted") {
+    return {
+      title: t(msg("Ditto was interrupted")),
+      message: t(
+        msg("Your message is saved. Try again to finish the response.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "moderation_unavailable") {
+    return {
+      title: t(msg("Safety checks are temporarily unavailable")),
+      message: t(
+        msg(
+          "Your message is saved. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "turn_setup_failed") {
+    return {
+      title: t(msg("Ditto couldn't start this response")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "provider_stream_incomplete") {
+    return {
+      title: t(msg("The response was cut off")),
+      message: t(
+        msg("Your message is saved. Try again to get a complete reply.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "inference_provider_unavailable") {
+    return {
+      title: t(msg("The AI provider is temporarily unavailable")),
+      message: t(msg("Your message is saved. Try again in a moment.")),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "worker_timeout") {
+    return {
+      title: t(msg("Ditto stopped before finishing")),
+      message: t(msg("Your message is saved. Try again to get a response.")),
       action: "retry",
       retryable: true,
       reportable: true,
