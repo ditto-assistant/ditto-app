@@ -2679,7 +2679,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // cancelQueries can reject fetchNextPage with TanStack's CancelledError
       // (or AbortError). A cancelled read is not a failure; callers treat false
       // as "no page added" and resume once the superseding refresh settles.
-      if (attempt.cancelled || isRequestCancelledError(error)) return false
+      // Only swallow recognized cancellation errors so a real failure racing
+      // with cancelOlderPageFetch still propagates to throwOnError callers.
+      if (isRequestCancelledError(error)) return false
       if (throwOnError) throw error
       return false
     } finally {

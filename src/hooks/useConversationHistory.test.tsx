@@ -8100,4 +8100,48 @@ describe("older-message pagination cancellations and failures", () => {
       ).toEqual(["pair-new", "pair-old"])
     )
   })
+
+  it("still propagates a genuine page-fetch error if cancelOlderPageFetch races after rejection", async () => {
+    const page1 = {
+      items: [makePageItem("pair-new", "2026-12-09T10:29:45Z")],
+      nextCursor: "cursor-page-2",
+    }
+    const olderDeferred = createDeferred<typeof page1>()
+    let olderCallCount = 0
+
+    fetchMock.mockImplementation((getUrl: string | (() => string)) => {
+      const url = typeof getUrl === "function" ? getUrl() : getUrl
+      if (url.includes("cursor=cursor-page-2")) {
+        olderCallCount += 1
+        return olderDeferred.promise
+      }
+      return Promise.resolve(page1)
+    })
+
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const loadPromise = get().fetchNextPageIfIdle()
+    await waitFor(() => expect(olderCallCount).toBe(1))
+
+    // Simulate a race where cancelOlderPageFetch marks attempt.cancelled = true
+    // too late for cancelQueries to abort the retryer, so the real 503 rejects.
+    const cancelSpy = vi
+      .spyOn(queryClient, "cancelQueries")
+      .mockResolvedValueOnce(undefined)
+    try {
+      expect(get().cancelOlderPageFetch()).toBe(true)
+      olderDeferred.reject(
+        new DittoHTTPError(503, "HTTP 503", {
+          payload: { code: "conversation_feed_unavailable", status: 503 },
+        })
+      )
+
+      await expect(loadPromise).rejects.toThrow("HTTP 503")
+    } finally {
+      cancelSpy.mockRestore()
+    }
+    expect(get().hasUnrevealedPages()).toBe(false)
+    expect(get().hasNextPage()).toBe(true)
+  })
 })
