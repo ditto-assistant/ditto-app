@@ -67,13 +67,20 @@ import {
   type ObsidianConnection,
 } from "@/api/obsidian"
 import {
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_OBSIDIAN,
   FLAG_PLAID_LOCAL_FIRST,
   FLAG_X_LOCAL_AUTH,
 } from "@/api/features"
 import { PlaidLocalPanel } from "./PlaidLocalPanel"
 import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
-import { SiTwitter } from "@/lib/brand-icons"
+import { SiInstagram, SiTwitter } from "@/lib/brand-icons"
+import {
+  instagramLocalAuthClient,
+  type InstagramLocalStatus,
+} from "@/lib/instagramLocalAuth"
+import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
 import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
@@ -293,6 +300,82 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       active = false
     }
   })
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramSchedulerEnabled = createMemo(
+    () => instagramLocalAuthEnabled() && instagramWriteToolsEnabled()
+  )
+  const [instagramLocalStatus, setInstagramLocalStatus] =
+    createSignal<InstagramLocalStatus | null>(null)
+  const [instagramLocalLoadError, setInstagramLocalLoadError] =
+    createSignal(false)
+  const [instagramHasOrphanScheduled, setInstagramHasOrphanScheduled] =
+    createSignal(false)
+  createEffect(
+    () => ({
+      authEnabled: instagramLocalAuthEnabled(),
+      schedulerEnabled: instagramSchedulerEnabled(),
+    }),
+    ({ authEnabled, schedulerEnabled }) => {
+      let active = true
+      if (!schedulerEnabled) {
+        const listScheduled = window.dittoDesktop?.instagramWrite?.listScheduled
+        if (listScheduled) {
+          void listScheduled()
+            .then((res) => {
+              if (!active) return
+              const activePosts = res.ok
+                ? res.posts.filter(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                : []
+              setInstagramHasOrphanScheduled(activePosts.length > 0)
+            })
+            .catch(() => {
+              if (active) setInstagramHasOrphanScheduled(false)
+            })
+        } else {
+          setInstagramHasOrphanScheduled(false)
+        }
+      } else {
+        setInstagramHasOrphanScheduled(false)
+      }
+
+      if (!authEnabled) {
+        setInstagramLocalStatus(null)
+        setInstagramLocalLoadError(false)
+        return () => {
+          active = false
+        }
+      }
+      setInstagramLocalLoadError(false)
+      void instagramLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!active) return
+          if (res.ok) {
+            setInstagramLocalStatus(res.value)
+            setInstagramLocalLoadError(false)
+          } else {
+            setInstagramLocalStatus(null)
+            setInstagramLocalLoadError(true)
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setInstagramLocalStatus(null)
+          setInstagramLocalLoadError(true)
+        })
+      return () => {
+        active = false
+      }
+    }
+  )
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
   >([])
@@ -636,6 +719,47 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         connected: Boolean(xState?.connected),
         status: xState?.connected ? "connected" : "available",
         onManage: () => setOpenAppId(X_LOCAL_APP_ID),
+      })
+    }
+    if (instagramLocalAuthEnabled() || instagramHasOrphanScheduled()) {
+      const igState = instagramLocalStatus()
+      const loadFailed = instagramLocalLoadError()
+      const pausedScheduled =
+        !instagramSchedulerEnabled() && instagramHasOrphanScheduled()
+      apps.push({
+        slug: INSTAGRAM_LOCAL_APP_ID,
+        name: "Instagram",
+        description: pausedScheduled
+          ? t(
+              msg(
+                "Scheduled Instagram posts are paused while disabled. Open to view or cancel."
+              )
+            )
+          : loadFailed
+            ? t(
+                msg(
+                  "Could not check local Instagram connection. Open to retry."
+                )
+              )
+            : igState?.connected && igState.account
+              ? t(msg("Connected locally as @{{username}}"), {
+                  username: igState.account.username,
+                })
+              : t(
+                  msg(
+                    "Connect Instagram inside Ditto Desktop's local Chrome profile to post and schedule (credentials stay in browser)."
+                  )
+                ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
+        connected: Boolean(igState?.connected),
+        status:
+          pausedScheduled || loadFailed
+            ? "attention"
+            : igState?.connected
+              ? "connected"
+              : "available",
+        onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
       })
     }
     apps.push(...officialMcp.apps())
@@ -1037,6 +1161,63 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         </SettingsAppDialog>
       </Show>
 
+      <Show when={instagramLocalAuthEnabled() || instagramHasOrphanScheduled()}>
+        <SettingsAppDialog
+          open={openAppId() === INSTAGRAM_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />}
+          name="Instagram"
+          description={
+            <T>
+              Sign in to instagram.com inside Ditto Desktop&apos;s dedicated
+              local Chrome profile. Credentials and cookies never leave the
+              local profile.
+            </T>
+          }
+          status={
+            instagramLocalLoadError() ||
+            (!instagramSchedulerEnabled() && instagramHasOrphanScheduled())
+              ? "attention"
+              : instagramLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <SettingsAppSection
+            title={<T>Local Chrome Instagram session</T>}
+            description={
+              <T>
+                Create single-image or carousel posts and schedule them from
+                chat. Approval cards are on by default and can be configured
+                below.
+              </T>
+            }
+          >
+            <InstagramLocalAuthPanel
+              onStatusChange={(next) => {
+                setInstagramLocalStatus(next)
+                if (next !== null) setInstagramLocalLoadError(false)
+              }}
+              onScheduledPostsChange={(posts) => {
+                if (!instagramSchedulerEnabled()) {
+                  const hasActive = posts.some(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                  setInstagramHasOrphanScheduled(hasActive)
+                }
+              }}
+            />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -1071,6 +1252,7 @@ const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 const PLAID_LOCAL_APP_ID = "__plaid_local"
 const X_LOCAL_APP_ID = "__x_local"
+const INSTAGRAM_LOCAL_APP_ID = "__instagram_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */

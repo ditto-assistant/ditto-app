@@ -102,6 +102,9 @@ const DesktopChannelRelayController = lazy(
 const DesktopSecurityKeyController = lazy(
   () => import("@/desktop/DesktopSecurityKeyController")
 )
+const DesktopInstagramSchedulerController = lazy(
+  () => import("@/desktop/DesktopInstagramSchedulerController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const AuthAction = lazy(() => import("@/screens/AuthAction"))
@@ -841,6 +844,16 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopSecurityKeyController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.instagramWrite
+                                    ?.setFeatureEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopInstagramSchedulerController />
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />

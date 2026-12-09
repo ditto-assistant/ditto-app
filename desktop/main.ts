@@ -61,6 +61,8 @@ import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
 import { registerXLocalAuth } from "./xLocalAuth"
 import { registerXWriteService } from "./xWriteService"
+import { registerInstagramLocalAuth } from "./instagramLocalAuth"
+import { registerInstagramWriteService } from "./instagramWriteService"
 import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
@@ -976,6 +978,52 @@ async function clearXLocalAuthForSignOut(): Promise<void> {
     logDesktopError("Failed to clear local X auth session", error)
   }
 }
+
+let instagramWriteServiceRef:
+  | ReturnType<typeof registerInstagramWriteService>
+  | undefined
+
+const { manager: instagramLocalAuthManager, driver: instagramCdpDriver } =
+  registerInstagramLocalAuth({
+    getBrowserRuntime: () => localBrowserHandle.getRuntime(),
+    trustedSender,
+    isQuitting: () => quitting,
+    logError: logDesktopError,
+    getParentWindow: () =>
+      BrowserWindow.getFocusedWindow() ??
+      BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+      null,
+    onDisconnectOrStop: () => {
+      instagramWriteServiceRef?.stopScheduler()
+    },
+  })
+
+const instagramWriteService = registerInstagramWriteService({
+  authManager: instagramLocalAuthManager,
+  publisher: instagramCdpDriver,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+  getParentWindow: () =>
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+    null,
+})
+instagramWriteServiceRef = instagramWriteService
+
+async function clearInstagramLocalForSignOut(): Promise<void> {
+  try {
+    instagramWriteService.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear local Instagram schedule", error)
+  }
+  try {
+    await instagramLocalAuthManager.clearForSignOut()
+  } catch (error) {
+    logDesktopError("Failed to clear local Instagram session", error)
+  }
+}
 desktopIdentityHandle = registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -1032,6 +1080,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     } finally {
       await clearPlaidLocalForSignOut()
       await clearXLocalAuthForSignOut()
+      await clearInstagramLocalForSignOut()
     }
   },
 })
@@ -1049,6 +1098,8 @@ app.on("before-quit", (event) => {
     logDesktopError("Failed to shut down Plaid local service", error)
   }
   xLocalAuthManager.shutdown()
+  instagramWriteService.shutdown()
+  instagramLocalAuthManager.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1637,6 +1688,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   } finally {
     await clearPlaidLocalForSignOut()
     await clearXLocalAuthForSignOut()
+    await clearInstagramLocalForSignOut()
   }
 })
 

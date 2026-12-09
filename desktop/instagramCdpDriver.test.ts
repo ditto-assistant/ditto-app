@@ -1,0 +1,780 @@
+import { describe, expect, it, vi } from "vitest"
+import {
+  assertAllowedInstagramWebUrl,
+  INSTAGRAM_HOME_URL,
+  INSTAGRAM_LOGIN_URL,
+  InstagramCdpDriver,
+  InstagramCdpError,
+} from "./instagramCdpDriver"
+import type { BrowserRuntime } from "./localBrowser"
+
+function createMockRuntime(
+  sendCdpImpl: (
+    method: string,
+    params?: Record<string, unknown>
+  ) => Promise<unknown>
+): BrowserRuntime {
+  return {
+    status: () => ({ running: true }),
+    discoverBrowsers: () => ({
+      recommended: { binaryPath: "/usr/bin/chrome" },
+    }),
+    launch: vi.fn(async () => ({ running: true })),
+    ensureRunning: vi.fn(async () => ({ running: true })),
+    relaunch: vi.fn(async () => ({ running: true })),
+    getWindowBounds: vi.fn(async () => ({
+      windowId: 1,
+      targetId: "t1",
+      bounds: {},
+    })),
+    setWindowBounds: vi.fn(async () => ({
+      windowId: 1,
+      targetId: "t1",
+      bounds: {},
+    })),
+    setWindowState: vi.fn(async () => ({
+      windowId: 1,
+      targetId: "t1",
+      bounds: {},
+    })),
+    stopAutomation: vi.fn(async () => ({})),
+    close: vi.fn(async () => ({})),
+    wipeProfile: vi.fn(async () => ({ wiped: true, profileDir: "/tmp" })),
+    getProfileDir: () => "/tmp/ditto-browser-profile",
+    sendCdp: vi.fn(sendCdpImpl),
+  }
+}
+
+describe("InstagramCdpDriver", () => {
+  it("enforces strict Instagram HTTPS host allowlist and refuses signup paths", () => {
+    expect(assertAllowedInstagramWebUrl(INSTAGRAM_HOME_URL).hostname).toBe(
+      "www.instagram.com"
+    )
+    expect(assertAllowedInstagramWebUrl(INSTAGRAM_LOGIN_URL).pathname).toBe(
+      "/accounts/login/"
+    )
+    expect(() => assertAllowedInstagramWebUrl("https://evil.example/")).toThrow(
+      InstagramCdpError
+    )
+    expect(() =>
+      assertAllowedInstagramWebUrl("http://www.instagram.com/")
+    ).toThrow(InstagramCdpError)
+    expect(() =>
+      assertAllowedInstagramWebUrl(
+        "https://www.instagram.com/accounts/emailsignup/"
+      )
+    ).toThrow(/account creation is not permitted/i)
+  })
+
+  it("publishes a 3-image carousel post through CDP without ever reading cookies", async () => {
+    const calls: { method: string; params?: Record<string, unknown> }[] = []
+    let nextClicks = 0
+
+    const runtime = createMockRuntime(async (method, params) => {
+      calls.push({ method, params })
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.activateTarget":
+        case "Target.detachFromTarget":
+        case "Page.enable":
+        case "DOM.enable":
+        case "DOM.setFileInputFiles":
+        case "Input.insertText":
+          return {}
+        case "Target.attachToTarget":
+          return { sessionId: "sess-1" }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) {
+            return { result: { value: "clicked" } }
+          }
+          if (expr.includes("input_ready")) {
+            return { result: { value: "input_ready" } }
+          }
+          if (expr.includes('"next"')) {
+            nextClicks += 1
+            return { result: { value: "clicked" } }
+          }
+          if (expr.includes("caption") && expr.includes("box.focus()")) {
+            return { result: { value: "focused" } }
+          }
+          if (expr.includes("creation-location-input")) {
+            return { result: { value: "filled" } }
+          }
+          if (expr.includes('"share"')) {
+            return { result: { value: "clicked" } }
+          }
+          if (expr.includes("your post has been shared")) {
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9xYz123/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 2_000,
+      shareTimeoutMs: 2_000,
+      now: () => 1_700_000_000_000,
+    })
+
+    const res = await driver.publishPost({
+      mediaPaths: ["/tmp/slide1.jpg", "/tmp/slide2.png", "/tmp/slide3.webp"],
+      caption: "3-slide launch carousel!",
+      location: "Austin, TX",
+    })
+
+    expect(res.isCarousel).toBe(true)
+    expect(res.mediaCount).toBe(3)
+    expect(res.postId).toBe("C9xYz123")
+    expect(res.postUrl).toBe("https://www.instagram.com/p/C9xYz123/")
+    expect(nextClicks).toBe(2)
+
+    // Verify all 3 carousel files passed together in slide order to DOM.setFileInputFiles.
+    const uploadCall = calls.find((c) => c.method === "DOM.setFileInputFiles")
+    expect(uploadCall?.params?.files).toEqual([
+      "/tmp/slide1.jpg",
+      "/tmp/slide2.png",
+      "/tmp/slide3.webp",
+    ])
+
+    // Verify caption inserted via Input.insertText.
+    const insertCall = calls.find((c) => c.method === "Input.insertText")
+    expect(insertCall?.params?.text).toBe("3-slide launch carousel!")
+
+    // Hard security invariant: zero cookie-reading CDP commands or document.cookie accesses.
+    const forbiddenMethods = calls.filter(
+      (c) =>
+        c.method === "Storage.getCookies" ||
+        c.method === "Network.getCookies" ||
+        c.method === "Network.getAllCookies"
+    )
+    expect(forbiddenMethods).toHaveLength(0)
+    const cookieEval = calls.filter(
+      (c) =>
+        c.method === "Runtime.evaluate" &&
+        String(c.params?.expression ?? "").includes("document.cookie")
+    )
+    expect(cookieEval).toHaveLength(0)
+  })
+
+  it("fails closed with session_expired when instagram.com shows a login page", async () => {
+    const runtime = createMockRuntime(async (method) => {
+      if (method === "Target.getTargets") {
+        return {
+          targetInfos: [
+            {
+              targetId: "ig-tab-1",
+              type: "page",
+              url: "https://www.instagram.com/accounts/login/",
+            },
+          ],
+        }
+      }
+      if (method === "Target.attachToTarget") return { sessionId: "s1" }
+      if (method === "Runtime.evaluate") {
+        return {
+          result: {
+            value: {
+              signedIn: false,
+              onLoginOrChallenge: true,
+              username: "",
+              displayName: "",
+              currentUrl: "https://www.instagram.com/accounts/login/",
+            },
+          },
+        }
+      }
+      return {}
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 50,
+    })
+
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/photo.jpg"],
+        caption: "Hello",
+      })
+    ).rejects.toMatchObject({ code: "session_expired" })
+  })
+
+  it("does not treat a closed composer dialog without share confirmation as success", async () => {
+    let clock = 1_700_000_000_000
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-closed" }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            clock += 20
+            return { result: { value: { status: "closed", postUrl: "" } } }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+      shareTimeoutMs: 50,
+      now: () => clock,
+    })
+
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/photo.jpg"],
+        caption: "Dismissed composer",
+      })
+    ).rejects.toMatchObject({ code: "share_timeout" })
+  })
+
+  it("serializes concurrent publishPost calls per driver instance and recovers after rejection", async () => {
+    const events: string[] = []
+    let releaseFirstShare!: () => void
+    const firstShareGate = new Promise<void>((resolve) => {
+      releaseFirstShare = resolve
+    })
+    let signalFirstReachedShare!: () => void
+    const firstReachedShare = new Promise<void>((resolve) => {
+      signalFirstReachedShare = resolve
+    })
+    let attachCount = 0
+
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget": {
+          attachCount += 1
+          const id = attachCount
+          events.push(`attach:${id}`)
+          return { sessionId: `sess-${id}` }
+        }
+        case "Target.detachFromTarget": {
+          events.push(`detach:${String(params?.sessionId ?? "")}`)
+          return {}
+        }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            if (attachCount === 1) {
+              signalFirstReachedShare()
+              await firstShareGate
+              return { result: { value: { status: "error", postUrl: "" } } }
+            }
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9second/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 2_000,
+      shareTimeoutMs: 2_000,
+    })
+
+    const first = driver.publishPost({
+      mediaPaths: ["/tmp/first.jpg"],
+      caption: "First",
+    })
+    const second = driver.publishPost({
+      mediaPaths: ["/tmp/second.jpg"],
+      caption: "Second",
+    })
+
+    // Wait deterministically for the first run to reach the share gate; second must not attach yet.
+    await firstReachedShare
+    expect(events).toEqual(["attach:1"])
+
+    releaseFirstShare()
+    await expect(first).rejects.toMatchObject({ code: "upload_failed" })
+    const secondResult = await second
+    expect(secondResult.postId).toBe("C9second")
+    expect(events).toEqual([
+      "attach:1",
+      "detach:sess-1",
+      "attach:2",
+      "detach:sess-2",
+    ])
+  })
+
+  it("refuses with account_mismatch before upload or Share when the live Instagram account differs from expectedUsername", async () => {
+    const methods: string[] = []
+    const runtime = createMockRuntime(async (method) => {
+      methods.push(method)
+      if (method === "Target.getTargets") {
+        return {
+          targetInfos: [
+            {
+              targetId: "ig-tab-1",
+              type: "page",
+              url: "https://www.instagram.com/",
+            },
+          ],
+        }
+      }
+      if (method === "Target.attachToTarget") return { sessionId: "sess-mm" }
+      if (method === "Runtime.evaluate") {
+        return {
+          result: {
+            value: {
+              signedIn: true,
+              onLoginOrChallenge: false,
+              username: "personal.account",
+              displayName: "Personal",
+              currentUrl: "https://www.instagram.com/",
+            },
+          },
+        }
+      }
+      return {}
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+    })
+
+    const onBeforeShareClick = vi.fn()
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/brand.jpg"],
+        caption: "Brand launch",
+        expectedUsername: "brand.account",
+        onBeforeShareClick,
+      })
+    ).rejects.toMatchObject({ code: "account_mismatch" })
+
+    expect(methods).not.toContain("DOM.setFileInputFiles")
+    expect(methods).not.toContain("Input.insertText")
+    expect(onBeforeShareClick).not.toHaveBeenCalled()
+
+    // Also confirm clearOriginSession clears both www.instagram.com and instagram.com.
+    const clearedOrigins: string[] = []
+    const clearRuntime = createMockRuntime(async (method, params) => {
+      if (method === "Storage.clearDataForOrigin") {
+        clearedOrigins.push(String(params?.origin ?? ""))
+      }
+      return {}
+    })
+    const clearDriver = new InstagramCdpDriver({
+      getRuntime: () => clearRuntime,
+    })
+    expect(await clearDriver.clearOriginSession()).toBe(true)
+    expect(clearedOrigins).toEqual([
+      "https://www.instagram.com",
+      "https://instagram.com",
+    ])
+
+    // Partial origin clear failure still attempts both origins and returns false.
+    const partialOrigins: string[] = []
+    const partialRuntime = createMockRuntime(async (method, params) => {
+      if (method === "Storage.clearDataForOrigin") {
+        const origin = String(params?.origin ?? "")
+        partialOrigins.push(origin)
+        if (origin === "https://instagram.com") {
+          throw new Error("origin clear failed")
+        }
+      }
+      return {}
+    })
+    const partialDriver = new InstagramCdpDriver({
+      getRuntime: () => partialRuntime,
+    })
+    expect(await partialDriver.clearOriginSession()).toBe(false)
+    expect(partialOrigins).toEqual([
+      "https://www.instagram.com",
+      "https://instagram.com",
+    ])
+  })
+
+  it("retries username probe after navigation when signed-in username is transiently blank, and does not invoke onBeforeShareClick if Share button times out", async () => {
+    let probeCalls = 0
+    let navigatedHome = false
+    let shareButtonMissing = false
+    let clock = 1_700_000_000_000
+
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-reprobe" }
+        case "Page.navigate":
+          navigatedHome = true
+          return {}
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            probeCalls += 1
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: probeCalls === 1 ? "" : "studio.ditto",
+                  displayName: probeCalls === 1 ? "" : "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) {
+            if (shareButtonMissing) {
+              clock += 30
+              return { result: { value: "not_found" } }
+            }
+            return { result: { value: "clicked" } }
+          }
+          if (expr.includes("your post has been shared")) {
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9reprobed/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 50,
+      shareTimeoutMs: 50,
+      now: () => clock,
+    })
+
+    const onBeforeShareClickOk = vi.fn()
+    const ok = await driver.publishPost({
+      mediaPaths: ["/tmp/ok.jpg"],
+      caption: "Recovered username",
+      expectedUsername: "studio.ditto",
+      onBeforeShareClick: onBeforeShareClickOk,
+    })
+    expect(navigatedHome).toBe(true)
+    expect(ok.postId).toBe("C9reprobed")
+    expect(onBeforeShareClickOk).toHaveBeenCalledTimes(1)
+
+    // When Share button times out without clicking, onBeforeShareClick must NOT fire.
+    shareButtonMissing = true
+    const onBeforeShareClickMissing = vi.fn()
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/timeout.jpg"],
+        caption: "Share missing",
+        expectedUsername: "studio.ditto",
+        onBeforeShareClick: onBeforeShareClickMissing,
+      })
+    ).rejects.toMatchObject({ code: "composer_unavailable" })
+    expect(onBeforeShareClickMissing).not.toHaveBeenCalled()
+
+    // Post-navigation transient evaluate failure is retried cleanly; Page.navigate errorText fails with "failed" (not account_mismatch).
+    let navEvalAttempts = 0
+    let failNavWithErrorText = false
+    const navRuntime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-nav" }
+        case "Page.navigate":
+          return failNavWithErrorText
+            ? { errorText: "net::ERR_INTERNET_DISCONNECTED" }
+            : {}
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            navEvalAttempts += 1
+            if (navEvalAttempts === 1) {
+              return {
+                result: {
+                  value: {
+                    signedIn: true,
+                    onLoginOrChallenge: false,
+                    username: "",
+                    displayName: "",
+                    currentUrl: "https://www.instagram.com/",
+                  },
+                },
+              }
+            }
+            if (navEvalAttempts === 2) {
+              throw new Error("Execution context was destroyed")
+            }
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9navok/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+    const navDriver = new InstagramCdpDriver({
+      getRuntime: () => navRuntime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+      shareTimeoutMs: 500,
+    })
+    const navOk = await navDriver.publishPost({
+      mediaPaths: ["/tmp/nav.jpg"],
+      caption: "Transient eval error recovered",
+      expectedUsername: "studio.ditto",
+    })
+    expect(navOk.postId).toBe("C9navok")
+
+    navEvalAttempts = 0
+    failNavWithErrorText = true
+    await expect(
+      navDriver.publishPost({
+        mediaPaths: ["/tmp/nav-fail.jpg"],
+        caption: "Navigation errorText",
+        expectedUsername: "studio.ditto",
+      })
+    ).rejects.toMatchObject({ code: "failed" })
+
+    // Closed CDP session during either post-navigation probe propagates the session failure
+    // instead of spinning to deadline and misreporting session_expired or account_mismatch.
+    for (const initialSignedIn of [false, true]) {
+      let closedProbeCalls = 0
+      const closedRuntime = createMockRuntime(async (method) => {
+        switch (method) {
+          case "Target.getTargets":
+            return {
+              targetInfos: [
+                {
+                  targetId: "ig-tab-1",
+                  type: "page",
+                  url: "https://www.instagram.com/",
+                },
+              ],
+            }
+          case "Target.attachToTarget":
+            return { sessionId: "sess-closed-probe" }
+          case "Page.navigate":
+            return {}
+          case "Runtime.evaluate": {
+            closedProbeCalls += 1
+            if (closedProbeCalls === 1) {
+              return {
+                result: {
+                  value: {
+                    signedIn: initialSignedIn,
+                    onLoginOrChallenge: false,
+                    username: "",
+                    displayName: "",
+                    currentUrl: "https://www.instagram.com/",
+                  },
+                },
+              }
+            }
+            throw new Error("Target closed: CDP session disconnected")
+          }
+          default:
+            return {}
+        }
+      })
+      const closedDriver = new InstagramCdpDriver({
+        getRuntime: () => closedRuntime,
+        pollIntervalMs: 1,
+        stepTimeoutMs: 500,
+      })
+      await expect(
+        closedDriver.publishPost({
+          mediaPaths: ["/tmp/closed.jpg"],
+          caption: "Session closed during probe",
+          expectedUsername: "studio.ditto",
+        })
+      ).rejects.toThrow("Target closed: CDP session disconnected")
+      expect(closedProbeCalls).toBe(2)
+    }
+  })
+})

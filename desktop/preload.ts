@@ -16,6 +16,8 @@ import { gammaWalletPreload } from "./preloadGammaWallet"
 import { plaidLocalPreload } from "./preloadPlaidLocal"
 import { xLocalAuthPreload } from "./preloadXLocalAuth"
 import { xWritePreload } from "./preloadXWrite"
+import { instagramLocalAuthPreload } from "./preloadInstagramLocalAuth"
+import { instagramWritePreload } from "./preloadInstagramWrite"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -297,6 +299,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   xLocalAuth: xLocalAuthPreload,
   xWrite: xWritePreload,
+  instagramLocalAuth: instagramLocalAuthPreload,
+  instagramWrite: instagramWritePreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {

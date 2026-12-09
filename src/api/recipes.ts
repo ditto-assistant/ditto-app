@@ -826,6 +826,7 @@ export function setChatCardStatus(
     appendOnly?: boolean
     kind?: string
     postId?: string
+    scheduledPostId?: string
   }
 ): Promise<Result<ChatCardStatusRead>> {
   return fetchDittoAPI(
