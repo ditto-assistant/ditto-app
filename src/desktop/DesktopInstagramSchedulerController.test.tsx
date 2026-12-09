@@ -107,4 +107,66 @@ describe("DesktopInstagramSchedulerController", () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(calls[calls.length - 1]?.enabled).toBe(false)
   })
+
+  it("serializes IPC writes so an in-flight enable cannot overtake a disable kill switch", async () => {
+    let schedulerState = false
+    let releaseEnable!: () => void
+    const enableGate = new Promise<void>((resolve) => {
+      releaseEnable = resolve
+    })
+    const appliedOrder: boolean[] = []
+
+    const setFeatureEnabled = vi.fn(
+      async (
+        input:
+          | boolean
+          | {
+              readonly enabled: boolean
+              readonly apiBaseUrl?: string
+              readonly bearerToken?: string
+            }
+      ) => {
+        const enabled = typeof input === "boolean" ? input : input.enabled
+        if (enabled) {
+          await enableGate
+        }
+        schedulerState = enabled
+        appliedOrder.push(enabled)
+        return { ok: true as const, enabled }
+      }
+    )
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      instagramWrite: {
+        execute: vi.fn(),
+        setFeatureEnabled,
+      },
+    }
+
+    setTestFlags({
+      instagram_local_auth: true,
+      instagram_write_tools: true,
+    })
+    render(() => <DesktopInstagramSchedulerController />)
+    flush()
+    await vi.advanceTimersByTimeAsync(0)
+    // Enable IPC is now dispatched and waiting on main-process flag verification.
+    expect(setFeatureEnabled).toHaveBeenCalledTimes(1)
+
+    // Turn kill switch OFF while enable IPC is still in flight.
+    setTestFlags({
+      instagram_local_auth: true,
+      instagram_write_tools: false,
+    })
+    flush()
+    await vi.advanceTimersByTimeAsync(0)
+    // Disable must NOT overtake the in-flight enable; it waits in the serialized loop.
+    expect(setFeatureEnabled).toHaveBeenCalledTimes(1)
+
+    // Once the in-flight enable finishes, the controller immediately applies disable last.
+    releaseEnable()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(appliedOrder).toEqual([true, false])
+    expect(schedulerState).toBe(false)
+  })
 })

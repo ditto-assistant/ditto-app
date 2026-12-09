@@ -9,23 +9,13 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 
 const RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 15_000, 30_000]
 
-/**
- * Syncs resolved Instagram local-auth and write-tool feature flags to Ditto
- * Desktop's main-process Instagram scheduler.
- *
- * The main-process scheduler starts fail-closed (`false`) and verifies enable
- * requests against the allowlisted Ditto API `/api/v5/features` endpoint.
- * Failed syncs (especially disable kill-switch syncs and unmount cleanup) are
- * retried with bounded backoff against the latest desired state so a stale
- * retry can never re-enable the scheduler after flags turn off.
- */
-export default function DesktopInstagramSchedulerController() {
-  const localAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
-  const writeToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
-  const { user } = useAuth()
-
+function createSchedulerSyncRunner(
+  getAuthToken: () => Promise<string | undefined>
+) {
   let desiredEnabled = false
   let syncGeneration = 0
+  let inFlight = false
+  let retryAttempt = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
@@ -36,76 +26,126 @@ export default function DesktopInstagramSchedulerController() {
     }
   }
 
-  const pushDesiredState = async (generation: number, attempt: number) => {
+  const sendOnce = async (
+    targetEnabled: boolean,
+    generation: number
+  ): Promise<boolean> => {
     const bridge = window.dittoDesktop?.instagramWrite?.setFeatureEnabled
-    if (!bridge) return
-    const targetEnabled = desiredEnabled
-
-    let synced = false
+    if (!bridge) return true
     try {
       if (targetEnabled) {
-        const currentUser = user()
-        const bearerToken =
-          currentUser && typeof currentUser.getIdToken === "function"
-            ? await currentUser.getIdToken()
-            : undefined
+        const bearerToken = await getAuthToken()
+        // If desired state flipped before IPC dispatch, skip sending stale enable.
         if (generation !== syncGeneration || targetEnabled !== desiredEnabled) {
-          return
+          return false
         }
         const res = await bridge({
           enabled: true,
           apiBaseUrl: getAPIBaseURL(),
           ...(bearerToken ? { bearerToken } : {}),
         })
-        synced = res.ok && res.enabled === true
-      } else {
-        const res = await bridge({ enabled: false })
-        synced = res.ok && res.enabled === false
+        return res.ok && res.enabled === true
       }
+      const res = await bridge({ enabled: false })
+      return res.ok && res.enabled === false
     } catch {
-      synced = false
+      return false
     }
+  }
 
-    if (generation !== syncGeneration || targetEnabled !== desiredEnabled) {
-      return
-    }
-    if (synced) {
-      clearRetryTimer()
-      return
-    }
-    // Stop retrying enable if component unmounted; ALWAYS retry disable on
-    // unmount cleanup (up to bounded attempts) so the kill switch lands.
-    if (disposed && targetEnabled) return
-    if (disposed && attempt >= RETRY_DELAYS_MS.length) return
+  const drain = async () => {
+    if (inFlight) return
+    inFlight = true
+    try {
+      while (true) {
+        const targetEnabled = desiredEnabled
+        const generation = syncGeneration
+        const synced = await sendOnce(targetEnabled, generation)
 
-    const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)]
-    clearRetryTimer()
-    retryTimer = setTimeout(() => {
-      retryTimer = null
-      if (generation !== syncGeneration || targetEnabled !== desiredEnabled) {
-        return
+        // If desired state changed while the IPC was in flight, immediately
+        // apply the latest desired state so an in-flight enable can never
+        // overtake a disable kill switch.
+        if (generation !== syncGeneration || targetEnabled !== desiredEnabled) {
+          retryAttempt = 0
+          continue
+        }
+
+        if (synced) {
+          retryAttempt = 0
+          clearRetryTimer()
+          break
+        }
+
+        // Stop retrying enable if unmounted; always retry disable on cleanup
+        // up to bounded attempts so the kill switch lands.
+        if (disposed && targetEnabled) break
+        if (disposed && retryAttempt >= RETRY_DELAYS_MS.length) break
+
+        const delay =
+          RETRY_DELAYS_MS[Math.min(retryAttempt, RETRY_DELAYS_MS.length - 1)]
+        retryAttempt += 1
+        clearRetryTimer()
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          void drain()
+        }, delay)
+        break
       }
-      void pushDesiredState(generation, attempt + 1)
-    }, delay)
+    } finally {
+      inFlight = false
+    }
   }
 
-  const scheduleSync = (nextEnabled: boolean) => {
-    desiredEnabled = nextEnabled
-    syncGeneration += 1
-    clearRetryTimer()
-    void pushDesiredState(syncGeneration, 0)
+  return {
+    sync(nextEnabled: boolean) {
+      desiredEnabled = nextEnabled
+      syncGeneration += 1
+      retryAttempt = 0
+      clearRetryTimer()
+      void drain()
+    },
+    dispose() {
+      disposed = true
+      desiredEnabled = false
+      syncGeneration += 1
+      retryAttempt = 0
+      clearRetryTimer()
+      void drain()
+    },
   }
+}
+
+/**
+ * Syncs resolved Instagram local-auth and write-tool feature flags to Ditto
+ * Desktop's main-process Instagram scheduler.
+ *
+ * The main-process scheduler starts fail-closed (`false`) and verifies enable
+ * requests against the allowlisted Ditto API `/api/v5/features` endpoint.
+ * IPC writes are serialized so an in-flight enable can never overtake a disable
+ * kill switch, and failed syncs (including unmount cleanup) retry with bounded
+ * backoff against the latest desired state.
+ */
+export default function DesktopInstagramSchedulerController() {
+  const localAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const writeToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const { user } = useAuth()
+
+  const runner = createSchedulerSyncRunner(async () => {
+    const currentUser = user()
+    return currentUser && typeof currentUser.getIdToken === "function"
+      ? currentUser.getIdToken()
+      : undefined
+  })
 
   createEffect(
     () => localAuthEnabled() && writeToolsEnabled() && Boolean(user()),
     (enabled) => {
-      scheduleSync(enabled)
+      runner.sync(enabled)
     }
   )
 
   onCleanup(() => {
-    disposed = true
-    scheduleSync(false)
+    runner.dispose()
   })
 
   return null

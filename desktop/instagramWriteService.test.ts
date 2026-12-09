@@ -39,6 +39,7 @@ import {
   INSTAGRAM_WRITE_CHANNEL,
   type InstagramPublisherLike,
   InstagramWriteService,
+  isAllowedDittoFeatureApiOrigin,
   registerInstagramWriteService,
 } from "./instagramWriteService"
 import { ipcMain } from "electron"
@@ -784,6 +785,7 @@ describe("InstagramWriteService", () => {
 
     let currentNow = Date.parse("2026-12-09T14:00:00.000Z")
     const publishedCaptions: string[] = []
+    const onScheduleChange = vi.fn()
     const service = new InstagramWriteService({
       authManager: makeAuthManager(dir),
       publisher: {
@@ -804,6 +806,7 @@ describe("InstagramWriteService", () => {
       confirmWriteAction: vi.fn(async () => true),
       scheduleStore: flakyStore,
       allowedMediaRoots: [dir],
+      onScheduleChange,
       now: () => currentNow,
     })
 
@@ -838,11 +841,13 @@ describe("InstagramWriteService", () => {
     expect(publishedCaptions).toEqual(["Failing post", "Healthy second post"])
 
     // Once the store recovers, a subsequent tick flushes the deferred "failed"
-    // status transition without re-publishing "Failing post".
+    // status transition without re-publishing "Failing post" and emits once.
     failUpsertForId = null
+    onScheduleChange.mockClear()
     await expect(service.runDueScheduledPosts()).resolves.toBeUndefined()
     expect(backing.get(first.scheduledPostId!)?.status).toBe("failed")
     expect(publishedCaptions).toEqual(["Failing post", "Healthy second post"])
+    expect(onScheduleChange).toHaveBeenCalledTimes(1)
     service.shutdown()
   })
 
@@ -960,6 +965,17 @@ describe("InstagramWriteService", () => {
     })
     expect(mem.get("uncertain-latest")).not.toBeNull()
     expect(mem.get("new-201")).not.toBeNull()
+
+    // Verify staging-lane API hosts are accepted while unrelated hosts are rejected.
+    expect(
+      isAllowedDittoFeatureApiOrigin("https://staging-api-1.heyditto.ai")
+        ?.hostname
+    ).toBe("staging-api-1.heyditto.ai")
+    expect(
+      isAllowedDittoFeatureApiOrigin("https://pr-4900-api.heyditto.ai")
+        ?.hostname
+    ).toBe("pr-4900-api.heyditto.ai")
+    expect(isAllowedDittoFeatureApiOrigin("https://evil.example")).toBeNull()
 
     // 5. IPC-level authoritative flag check: renderer cannot enable scheduler while flags are off.
     let ipcHandler:

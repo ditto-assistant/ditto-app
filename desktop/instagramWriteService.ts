@@ -521,7 +521,7 @@ export class InstagramWriteService {
     }
   }
 
-  private flushPendingStatusWrites(): {
+  private flushPendingStatusWrites(options: { emit?: boolean } = {}): {
     flushedAny: boolean
     hadFailure: boolean
   } {
@@ -542,7 +542,7 @@ export class InstagramWriteService {
         )
       }
     }
-    if (flushedAny) {
+    if (flushedAny && options.emit !== false) {
       this.emitScheduleChange()
     }
     return { flushedAny, hadFailure }
@@ -557,7 +557,7 @@ export class InstagramWriteService {
     changed: boolean
     hadPersistenceFailure: boolean
   } {
-    const flushRes = this.flushPendingStatusWrites()
+    const flushRes = this.flushPendingStatusWrites({ emit: false })
     const nowMs = this.now()
     let changed = flushRes.flushedAny
     let hadPersistenceFailure = flushRes.hadFailure
@@ -1465,7 +1465,8 @@ const ALLOWED_DITTO_API_HOSTS = new Set([
   "api.heyditto.ai",
   "staging-api.heyditto.ai",
 ])
-const PREVIEW_DITTO_API_HOST_RE = /^(?:pr|be|br)-\d+-api\.heyditto\.ai$/i
+const PREVIEW_DITTO_API_HOST_RE =
+  /^(?:(?:pr|be|br)-\d+-api|staging-api-[1-9]\d*)\.heyditto\.ai$/i
 
 export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
   try {

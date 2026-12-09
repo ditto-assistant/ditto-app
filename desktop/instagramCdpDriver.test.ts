@@ -617,5 +617,108 @@ describe("InstagramCdpDriver", () => {
       })
     ).rejects.toMatchObject({ code: "composer_unavailable" })
     expect(onBeforeShareClickMissing).not.toHaveBeenCalled()
+
+    // Post-navigation transient evaluate failure is retried cleanly; Page.navigate errorText fails with "failed" (not account_mismatch).
+    let navEvalAttempts = 0
+    let failNavWithErrorText = false
+    const navRuntime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-nav" }
+        case "Page.navigate":
+          return failNavWithErrorText
+            ? { errorText: "net::ERR_INTERNET_DISCONNECTED" }
+            : {}
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            navEvalAttempts += 1
+            if (navEvalAttempts === 1) {
+              return {
+                result: {
+                  value: {
+                    signedIn: true,
+                    onLoginOrChallenge: false,
+                    username: "",
+                    displayName: "",
+                    currentUrl: "https://www.instagram.com/",
+                  },
+                },
+              }
+            }
+            if (navEvalAttempts === 2) {
+              throw new Error("Execution context was destroyed")
+            }
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            return {
+              result: {
+                value: {
+                  status: "shared",
+                  postUrl: "https://www.instagram.com/p/C9navok/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+    const navDriver = new InstagramCdpDriver({
+      getRuntime: () => navRuntime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+      shareTimeoutMs: 500,
+    })
+    const navOk = await navDriver.publishPost({
+      mediaPaths: ["/tmp/nav.jpg"],
+      caption: "Transient eval error recovered",
+      expectedUsername: "studio.ditto",
+    })
+    expect(navOk.postId).toBe("C9navok")
+
+    navEvalAttempts = 0
+    failNavWithErrorText = true
+    await expect(
+      navDriver.publishPost({
+        mediaPaths: ["/tmp/nav-fail.jpg"],
+        caption: "Navigation errorText",
+        expectedUsername: "studio.ditto",
+      })
+    ).rejects.toMatchObject({ code: "failed" })
   })
 })

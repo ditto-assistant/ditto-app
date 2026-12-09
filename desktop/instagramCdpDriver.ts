@@ -708,13 +708,26 @@ export class InstagramCdpDriver {
         assertAllowedInstagramWebUrl(probe.currentUrl)
       }
       if (!probe?.signedIn) {
-        await session.send("Page.navigate", { url: INSTAGRAM_HOME_URL })
+        const nav = await session.send<{ errorText?: string }>(
+          "Page.navigate",
+          { url: INSTAGRAM_HOME_URL }
+        )
+        if (nav?.errorText) {
+          throw new InstagramCdpError(
+            "failed",
+            `Could not load Instagram in Ditto Desktop Chrome: ${nav.errorText}`
+          )
+        }
         const probeDeadline = this.now() + this.stepTimeoutMs
         while (this.now() < probeDeadline) {
           throwIfAborted(input.signal)
-          probe = await session.evaluate<Partial<InstagramSessionProbe>>(
-            PROBE_SESSION_EXPRESSION
-          )
+          try {
+            probe = await session.evaluate<Partial<InstagramSessionProbe>>(
+              PROBE_SESSION_EXPRESSION
+            )
+          } catch {
+            probe = undefined
+          }
           if (probe?.signedIn || probe?.onLoginOrChallenge) break
           await sleepAbortable(this.pollIntervalMs, input.signal)
         }
@@ -738,13 +751,26 @@ export class InstagramCdpDriver {
           typeof probe.username === "string" ? probe.username : ""
         )
         if (!live) {
-          await session.send("Page.navigate", { url: INSTAGRAM_HOME_URL })
+          const navigation = await session.send<{ errorText?: string }>(
+            "Page.navigate",
+            { url: INSTAGRAM_HOME_URL }
+          )
+          if (navigation?.errorText) {
+            throw new InstagramCdpError(
+              "failed",
+              `Could not load Instagram to confirm the active account: ${navigation.errorText}`
+            )
+          }
           const usernameDeadline = this.now() + this.stepTimeoutMs
           while (this.now() < usernameDeadline) {
             throwIfAborted(input.signal)
-            probe = await session.evaluate<Partial<InstagramSessionProbe>>(
-              PROBE_SESSION_EXPRESSION
-            )
+            try {
+              probe = await session.evaluate<Partial<InstagramSessionProbe>>(
+                PROBE_SESSION_EXPRESSION
+              )
+            } catch {
+              probe = undefined
+            }
             if (probe?.onLoginOrChallenge) {
               throw new InstagramCdpError(
                 "session_expired",
