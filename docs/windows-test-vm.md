@@ -1,6 +1,65 @@
-# Cloud Windows 11 Test VM Research (MacBook + Agent Automation)
+# Cloud Windows 11 Test VM (MacBook + Agent Automation)
 
-> **Status**: Research only — no accounts created, no infrastructure provisioned, no money spent. Confirm the chosen option with Peyton before provisioning anything.
+> **Status (2026-12-09)**: Decided on an **on-demand Azure VM** that is deallocated except while someone is testing.
+> Scripts: [`scripts/azure-win-vm/winvm.sh`](../scripts/azure-win-vm/winvm.sh). Agent skill: `.claude/skills/azure-windows-vm`.
+> Nothing is provisioned yet; Azure billing setup comes first. The original research follows the decision section.
+
+## Decision: on-demand Azure VM, CPU only
+
+**A CPU-only VM is still a full cloud desktop.** RDP gives Windows its own virtual display, so the Windows App on a Mac
+shows a normal Windows 11 desktop with no GPU. Electron/Chromium falls back to software rendering (WARP/SwiftShader),
+which is what most customer laptops without a discrete GPU exercise anyway. Switch to the GPU size
+(`winvm.sh resize gpu`) only to chase a GPU-specific bug.
+
+**Pay only while testing.** An Azure VM that is _deallocated_ bills nothing for compute. What keeps billing is the disk and
+the public IP. `winvm.sh stop` deallocates. On top of that, the VM deallocates itself after 45 idle minutes, and a nightly
+auto-shutdown at 08:00 UTC catches anything left on. A VM that was only _shut down from inside Windows_ shows as
+"Stopped" and **still bills compute**, which is why the scripts always deallocate.
+
+### Monthly cost (eastus, Azure retail list prices, pulled 2026-12-09)
+
+| Item                                                                         | Rate             | 10 h/mo       | 40 h/mo  | 120 h/mo |
+| ---------------------------------------------------------------------------- | ---------------- | ------------- | -------- | -------- |
+| `Standard_D4s_v5` (4 vCPU, 16 GB) with Windows 11 license rights (base rate) | $0.192/h         | $1.92         | $7.68    | $23.04   |
+| …or with Windows Server 2025 license included (`WINVM_OS=server`)            | $0.376/h         | $3.76         | $15.04   | $45.12   |
+| 128 GiB Standard SSD (E10), always billed                                    | $9.60/mo         | $9.60         | $9.60    | $9.60    |
+| Standard static public IP, always billed                                     | $0.005/h         | $3.65         | $3.65    | $3.65    |
+| **Total, Windows 11**                                                        |                  | **~$15**      | **~$21** | **~$36** |
+| **Total, Windows Server**                                                    |                  | **~$17**      | **~$28** | **~$58** |
+| GPU `Standard_NV6ads_A10_v5`, if resized (Win 11 base / Server)              | $0.454 / $0.73/h | +$2.6 / +$3.7 |          |          |
+
+At ~10 hours a month the VM costs **about $15–17/month**, nearly all of it disk and IP. Ways to go lower:
+a 64 GiB disk (`E6`, ~$4.80) and dropping the public IP for Tailscale would bring it to ~$7 plus usage.
+
+### Licensing: pick one before `create`
+
+- **Windows 11 (`WINVM_OS=win11`, default)**: real Windows 11 at the cheapest compute rate, but Microsoft requires
+  _multitenant hosting rights_: a per-user Windows 11 Enterprise E3/E5 or VDA license, Microsoft 365 E3/E5 (or another plan
+  that includes Windows Enterprise), **or** a Visual Studio subscription used for dev/test. `create` passes
+  `--license-type Windows_Client`, which is Ditto attesting to one of these. If Ditto has none, a Windows 11 Enterprise
+  E3 seat is roughly $7–10/user/month, so check what the Microsoft tenant already has.
+- **Windows Server 2025 Desktop Experience (`WINVM_OS=server`)**: no extra license, it is in the hourly rate. Same Win32,
+  Electron, NSIS, DPAPI, Chrome and toast behavior; differences are the Microsoft Store and some consumer shell defaults.
+  Use this if the Windows 11 license question is not settled yet.
+
+### Using it
+
+```bash
+az login                                    # once
+scripts/azure-win-vm/winvm.sh create        # once, after billing exists; asks before creating anything
+scripts/azure-win-vm/winvm.sh start         # ~1-2 min
+scripts/azure-win-vm/winvm.sh rdp           # opens Windows App, password on the clipboard
+scripts/azure-win-vm/winvm.sh stop          # deallocate: compute billing stops
+```
+
+Agents use `start`, `install <exe>`, `ssh`, `gui`, `screenshot`, `pull` and `stop`; see the skill for the loop.
+`create` sets up OpenSSH (key-only), the idle watcher, a GUI runner task for the interactive desktop, Sysinternals
+Autologon and Chrome. RDP and SSH are open only to the caller's current IP. The admin password is generated locally
+and kept only in the macOS Keychain.
+
+---
+
+# Original research
 
 ## Goal & Requirements
 
