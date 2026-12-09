@@ -195,7 +195,7 @@ export function removeSpaceMentionFromText(
   if (!displayToken || !message.includes(displayToken)) return message
   const escaped = displayToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const tokenRe = new RegExp(
-    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._/-]|\\.(?![A-Za-z0-9_-]))`,
+    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._:/-]|\\.(?![A-Za-z0-9_-])|:(?=$|\\s))`,
     "g"
   )
   let result = ""

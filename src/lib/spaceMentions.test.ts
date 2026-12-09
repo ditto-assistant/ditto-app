@@ -276,6 +276,9 @@ describe("spaceMentions", () => {
     expect(removeSpaceMentionFromText("Check @crm: pipeline", "@crm")).toBe(
       "Check: pipeline"
     )
+    expect(
+      removeSpaceMentionFromText("Check @crm:crm-prod/ops-sales", "@crm")
+    ).toBe("Check @crm:crm-prod/ops-sales")
     expect(removeSpaceMentionFromText("note @crm.", "@crm")).toBe("note.")
     expect(removeSpaceMentionFromText("note  a  b @crm", "@crm")).toBe(
       "note  a  b"
