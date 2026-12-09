@@ -3118,6 +3118,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
     adoptedSendingClientMessageIDs.delete(clientMessageID)
+    // A resend may reuse this id while its earlier adopted row still awaits
+    // finalization. Drop that row's mapping so its later release cannot
+    // delete the graph pin this new send just set.
+    for (const [
+      adoptedRowID,
+      adoptedClientMessageID,
+    ] of adoptedRowToClientMessageID)
+      if (adoptedClientMessageID === clientMessageID)
+        adoptedRowToClientMessageID.delete(adoptedRowID)
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
       input,

@@ -18273,17 +18273,18 @@ describe("sending from Home without a draft", () => {
         expect(blurSpy).toHaveBeenCalledTimes(1)
 
         // Advance 50ms into the 150ms commit wait, then flip the live feature
-        // flag OFF reactively so the Send button becomes enabled again while
-        // the first submit is still suspended inside commitComposition().
+        // flag OFF reactively while the first submit is still suspended
+        // inside commitComposition(). The guarded latch still blocks, so the
+        // Send button must stay disabled to match it.
         await vi.advanceTimersByTimeAsync(50)
         mockComposerSingleSendGuardEnabled[1](false)
         flush()
-        expect(sendButton.disabled).toBe(false)
+        expect(sendButton.disabled).toBe(true)
 
-        // Clicking Send now directly reaches handleSubmit with the live flag
-        // OFF; the in-flight submitEntryInFlight latch must block it before
+        // Enter reaches handleSubmit directly with the live flag OFF; the
+        // in-flight guarded latch must block it before
         // runHandleSubmit/commitComposition() can run a second time.
-        fireEvent.click(sendButton)
+        fireEvent.keyDown(input, { key: "Enter" })
         expect(blurSpy).toHaveBeenCalledTimes(1)
         await vi.advanceTimersByTimeAsync(250)
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
@@ -18341,12 +18342,15 @@ describe("sending from Home without a draft", () => {
         fireEvent.click(sendButton)
         expect(blurSpy).toHaveBeenCalledTimes(1)
 
-        // 50ms later, flip flag ON reactively and tap Send again; active
-        // entry count must block the second submit before commitComposition().
+        // 50ms later, flip flag ON reactively. The latch now blocks because
+        // an unguarded submission is active, so the Send button must disable
+        // to match it, and Enter must not start a second submit before
+        // commitComposition().
         await vi.advanceTimersByTimeAsync(50)
         mockComposerSingleSendGuardEnabled[1](true)
         flush()
-        fireEvent.click(sendButton)
+        expect(sendButton.disabled).toBe(true)
+        fireEvent.keyDown(input, { key: "Enter" })
         expect(blurSpy).toHaveBeenCalledTimes(1)
         await vi.advanceTimersByTimeAsync(250)
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)

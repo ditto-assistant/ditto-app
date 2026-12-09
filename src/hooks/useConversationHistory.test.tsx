@@ -8492,4 +8492,57 @@ describe("composer_single_send_guard (first-send reply rendering)", () => {
         .map((m) => m.id)
     ).toEqual(["remote-turn-after-release"])
   })
+
+  it("keeps a resend's graph pin when an earlier adopted row for the reused clientMessageID finalizes later", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-reuse-pin-1"
+    const firstTurn = "turn-reuse-first"
+    const input = [{ type: "text" as const, content: "Reused send" }]
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+    expect(get().adoptSendingCommandMessage("main", "", cmid, firstTurn)).toBe(
+      true
+    )
+    flush()
+    get().startRemoteStream(
+      "main",
+      "Reused send",
+      "",
+      { streamID: "stream-reuse-first", turnID: firstTurn },
+      undefined,
+      true
+    )
+    flush()
+
+    // An unconfirmed resend reuses the same clientMessageID in graph "" while
+    // the first adopted row has not finalized yet.
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+
+    // The earlier adopted row finalizes now. It must not release the resend's
+    // graph pin.
+    get().finishRemoteStream("main", "pair-reuse-first", "", {
+      streamID: "stream-reuse-first",
+      turnID: firstTurn,
+    })
+    flush()
+
+    // The user switches graphs before the resend's delayed command.ack. The
+    // ack must still land on graph "", not the newly active graph.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(input, "main", "turn-reuse-second", {}, cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([])
+  })
 })

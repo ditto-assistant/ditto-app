@@ -1290,6 +1290,13 @@ export default function SendMessage(props: SendMessageProps) {
   let activeSubmitEntryCount = 0
   let guardedSubmitEntryCount = 0
   const [submitLocked, setSubmitLocked] = createSignal(false)
+  const [submitActive, setSubmitActive] = createSignal(false)
+  // Mirrors handleSubmit's latch so the Send button stays disabled exactly
+  // while a submission would be blocked, including across flag transitions:
+  // a guarded submission blocks regardless of the flag, and an unguarded one
+  // blocks once the flag turns on.
+  const sendLatchBlocks = () =>
+    submitLocked() || (singleSendGuardEnabled() && submitActive())
   let unconfirmedResendKey: {
     scope: string
     revision: ComposerRevision
@@ -6067,6 +6074,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const singleSendGuard = flagOnAtEntry
     activeSubmitEntryCount += 1
+    setSubmitActive(true)
     if (singleSendGuard) {
       guardedSubmitEntryCount += 1
       setSubmitLocked(true)
@@ -6075,6 +6083,7 @@ export default function SendMessage(props: SendMessageProps) {
       return await runHandleSubmit(options, singleSendGuard)
     } finally {
       activeSubmitEntryCount = Math.max(0, activeSubmitEntryCount - 1)
+      if (activeSubmitEntryCount === 0) setSubmitActive(false)
       if (singleSendGuard) {
         guardedSubmitEntryCount = Math.max(0, guardedSubmitEntryCount - 1)
         if (guardedSubmitEntryCount === 0) {
@@ -11753,7 +11762,7 @@ export default function SendMessage(props: SendMessageProps) {
                           ? showSalesPitch() ||
                             isUploading() ||
                             isAuthLoading() ||
-                            (singleSendGuardEnabled() && submitLocked()) ||
+                            sendLatchBlocks() ||
                             codeTaskStartPending() ||
                             !!composerWriteBlockedReason() ||
                             !!codeThreadReplyBlockedReason()
@@ -12298,8 +12307,7 @@ export default function SendMessage(props: SendMessageProps) {
                                       (showSalesPitch() ||
                                         isUploading() ||
                                         isAuthLoading() ||
-                                        (singleSendGuardEnabled() &&
-                                          submitLocked()) ||
+                                        sendLatchBlocks() ||
                                         codeTaskStartPending() ||
                                         !!composerWriteBlockedReason() ||
                                         !!codeThreadReplyBlockedReason()))
