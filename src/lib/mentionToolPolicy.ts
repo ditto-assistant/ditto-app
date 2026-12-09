@@ -62,13 +62,7 @@ export function mentionPolicyTarget(option: {
 
 const GITHUB_CONNECTIONS = ["github-app", "github"]
 const GOOGLE_WORKSPACE_CONNECTION = "google-workspace"
-const SPACE_SCOPED_TOOL_NAMES = new Set([
-  "list_spaces",
-  "get_space",
-  "create_space",
-  "update_space",
-  "manage_space_member",
-])
+const SPACE_READ_TOOL_NAMES = new Set(["list_spaces", "get_space"])
 
 /**
  * The backend's `codeToolIdentifier`: lowercase, runs of anything that is not
@@ -99,7 +93,7 @@ export function mentionToolPolicy(
   let allowsSpaces = false
   for (const tool of catalog) {
     if (!allowed.has(tool.name)) continue
-    if (SPACE_SCOPED_TOOL_NAMES.has(tool.name)) allowsSpaces = true
+    if (SPACE_READ_TOOL_NAMES.has(tool.name)) allowsSpaces = true
     if (tool.connectionId) connections.add(tool.connectionId)
     if (tool.group === "github") connections.add("github-app")
   }

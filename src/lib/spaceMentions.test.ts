@@ -226,6 +226,8 @@ describe("spaceMentions", () => {
       "@space:crm-prod/ops-sales"
     )
     expect(spaceMentionToken("CRM. / A..B")).toBe("@space:crm/a-b")
+    expect(spaceMentionToken(".")).toBe("")
+    expect(spaceMentionToken("//")).toBe("")
   })
 
   it("fails closed on unresolved or missing-company active spaces and deduplicates duplicate aliases", () => {
@@ -271,6 +273,9 @@ describe("spaceMentions", () => {
     expect(
       removeSpaceMentionFromText("Check @crm, then loop back", "@crm")
     ).toBe("Check, then loop back")
+    expect(removeSpaceMentionFromText("Check @crm: pipeline", "@crm")).toBe(
+      "Check: pipeline"
+    )
     expect(removeSpaceMentionFromText("note @crm.", "@crm")).toBe("note.")
     expect(removeSpaceMentionFromText("note  a  b @crm", "@crm")).toBe(
       "note  a  b"
@@ -319,7 +324,8 @@ describe("spaceMentions", () => {
       )
     ).toHaveLength(1)
 
-    // Multi-word agent name collision (@CRM Helper) does not mis-resolve @CRM as a space.
+    // Multi-word and slug-normalized agent name collisions do not mis-resolve as spaces,
+    // and email-like @crm@example.com is skipped.
     expect(
       rehydrateSpaceMentions(
         "Ask @CRM Helper to summarize",
@@ -328,6 +334,42 @@ describe("spaceMentions", () => {
         new Set(["crm helper"])
       )
     ).toEqual([])
+    expect(
+      rehydrateSpaceMentions(
+        "Ping @crm@example.com for details",
+        sampleGraphs,
+        { kgID: "", mode: "personal" },
+        new Set()
+      )
+    ).toEqual([])
+    const slugSpace: AccessibleKnowledgeGraph = {
+      ...sampleGraphs[1]!,
+      kgID: "app_crm_bot",
+      alias: "omniaura/crm-bot",
+      graphSlug: "crm-bot",
+      graphPath: "crm-bot",
+    }
+    expect(
+      rehydrateSpaceMentions(
+        "Ask @crm-bot to summarize",
+        [...sampleGraphs, slugSpace],
+        { kgID: "", mode: "personal" },
+        new Set(["crm bot!"])
+      )
+    ).toEqual([])
+    expect(
+      buildSpaceMentionOptions(
+        [
+          ...sampleGraphs,
+          { ...sampleGraphs[1]!, kgID: "app_bad_dot", alias: "." },
+          { ...sampleGraphs[1]!, kgID: "app_bad_slash", alias: "//" },
+        ],
+        { kgID: "", mode: "personal" },
+        labels
+      ).some(
+        (o) => o.key === "space:app_bad_dot" || o.key === "space:app_bad_slash"
+      )
+    ).toBe(false)
 
     // An unrelated colliding agent handle does not discard a valid space handle.
     const mixed = rehydrateSpaceMentions(
@@ -354,6 +396,20 @@ describe("spaceMentions", () => {
       mentionAllowedByPolicy(
         { kind: "space", id: "omniaura/ditto/crm" },
         restrictedMemoryOnly
+      )
+    ).toBe(false)
+    const restrictedWriteOnly = mentionToolPolicy(
+      ["create_space", "update_space", "manage_space_member"],
+      [
+        { name: "create_space" } as never,
+        { name: "update_space" } as never,
+        { name: "manage_space_member" } as never,
+      ]
+    )
+    expect(
+      mentionAllowedByPolicy(
+        { kind: "space", id: "omniaura/ditto/crm" },
+        restrictedWriteOnly
       )
     ).toBe(false)
     const restrictedWithSpaces = mentionToolPolicy(

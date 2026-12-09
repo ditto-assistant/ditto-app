@@ -106,12 +106,12 @@ export function buildSpaceMentionOptions(
 
     const cleanAlias = graph.alias.trim().replace(/^@+/, "")
     const normAlias = normalizeHandle(cleanAlias)
-    if (!normAlias || seenAliases.has(normAlias)) continue
+    const token = spaceMentionToken(cleanAlias)
+    if (!normAlias || !token || seenAliases.has(normAlias)) continue
     seenKG.add(graph.kgID)
     seenAliases.add(normAlias)
 
     const label = knowledgeGraphLabel(graph)
-    const token = spaceMentionToken(cleanAlias)
     const isCurrent =
       (activeSpace.kgID === "" && graph.isMain) ||
       (activeSpace.kgID !== "" && graph.kgID === activeSpace.kgID)
@@ -195,7 +195,7 @@ export function removeSpaceMentionFromText(
   if (!displayToken || !message.includes(displayToken)) return message
   const escaped = displayToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const tokenRe = new RegExp(
-    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._:/-]|\\.(?![A-Za-z0-9_-]))`,
+    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._/-]|\\.(?![A-Za-z0-9_-]))`,
     "g"
   )
   let result = ""
@@ -275,6 +275,7 @@ export function rehydrateSpaceMentions(
     const nextNextChar = message[matchEnd + 1] ?? ""
     if (
       nextChar === ":" ||
+      nextChar === "@" ||
       (nextChar === "." && /[A-Za-z0-9_-]/.test(nextNextChar))
     ) {
       continue
@@ -283,7 +284,9 @@ export function rehydrateSpaceMentions(
     if (!norm) continue
     const handleStart = matchEnd - rawHandle.length
     const restLower = message.slice(handleStart).toLowerCase()
-    let collidesWithAgentOrUser = agentAndUserNames.has(norm)
+    let collidesWithAgentOrUser =
+      agentAndUserNames.has(norm) ||
+      [...agentAndUserNames].some((name) => mentionTokenSlug(name) === norm)
     if (!collidesWithAgentOrUser) {
       for (const candidate of agentAndUserNames) {
         if (
@@ -331,15 +334,17 @@ export function rehydrateSpaceMentions(
     }
     if (matches.length === 1) {
       const space = matches[0]!
+      const cleanAlias = space.alias.trim().replace(/^@+/, "")
+      const token = spaceMentionToken(cleanAlias)
+      if (!token) continue
       if (!seenKG.has(space.kgID)) {
         seenKG.add(space.kgID)
-        const cleanAlias = space.alias.trim().replace(/^@+/, "")
         resolved.push({
           displayToken: composerMentionDisplayToken(rawHandle),
           mention: {
             type: "space",
             id: cleanAlias,
-            token: spaceMentionToken(cleanAlias),
+            token,
           },
         })
       }

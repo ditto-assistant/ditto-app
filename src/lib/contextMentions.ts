@@ -28,7 +28,7 @@ export const spaceMentionToken = (alias: string) => {
     )
     .filter(Boolean)
     .join("/")
-  return `@space:${normalized || "main"}`
+  return normalized ? `@space:${normalized}` : ""
 }
 
 export const extractStructuredMentions = (
