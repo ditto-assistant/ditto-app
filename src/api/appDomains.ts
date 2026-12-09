@@ -27,10 +27,15 @@ export const AppDomainAllowanceSchema = z.object({
   planName: z.string(),
   platformUsed: z.number(),
   platformLimit: z.number(),
+  staticPlatformUsed: z.number().optional(),
+  staticPlatformLimit: z.number().optional(),
+  dynamicPlatformUsed: z.number().optional(),
+  dynamicPlatformLimit: z.number().optional(),
   customUsed: z.number(),
   customIncluded: z.number(),
   customHardLimit: z.number(),
   extraCustomMonthlyCents: z.number(),
+  customDomainsAllowed: z.boolean().optional(),
   canPayExtra: z.boolean(),
 })
 export type AppDomainAllowance = z.infer<typeof AppDomainAllowanceSchema>
