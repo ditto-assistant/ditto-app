@@ -8256,3 +8256,109 @@ describe("older-message pagination cancellations and failures", () => {
     expect(get().hasNextPage()).toBe(true)
   })
 })
+
+describe("composer_single_send_guard (first-send reply rendering)", () => {
+  it("adopts a sending command row in place when stream.start beats command.ack so the reply renders on the first send without duplicates", async () => {
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-first-send-1"
+    const turnID = "turn-first-send-1"
+    const input = [{ type: "text" as const, content: "Hello on first send" }]
+    const sendingID = get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+    expect(sendingID).toBe(`sending-${cmid}`)
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`sending-${cmid}`])
+
+    // stream.start arrives on the socket before command.ack resolves.
+    const adopted = get().adoptSendingCommandMessage("main", "", cmid, turnID)
+    expect(adopted).toBe(true)
+    get().startRemoteStream(
+      "main",
+      "Hello on first send",
+      "",
+      { streamID: "stream-first-1", turnID },
+      undefined,
+      true
+    )
+    flush()
+    get().appendRemoteStream("main", "First-send reply chunk", "", {
+      streamID: "stream-first-1",
+      turnID,
+    })
+    flush()
+
+    // The single row is renamed in place and matches streamingAssistant so the
+    // reply renders immediately without waiting for command.ack or a second send.
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+    expect(messageRenderKey(`remote-${turnID}`)).toBe(`sending-${cmid}`)
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      `remote-${turnID}`
+    )
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "First-send reply chunk" },
+    ])
+
+    // When command.ack arrives later, addCommandMessage is idempotent and does
+    // not create a duplicate message row.
+    get().addCommandMessage(input, "main", turnID, {}, cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+  })
+
+  it("keeps the sending graph pinned across a graph switch between stream.start adoption and delayed command.ack", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-graph-switch-1"
+    const turnID = "turn-graph-switch-1"
+    const input = [{ type: "text" as const, content: "Send before switch" }]
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+
+    // stream.start adopts the row in graph "".
+    expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
+      true
+    )
+    flush()
+
+    // User switches to another graph before the delayed command.ack arrives.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    // Delayed command.ack must target the original graph "" and not duplicate
+    // the row into "graph-other".
+    get().addCommandMessage(input, "main", turnID, {}, cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([])
+
+    setActiveGraph("")
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+  })
+})

@@ -544,6 +544,17 @@ interface ConversationContextType {
     graphID: string,
     clientMessageID: string
   ) => void
+  /**
+   * Rename an unacknowledged `sending-<clientMessageID>` row to `remote-<turnID>`
+   * in place when a `stream.start` frame arrives before the command ack, so the
+   * first-send reply renders immediately on the first streaming token.
+   */
+  adoptSendingCommandMessage: (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string,
+    turnID: string
+  ) => boolean
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
   approvePendingModerationResponse: (responseChunk: string) => void
@@ -2931,7 +2942,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
    */
   const writeCommandMessage = (
     pendingMessageId: string,
-    input: PromptV2Content[],
+    input: ContentV2[],
     sessionId: string | null,
     options: OptimisticMessageOptions,
     renameFrom?: string,
@@ -3139,6 +3150,44 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       drawnIn ?? graphID,
       sendingCommandMessageID(clientMessageID)
     )
+  }
+
+  const adoptSendingCommandMessage = (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string,
+    turnID: string
+  ): boolean => {
+    if (!clientMessageID || !turnID) return false
+    const sendingID = sendingCommandMessageID(clientMessageID)
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const drawnGraph = sendingRowGraphs.get(clientMessageID) ?? graphID
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      drawnGraph,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages
+      .get(commandScopeKey)
+      ?.find((message) => message.id === sendingID)
+    if (!existing) return false
+    // Keep sendingRowGraphs[clientMessageID] intact until the delayed
+    // addCommandMessage ack (or discardSendingCommandMessage) consumes it so a
+    // graph switch between stream.start and command.ack still targets drawnGraph.
+    writeCommandMessage(
+      `remote-${turnID}`,
+      existing.input ?? [],
+      sessionId,
+      {
+        conversationStart: conversationStartOf(existing),
+        codeTask: existing.isCodeTask,
+        voiceAgent: isVoiceAgentMessage(existing) || undefined,
+        replyTo: parseReplyMetadata(existing.metadata) ?? undefined,
+      },
+      sendingID,
+      drawnGraph
+    )
+    return true
   }
 
   const finalizeCommandMessage = (
@@ -5791,6 +5840,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addCommandMessage,
     addSendingCommandMessage,
     discardSendingCommandMessage,
+    adoptSendingCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,

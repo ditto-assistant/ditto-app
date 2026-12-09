@@ -124,6 +124,7 @@ import {
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
   FLAG_COMPOSER_SCROLL_FOLLOW,
+  FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
@@ -989,6 +990,7 @@ export default function SendMessage(props: SendMessageProps) {
   const finishedStreamDraftGuardEnabled = useFeature(
     FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
   )
+  const singleSendGuardEnabled = useFeature(FLAG_COMPOSER_SINGLE_SEND_GUARD)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1285,6 +1287,13 @@ export default function SendMessage(props: SendMessageProps) {
   }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
+  let submitEntryInFlight = false
+  const [submitLocked, setSubmitLocked] = createSignal(false)
+  let unconfirmedResendKey: {
+    scope: string
+    revision: ComposerRevision
+    clientMessageID: string
+  } | null = null
   let submitCancelled = false
   let pendingGenUIAction: A2UIClientAction | undefined
   let pendingGenUIMeta: GenUIProvenance | undefined
@@ -1466,11 +1475,6 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage(text)
   }
 
-  // Submission is a DOM event boundary. Capture the value the user can see at
-  // that boundary instead of trusting a draft signal that may still reflect a
-  // prior graph while Solid finishes a graph/new-chat transition.
-  const currentComposerMessage = () =>
-    textAreaRef?.isConnected ? textAreaRef.value : composerText()
   // The draft machine's third state: an IME composition is open on the field
   // (Gboard keeps the word being typed open until it is committed).
   const [promptComposing, setPromptComposing] = createSignal(false)
@@ -1487,6 +1491,20 @@ export default function SendMessage(props: SendMessageProps) {
       }
     },
   })
+  // Submission is a DOM event boundary. Capture the value the user can see at
+  // that boundary instead of trusting a draft signal that may still reflect a
+  // prior graph while Solid finishes a graph/new-chat transition. When the
+  // single-send guard is enabled and a clear was held behind an open IME
+  // composition (Gboard), do not treat the stale DOM text as an unsent draft.
+  const currentComposerMessage = () => {
+    if (
+      (singleSendGuardEnabled() || submitEntryInFlight) &&
+      composerField.hasHeldClear()
+    ) {
+      return ""
+    }
+    return textAreaRef?.isConnected ? textAreaRef.value : composerText()
+  }
   const composerScrollFollow = createComposerScrollFollow({
     onScrollTopWritten: (scrollTop) => setComposerScrollTop(scrollTop),
   })
@@ -6038,6 +6056,28 @@ export default function SendMessage(props: SendMessageProps) {
     // the card waits; this holds for every other composer too.
     const consentHeld = consentHold()
     if (consentHeld) return consentHeld
+    const singleSendGuard = singleSendGuardEnabled() || submitEntryInFlight
+    if (singleSendGuard && (submitEntryInFlight || submitInFlight)) {
+      return { status: "blocked", reason: "A message is already being sent." }
+    }
+    if (singleSendGuard) {
+      submitEntryInFlight = true
+      setSubmitLocked(true)
+    }
+    try {
+      return await runHandleSubmit(options, singleSendGuard)
+    } finally {
+      if (singleSendGuard) {
+        submitEntryInFlight = false
+        setSubmitLocked(false)
+      }
+    }
+  }
+
+  const runHandleSubmit = async (
+    options: { targetThreadID?: string; voiceAgent?: boolean },
+    singleSendGuard: boolean
+  ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
@@ -6274,6 +6314,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     let submissionRevision = observeComposerRevision()
+    const initialSubmissionRevision = submissionRevision
+    const initialDraftScope = actionDraftScope()
     const submittedReplyDraft =
       !messageEdit && !temporaryComposerActive() && !codeChromeActive()
         ? replyingTo()
@@ -6441,6 +6483,9 @@ export default function SendMessage(props: SendMessageProps) {
       graphID: string
       clientMessageID: string
     } | null = null
+    // Client idempotency key for the active interactive submission; kept in
+    // outer scope so the unknown-outcome catch path can bind it for resend.
+    let submittedClientMessageID = ""
     // Frames the server sends about this turn, which prove it accepted the
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
@@ -7164,7 +7209,25 @@ export default function SendMessage(props: SendMessageProps) {
         // socket bridge suppresses only them. Without it, a rapidly-queued
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
-        const interactiveClientMessageID = newClientMessageID()
+        // When resending an unchanged draft restored after an unconfirmed send,
+        // reuse the original clientMessageID so backend idempotency deduplicates
+        // it if the first attempt landed on the server.
+        const matchingUnconfirmedResend =
+          singleSendGuard &&
+          !messageEdit &&
+          !submittedGenUIAction &&
+          unconfirmedResendKey !== null &&
+          unconfirmedResendKey.scope === initialDraftScope &&
+          composerRevisions.owns(
+            unconfirmedResendKey.revision,
+            initialSubmissionRevision
+          )
+            ? unconfirmedResendKey
+            : null
+        unconfirmedResendKey = null
+        const interactiveClientMessageID =
+          matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
+        submittedClientMessageID = interactiveClientMessageID
         let optimisticPairID = ""
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
@@ -8048,6 +8111,21 @@ export default function SendMessage(props: SendMessageProps) {
           const restored = restoreInputAfterError() === "full"
           flush()
           const restoredRevision = restored ? observeComposerRevision() : null
+          const resendClientMessageID = submittedClientMessageID
+          let createdResendKey: typeof unconfirmedResendKey = null
+          if (
+            singleSendGuard &&
+            restored &&
+            restoredRevision &&
+            resendClientMessageID
+          ) {
+            createdResendKey = {
+              scope: actionDraftScope(),
+              revision: restoredRevision,
+              clientMessageID: resendClientMessageID,
+            }
+            unconfirmedResendKey = createdResendKey
+          }
           finishSubmissionWaiting()
           // Only say where the text is when it really went back in the box.
           const unconfirmed = restored
@@ -8082,6 +8160,13 @@ export default function SendMessage(props: SendMessageProps) {
                 (guardEnabledAtDispatch && watch.accepted()?.terminal)
               )
               disposeAcceptanceWatch()
+              if (
+                (late || !sameSubmissionAccount()) &&
+                createdResendKey !== null &&
+                unconfirmedResendKey === createdResendKey
+              ) {
+                unconfirmedResendKey = null
+              }
               if (!sameSubmissionAccount()) return
               if (!late) {
                 // Never confirmed: a Stop held for it says it found nothing
@@ -8227,6 +8312,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Cleanup blob URLs when component unmounts
   onCleanup(() => {
+    unconfirmedResendKey = null
     blobUrlsRef.forEach((url) => {
       URL.revokeObjectURL(url)
     })
@@ -8461,6 +8547,7 @@ export default function SendMessage(props: SendMessageProps) {
   const enqueueAside = createAsideQueue({
     isBusy: () =>
       submitInFlight ||
+      submitEntryInFlight ||
       !!editingMessage() ||
       (!canUseThreadQueue() && isWaitingForResponse()),
   })
@@ -11633,6 +11720,7 @@ export default function SendMessage(props: SendMessageProps) {
                           ? showSalesPitch() ||
                             isUploading() ||
                             isAuthLoading() ||
+                            (singleSendGuardEnabled() && submitLocked()) ||
                             codeTaskStartPending() ||
                             !!composerWriteBlockedReason() ||
                             !!codeThreadReplyBlockedReason()
@@ -12177,6 +12265,8 @@ export default function SendMessage(props: SendMessageProps) {
                                       (showSalesPitch() ||
                                         isUploading() ||
                                         isAuthLoading() ||
+                                        (singleSendGuardEnabled() &&
+                                          submitLocked()) ||
                                         codeTaskStartPending() ||
                                         !!composerWriteBlockedReason() ||
                                         !!codeThreadReplyBlockedReason()))
