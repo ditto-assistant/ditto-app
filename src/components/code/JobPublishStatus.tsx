@@ -84,10 +84,7 @@ export function JobPublishStatus(props: { job: AgentJob }): JSX.Element {
                   {(item) => (
                     <li class="flex flex-wrap items-center gap-1.5 text-muted-foreground">
                       <span class="font-mono text-foreground">
-                        {item.hostname ||
-                          (item.subdomain
-                            ? `${item.subdomain}.heyditto.app`
-                            : item.toolName)}
+                        {item.hostname || item.subdomain || item.toolName}
                       </span>
                       <Show when={item.summary}>
                         <span>{item.summary}</span>

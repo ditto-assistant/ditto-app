@@ -2316,6 +2316,8 @@ export default function FilePreview(props: {
                 type="button"
                 class="preview-ribbon-action preview-secondary"
                 data-testid="artifact-domains-button"
+                aria-haspopup="dialog"
+                aria-expanded={domainsTarget() !== null ? "true" : "false"}
                 onClick={() => {
                   const file = artifact()
                   const uid = authUser()?.uid
@@ -2323,6 +2325,9 @@ export default function FilePreview(props: {
                   if (!file || !uid || kg === undefined) return
                   setActionsOpen(false)
                   setShareOpen(false)
+                  // The v2 domains routes enforce path user_id == caller uid
+                  // and resolve shared-graph storage ownership from kg server-side
+                  // (matching FilesDirectory.appProjectTarget).
                   setDomainsTarget({
                     kind: "artifact",
                     userId: uid,
