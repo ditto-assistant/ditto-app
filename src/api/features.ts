@@ -205,6 +205,13 @@ export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
 // fails closed while unresolved.
 export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
 
+// Desktop system-browser OAuth: opens Ditto Desktop connector, MCP server, and
+// native-app OAuth flows in the user's default system browser with registered
+// ditto://oauth/callback return and popup fallback so passkey-based accounts
+// and existing browser sessions work. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.

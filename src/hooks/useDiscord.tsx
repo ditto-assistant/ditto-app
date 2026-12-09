@@ -14,7 +14,9 @@ import {
   getDiscordAuthURL,
   getDiscordStatus,
 } from "@/api/discord"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import {
   DISCORD_NATIVE_HTTPS_CALLBACK_URL,
@@ -38,6 +40,9 @@ export function useDiscordOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const [isConnecting, setIsConnecting] = createSignal(false)
   // Teardown for the in-flight connect flow (native listeners or the web
   // popup's message listener + poll timer). Both paths register here so an
@@ -274,21 +279,48 @@ export function useDiscordOAuth() {
     cleanupFlow = teardownWeb
   }
 
-  const connectDesktop = async (uid: string) => {
+  const connectDesktop = async (
+    uid: string,
+    { forcePopup = false }: { forcePopup?: boolean } = {}
+  ) => {
     const oauthBridge = window.dittoDesktop?.oauth
     if (!oauthBridge?.authorize) {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
     const redirectUri = DISCORD_NATIVE_HTTPS_CALLBACK_URL
     const { url, state } = await getDiscordAuthURL(uid, redirectUri)
+    const useSystemBrowser = !forcePopup && desktopSystemBrowserOAuth()
 
     const result = await oauthBridge.authorize({
       authorizationUrl: url,
       redirectUri,
+      ...(useSystemBrowser
+        ? { mode: "system-browser" as const, fallbackToPopup: true }
+        : {}),
     })
     if (!result.ok) {
-      if (result.code !== "cancelled") {
+      if (result.code === "state_mismatch") {
+        toast.error(t(msg("Discord sign-in failed: invalid OAuth state")))
+      } else if (result.code === "invalid") {
         toast.error(t(msg("Failed to start Discord sign-in")))
+      } else if (result.code !== "cancelled") {
+        if (useSystemBrowser) {
+          toast.error(
+            t(
+              msg(
+                "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+              )
+            ),
+            {
+              action: {
+                label: t(msg("Use in-app window")),
+                onClick: () => void runConnect({ forcePopup: true }),
+              },
+            }
+          )
+        } else {
+          toast.error(t(msg("Failed to start Discord sign-in")))
+        }
       }
       setIsConnecting(false)
       return
@@ -330,7 +362,7 @@ export function useDiscordOAuth() {
     setIsConnecting(false)
   }
 
-  const connect = async () => {
+  const runConnect = async (options?: { forcePopup?: boolean }) => {
     if (isConnecting()) return
 
     const uid = user()?.uid
@@ -344,7 +376,7 @@ export function useDiscordOAuth() {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
       } else if (isBundledDesktopOrigin()) {
-        await connectDesktop(uid)
+        await connectDesktop(uid, options)
       } else {
         await connectWeb(uid)
       }
@@ -360,6 +392,8 @@ export function useDiscordOAuth() {
       setIsConnecting(false)
     }
   }
+
+  const connect = () => runConnect()
 
   const disconnect = async (installId: string) => {
     const uid = user()?.uid

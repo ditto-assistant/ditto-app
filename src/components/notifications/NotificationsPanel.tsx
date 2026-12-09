@@ -85,7 +85,9 @@ import {
   formatErrorDetails,
   userFacingErrorFromEntry,
 } from "@/lib/errors"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
 
 const kindIcon = (entry: Notification) => {
@@ -521,6 +523,9 @@ export const NotificationList: Component<{
   active?: boolean
 }> = (props) => {
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const workspaceDirectory = useWorkspaceDirectory()
   const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<Notification | null>(null)
@@ -677,7 +682,12 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
-      if (openMCPReconnect(entry.href)) return
+      if (
+        openMCPReconnect(entry.href, {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+        })
+      )
+        return
       const target = new URL(entry.href, window.location.href)
       if (
         target.origin === window.location.origin &&

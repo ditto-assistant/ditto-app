@@ -103,4 +103,35 @@ describe("GoogleOAuthCallback", () => {
       )
     })
   })
+
+  it("offers ditto://oauth/callback return link on desktop web browsers without an opener", async () => {
+    mocks.isNativePlatform = false
+    const originalUA = navigator.userAgent
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36",
+    })
+
+    try {
+      renderCallback()
+      const link = document.querySelector<HTMLAnchorElement>(
+        'a[href^="ditto://oauth/callback"]'
+      )
+      expect(link).not.toBeNull()
+      const href = link!.getAttribute("href")!
+      const parsed = new URL(href)
+      expect(parsed.protocol).toBe("ditto:")
+      expect(parsed.hostname).toBe("oauth")
+      expect(parsed.pathname).toBe("/callback")
+      expect(parsed.searchParams.get("callback_url")).toContain(
+        "/google/callback?code=code-1&state=state-1"
+      )
+    } finally {
+      Object.defineProperty(navigator, "userAgent", {
+        configurable: true,
+        value: originalUA,
+      })
+    }
+  })
 })

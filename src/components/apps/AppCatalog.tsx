@@ -4,7 +4,10 @@ import {
   pendingComposioAppConnect,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
-import { FLAG_GSC_CONNECTOR_RECOVERY } from "@/api/features"
+import {
+  FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH,
+  FLAG_GSC_CONNECTOR_RECOVERY,
+} from "@/api/features"
 import {
   bindDesktopComposioConnection,
   GSC_CONNECTOR_SLUG,
@@ -511,6 +514,9 @@ export const AppCatalog: Component<{
   const [category, setCategory] = createSignal("")
   const recommendationsEnabled = useFeature("app_recommendations")
   const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
+  const desktopSystemBrowserOAuth = useFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const [suggestedSelection, setSuggested] = createSignal(false)
   createEffect(recommendationsEnabled, (enabled) => {
     if (!enabled) setSuggested(false)
@@ -1471,9 +1477,12 @@ export const AppCatalog: Component<{
     // recognize it as user-initiated; the async mutation only decides where
     // that already-open window navigates.
     const initiatingUID = authUser()?.uid
+    const useDesktopSystemBrowser =
+      desktopSystemBrowserOAuth() ||
+      (gscRecovery() && app.slug === GSC_CONNECTOR_SLUG && !connection)
     const popup = openComposioConnectPopup(app.slug, {
       closeButtonText: t(msg("Cancel")),
-      ...(gscRecovery() && app.slug === GSC_CONNECTOR_SLUG && !connection
+      ...(useDesktopSystemBrowser
         ? {
             useDesktopSystemBrowser: true,
             onDesktopOpenFailed: () =>

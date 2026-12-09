@@ -47,13 +47,16 @@ export function mcpReconnectServerId(href: string): string | undefined {
 }
 
 /** Called synchronously from the notification click, before navigation. */
-export function openMCPReconnect(href: string): boolean {
+export function openMCPReconnect(
+  href: string,
+  options?: { useDesktopSystemBrowser?: boolean }
+): boolean {
   const serverId = mcpReconnectServerId(href)
   if (!serverId) return false
   clearMCPReconnect()
   currentRequest = {
     serverId,
-    popup: openSignInPopup(),
+    popup: openSignInPopup("width=600,height=720", options),
   }
   setPendingReconnect(currentRequest)
   // Do not strand a blank window if settings cannot finish loading.

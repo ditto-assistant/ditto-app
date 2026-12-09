@@ -2,8 +2,11 @@ import { EventEmitter } from "node:events"
 import { describe, expect, it, vi } from "vitest"
 import {
   type DesktopOAuthPopupWindowLike,
+  extractDesktopOAuthCallbackUrlFromArgv,
   isAllowedDesktopOAuthRedirectUri,
+  isAllowedSystemBrowserOAuthAuthorizationUrl,
   matchesDesktopOAuthRedirect,
+  parseDesktopOAuthCallbackUrl,
   startDesktopOAuthAuthorize,
 } from "./oauthConnect"
 
@@ -247,5 +250,284 @@ describe("desktop OAuth connector helper", () => {
     })
     expect(await badRedirect.result).toEqual({ ok: false, code: "invalid" })
     expect(createWindow).not.toHaveBeenCalled()
+
+    const openExternal = vi.fn(async () => {})
+    const missingStateAuth = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=c1",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      createWindow,
+      openExternal,
+    })
+    expect(await missingStateAuth.result).toEqual({
+      ok: false,
+      code: "invalid",
+    })
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it("opens the system default browser and completes on a valid ditto://oauth/callback with matching state", async () => {
+    const createWindow = vi.fn()
+    const openExternal = vi.fn(async () => {})
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=c1&state=expected-state-123&code_challenge=abc&code_challenge_method=S256",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      createWindow,
+      openExternal,
+    })
+
+    expect(openExternal).toHaveBeenCalledTimes(1)
+    expect(openExternal).toHaveBeenCalledWith(
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=c1&state=expected-state-123&code_challenge=abc&code_challenge_method=S256"
+    )
+    expect(createWindow).not.toHaveBeenCalled()
+
+    const hostedCallback =
+      "https://assistant.heyditto.ai/google/callback?code=auth-code-99&state=expected-state-123"
+    const deepLink = `ditto://oauth/callback?callback_url=${encodeURIComponent(hostedCallback)}`
+    const dispatched = handle.handleCallbackUrl?.(deepLink)
+    expect(dispatched).toEqual({ handled: true, accepted: true })
+
+    expect(await handle.result).toEqual({
+      ok: true,
+      callbackUrl: hostedCallback,
+    })
+  })
+
+  it("rejects state mismatch and wrong redirect URI on ditto://oauth/callback without resolving as ok", async () => {
+    const openExternal = vi.fn(async () => {})
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=c1&state=real-state-abc",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      createWindow: vi.fn(),
+      openExternal,
+    })
+
+    // Wrong host or callback path is rejected without aborting the live flow.
+    const wrongHost = `ditto://oauth/callback?callback_url=${encodeURIComponent(
+      "https://evil.example/google/callback?code=c1&state=real-state-abc"
+    )}`
+    expect(handle.handleCallbackUrl?.(wrongHost)).toEqual({
+      handled: true,
+      accepted: false,
+      reason: "redirect_mismatch",
+    })
+
+    // Non-callback ditto:// URLs are ignored so other deep links still work.
+    expect(handle.handleCallbackUrl?.("ditto://open/settings")).toEqual({
+      handled: false,
+      accepted: false,
+      reason: "ignored",
+    })
+
+    // Mismatched OAuth state is rejected immediately and settles with state_mismatch.
+    const badState = `ditto://oauth/callback?callback_url=${encodeURIComponent(
+      "https://assistant.heyditto.ai/google/callback?code=c1&state=attacker-state"
+    )}`
+    expect(handle.handleCallbackUrl?.(badState)).toEqual({
+      handled: true,
+      accepted: false,
+      reason: "state_mismatch",
+    })
+    expect(await handle.result).toEqual({
+      ok: false,
+      code: "state_mismatch",
+    })
+
+    // Missing state when expectedState was sent is also rejected immediately.
+    const missingStateHandle = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=c1&state=real-state-abc",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      createWindow: vi.fn(),
+      openExternal,
+    })
+    const missingState = `ditto://oauth/callback?callback_url=${encodeURIComponent(
+      "https://assistant.heyditto.ai/google/callback?code=c1"
+    )}`
+    expect(missingStateHandle.handleCallbackUrl?.(missingState)).toEqual({
+      handled: true,
+      accepted: false,
+      reason: "state_mismatch",
+    })
+    expect(await missingStateHandle.result).toEqual({
+      ok: false,
+      code: "state_mismatch",
+    })
+  })
+
+  it("accepts a validated ditto://oauth/callback even after fallbackToPopup opened and cancels the fallback popup", async () => {
+    const mock = createMockPopupWindow()
+    const openExternal = vi.fn(async () => {
+      throw new Error("openExternal returned late error")
+    })
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?state=state-late-1",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      fallbackToPopup: true,
+      createWindow: () => mock.popup,
+      openExternal,
+    })
+
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const callbackUrl =
+      "https://assistant.heyditto.ai/google/callback?code=from-browser&state=state-late-1"
+    expect(
+      handle.handleCallbackUrl?.(
+        `ditto://oauth/callback?callback_url=${encodeURIComponent(callbackUrl)}`
+      )
+    ).toEqual({ handled: true, accepted: true })
+    expect(await handle.result).toEqual({
+      ok: true,
+      callbackUrl,
+    })
+    expect(mock.popup.close).toHaveBeenCalledTimes(1)
+  })
+
+  it("falls back to the embedded popup when openExternal fails and fallbackToPopup is true", async () => {
+    const mock = createMockPopupWindow()
+    const openExternal = vi.fn(async () => {
+      throw new Error("no default browser configured")
+    })
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=s9",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      fallbackToPopup: true,
+      createWindow: () => mock.popup,
+      openExternal,
+    })
+
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(openExternal).toHaveBeenCalledTimes(1)
+    expect(mock.getLoadedUrl()).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth?state=s9"
+    )
+
+    const preventDefault = vi.fn()
+    mock.wcEmitter.emit(
+      "will-redirect",
+      { preventDefault },
+      "https://assistant.heyditto.ai/google/callback?code=fallback-code&state=s9"
+    )
+
+    expect(await handle.result).toEqual({
+      ok: true,
+      callbackUrl:
+        "https://assistant.heyditto.ai/google/callback?code=fallback-code&state=s9",
+      usedFallbackPopup: true,
+    })
+  })
+
+  it("returns open_failed when openExternal fails and fallbackToPopup is false", async () => {
+    const createWindow = vi.fn()
+    const openExternal = vi.fn(async () => {
+      throw new Error("openExternal unavailable")
+    })
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?state=s10",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      mode: "system-browser",
+      fallbackToPopup: false,
+      createWindow,
+      openExternal,
+    })
+
+    expect(await handle.result).toEqual({ ok: false, code: "open_failed" })
+    expect(createWindow).not.toHaveBeenCalled()
+  })
+
+  it("defaults to popup mode and never calls openExternal when mode is omitted", async () => {
+    const mock = createMockPopupWindow()
+    const openExternal = vi.fn(async () => {})
+    const handle = startDesktopOAuthAuthorize({
+      authorizationUrl:
+        "https://accounts.google.com/o/oauth2/v2/auth?state=s11",
+      redirectUri: "https://assistant.heyditto.ai/google/callback",
+      desktopAppOrigin: "ditto-desktop://app",
+      isPackaged: true,
+      createWindow: () => mock.popup,
+      openExternal,
+    })
+
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(mock.getLoadedUrl()).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth?state=s11"
+    )
+    mock.winEmitter.emit("closed")
+    expect(await handle.result).toEqual({ ok: false, code: "cancelled" })
+  })
+
+  it("validates system-browser authorization URLs and ditto://oauth/callback parsing strictly", () => {
+    expect(
+      isAllowedSystemBrowserOAuthAuthorizationUrl(
+        "https://accounts.google.com/o/oauth2/v2/auth?state=1"
+      )
+    ).toBe(true)
+    expect(
+      isAllowedSystemBrowserOAuthAuthorizationUrl("ditto-desktop://app/login")
+    ).toBe(false)
+    expect(
+      isAllowedSystemBrowserOAuthAuthorizationUrl("file:///etc/passwd")
+    ).toBe(false)
+    expect(
+      isAllowedSystemBrowserOAuthAuthorizationUrl(
+        "https://user:pass@accounts.google.com/o/oauth2/v2/auth"
+      )
+    ).toBe(false)
+
+    const validDeepLink = `ditto://oauth/callback?callback_url=${encodeURIComponent(
+      "https://assistant.heyditto.ai/slack/callback?code=1&state=2"
+    )}`
+    expect(parseDesktopOAuthCallbackUrl(validDeepLink)).toEqual({
+      ok: true,
+      callbackUrl:
+        "https://assistant.heyditto.ai/slack/callback?code=1&state=2",
+    })
+    expect(
+      parseDesktopOAuthCallbackUrl(
+        "ditto://other/callback?callback_url=https://assistant.heyditto.ai/slack/callback"
+      )
+    ).toEqual({ ok: false })
+    expect(parseDesktopOAuthCallbackUrl("ditto://oauth/callback")).toEqual({
+      ok: false,
+    })
+    expect(
+      extractDesktopOAuthCallbackUrlFromArgv([
+        "Ditto.exe",
+        "--flag",
+        validDeepLink,
+      ])
+    ).toBe(validDeepLink)
+    expect(
+      extractDesktopOAuthCallbackUrlFromArgv(["Ditto.exe", "ditto://open"])
+    ).toBeNull()
   })
 })

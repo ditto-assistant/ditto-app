@@ -50,7 +50,18 @@ export function bindDesktopComposioConnection(
 }
 
 export interface DesktopComposioConnectOptions {
+  onReturn?: (reason: "callback" | "dismissed") => void
   onOpenFailed?: () => void
+  /**
+   * On bundled Desktop (`ditto-desktop://app`), fall back to the embedded
+   * desktop OAuth popup if `openExternal` fails to launch the system browser.
+   */
+  fallbackToBundledPopup?: boolean
+  /**
+   * On non-bundled Desktop origins, fall back to a regular popup window if
+   * `openExternal` fails to launch the system browser.
+   */
+  fallbackToWebPopup?: (url: string) => ComposioConnectWindow | null
   lifetimeMs?: number
 }
 
@@ -60,9 +71,11 @@ export function openDesktopExternalComposioConnectWindow(
   let closed = false
   let href = ""
   let opened = false
+  let returned = false
   let boundConnectionId: string | undefined
   let lifetimeTimer: number | undefined
   let unsubscribeSettled: (() => void) | undefined
+  let fallbackWindow: DesktopComposioConnectWindow | null = null
 
   const cleanup = () => {
     if (lifetimeTimer !== undefined) {
@@ -73,16 +86,43 @@ export function openDesktopExternalComposioConnectWindow(
     unsubscribeSettled = undefined
   }
 
-  const closeHandle = () => {
+  const closeHandle = (reason?: "callback" | "dismissed") => {
     if (closed) return
     closed = true
     cleanup()
+    const activeFallback = fallbackWindow
+    fallbackWindow = null
+    activeFallback?.close()
+    if (reason && !returned) {
+      returned = true
+      options.onReturn?.(reason)
+    }
   }
 
-  const fail = () => {
+  const fail = (url?: string) => {
     if (closed) return
-    closeHandle()
+    if (options.fallbackToBundledPopup && url) {
+      const popup = openDesktopBundledComposioConnectWindow({
+        onReturn: (reason) => closeHandle(reason),
+      })
+      if (popup) {
+        fallbackWindow = popup
+        if (boundConnectionId) {
+          popup.bindConnectionId?.(boundConnectionId)
+        }
+        popup.location.href = url
+        return
+      }
+    }
+    if (options.fallbackToWebPopup && url) {
+      const popup = options.fallbackToWebPopup(url)
+      if (popup) {
+        fallbackWindow = popup
+        return
+      }
+    }
     options.onOpenFailed?.()
+    closeHandle("dismissed")
   }
 
   const lifetimeMs = options.lifetimeMs ?? DESKTOP_COMPOSIO_CONNECT_LIFETIME_MS
@@ -100,33 +140,34 @@ export function openDesktopExternalComposioConnectWindow(
       // polling if neither completion nor explicit cancel arrives.
       lifetimeTimer = window.setTimeout(() => {
         lifetimeTimer = undefined
-        closeHandle()
+        closeHandle("dismissed")
       }, lifetimeMs)
       const openExternal = window.dittoDesktop?.openExternal
       if (!openExternal) {
-        fail()
+        fail(url)
         return
       }
       void openExternal(url)
         .then((result) => {
-          if (!result?.ok) fail()
+          if (!result?.ok) fail(url)
         })
-        .catch(() => fail())
+        .catch(() => fail(url))
     },
   }
 
   return {
     location,
     get closed() {
-      return closed
+      return fallbackWindow ? fallbackWindow.closed : closed
     },
     bindConnectionId(connectionId: string) {
       if (closed || !connectionId) return
       boundConnectionId = connectionId
+      fallbackWindow?.bindConnectionId?.(connectionId)
       unsubscribeSettled?.()
       unsubscribeSettled = onDesktopComposioConnectionSettled((settledId) => {
         if (settledId === boundConnectionId) {
-          closeHandle()
+          closeHandle("callback")
         }
       })
     },
@@ -150,14 +191,15 @@ export interface DesktopBundledComposioConnectOptions {
  * The backend sends Composio callbacks to its hosted `AppBaseURL()` rather than
  * `ditto-desktop://app`, so a renderer `window.open` popup cannot share
  * `localStorage` with the opener (and COOP severs `popup.closed` after Google
- * consent). Driving the popup through Electron's `desktop:oauth-authorize` IPC
- * lets the main process intercept `/settings/apps?composio_connection=complete`
- * before remote UI loads, report accurate closure, and notify the opener via
+ * consent). Driving the flow through Electron's `desktop:oauth-authorize` IPC
+ * lets the main process either open the default system browser (when gated on)
+ * with popup fallback or intercept `/settings/apps?composio_connection=complete`
+ * in an embedded popup, report accurate closure, and notify the opener via
  * `onReturn` so multi-app bundles advance reliably.
  */
 export function openDesktopBundledComposioConnectWindow(
   options: DesktopBundledComposioConnectOptions = {}
-): ComposioConnectWindow | null {
+): DesktopComposioConnectWindow | null {
   const oauthBridge = window.dittoDesktop?.oauth
   if (!oauthBridge?.authorize) return null
 
@@ -166,9 +208,17 @@ export function openDesktopBundledComposioConnectWindow(
   let opened = false
   let returned = false
   let flowId: string | undefined
+  let boundConnectionId: string | undefined
+  let unsubscribeSettled: (() => void) | undefined
+
+  const cleanup = () => {
+    unsubscribeSettled?.()
+    unsubscribeSettled = undefined
+  }
 
   const finish = (reason?: "callback" | "dismissed") => {
     if (closed) return
+    cleanup()
     if (reason && !returned) {
       returned = true
       closed = true
@@ -198,9 +248,11 @@ export function openDesktopBundledComposioConnectWindow(
           flowId: activeFlowId,
         })
         .then((result) => {
+          if (closed) return
           finish(result.ok ? "callback" : "dismissed")
         })
         .catch(() => {
+          if (closed) return
           finish("dismissed")
         })
     },
@@ -210,6 +262,20 @@ export function openDesktopBundledComposioConnectWindow(
     location,
     get closed() {
       return closed
+    },
+    bindConnectionId(connectionId: string) {
+      if (closed || !connectionId) return
+      boundConnectionId = connectionId
+      unsubscribeSettled?.()
+      unsubscribeSettled = onDesktopComposioConnectionSettled((settledId) => {
+        if (settledId === boundConnectionId) {
+          const activeFlowId = flowId
+          finish("callback")
+          if (activeFlowId) {
+            void oauthBridge.cancel(activeFlowId)
+          }
+        }
+      })
     },
     close() {
       const activeFlowId = flowId

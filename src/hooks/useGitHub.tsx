@@ -19,7 +19,9 @@ import {
   type GitHubStatus,
   listGitHubRepos,
 } from "@/api/github"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import {
   createGitHubCallbackTargetMessage,
@@ -140,6 +142,9 @@ export function useGitHubOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const [isConnecting, setIsConnecting] = createSignal(false)
   const [isDisconnecting, setIsDisconnecting] = createSignal(false)
   const [isInstalling, setIsInstalling] = createSignal(false)
@@ -527,21 +532,46 @@ export function useGitHubOAuth() {
     cleanupAppInstallFlow = cleanup
   }
 
-  const connectDesktop = async (uid: string) => {
+  const connectDesktop = async (
+    uid: string,
+    { forcePopup = false }: { forcePopup?: boolean } = {}
+  ) => {
     const oauthBridge = window.dittoDesktop?.oauth
     if (!oauthBridge?.authorize) {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
     const redirectUri = GITHUB_NATIVE_HTTPS_CALLBACK_URL
     const { url, state } = await getGitHubAuthURL(uid, redirectUri)
+    const useSystemBrowser = !forcePopup && desktopSystemBrowserOAuth()
 
     const result = await oauthBridge.authorize({
       authorizationUrl: url,
       redirectUri,
+      ...(useSystemBrowser
+        ? { mode: "system-browser" as const, fallbackToPopup: true }
+        : {}),
     })
     if (!result.ok) {
       if (result.code === "cancelled") {
         toast.error(t(msg("GitHub sign-in was canceled.")))
+      } else if (result.code === "state_mismatch") {
+        toast.error(t(msg("GitHub sign-in failed: invalid OAuth state")))
+      } else if (result.code === "invalid") {
+        toast.error(t(msg("Failed to start GitHub sign-in")))
+      } else if (useSystemBrowser) {
+        toast.error(
+          t(
+            msg(
+              "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+            )
+          ),
+          {
+            action: {
+              label: t(msg("Use in-app window")),
+              onClick: () => void runConnect({ forcePopup: true }),
+            },
+          }
+        )
       } else {
         toast.error(t(msg("Failed to start GitHub sign-in")))
       }
@@ -585,7 +615,7 @@ export function useGitHubOAuth() {
     setIsConnecting(false)
   }
 
-  const connect = async () => {
+  const runConnect = async (options?: { forcePopup?: boolean }) => {
     if (isConnecting()) return
 
     const uid = user()?.uid
@@ -599,7 +629,7 @@ export function useGitHubOAuth() {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
       } else if (isBundledDesktopOrigin()) {
-        await connectDesktop(uid)
+        await connectDesktop(uid, options)
       } else {
         await connectWeb(uid)
       }
@@ -616,6 +646,8 @@ export function useGitHubOAuth() {
       setIsConnecting(false)
     }
   }
+
+  const connect = () => runConnect()
 
   const disconnect = async () => {
     if (isDisconnecting()) return
