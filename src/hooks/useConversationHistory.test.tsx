@@ -8256,3 +8256,293 @@ describe("older-message pagination cancellations and failures", () => {
     expect(get().hasNextPage()).toBe(true)
   })
 })
+
+describe("composer_single_send_guard (first-send reply rendering)", () => {
+  it("adopts a sending command row in place when stream.start beats command.ack so the reply renders on the first send without duplicates", async () => {
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-first-send-1"
+    const turnID = "turn-first-send-1"
+    const input = [{ type: "text" as const, content: "Hello on first send" }]
+    const sendingID = get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+    expect(sendingID).toBe(`sending-${cmid}`)
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`sending-${cmid}`])
+
+    // stream.start arrives on the socket before command.ack resolves.
+    const adopted = get().adoptSendingCommandMessage("main", "", cmid, turnID)
+    expect(adopted).toBe(true)
+    get().startRemoteStream(
+      "main",
+      "Hello on first send",
+      "",
+      { streamID: "stream-first-1", turnID },
+      undefined,
+      true
+    )
+    flush()
+    get().appendRemoteStream("main", "First-send reply chunk", "", {
+      streamID: "stream-first-1",
+      turnID,
+    })
+    flush()
+
+    // The single row is renamed in place and matches streamingAssistant so the
+    // reply renders immediately without waiting for command.ack or a second send.
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+    expect(messageRenderKey(`remote-${turnID}`)).toBe(`sending-${cmid}`)
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      `remote-${turnID}`
+    )
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "First-send reply chunk" },
+    ])
+
+    // When command.ack arrives later, addCommandMessage is idempotent and does
+    // not create a duplicate message row.
+    get().addCommandMessage(input, "main", turnID, {}, cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+  })
+
+  it("keeps the sending graph pinned across a graph switch between stream.start adoption and delayed command.ack", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-graph-switch-1"
+    const turnID = "turn-graph-switch-1"
+    const input = [{ type: "text" as const, content: "Send before switch" }]
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+
+    // stream.start adopts the row in graph "".
+    expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
+      true
+    )
+    flush()
+
+    // User switches to another graph before the delayed command.ack arrives.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    // Delayed command.ack must target the original graph "" and not duplicate
+    // the row into "graph-other".
+    get().addCommandMessage(input, "main", turnID, {}, cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([])
+
+    setActiveGraph("")
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+  })
+
+  it("preserves an adopted sending row and its graph pin when send cleanup runs after stream.start adoption", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-adopt-discard-1"
+    const turnID = "turn-adopt-discard-1"
+    const unacceptedCmid = "cmid-unaccepted-discard-1"
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Accepted via stream.start" }],
+      "main",
+      cmid
+    )
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Never accepted" }],
+      "main",
+      unacceptedCmid
+    )
+    flush()
+    expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
+      true
+    )
+    flush()
+
+    // Switch graphs before send cleanup runs: cleanup must leave the adopted
+    // turn and its graph pin intact while still discarding unaccepted rows.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    get().discardSendingCommandMessage("main", "graph-other", cmid)
+    get().discardSendingCommandMessage("main", "graph-other", unacceptedCmid)
+    flush()
+
+    // A later confirmation after the graph switch still targets the original
+    // graph cleanly without creating a duplicate in graph-other.
+    get().addCommandMessage(
+      [{ type: "text", content: "Accepted via stream.start" }],
+      "main",
+      turnID,
+      {},
+      cmid
+    )
+    flush()
+    expect(get().messages()).toEqual([])
+
+    setActiveGraph("")
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([`remote-${turnID}`])
+  })
+
+  it("releases adopted-send bookkeeping when the adopted row is finalized without a command.ack", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-adopt-finalize-1"
+    const turnID = "turn-adopt-finalize-1"
+    const input = [{ type: "text" as const, content: "Lost ack finalized" }]
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+    expect(get().adoptSendingCommandMessage("main", "", cmid, turnID)).toBe(
+      true
+    )
+    flush()
+
+    // Stream finishes and finalizes the adopted row without command.ack ever
+    // arriving. Both adopted bookkeeping and the graph pin must be released.
+    get().startRemoteStream(
+      "main",
+      "Lost ack finalized",
+      "",
+      { streamID: "stream-finalize-1", turnID },
+      undefined,
+      true
+    )
+    flush()
+    get().appendRemoteStream("main", "Final answer", "", {
+      streamID: "stream-finalize-1",
+      turnID,
+    })
+    flush()
+    get().finishRemoteStream("main", "pair-final-1", "", {
+      streamID: "stream-finalize-1",
+      turnID,
+    })
+    flush()
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-final-1"])
+    )
+
+    // A late send-finally discard leaves the finalized row intact.
+    get().discardSendingCommandMessage("main", "", cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["pair-final-1"])
+
+    // Switching graphs and reusing cmid no longer routes to the released ""
+    // graph pin, confirming sendingRowGraphs was cleaned up on finalization.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "After release" }],
+      "main",
+      "turn-after-release",
+      {},
+      cmid
+    )
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["remote-turn-after-release"])
+  })
+
+  it("keeps a resend's graph pin when an earlier adopted row for the reused clientMessageID finalizes later", async () => {
+    const [activeGraph, setActiveGraph] = createSignal("")
+    graphMocks.graph = activeGraph
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const cmid = "cmid-reuse-pin-1"
+    const firstTurn = "turn-reuse-first"
+    const input = [{ type: "text" as const, content: "Reused send" }]
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+    expect(get().adoptSendingCommandMessage("main", "", cmid, firstTurn)).toBe(
+      true
+    )
+    flush()
+    get().startRemoteStream(
+      "main",
+      "Reused send",
+      "",
+      { streamID: "stream-reuse-first", turnID: firstTurn },
+      undefined,
+      true
+    )
+    flush()
+
+    // An unconfirmed resend reuses the same clientMessageID in graph "" while
+    // the first adopted row has not finalized yet.
+    get().addSendingCommandMessage(input, "main", cmid)
+    flush()
+
+    // The earlier adopted row finalizes now. It must not release the resend's
+    // graph pin.
+    get().finishRemoteStream("main", "pair-reuse-first", "", {
+      streamID: "stream-reuse-first",
+      turnID: firstTurn,
+    })
+    flush()
+
+    // The user switches graphs before the resend's delayed command.ack. The
+    // ack must still land on graph "", not the newly active graph.
+    setActiveGraph("graph-other")
+    flush()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(input, "main", "turn-reuse-second", {}, cmid)
+    flush()
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual([])
+  })
+})

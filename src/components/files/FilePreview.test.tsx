@@ -145,6 +145,26 @@ vi.mock("@/hooks/useActiveGraph", () => ({
       canAdminister: graph.canAdminister ?? mocks.canAdministerAccessor(),
     }
   },
+  writableActiveGraphTarget: (graph: {
+    ready?: boolean
+    canWrite?: boolean
+    alias?: string
+    kgID?: string
+    label?: string
+    companyID?: string
+    companySlug?: string
+    companyName?: string
+  }) =>
+    graph.ready && graph.canWrite
+      ? {
+          alias: graph.alias,
+          kgID: graph.kgID,
+          label: graph.label,
+          companyID: graph.companyID,
+          companySlug: graph.companySlug,
+          companyName: graph.companyName,
+        }
+      : null,
 }))
 
 vi.mock("@/hooks/useUser", () => ({

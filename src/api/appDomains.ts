@@ -27,10 +27,15 @@ export const AppDomainAllowanceSchema = z.object({
   planName: z.string(),
   platformUsed: z.number(),
   platformLimit: z.number(),
+  staticPlatformUsed: z.number().optional(),
+  staticPlatformLimit: z.number().optional(),
+  dynamicPlatformUsed: z.number().optional(),
+  dynamicPlatformLimit: z.number().optional(),
   customUsed: z.number(),
   customIncluded: z.number(),
   customHardLimit: z.number(),
   extraCustomMonthlyCents: z.number(),
+  customDomainsAllowed: z.boolean().optional(),
   canPayExtra: z.boolean(),
 })
 export type AppDomainAllowance = z.infer<typeof AppDomainAllowanceSchema>
@@ -39,6 +44,9 @@ export const AppDomainSchema = z.object({
   id: z.string(),
   hostname: z.string(),
   kind: z.enum(["platform", "custom"]),
+  targetKind: z.enum(["site", "artifact", "static_bundle"]).optional(),
+  targetArtifactId: z.string().optional(),
+  targetBundleId: z.string().optional(),
   status: z.enum(["pending", "provisioning", "active"]),
   url: z.string(),
   lastError: z.string().optional(),
@@ -71,18 +79,57 @@ export type CloudflareApplyResponse = z.infer<
   typeof CloudflareApplyResponseSchema
 >
 
-/** Identifies one published app the way the redeploy route does. */
-export interface AppDomainTarget {
+/** Identifies one published Site (app project) under the unified domain model. */
+export interface SiteAppDomainTarget {
+  kind?: "site"
   userId: string
   projectDir: string
   kgID: string
 }
 
+/** Identifies one published Artifact under the unified domain model. */
+export interface ArtifactAppDomainTarget {
+  kind: "artifact"
+  userId: string
+  artifactId: string
+  agentId?: string
+  kgID: string
+}
+
+/** Identifies one published Site (app project) or Artifact under the unified domain model. */
+export type AppDomainTarget = SiteAppDomainTarget | ArtifactAppDomainTarget
+
+function normalizedArtifactAgentId(agentId?: string): string {
+  const trimmed = agentId?.trim()
+  return trimmed ? trimmed : "main"
+}
+
+export function appDomainTargetKey(target: AppDomainTarget): string {
+  if (target.kind === "artifact") {
+    return `artifact:${target.userId}:${target.kgID}:${normalizedArtifactAgentId(target.agentId)}:${target.artifactId}`
+  }
+  return `site:${target.userId}:${target.kgID}:${target.projectDir}`
+}
+
 export function appDomainsPath(target: AppDomainTarget, suffix = ""): string {
+  if (target.kind === "artifact") {
+    const agent = encodeURIComponent(normalizedArtifactAgentId(target.agentId))
+    return `/api/v2/users/${encodeURIComponent(target.userId)}/artifacts/${encodeURIComponent(target.artifactId)}/domains${suffix}?kg=${encodeURIComponent(target.kgID)}&agentId=${agent}`
+  }
   return `/api/v2/users/${encodeURIComponent(target.userId)}/agent/apps/${encodeURIComponent(target.projectDir)}/domains${suffix}?kg=${encodeURIComponent(target.kgID)}`
 }
 
 export function appDomainsQueryKey(target: AppDomainTarget) {
+  if (target.kind === "artifact") {
+    return [
+      "app-domains",
+      "artifact",
+      target.userId,
+      target.kgID,
+      normalizedArtifactAgentId(target.agentId),
+      target.artifactId,
+    ] as const
+  }
   return ["app-domains", target.userId, target.kgID, target.projectDir] as const
 }
 

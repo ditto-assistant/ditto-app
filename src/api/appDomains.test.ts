@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   appDomainsPath,
+  appDomainsQueryKey,
   AppDomainsResponseSchema,
   CloudflareApplyResponseSchema,
   parseDomainInput,
@@ -102,6 +103,35 @@ describe("appDomainsPath", () => {
       "/api/v2/users/u%2F1/agent/apps/my%20site/domains/abc/check?kg=app_x_u%3F1"
     )
   })
+
+  it("builds unified artifact domain paths and distinct query keys", () => {
+    const artifactTarget = {
+      kind: "artifact" as const,
+      userId: "u1",
+      artifactId: "art-123",
+      agentId: "agent/1",
+      kgID: "app_x_u1",
+    }
+    expect(appDomainsPath(artifactTarget, "/d1/check")).toBe(
+      "/api/v2/users/u1/artifacts/art-123/domains/d1/check?kg=app_x_u1&agentId=agent%2F1"
+    )
+    expect(appDomainsQueryKey(artifactTarget)).toEqual([
+      "app-domains",
+      "artifact",
+      "u1",
+      "app_x_u1",
+      "agent/1",
+      "art-123",
+    ])
+    expect(appDomainsQueryKey({ ...artifactTarget, agentId: "   " })).toEqual([
+      "app-domains",
+      "artifact",
+      "u1",
+      "app_x_u1",
+      "main",
+      "art-123",
+    ])
+  })
 })
 
 describe("AppDomainsResponseSchema", () => {
@@ -112,13 +142,18 @@ describe("AppDomainsResponseSchema", () => {
       maxDomains: 5,
       edgeConfigured: true,
       allowance: {
-        planName: "Free",
-        platformUsed: 1,
-        platformLimit: 3,
-        customUsed: 1,
-        customIncluded: 1,
+        planName: "Plus",
+        platformUsed: 3,
+        platformLimit: 225,
+        staticPlatformUsed: 2,
+        staticPlatformLimit: 200,
+        dynamicPlatformUsed: 1,
+        dynamicPlatformLimit: 25,
+        customUsed: 5,
+        customIncluded: 5,
         customHardLimit: 100,
         extraCustomMonthlyCents: 50,
+        customDomainsAllowed: true,
         canPayExtra: true,
       },
       domains: [

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   repoUrl: "",
   harness: "" as string | undefined,
   model: "" as string | undefined,
+  unifiedSitePublishing: false,
   invalidateAgentJobScope: vi.fn(),
 }))
 vi.mock("./useCodeTasks", () => ({
@@ -30,6 +31,9 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 }))
 vi.mock("@/hooks/useProjects", () => ({
   useProjects: () => ({ byId: () => new Map() }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.unifiedSitePublishing,
 }))
 vi.mock("./TaskRecoveryStatus", () => ({ TaskRecoveryStatus: () => null }))
 import { CodeTaskBar } from "./CodeTaskBar"
