@@ -10,6 +10,10 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import {
+  mentionAllowedByPolicy,
+  mentionToolPolicy,
+} from "@/lib/mentionToolPolicy"
+import {
   buildSpaceMentionOptions,
   rehydrateSpaceMentions,
   removeSpaceMentionFromText,
@@ -218,5 +222,118 @@ describe("spaceMentions", () => {
     ).toBe(
       "Review [omniaura/ditto/crm](ditto-context://space/omniaura/ditto/crm) leads"
     )
+    expect(spaceMentionToken("CRM (prod) / Ops & Sales")).toBe(
+      "@space:crm-prod/ops-sales"
+    )
+  })
+
+  it("fails closed on unresolved or missing-company active spaces and deduplicates duplicate aliases", () => {
+    expect(
+      buildSpaceMentionOptions(
+        sampleGraphs,
+        { kgID: "app_unknown_1", unresolved: true },
+        labels
+      )
+    ).toEqual([])
+    expect(
+      buildSpaceMentionOptions(
+        sampleGraphs,
+        { kgID: "app_other_1", mode: "company" },
+        labels
+      )
+    ).toEqual([])
+    expect(
+      rehydrateSpaceMentions(
+        "Check @main",
+        sampleGraphs,
+        { kgID: "app_other_1", mode: "company" },
+        new Set()
+      )
+    ).toEqual([])
+
+    const duplicateAlias: AccessibleKnowledgeGraph = {
+      ...sampleGraphs[1]!,
+      kgID: "app_crm_dup_owner",
+      alias: "omniaura/ditto/crm",
+    }
+    const deduped = buildSpaceMentionOptions(
+      [...sampleGraphs, duplicateAlias],
+      { kgID: "", mode: "personal" },
+      labels
+    )
+    expect(
+      deduped.filter((o) => o.contextMention?.id === "omniaura/ditto/crm")
+    ).toHaveLength(1)
+  })
+
+  it("handles punctuation boundaries, whitespace preservation, unresolved chip state, and mixed handles", () => {
+    expect(
+      removeSpaceMentionFromText("Check @crm, then loop back", "@crm")
+    ).toBe("Check, then loop back")
+    expect(removeSpaceMentionFromText("note  a  b @crm", "@crm")).toBe(
+      "note  a  b"
+    )
+
+    // Unresolved graph cache reports null canWrite instead of false Read-only.
+    const unresolvedChip = resolveSpaceScopeChipInfo(
+      {
+        displayToken: "@omniaura/ditto/crm",
+        mention: {
+          type: "space",
+          id: "omniaura/ditto/crm",
+          token: "@space:omniaura/ditto/crm",
+        },
+      },
+      []
+    )
+    expect(unresolvedChip.canWrite).toBeNull()
+
+    // Dotted or hyphenated suffixes do not match a shorter space handle.
+    expect(
+      rehydrateSpaceMentions(
+        "Ask @crm-bot and @crm.ops for status",
+        sampleGraphs,
+        { kgID: "", mode: "personal" },
+        new Set()
+      )
+    ).toEqual([])
+
+    // An unrelated colliding agent handle does not discard a valid space handle.
+    const mixed = rehydrateSpaceMentions(
+      "Ask @helper to check @crm",
+      sampleGraphs,
+      { kgID: "", mode: "personal" },
+      new Set(["helper"])
+    )
+    expect(mixed).toHaveLength(1)
+    expect(mixed[0]?.mention.id).toBe("omniaura/ditto/crm")
+
+    // Restricted and pending agents enforce tool policy on space mentions.
+    expect(
+      mentionAllowedByPolicy(
+        { kind: "space", id: "omniaura/ditto/crm" },
+        { kind: "pending" }
+      )
+    ).toBe(false)
+    const restrictedNoSpace = mentionToolPolicy(
+      ["send_slack"],
+      [{ name: "send_slack", connectionId: "slack" } as never]
+    )
+    expect(
+      mentionAllowedByPolicy(
+        { kind: "space", id: "omniaura/ditto/crm" },
+        restrictedNoSpace
+      )
+    ).toBe(false)
+    const restrictedWithMemory = mentionToolPolicy(
+      ["search_memories"],
+      [{ name: "search_memories" } as never]
+    )
+    expect(
+      mentionAllowedByPolicy(
+        { kind: "space", id: "omniaura/ditto/crm" },
+        restrictedWithMemory
+      )
+    ).toBe(true)
   })
 })

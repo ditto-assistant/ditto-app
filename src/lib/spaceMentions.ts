@@ -14,18 +14,41 @@ export interface ActiveSpaceContext {
   kgID: string
   mode?: "personal" | "company" | "shared"
   companyID?: string
+  /**
+   * True when a non-main `kgID` is active but has not resolved in the cached
+   * accessible-graphs list yet. Space mention options and bare rehydration fail
+   * closed while unresolved so company isolation cannot silently drop.
+   */
+  unresolved?: boolean
 }
 
 export interface SpaceScopeChipInfo {
   alias: string
   label: string
   displayToken: string
-  canWrite: boolean
+  /** Null when the space is not yet present in the local accessible-graph cache. */
+  canWrite: boolean | null
   mode: "personal" | "company" | "shared"
 }
 
 const normalizeHandle = (value: string) =>
   value.trim().replace(/^@+/, "").toLowerCase()
+
+const companyRestriction = (
+  activeSpace: ActiveSpaceContext
+): { blocked: true } | { blocked: false; companyID: string } => {
+  if (activeSpace.unresolved) {
+    return { blocked: true }
+  }
+  if (activeSpace.mode === "company") {
+    const companyID = activeSpace.companyID?.trim() ?? ""
+    if (!companyID) {
+      return { blocked: true }
+    }
+    return { blocked: false, companyID }
+  }
+  return { blocked: false, companyID: "" }
+}
 
 export function spaceLeafSlug(
   graph: Pick<AccessibleKnowledgeGraph, "alias" | "graphSlug">
@@ -41,7 +64,8 @@ export function spaceLeafSlug(
  * Builds composer `@` autocomplete options for readable spaces the user can
  * access. Inside a shared company space, restricts choices to spaces belonging
  * to that same company so a mention never pulls personal spaces into a shared
- * transcript.
+ * transcript. Fails closed if the active space context is unresolved or missing
+ * its company ID.
  */
 export function buildSpaceMentionOptions(
   graphs: readonly AccessibleKnowledgeGraph[],
@@ -54,21 +78,25 @@ export function buildSpaceMentionOptions(
     sharedDetail: string
   }
 ): MentionOption[] {
-  const restrictCompanyID =
-    activeSpace.mode === "company" && activeSpace.companyID
-      ? activeSpace.companyID
-      : ""
+  const restriction = companyRestriction(activeSpace)
+  if (restriction.blocked) return []
+  const restrictCompanyID = restriction.companyID
 
-  const seen = new Set<string>()
+  const seenKG = new Set<string>()
+  const seenAliases = new Set<string>()
   const out: MentionOption[] = []
   for (const graph of graphs) {
     if (graph.canRead === false) continue
     if (!graph.alias?.trim() || !graph.kgID?.trim()) continue
     if (restrictCompanyID && graph.companyID !== restrictCompanyID) continue
-    if (seen.has(graph.kgID)) continue
-    seen.add(graph.kgID)
+    if (seenKG.has(graph.kgID)) continue
 
     const cleanAlias = graph.alias.trim().replace(/^@+/, "")
+    const normAlias = normalizeHandle(cleanAlias)
+    if (!normAlias || seenAliases.has(normAlias)) continue
+    seenKG.add(graph.kgID)
+    seenAliases.add(normAlias)
+
     const label = knowledgeGraphLabel(graph)
     const token = spaceMentionToken(cleanAlias)
     const isCurrent =
@@ -126,14 +154,16 @@ export function resolveSpaceScopeChipInfo(
     alias: cleanAlias,
     label: matched ? knowledgeGraphLabel(matched) : cleanAlias,
     displayToken: mention.displayToken,
-    canWrite: matched ? Boolean(matched.canWrite) : false,
+    canWrite: matched ? Boolean(matched.canWrite) : null,
     mode: matched?.mode ?? "shared",
   }
 }
 
 /**
  * Removes a space mention's display token from the composer text cleanly when
- * the user dismisses the scope chip or replaces the active space mention.
+ * the user dismisses the scope chip or replaces the active space mention,
+ * including tokens followed by punctuation, without rewriting unrelated
+ * whitespace elsewhere in the draft.
  */
 export function removeSpaceMentionFromText(
   message: string,
@@ -141,13 +171,41 @@ export function removeSpaceMentionFromText(
 ): string {
   if (!displayToken || !message.includes(displayToken)) return message
   const escaped = displayToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  return message
-    .replace(
-      new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "g"),
-      (match, lead: string) => (lead ? " " : "")
-    )
-    .replace(/^ +/, "")
-    .replace(/ {2,}/g, " ")
+  const tokenRe = new RegExp(
+    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._:/-])`,
+    "g"
+  )
+  let result = ""
+  let lastIndex = 0
+  let matchedAny = false
+  for (const match of message.matchAll(tokenRe)) {
+    const start = match.index ?? 0
+    const lead = match[1] ?? ""
+    const tokenStart = start + lead.length
+    const tokenEnd = tokenStart + (match[2]?.length ?? 0)
+    matchedAny = true
+
+    const beforeChunk = message.slice(lastIndex, tokenStart)
+    const nextChar = message[tokenEnd] ?? ""
+    const prevChar = tokenStart > 0 ? (message[tokenStart - 1] ?? "") : ""
+
+    if (
+      prevChar === " " &&
+      (nextChar === " " || nextChar === "" || /^[,.;:!?)\]]/.test(nextChar))
+    ) {
+      result += beforeChunk.slice(0, -1)
+      lastIndex = tokenEnd
+    } else if ((tokenStart === 0 || prevChar === "\n") && nextChar === " ") {
+      result += beforeChunk
+      lastIndex = tokenEnd + 1
+    } else {
+      result += beforeChunk
+      lastIndex = tokenEnd
+    }
+  }
+  if (!matchedAny) return message
+  result += message.slice(lastIndex)
+  return result
 }
 
 /**
@@ -156,8 +214,10 @@ export function removeSpaceMentionFromText(
  * handle uniquely matches one readable space and does not collide with an
  * addressable agent or user.
  *
- * Ambiguous or unknown handles are left untouched as plain text so the backend
- * falls back to normal agent mention behavior and reports why.
+ * A turn accepts at most one space scope. If a handle is ambiguous, collides
+ * with an agent/user, or multiple distinct readable spaces are named in the
+ * same message, bare handles are left untouched so the backend performs normal
+ * fallback and explains why.
  */
 export function rehydrateSpaceMentions(
   message: string,
@@ -166,10 +226,9 @@ export function rehydrateSpaceMentions(
   agentAndUserNames: ReadonlySet<string>
 ): ComposerContextMention[] {
   if (!message.includes("@") || graphs.length === 0) return []
-  const restrictCompanyID =
-    activeSpace.mode === "company" && activeSpace.companyID
-      ? activeSpace.companyID
-      : ""
+  const restriction = companyRestriction(activeSpace)
+  if (restriction.blocked) return []
+  const restrictCompanyID = restriction.companyID
   const readable = graphs.filter(
     (g) =>
       g.canRead !== false &&
@@ -185,14 +244,17 @@ export function rehydrateSpaceMentions(
   for (const match of message.matchAll(tokenRe)) {
     const rawHandle = match[2] ?? ""
     if (!rawHandle) continue
-    // Skip structured mention prefixes such as @agent:, @app:, @space:.
+    // Reject structured prefixes (e.g. @space:, @agent:) and any slug continuation
+    // character (such as a dotted suffix like @crm.bot) after the matched handle.
     const matchEnd = (match.index ?? 0) + match[0].length
-    if (message[matchEnd] === ":") continue
+    const nextChar = message[matchEnd] ?? ""
+    if (nextChar && /[A-Za-z0-9._:/-]/.test(nextChar)) continue
     const norm = normalizeHandle(rawHandle)
     if (!norm) continue
     if (!norm.includes("/") && agentAndUserNames.has(norm)) {
-      // Agent/user collision -> let backend handle ambiguity fallback.
-      return []
+      // Skip only the colliding handle so an unrelated space mention in the
+      // same message is preserved; the colliding handle remains plain text.
+      continue
     }
 
     const tier1 = readable.filter((g) => {

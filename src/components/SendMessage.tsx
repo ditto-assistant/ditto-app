@@ -3066,6 +3066,12 @@ export default function SendMessage(props: SendMessageProps) {
     const current = kgID
       ? graphs.find((g) => g.kgID === kgID)
       : graphs.find((g) => g.isMain)
+    if (kgID && !current) {
+      return {
+        kgID,
+        unresolved: true,
+      }
+    }
     return {
       kgID,
       mode: current?.mode,
@@ -3552,7 +3558,10 @@ export default function SendMessage(props: SendMessageProps) {
     let adjustedBefore = before
     let adjustedAfter = after
     if (item.contextMention?.type === "space") {
-      const previousSpace = composerMentions().find(
+      const previousSpace = activeComposerContextMentions(
+        msg,
+        composerMentions()
+      ).find(
         (m) =>
           m.mention.type === "space" &&
           m.displayToken &&
@@ -6320,11 +6329,18 @@ export default function SendMessage(props: SendMessageProps) {
             )
           )
         : []
+      const flagFilteredSubmittedMentions = spaceMentionsEnabled()
+        ? submittedMentions
+        : submittedMentions.filter((m) => m.mention.type !== "space")
+      const agentCatalogReady =
+        !agentMentionsEnabled() ||
+        (mentionAgents.status !== "pending" && mentionAgents.status !== "error")
       const rehydratedSpaceMentions =
         spaceMentionsEnabled() &&
+        agentCatalogReady &&
         !codeChromeActive() &&
         !temporaryComposerActive() &&
-        !submittedMentions.some((m) => m.mention.type === "space")
+        !flagFilteredSubmittedMentions.some((m) => m.mention.type === "space")
           ? rehydrateSpaceMentions(
               submittedMessageText,
               cachedAccessibleSpaces(),
@@ -6344,7 +6360,7 @@ export default function SendMessage(props: SendMessageProps) {
         ...rehydratedSpaceMentions,
       ].reduce(
         (acc, added) => addComposerMention(acc, added),
-        submittedMentions
+        flagFilteredSubmittedMentions
       )
       // Consent can stay open while the user edits another draft. Resolve this
       // turn's display tokens and trusted context from its original snapshot.
@@ -10909,7 +10925,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <span class="truncate text-[11px] text-primary/75">
                         @{scope().alias}
                       </span>
-                      <Show when={!scope().canWrite}>
+                      <Show when={scope().canWrite === false}>
                         <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium">
                           <T>Read-only</T>
                         </span>

@@ -20,8 +20,10 @@ export const spaceMentionToken = (alias: string) => {
   const normalized = alias
     .trim()
     .replace(/^@+/, "")
-    .toLowerCase()
-    .replace(/\s+/g, "-")
+    .split("/")
+    .map((segment) => mentionTokenSlug(segment))
+    .filter(Boolean)
+    .join("/")
   return `@space:${normalized || "main"}`
 }
 
