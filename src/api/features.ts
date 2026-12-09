@@ -271,6 +271,12 @@ export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
 // fails closed while unresolved.
 export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 
+// Collapse cross-agent replies (for example, Main Agent replying inside another
+// agent's chat) into a compact preview with an inline expand control. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
+  "collapse_cross_agent_messages"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

@@ -88,6 +88,7 @@ import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_AGENT_GROUP_CHATS,
   FLAG_CHAT_CONNECTORS,
+  FLAG_COLLAPSE_CROSS_AGENT_MESSAGES,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
   FLAG_NOTIFICATIONS,
@@ -155,6 +156,15 @@ import {
 } from "@/lib/agentActivityNote"
 import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
+import { CrossAgentReplyPreview } from "./chat-message/CrossAgentReplyPreview"
+import {
+  type CrossAgentCollapseState,
+  crossAgentReplyPreviewText,
+  resolveActiveHostAgentId,
+  settleCrossAgentCollapse,
+  shouldCollapseCrossAgentReply,
+} from "@/lib/crossAgentReply"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import {
   agentActivityGroups,
   agentActivityMemberHidden,
@@ -415,6 +425,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const workflowFromChatEnabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
   const workflowSuggestionsEnabled = useFeature(
     FLAG_WORKFLOW_INLINE_SUGGESTIONS
+  )
+  const collapseCrossAgentMessagesEnabled = useFeature(
+    FLAG_COLLAPSE_CROSS_AGENT_MESSAGES
   )
   const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
@@ -795,6 +808,19 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Resolve the owning agent ID for the active thread, matching foldedAgentID's
+  // rules (Space Main `main:<kg>` stays distinct from personal Main `main`, and
+  // an unresolved thread returns "" rather than falling back to the thread ID).
+  const activeHostAgentId = createMemo(() =>
+    resolveActiveHostAgentId({
+      activeThreadId: activeThreadId(),
+      mainSessionId: MAIN_SESSION_ID,
+      activeKgID: activeKgID(),
+      sidebarAgents: sidebarAgents(),
+      sessions: sessions(),
+      getSessionAgentId: sessionAgentId,
+    })
+  )
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain. The rows
@@ -2366,6 +2392,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 workflowFromChatEnabled() &&
                                 workflowSuggestionsEnabled()
                               }
+                              collapseCrossAgentMessages={collapseCrossAgentMessagesEnabled()}
+                              hostAgentId={activeHostAgentId()}
                               sessionId={activeAgentID()}
                               isStreaming={!!streamingAssistant()}
                               isSummarizing={liveMode.isSummarizing()}
@@ -2627,6 +2655,10 @@ interface MessagesListProps {
    * workflow_from_chat, which its one action needs).
    */
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /**
    * Server id of the conversation these rows belong to ("main" for the main
    * chat). Lets a finished turn offer "Save as workflow".
@@ -2744,6 +2776,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         genUIEnabled={props.genUIEnabled}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
+        collapseCrossAgentMessages={props.collapseCrossAgentMessages}
+        hostAgentId={props.hostAgentId}
         sessionId={props.sessionId}
         openSuggestionPairId={openSuggestionPairId()}
         latestMessageId={latestMessageId()}
@@ -2820,6 +2854,10 @@ interface ServerMessagesProps {
   genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -2860,6 +2898,10 @@ interface MessageRowProps {
   genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -3128,6 +3170,53 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     live()?.mentionChain ?? props.message.mentionChain ?? null
   const isMentionFollowUp = () => !!mentionChain()?.triggeredByAgentName
 
+  const [crossAgentUserExpanded, setCrossAgentUserExpanded] = createSignal<
+    boolean | null
+  >(null)
+  const collapseCrossAgentState = createMemo<
+    CrossAgentCollapseState | undefined
+  >((previous) =>
+    settleCrossAgentCollapse(
+      previous,
+      shouldCollapseCrossAgentReply(
+        props.message,
+        {
+          pending: isPending(),
+          respondingAgent: respondingAgent(),
+          mentionChain: mentionChain(),
+          output: live()?.output,
+        },
+        {
+          enabled: !!props.collapseCrossAgentMessages,
+          hostAgentId: props.hostAgentId,
+        }
+      ),
+      {
+        pending: isPending(),
+        ready:
+          !!props.collapseCrossAgentMessages && !!props.hostAgentId?.trim(),
+        userExpanded: crossAgentUserExpanded(),
+      }
+    )
+  )
+  const collapseCrossAgentEligible = () =>
+    !!collapseCrossAgentState()?.collapsed
+  const crossAgentExpanded = () => crossAgentUserExpanded() === true
+  const crossAgentPreview = createMemo(() => {
+    if (!collapseCrossAgentEligible() || crossAgentExpanded()) return ""
+    return crossAgentReplyPreviewText(live()?.output ?? finalizedOutputParts())
+  })
+  const mentionHopCapNotice = createMemo(() => {
+    const chain = mentionChain()
+    if (isPending() || !chain?.stoppedByHopCap) return undefined
+    return (chain.hop ?? 0) > 0
+      ? t(msg("Mention chain paused at hop limit ({{hop}}/{{maxHops}})"), {
+          hop: chain.hop ?? 0,
+          maxHops: chain.maxHops ?? 3,
+        })
+      : t(msg("Mention chain paused at hop limit"))
+  })
+
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
   // saved, is machine-to-machine traffic. It rests as a one-line note and the
   // full pair opens in a modal for audit. Server-owned fields only.
@@ -3170,6 +3259,64 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (sender) return t(msg("Message from {{name}} via MCP"), { name: sender })
     return t(msg("Agent message via MCP"))
   }
+
+  const assistantMessage = () => (
+    <ChatMessage
+      outputParts={live()?.output ?? finalizedOutputParts()}
+      streamingArgs={live()?.streamingArgs}
+      pendingModerationText={live()?.pendingModerationText}
+      timestamp={props.message.timestamp}
+      isUser={false}
+      appConnectedLabel={appConnected() ?? undefined}
+      isOptimistic={isPending()}
+      isStreaming={isLiveStreaming()}
+      imagePartial={live()?.generatedImagePartial}
+      // Ditto tuning the request shows only while the reply starts; a
+      // finished reply keeps the details in its ⋯ menu instead.
+      autoDecision={live()?.autoDecision}
+      source={isPending() ? undefined : props.message.source}
+      inference={isPending() ? undefined : inferenceContext()}
+      feedbackType={isPending() ? undefined : props.message.feedbackType}
+      feedbackComment={isPending() ? undefined : props.message.feedbackComment}
+      authorUID={isPending() ? undefined : props.message.authorUID}
+      actorUID={props.actorUID}
+      kgID={props.kgID}
+      sessionId={props.sessionId}
+      canModerate={props.canModerate}
+      genUIEnabled={props.genUIEnabled}
+      saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+      canForwardToAgent
+      canReplyToMessage
+      feed={isPending() ? undefined : props.message.feed}
+      respondingAgent={respondingAgent()}
+      mentionChain={mentionChain()}
+      afterReply={
+        <>
+          <Show when={!collapseCrossAgentEligible() && mentionHopCapNotice()}>
+            {(notice) => (
+              <div
+                class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                data-testid="mention-hop-cap-notice"
+              >
+                {notice()}
+              </div>
+            )}
+          </Show>
+          <Show when={!isPending() && workflowSuggestion()}>
+            {(offer) => (
+              <WorkflowSuggestionChip
+                source={offer().source}
+                suggestion={offer().suggestion}
+              />
+            )}
+          </Show>
+        </>
+      }
+      menuProps={{
+        id: props.message.id,
+      }}
+    />
+  )
 
   // The pair as it reads in the feed; an agent activity note mounts the same
   // content inside its audit modal instead.
@@ -3282,71 +3429,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
       {/* Assistant message: one instance whether streaming or finished. */}
       <Show when={showReply()}>
-        <ChatMessage
-          outputParts={live()?.output ?? finalizedOutputParts()}
-          streamingArgs={live()?.streamingArgs}
-          pendingModerationText={live()?.pendingModerationText}
-          timestamp={props.message.timestamp}
-          isUser={false}
-          appConnectedLabel={appConnected() ?? undefined}
-          isOptimistic={isPending()}
-          isStreaming={isLiveStreaming()}
-          imagePartial={live()?.generatedImagePartial}
-          // Ditto tuning the request shows only while the reply starts; a
-          // finished reply keeps the details in its ⋯ menu instead.
-          autoDecision={live()?.autoDecision}
-          source={isPending() ? undefined : props.message.source}
-          inference={isPending() ? undefined : inferenceContext()}
-          feedbackType={isPending() ? undefined : props.message.feedbackType}
-          feedbackComment={
-            isPending() ? undefined : props.message.feedbackComment
-          }
-          authorUID={isPending() ? undefined : props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          sessionId={props.sessionId}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
-          canForwardToAgent
-          canReplyToMessage
-          feed={isPending() ? undefined : props.message.feed}
-          respondingAgent={respondingAgent()}
-          mentionChain={mentionChain()}
-          afterReply={
-            <>
-              <Show when={!isPending() && mentionChain()?.stoppedByHopCap}>
-                <div
-                  class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
-                  data-testid="mention-hop-cap-notice"
-                >
-                  {(mentionChain()?.hop ?? 0) > 0
-                    ? t(
-                        msg(
-                          "Mention chain paused at hop limit ({{hop}}/{{maxHops}})"
-                        ),
-                        {
-                          hop: mentionChain()?.hop ?? 0,
-                          maxHops: mentionChain()?.maxHops ?? 3,
-                        }
-                      )
-                    : t(msg("Mention chain paused at hop limit"))}
-                </div>
-              </Show>
-              <Show when={!isPending() && workflowSuggestion()}>
-                {(offer) => (
-                  <WorkflowSuggestionChip
-                    source={offer().source}
-                    suggestion={offer().suggestion}
-                  />
-                )}
-              </Show>
-            </>
-          }
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
+        <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
+          <CrossAgentReplyPreview
+            agentName={respondingAgent()?.name || assistantDisplayName()}
+            triggeredByAgentName={mentionChain()?.triggeredByAgentName}
+            preview={crossAgentPreview()}
+            hopCapNotice={mentionHopCapNotice()}
+            pairId={props.message.id}
+            live={isLiveStreaming()}
+            expanded={crossAgentExpanded()}
+            onToggle={() =>
+              setCrossAgentUserExpanded((current) => !(current === true))
+            }
+          >
+            {assistantMessage}
+          </CrossAgentReplyPreview>
+        </Show>
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
@@ -3658,6 +3756,10 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       genUIEnabled={props.genUIEnabled}
                       workflowFromChat={props.workflowFromChat}
                       workflowSuggestions={props.workflowSuggestions}
+                      collapseCrossAgentMessages={
+                        props.collapseCrossAgentMessages
+                      }
+                      hostAgentId={props.hostAgentId}
                       sessionId={props.sessionId}
                       openSuggestionPairId={props.openSuggestionPairId}
                       latestMessageId={props.latestMessageId}

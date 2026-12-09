@@ -636,6 +636,115 @@ body.kb-open
   padding-left: 6px;
 }
 
+/* Cross-agent replies (e.g. Main Agent replying inside another agent's chat)
+   collapse into a scannable preview row with an inline expand control when
+   the collapse_cross_agent_messages flag is enabled. */
+.cross-agent-reply {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 4px 0;
+}
+
+.cross-agent-reply-trigger {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 20%, transparent);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+}
+
+.cross-agent-reply-trigger:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.cross-agent-reply-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.cross-agent-reply-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cross-agent-reply-agent {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.cross-agent-reply-via {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.cross-agent-reply-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.cross-agent-reply-trigger:hover .cross-agent-reply-action,
+.cross-agent-reply-trigger:focus-visible .cross-agent-reply-action {
+  color: var(--foreground);
+}
+
+.cross-agent-reply-chevron {
+  margin-left: 0;
+}
+
+.cross-agent-reply[data-expanded="true"] .cross-agent-reply-chevron {
+  transform: rotate(90deg);
+}
+
+.cross-agent-reply-preview {
+  display: block;
+  min-width: 0;
+  padding-left: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+
+.cross-agent-reply-body {
+  margin-top: 6px;
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+  min-width: 0;
+}
+
 @media (max-width: 480px) {
   /* The preview gives up its width first; provenance and the action stay. */
   .agent-activity-note-preview {
