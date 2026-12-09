@@ -84,9 +84,21 @@ vi.mock("@/api/browserSessions", async (importOriginal) => ({
   },
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
-  browserViewURL: (path: string) => path,
+  browserViewURL: (path: string, options?: { mobile?: boolean }) =>
+    options?.mobile ? `${path}${path.includes("?") ? "&" : "?"}mobile=1` : path,
   suspendBrowserSession: vi.fn().mockResolvedValue(undefined),
   transferBrowserClipboard: vi.fn(),
+  getBrowserSnapshot: vi.fn().mockResolvedValue({
+    url: "https://example.com",
+    title: "Example",
+    text: "Example content",
+    textOffset: 0,
+    textTotalChars: 15,
+    textTruncated: false,
+    elements: [],
+    tabs: [],
+  }),
+  executeBrowserAction: vi.fn().mockResolvedValue({ status: "succeeded" }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => browserOpenState.current,
@@ -117,8 +129,10 @@ vi.mock("@/components/ui/button", () => ({
 const localComputersFlagState = vi.hoisted(() => ({ enabled: false }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () =>
-    localComputersFlagSig() || localComputersFlagState.enabled,
+  useFeature: (flag?: string) => () =>
+    flag === "local_computers"
+      ? localComputersFlagSig() || localComputersFlagState.enabled
+      : false,
 }))
 vi.mock("@/components/computers/LocalComputerLiveView", () => ({
   LocalComputerLiveView: (props: {

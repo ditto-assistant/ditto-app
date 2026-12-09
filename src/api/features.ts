@@ -292,6 +292,12 @@ export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
   "collapse_cross_agent_messages"
 
+// Mobile-first cloud browser experience: readable page text view with
+// tap-to-act element chips, approval-gated consequential actions, pinch/pan
+// zoomable desktop stream, compact type bar, one-tap navigation, and mobile
+// takeover handoff. Ships OFF globally; fails closed while unresolved.
+export const FLAG_MOBILE_CLOUD_BROWSER = "mobile_cloud_browser"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
