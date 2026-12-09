@@ -57,9 +57,18 @@ export type JobPublishPendingItem = z.infer<typeof JobPublishPendingItemSchema>
 export const JobPublishSummarySchema = z.object({
   state: z.enum(["live", "pending_approval", "staged", "partial", "none"]),
   summary: z.string(),
-  live: z.array(JobPublishLiveItemSchema).default([]),
-  staged: z.array(JobPublishStagedItemSchema).default([]),
-  pendingApprovals: z.array(JobPublishPendingItemSchema).default([]),
+  live: z
+    .array(JobPublishLiveItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  staged: z
+    .array(JobPublishStagedItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  pendingApprovals: z
+    .array(JobPublishPendingItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
   rejectedCount: z.number().optional(),
   failedCount: z.number().optional(),
 })

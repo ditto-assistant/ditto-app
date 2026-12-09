@@ -1,6 +1,6 @@
 import { render, screen } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
-import type { AgentJob } from "@/api/agentJobs"
+import { type AgentJob, JobPublishSummarySchema } from "@/api/agentJobs"
 import { TASK_STATUS_LABEL } from "./CodeTaskBar"
 import { effectiveTaskStatusLabel, JobPublishStatus } from "./JobPublishStatus"
 
@@ -148,5 +148,26 @@ describe("JobPublishStatus", () => {
     expect(effectiveTaskStatusLabel(job, TASK_STATUS_LABEL)).toBe("Completed")
     render(() => <JobPublishStatus job={job} />)
     expect(screen.queryByTestId("job-publish-status")).toBeNull()
+  })
+
+  it("normalizes null and omitted publishSummary arrays to empty arrays", () => {
+    const fromNull = JobPublishSummarySchema.parse({
+      state: "none",
+      summary: "Nothing live",
+      live: null,
+      staged: null,
+      pendingApprovals: null,
+    })
+    expect(fromNull.live).toEqual([])
+    expect(fromNull.staged).toEqual([])
+    expect(fromNull.pendingApprovals).toEqual([])
+
+    const fromOmitted = JobPublishSummarySchema.parse({
+      state: "none",
+      summary: "Nothing live",
+    })
+    expect(fromOmitted.live).toEqual([])
+    expect(fromOmitted.staged).toEqual([])
+    expect(fromOmitted.pendingApprovals).toEqual([])
   })
 })

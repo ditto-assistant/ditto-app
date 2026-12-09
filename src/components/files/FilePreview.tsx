@@ -863,6 +863,14 @@ export default function FilePreview(props: {
       })
     }
   }
+  createEffect(
+    () => domainsOpen() && !canManageArtifactDomains(),
+    (shouldClose) => {
+      if (!shouldClose) return
+      setDomainsOpen(false)
+      restoreDialogFocus()
+    }
+  )
 
   createEffect(fullscreen, (isFullscreen) => {
     props.onFullscreenChange?.(isFullscreen)
