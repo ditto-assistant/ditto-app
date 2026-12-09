@@ -63,19 +63,11 @@ export function mentionPolicyTarget(option: {
 const GITHUB_CONNECTIONS = ["github-app", "github"]
 const GOOGLE_WORKSPACE_CONNECTION = "google-workspace"
 const SPACE_SCOPED_TOOL_NAMES = new Set([
-  "search_memories",
-  "aggregate_memories",
-  "search_subjects",
-  "search_memories_in_subjects",
-  "fetch_memories",
   "list_spaces",
   "get_space",
   "create_space",
   "update_space",
   "manage_space_member",
-  "artifacts",
-  "list_workflows",
-  "run_workflow",
 ])
 
 /**

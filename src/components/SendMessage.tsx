@@ -5648,7 +5648,15 @@ export default function SendMessage(props: SendMessageProps) {
     return artifacts.length > 0 ? artifacts : EMPTY_VISIBLE_MENTIONS
   })
   const visibleSpaceScope = createMemo(() => {
-    if (accountTransitionMasked() || !spaceMentionsEnabled()) return null
+    if (
+      accountTransitionMasked() ||
+      !spaceMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive() ||
+      !mentionAllowedByPolicy({ kind: "space", id: "" }, mentionPolicy())
+    ) {
+      return null
+    }
     const committed = composerMentions()
     if (committed.length === 0) return null
     const activeSpaceMention = activeComposerContextMentions(
@@ -5658,7 +5666,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (!activeSpaceMention) return null
     return resolveSpaceScopeChipInfo(
       activeSpaceMention,
-      cachedAccessibleSpaces()
+      cachedAccessibleSpaces(),
+      activeSpaceContext()
     )
   })
   const clearSpaceScopeMention = () => {
@@ -10920,6 +10929,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={visibleSpaceScope()}>
                 {(scope) => (
                   <div
+                    role="group"
                     data-testid="composer-space-scope-chip"
                     class="mb-2 flex items-center gap-1.5"
                     aria-label={t(msg("Space in scope"))}

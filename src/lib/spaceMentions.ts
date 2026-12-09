@@ -28,15 +28,20 @@ export interface SpaceScopeChipInfo {
   displayToken: string
   /** Null when the space is not yet present in the local accessible-graph cache. */
   canWrite: boolean | null
-  mode: "personal" | "company" | "shared"
+  /** Null when the space is not yet present in the local accessible-graph cache. */
+  mode: "personal" | "company" | "shared" | null
 }
 
 const normalizeHandle = (value: string) =>
   value.trim().replace(/^@+/, "").toLowerCase()
 
-const companyRestriction = (
+type SpaceScopeRestriction =
+  | { blocked: true }
+  | { blocked: false; companyID: string; onlyKGID: string }
+
+const activeSpaceRestriction = (
   activeSpace: ActiveSpaceContext
-): { blocked: true } | { blocked: false; companyID: string } => {
+): SpaceScopeRestriction => {
   if (activeSpace.unresolved) {
     return { blocked: true }
   }
@@ -45,9 +50,16 @@ const companyRestriction = (
     if (!companyID) {
       return { blocked: true }
     }
-    return { blocked: false, companyID }
+    return { blocked: false, companyID, onlyKGID: "" }
   }
-  return { blocked: false, companyID: "" }
+  if (activeSpace.mode === "shared") {
+    const onlyKGID = activeSpace.kgID.trim()
+    if (!onlyKGID) {
+      return { blocked: true }
+    }
+    return { blocked: false, companyID: "", onlyKGID }
+  }
+  return { blocked: false, companyID: "", onlyKGID: "" }
 }
 
 export function spaceLeafSlug(
@@ -78,9 +90,9 @@ export function buildSpaceMentionOptions(
     sharedDetail: string
   }
 ): MentionOption[] {
-  const restriction = companyRestriction(activeSpace)
+  const restriction = activeSpaceRestriction(activeSpace)
   if (restriction.blocked) return []
-  const restrictCompanyID = restriction.companyID
+  const { companyID: restrictCompanyID, onlyKGID } = restriction
 
   const seenKG = new Set<string>()
   const seenAliases = new Set<string>()
@@ -89,6 +101,7 @@ export function buildSpaceMentionOptions(
     if (graph.canRead === false) continue
     if (!graph.alias?.trim() || !graph.kgID?.trim()) continue
     if (restrictCompanyID && graph.companyID !== restrictCompanyID) continue
+    if (onlyKGID && graph.kgID !== onlyKGID) continue
     if (seenKG.has(graph.kgID)) continue
 
     const cleanAlias = graph.alias.trim().replace(/^@+/, "")
@@ -143,11 +156,21 @@ export function buildSpaceMentionOptions(
  */
 export function resolveSpaceScopeChipInfo(
   mention: ComposerContextMention,
-  graphs: readonly AccessibleKnowledgeGraph[]
+  graphs: readonly AccessibleKnowledgeGraph[],
+  activeSpace?: ActiveSpaceContext
 ): SpaceScopeChipInfo {
   const cleanAlias = mention.mention.id.trim().replace(/^@+/, "")
   const norm = normalizeHandle(cleanAlias)
-  const matched = graphs.find(
+  const restriction = activeSpace ? activeSpaceRestriction(activeSpace) : null
+  const eligible = restriction?.blocked
+    ? []
+    : graphs.filter(
+        (g) =>
+          g.canRead !== false &&
+          (!restriction?.companyID || g.companyID === restriction.companyID) &&
+          (!restriction?.onlyKGID || g.kgID === restriction.onlyKGID)
+      )
+  const matched = eligible.find(
     (g) => normalizeHandle(g.alias) === norm || g.appID?.toLowerCase() === norm
   )
   return {
@@ -155,7 +178,7 @@ export function resolveSpaceScopeChipInfo(
     label: matched ? knowledgeGraphLabel(matched) : cleanAlias,
     displayToken: mention.displayToken,
     canWrite: matched ? Boolean(matched.canWrite) : null,
-    mode: matched?.mode ?? "shared",
+    mode: matched?.mode ?? null,
   }
 }
 
@@ -226,15 +249,16 @@ export function rehydrateSpaceMentions(
   agentAndUserNames: ReadonlySet<string>
 ): ComposerContextMention[] {
   if (!message.includes("@") || graphs.length === 0) return []
-  const restriction = companyRestriction(activeSpace)
+  const restriction = activeSpaceRestriction(activeSpace)
   if (restriction.blocked) return []
-  const restrictCompanyID = restriction.companyID
+  const { companyID: restrictCompanyID, onlyKGID } = restriction
   const readable = graphs.filter(
     (g) =>
       g.canRead !== false &&
       Boolean(g.alias?.trim()) &&
       Boolean(g.kgID?.trim()) &&
-      (!restrictCompanyID || g.companyID === restrictCompanyID)
+      (!restrictCompanyID || g.companyID === restrictCompanyID) &&
+      (!onlyKGID || g.kgID === onlyKGID)
   )
   if (readable.length === 0) return []
 
@@ -244,43 +268,40 @@ export function rehydrateSpaceMentions(
   for (const match of message.matchAll(tokenRe)) {
     const rawHandle = match[2] ?? ""
     if (!rawHandle) continue
-    // Reject structured prefixes (e.g. @space:, @agent:) and any slug continuation
-    // character (such as a dotted suffix like @crm.bot) after the matched handle.
+    // Reject structured prefixes (e.g. @space:, @agent:) and dotted suffixes
+    // (such as @crm.bot) after the matched handle while allowing sentence-ending dots.
     const matchEnd = (match.index ?? 0) + match[0].length
     const nextChar = message[matchEnd] ?? ""
     const nextNextChar = message[matchEnd + 1] ?? ""
     if (
-      nextChar &&
-      (/[A-Za-z0-9_:/-]/.test(nextChar) ||
-        (nextChar === "." && /[A-Za-z0-9_-]/.test(nextNextChar)))
+      nextChar === ":" ||
+      (nextChar === "." && /[A-Za-z0-9_-]/.test(nextNextChar))
     ) {
       continue
     }
     const norm = normalizeHandle(rawHandle)
     if (!norm) continue
-    if (!norm.includes("/")) {
-      const handleStart = matchEnd - rawHandle.length
-      const restLower = message.slice(handleStart).toLowerCase()
-      let collidesWithAgentOrUser = agentAndUserNames.has(norm)
-      if (!collidesWithAgentOrUser) {
-        for (const candidate of agentAndUserNames) {
-          if (
-            candidate.startsWith(`${norm} `) &&
-            restLower.startsWith(candidate)
-          ) {
-            const afterCandidate = restLower[candidate.length] ?? ""
-            if (!afterCandidate || !/[a-z0-9_-]/.test(afterCandidate)) {
-              collidesWithAgentOrUser = true
-              break
-            }
+    const handleStart = matchEnd - rawHandle.length
+    const restLower = message.slice(handleStart).toLowerCase()
+    let collidesWithAgentOrUser = agentAndUserNames.has(norm)
+    if (!collidesWithAgentOrUser) {
+      for (const candidate of agentAndUserNames) {
+        if (
+          candidate.startsWith(`${norm} `) &&
+          restLower.startsWith(candidate)
+        ) {
+          const afterCandidate = restLower[candidate.length] ?? ""
+          if (!afterCandidate || !/[a-z0-9_-]/.test(afterCandidate)) {
+            collidesWithAgentOrUser = true
+            break
           }
         }
       }
-      if (collidesWithAgentOrUser) {
-        // Skip only the colliding handle so an unrelated space mention in the
-        // same message is preserved; the colliding handle remains plain text.
-        continue
-      }
+    }
+    if (collidesWithAgentOrUser) {
+      // Skip only the colliding handle so an unrelated space mention in the
+      // same message is preserved; the colliding handle remains plain text.
+      continue
     }
 
     const tier1 = readable.filter((g) => {

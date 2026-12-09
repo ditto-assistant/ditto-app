@@ -276,7 +276,7 @@ describe("spaceMentions", () => {
       "note  a  b"
     )
 
-    // Unresolved graph cache reports null canWrite instead of false Read-only.
+    // Unresolved graph cache reports null canWrite and null mode instead of false Read-only / shared.
     const unresolvedChip = resolveSpaceScopeChipInfo(
       {
         displayToken: "@omniaura/ditto/crm",
@@ -289,6 +289,16 @@ describe("spaceMentions", () => {
       []
     )
     expect(unresolvedChip.canWrite).toBeNull()
+    expect(unresolvedChip.mode).toBeNull()
+
+    // Shared non-company space restricts mentions to itself so other spaces cannot leak in.
+    expect(
+      buildSpaceMentionOptions(
+        sampleGraphs,
+        { kgID: "app_ro_owner2", mode: "shared" },
+        labels
+      ).map((o) => o.contextMention?.id)
+    ).toEqual(["shared-readonly"])
 
     // Dotted or hyphenated suffixes do not match a shorter space handle,
     // while a sentence-ending period still resolves @crm cleanly.
@@ -329,31 +339,31 @@ describe("spaceMentions", () => {
     expect(mixed).toHaveLength(1)
     expect(mixed[0]?.mention.id).toBe("omniaura/ditto/crm")
 
-    // Restricted and pending agents enforce tool policy on space mentions.
+    // Restricted and pending agents enforce tool policy on space mentions (only genuine space tools grant access).
     expect(
       mentionAllowedByPolicy(
         { kind: "space", id: "omniaura/ditto/crm" },
         { kind: "pending" }
       )
     ).toBe(false)
-    const restrictedNoSpace = mentionToolPolicy(
-      ["send_slack"],
-      [{ name: "send_slack", connectionId: "slack" } as never]
-    )
-    expect(
-      mentionAllowedByPolicy(
-        { kind: "space", id: "omniaura/ditto/crm" },
-        restrictedNoSpace
-      )
-    ).toBe(false)
-    const restrictedWithMemory = mentionToolPolicy(
+    const restrictedMemoryOnly = mentionToolPolicy(
       ["search_memories"],
       [{ name: "search_memories" } as never]
     )
     expect(
       mentionAllowedByPolicy(
         { kind: "space", id: "omniaura/ditto/crm" },
-        restrictedWithMemory
+        restrictedMemoryOnly
+      )
+    ).toBe(false)
+    const restrictedWithSpaces = mentionToolPolicy(
+      ["list_spaces"],
+      [{ name: "list_spaces" } as never]
+    )
+    expect(
+      mentionAllowedByPolicy(
+        { kind: "space", id: "omniaura/ditto/crm" },
+        restrictedWithSpaces
       )
     ).toBe(true)
   })
