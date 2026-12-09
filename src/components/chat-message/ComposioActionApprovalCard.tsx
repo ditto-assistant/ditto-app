@@ -14,13 +14,16 @@ import {
   approveComposioActionProposal,
   type ComposioActionProposalResponse,
   denyComposioActionProposal,
+  editComposioActionDraft,
   getComposioActionProposal,
 } from "@/api/composio"
+import { FLAG_GMAIL_SEND_DRAFT_REVIEW } from "@/api/features"
 import { grantComposioStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { composioActionCardKey, hydratedCardState } from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -46,7 +49,11 @@ import {
   emailSendConfirmed,
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
-import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import {
+  draftSaveRefusalText,
+  sendEditRefusalText,
+  TERMINAL_EDIT_REFUSALS,
+} from "./sendEditErrors"
 import {
   CHAT_SEND_APPS,
   type TelegramCardState as SendCardState,
@@ -154,11 +161,33 @@ export const composioActionProposalQueryKey = (
  * first request was still out, so it could send a second decision.
  */
 const [inFlightDecisions, setInFlightDecisions] = createSignal<
-  Readonly<Record<string, "approve" | "deny">>
+  Readonly<Record<string, "approve" | "deny" | "save_draft">>
 >({})
 
 const inFlightKey = (userId: string, proposalId: string) =>
   `${userId}\u0000${proposalId}`
+
+/**
+ * Tracks hydrated GMAIL_SEND_DRAFT cards that have already completed their
+ * one-time presentation recovery GET for a given hydrated revision, so
+ * remounts reuse the cached query data instead of refetching on every mount.
+ */
+const MAX_RECOVERED_DRAFT_FETCHES = 500
+const [recoveredDraftFetches, setRecoveredDraftFetches] = createSignal<
+  Readonly<Record<string, string>>
+>({})
+
+function recordRecoveredDraftFetch(flightKey: string, revision: string): void {
+  setRecoveredDraftFetches((current) => {
+    if (current[flightKey] === revision) return current
+    const next: Record<string, string> = { ...current, [flightKey]: revision }
+    const keys = Object.keys(next)
+    if (keys.length > MAX_RECOVERED_DRAFT_FETCHES) {
+      delete next[keys[0]!]
+    }
+    return next
+  })
+}
 
 /**
  * Connected-app sends the server can describe as a message or email (DITTO-2469).
@@ -217,6 +246,10 @@ export const ComposioActionApprovalCard: Component<{
   const [awaitingRun, setAwaitingRun] = createSignal(false)
   // Why an edited send was refused; the proposal stays waiting.
   const [editError, setEditError] = createSignal("")
+  // Saving an in-place Gmail draft edit before separate send approval.
+  const [savingDraft, setSavingDraft] = createSignal(false)
+  const [draftSavedMessage, setDraftSavedMessage] = createSignal("")
+  const gmailDraftReviewEnabled = useCachedFeature(FLAG_GMAIL_SEND_DRAFT_REVIEW)
   // A refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   // This card instance's own decision landed: only then does the outcome
@@ -237,6 +270,8 @@ export const ComposioActionApprovalCard: Component<{
       setOverride(null)
       setErrorMessage("")
       setEditError("")
+      setSavingDraft(false)
+      setDraftSavedMessage("")
       setAwaitingRun(false)
     }
   )
@@ -257,16 +292,38 @@ export const ComposioActionApprovalCard: Component<{
       hState !== undefined &&
       hState.composioAction !== undefined &&
       (hState.status === "executing" || hState.status === "applying")
+    const hydratedPresentation = (
+      hState?.composioAction as
+        | { presentation?: { draftFetchFailed?: boolean } | null }
+        | undefined
+    )?.presentation
+    const hydratedHasPresentation =
+      hydratedPresentation != null && !hydratedPresentation.draftFetchFailed
+    const hydratedRevision = hState?.updatedAt ?? "hydrated"
+    const alreadyRecoveredDraft =
+      !!uid &&
+      recoveredDraftFetches()[inFlightKey(uid, proposalId)] === hydratedRevision
+    const needsGmailDraftPresentation =
+      gmailDraftReviewEnabled() &&
+      spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
+      hydrated &&
+      !hydratedHasPresentation &&
+      !alreadyRecoveredDraft
     const needsExecutingRecovery = recoveringRun || hydratedExecuting
     return {
       queryKey: composioActionProposalQueryKey(uid, proposalId),
       // Skip per-card GETs when history or WebSocket already hydrated this
       // card. State changes arrive over WebSocket (`chat.card.updated`) and
       // reconnects catch up via conversation history — no polling unless
-      // recovering an in-flight executing decision.
-      enabled: !!uid && (!hydrated || needsExecutingRecovery),
+      // recovering an in-flight executing decision or fetching a Gmail draft
+      // presentation omitted from history hydration.
+      enabled:
+        !!uid &&
+        (!hydrated || needsExecutingRecovery || needsGmailDraftPresentation),
       staleTime:
-        hydrated && !needsExecutingRecovery ? Number.POSITIVE_INFINITY : 0,
+        hydrated && !needsExecutingRecovery && !needsGmailDraftPresentation
+          ? Number.POSITIVE_INFINITY
+          : 0,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       refetchInterval: needsExecutingRecovery
@@ -276,11 +333,31 @@ export const ComposioActionApprovalCard: Component<{
       queryFn: async () => {
         const userId = auth.user()?.uid
         if (!userId) throw new Error("Sign in to review this action")
+        const targetProposalId = spec().proposalId
         const response = await getComposioActionProposal(
           userId,
-          spec().proposalId
+          targetProposalId
         )
         if (response.err) throw response.err
+        // Record a recovery GET that settled the card: a decided proposal, or
+        // any presentation, including a draft-fetch failure (that card offers
+        // Check again). A pending response with no presentation renders the
+        // generic card, which has no retry, so it keeps retrying on remount.
+        if (
+          spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
+          (response.ok.status !== "pending" || response.ok.presentation != null)
+        ) {
+          const currentHydrated = hydratedCardState(
+            userId,
+            composioActionCardKey(targetProposalId)
+          )
+          if (currentHydrated !== undefined) {
+            recordRecoveredDraftFetch(
+              inFlightKey(userId, targetProposalId),
+              currentHydrated.updatedAt ?? "hydrated"
+            )
+          }
+        }
         return response.ok
       },
     }
@@ -298,7 +375,8 @@ export const ComposioActionApprovalCard: Component<{
     const local = override()
     if (local) return local
     const shared = inFlight()
-    if (shared) return shared === "approve" ? "approving" : "denying"
+    if (shared === "approve") return "approving"
+    if (shared === "deny") return "denying"
     const rawHydratedStatus = hydratedState()?.status
     const normalizedHydratedStatus =
       rawHydratedStatus === "rejected"
@@ -365,10 +443,19 @@ export const ComposioActionApprovalCard: Component<{
     const prePresentation = emailPresentation()
     const key = composioActionProposalQueryKey(userId, proposalId)
     const flightKey = inFlightKey(userId, proposalId)
-    // Another copy of this card already sent a decision; wait for it.
-    if (inFlightDecisions()[flightKey]) return
+    // Another copy of this card already sent a decision or draft save; wait for it.
+    const active = inFlightDecisions()[flightKey]
+    if (active) {
+      if (active === "save_draft") {
+        setEditError(
+          t(msg("Another action is already in progress for this draft."))
+        )
+      }
+      return
+    }
     setOverride(null)
     setEditError("")
+    setDraftSavedMessage("")
     // A dismiss leaves an earlier send refusal standing.
     if (decision === "approve") setRefused(false)
     setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
@@ -487,7 +574,15 @@ export const ComposioActionApprovalCard: Component<{
   // or email it is, edited in place, never as raw arguments.
   const presentation = () => serverState()?.presentation ?? undefined
   const toolSlugUpper = () => spec().toolSlug.toUpperCase()
-  const preloadEmail = () => COMPOSIO_EMAIL_TOOLS[toolSlugUpper()]
+  const isGmailSendDraft = () => toolSlugUpper() === "GMAIL_SEND_DRAFT"
+  const preloadEmail = () => {
+    if (isGmailSendDraft()) {
+      return gmailDraftReviewEnabled()
+        ? { provider: "gmail" as const }
+        : undefined
+    }
+    return COMPOSIO_EMAIL_TOOLS[toolSlugUpper()]
+  }
   const preloadChatProvider = () => COMPOSIO_CHAT_TOOLS[toolSlugUpper()]
   const chatPresentation = () => {
     const p = presentation()
@@ -496,6 +591,7 @@ export const ComposioActionApprovalCard: Component<{
       : undefined
   }
   const emailPresentation = () => {
+    if (isGmailSendDraft() && !gmailDraftReviewEnabled()) return undefined
     const p = presentation()
     return p?.kind === "email_send" && EMAIL_PROVIDERS.has(p.provider)
       ? p
@@ -554,6 +650,7 @@ export const ComposioActionApprovalCard: Component<{
     return key ? emailDraftFromFields(genUIDraftFor(key)?.fields) : {}
   }
   const setEmailDraft = (next: EmailDraft) => {
+    setDraftSavedMessage("")
     const key = draftKey()
     if (!key) return
     if (Object.keys(next).length === 0) clearGenUIDraft(key)
@@ -588,13 +685,129 @@ export const ComposioActionApprovalCard: Component<{
         : undefined
     )
   }
+  const isSavingDraft = () => savingDraft() || inFlight() === "save_draft"
   const sendEmail = (draft: EmailDraft) => {
     const p = emailPresentation()
     if (!p) return
+    if (inFlight()) {
+      setEditError(
+        t(msg("Another action is already in progress for this draft."))
+      )
+      return
+    }
+    if (p.editBeforeSend) {
+      // Two-step draft review: never send the saved draft while local edits are unsaved.
+      const pendingEdits = p.editable
+        ? emailEdits(p, draft, p.editableFields ?? [])
+        : {}
+      if (Object.keys(pendingEdits).length > 0) {
+        setEditError(
+          t(
+            msg(
+              "Save your changes to the draft first, then approve sending it."
+            )
+          )
+        )
+        return
+      }
+      void runDecision("approve")
+      return
+    }
     void runDecision(
       "approve",
       p.editable ? emailEdits(p, draft, p.editableFields ?? []) : undefined
     )
+  }
+  const saveEmailDraft = async (draft: EmailDraft) => {
+    const userId = auth.user()?.uid
+    const p = emailPresentation()
+    if (!userId || !p || !p.editBeforeSend || !p.editable) return
+    const proposalId = spec().proposalId
+    const originalDraftKey = draftKey()
+    const stillSameCard = () =>
+      auth.user()?.uid === userId && spec().proposalId === proposalId
+    const flightKey = inFlightKey(userId, proposalId)
+    const active = inFlightDecisions()[flightKey]
+    if (savingDraft() || active) {
+      if (active && active !== "save_draft") {
+        setEditError(
+          t(msg("Another action is already in progress for this draft."))
+        )
+      }
+      return
+    }
+    const edits = emailEdits(p, draft, p.editableFields ?? [])
+    if (Object.keys(edits).length === 0) {
+      // Never discard the person's draft here: a refetch can narrow the
+      // editable fields under it, and clearing would lose their edits.
+      setEditError(
+        t(msg("No editable changes to save. Your draft has been kept."))
+      )
+      return
+    }
+    setEditError("")
+    setDraftSavedMessage("")
+    setSavingDraft(true)
+    setInFlightDecisions((current) => ({
+      ...current,
+      [flightKey]: "save_draft",
+    }))
+    let failed = false
+    try {
+      const response = await editComposioActionDraft(userId, proposalId, edits)
+      if (response.err) {
+        failed = true
+        if (stillSameCard()) {
+          const code = getErrorCode(response.err)
+          setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
+          setEditError(
+            draftSaveRefusalText(t, code) ??
+              t(
+                msg(
+                  "Couldn't update this draft. Your changes are kept. Try again."
+                )
+              )
+          )
+        }
+      } else {
+        const key = composioActionProposalQueryKey(userId, proposalId)
+        await queryClient.cancelQueries({ queryKey: key })
+        queryClient.setQueryData<ComposioActionProposalResponse>(
+          key,
+          response.ok
+        )
+        if (stillSameCard()) {
+          setEmailDraft({})
+          setDraftSavedMessage(
+            t(msg("Draft updated. Review and click Send to approve."))
+          )
+        } else if (originalDraftKey) {
+          clearGenUIDraft(originalDraftKey)
+        }
+      }
+    } catch {
+      failed = true
+      if (stillSameCard()) {
+        setEditError(
+          t(
+            msg("Couldn't update this draft. Your changes are kept. Try again.")
+          )
+        )
+      }
+    } finally {
+      setInFlightDecisions((current) => {
+        if (current[flightKey] !== "save_draft") return current
+        const rest = { ...current }
+        delete rest[flightKey]
+        return rest
+      })
+      if (stillSameCard()) {
+        setSavingDraft(false)
+      }
+    }
+    if (failed && stillSameCard()) {
+      void serverQuery.refetch()
+    }
   }
   const sendError = () =>
     editError() || (state() === "error" ? errorMessage() : "") || ""
@@ -760,6 +973,9 @@ export const ComposioActionApprovalCard: Component<{
             )
           }
           onSend={sendEmail}
+          onSaveDraft={(draft) => void saveEmailDraft(draft)}
+          savingDraft={isSavingDraft}
+          draftSavedMessage={draftSavedMessage}
           onDiscard={() => void runDecision("deny")}
           onReload={() => void serverQuery.refetch()}
           setStatusRef={(el) => (statusRef = el)}

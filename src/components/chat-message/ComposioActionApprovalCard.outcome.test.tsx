@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/composio", () => ({
   getComposioActionProposal: mocks.get,
   approveComposioActionProposal: mocks.approve,
+  editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.deny,
 }))
 vi.mock("@/hooks/useAuth", () => ({
