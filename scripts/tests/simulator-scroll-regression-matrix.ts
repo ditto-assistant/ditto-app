@@ -149,11 +149,9 @@ interface MatrixReport {
 
 // Known open bugs cleared one PR at a time:
 //   - PR 1 (DITTO-3698): fixes column-reverse shrink clamp + lifted shrink drift
-//   - PR 2 (DITTO-3699): removes W4-3a / W4-3b from this map
+//   - PR 2 (DITTO-3699): fixes in-chat search reveal (W4-3a / W4-3b now enforced)
 //   - PR 3 (DITTO-3700): removes W1-s4c-* / W2-6a-* and deletes this map
 const KNOWN_OPEN_ISSUES: Record<string, string> = {
-  "W4-3a-search-reveal-bottom": "DITTO-3699",
-  "W4-3b-search-reveal-mid": "DITTO-3699",
   "W1-s4c-connector-desktop": "DITTO-3700",
   "W1-s4c-connector-mobile": "DITTO-3700",
   "W2-6a-connector-mid-reset": "DITTO-3700",
@@ -1091,8 +1089,8 @@ async function wheelButtonInViewNearTop(
   const box = await page.locator(".messages-scroll-view").boundingBox()
   if (!box) return null
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  for (let i = 0; i < maxSteps; i += 1) {
-    const pos = await page.evaluate((text) => {
+  const measure = () =>
+    page.evaluate((text) => {
       const el = document.querySelector<HTMLElement>(".messages-scroll-view")
       if (!el)
         return {
@@ -1127,7 +1125,15 @@ async function wheelButtonInViewNearTop(
         cy: br ? Math.round(br.top + br.height / 2) : 0,
       }
     }, buttonText)
-    if (pos.inView && pos.fromTop <= maxFromTop) return pos
+
+  for (let i = 0; i < maxSteps; i += 1) {
+    const pos = await measure()
+    if (pos.inView && pos.fromTop <= maxFromTop) {
+      await waitScrollSettled(page)
+      const settled = await measure()
+      if (settled.inView && settled.fromTop <= maxFromTop) return settled
+      continue
+    }
     if (!pos.found || pos.above) {
       if (pos.fromTop <= 0) break
       await page.mouse.wheel(0, -50)
@@ -1150,8 +1156,8 @@ async function wheelButtonIntoView(
   if (!box) return null
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   const steps = opts.maxSteps ?? 35
-  for (let i = 0; i < steps; i += 1) {
-    const pos = await page.evaluate(
+  const measure = () =>
+    page.evaluate(
       ({ text, last }) => {
         const sc = document.querySelector<HTMLElement>(".messages-scroll-view")
         if (!sc) return { found: false, inView: false, dy: 0, cx: 0, cy: 0 }
@@ -1182,7 +1188,15 @@ async function wheelButtonIntoView(
       },
       { text: buttonText, last: opts.last ?? false }
     )
-    if (pos.inView) return { cx: pos.cx, cy: pos.cy }
+
+  for (let i = 0; i < steps; i += 1) {
+    const pos = await measure()
+    if (pos.inView) {
+      await waitScrollSettled(page)
+      const settled = await measure()
+      if (settled.inView) return { cx: settled.cx, cy: settled.cy }
+      continue
+    }
     await page.mouse.wheel(0, Math.max(-360, Math.min(360, pos.dy || -220)))
     await page.waitForTimeout(75)
   }
@@ -1257,8 +1271,17 @@ async function runPositiveControls(
     await page.waitForTimeout(320)
 
     // PC3: DOM detach + reattach same node + composer focus loss
-    await page.getByTestId("chat-composer-textarea").click()
-    await page.waitForTimeout(120)
+    const pc3Composer = page.getByTestId("chat-composer-textarea")
+    await pc3Composer.click()
+    await pc3Composer.focus()
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.matches(
+          '[data-testid="chat-composer-textarea"]'
+        ) ?? false,
+      undefined,
+      { timeout: 3000 }
+    )
     await resetProbe(page, { armed: true, watchFocus: true })
     await page.waitForTimeout(100)
     await page.evaluate(function injectDetachAndBlur() {
