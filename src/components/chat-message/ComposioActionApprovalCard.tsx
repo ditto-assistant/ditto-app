@@ -339,12 +339,10 @@ export const ComposioActionApprovalCard: Component<{
           targetProposalId
         )
         if (response.err) throw response.err
-        if (
-          spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
-          (response.ok.status !== "pending" ||
-            (response.ok.presentation != null &&
-              !response.ok.presentation.draftFetchFailed))
-        ) {
+        // Record every successful recovery GET, including one that still
+        // could not load the draft, so remounts do not repeat it; Check
+        // again stays the explicit retry.
+        if (spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT") {
           const currentHydrated = hydratedCardState(
             userId,
             composioActionCardKey(targetProposalId)
@@ -736,9 +734,10 @@ export const ComposioActionApprovalCard: Component<{
     }
     const edits = emailEdits(p, draft, p.editableFields ?? [])
     if (Object.keys(edits).length === 0) {
-      setEmailDraft({})
-      setDraftSavedMessage(
-        t(msg("No changes to save. Review and click Send to approve."))
+      // Never discard the person's draft here: a refetch can narrow the
+      // editable fields under it, and clearing would lose their edits.
+      setEditError(
+        t(msg("No editable changes to save. Your draft has been kept."))
       )
       return
     }

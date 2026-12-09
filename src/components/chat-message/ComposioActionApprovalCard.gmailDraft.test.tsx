@@ -474,6 +474,78 @@ describe("Gmail send-draft approval card", () => {
     expect(mocks.get).toHaveBeenCalledWith("u1", recoveredId)
   })
 
+  it("does not repeat a failed hydrated recovery GET on remount", async () => {
+    const recoveredId = "7d1e3c65-9b53-4d7f-8d82-33b1e4988c52"
+    const failedPresentation = {
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: "",
+      body: "",
+      editable: false,
+      editableFields: [],
+      recipientUnknown: true,
+      draftFetchFailed: true,
+    }
+    const failed = {
+      ...gmailDraftResponse("pending", failedPresentation),
+      proposalId: recoveredId,
+    }
+    mocks.get.mockResolvedValue({ ok: failed, err: undefined })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(featuresQueryKey("u1"), {
+      features: { [FLAG_GMAIL_SEND_DRAFT_REVIEW]: true },
+    })
+    hydrateChatCardStates(client, "u1", {
+      [composioActionCardKey(recoveredId)]: {
+        cardKey: composioActionCardKey(recoveredId),
+        kind: "composio_action_proposal",
+        cardId: recoveredId,
+        status: "pending",
+        updatedAt: "2026-12-09T00:00:00.000Z",
+        composioAction: failed,
+      },
+    })
+    const card = () => (
+      <QueryClientProvider client={client}>
+        <ComposioActionApprovalCard
+          proposal={{
+            ...draftEnvelope(),
+            proposalId: recoveredId,
+            spec: { ...draftEnvelope().spec, proposalId: recoveredId },
+          }}
+        />
+      </QueryClientProvider>
+    )
+
+    render(card)
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1))
+    await screen.findByText(/couldn't load this Gmail draft/i)
+    cleanup()
+
+    render(card)
+    await screen.findByText(/couldn't load this Gmail draft/i)
+    // The remounted card's proposal query is disabled for this revision, so
+    // it cannot refetch on mount (an enabled one with staleTime 0 would).
+    const proposalQuery = () =>
+      client
+        .getQueryCache()
+        .findAll()
+        .find(
+          (q) =>
+            q.getObserversCount() > 0 &&
+            JSON.stringify(q.queryKey).includes(recoveredId)
+        )
+    await waitFor(() => expect(proposalQuery()?.isDisabled()).toBe(true))
+    expect(mocks.get).toHaveBeenCalledTimes(1)
+
+    // Check again is still the explicit retry.
+    fireEvent.click(screen.getByRole("button", { name: /check again/i }))
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+  })
+
   it("leaves GMAIL_SEND_EMAIL and GMAIL_REPLY_TO_THREAD cards unchanged", async () => {
     mocks.get.mockResolvedValue({
       ok: {

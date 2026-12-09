@@ -220,21 +220,38 @@ export const EmailSendApproval: Component<{
     writeDraft(next)
   }
 
+  // Counts only changes to fields the current presentation lets the save
+  // path apply, so an edit hidden by a refetch that narrowed editableFields
+  // neither blocks Send nor offers a Save draft that would save nothing.
   const edited = createMemo(() => {
     const draft = props.draft()
     const presentation = p()
     if (!presentation) return false
-    if (Object.values(draft.pending ?? {}).some((value) => value?.trim()))
-      return true
-    if (draft.to && !sameAddresses(draft.to, presentation.to)) return true
-    if (draft.cc && !sameAddresses(draft.cc, presentation.cc)) return true
-    if (draft.bcc && !sameAddresses(draft.bcc, presentation.bcc)) return true
+    const canEdit = (field: string) =>
+      !!presentation.editable && !!presentation.editableFields?.includes(field)
     if (
+      Object.entries(draft.pending ?? {}).some(
+        ([field, value]) => canEdit(field) && value?.trim()
+      )
+    )
+      return true
+    if (canEdit("to") && draft.to && !sameAddresses(draft.to, presentation.to))
+      return true
+    if (canEdit("cc") && draft.cc && !sameAddresses(draft.cc, presentation.cc))
+      return true
+    if (
+      canEdit("bcc") &&
+      draft.bcc &&
+      !sameAddresses(draft.bcc, presentation.bcc)
+    )
+      return true
+    if (
+      canEdit("subject") &&
       draft.subject !== undefined &&
       draft.subject.trim() !== (presentation.subject ?? "").trim()
     )
       return true
-    if (draft.body === undefined) return false
+    if (!canEdit("body") || draft.body === undefined) return false
     return html()
       ? draft.body !== canonicalEmailHtml(presentation.body ?? "")
       : draft.body !== (presentation.body ?? "")
