@@ -52,8 +52,6 @@ export {
   type FeedbackReviewState,
 } from "./feedbackReviewCases"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { PREF_APP_UPDATES } from "@/hooks/useNotificationInbox"
-import { queryClient } from "@/lib/queryClient"
 import {
   closeWhatsNew,
   openWhatsNewVersion,
@@ -78,7 +76,6 @@ import { toast, type ToastId, toastNotificationId } from "@/lib/toast"
 import {
   getUpdateState,
   setUpdateActivationReviewState,
-  UPDATE_COMPLETED,
   UPDATE_ERROR,
   UPDATE_READY,
 } from "@/lib/updateService"
@@ -171,12 +168,6 @@ export function installSimulatorFeedbackReview(
   let loadingId: ToastId | undefined
   let catalogRevision = 0
   let catalogConfirmation: { id: string; title: string } | undefined
-  let savedAppUpdatesPrefs:
-    | readonly [
-        readonly unknown[],
-        { preferences: Record<string, boolean> } | undefined,
-      ][]
-    | undefined
   const clear = (): void => {
     disposeView?.()
     disposeView = undefined
@@ -186,18 +177,11 @@ export function installSimulatorFeedbackReview(
     clearSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/tool-approvals(?:\?|$)/)
-    if (savedAppUpdatesPrefs) {
-      for (const [key, data] of savedAppUpdatesPrefs) {
-        queryClient.setQueryData(key, data)
-      }
-      savedAppUpdatesPrefs = undefined
-    }
     setUpdateActivationReviewState(undefined)
     // Reset the production controller's previous fixture before changing its
-    // activation signals again; otherwise a completed row can reappear in the
-    // next scenario simply because applying/error changed.
+    // activation signals again.
     window.dispatchEvent(
-      new CustomEvent(UPDATE_COMPLETED, {
+      new CustomEvent(UPDATE_READY, {
         detail: {
           ...getUpdateState(),
           status: "idle",
@@ -316,12 +300,6 @@ export function installSimulatorFeedbackReview(
       await waitFor(() =>
         visible('.top-drawer-history .notification-row[aria-expanded="true"]')
       )
-    } else if (name === "update-completed") {
-      await waitFor(() => visible(".top-drawer-peek"))
-    } else if (name === "history-updates") {
-      await waitFor(() =>
-        notificationList().some((entry) => entry.id.startsWith("app-updated:"))
-      )
     }
     // Capture only after the real drawer's entrance transition can settle.
     await new Promise((resolve) => window.setTimeout(resolve, 400))
@@ -337,35 +315,6 @@ export function installSimulatorFeedbackReview(
       status: 200,
       body: { approvals: [], canDecide: true },
     })
-  }
-  const enableAppUpdatesForReview = (): void => {
-    const existingEntries = queryClient.getQueriesData<{
-      preferences: Record<string, boolean>
-    }>({ queryKey: ["notifications", "preferences"] })
-    savedAppUpdatesPrefs = existingEntries.map(([key, data]) => [
-      key,
-      data ? { preferences: { ...data.preferences } } : undefined,
-    ])
-    const basePreferences = existingEntries.find(([, data]) => data)?.[1]
-      ?.preferences
-    const merged = {
-      ...(basePreferences ?? {}),
-      [PREF_APP_UPDATES]: true,
-    }
-    setSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/, {
-      method: "GET",
-      status: 200,
-      body: { preferences: merged },
-    })
-    queryClient.setQueriesData<{ preferences: Record<string, boolean> }>(
-      { queryKey: ["notifications", "preferences"] },
-      (current) => ({
-        preferences: {
-          ...(current?.preferences ?? {}),
-          [PREF_APP_UPDATES]: true,
-        },
-      })
-    )
   }
   const show = (
     name: FeedbackReviewState,
@@ -675,34 +624,6 @@ export function installSimulatorFeedbackReview(
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_ERROR, { detail: { outdated: true } })
-        )
-        break
-      case "history-updates":
-        enableAppUpdatesForReview()
-        setUpdateActivationReviewState("ready")
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "outdated",
-              needsRefresh: true,
-              justUpdated: true,
-            },
-          })
-        )
-        toggleNotificationsPopover(true)
-        break
-      case "update-completed":
-        enableAppUpdatesForReview()
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
         )
         break
       case "approval":

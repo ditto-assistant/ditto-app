@@ -1654,7 +1654,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "discovery.whats-new",
     title: "What's new",
     summary:
-      "Release notes and feature announcements, shown when Ditto updates.",
+      "Release notes and feature announcements available on demand in Settings.",
     category: "discovery",
     kind: "screen",
     exampleQueries: [
@@ -1663,7 +1663,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "what changed recently",
     ],
     howTo: [
-      "Open What's New from the menu, or it appears automatically after an update",
+      "Open Settings → Help & feedback → About to read release notes for current and past versions",
     ],
     keywords: ["release notes", "changelog", "updates", "announcements"],
   },
