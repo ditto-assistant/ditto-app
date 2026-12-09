@@ -1431,10 +1431,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     if (pendingMessageID?.startsWith("remote-")) {
-      discardCommandRow(ownerSessionID, ownerGraphID, pendingMessageID)
+      discardCommandRow(
+        ownerSessionID,
+        ownerGraphID,
+        pendingMessageID,
+        ownerKey
+      )
     }
     if (queueTurnID) {
-      discardCommandMessage(ownerSessionID, ownerGraphID, queueTurnID)
+      discardCommandMessage(ownerSessionID, ownerGraphID, queueTurnID, ownerKey)
     }
     refreshOtherConversationViews(ownerKey)
   }
@@ -3258,22 +3263,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const discardCommandMessage = (
     sessionId: string | null,
     graphID: string,
-    turnID: string
+    turnID: string,
+    ownerKey?: readonly string[]
   ): void => {
     if (!turnID) return
-    discardCommandRow(sessionId, graphID, `remote-${turnID}`)
+    discardCommandRow(sessionId, graphID, `remote-${turnID}`, ownerKey)
   }
 
   function discardCommandRow(
     sessionId: string | null,
     graphID: string,
-    pendingMessageId: string
+    pendingMessageId: string,
+    ownerKey?: readonly string[]
   ): void {
     sendingRowDrawnAt.delete(pendingMessageId)
-    const cacheSessionId = getConversationSessionId(sessionId)
+    const uid = ownerKey?.[1] ?? user()?.uid ?? ""
+    const cacheSessionId = ownerKey?.[3] ?? getConversationSessionId(sessionId)
+    const cacheGraphID = ownerKey?.[2] ?? graphID
     const commandScopeKey = pendingCommandScopeKey(
-      user()?.uid ?? "",
-      graphID,
+      uid,
+      cacheGraphID,
       cacheSessionId
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
@@ -3285,8 +3294,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       else pendingCommandMessages.set(commandScopeKey, remaining)
       setPendingCommandRevision((revision) => revision + 1)
     }
+    const queryKey =
+      ownerKey ?? conversationKeys.list(uid, cacheGraphID, cacheSessionId)
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         removeMemoryFromAllPages(oldData, pendingMessageId)
     )

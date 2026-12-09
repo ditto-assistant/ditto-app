@@ -5754,6 +5754,65 @@ describe("Ditto Router turns", () => {
     })
   })
 
+  it("discards the synthetic remote row from its captured connector-private cache after scope changes", async () => {
+    const connector = "connector-private-retire"
+    activeThreadIdAccessor = () => connector
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    flush()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+
+    get().addCommandMessage(
+      [{ type: "text", content: "Private connector prompt" }],
+      connector,
+      "priv-turn-1"
+    )
+    flush()
+    get().startRemoteStream(connector, "Private connector prompt", "", {
+      turnID: "priv-turn-1",
+      streamID: "priv-stream-1",
+    })
+    flush()
+
+    const durableResponse = {
+      items: [
+        {
+          id: "pair-priv-1",
+          input: [{ type: "text", content: "Private connector prompt" }],
+          output: [{ type: "text", content: "Private answer" }],
+          timestamp: new Date().toISOString(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    }
+    fetchMock.mockResolvedValue(durableResponse)
+
+    // Disable connector-private history before durable completion retires the stream.
+    get().setConnectorPrivateHistory(connector, false)
+    flush()
+    get().confirmRemoteStreamCompletion(connector, "", {
+      turnID: "priv-turn-1",
+      streamID: "priv-stream-1",
+    })
+    flush()
+
+    await vi.waitFor(() => expect(get().streamingAssistant()).toBeNull())
+
+    // Re-enabling connector-private history must not resurrect the synthetic remote row.
+    get().setConnectorPrivateHistory(connector, true)
+    flush()
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-priv-turn-1")
+      ).toBe(false)
+    )
+  })
+
   it("keeps an unassociated queue bubble when completion has no saved-pair identity", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(true))
