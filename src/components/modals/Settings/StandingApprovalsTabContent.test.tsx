@@ -825,7 +825,8 @@ describe("StandingApprovalsTabContent", () => {
           spaceName: "Engineering Space",
           app: "whatsapp",
           appName: "WhatsApp",
-          actorUid: "user-1",
+          actorUid: "user-2",
+          actorName: "@alex",
           grantMode: "always",
           readKind: "tool",
           toolName: "whatsapp_list_conversations",
@@ -852,6 +853,7 @@ describe("StandingApprovalsTabContent", () => {
     expect(
       screen.getByText("Recent chat-app reads in shared spaces")
     ).toBeInTheDocument()
+    expect(await screen.findByText(/@alex/)).toBeInTheDocument()
 
     const revokeBtn = document.querySelector(
       '[data-revoke-chat-read-perm="perm-wa-1"]'
@@ -861,10 +863,50 @@ describe("StandingApprovalsTabContent", () => {
 
     await waitFor(() =>
       expect(
-        document.querySelector('[data-space-chat-read-perm-id="perm-wa-1"]')
+        document.querySelector('[data-revoke-chat-read-perm="perm-wa-1"]')
       ).toBeNull()
     )
     expect(api.revokeChatReadPerm).toHaveBeenCalledWith("perm-wa-1")
     expect(api.toastSuccess).toHaveBeenCalled()
+  })
+
+  it("does not remove the permission or show success toast when revoke returns revoked=false", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    const perm = {
+      id: "perm-wa-2",
+      spaceId: "app_team_1",
+      spaceName: "Engineering Space",
+      app: "whatsapp",
+      appName: "WhatsApp",
+      grantMode: "always" as const,
+      useCount: 1,
+      createdAt: "2026-12-08T10:00:00Z",
+    }
+    api.listChatReadPerms.mockResolvedValue({ ok: [perm], err: undefined })
+    api.revokeChatReadPerm.mockResolvedValue({
+      ok: { revoked: false, id: "perm-wa-2" },
+      err: undefined,
+    })
+
+    const { queryClient } = renderTab()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    expect(await screen.findByText("Engineering Space")).toBeInTheDocument()
+    const revokeBtn = document.querySelector(
+      '[data-revoke-chat-read-perm="perm-wa-2"]'
+    ) as HTMLButtonElement
+    expect(revokeBtn).not.toBeNull()
+    fireEvent.click(revokeBtn)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't revoke this chat-app read permission/i
+    )
+    expect(api.toastSuccess).not.toHaveBeenCalled()
+    expect(screen.getByText("Engineering Space")).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-revoke-chat-read-perm="perm-wa-2"]')
+    ).not.toBeNull()
+    expect(invalidateSpy).toHaveBeenCalled()
   })
 })

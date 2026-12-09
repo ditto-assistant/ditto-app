@@ -29,6 +29,8 @@ export const ChatAppReadInfoSchema = z.object({
   spaceId: z.string(),
   spaceName: z.string(),
   prompt: z.string(),
+  ownerUid: z.string().nullish().catch(undefined),
+  requesterName: z.string().nullish().catch(undefined),
 })
 
 export type ChatAppReadInfo = z.infer<typeof ChatAppReadInfoSchema>
@@ -79,6 +81,8 @@ export const ToolApprovalSchema = z.object({
   standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
   /** Per-space, per-app chat-app read approval metadata. */
   chatAppRead: ChatAppReadInfoSchema.nullish().catch(undefined),
+  /** Actor UID who triggered this approval when distinct from the owner. */
+  calledByUid: z.string().nullish().catch(undefined),
   /** Local computer approval metadata (DITTO-3258). */
   surface: z.string().nullish().catch(undefined),
   computerId: z.string().nullish().catch(undefined),

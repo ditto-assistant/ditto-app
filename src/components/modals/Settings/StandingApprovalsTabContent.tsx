@@ -250,6 +250,19 @@ export default function StandingApprovalsTabContent() {
       }
       return
     }
+    if (!res.ok?.revoked) {
+      setActionError(
+        t(msg("Couldn't revoke this chat-app read permission. Try again."))
+      )
+      if (uid) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+      }
+      return
+    }
     if (uid) {
       queryClient.setQueryData<SpaceChatAppReadPermission[]>(
         spaceChatAppPermissionsQueryKey(uid),
@@ -1231,6 +1244,10 @@ export default function StandingApprovalsTabContent() {
                       description={
                         <span class="block text-xs text-muted-foreground">
                           {[
+                            entry.actorName ||
+                              (entry.actorUid === auth.user()?.uid
+                                ? t(msg("You"))
+                                : entry.actorUid),
                             readKindLabel(entry.readKind),
                             entry.toolName || undefined,
                             formatAuditTime(entry.createdAt),

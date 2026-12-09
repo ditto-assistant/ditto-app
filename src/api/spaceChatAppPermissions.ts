@@ -36,6 +36,7 @@ export const SpaceChatAppReadAuditEntrySchema = z.object({
   app: z.string(),
   appName: z.string(),
   actorUid: z.string(),
+  actorName: z.string().nullish().catch(undefined),
   grantMode: z.string(),
   readKind: z.string(),
   toolName: z.string().nullish(),

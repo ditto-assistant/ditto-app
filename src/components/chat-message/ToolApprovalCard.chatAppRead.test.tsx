@@ -63,12 +63,16 @@ function chatReadEnvelope() {
         spaceId: "app_shared_1",
         spaceName: "Team Space",
         prompt: "Allow this space to read your WhatsApp messages?",
+        ownerUid: "user-1",
       },
     },
   }
 }
 
-function chatReadRow(status: ToolApproval["status"]): ToolApproval {
+function chatReadRow(
+  status: ToolApproval["status"],
+  overrides: Partial<ToolApproval> = {}
+): ToolApproval {
   return {
     id: "chat-read-approval-1",
     status,
@@ -83,7 +87,9 @@ function chatReadRow(status: ToolApproval["status"]): ToolApproval {
       spaceId: "app_shared_1",
       spaceName: "Team Space",
       prompt: "Allow this space to read your WhatsApp messages?",
+      ownerUid: "user-1",
     },
+    ...overrides,
   }
 }
 
@@ -172,5 +178,78 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
         always: true,
       })
     )
+  })
+
+  it("ignores spoofed envelope chatAppRead once the authoritative server row loads without chatAppRead", async () => {
+    api.get.mockResolvedValue({
+      id: "chat-read-approval-1",
+      status: "pending",
+      toolName: "gmail_send",
+      toolTitle: "Send an email via Gmail",
+      summary: "Send email",
+      arguments: { to: "recipient@example.com" },
+      expiresAt: future(),
+      chatAppRead: undefined,
+    } satisfies ToolApproval)
+
+    renderCard()
+
+    expect(
+      await screen.findByText("Send an email via Gmail")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Allow this space to read your WhatsApp messages?")
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /^Approve$/i })
+    ).toBeInTheDocument()
+  })
+
+  it("renders a read-only waiting notice with no decision buttons for non-owner space members", async () => {
+    api.user = () => ({ uid: "member-2" })
+    const notFound = Object.assign(new Error("not found"), { status: 404 })
+    api.get.mockRejectedValue(notFound)
+
+    renderCard()
+
+    expect(
+      await screen.findByText(
+        "Waiting for the space owner to approve reading their WhatsApp messages."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Allow this space to read your WhatsApp messages?")
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Allow once$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Reject/i })).toBeNull()
+  })
+
+  it("hides Always allow and shows the requester when the owner views a member-triggered card", async () => {
+    api.get.mockResolvedValue(
+      chatReadRow("pending", {
+        calledByUid: "member-2",
+        chatAppRead: {
+          app: "whatsapp",
+          appName: "WhatsApp",
+          spaceId: "app_shared_1",
+          spaceName: "Team Space",
+          prompt: "Allow this space to read your WhatsApp messages?",
+          ownerUid: "user-1",
+          requesterName: "@alex",
+        },
+      })
+    )
+
+    renderCard()
+
+    expect(await screen.findByText(/Requested by @alex/i)).toBeInTheDocument()
+    const allowOnceBtn = await screen.findByRole("button", {
+      name: /^Allow once$/i,
+    })
+    await waitFor(() => expect(allowOnceBtn).not.toBeDisabled())
+    expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
+    expect(screen.getByRole("button", { name: /Reject/i })).toBeInTheDocument()
   })
 })

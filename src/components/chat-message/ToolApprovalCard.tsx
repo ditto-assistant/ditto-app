@@ -588,16 +588,47 @@ export const ToolApprovalCard: Component<{
       : undefined
   }
 
-  const chatAppRead = () =>
-    row()?.chatAppRead ?? props.proposal.spec.chatAppRead ?? undefined
+  const chatAppRead = () => {
+    const current = row()
+    if (current) return current.chatAppRead ?? undefined
+    return props.proposal.spec.chatAppRead ?? undefined
+  }
 
-  const title = () =>
-    chatAppRead()?.prompt?.trim() ||
-    operationTitle() ||
-    row()?.toolTitle?.trim() ||
-    props.proposal.spec.toolTitle?.trim() ||
-    row()?.toolName ||
-    props.proposal.spec.toolName
+  const isNonOwnerChatAppReadViewer = () => {
+    const info = chatAppRead()
+    if (!info) return false
+    if (state() === "unavailable") return true
+    const viewerUid = auth.user()?.uid
+    return Boolean(info.ownerUid && viewerUid && viewerUid !== info.ownerUid)
+  }
+
+  const isMemberTriggeredChatAppRead = () => {
+    const info = chatAppRead()
+    if (!info) return false
+    const calledBy = row()?.calledByUid?.trim()
+    const viewerUid = auth.user()?.uid
+    if (calledBy && viewerUid && calledBy !== viewerUid) return true
+    return Boolean(info.requesterName?.trim())
+  }
+
+  const title = () => {
+    const info = chatAppRead()
+    if (info) {
+      if (isNonOwnerChatAppReadViewer()) {
+        return t(msg("Waiting for space owner to allow {{appName}} messages"), {
+          appName: info.appName,
+        })
+      }
+      if (info.prompt?.trim()) return info.prompt.trim()
+    }
+    return (
+      operationTitle() ||
+      row()?.toolTitle?.trim() ||
+      props.proposal.spec.toolTitle?.trim() ||
+      row()?.toolName ||
+      props.proposal.spec.toolName
+    )
+  }
 
   const appName = () =>
     chatAppRead()?.appName?.trim() ||
@@ -611,7 +642,10 @@ export const ToolApprovalCard: Component<{
     row()?.presentation?.kind === "tweet_send" ||
     row()?.presentation?.standingApprovalDisabled === true
   const offersAlwaysAllow = () =>
-    (Boolean(chatAppRead()) || !!props.proposal.spec.alwaysAllowKey) &&
+    ((Boolean(chatAppRead()) &&
+      !isMemberTriggeredChatAppRead() &&
+      !isNonOwnerChatAppReadViewer()) ||
+      !!props.proposal.spec.alwaysAllowKey) &&
     !row()?.requiresPasskey &&
     !isGitHubReview() &&
     !isXWrite()
@@ -1228,10 +1262,11 @@ export const ToolApprovalCard: Component<{
   )
 
   const showButtons = () =>
-    state() === "pending" ||
-    state() === "loading" ||
-    state() === "approving" ||
-    state() === "rejecting"
+    !isNonOwnerChatAppReadViewer() &&
+    (state() === "pending" ||
+      state() === "loading" ||
+      state() === "approving" ||
+      state() === "rejecting")
 
   const canCollapse = createMemo(() => {
     const current = state()
@@ -1555,12 +1590,44 @@ export const ToolApprovalCard: Component<{
                   {(info) => (
                     <span data-chat-app-read-summary>
                       <span class="font-medium">{info().spaceName} · </span>
-                      {t(
-                        msg(
-                          "Read-only access to your {{appName}} messages in this space. Sending, editing, reacting, and deleting always stay separately gated."
-                        ),
-                        { appName: info().appName }
-                      )}
+                      <Show
+                        when={isNonOwnerChatAppReadViewer()}
+                        fallback={
+                          <Show
+                            when={isMemberTriggeredChatAppRead()}
+                            fallback={t(
+                              msg(
+                                "Read-only access to your {{appName}} messages in this space. Sending, editing, reacting, and deleting always stay separately gated."
+                              ),
+                              { appName: info().appName }
+                            )}
+                          >
+                            <>
+                              <span class="font-medium">
+                                {info().requesterName?.trim()
+                                  ? t(msg("Requested by {{requester}} · "), {
+                                      requester:
+                                        info().requesterName?.trim() ?? "",
+                                    })
+                                  : t(msg("Requested by another member · "))}
+                              </span>
+                              {t(
+                                msg(
+                                  "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access."
+                                ),
+                                { appName: info().appName }
+                              )}
+                            </>
+                          </Show>
+                        }
+                      >
+                        {t(
+                          msg(
+                            "Waiting for the space owner to approve reading their {{appName}} messages."
+                          ),
+                          { appName: info().appName }
+                        )}
+                      </Show>
                     </span>
                   )}
                 </Show>
@@ -1593,7 +1660,12 @@ export const ToolApprovalCard: Component<{
                 </pre>
               </details>
 
-              <Show when={state() === "pending" || state() === "loading"}>
+              <Show
+                when={
+                  (state() === "pending" || state() === "loading") &&
+                  !isNonOwnerChatAppReadViewer()
+                }
+              >
                 <Show
                   when={row()?.requiresPasskey && isNativePlatform()}
                   fallback={
@@ -1604,10 +1676,17 @@ export const ToolApprovalCard: Component<{
                           <T>Nothing happens unless you tap Approve.</T>
                         }
                       >
-                        <T>
-                          Nothing is read unless you choose Allow once or Always
-                          allow.
-                        </T>
+                        <Show
+                          when={isMemberTriggeredChatAppRead()}
+                          fallback={
+                            <T>
+                              Nothing is read unless you choose Allow once or
+                              Always allow.
+                            </T>
+                          }
+                        >
+                          <T>Nothing is read unless you choose Allow once.</T>
+                        </Show>
                       </Show>
                     </p>
                   }
@@ -1813,7 +1892,11 @@ export const ToolApprovalCard: Component<{
                   </Button>
                 </Show>
 
-                <Show when={state() === "unavailable"}>
+                <Show
+                  when={
+                    state() === "unavailable" && !isNonOwnerChatAppReadViewer()
+                  }
+                >
                   <span class="text-sm text-muted-foreground">
                     <T>Only the account owner can approve this request.</T>
                   </span>
