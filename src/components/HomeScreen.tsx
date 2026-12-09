@@ -293,7 +293,7 @@ export default function HomeScreen() {
               </Show>
               <div class="min-h-0 flex-1">
                 <ChatFeedErrorBoundary
-                  resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeThreadId() ?? ""}:${mainSurface()}`}
+                  resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeGraph().status}:${activeThreadId() ?? ""}:${mainSurface()}`}
                 >
                   <ChatFeed
                     sendMessage={

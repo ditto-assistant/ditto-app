@@ -4656,9 +4656,12 @@ export default function SendMessage(props: SendMessageProps) {
         if (rowEnded && !codeThreadComposerActive()) {
           const rowSessionID = streamSessionIDForEvent(event) || eventSessionID
           const rowGraphID = eventGraphID(event)
+          const matchesActiveTurn =
+            !!eventTurnID && activeCommandTurnID() === eventTurnID
           if (
             rowSessionID &&
-            !isSessionStreaming(rowSessionID, rowGraphID) &&
+            (!isSessionStreaming(rowSessionID, rowGraphID) ||
+              matchesActiveTurn) &&
             !isLocalStreamFor(rowSessionID, rowGraphID) &&
             !queueHasOtherRunningRow(rowSessionID, rowGraphID, event)
           ) {
@@ -4669,8 +4672,7 @@ export default function SendMessage(props: SendMessageProps) {
               rowGraphID
             )
             flush()
-            if (eventTurnID && activeCommandTurnID() === eventTurnID)
-              setActiveCommandTurnID("")
+            if (matchesActiveTurn) setActiveCommandTurnID("")
             clearGlobalWaitingIfIdle()
           }
           return

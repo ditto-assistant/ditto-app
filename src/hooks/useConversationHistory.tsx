@@ -1425,8 +1425,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    const ownerGraphID = ownerKey[2] ?? ""
+    const ownerSessionID = ownerKey[3] ?? "main"
+    const queueTurnID = current.queueTurnID
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    if (pendingMessageID?.startsWith("remote-")) {
+      discardCommandRow(ownerSessionID, ownerGraphID, pendingMessageID)
+    }
+    if (queueTurnID) {
+      discardCommandMessage(ownerSessionID, ownerGraphID, queueTurnID)
+    }
     refreshOtherConversationViews(ownerKey)
   }
 
