@@ -492,6 +492,51 @@ describe("Ditto composer draft durability", () => {
     expect(compose().message()).toBe("")
   })
 
+  it("still suppresses stale rehydration when the feature flag resolves after a hydrated draft was cleared", async () => {
+    // Flag is not resolved yet when the user clears the hydrated draft.
+    localStorage.setItem(
+      'ditto:composer-draft:v1:[0,"user-a","main",""]',
+      JSON.stringify({ prompt: "cleared before flag loaded", updatedAt: 1000 })
+    )
+    server = {
+      isPending: false,
+      data: { prompt: "cleared before flag loaded", updatedAt: 1000 },
+    }
+
+    const { compose } = mountComposer()
+    await waitFor(() =>
+      expect(compose().message()).toBe("cleared before flag loaded")
+    )
+
+    compose().setMessage("")
+    flush()
+    expect(compose().message()).toBe("")
+
+    // Features resolve ON afterwards, then local mirror is evicted and a stale
+    // server draft arrives.
+    queryClient.setQueryData(featuresQueryKey("user-a"), {
+      features: { [FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD]: true },
+    })
+    localStorage.clear()
+    server = {
+      isPending: false,
+      data: { prompt: "cleared before flag loaded", updatedAt: 2000 },
+    }
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", "main", "", "user-a"],
+      {
+        agentID: "main",
+        kgID: "",
+        prompt: "cleared before flag loaded",
+        updatedAt: 2000,
+      }
+    )
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    flush()
+
+    expect(compose().message()).toBe("")
+  })
+
   it("leaves composer_finished_stream_draft_guard off by default", async () => {
     localStorage.setItem(
       'ditto:composer-draft:v1:[0,"user-a","main",""]',

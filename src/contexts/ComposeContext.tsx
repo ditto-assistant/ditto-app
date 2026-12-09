@@ -214,6 +214,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   >(null)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
+  const [userClearedDraft, setUserClearedDraft] = createSignal(false)
   // Pending attachments — hoisted from SendMessage so they survive a composer
   // remount (see ComposeContextType.images).
   const [images, setImages] = createSignal<Array<string | File>>([])
@@ -260,6 +261,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
+        setUserClearedDraft(false)
         setImages([])
         setDocuments([])
         setAudios([])
@@ -292,6 +294,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
+        setUserClearedDraft(false)
         // Re-apply for the scope we just switched to even if its resolved draft
         // is byte-identical to the one last applied for the previous scope.
         lastAppliedHydration = null
@@ -319,7 +322,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       lastAppliedHydration = identity
       untrack(() => {
         const message = accountChanged || scopeChanged ? "" : localMessage()
-        const typed = !accountChanged && !scopeChanged && userHasTyped()
+        const typed =
+          !accountChanged &&
+          !scopeChanged &&
+          (userHasTyped() ||
+            (finishedStreamDraftGuardEnabled() && userClearedDraft()))
         const editing = !accountChanged && !scopeChanged && editingMessage()
         if (
           initialHydration &&
@@ -404,15 +411,14 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // (a delayed save would read the agent id after a mid-typing switch).
   const setMessage = (msg: string) => {
     flush()
-    // Mark that user has typed - prevents draft from overwriting. Clearing a
-    // non-empty hydrated draft (for example on send) is also an explicit edit,
-    // so late hydration cannot put already-sent text back in the composer.
-    if (
-      !userHasTyped() &&
-      (msg !== "" ||
-        (finishedStreamDraftGuardEnabled() && localMessage() !== ""))
-    ) {
+    // Mark that user has typed - prevents draft from overwriting. Also record
+    // when a non-empty hydrated draft is cleared (for example on send) before
+    // checking the feature flag, so late flag resolution still suppresses a
+    // subsequent stale hydration.
+    if (msg !== "" && !userHasTyped()) {
       setUserHasTyped(true)
+    } else if (msg === "" && localMessage() !== "" && !userClearedDraft()) {
+      setUserClearedDraft(true)
     }
     setLocalMessage(msg)
     // Edit text is transactional UI state, not the thread's ordinary draft.

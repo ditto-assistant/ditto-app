@@ -160,6 +160,44 @@ describe("watchTurnAcceptance", () => {
     canceledTurn.dispose()
   })
 
+  it("prefers failed when a stale completed snapshot precedes a matching stream.error", () => {
+    const { client, emit } = createFakeSocket()
+    const watch = watchTurnAcceptance(client, "cmid-conflict", {
+      observeSnapshots: true,
+    })
+
+    emit({
+      type: "queue.messages.snapshot",
+      data: {
+        items: [
+          {
+            type: "message",
+            clientMessageID: "cmid-conflict",
+            id: "turn-conflict-1",
+            status: "completed",
+          },
+        ],
+      },
+    })
+    expect(watch.accepted()).toEqual({
+      turnID: "turn-conflict-1",
+      terminal: true,
+      terminalOutcome: "completed",
+    })
+
+    emit({
+      type: "stream.error",
+      clientMessageID: "cmid-conflict",
+      turnID: "turn-conflict-1",
+    })
+    expect(watch.accepted()).toEqual({
+      turnID: "turn-conflict-1",
+      terminal: true,
+      terminalOutcome: "failed",
+    })
+    watch.dispose()
+  })
+
   it("resolves pending waiters when observeQueueItems matches a REST-refetched completed row", async () => {
     const { client } = createFakeSocket()
     const watch = watchTurnAcceptance(client, "cmid-rest", {

@@ -132,7 +132,11 @@ export function watchTurnAcceptance(
     } else {
       const turnID = acceptance.turnID ?? next.turnID
       const terminal = Boolean(acceptance.terminal || next.terminal)
-      const terminalOutcome = acceptance.terminalOutcome ?? next.terminalOutcome
+      const terminalOutcome =
+        acceptance.terminalOutcome === "failed" ||
+        next.terminalOutcome === "failed"
+          ? "failed"
+          : (acceptance.terminalOutcome ?? next.terminalOutcome)
       acceptance = terminal
         ? {
             turnID,
