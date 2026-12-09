@@ -5091,7 +5091,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       }
       // A remount, an uncached switch and a reset arrive with the transcript
       // still loading; the rows land a moment later and this runs again.
-      if (count === 0 || loading) return
+      if (loading) return
+      // Settled with nothing to show (empty, or the load failed): there is no
+      // row to restore to, so stop owing one and record the reader again.
+      if (count === 0) {
+        anchorRestorePending = false
+        return
+      }
       // NOT synchronously. The store this effect keys on is written at once,
       // but the <For> that renders it is a computation Solid queues behind
       // the current batch of effects — so right here the DOM, and with it
