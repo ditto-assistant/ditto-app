@@ -108,7 +108,7 @@ describe("MobileEgressTunnel", () => {
   })
 
   it("stays completely hidden when mobile_egress_tunnel flag is OFF", () => {
-    setupMockPlugin("android")
+    setupMockPlugin("ios")
     setMockFlag(false)
     mount()
     expect(screen.queryByTestId("mobile-egress-tunnel")).toBeNull()
@@ -121,8 +121,36 @@ describe("MobileEgressTunnel", () => {
     expect(screen.queryByTestId("mobile-egress-tunnel")).toBeNull()
   })
 
-  it("requires explicit opt-in consent before enabling on Android and supports limits + kill switch", async () => {
+  it("stays hidden on Android even with the flag ON and a saved opt-in (relay deferred, DITTO-3595)", async () => {
     const plugin = setupMockPlugin("android", {
+      state: "connected",
+      connected: true,
+    })
+    window.localStorage.setItem(
+      "ditto:mobile-egress:settings:v1",
+      JSON.stringify({
+        enabled: true,
+        consentAccepted: true,
+        mode: "background",
+        wifiOnly: true,
+        chargingOnly: false,
+        dailyCapMB: 250,
+        deviceId: "saved-android-device",
+      })
+    )
+    reloadMobileEgressSettingsForTest()
+    setMockFlag(true)
+    setMockBrowserOpen(true)
+    mount()
+    await Promise.resolve()
+
+    expect(screen.queryByTestId("mobile-egress-tunnel")).toBeNull()
+    expect(plugin.getStatus).not.toHaveBeenCalled()
+    expect(plugin.start).not.toHaveBeenCalled()
+  })
+
+  it("requires explicit opt-in consent before enabling and supports limits + kill switch", async () => {
+    const plugin = setupMockPlugin("ios", {
       bytesSentToday: 10 * 1024 * 1024,
       bytesReceivedToday: 15 * 1024 * 1024,
     })
@@ -132,7 +160,7 @@ describe("MobileEgressTunnel", () => {
 
     expect(
       screen.getByTestId("mobile-egress-platform-badge").textContent
-    ).toContain("Android")
+    ).toContain("iOS")
 
     const masterSwitch = screen.getByRole("switch", {
       name: /Route cloud browser through this phone/i,
@@ -151,7 +179,7 @@ describe("MobileEgressTunnel", () => {
 
     // Simulate active connected state -> Kill Switch appears and disconnects cleanly.
     setMobileEgressStatus(
-      makeStatus("android", {
+      makeStatus("ios", {
         state: "connected",
         connected: true,
         activeStreams: 2,
@@ -276,7 +304,7 @@ describe("MobileEgressTunnel", () => {
   })
 
   it("persists regenerated deviceId, repairs malformed JSON, enforces 4096 MB cap, and restricts env override to DEV", async () => {
-    setupMockPlugin("android")
+    setupMockPlugin("ios")
     window.localStorage.setItem("ditto:mobile-egress:settings:v1", "{bad-json")
     const repairedFirst = reloadMobileEgressSettingsForTest()
     expect(repairedFirst.deviceId.length).toBeGreaterThanOrEqual(4)
