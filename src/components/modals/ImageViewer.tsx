@@ -364,8 +364,8 @@ function MediaViewer(props: MediaViewerProps) {
   >(() => {
     if (!linkRefreshEnabled() || props.type !== "pdf") return undefined
     const artifact = props.artifact
-    if (artifact && artifact.kg !== undefined && artifact.agentId) {
-      const agentId = artifact.agentId
+    if (artifact && artifact.kg !== undefined) {
+      const agentId = artifact.agentId || "main"
       const artifactId = artifact.id
       const kg = artifact.kg
       return async (signal: AbortSignal): Promise<Blob> => {
