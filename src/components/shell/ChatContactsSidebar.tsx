@@ -1149,11 +1149,15 @@ export default function ChatContactsSidebar(props: {
       tab: selectedTab(),
       answer: featuresAnswer(),
       enabled: agentPanelWorkflowsEnabled(),
+      contactId: selectedContactId(),
       contact: selectedContact(),
     }),
-    ({ tab, answer, enabled, contact }) => {
+    ({ tab, answer, enabled, contactId, contact }) => {
       if (tab !== "workflows") return
-      if (!contact) return
+      if (!contact) {
+        if (!contactId) setSelectedTab("chats")
+        return
+      }
       if (!isWorkflowAgentContact(contact)) {
         setSelectedTab("chats")
         return

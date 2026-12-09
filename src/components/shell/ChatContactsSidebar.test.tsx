@@ -3341,4 +3341,52 @@ describe("ChatContactsSidebar", () => {
       screen.queryByRole("tab", { name: "Workflows" })
     ).not.toBeInTheDocument()
   })
+
+  it("resets the workflows tab when the selected contact is explicitly cleared", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+    const [detailContactId, setDetailContactId] = createSignal<
+      string | undefined
+    >("agent:agent-research")
+
+    render(() => <ChatContactsSidebar detailContactId={detailContactId()} />, {
+      features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
+    })
+
+    const workflowsTab = await screen.findByRole("tab", { name: "Workflows" })
+    await fireEvent.click(workflowsTab)
+    flush()
+    expect(workflowsTab).toHaveAttribute("aria-selected", "true")
+
+    // Explicitly clearing selection (Back button) resets selectedTab to Chats.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to chat contacts" })
+    )
+    flush()
+
+    // Opening another eligible agent via detailContactId starts on Chats, not stale Workflows.
+    setDetailContactId("ditto:main")
+    flush()
+    const chatsTab = await screen.findByRole("tab", { name: "Chats" })
+    expect(chatsTab).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Workflows" })).toHaveAttribute(
+      "aria-selected",
+      "false"
+    )
+  })
 })
