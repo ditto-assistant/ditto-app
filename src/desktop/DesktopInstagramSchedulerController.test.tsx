@@ -219,4 +219,52 @@ describe("DesktopInstagramSchedulerController", () => {
     // Stale enable is skipped and disable IPC is dispatched without waiting for getIdToken().
     expect(calls).toEqual([{ enabled: false }])
   })
+
+  it("does not dispatch a tokenless enable when token acquisition times out and retries once a token is available", async () => {
+    mockGetIdToken.mockImplementationOnce(
+      () => new Promise<string>(() => undefined)
+    )
+
+    const calls: Array<{ enabled: boolean; bearerToken?: string }> = []
+    const setFeatureEnabled = vi.fn(
+      async (
+        input:
+          | boolean
+          | {
+              readonly enabled: boolean
+              readonly apiBaseUrl?: string
+              readonly bearerToken?: string
+            }
+      ) => {
+        const enabled = typeof input === "boolean" ? input : input.enabled
+        const bearerToken =
+          typeof input === "boolean" ? undefined : input.bearerToken
+        calls.push({ enabled, bearerToken })
+        return { ok: true as const, enabled }
+      }
+    )
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      instagramWrite: {
+        execute: vi.fn(),
+        setFeatureEnabled,
+      },
+    }
+
+    setTestFlags({
+      instagram_local_auth: true,
+      instagram_write_tools: true,
+    })
+    render(() => <DesktopInstagramSchedulerController />)
+    flush()
+    // Advance past the 5s auth token timeout; no tokenless enable IPC should fire.
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(calls).toEqual([])
+
+    // Once the 2s retry fires, the next getIdToken() succeeds and enables with bearerToken.
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(calls).toEqual([
+      { enabled: true, bearerToken: "fake-firebase-id-token" },
+    ])
+  })
 })

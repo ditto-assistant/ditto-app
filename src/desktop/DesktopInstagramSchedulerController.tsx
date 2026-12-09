@@ -70,10 +70,16 @@ function createSchedulerSyncRunner(
         if (generation !== syncGeneration || targetEnabled !== desiredEnabled) {
           return false
         }
+        // A timed-out or unavailable token must not dispatch a tokenless enable
+        // (which main-process verification would reject and pause scheduling);
+        // let the retry loop try again once token acquisition recovers.
+        if (!bearerToken) {
+          return false
+        }
         const res = await bridge({
           enabled: true,
           apiBaseUrl: getAPIBaseURL(),
-          ...(bearerToken ? { bearerToken } : {}),
+          bearerToken,
         })
         return res.ok && res.enabled === true
       }
