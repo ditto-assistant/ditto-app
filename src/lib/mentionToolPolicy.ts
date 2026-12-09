@@ -27,6 +27,7 @@ export type MentionToolPolicy =
 export type MentionTargetKind =
   | "agent"
   | "user"
+  | "space"
   | "skill"
   | "artifact"
   | "app"
@@ -99,7 +100,8 @@ export function mentionAllowedByPolicy(
   if (
     target.kind === "artifact" ||
     target.kind === "agent" ||
-    target.kind === "user"
+    target.kind === "user" ||
+    target.kind === "space"
   )
     return true
   if (policy.kind === "unrestricted") return true

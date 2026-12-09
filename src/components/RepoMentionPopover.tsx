@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  Layers,
   Lock,
   Search,
   Server,
@@ -28,6 +29,7 @@ import {
 export type MentionOptionKind =
   | "agent"
   | "user"
+  | "space"
   | "skill"
   | "app"
   | "mcp_server"
@@ -70,6 +72,7 @@ interface RepoMentionPopoverProps {
 const groupLabel = (kind: MentionOptionKind) => {
   if (kind === "agent") return <T>Agents</T>
   if (kind === "user") return <T>People</T>
+  if (kind === "space") return <T>Spaces</T>
   if (kind === "skill") return <T>Use a skill</T>
   if (kind === "workflow") return <T>Run a workflow</T>
   if (kind === "artifact") return <T>Files</T>
@@ -99,6 +102,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         '[data-testid="prompt-suggestion-dismiss-key"]',
         "[data-prompt-suggestion-actions]:not([data-prompt-suggestion-idle])",
         ".composer-artifact-mentions",
+        '[data-testid="composer-space-scope-chip"]',
         ".composer-attachments-tray",
         '[data-testid="composer-reply-banner"]',
       ].join(",")
@@ -385,6 +389,11 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     ) : item.kind === "user" ? (
                       <User
                         class="h-5 w-5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : item.kind === "space" ? (
+                      <Layers
+                        class="h-5 w-5 shrink-0 text-primary"
                         aria-hidden="true"
                       />
                     ) : item.kind === "app" ? (
