@@ -15,6 +15,16 @@ import type { BrandedConnectorAPIKey } from "@/lib/brandedConnectorSchema"
 export type OfficialMcpApp = BrandedConnector
 
 /**
+ * Whether the connector declares API-key sign-in, even when its key
+ * description failed to parse. Such a connector must never start OAuth.
+ */
+export function officialMcpDeclaresAPIKey(
+  app: Pick<OfficialMcpApp, "auth"> | undefined
+): boolean {
+  return app?.auth === "api_key"
+}
+
+/**
  * Where an API-key connector's key goes, or undefined for a connector that
  * signs in with OAuth (including an `auth` mode this build does not know).
  */
@@ -220,6 +230,9 @@ export function officialMcpAppStatus(
 ): SettingsAppStatus {
   if (!server) return "available"
   const spec = officialMcpAPIKey(app)
+  // Declared API-key sign-in with an unreadable key description: nothing
+  // here can connect it, and OAuth is not its sign-in.
+  if (!spec && officialMcpDeclaresAPIKey(app)) return "attention"
   if (spec) {
     if (server.config.auth_type === "oauth") return "attention"
     if (!server.enabled) return "attention"

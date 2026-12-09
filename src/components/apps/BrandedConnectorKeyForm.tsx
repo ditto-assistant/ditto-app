@@ -17,7 +17,8 @@ const KEY_FIELD = "connector-key"
 /**
  * Asks for an API-key connector's key, in the app's manager. The key lives
  * only in the field: it is read when the form is sent, the field is emptied
- * right away, and it is never kept in state, logged or tracked. A key that
+ * once it is saved (or on cancel), and it is never kept in state, logged or
+ * tracked. A key that
  * does not look like the partner's is never sent.
  */
 const BrandedConnectorKeyForm: Component<{
@@ -70,8 +71,11 @@ const BrandedConnectorKeyForm: Component<{
       field.focus()
       return
     }
-    field.value = ""
-    void props.onSubmit(value.trim())
+    // The field keeps the key only until it is saved: a failed save leaves
+    // it for another try instead of making the person paste it again.
+    void props.onSubmit(value.trim()).then((saved) => {
+      if (saved) field.value = ""
+    })
   }
 
   const cancel = (event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
@@ -106,6 +110,9 @@ const BrandedConnectorKeyForm: Component<{
         <Input
           id={inputId}
           name={KEY_FIELD}
+          // The form replaces the button that opened it: move focus here so
+          // keyboard and screen-reader users are not left on the page body.
+          ref={(el: HTMLInputElement) => queueMicrotask(() => el.focus())}
           type="password"
           autocomplete="off"
           autocapitalize="off"

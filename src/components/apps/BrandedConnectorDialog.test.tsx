@@ -282,8 +282,24 @@ describe("BrandedConnectorDialog", () => {
       fireEvent.input(keyField(), { target: { value: " optia_live_abc " } })
       await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
       expect(handlers.onSubmitKey).toHaveBeenCalledWith("optia_live_abc")
-      expect(keyField().value).toBe("")
+      await vi.waitFor(() => expect(keyField().value).toBe(""))
       expect(document.body.textContent).not.toContain("optia_live_abc")
+    })
+
+    it("keeps the key in the field when saving it fails", async () => {
+      handlers.onSubmitKey.mockResolvedValue(false)
+      renderDialog(optia, [], false, { replacing: false })
+      fireEvent.input(keyField(), { target: { value: "optia_live_abc" } })
+      await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      expect(handlers.onSubmitKey).toHaveBeenCalledWith("optia_live_abc")
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(keyField().value).toBe("optia_live_abc")
+    })
+
+    it("moves focus to the key field when the form opens", async () => {
+      renderDialog(optia, [], false, { replacing: false })
+      await vi.waitFor(() => expect(document.activeElement).toBe(keyField()))
     })
 
     it("empties the field on cancel", async () => {

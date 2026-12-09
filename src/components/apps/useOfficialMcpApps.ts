@@ -39,6 +39,7 @@ import {
   findOfficialMcpServer,
   forgetOfficialMcpRedirect,
   hasOfficialMcpKey,
+  officialMcpDeclaresAPIKey,
   officialMcpAPIKey,
   type OfficialMcpApp,
   officialMcpAppStatus,
@@ -245,6 +246,13 @@ export function useOfficialMcpApps(options: {
       return
     }
     const existing = request.server ?? findOfficialMcpServer(app, servers())
+    // A connector that declares API-key sign-in but whose key description
+    // could not be read can be neither signed in to nor given a key here.
+    if (officialMcpDeclaresAPIKey(app) && !officialMcpAPIKey(app)) {
+      request.popup?.close()
+      options.onManage(app)
+      return
+    }
     // An API-key app has no sign-in window: its manager asks for the key.
     // Saving a key also turns a disabled server back on.
     if (officialMcpAPIKey(app)) {
@@ -345,7 +353,8 @@ export function useOfficialMcpApps(options: {
           },
         })
       else await createServer.mutate(officialMcpServerRequest(app, key))
-      await serversQuery.refetch()
+      // The key is saved: a failed list refresh must not report it as lost.
+      await serversQuery.refetch().catch(() => undefined)
       setKeyEntry(undefined)
       // Saved, not yet proven: the partner may still refuse the key, which
       // the connection's status then shows.

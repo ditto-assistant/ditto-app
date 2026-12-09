@@ -7,6 +7,7 @@ import type { PluginList } from "@/api/plugins"
 import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 import { track } from "@/lib/analytics"
 import type { BrandedConnector } from "@/lib/brandedConnectors"
+import { officialMcpAppStatus } from "./officialMcpApps"
 import { useOfficialMcpApps } from "./useOfficialMcpApps"
 
 const mocks = vi.hoisted(() => ({
@@ -907,6 +908,32 @@ describe("useOfficialMcpApps", () => {
         id: server.id,
         request: expect.objectContaining({ enabled: true }),
       })
+    })
+
+    it("never signs in to an API-key app whose key description is unreadable", async () => {
+      const broken = { ...optia, api_key: undefined }
+      const server = keyServer({ connector: broken })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      await official.connect(broken)
+      expect(mocks.onManage).toHaveBeenCalledWith(broken)
+      expect(mocks.startOAuth).not.toHaveBeenCalled()
+      expect(mocks.createServer).not.toHaveBeenCalled()
+      expect(screen.getByTestId("key-entry").textContent).toBe("")
+      expect(officialMcpAppStatus(server, broken)).toBe("attention")
+    })
+
+    it("reports a saved key as saved even when the list refresh fails", async () => {
+      render(() => <Harness />)
+      await official.connect(optia)
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe(
+          `${optia.id}:new`
+        )
+      )
+      mocks.refetch.mockRejectedValue(new Error("list refresh failed"))
+      expect(await official.submitKey(optia, KEY)).toBe(true)
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(`${optia.name} key saved`)
     })
 
     it("moves a row saved for OAuth onto the key", async () => {
