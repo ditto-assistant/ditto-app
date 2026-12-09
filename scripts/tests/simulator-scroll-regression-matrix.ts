@@ -1089,8 +1089,8 @@ async function wheelButtonInViewNearTop(
   const box = await page.locator(".messages-scroll-view").boundingBox()
   if (!box) return null
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  for (let i = 0; i < maxSteps; i += 1) {
-    const pos = await page.evaluate((text) => {
+  const measure = () =>
+    page.evaluate((text) => {
       const el = document.querySelector<HTMLElement>(".messages-scroll-view")
       if (!el)
         return {
@@ -1125,7 +1125,15 @@ async function wheelButtonInViewNearTop(
         cy: br ? Math.round(br.top + br.height / 2) : 0,
       }
     }, buttonText)
-    if (pos.inView && pos.fromTop <= maxFromTop) return pos
+
+  for (let i = 0; i < maxSteps; i += 1) {
+    const pos = await measure()
+    if (pos.inView && pos.fromTop <= maxFromTop) {
+      await waitScrollSettled(page)
+      const settled = await measure()
+      if (settled.inView && settled.fromTop <= maxFromTop) return settled
+      continue
+    }
     if (!pos.found || pos.above) {
       if (pos.fromTop <= 0) break
       await page.mouse.wheel(0, -50)
@@ -1148,8 +1156,8 @@ async function wheelButtonIntoView(
   if (!box) return null
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   const steps = opts.maxSteps ?? 35
-  for (let i = 0; i < steps; i += 1) {
-    const pos = await page.evaluate(
+  const measure = () =>
+    page.evaluate(
       ({ text, last }) => {
         const sc = document.querySelector<HTMLElement>(".messages-scroll-view")
         if (!sc) return { found: false, inView: false, dy: 0, cx: 0, cy: 0 }
@@ -1180,7 +1188,15 @@ async function wheelButtonIntoView(
       },
       { text: buttonText, last: opts.last ?? false }
     )
-    if (pos.inView) return { cx: pos.cx, cy: pos.cy }
+
+  for (let i = 0; i < steps; i += 1) {
+    const pos = await measure()
+    if (pos.inView) {
+      await waitScrollSettled(page)
+      const settled = await measure()
+      if (settled.inView) return { cx: settled.cx, cy: settled.cy }
+      continue
+    }
     await page.mouse.wheel(0, Math.max(-360, Math.min(360, pos.dy || -220)))
     await page.waitForTimeout(75)
   }

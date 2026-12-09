@@ -297,21 +297,29 @@ describe("reveal (DITTO-2108)", () => {
     controller.dispose()
   })
 
-  it("falls back to scrollIntoView outside the feed", () => {
+  it("falls back to scrollIntoView outside the feed and honors start insetPx", () => {
     const outside = document.createElement("div")
+    outside.style.scrollMarginTop = "4px"
     document.body.appendChild(outside)
-    const scrollIntoView = vi.fn()
+    const seenMargins: string[] = []
+    const scrollIntoView = vi.fn(() => {
+      seenMargins.push(outside.style.scrollMarginTop)
+    })
     outside.scrollIntoView = scrollIntoView
     revealElement(outside, { block: "center", smooth: true })
     expect(scrollIntoView).toHaveBeenCalledWith({
       block: "center",
       behavior: "smooth",
     })
+    expect(seenMargins[0]).toBe("4px")
+
     revealElement(outside, { block: "start", insetPx: 16 })
     expect(scrollIntoView).toHaveBeenLastCalledWith({
       block: "start",
       behavior: "auto",
     })
+    expect(seenMargins[1]).toBe("16px")
+    expect(outside.style.scrollMarginTop).toBe("4px")
     expect(window.__dittoChatScrollWrites?.reveal).toBeUndefined()
   })
 })
