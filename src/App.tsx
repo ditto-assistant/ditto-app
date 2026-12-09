@@ -25,6 +25,8 @@ import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
 import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { isAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
+import { createAndroidViewportKeyboardTracker } from "@/lib/androidViewportKeyboard"
 import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
@@ -129,7 +131,11 @@ function App() {
     // a visualViewport height delta so the home hero collapses up here too.
     let androidInitialHeight =
       window.visualViewport?.height ?? window.innerHeight
-    const handleAndroidKeyboard = () => {
+    const androidKeyboardTracker = createAndroidViewportKeyboardTracker(
+      window.visualViewport?.width ?? window.innerWidth,
+      androidInitialHeight
+    )
+    const updateAndroidKeyboard = (orientationChanged: boolean) => {
       if (
         isNativePlatform() &&
         document.body.classList.contains("native-keyboard-motion")
@@ -137,16 +143,48 @@ function App() {
         return
       const vv = window.visualViewport
       if (!vv) return
+      if (isAndroidRenderingStabilityEnabled()) {
+        const next = androidKeyboardTracker.update({
+          width: vv.width,
+          height: vv.height,
+          orientationChanged,
+        })
+        androidInitialHeight = next.baselineHeight
+        document.body.classList.toggle("kb-open", next.keyboardOpen)
+        return
+      }
       // Track the tallest stable viewport as the no-keyboard baseline (covers
       // URL-bar show/hide and rotation without tripping the keyboard threshold).
       if (vv.height > androidInitialHeight) androidInitialHeight = vv.height
+      androidKeyboardTracker.update({
+        width: vv.width,
+        height: vv.height,
+        orientationChanged,
+      })
       const keyboardHeight = androidInitialHeight - vv.height
       const isKeyboardOpen = keyboardHeight > 150
       document.body.classList.toggle("kb-open", isKeyboardOpen)
     }
+    let orientationPending = false
+    let orientationPendingTimer: number | undefined
+    const handleAndroidKeyboard = () => {
+      const orientationChanged = orientationPending
+      orientationPending = false
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = undefined
+      updateAndroidKeyboard(orientationChanged)
+    }
+    const handleAndroidOrientation = () => {
+      orientationPending = true
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = window.setTimeout(() => {
+        orientationPending = false
+        orientationPendingTimer = undefined
+      }, 1000)
+    }
     if (isAndroid) {
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
-      window.addEventListener("orientationchange", handleAndroidKeyboard)
+      window.addEventListener("orientationchange", handleAndroidOrientation)
     }
 
     // iOS: one ViewportModel owns the keyboard variables and the pan guard.
@@ -159,11 +197,16 @@ function App() {
 
     return () => {
       if (isAndroid) {
+        window.clearTimeout(orientationPendingTimer)
+        orientationPendingTimer = undefined
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard
         )
-        window.removeEventListener("orientationchange", handleAndroidKeyboard)
+        window.removeEventListener(
+          "orientationchange",
+          handleAndroidOrientation
+        )
         document.body.classList.remove("kb-open")
       }
 

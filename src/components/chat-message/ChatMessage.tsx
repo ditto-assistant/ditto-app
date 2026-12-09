@@ -686,6 +686,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       getMessageText().trim().length > 0
   )
 
+  // ChatFeed supplies the thread's owning agent ID (activeAgentID() or
+  // MAIN_SESSION_ID) via props.sessionId; respondingAgent is only populated on
+  // @mention turns, so sessionId is the primary artifact owner for image recovery.
+  const artifactOwnerAgentId = () =>
+    props.sessionId ?? props.respondingAgent?.id
+
   const onReply = () => {
     if (!canReply()) return
     const startReply = (text: string) => {
@@ -1205,6 +1211,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 parts={props.inputParts!}
                                 keyPrefix="in"
                                 genUIEnabled={props.genUIEnabled}
+                                kgID={props.kgID}
+                                agentId={artifactOwnerAgentId()}
                                 feed={feedFor("input")}
                               />
                             }
@@ -1262,6 +1270,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     keyPrefix="out"
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
+                                    kgID={props.kgID}
+                                    agentId={artifactOwnerAgentId()}
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
@@ -1388,6 +1398,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                   <MessagePartsRenderer
                                     parts={props.connectorAttachments!}
                                     keyPrefix="connector-attachments"
+                                    kgID={props.kgID}
+                                    agentId={artifactOwnerAgentId()}
                                   />
                                 </Show>
                               </>
@@ -1491,6 +1503,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.inputParts!}
                         keyPrefix="in"
                         genUIEnabled={props.genUIEnabled}
+                        kgID={props.kgID}
+                        agentId={artifactOwnerAgentId()}
                       />
                     </Show>
                     <Show
@@ -1504,6 +1518,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
+                        kgID={props.kgID}
+                        agentId={artifactOwnerAgentId()}
                         isMessageStreaming={isStreaming()}
                       />
                     </Show>
@@ -1552,6 +1568,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
+                    kgID={props.kgID}
+                    agentId={artifactOwnerAgentId()}
                     isMessageStreaming={isStreaming()}
                     compactAssistant
                     header={

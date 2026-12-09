@@ -213,6 +213,13 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Android rendering stability fixes: recoverable image/file previews with
+// broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
+// tracking and native keyboard geometry cleanup, plus hysteresis for the
+// Jump-to-latest pill and continuous touch-drag older-history loading. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_ANDROID_RENDERING_STABILITY = "android_rendering_stability"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
