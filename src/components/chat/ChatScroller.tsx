@@ -285,9 +285,6 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       // role="log" is implicitly aria-live; while streaming, hold
       // announcements until the completed reply instead of per token.
       aria-busy={props.isStreaming ? "true" : undefined}
-      // Read by sibling chrome that floats over the bottom of the feed
-      // (Pixel tucks down while the reader is in history, DITTO-3713).
-      data-away-from-latest={awayFromLatest() ? "true" : undefined}
     >
       <div
         ref={scrollRef}

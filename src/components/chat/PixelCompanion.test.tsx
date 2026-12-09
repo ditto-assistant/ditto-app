@@ -59,29 +59,6 @@ describe("PixelCompanion", () => {
     )
   })
 
-  it("publishes how far to tuck while the reader is in history, unless engaged", () => {
-    const [focused, setFocused] = createSignal(false)
-    render(() => (
-      <PixelCompanion
-        graphId=""
-        sessionId="main"
-        composerFocused={focused()}
-        draftText=""
-        isStreaming={false}
-        hasMessages={true}
-      />
-    ))
-    const clip = screen.getByTestId("pixel-companion")
-    // Fully out (rise 105) drops to the crown-and-eyes peek (rise 46).
-    const tuck = Number.parseFloat(clip.style.getPropertyValue("--px-tuck"))
-    expect(tuck).toBeCloseTo(((105 - 46) * 112) / 124, 1)
-    expect(clip).not.toHaveAttribute("data-pixel-engaged")
-
-    setFocused(true)
-    flush()
-    expect(clip).toHaveAttribute("data-pixel-engaged", "true")
-  })
-
   it("acts out a minimized live call hosted beside it", () => {
     const [liveState, setLiveState] = createSignal<
       "listening" | "speaking" | "tool_calling" | null
