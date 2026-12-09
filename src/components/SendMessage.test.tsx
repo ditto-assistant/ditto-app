@@ -12582,12 +12582,16 @@ describe("SendMessage", () => {
               "pair-finished-1"
             )
           )
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
           await new Promise((resolve) => setTimeout(resolve, 40))
 
           expect(mockSetMessage).toHaveBeenCalledWith("")
           expect(mockSetMessage).not.toHaveBeenCalledWith(
             "Send this exactly once"
           )
+          expect(mockInterruptOptimisticMessage).not.toHaveBeenCalled()
           expect(unsent()).toEqual([])
           expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
         })
@@ -12908,6 +12912,70 @@ describe("SendMessage", () => {
           // Never send a cancel command for a turn that already finished.
           expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
           expect(mockSetMessage).not.toHaveBeenCalledWith("Held stop prompt")
+        })
+
+        it("releases waiting state when an already-acked turn is observed terminal after a post-ack throw (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Acked then terminal prompt")
+          let clientMessageID = ""
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => {
+              clientMessageID = String(command.payload.clientMessageID)
+              return {
+                type: "command.ack",
+                data: {
+                  turnID: "turn-acked-terminal",
+                  messageID: "turn-acked-terminal",
+                  disposition: "starting",
+                  message: queueRow({
+                    id: "turn-acked-terminal",
+                    messageID: "turn-acked-terminal",
+                    clientMessageID,
+                    status: "running",
+                    content: "Acked then terminal prompt",
+                  }),
+                },
+              }
+            }
+          )
+          // Simulate a client-side throw right after ack while a reconnect
+          // snapshot already reports the turn completed.
+          mockAddCommandMessage.mockImplementationOnce(() => {
+            emitSocketEvent({
+              type: "queue.messages.snapshot",
+              data: {
+                items: [
+                  queueRow({
+                    id: "turn-acked-terminal",
+                    messageID: "turn-acked-terminal",
+                    clientMessageID,
+                    status: "completed",
+                    content: "Acked then terminal prompt",
+                  }),
+                ],
+              },
+            })
+            throw new Error("post-ack UI throw")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await waitFor(() =>
+            expect(mockSetThreadWaiting).toHaveBeenLastCalledWith(
+              "main",
+              false,
+              undefined,
+              ""
+            )
+          )
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Acked then terminal prompt"
+          )
         })
       })
     })

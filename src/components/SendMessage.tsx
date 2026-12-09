@@ -7674,43 +7674,24 @@ export default function SendMessage(props: SendMessageProps) {
           !messageEditDeleted &&
           sameSubmissionAccount() &&
           guardEnabledAtDispatch &&
-          ownedSubmission.pairFinalized
+          (ownedSubmission.pairFinalized || ownedSubmission.streamOpened)
         ) {
-          // The server already persisted the reply (pair.created arrived and
-          // finalized the optimistic row). A late transport/close error during
-          // stream teardown must never restore the already-sent draft.
-          console.warn(
-            "[SendMessage] Stream closed with error after pair finalized:",
-            error
-          )
-          finishSubmissionWaiting()
-          setRollbackData(null)
-          if (!user.isLoading) {
-            user.refetch()
-          }
-          dispatchMemoryUpdated({ action: "created" })
-          if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
-            promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
-          receipt = { status: "completed" }
-        } else if (
-          ownedSubmission.dispatched &&
-          !messageEditDeleted &&
-          sameSubmissionAccount() &&
-          guardEnabledAtDispatch &&
-          ownedSubmission.streamOpened
-        ) {
-          // The server accepted the prompt and opened the reply stream. Even
-          // if a background stream or refetch already settled or cleared the
-          // pending optimistic row (so interruptOptimisticMessage returns
-          // false), never fall through to restoreInputAfterError() and
-          // restore an already-sent draft.
-          const interrupted = interruptOptimisticMessage({
-            uid: userID,
-            accountVersion: submissionAccountVersion,
-            sessionId: targetAgentID,
-            graphID: target.kgID,
-            pendingMessageID: ownedSubmission.pairID,
-          })
+          // The server accepted the prompt (opened the reply stream or already
+          // finalized the persisted pair). Never fall through to
+          // restoreInputAfterError() and put already-sent text back into the
+          // composer. If the optimistic row is still pending, mark it
+          // interrupted for inline Retry; if it was already finalized or
+          // cleared by background completion, refetch history so the persisted
+          // server row replaces any partial local copy.
+          const interrupted = ownedSubmission.pairFinalized
+            ? false
+            : interruptOptimisticMessage({
+                uid: userID,
+                accountVersion: submissionAccountVersion,
+                sessionId: targetAgentID,
+                graphID: target.kgID,
+                pendingMessageID: ownedSubmission.pairID,
+              })
           console.error("❌ [SendMessage] Reply interrupted:", error)
           setRollbackData(null)
           finishSubmissionWaiting()
@@ -7797,11 +7778,16 @@ export default function SendMessage(props: SendMessageProps) {
               if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)
               setIsWaitingForResponse(true)
-            } else if (sameSubmissionScope()) {
+            } else if (acceptedTerminal || sameSubmissionScope()) {
               // Nothing this send set up is waiting on the turn; its frames
               // own the feed's state from here.
               finishSubmissionWaiting()
             }
+          } else if (acceptedTerminal) {
+            // The turn was already acked and observed as terminal (for example
+            // via snapshot or queue cache): release waiting state so the
+            // thread does not stay busy if no separate terminal frame arrives.
+            finishSubmissionWaiting()
           }
           setRollbackData(null)
           void refetchConversationHistory()
