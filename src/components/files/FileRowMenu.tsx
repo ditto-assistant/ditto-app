@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
+  artifactFileDownloadName,
   isExpiredStorageDownloadError,
   saveRemoteFile,
 } from "@/lib/artifactFileDownload"
@@ -124,6 +125,7 @@ export default function FileRowMenu(props: {
     if (!url) return
     track("files", { action: "download" })
     if (linkRefreshEnabled() && isRefreshableStorageURL(url)) {
+      if (savingLegacy()) return
       void saveWithLinkRefresh(url)
       return
     }
@@ -132,12 +134,10 @@ export default function FileRowMenu(props: {
 
   // Legacy rows with no storage key still carry a presigned URL. Save it, and
   // retry once with a refreshed URL when the signature has expired.
+  const [savingLegacy, setSavingLegacy] = createSignal(false)
   const saveWithLinkRefresh = async (url: string): Promise<void> => {
-    const filename =
-      props.artifact.originalFilename ||
-      props.artifact.path?.split("/").pop() ||
-      props.artifact.title ||
-      "file"
+    const filename = artifactFileDownloadName(props.artifact) || "file"
+    setSavingLegacy(true)
     try {
       try {
         await saveRemoteFile(url, filename)
@@ -149,6 +149,8 @@ export default function FileRowMenu(props: {
     } catch (error) {
       console.error("Failed to download file:", error)
       toast.error(t(msg("Failed to download file")))
+    } finally {
+      setSavingLegacy(false)
     }
   }
 
@@ -202,7 +204,9 @@ export default function FileRowMenu(props: {
           <Show when={canDownload()}>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              disabled={fileDownload.downloading(props.artifact.id)}
+              disabled={
+                fileDownload.downloading(props.artifact.id) || savingLegacy()
+              }
               onClick={handleDownload}
             >
               <BrandIcon name="down" />

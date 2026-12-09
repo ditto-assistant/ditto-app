@@ -179,6 +179,21 @@ describe("PdfPreview expiry recovery", () => {
     expect(loadFallback).toHaveBeenCalledOnce()
   })
 
+  it("treats an AbortError from loadFallback as cancellation, not a preview error", async () => {
+    const loadFallback = vi.fn(async () => {
+      throw new DOMException("The operation was aborted.", "AbortError")
+    })
+
+    renderPdfPreview({ loadFallback })
+
+    await waitFor(() => expect(loadFallback).toHaveBeenCalledOnce())
+    await Promise.resolve()
+    expect(console.error).not.toHaveBeenCalledWith(
+      "Failed to render PDF preview:",
+      expect.anything()
+    )
+  })
+
   it("offers Download PDF recovery when preferDownloadRecovery is enabled", async () => {
     const onDownload = vi.fn(async () => {})
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null)
