@@ -13,6 +13,7 @@ import {
   onSettled,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { queryData } from "@/lib/queryData"
@@ -390,7 +391,9 @@ export default function FilePreview(props: {
   createEffect(
     () => [authUser()?.uid, activeKgID(), props.target.artifactId],
     () => {
+      if (!untrack(domainsOpen)) return
       setDomainsOpen(false)
+      restoreDialogFocus()
     }
   )
   const isPlainText = createMemo(() => {
