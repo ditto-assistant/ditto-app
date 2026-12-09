@@ -19,6 +19,7 @@ import {
 } from "./useConversationHistory"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { DittoHTTPError } from "@/types/errors"
 import { resetPendingMessageDeletesForTesting } from "@/lib/pendingMessageDeletes"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
@@ -7822,5 +7823,281 @@ describe("isFetching non-holding thread switch", () => {
 
     releaseSecondFeed!({ items: [], nextCursor: "" })
     await vi.waitFor(() => expect(history.isFetching()).toBe(false))
+  })
+})
+
+describe("older-message pagination cancellations and failures", () => {
+  const makePageItem = (id: string, isoTime: string) => ({
+    id,
+    prompt: `Prompt ${id}`,
+    response: `Response ${id}`,
+    timestamp: isoTime,
+  })
+
+  const createDeferred = <T,>() => {
+    let resolve!: (value: T) => void
+    let reject!: (reason?: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  it("returns false instead of throwing CancelledError when overlapping invalidations cancel an in-flight older-page fetch", async () => {
+    const page1 = {
+      items: [makePageItem("pair-new", "2026-12-09T10:29:45Z")],
+      nextCursor: "cursor-page-2",
+    }
+    const page2 = {
+      items: [makePageItem("pair-old", "2026-12-09T10:20:00Z")],
+      nextCursor: "",
+    }
+
+    const olderDeferred = createDeferred<typeof page2>()
+    const headRefetch1 = createDeferred<typeof page1>()
+    const headRefetch2 = createDeferred<typeof page1>()
+    let headCallCount = 0
+    let olderCallCount = 0
+
+    fetchMock.mockImplementation(
+      (getUrl: string | (() => string), options?: { signal?: AbortSignal }) => {
+        const url = typeof getUrl === "function" ? getUrl() : getUrl
+        if (url.includes("cursor=cursor-page-2")) {
+          olderCallCount += 1
+          if (olderCallCount === 1) {
+            return new Promise((resolve, reject) => {
+              options?.signal?.addEventListener("abort", () => {
+                reject(new DOMException("Aborted", "AbortError"))
+              })
+              void olderDeferred.promise.then(resolve, reject)
+            })
+          }
+          return Promise.resolve(page2)
+        }
+        headCallCount += 1
+        if (headCallCount === 1) return Promise.resolve(page1)
+        if (headCallCount === 2) return headRefetch1.promise
+        if (headCallCount === 3) return headRefetch2.promise
+        return Promise.resolve(page1)
+      }
+    )
+
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["pair-new"])
+    expect(get().hasNextPage()).toBe(true)
+
+    const loadPromise = get().fetchNextPageIfIdle()
+    await waitFor(() => expect(olderCallCount).toBe(1))
+
+    // Two overlapping invalidations mirror the 2026-12-09 10:29:48Z sequence
+    // (away-digest invalidation + second overlapping refresh): retryer #1 is
+    // silently cancelled and returns retryer #2's promise, then retryer #2 is
+    // cancelled and rejects fetchNextPage directly with CancelledError.
+    const inv1 = queryClient.invalidateQueries({
+      queryKey: ["conversations", "user-1"],
+    })
+    await waitFor(() => expect(headCallCount).toBe(2))
+    const inv2 = queryClient.invalidateQueries({
+      queryKey: ["conversations", "user-1"],
+    })
+    await waitFor(() => expect(headCallCount).toBe(3))
+
+    headRefetch2.resolve(page1)
+    await Promise.allSettled([inv1, inv2])
+
+    await expect(loadPromise).resolves.toBe(false)
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["pair-new"])
+    expect(get().hasNextPage()).toBe(true)
+    expect(get().hasUnrevealedPages()).toBe(false)
+
+    // Subsequent older-page fetch succeeds from the preserved cursor.
+    await expect(get().fetchNextPageIfIdle()).resolves.toBe(true)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-new", "pair-old"])
+    )
+    expect(olderCallCount).toBe(2)
+  })
+
+  it("returns false and keeps visiblePageCount accurate when a single head refresh supersedes fetchNextPage without appending a page", async () => {
+    const page1 = {
+      items: [makePageItem("pair-new", "2026-12-09T10:29:45Z")],
+      nextCursor: "cursor-page-2",
+    }
+    const page2 = {
+      items: [makePageItem("pair-old", "2026-12-09T10:20:00Z")],
+      nextCursor: "",
+    }
+    const olderDeferred = createDeferred<typeof page2>()
+    const headRefetch = createDeferred<typeof page1>()
+    let headCallCount = 0
+    let olderCallCount = 0
+
+    fetchMock.mockImplementation((getUrl: string | (() => string)) => {
+      const url = typeof getUrl === "function" ? getUrl() : getUrl
+      if (url.includes("cursor=cursor-page-2")) {
+        olderCallCount += 1
+        return olderCallCount === 1
+          ? olderDeferred.promise
+          : Promise.resolve(page2)
+      }
+      headCallCount += 1
+      return headCallCount === 1 ? Promise.resolve(page1) : headRefetch.promise
+    })
+
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const loadPromise = get().fetchNextPageIfIdle()
+    await waitFor(() => expect(olderCallCount).toBe(1))
+
+    const inv = queryClient.invalidateQueries({
+      queryKey: ["conversations", "user-1"],
+    })
+    await waitFor(() => expect(headCallCount).toBe(2))
+    headRefetch.resolve(page1)
+    await inv
+
+    await expect(loadPromise).resolves.toBe(false)
+    expect(get().hasUnrevealedPages()).toBe(false)
+    expect(get().hasNextPage()).toBe(true)
+
+    await expect(get().fetchNextPageIfIdle()).resolves.toBe(true)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-new", "pair-old"])
+    )
+  })
+
+  it("returns false when cancelQueries aborts an in-flight older-page fetch", async () => {
+    const page1 = {
+      items: [makePageItem("pair-new", "2026-12-09T10:29:45Z")],
+      nextCursor: "cursor-page-2",
+    }
+    const olderDeferred = createDeferred<{
+      items: ReturnType<typeof makePageItem>[]
+      nextCursor: string
+    }>()
+    let olderCallCount = 0
+
+    fetchMock.mockImplementation((getUrl: string | (() => string)) => {
+      const url = typeof getUrl === "function" ? getUrl() : getUrl
+      if (url.includes("cursor=cursor-page-2")) {
+        olderCallCount += 1
+        return olderDeferred.promise
+      }
+      return Promise.resolve(page1)
+    })
+
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    const loadPromise = get().fetchNextPageIfIdle()
+    await waitFor(() => expect(olderCallCount).toBe(1))
+
+    await queryClient.cancelQueries({
+      queryKey: ["conversations", "user-1"],
+    })
+
+    await expect(loadPromise).resolves.toBe(false)
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["pair-new"])
+    expect(get().hasNextPage()).toBe(true)
+  })
+
+  it("propagates real older-page failures, rolls back visiblePageCount, and recovers on retry including stale cursor refresh", async () => {
+    const page1Stale = {
+      items: [makePageItem("pair-new", "2026-12-09T10:29:45Z")],
+      nextCursor: "cursor-stale",
+    }
+    const page1Fresh = {
+      items: [makePageItem("pair-new", "2026-12-09T10:29:45Z")],
+      nextCursor: "cursor-fresh",
+    }
+    const page2 = {
+      items: [makePageItem("pair-old", "2026-12-09T10:20:00Z")],
+      nextCursor: "",
+    }
+    let headCallCount = 0
+    let staleAttempts = 0
+
+    fetchMock.mockImplementation((getUrl: string | (() => string)) => {
+      const url = typeof getUrl === "function" ? getUrl() : getUrl
+      if (url.includes("cursor=cursor-stale")) {
+        staleAttempts += 1
+        if (staleAttempts === 1) {
+          return Promise.reject(
+            new DittoHTTPError(503, "HTTP 503", {
+              payload: {
+                code: "conversation_feed_unavailable",
+                status: 503,
+              },
+            })
+          )
+        }
+        return Promise.reject(
+          new DittoHTTPError(400, "HTTP 400", {
+            payload: {
+              code: "conversation_feed_invalid",
+              status: 400,
+              action: "fix_input",
+              retryable: false,
+            },
+          })
+        )
+      }
+      if (url.includes("cursor=cursor-fresh")) {
+        return Promise.resolve(page2)
+      }
+      headCallCount += 1
+      return Promise.resolve(headCallCount === 1 ? page1Stale : page1Fresh)
+    })
+
+    const get = renderProvider()
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+
+    // 1. Transient 503 rejects to caller so UI can explain what failed and offer retry.
+    await expect(get().fetchNextPageIfIdle()).rejects.toThrow("HTTP 503")
+    expect(
+      get()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["pair-new"])
+    expect(get().hasUnrevealedPages()).toBe(false)
+    expect(get().hasNextPage()).toBe(true)
+
+    // 2. Stale cursor 400 rejects so caller knows to refresh head before retrying.
+    await expect(get().fetchNextPageIfIdle()).rejects.toThrow("HTTP 400")
+    expect(get().hasUnrevealedPages()).toBe(false)
+
+    // 3. Refreshing the head replaces the stale cursor and retrying loads older messages.
+    await get().refetch({ cancelRefetch: false, throwOnError: true })
+    await expect(get().fetchNextPageIfIdle()).resolves.toBe(true)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-new", "pair-old"])
+    )
   })
 })

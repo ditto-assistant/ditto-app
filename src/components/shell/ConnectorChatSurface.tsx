@@ -181,6 +181,7 @@ import {
 } from "@/lib/connectorTranscript"
 import {
   isExpectedConnectorConflict,
+  isRequestCancelledError,
   notifyError,
   toUserFacingError,
 } from "@/lib/errors"
@@ -5144,7 +5145,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         if (failed?.status === "rejected") throw failed.reason
       })
       .catch((error) => {
-        if (props.session.id !== anchor.sessionID || pendingPaging !== anchor)
+        if (
+          isRequestCancelledError(error) ||
+          props.session.id !== anchor.sessionID ||
+          pendingPaging !== anchor
+        )
           return
         olderLoadFailed = true
         olderFailureAt = Date.now()

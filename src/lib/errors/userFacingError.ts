@@ -1,3 +1,4 @@
+import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
   AuthRequiredError,
@@ -157,6 +158,22 @@ function isTimeout(error: unknown): boolean {
   )
 }
 
+/**
+ * True when an async query or fetch was cancelled rather than failing:
+ * TanStack Query's CancelledError (e.g. an overlapping invalidation or
+ * cancelQueries) or an AbortError from an AbortSignal.
+ */
+export function isRequestCancelledError(error: unknown, depth = 0): boolean {
+  if (depth > 4) return false
+  if (isCancelledError(error)) return true
+  if (error instanceof DOMException && error.name === "AbortError") return true
+  if (error instanceof Error && error.name === "AbortError") return true
+  if (error instanceof Error && error.cause !== undefined) {
+    return isRequestCancelledError(error.cause, depth + 1)
+  }
+  return false
+}
+
 type Verdict = Omit<
   UserFacingError,
   "code" | "status" | "referenceId" | "technical"
@@ -222,6 +239,7 @@ export function toUserFacingError(
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
+    code === "conversation_feed_invalid" ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -993,6 +1011,32 @@ function classify(
       action: "fix_input",
       retryable: false,
       reportable: false,
+    }
+  }
+  if (code === "conversation_feed_invalid") {
+    return {
+      title: t(msg("Chat history is out of date")),
+      message: t(
+        msg(
+          "This page of chat history is out of date. Try again to refresh from the latest messages."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "conversation_feed_unavailable") {
+    return {
+      title: t(msg("Couldn't load chat history")),
+      message: t(
+        msg(
+          "Chat history couldn't be reached right now. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
     }
   }
   if (code === "workspace_access_revoked" || status === 403) {
