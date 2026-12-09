@@ -135,12 +135,11 @@ function quoteCmdToken(value) {
   if (/[\r\n\0]/.test(text)) {
     throw new Error("Command arguments may not contain control characters.");
   }
-  // Escape backslashes preceding quotes and quotes per Windows CommandLineToArgvW,
-  // and double `%` so cmd.exe / batch parsing preserves literal percent signs.
-  const escaped = text
-    .replace(/(\\*)"/g, "$1$1\\\"")
-    .replace(/(\\+)$/, "$1$1")
-    .replace(/%/g, "%%");
+  if (text.includes("%")) {
+    throw new Error("Command arguments may not contain '%'.");
+  }
+  // Escape backslashes preceding quotes and quotes per Windows CommandLineToArgvW.
+  const escaped = text.replace(/(\\*)"/g, "$1$1\\\"").replace(/(\\+)$/, "$1$1");
   return `"${escaped}"`;
 }
 

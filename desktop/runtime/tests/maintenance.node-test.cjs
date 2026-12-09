@@ -284,18 +284,16 @@ test("resolveCommandInvocation quotes Windows .cmd/.bat shims and arguments with
   assert.equal(invoked.options.windowsVerbatimArguments, true);
   assert.equal(invoked.options.windowsHide, true);
 
-  // Doubles % so cmd.exe preserves literal percent signs across executable and arguments, and rejects control chars.
-  const percentCmd = "C:\\Users\\A%TEMP%B\\npm\\npm.cmd";
-  const percentPrefix = "C:\\Users\\A%PATH%B\\npm";
-  const percentInvoked = resolveCommandInvocation(
-    percentCmd,
-    ["--prefix", percentPrefix],
-    "win32",
-    { ComSpec: "cmd.exe" },
-  );
-  assert.equal(
-    percentInvoked.args[3],
-    '""C:\\Users\\A%%TEMP%%B\\npm\\npm.cmd" "--prefix" "C:\\Users\\A%%PATH%%B\\npm""',
+  // Rejects % and control characters before invoking cmd.exe /c.
+  assert.throws(
+    () =>
+      resolveCommandInvocation(
+        "C:\\Users\\A%TEMP%B\\npm\\npm.cmd",
+        ["--prefix", "C:\\Users\\A%PATH%B\\npm"],
+        "win32",
+        { ComSpec: "cmd.exe" },
+      ),
+    /%/,
   );
   assert.throws(
     () => resolveCommandInvocation(npmCmd, ["ok\r\nevil"], "win32", {}),

@@ -385,7 +385,7 @@ test("BrowserCompanionBridge fails on Windows registry write errors and preserve
   const realProfile = path.join(realBase, "profile-junction");
   fs.mkdirSync(realProfile, { recursive: true });
   const linkBase = path.join(root, "link-base");
-  fs.symlinkSync(realBase, linkBase, "dir");
+  fs.symlinkSync(realBase, linkBase, "junction");
   const aliasProfile = path.join(linkBase, "profile-junction");
   const bridgeJunction = new BrowserCompanionBridge({
     runtime: makeRuntime(aliasProfile),
