@@ -93,16 +93,26 @@ export default function BrowserSurface() {
   const [isCompactViewport, setIsCompactViewport] = createSignal(
     typeof window !== "undefined" && window.innerWidth < 768
   )
-  // Latch compact shell mode while a live viewSession is mounted so resizing
-  // or rotating across 768px never unmounts the iframe or replays a single-use
-  // view ticket.
+  // Latch compact shell mode and mobile flag while a live viewSession is
+  // mounted so resizing across 768px or a background flag refresh never
+  // unmounts the iframe or replays a single-use view ticket.
   const [sessionCompactViewport, setSessionCompactViewport] = createSignal(
     typeof window !== "undefined" && window.innerWidth < 768
   )
+  const [sessionMobileCloudBrowser, setSessionMobileCloudBrowser] =
+    createSignal(untrack(mobileCloudBrowserEnabled))
   const [isKeyboardOpen, setIsKeyboardOpen] = createSignal(
     typeof document !== "undefined" && softKeyboardOpen()
   )
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
+  createEffect(
+    () => ({ enabled: mobileCloudBrowserEnabled(), active: !!viewSession() }),
+    ({ enabled, active }) => {
+      if (!active) {
+        setSessionMobileCloudBrowser(enabled)
+      }
+    }
+  )
   const [tabs, setTabs] = createSignal<BrowserTab[]>([])
   const [selectedTabID, setSelectedTabID] = createSignal("")
   const [knownTabIDs, setKnownTabIDs] = createSignal(new Set<string>())
@@ -150,7 +160,7 @@ export default function BrowserSurface() {
     return isDesktopBrowserSession(viewSession())
   }
   const mobileCloudMode = () =>
-    mobileCloudBrowserEnabled() &&
+    sessionMobileCloudBrowser() &&
     sessionCompactViewport() &&
     !localComputer() &&
     (!viewSession() || isDesktop())
@@ -253,6 +263,7 @@ export default function BrowserSurface() {
     setMobilePanMode(false)
     if (!current) {
       setSessionCompactViewport(untrack(isCompactViewport))
+      setSessionMobileCloudBrowser(untrack(mobileCloudBrowserEnabled))
     }
     return () => clearTimeout(viewFrameStallTimer)
   })
@@ -680,15 +691,18 @@ export default function BrowserSurface() {
   })
 
   // Pin the mobile query flag per mounted viewSession via untrack so crossing
-  // the compact viewport breakpoint does not mutate iframe src and replay a
-  // single-use view ticket.
+  // the compact viewport breakpoint or toggling the flag mid-session does not
+  // mutate iframe src and replay a single-use view ticket.
   const viewURL = (value: BrowserSession) =>
     browserViewURL(value.viewUrl, {
       mobile: untrack(
-        () => mobileCloudBrowserEnabled() && sessionCompactViewport()
+        () => sessionMobileCloudBrowser() && sessionCompactViewport()
       ),
     })
 
+  // Desktop sessions serve Ditto's embedded noVNC viewer directly from the
+  // Ditto API origin (unlike Browserbase sessions), so the viewURL origin is
+  // the iframe's actual document origin for postMessage controls.
   const postDesktopControl = (payload: Record<string, unknown>) => {
     const frame = liveViewFrame()
     const current = viewSession()

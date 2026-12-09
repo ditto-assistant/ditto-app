@@ -21,10 +21,15 @@ import {
 import { closeBrowser } from "@/hooks/useHomeScreen"
 
 const [minimizedSig, setMinimizedSig] = createSignal(false)
+const [mobileFlagSig, setMobileFlagSig] = createSignal(false)
 const flagState = vi.hoisted(() => ({
   mobileCloudBrowser: false,
   localComputers: false,
 }))
+const setMobileCloudFlag = (enabled: boolean) => {
+  flagState.mobileCloudBrowser = enabled
+  setMobileFlagSig(enabled)
+}
 const requestedSessionState = vi.hoisted(() => ({
   current: undefined as BrowserSession | undefined,
   fresh: false,
@@ -47,7 +52,9 @@ vi.mock("@/components/ui/button", () => ({
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (flag: string) => () => {
-    if (flag === "mobile_cloud_browser") return flagState.mobileCloudBrowser
+    if (flag === "mobile_cloud_browser") {
+      return mobileFlagSig() || flagState.mobileCloudBrowser
+    }
     if (flag === "local_computers") return flagState.localComputers
     return false
   },
@@ -150,6 +157,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   flagState.mobileCloudBrowser = false
+  setMobileFlagSig(false)
   flagState.localComputers = false
   requestedSessionState.current = undefined
   requestedSessionState.fresh = false
@@ -572,5 +580,134 @@ describe("MobileCloudBrowser tap-to-act, approval gating, zoomable stream, and h
     window.dispatchEvent(new Event("resize"))
     expect(document.querySelector("iframe")).toBe(mountedIframe)
     expect(mountedIframe.getAttribute("src")).toBe(initialSrc)
+  })
+
+  it("clears buffered password text when clearing selected input, retains non-sensitive text on error, locks tabs while busy, and latches the mobile flag per session", async () => {
+    setViewportWidth(390)
+    setMobileCloudFlag(true)
+    requestedSessionState.current = sampleDesktopSession
+    requestedSessionState.fresh = true
+    const twoTabSnap: DesktopBrowserSnapshot = {
+      ...sampleSnapshot,
+      tabs: [
+        {
+          id: "tab-1",
+          url: "https://shop.example/cart",
+          title: "Shop Cart",
+          active: true,
+        },
+        {
+          id: "tab-2",
+          url: "https://shop.example/help",
+          title: "Help Center",
+          active: false,
+        },
+      ],
+    }
+    vi.mocked(getBrowserSnapshot).mockResolvedValue(twoTabSnap)
+
+    const firstRender = render(() => <BrowserSurface />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mobile-reader-tab-controls")).toBeTruthy()
+    })
+
+    // 1. Typing into a sensitive field then clearing the target clears typeText
+    // so switching back to type="text" never exposes the buffered password.
+    fireEvent.click(screen.getByTestId("mobile-reader-tab-controls"))
+    await waitFor(() => {
+      expect(screen.getByTestId("mobile-element-chip-e3")).toBeTruthy()
+    })
+    fireEvent.click(screen.getByTestId("mobile-element-chip-e3"))
+    const typeInput = screen.getByLabelText(
+      "Type into cloud browser"
+    ) as HTMLInputElement
+    await waitFor(() => {
+      expect(typeInput.type).toBe("password")
+    })
+    fireEvent.input(typeInput, { target: { value: "secret-before-clear" } })
+    fireEvent.click(screen.getByLabelText("Clear selected input"))
+    await waitFor(() => {
+      expect(typeInput.type).toBe("text")
+      expect(typeInput.value).toBe("")
+    })
+
+    // 2. Non-sensitive send failure preserves typed text for retry, while a
+    // sensitive send failure still clears the input immediately.
+    const sendButton = screen.getByLabelText(
+      "Send text to browser"
+    ) as HTMLButtonElement
+    fireEvent.click(screen.getByTestId("mobile-element-chip-e1"))
+    flush()
+    fireEvent.input(typeInput, { target: { value: "SAVE20" } })
+    flush()
+    await waitFor(() => {
+      expect(sendButton.disabled).toBe(false)
+    })
+    vi.mocked(executeBrowserAction).mockRejectedValueOnce(new Error("boom"))
+    fireEvent.click(sendButton)
+    await waitFor(() => {
+      expect(screen.getByText(/Could not complete that action/i)).toBeTruthy()
+    })
+    expect(typeInput.value).toBe("SAVE20")
+
+    fireEvent.click(screen.getByTestId("mobile-element-chip-e3"))
+    flush()
+    fireEvent.input(typeInput, { target: { value: "sensitive-fail" } })
+    flush()
+    await waitFor(() => {
+      expect(sendButton.disabled).toBe(false)
+    })
+    vi.mocked(executeBrowserAction).mockRejectedValueOnce(new Error("boom"))
+    fireEvent.click(sendButton)
+    await waitFor(() => {
+      expect(typeInput.value).toBe("")
+    })
+
+    // 3. Tab buttons are disabled while an action is in flight.
+    let resolveAction:
+      | ((v: { status: "succeeded"; snapshot: DesktopBrowserSnapshot }) => void)
+      | undefined
+    vi.mocked(executeBrowserAction).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAction = resolve
+        })
+    )
+    fireEvent.click(screen.getByLabelText("Open tabs (2)"))
+    flush()
+    const tab2Button = screen.getByRole("tab", {
+      name: "Help Center",
+    }) as HTMLButtonElement
+    expect(tab2Button.disabled).toBe(false)
+    fireEvent.click(screen.getByLabelText("Reload page"))
+    await waitFor(() => {
+      expect(tab2Button.disabled).toBe(true)
+    })
+    resolveAction?.({ status: "succeeded", snapshot: twoTabSnap })
+    await waitFor(() => {
+      expect(tab2Button.disabled).toBe(false)
+    })
+
+    // 4. Toggling FLAG_MOBILE_CLOUD_BROWSER while a compact session is active
+    // must keep the existing iframe mounted without replaying the ticket, while
+    // a later session uses the updated flag.
+    const activeIframe = document.querySelector("iframe") as HTMLIFrameElement
+    const activeSrc = activeIframe.getAttribute("src")
+    setMobileCloudFlag(false)
+    flush()
+    expect(document.querySelector("iframe")).toBe(activeIframe)
+    expect(activeIframe.getAttribute("src")).toBe(activeSrc)
+    expect(screen.getByTestId("mobile-cloud-browser")).toBeTruthy()
+    firstRender.unmount()
+
+    // Next session after flag turned off opens the legacy floating shell.
+    requestedSessionState.current = sampleDesktopSession
+    requestedSessionState.fresh = true
+    render(() => <BrowserSurface />)
+    await waitFor(() => {
+      expect(document.querySelector("iframe")).toBeTruthy()
+    })
+    expect(screen.queryByTestId("mobile-cloud-browser")).toBeNull()
   })
 })

@@ -5,6 +5,7 @@ import {
   createSignal,
   For,
   Show,
+  untrack,
   type Accessor,
 } from "solid-js"
 import {
@@ -182,6 +183,9 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
   let snapshotSeq = 0
 
   const clearSnapshotScopedState = () => {
+    if (untrack(selectedInput)?.isSensitive) {
+      setTypeText("")
+    }
     setPendingConfirm(undefined)
     setSelectedInput(undefined)
     setExpandedSelectRef("")
@@ -250,8 +254,9 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
   const runAction = async (
     request: DesktopBrowserActionRequest,
     feedbackLabel?: string
-  ) => {
-    if (actionBusy()) return
+  ): Promise<boolean> => {
+    if (actionBusy()) return false
+    const requestedTabID = props.selectedTabID()
     setActionBusy(true)
     setActionFeedback("")
     try {
@@ -262,7 +267,7 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
           setActionFeedback(
             "That action needs your confirmation, but the approval request could not be loaded. Try again or use Live View."
           )
-          return
+          return false
         }
         setPendingConfirm({
           token: result.confirmationToken,
@@ -273,24 +278,25 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
               "This action requires your confirmation before running.",
           },
         })
-        return
+        return true
       }
       setPendingConfirm(undefined)
-      if (result.snapshot) {
+      if (result.snapshot && props.selectedTabID() === requestedTabID) {
         snapshotSeq += 1
         setSnapshotLoading(false)
-        setSelectedInput(undefined)
-        setExpandedSelectRef("")
+        clearSnapshotScopedState()
         setSnapshot(result.snapshot)
         setSnapshotError("")
       }
       if (feedbackLabel) {
         setActionFeedback(feedbackLabel)
       }
+      return true
     } catch {
       setActionFeedback(
         "Could not complete that action. Try again or use Live View."
       )
+      return false
     } finally {
       setActionBusy(false)
     }
@@ -355,9 +361,11 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
     const text = typeText()
     if (!text) return
     const target = selectedInput()
-    // Clear immediately so sensitive inputs never linger in component state.
-    setTypeText("")
-    await runAction(
+    if (target?.isSensitive) {
+      // Clear immediately so sensitive inputs never linger in component state.
+      setTypeText("")
+    }
+    const ok = await runAction(
       {
         action: "type",
         ref: target?.ref,
@@ -372,6 +380,9 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
           ? `Typed into ${target.label || "field"}`
           : "Sent text to page"
     )
+    if (ok && !target?.isSensitive) {
+      setTypeText("")
+    }
   }
 
   const openUrlEditor = () => {
@@ -635,7 +646,7 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
                     ? "true"
                     : "false"
                 }
-                disabled={props.switchingTab()}
+                disabled={props.switchingTab() || actionBusy()}
                 class={[
                   "max-w-48 shrink-0 truncate rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
                   tab.id === props.selectedTabID() || tab.active
@@ -1221,7 +1232,10 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
                     type="button"
                     aria-label="Clear selected input"
                     class="p-0.5 text-muted-foreground"
-                    onClick={() => setSelectedInput(undefined)}
+                    onClick={() => {
+                      setSelectedInput(undefined)
+                      setTypeText("")
+                    }}
                   >
                     <X size={13} />
                   </button>
