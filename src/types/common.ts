@@ -41,6 +41,10 @@ export const SubjectSchema = z.object({
   // True while the subject exists but its graph edges haven't been built yet —
   // it is still "ingesting" into the atlas. Absent/false once edges are built.
   pending: z.boolean().optional(),
+  // The viewer's own mark on a subject the response still includes: "hidden"
+  // (shown because the list asked for hidden subjects) or "locked" (shown
+  // because this tab is unlocked). Absent for ordinary subjects.
+  privacy: z.enum(["hidden", "locked"]).optional(),
 })
 
 export type Subject = z.infer<typeof SubjectSchema>
