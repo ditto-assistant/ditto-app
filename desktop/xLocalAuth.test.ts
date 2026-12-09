@@ -431,6 +431,23 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
         "42"
       )
     ).toBeNull()
+    expect(
+      parseXProfileLookup(
+        {
+          users: [
+            { user_id: "41", screen_name: "b" },
+            { user_id: "42", screen_name: "a" },
+          ],
+        },
+        null
+      )
+    ).toBeNull()
+    expect(
+      parseXProfileLookup(
+        { users: [{ user_id: "42", screen_name: "a" }] },
+        null
+      )
+    ).toMatchObject({ id: "42", username: "a" })
     expect(parseXProfileLookup([], "42")).toBeNull()
     expect(parseXProfileLookup({ screen_name: "" }, "42")).toBeNull()
   })

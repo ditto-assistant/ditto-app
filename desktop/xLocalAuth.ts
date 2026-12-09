@@ -261,14 +261,17 @@ export function parseXProfileLookup(
       (u): u is Record<string, unknown> =>
         !!u && typeof u === "object" && !Array.isArray(u)
     )
-    const match =
-      (twidUserId
-        ? users.find(
-            (u) =>
-              idString(u.user_id) === twidUserId ||
-              idString(u.id_str) === twidUserId
-          )
-        : undefined) ?? (twidUserId ? undefined : users[0])
+    // Without twid, only an unambiguous single-account list identifies the
+    // signed-in user; never guess between several.
+    const match = twidUserId
+      ? users.find(
+          (u) =>
+            idString(u.user_id) === twidUserId ||
+            idString(u.id_str) === twidUserId
+        )
+      : users.length === 1
+        ? users[0]
+        : undefined
     if (!match) return null
     record = match
   }
