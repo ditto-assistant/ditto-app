@@ -1,14 +1,21 @@
 import { createSignal, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
-import { getArtifactKindLabel, isAudioArtifact } from "@/lib/artifactTypes"
+import {
+  artifactActionCapabilities,
+  getArtifactKindLabel,
+  isAudioArtifact,
+  isHtmlWrappedArtifact,
+} from "@/lib/artifactTypes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
@@ -18,6 +25,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  isExpiredStorageDownloadError,
+  saveRemoteFile,
+} from "@/lib/artifactFileDownload"
+import {
+  isRefreshableStorageURL,
+  refreshStorageURL,
+} from "@/api/storageRefresh"
 import { track } from "@/lib/analytics"
 import { msg, useT } from "@/i18n"
 
@@ -72,6 +87,7 @@ export default function FileRowMenu(props: {
 }) {
   const t = useT()
   const activeGraph = useActiveGraphState()
+  const linkRefreshEnabled = useCachedFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const fileDownload = useArtifactFileDownload({ entry: "file_row_menu" })
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
@@ -83,20 +99,57 @@ export default function FileRowMenu(props: {
   const isAudio = (): boolean => isAudioArtifact(props.artifact)
   const canDownloadAudio = (): boolean =>
     isAudio() && activeGraph().canAdminister === true
+  // List projections omit content, so a stored .html.md wrapper is recognized
+  // from its path and storage key instead.
+  const isStoredHtmlWrapperRow = (): boolean =>
+    /\.html?\.md$/i.test(props.artifact.path || "") &&
+    Boolean(props.artifact.storageKey)
+  const useAuthenticatedDownload = (): boolean =>
+    linkRefreshEnabled() &&
+    !isAudio() &&
+    (artifactActionCapabilities(props.artifact).canDownloadFile ||
+      isHtmlWrappedArtifact(props.artifact, props.artifact.content ?? "") ||
+      isStoredHtmlWrapperRow())
   const downloadURL = (): string =>
     isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>
-    canDownloadAudio() || Boolean(downloadURL())
+    canDownloadAudio() || useAuthenticatedDownload() || Boolean(downloadURL())
 
   const handleDownload = (): void => {
-    if (canDownloadAudio()) {
+    if (canDownloadAudio() || useAuthenticatedDownload()) {
       void fileDownload.download(props.artifact)
       return
     }
     const url = downloadURL()
     if (!url) return
     track("files", { action: "download" })
+    if (linkRefreshEnabled() && isRefreshableStorageURL(url)) {
+      void saveWithLinkRefresh(url)
+      return
+    }
     window.open(url, "_blank", "noopener,noreferrer")
+  }
+
+  // Legacy rows with no storage key still carry a presigned URL. Save it, and
+  // retry once with a refreshed URL when the signature has expired.
+  const saveWithLinkRefresh = async (url: string): Promise<void> => {
+    const filename =
+      props.artifact.originalFilename ||
+      props.artifact.path?.split("/").pop() ||
+      props.artifact.title ||
+      "file"
+    try {
+      try {
+        await saveRemoteFile(url, filename)
+      } catch (primaryError) {
+        if (!isExpiredStorageDownloadError(primaryError)) throw primaryError
+        const refreshed = await refreshStorageURL(url)
+        await saveRemoteFile(refreshed.url, filename)
+      }
+    } catch (error) {
+      console.error("Failed to download file:", error)
+      toast.error(t(msg("Failed to download file")))
+    }
   }
 
   const copyPath = async (): Promise<void> => {
