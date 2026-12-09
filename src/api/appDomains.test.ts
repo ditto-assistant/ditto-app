@@ -123,6 +123,14 @@ describe("appDomainsPath", () => {
       "agent/1",
       "art-123",
     ])
+    expect(appDomainsQueryKey({ ...artifactTarget, agentId: "   " })).toEqual([
+      "app-domains",
+      "artifact",
+      "u1",
+      "app_x_u1",
+      "main",
+      "art-123",
+    ])
   })
 })
 

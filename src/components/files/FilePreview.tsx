@@ -307,18 +307,6 @@ export default function FilePreview(props: {
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const appCustomDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
   const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
-  const canManageArtifactDomains = createMemo(() => {
-    const file = artifact()
-    const uid = authUser()?.uid
-    const kg = activeKgID()
-    if (!file || !uid || kg === undefined) return false
-    if (!writableActiveGraphTarget(activeGraph())) return false
-    if (!appCustomDomainsEnabled() || !unifiedSitePublishingEnabled()) {
-      return false
-    }
-    const kind = displayKind()
-    return kind === "html" || kind === "markdown"
-  })
   const allAgentIds = () => sessions().map((session) => session.id)
 
   const readQuery = useAgentArtifactRead(
@@ -367,6 +355,18 @@ export default function FilePreview(props: {
       return "markdown" as const
     }
     return detected
+  })
+  const canManageArtifactDomains = createMemo(() => {
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return false
+    if (!writableActiveGraphTarget(activeGraph())) return false
+    if (!appCustomDomainsEnabled() || !unifiedSitePublishingEnabled()) {
+      return false
+    }
+    const kind = displayKind()
+    return kind === "html" || kind === "markdown"
   })
   const isPlainText = createMemo(() => {
     const current = artifact()

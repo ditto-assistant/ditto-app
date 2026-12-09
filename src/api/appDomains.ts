@@ -97,16 +97,21 @@ export interface ArtifactAppDomainTarget {
 /** Identifies one published Site (app project) or Artifact under the unified domain model. */
 export type AppDomainTarget = SiteAppDomainTarget | ArtifactAppDomainTarget
 
+function normalizedArtifactAgentId(agentId?: string): string {
+  const trimmed = agentId?.trim()
+  return trimmed ? trimmed : "main"
+}
+
 export function appDomainTargetKey(target: AppDomainTarget): string {
   if (target.kind === "artifact") {
-    return `artifact:${target.userId}:${target.kgID}:${target.agentId ?? "main"}:${target.artifactId}`
+    return `artifact:${target.userId}:${target.kgID}:${normalizedArtifactAgentId(target.agentId)}:${target.artifactId}`
   }
   return `site:${target.userId}:${target.kgID}:${target.projectDir}`
 }
 
 export function appDomainsPath(target: AppDomainTarget, suffix = ""): string {
   if (target.kind === "artifact") {
-    const agent = encodeURIComponent(target.agentId || "main")
+    const agent = encodeURIComponent(normalizedArtifactAgentId(target.agentId))
     return `/api/v2/users/${encodeURIComponent(target.userId)}/artifacts/${encodeURIComponent(target.artifactId)}/domains${suffix}?kg=${encodeURIComponent(target.kgID)}&agentId=${agent}`
   }
   return `/api/v2/users/${encodeURIComponent(target.userId)}/agent/apps/${encodeURIComponent(target.projectDir)}/domains${suffix}?kg=${encodeURIComponent(target.kgID)}`
@@ -119,7 +124,7 @@ export function appDomainsQueryKey(target: AppDomainTarget) {
       "artifact",
       target.userId,
       target.kgID,
-      target.agentId ?? "main",
+      normalizedArtifactAgentId(target.agentId),
       target.artifactId,
     ] as const
   }

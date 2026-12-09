@@ -1,6 +1,7 @@
 import "./Code.css"
 import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
+import { FLAG_UNIFIED_SITE_PUBLISHING } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
   useActiveGraphState,
@@ -11,6 +12,7 @@ import {
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { requestCode } from "@/hooks/useHomeScreen"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
@@ -63,6 +65,7 @@ export function TaskBarFrame(props: {
   children?: JSX.Element
 }): JSX.Element {
   const t = useT()
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
   const projects = useProjects()
   const project = createMemo(() => {
     const id = props.job?.projectId
@@ -98,7 +101,11 @@ export function TaskBarFrame(props: {
                   data-testid="code-task-status"
                 >
                   <span>
-                    {t(effectiveTaskStatusLabel(job(), TASK_STATUS_LABEL))}
+                    {t(
+                      unifiedSitePublishingEnabled()
+                        ? effectiveTaskStatusLabel(job(), TASK_STATUS_LABEL)
+                        : TASK_STATUS_LABEL[job().status]
+                    )}
                   </span>
                   {props.meta}
                 </span>
@@ -167,6 +174,7 @@ function shortTaskModel(raw: string | undefined): string {
  */
 export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   const t = useT()
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
   const { user } = useAuth()
   const graph = useActiveGraphState()
   const list = useCodeTaskList()
@@ -255,7 +263,9 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
         <Show when={job()}>
           {(current) => (
             <>
-              <JobPublishStatus job={current()} />
+              <Show when={unifiedSitePublishingEnabled()}>
+                <JobPublishStatus job={current()} />
+              </Show>
               <TaskRecoveryStatus
                 job={current()}
                 canMutate={!!writableActiveGraphTarget(graph())}
