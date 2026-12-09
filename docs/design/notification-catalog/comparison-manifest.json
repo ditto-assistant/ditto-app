@@ -129,24 +129,6 @@
       "height": 844
     },
     {
-      "caption": "Installed version with release notes.",
-      "group": "updates",
-      "id": "update-completed",
-      "source": "src/components/UpdateNotification.tsx",
-      "title": "Update installed",
-      "image": "comparison/update-completed.png?v=2026-10-14T010824851009+0000",
-      "height": 844
-    },
-    {
-      "caption": "Both production update entries in the bell drawer: Update now and release notes.",
-      "group": "updates",
-      "id": "history-updates",
-      "source": "src/components/UpdateNotification.tsx",
-      "title": "Available and installed updates in history",
-      "image": "comparison/history-updates.png?v=2026-10-14T010824851009+0000",
-      "height": 844
-    },
-    {
       "caption": "The real update entry and disabled activation action in notification history.",
       "group": "updates",
       "id": "history-update-applying",
