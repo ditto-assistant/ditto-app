@@ -6329,18 +6329,25 @@ export default function SendMessage(props: SendMessageProps) {
             )
           )
         : []
-      const flagFilteredSubmittedMentions = spaceMentionsEnabled()
+      const spaceMentionsAllowed =
+        spaceMentionsEnabled() &&
+        mentionAllowedByPolicy({ kind: "space", id: "" }, mentionPolicy())
+      const flagFilteredSubmittedMentions = spaceMentionsAllowed
         ? submittedMentions
         : submittedMentions.filter((m) => m.mention.type !== "space")
+      const hasActiveSubmittedSpaceMention = activeComposerContextMentions(
+        submittedMessageText,
+        flagFilteredSubmittedMentions
+      ).some((m) => m.mention.type === "space")
       const agentCatalogReady =
         !agentMentionsEnabled() ||
         (mentionAgents.status !== "pending" && mentionAgents.status !== "error")
       const rehydratedSpaceMentions =
-        spaceMentionsEnabled() &&
+        spaceMentionsAllowed &&
         agentCatalogReady &&
         !codeChromeActive() &&
         !temporaryComposerActive() &&
-        !flagFilteredSubmittedMentions.some((m) => m.mention.type === "space")
+        !hasActiveSubmittedSpaceMention
           ? rehydrateSpaceMentions(
               submittedMessageText,
               cachedAccessibleSpaces(),

@@ -21,7 +21,11 @@ export const spaceMentionToken = (alias: string) => {
     .trim()
     .replace(/^@+/, "")
     .split("/")
-    .map((segment) => mentionTokenSlug(segment))
+    .map((segment) =>
+      mentionTokenSlug(segment)
+        .replace(/\.{2,}/g, "-")
+        .replace(/^[.-]+|[.-]+$/g, "")
+    )
     .filter(Boolean)
     .join("/")
   return `@space:${normalized || "main"}`

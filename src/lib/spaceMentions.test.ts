@@ -225,6 +225,7 @@ describe("spaceMentions", () => {
     expect(spaceMentionToken("CRM (prod) / Ops & Sales")).toBe(
       "@space:crm-prod/ops-sales"
     )
+    expect(spaceMentionToken("CRM. / A..B")).toBe("@space:crm/a-b")
   })
 
   it("fails closed on unresolved or missing-company active spaces and deduplicates duplicate aliases", () => {
@@ -270,6 +271,7 @@ describe("spaceMentions", () => {
     expect(
       removeSpaceMentionFromText("Check @crm, then loop back", "@crm")
     ).toBe("Check, then loop back")
+    expect(removeSpaceMentionFromText("note @crm.", "@crm")).toBe("note.")
     expect(removeSpaceMentionFromText("note  a  b @crm", "@crm")).toBe(
       "note  a  b"
     )
@@ -288,13 +290,32 @@ describe("spaceMentions", () => {
     )
     expect(unresolvedChip.canWrite).toBeNull()
 
-    // Dotted or hyphenated suffixes do not match a shorter space handle.
+    // Dotted or hyphenated suffixes do not match a shorter space handle,
+    // while a sentence-ending period still resolves @crm cleanly.
     expect(
       rehydrateSpaceMentions(
         "Ask @crm-bot and @crm.ops for status",
         sampleGraphs,
         { kgID: "", mode: "personal" },
         new Set()
+      )
+    ).toEqual([])
+    expect(
+      rehydrateSpaceMentions(
+        "Check leads in @crm.",
+        sampleGraphs,
+        { kgID: "", mode: "personal" },
+        new Set()
+      )
+    ).toHaveLength(1)
+
+    // Multi-word agent name collision (@CRM Helper) does not mis-resolve @CRM as a space.
+    expect(
+      rehydrateSpaceMentions(
+        "Ask @CRM Helper to summarize",
+        sampleGraphs,
+        { kgID: "", mode: "personal" },
+        new Set(["crm helper"])
       )
     ).toEqual([])
 

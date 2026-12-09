@@ -172,7 +172,7 @@ export function removeSpaceMentionFromText(
   if (!displayToken || !message.includes(displayToken)) return message
   const escaped = displayToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const tokenRe = new RegExp(
-    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._:/-])`,
+    `(^|[^\\w.-])(${escaped})(?=$|[^A-Za-z0-9._:/-]|\\.(?![A-Za-z0-9_-]))`,
     "g"
   )
   let result = ""
@@ -248,13 +248,39 @@ export function rehydrateSpaceMentions(
     // character (such as a dotted suffix like @crm.bot) after the matched handle.
     const matchEnd = (match.index ?? 0) + match[0].length
     const nextChar = message[matchEnd] ?? ""
-    if (nextChar && /[A-Za-z0-9._:/-]/.test(nextChar)) continue
+    const nextNextChar = message[matchEnd + 1] ?? ""
+    if (
+      nextChar &&
+      (/[A-Za-z0-9_:/-]/.test(nextChar) ||
+        (nextChar === "." && /[A-Za-z0-9_-]/.test(nextNextChar)))
+    ) {
+      continue
+    }
     const norm = normalizeHandle(rawHandle)
     if (!norm) continue
-    if (!norm.includes("/") && agentAndUserNames.has(norm)) {
-      // Skip only the colliding handle so an unrelated space mention in the
-      // same message is preserved; the colliding handle remains plain text.
-      continue
+    if (!norm.includes("/")) {
+      const handleStart = matchEnd - rawHandle.length
+      const restLower = message.slice(handleStart).toLowerCase()
+      let collidesWithAgentOrUser = agentAndUserNames.has(norm)
+      if (!collidesWithAgentOrUser) {
+        for (const candidate of agentAndUserNames) {
+          if (
+            candidate.startsWith(`${norm} `) &&
+            restLower.startsWith(candidate)
+          ) {
+            const afterCandidate = restLower[candidate.length] ?? ""
+            if (!afterCandidate || !/[a-z0-9_-]/.test(afterCandidate)) {
+              collidesWithAgentOrUser = true
+              break
+            }
+          }
+        }
+      }
+      if (collidesWithAgentOrUser) {
+        // Skip only the colliding handle so an unrelated space mention in the
+        // same message is preserved; the colliding handle remains plain text.
+        continue
+      }
     }
 
     const tier1 = readable.filter((g) => {
