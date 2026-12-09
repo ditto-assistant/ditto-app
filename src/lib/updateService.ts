@@ -4,6 +4,7 @@ import {
   flushRegisteredDrafts,
   hasUnflushedDrafts,
 } from "@/lib/draftFlushRegistry"
+import { hasAutoUpdateBlocker } from "@/lib/updateAutoApplyRegistry"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 import { activateWorker } from "@/lib/pwaActivation"
 import { isNativePlatform } from "@/lib/platform"
@@ -41,6 +42,16 @@ const CONFIG = {
   // reloads anyway. A requested update has no per-worker deadline: its
   // ACTIVATION_TIMEOUT_MS covers the whole attempt (see activateWorker).
   RECOVERY_ACTIVATION_MS: 10_000,
+  // Minimum time the page must have been hidden before a return to visible
+  // may silently apply a waiting service worker. Keeps quick tab switches,
+  // demos, and OAuth popups undisturbed.
+  AUTO_APPLY_MIN_HIDDEN_MS: 2 * 60 * 1000,
+  // Bounded wait for a silent resume activation; if the waiting worker does
+  // not take over promptly, abort cleanly and stay on the current build.
+  AUTO_APPLY_ACTIVATION_MS: 5_000,
+  // Per-version cooldown in sessionStorage so a silent resume activation can
+  // never turn into a reload loop if the same version comes back.
+  AUTO_APPLY_COOLDOWN_MS: 10 * 60 * 1000,
 }
 
 /**
@@ -49,6 +60,54 @@ const CONFIG = {
  */
 const RECOVERY_GUARD_KEY = "ditto:swRecoveryActivations"
 const MAX_RECOVERY_ACTIVATIONS = 2
+const AUTO_APPLY_GUARD_KEY = "ditto:swAutoApplyLast"
+
+const isAutoApplyCooledDown = (): boolean => {
+  try {
+    const raw = sessionStorage.getItem(AUTO_APPLY_GUARD_KEY)
+    if (!raw) return false
+    const parsed = JSON.parse(raw) as { version?: unknown; at?: unknown }
+    return (
+      parsed.version === appVersion &&
+      typeof parsed.at === "number" &&
+      Date.now() - parsed.at < CONFIG.AUTO_APPLY_COOLDOWN_MS
+    )
+  } catch {
+    // Without reliable sessionStorage we cannot enforce the reload-loop guard.
+    return true
+  }
+}
+
+const noteAutoApplyAttempt = (): void => {
+  try {
+    sessionStorage.setItem(
+      AUTO_APPLY_GUARD_KEY,
+      JSON.stringify({ version: appVersion, at: Date.now() })
+    )
+  } catch {
+    // Guard check above already refuses auto-apply when storage is unavailable.
+  }
+}
+
+const hasOpenDialogInDOM = (): boolean => {
+  if (typeof document === "undefined") return false
+  return Boolean(
+    document.querySelector(
+      '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]'
+    )
+  )
+}
+
+const hasFocusedEditableElement = (): boolean => {
+  if (typeof document === "undefined") return false
+  const active = document.activeElement
+  if (!active || !(active instanceof HTMLElement)) return false
+  if (active.tagName === "TEXTAREA" || active.tagName === "INPUT") return true
+  if (active.isContentEditable) return true
+  const contentEditable = active.getAttribute("contenteditable")
+  if (contentEditable === "" || contentEditable === "true") return true
+  return active.getAttribute("role") === "textbox"
+}
 
 const recoveryActivations = (): number => {
   try {
@@ -278,9 +337,10 @@ const checkForUpdatesWithRetry = (
  * a global that a page script could clobber.
  */
 let activateWaitingWorker:
-  | ((reason?: "consent" | "recovery") => void | Promise<void>)
+  | ((reason?: "consent" | "recovery" | "auto") => void | Promise<void>)
   | null = null
 let appBooted = false
+let autoApplying = false
 let bootWatchdog: ReturnType<typeof setTimeout> | undefined
 
 /**
@@ -358,7 +418,7 @@ const startBootWatchdog = () => {
   }, CONFIG.BOOT_WATCHDOG_MS)
 }
 
-type ActivationReason = "consent" | "recovery"
+type ActivationReason = "consent" | "recovery" | "auto"
 
 /**
  * A worker's state changes underneath any await, so read it through a call:
@@ -570,10 +630,58 @@ export const initUpdateService = () => {
         // this and never applied: every tab switch (a screen-shared demo is
         // little else) re-fetched sw.js and, after a deploy, started another
         // install.
+        //
+        // When the page returns after being hidden for at least
+        // AUTO_APPLY_MIN_HIDDEN_MS and a newer worker is already waiting,
+        // silently activate it if no user work would be interrupted.
         let lastVisibilityCheck = Date.now()
+        let hiddenAt: number | null =
+          document.visibilityState === "hidden" ? Date.now() : null
+
+        const tryAutoApplyOnResume = (hiddenDurationMs: number): boolean => {
+          if (!appBooted) return false
+          if (state.status !== "update-ready" || !state.needsRefresh)
+            return false
+          if (applying() || applyError() || autoApplying) return false
+          if (hiddenDurationMs < CONFIG.AUTO_APPLY_MIN_HIDDEN_MS) return false
+          if (hasUnflushedDrafts()) return false
+          if (hasAutoUpdateBlocker()) return false
+          if (hasOpenDialogInDOM()) return false
+          if (hasFocusedEditableElement()) return false
+          if (isAutoApplyCooledDown()) return false
+          const hasReadyWorker =
+            Boolean(registration.waiting) ||
+            Boolean(
+              registration.active && registration.active !== runningWorker
+            )
+          if (!hasReadyWorker) return false
+          if (!activateWaitingWorker) return false
+
+          autoApplying = true
+          const autoAttempt = ++activationAttempt
+          noteAutoApplyAttempt()
+          logger.info("Silently applying waiting update on safe resume")
+          void Promise.resolve(activateWaitingWorker("auto"))
+            .catch((error) => {
+              logger.warn("Silent resume update did not complete", error)
+              if (autoAttempt === activationAttempt) resumeAbandonedFetches()
+            })
+            .finally(() => {
+              autoApplying = false
+            })
+          return true
+        }
+
         const handleVisibilityChange = () => {
+          if (document.visibilityState === "hidden") {
+            if (hiddenAt === null) hiddenAt = Date.now()
+            return
+          }
           if (document.visibilityState !== "visible") return
           const now = Date.now()
+          const hiddenDuration = hiddenAt !== null ? now - hiddenAt : 0
+          hiddenAt = null
+          if (tryAutoApplyOnResume(hiddenDuration)) return
           if (now - lastVisibilityCheck < CONFIG.VISIBILITY_CHECK_INTERVAL_MS)
             return
           lastVisibilityCheck = now
@@ -604,14 +712,44 @@ export const initUpdateService = () => {
     // Make the update function globally available. In "prompt" mode this is
     // the ONLY thing that activates a waiting worker, so every call site is a
     // deliberate decision: the user pressed Update, a chunk error proved the
-    // running build is already broken, or the boot watchdog fired.
+    // running build is already broken, the boot watchdog fired, or the page
+    // silently applied an already-waiting worker on safe resume.
     activateWaitingWorker = async (reason: ActivationReason = "consent") => {
       logger.info("Applying update", reason)
-      safeLocalStorage.setItem("force-reload-lazy", "true")
       const attempt = activationAttempt
       const reloadIfCurrent = () => {
         if (attempt === activationAttempt) window.location.reload()
       }
+      const registration = workerRegistration
+      if (reason === "auto") {
+        if (!registration) return
+        const waiting = registration.waiting
+        if (waiting) {
+          await activateWorker(
+            waiting,
+            async () => {
+              waiting.postMessage({ type: "SKIP_WAITING" })
+              abandonOutgoingFetches(registration, waiting)
+            },
+            CONFIG.AUTO_APPLY_ACTIVATION_MS
+          )
+          safeLocalStorage.setItem("force-reload-lazy", "true")
+          reloadIfCurrent()
+          return
+        }
+        const active = registration.active
+        if (active && active !== runningWorker) {
+          await activateWorker(
+            active,
+            async () => {},
+            CONFIG.AUTO_APPLY_ACTIVATION_MS
+          )
+          safeLocalStorage.setItem("force-reload-lazy", "true")
+          reloadIfCurrent()
+        }
+        return
+      }
+      safeLocalStorage.setItem("force-reload-lazy", "true")
       // The running build is known to be stale, so "nothing to activate" is
       // not an answer: the page must end up on the current deploy.
       const mustLeave = reason === "recovery" || state.status === "outdated"
@@ -619,7 +757,6 @@ export const initUpdateService = () => {
       // applyUpdate. Recovery has no such timer, so it bounds each wait here.
       const workerTimeout =
         reason === "recovery" ? CONFIG.RECOVERY_ACTIVATION_MS : undefined
-      const registration = workerRegistration
       if (!registration) {
         // With no worker to take over (none waiting, or no service worker at
         // all), the network serves the current deploy, so a reload IS the
