@@ -257,6 +257,7 @@
     .chat-conversation-row
     > button:not(.thread-row-menu):hover,
   .chat-contact-artifacts > button:hover,
+  .chat-contact-workflow:hover,
   .chat-contact-group__toggle:hover,
   .chat-contact-linked-agents > button:hover {
     background: var(--app-control-hover);
@@ -1162,6 +1163,81 @@
 }
 .contact-resource-content {
   padding: 0 0 12px;
+}
+.chat-contact-workflows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-contact-workflow {
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 14px;
+  align-items: start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  text-decoration: none;
+}
+.chat-contact-workflow:active {
+  background: var(--app-control-hover);
+}
+.chat-contact-workflow:focus-visible {
+  outline: none;
+  box-shadow: var(--app-focus-ring);
+}
+.chat-contact-workflow__icon {
+  display: inline-grid;
+  place-items: center;
+  padding-top: 2px;
+  color: var(--app-muted);
+}
+.chat-contact-workflow__body {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.chat-contact-workflow__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.chat-contact-workflow__name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.chat-contact-workflow__schedule {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.chat-contact-workflow__run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--app-muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.chat-contact-workflow__chevron {
+  margin-top: 3px;
+  color: var(--app-muted);
 }
 .chat-contact-detail.is-embedded .chat-contact-scoped {
   min-height: 0;

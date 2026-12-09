@@ -220,6 +220,11 @@ export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 // OFF globally; fails closed while unresolved.
 export const FLAG_ANDROID_RENDERING_STABILITY = "android_rendering_stability"
 
+// Read-only Workflows section in the agent details panel showing workflows
+// owned by that agent (name, state, schedule, last run status, and link).
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_AGENT_PANEL_WORKFLOWS = "agent_panel_workflows"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
