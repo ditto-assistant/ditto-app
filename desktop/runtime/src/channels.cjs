@@ -400,6 +400,10 @@ class LocalChannels {
       },
     });
     this.discordDeps = options?.discordDeps || null;
+    this.isSessionPersistenceEnabled =
+      typeof options?.isSessionPersistenceEnabled === "function"
+        ? options.isSessionPersistenceEnabled
+        : () => Boolean(options?.isSessionPersistenceEnabled);
     this.discordCaptchaGen = 0;
     this.discordCaptchaExpiresAt = null;
     this.discordLoginCancelling = 0;
@@ -421,6 +425,7 @@ class LocalChannels {
       (options?.googleMessagesDeps
         ? new GoogleMessagesChannel({
             stateDir,
+            isSessionPersistenceEnabled: () => this.isSessionPersistenceEnabled(),
             ...options.googleMessagesDeps,
             onEvent: gmHooks.onEvent,
           })
@@ -459,6 +464,7 @@ class LocalChannels {
     this.telegramRestore = null;
     this.telegramRestoreSettled = false;
     this.telegramRestoreChild = null;
+    this.telegramRestoreError = null;
     this.statusRequests = new Map();
     this.loginCodes = new Map();
   }
@@ -596,6 +602,44 @@ class LocalChannels {
     }
   }
 
+  annotateInvalidSessionStatus(service, status, restoreError = null) {
+    if (!this.isSessionPersistenceEnabled()) return status;
+    if (!status || status.connected || status.loginPending || status.restoring) {
+      return status;
+    }
+    const detailText = typeof status.detail === "string" ? status.detail : "";
+    const errText =
+      restoreError instanceof Error
+        ? restoreError.message
+        : typeof restoreError === "string"
+          ? restoreError
+          : "";
+    const combined = `${detailText} ${errText}`.trim();
+    const isInvalid =
+      classifyDiagnosticError(status.code || restoreError?.code, combined) ===
+        "authentication_failed" ||
+      /vault|keychain|decrypt|session expired|was signed out|corrupt|invalid session|unpaired/i.test(
+        combined,
+      );
+    if (!isInvalid) return status;
+    const serviceLabel =
+      service === "discord"
+        ? "Discord"
+        : service === "telegram"
+          ? "Telegram"
+          : service;
+    return {
+      ...status,
+      reconnectRequired: true,
+      reconnectReason: /keychain|decrypt|vault/i.test(combined)
+        ? "decryption_failed"
+        : "session_expired",
+      detail:
+        detailText ||
+        `Your saved ${serviceLabel} session is no longer valid. Reconnect ${serviceLabel} to resume syncing. Other connected chat apps are unaffected.`,
+    };
+  }
+
   async readStatus(service) {
     if (service === "googlemessages") {
       if (!this.googleMessages) {
@@ -638,13 +682,14 @@ class LocalChannels {
         this.discordRestoreSettled = false;
       }
       if (current.connected || current.loginPending || this.discordRestoreSettled) {
-        return current;
+        return this.annotateInvalidSessionStatus(service, current);
       }
       const child = client.child;
       try {
-        return await client.request("connection.restore", undefined, 30000);
-      } catch {
-        return current;
+        const restored = await client.request("connection.restore", undefined, 30000);
+        return this.annotateInvalidSessionStatus(service, restored);
+      } catch (restoreError) {
+        return this.annotateInvalidSessionStatus(service, current, restoreError);
       } finally {
         if (this.discordRestoreChild === child) {
           this.discordRestoreSettled = true;
@@ -657,6 +702,10 @@ class LocalChannels {
       this.telegramRestoreChild = client.child;
       this.telegramRestore = null;
       this.telegramRestoreSettled = false;
+      this.telegramRestoreError = null;
+    }
+    if (current.connected) {
+      this.telegramRestoreError = null;
     }
     if (
       current.configured === false ||
@@ -664,12 +713,27 @@ class LocalChannels {
       current.loginPending ||
       this.telegramRestoreSettled
     )
-      return current;
+      return this.annotateInvalidSessionStatus(
+        service,
+        current,
+        this.telegramRestoreError,
+      );
     if (!this.telegramRestore) {
       const child = client.child;
       this.telegramRestore = client
         .request("connection.restore", undefined, 30000)
-        .catch(() => null)
+        .then((res) => {
+          if (this.telegramRestoreChild === child) {
+            this.telegramRestoreError = null;
+          }
+          return res;
+        })
+        .catch((err) => {
+          if (this.telegramRestoreChild === child) {
+            this.telegramRestoreError = err;
+          }
+          return null;
+        })
         .finally(() => {
           if (this.telegramRestoreChild === child) this.telegramRestoreSettled = true;
         });

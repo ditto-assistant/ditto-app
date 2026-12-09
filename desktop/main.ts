@@ -56,6 +56,10 @@ import {
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
+import {
+  DesktopSessionPersistence,
+  hashDesktopAccountUid,
+} from "./desktopSessionPersistence"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
@@ -209,6 +213,39 @@ let localRuntime:
       close(): Promise<void>
     }
   | undefined
+let desktopSessionPersistence: DesktopSessionPersistence | undefined
+let desktopSessionPersistenceDir = ""
+function getDesktopSessionPersistence(): DesktopSessionPersistence {
+  const userDataDir = app.getPath("userData")
+  if (
+    !desktopSessionPersistence ||
+    desktopSessionPersistenceDir !== userDataDir
+  ) {
+    desktopSessionPersistence = new DesktopSessionPersistence(userDataDir)
+    desktopSessionPersistenceDir = userDataDir
+  }
+  return desktopSessionPersistence
+}
+
+function migrateDesktopSessionsForAccount(uid: string): void {
+  try {
+    const ownerAccountHash = hashDesktopAccountUid(uid)
+    const vault = new GoogleMessagesVault(
+      join(app.getPath("userData"), "local-channels"),
+      safeStorage
+    )
+    vault.migrate({
+      ownerAccountHash,
+      appVersion: app.getVersion(),
+    })
+  } catch (error) {
+    logDesktopError(
+      "Failed to migrate local desktop chat sessions (existing credentials preserved)",
+      error
+    )
+  }
+}
+
 let channelRuntime:
   | {
       call(
@@ -268,6 +305,8 @@ function getChannelRuntime() {
       home: localChannelsHome,
       binaryDir,
       allowLocal: !app.isPackaged,
+      isSessionPersistenceEnabled: () =>
+        getDesktopSessionPersistence().isEnabled(),
       discordDeps: {
         solveCaptcha: async (
           challenge: DiscordCaptchaChallenge,
@@ -309,6 +348,11 @@ function getChannelRuntime() {
       googleMessagesDeps: {
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
+        isSessionPersistenceEnabled: () =>
+          getDesktopSessionPersistence().isEnabled(),
+        getOwnerAccountHash: () =>
+          getDesktopSessionPersistence().lastActiveAccountHash(),
+        getAppVersion: () => app.getVersion(),
         signIn: async () => {
           const focused = BrowserWindow.getFocusedWindow()
           const parent =
@@ -1041,6 +1085,35 @@ desktopIdentityHandle = registerDesktopIdentity({
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  shouldSkipInitialAccountSwitch: (incomingUid) =>
+    getDesktopSessionPersistence().shouldPreserveOnInitialActivation(
+      incomingUid
+    ),
+  onAccountActivated: (uid) => {
+    const persistence = getDesktopSessionPersistence()
+    if (!persistence.isEnabled() || !uid) return
+    try {
+      persistence.recordActiveAccount(uid, app.getVersion())
+    } catch (error) {
+      logDesktopError("Failed to record active desktop account state", error)
+    }
+    migrateDesktopSessionsForAccount(uid)
+  },
+  onAccountSignedOut: () => {
+    try {
+      getDesktopSessionPersistence().clearActiveAccount()
+    } catch (error) {
+      logDesktopError("Failed to clear active desktop account state", error)
+    }
+  },
+  setSessionPersistenceEnabled: (enabled, activeUid) => {
+    const persistence = getDesktopSessionPersistence()
+    const next = persistence.setEnabled(enabled, activeUid, app.getVersion())
+    if (next.enabled && activeUid) {
+      migrateDesktopSessionsForAccount(activeUid)
+    }
+    return { enabled: next.enabled }
+  },
   onAccountSwitch: async () => {
     const clearGoogleMessagesVault = () => {
       new GoogleMessagesVault(
@@ -1693,6 +1766,11 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
   } finally {
+    try {
+      getDesktopSessionPersistence().clearActiveAccount()
+    } catch (error) {
+      logDesktopError("Failed to clear active desktop account state", error)
+    }
     await clearPlaidLocalForSignOut()
     await clearXLocalAuthForSignOut()
     await clearInstagramLocalForSignOut()

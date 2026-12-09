@@ -277,6 +277,7 @@ class ChannelRuntime {
     Relay = ChannelRelay,
     allowLocal = false,
     multiAccountEnabled = false,
+    isSessionPersistenceEnabled = () => false,
     discordDeps = undefined,
     googleMessages = undefined,
     googleMessagesDeps = undefined,
@@ -320,6 +321,7 @@ class ChannelRuntime {
       }
     }
     this.channels = new Channels(binaryDir, this.home, forwardEmit, {
+      isSessionPersistenceEnabled,
       discordDeps,
       googleMessages,
       googleMessagesDeps,

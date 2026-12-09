@@ -212,6 +212,15 @@ export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
 // unresolved.
 export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
 
+// Desktop session persistence across updates: preserves local desktop chat and
+// app sessions (such as Google Messages) when the same Ditto account launches
+// after a Ditto Desktop update, runs idempotent vault migration without
+// deleting credentials on failure, and surfaces per-app reconnect states when a
+// saved session becomes invalid. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
+  "desktop_preserve_sessions_on_update"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.

@@ -344,3 +344,60 @@ describe("DesktopIdentity unlink", () => {
     }
   })
 })
+
+describe("DesktopIdentity session persistence hooks", () => {
+  it("skips onAccountSwitch only on cold start when shouldSkipInitialAccountSwitch returns true, and validates session-persistence.set-enabled", async () => {
+    const dir = tempDir("ditto-identity-")
+    try {
+      const events: string[] = []
+      let enabledState = false
+      const h = harness({
+        dir: dir.path,
+        shouldSkipInitialAccountSwitch: (uid) => uid === "uid-a",
+        onAccountSwitch: () => {
+          events.push("switch")
+        },
+        onAccountActivated: (uid) => {
+          events.push(`activated:${uid}`)
+        },
+        onAccountSignedOut: (uid) => {
+          events.push(`signed-out:${uid}`)
+        },
+        setSessionPersistenceEnabled: (enabled, activeUid) => {
+          enabledState = enabled
+          events.push(`flag:${enabled}:${activeUid}`)
+          return { enabled }
+        },
+      })
+
+      // Cold start for uid-a skips onAccountSwitch and calls onAccountActivated.
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      expect(events).toEqual(["activated:uid-a"])
+
+      // session-persistence.set-enabled rejects non-boolean and forwards boolean + activeUid.
+      await expect(
+        h.identity.dispatch("session-persistence.set-enabled", ["yes"])
+      ).rejects.toThrow(/boolean/)
+      expect(
+        await h.identity.dispatch("session-persistence.set-enabled", [true])
+      ).toEqual({ enabled: true })
+      expect(enabledState).toBe(true)
+
+      // In-session switch uid-a -> uid-b STILL calls onAccountSwitch.
+      await h.identity.dispatch("account.set-active", ["uid-b"])
+      // Explicit sign-out of active uid-b calls onAccountSwitch and onAccountSignedOut.
+      await h.identity.dispatch("account.sign-out", ["uid-b"])
+
+      expect(events).toEqual([
+        "activated:uid-a",
+        "flag:true:uid-a",
+        "switch",
+        "activated:uid-b",
+        "switch",
+        "signed-out:uid-b",
+      ])
+    } finally {
+      dir.remove()
+    }
+  })
+})

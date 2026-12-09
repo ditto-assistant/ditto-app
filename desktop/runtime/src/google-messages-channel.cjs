@@ -301,6 +301,9 @@ class GoogleMessagesChannel {
     backgroundSyncIntervalMs = DEFAULT_BACKGROUND_SYNC_INTERVAL_MS,
     maxMediaCacheBytes = DEFAULT_MAX_MEDIA_CACHE_BYTES,
     maxMediaCacheFiles = DEFAULT_MAX_MEDIA_CACHE_FILES,
+    isSessionPersistenceEnabled = () => false,
+    getOwnerAccountHash = () => null,
+    getAppVersion = () => "",
     now = () => Date.now(),
   }) {
     this.stateDir = stateDir
@@ -325,9 +328,18 @@ class GoogleMessagesChannel {
     this.syncMinIntervalMs = syncMinIntervalMs
     this.threadFetchMinIntervalMs = threadFetchMinIntervalMs
     this.backgroundSyncIntervalMs = backgroundSyncIntervalMs
+    this.isSessionPersistenceEnabled =
+      typeof isSessionPersistenceEnabled === "function"
+        ? isSessionPersistenceEnabled
+        : () => Boolean(isSessionPersistenceEnabled)
+    this.getOwnerAccountHash =
+      typeof getOwnerAccountHash === "function" ? getOwnerAccountHash : () => null
+    this.getAppVersion =
+      typeof getAppVersion === "function" ? getAppVersion : () => ""
     this.now = now
 
     this.pendingLogin = null
+    this.sessionInvalidated = null
     this.pollTimer = null
     this.bgSyncTimer = null
     this.loginGeneration = 0
@@ -470,6 +482,31 @@ class GoogleMessagesChannel {
     this.lastSyncError = ""
   }
 
+  isAuthInvalidationError(error) {
+    const httpStatus =
+      error && typeof error === "object" && typeof error.httpStatus === "number"
+        ? error.httpStatus
+        : 0
+    if (httpStatus === 401) return true
+    const msg = error instanceof Error ? error.message : String(error || "")
+    return /unpaired|not paired|session expired|invalid session|authentication_failed|session revoked|signed out/i.test(
+      msg,
+    )
+  }
+
+  vaultInvalidDetail(reason) {
+    switch (reason) {
+      case "keychain_unavailable":
+        return "OS keychain encryption is unavailable, so your saved Google Messages session could not be unlocked. Unlock your OS keychain or reconnect Google Messages."
+      case "decryption_failed":
+        return "Your saved Google Messages session could not be unlocked after this update. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected."
+      case "owner_mismatch":
+        return "Your saved Google Messages session belongs to a different Ditto account. Reconnect Google Messages for this account."
+      default:
+        return "Your saved Google Messages session is no longer valid. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected."
+    }
+  }
+
   recordSyncError(error) {
     const httpStatus =
       error && typeof error === "object" && typeof error.httpStatus === "number"
@@ -484,6 +521,30 @@ class GoogleMessagesChannel {
         ? error.retryAfterSeconds
         : 0
     const msg = error instanceof Error ? error.message : String(error || "")
+    if (this.isSessionPersistenceEnabled() && this.isAuthInvalidationError(error)) {
+      const detail =
+        "Your Google Messages session expired or was unpaired. Reconnect Google Messages to resume syncing. Other connected chat apps are unaffected."
+      const wasInvalidated = Boolean(this.sessionInvalidated)
+      this.sessionInvalidated = {
+        reason: "session_expired",
+        detail,
+      }
+      this.stopBackgroundSync()
+      this.lastSyncError = detail
+      if (!wasInvalidated) {
+        this.onEvent({
+          event: "connection.status",
+          data: {
+            connected: false,
+            loginPending: false,
+            reconnectRequired: true,
+            reconnectReason: "session_expired",
+            detail,
+          },
+        })
+      }
+      return
+    }
     const isRateLimit =
       httpStatus === 429 ||
       retryAfterSeconds > 0 ||
@@ -513,6 +574,7 @@ class GoogleMessagesChannel {
     this.rateLimitedUntil = 0
     this.syncBackoffMs = 0
     this.lastSyncError = ""
+    this.sessionInvalidated = null
   }
 
   stopBackgroundSync() {
@@ -526,6 +588,7 @@ class GoogleMessagesChannel {
     if (
       this.closed ||
       this.bgSyncTimer ||
+      this.sessionInvalidated ||
       !this.backgroundSyncIntervalMs ||
       this.backgroundSyncIntervalMs <= 0
     ) {
@@ -588,7 +651,63 @@ class GoogleMessagesChannel {
       }
     }
 
-    const saved = this.vault?.read?.() || null
+    const persistenceEnabled = this.isSessionPersistenceEnabled()
+    const expectedOwnerAccountHash = persistenceEnabled
+      ? this.getOwnerAccountHash() || undefined
+      : undefined
+    const inspection =
+      persistenceEnabled && typeof this.vault?.inspect === "function"
+        ? this.vault.inspect({ expectedOwnerAccountHash })
+        : null
+
+    if (persistenceEnabled && this.sessionInvalidated) {
+      const staleRecord =
+        inspection && inspection.state === "valid"
+          ? inspection.record
+          : this.vault?.read?.() || null
+      return {
+        connected: false,
+        configured: true,
+        loginPending: false,
+        reconnectRequired: true,
+        reconnectReason: this.sessionInvalidated.reason,
+        ...(staleRecord
+          ? {
+              user: {
+                id: staleRecord.accountId,
+                displayName: staleRecord.displayName,
+              },
+            }
+          : {}),
+        detail: this.sessionInvalidated.detail,
+      }
+    }
+
+    if (persistenceEnabled && inspection && inspection.state === "invalid") {
+      return {
+        connected: false,
+        configured: inspection.reason !== "keychain_unavailable",
+        loginPending: false,
+        reconnectRequired: true,
+        reconnectReason: inspection.reason,
+        ...(inspection.accountId || inspection.displayName
+          ? {
+              user: {
+                ...(inspection.accountId ? { id: inspection.accountId } : {}),
+                ...(inspection.displayName
+                  ? { displayName: inspection.displayName }
+                  : {}),
+              },
+            }
+          : {}),
+        detail: this.vaultInvalidDetail(inspection.reason),
+      }
+    }
+
+    const saved =
+      inspection && inspection.state === "valid"
+        ? inspection.record
+        : this.vault?.read?.() || null
     if (saved) {
       const rateLimited = this.rateLimitedUntil > this.now()
       return {
@@ -894,11 +1013,22 @@ class GoogleMessagesChannel {
     const accountId = deriveAccountId(displayName, session)
     // Save the new sealed session first so a keychain write failure never
     // wipes an existing local cache.
-    this.vault.save({
+    const record = {
       accountId,
       displayName: String(displayName || "Android phone").trim(),
       session,
-    })
+    }
+    if (this.isSessionPersistenceEnabled()) {
+      const ownerAccountHash = this.getOwnerAccountHash() || undefined
+      const appVersion = this.getAppVersion() || undefined
+      this.vault.save(record, {
+        ...(ownerAccountHash ? { ownerAccountHash } : {}),
+        ...(appVersion ? { appVersion } : {}),
+      })
+    } else {
+      this.vault.save(record)
+    }
+    this.sessionInvalidated = null
     ++this.sessionGeneration
     this.stopBackgroundSync()
     this.syncFlight = null
@@ -945,6 +1075,7 @@ class GoogleMessagesChannel {
   async logout() {
     this.abortPendingLogin()
     this.stopBackgroundSync()
+    this.sessionInvalidated = null
     ++this.sessionGeneration
     this.syncFlight = null
     this.threadFlights.clear()

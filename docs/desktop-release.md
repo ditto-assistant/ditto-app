@@ -56,6 +56,19 @@ or any other remote origin:
   Computer Use policy) is preserved across the cutover, and all subsequent
   bundled-to-bundled updates (`ditto-desktop://app` → `ditto-desktop://app`)
   preserve browser storage intact.
+- **Local chat-app sessions across desktop updates**: Local chat and app vaults
+  live under Electron `userData` (`local-channels/googlemessages-vault.json`,
+  `local-channels/discord-sessions.enc`, OS Keychain entries for Discord and
+  Telegram, plus Plaid/X/Instagram local vaults). Under the
+  `desktop_preserve_sessions_on_update` feature flag (ships OFF by default),
+  relaunching or updating Ditto Desktop as the same Ditto account skips the
+  startup `onAccountSwitch` wipe, runs idempotent `v1 -> v2` Google Messages
+  vault migration without deleting credentials on failure, and surfaces a
+  per-app reconnect state if an update or keychain change invalidates one app's
+  session without disconnecting sibling apps. Explicit sign-out and switching
+  to a different Ditto account still clear local vaults. See
+  [docs/desktop-chat-sessions.md](./desktop-chat-sessions.md) for the full
+  storage map, update lifecycle, and migration contract.
 - **Firebase API key & build mode**: Production Firebase Auth REST calls from
   `ditto-desktop://app` rely on the production key having no browser HTTP
   referrer allowlist (`allowMissingBrowserRestrictions: true` in
