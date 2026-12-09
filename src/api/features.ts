@@ -225,6 +225,11 @@ export const FLAG_ANDROID_RENDERING_STABILITY = "android_rendering_stability"
 // Ships OFF globally; fails closed while unresolved.
 export const FLAG_AGENT_PANEL_WORKFLOWS = "agent_panel_workflows"
 
+// Authoritative approval notices and realtime started-state sync for workflow
+// Run cards (recipe_run_proposal). Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

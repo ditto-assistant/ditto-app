@@ -2,6 +2,8 @@ import { QueryClient } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
+import { FLAG_RECIPE_RUN_APPROVAL_NOTICES } from "@/api/features"
+import { featuresQueryKey } from "@/hooks/useFeatures"
 import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
 import {
   applyChatCardRealtimeEvent,
@@ -445,5 +447,100 @@ describe("chatCardState realtime mirroring and history hydration", () => {
         ])?.status
       ).toBe("rejected")
     }
+  })
+
+  it("preserves recipe_run_proposal started state and runId across outcome and stale frames when recipe_run_approval_notices is enabled", () => {
+    const qc = new QueryClient()
+    qc.setQueryData(featuresQueryKey(UID), {
+      features: { [FLAG_RECIPE_RUN_APPROVAL_NOTICES]: true },
+    })
+    const cardId = "code:toolu_multi:2"
+    const cardKey = chatCardStateKey(cardId)
+    qc.setQueryData(["conversations", UID, "", "main"], {
+      pages: [
+        {
+          items: [
+            {
+              id: "pair-run-1",
+              timestamp: 1,
+              input: [],
+              output: [
+                {
+                  type: "tool_call_response",
+                  toolCallResponse: {
+                    id: cardId,
+                    output: JSON.stringify({
+                      kind: "recipe_run_proposal",
+                      status: "awaiting_confirmation",
+                      recipeId: "recipe-1",
+                      recipeName: "Digest workflow",
+                      kgId: "",
+                    }),
+                  },
+                },
+              ],
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    // Authoritative server frame sets started + runId.
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey,
+        kind: "recipe_run_proposal",
+        cardId,
+        status: "started",
+        recipeId: "recipe-1",
+        runId: "run-2",
+        updatedAt: "2026-12-08T18:11:51.000Z",
+      }),
+      UID,
+      qc
+    )
+
+    // Follow-up outcome frame with status "approved" and no runId must NOT
+    // downgrade status or drop runId.
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey,
+        kind: "recipe_run_proposal",
+        cardId,
+        status: "approved",
+        updatedAt: "2026-12-08T18:11:51.500Z",
+      }),
+      UID,
+      qc
+    )
+
+    // Stale pending history snapshot must also be ignored.
+    hydrateChatCardStates(qc, UID, {
+      [cardKey]: {
+        cardKey,
+        kind: "recipe_run_proposal",
+        cardId,
+        status: "pending",
+      },
+    })
+
+    const hydrated = hydratedCardState(UID, cardKey)
+    expect(hydrated?.status).toBe("started")
+    expect(hydrated?.runId).toBe("run-2")
+
+    const feed = qc.getQueryData<{
+      pages: Array<{
+        items: Array<{
+          output: Array<{ toolCallResponse?: { output: string } }>
+        }>
+      }>
+    }>(["conversations", UID, "", "main"])
+    const patchedEnv = JSON.parse(
+      feed!.pages[0].items[0].output[0].toolCallResponse!.output
+    ) as { status: string; runId?: string }
+    expect(patchedEnv.status).toBe("started")
+    expect(patchedEnv.runId).toBe("run-2")
   })
 })

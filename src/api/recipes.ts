@@ -766,7 +766,14 @@ export const ChatCardStatusSchema = z.object({
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
 export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
-  status: z.enum(["pending", "applying", "applied", "dismissed", "superseded"]),
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "started",
+    "dismissed",
+    "superseded",
+  ]),
 })
 export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
 
