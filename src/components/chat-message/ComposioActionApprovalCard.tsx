@@ -431,7 +431,8 @@ export const ComposioActionApprovalCard: Component<{
 
   const runDecision = async (
     decision: "approve" | "deny",
-    edits?: SendEdits
+    edits?: SendEdits,
+    draftVersion?: string
   ) => {
     const userId = auth.user()?.uid
     if (!userId) {
@@ -462,7 +463,15 @@ export const ComposioActionApprovalCard: Component<{
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
       response = await (decision === "approve"
-        ? approveComposioActionProposal(userId, proposalId, edits)
+        ? draftVersion
+          ? approveComposioActionProposal(
+              userId,
+              proposalId,
+              edits,
+              draftVersion
+            )
+          : // Other sends keep their exact call, unchanged by draft review.
+            approveComposioActionProposal(userId, proposalId, edits)
         : denyComposioActionProposal(userId, proposalId))
       if (!response.err) {
         // Before the in-flight marker is released, so no copy of the card
@@ -710,7 +719,10 @@ export const ComposioActionApprovalCard: Component<{
         )
         return
       }
-      void runDecision("approve")
+      // Approve exactly the draft version this card shows. If an agent or
+      // Gmail changed the draft since, the server refuses, the refusal path
+      // refetches, and the person reviews the new content before sending.
+      void runDecision("approve", undefined, p.draftVersion ?? undefined)
       return
     }
     void runDecision(

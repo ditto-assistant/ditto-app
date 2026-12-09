@@ -83,6 +83,12 @@ export function sendEditRefusalText(
       return t(
         msg("Save your changes to the draft first, then approve sending it.")
       )
+    case "approval_draft_changed":
+      return t(
+        msg(
+          "This draft changed since you opened it. Review it again before sending."
+        )
+      )
     default:
       return undefined
   }

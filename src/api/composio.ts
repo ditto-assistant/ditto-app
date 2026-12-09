@@ -297,15 +297,18 @@ export function getComposioActionProposal(
 export function approveComposioActionProposal(
   userId: string,
   proposalId: string,
-  edits?: SendEdits
+  edits?: SendEdits,
+  draftVersion?: string
 ): Promise<Result<ComposioActionProposalResponse>> {
+  const body: { edits?: SendEdits; draftVersion?: string } = {}
+  if (edits && Object.keys(edits).length > 0) body.edits = edits
+  // A Gmail send-draft card names the draft version it showed, so the server
+  // sends only that reviewed content.
+  if (draftVersion) body.draftVersion = draftVersion
   return fetchDittoAPI(
     `${actionBase(userId, proposalId)}/approve`,
     ComposioActionProposalResponseSchema,
-    {
-      method: "POST",
-      body: edits && Object.keys(edits).length > 0 ? { edits } : {},
-    }
+    { method: "POST", body }
   )
 }
 

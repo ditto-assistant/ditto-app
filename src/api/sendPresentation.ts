@@ -120,6 +120,12 @@ export const SendPresentationSchema = z.object({
   recipientUnknown: z.boolean().nullish(),
   /** Provider draft ID for GMAIL_SEND_DRAFT, shown in a Details section. */
   draftId: z.string().nullish(),
+  /**
+   * Fingerprint of the draft content this card shows (GMAIL_SEND_DRAFT).
+   * Approve echoes it; the server refuses with `approval_draft_changed` when
+   * the draft changed since, so only the reviewed version is sent.
+   */
+  draftVersion: z.string().nullish(),
   /** True when the saved draft could not be fetched; blocks Approve/Send. */
   draftFetchFailed: z.boolean().nullish(),
   /** True when edits update the draft first and Send requires a separate approval. */

@@ -31,7 +31,15 @@ and `EmailSendApproval` (`src/components/chat-message/EmailSendApproval.tsx`).
    existing attachments and thread association) and leaves the proposal
    `pending`. Inline `edits` sent directly to `POST .../approve` are refused
    (`approval_draft_edit_required`).
-4. **Post-send durability:** When `GMAIL_SEND_DRAFT` is approved and completes,
+4. **Only the reviewed version is sent:** The presentation carries
+   `draftVersion`, a fingerprint of the draft content the card shows. **Send**
+   submits `POST .../approve` with `{ draftVersion }`, and the server re-fetches
+   the draft and refuses with `approval_draft_changed` if it no longer matches,
+   for example after an agent's `GMAIL_UPDATE_DRAFT` or an edit in Gmail. The
+   card then refetches, shows the new content, and says "This draft changed
+   since you opened it. Review it again before sending." Nothing is sent until
+   the person approves the version on screen.
+5. **Post-send durability:** When `GMAIL_SEND_DRAFT` is approved and completes,
    Gmail deletes the draft. The backend stores a reviewed `sent_fields` snapshot
    in the proposal result so sent receipts and reloaded history cards continue
    to display the sent recipients, subject, and body.

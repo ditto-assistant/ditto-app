@@ -133,6 +133,7 @@ const gmailDraftResponse = (
     hasSubject: true,
     toRequired: true,
     draftId: DRAFT_ID,
+    draftVersion: "v-reviewed",
     editBeforeSend: true,
     editable: status === "pending",
     editableFields:
@@ -301,7 +302,12 @@ describe("Gmail send-draft approval card", () => {
 
     await screen.findByText(/Sent from sender@example\.com/)
     expect(mocks.approve).toHaveBeenCalledTimes(1)
-    expect(mocks.approve).toHaveBeenCalledWith("u1", ID, undefined)
+    expect(mocks.approve).toHaveBeenCalledWith(
+      "u1",
+      ID,
+      undefined,
+      "v-reviewed"
+    )
   })
 
   it("keeps user edits and reports an error when Save draft fails without sending", async () => {
@@ -544,6 +550,41 @@ describe("Gmail send-draft approval card", () => {
     // Check again is still the explicit retry.
     fireEvent.click(screen.getByRole("button", { name: /check again/i }))
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+  })
+
+  it("sends only the reviewed draft version and refetches when the draft changed", async () => {
+    mocks.get.mockResolvedValueOnce({
+      ok: gmailDraftResponse("pending", { draftVersion: "v-shown" }),
+      err: undefined,
+    })
+    mocks.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(400, "changed", {
+        payload: { status: 400, code: "approval_draft_changed" },
+      }),
+    })
+    // What the draft holds now: an agent changed it after the card loaded.
+    mocks.get.mockResolvedValue({
+      ok: gmailDraftResponse("pending", {
+        subject: "Changed by an agent",
+        draftVersion: "v-changed",
+      }),
+      err: undefined,
+    })
+
+    mount(draftEnvelope(), true)
+    await screen.findByRole("heading", { name: "Draft Subject" })
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }))
+    flush()
+
+    await screen.findByText(
+      "This draft changed since you opened it. Review it again before sending."
+    )
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+    expect(mocks.approve).toHaveBeenCalledWith("u1", ID, undefined, "v-shown")
+    // The card now shows the new content for review; nothing was sent.
+    await screen.findByRole("heading", { name: "Changed by an agent" })
+    expect(screen.queryByText(/Sent from/)).toBeNull()
   })
 
   it("leaves GMAIL_SEND_EMAIL and GMAIL_REPLY_TO_THREAD cards unchanged", async () => {
