@@ -13,7 +13,6 @@ import {
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
-import { isAbortError } from "@/lib/attachmentUploads"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
 
@@ -191,8 +190,7 @@ const PdfPreview: Component<{
 
     void render()
       .catch((renderError: unknown) => {
-        if (disposed || controller.signal.aborted || isAbortError(renderError))
-          return
+        if (disposed || controller.signal.aborted) return
         const nextError =
           renderError instanceof Error
             ? renderError

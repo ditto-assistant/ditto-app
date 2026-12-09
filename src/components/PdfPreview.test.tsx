@@ -179,19 +179,21 @@ describe("PdfPreview expiry recovery", () => {
     expect(loadFallback).toHaveBeenCalledOnce()
   })
 
-  it("treats an AbortError from loadFallback as cancellation, not a preview error", async () => {
+  it("shows recovery when loadFallback rejects with an external AbortError while still mounted", async () => {
     const loadFallback = vi.fn(async () => {
       throw new DOMException("The operation was aborted.", "AbortError")
     })
 
-    renderPdfPreview({ loadFallback })
+    renderPdfPreview({
+      loadFallback,
+      onDownload: vi.fn(async () => {}),
+      preferDownloadRecovery: true,
+    })
 
-    await waitFor(() => expect(loadFallback).toHaveBeenCalledOnce())
-    await Promise.resolve()
-    expect(console.error).not.toHaveBeenCalledWith(
-      "Failed to render PDF preview:",
-      expect.anything()
-    )
+    expect(
+      await screen.findByRole("button", { name: "Download PDF" })
+    ).toBeVisible()
+    expect(loadFallback).toHaveBeenCalledOnce()
   })
 
   it("offers Download PDF recovery when preferDownloadRecovery is enabled", async () => {
