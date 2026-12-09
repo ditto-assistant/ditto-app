@@ -169,4 +169,54 @@ describe("DesktopInstagramSchedulerController", () => {
     expect(appliedOrder).toEqual([true, false])
     expect(schedulerState).toBe(false)
   })
+
+  it("does not let a pending token fetch block the disable kill switch", async () => {
+    mockGetIdToken.mockImplementationOnce(
+      () => new Promise<string>(() => undefined)
+    )
+
+    const calls: Array<{ enabled: boolean }> = []
+    const setFeatureEnabled = vi.fn(
+      async (
+        input:
+          | boolean
+          | {
+              readonly enabled: boolean
+              readonly apiBaseUrl?: string
+              readonly bearerToken?: string
+            }
+      ) => {
+        const enabled = typeof input === "boolean" ? input : input.enabled
+        calls.push({ enabled })
+        return { ok: true as const, enabled }
+      }
+    )
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      instagramWrite: {
+        execute: vi.fn(),
+        setFeatureEnabled,
+      },
+    }
+
+    setTestFlags({
+      instagram_local_auth: true,
+      instagram_write_tools: true,
+    })
+    render(() => <DesktopInstagramSchedulerController />)
+    flush()
+    await vi.advanceTimersByTimeAsync(0)
+    // Enable is still waiting on getIdToken(); no IPC sent yet.
+    expect(calls).toEqual([])
+
+    // Turn the kill switch OFF while getIdToken() remains unresolved.
+    setTestFlags({
+      instagram_local_auth: true,
+      instagram_write_tools: false,
+    })
+    flush()
+    await vi.advanceTimersByTimeAsync(0)
+    // Stale enable is skipped and disable IPC is dispatched without waiting for getIdToken().
+    expect(calls).toEqual([{ enabled: false }])
+  })
 })

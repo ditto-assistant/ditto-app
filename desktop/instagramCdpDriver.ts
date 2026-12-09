@@ -29,6 +29,29 @@ const FORBIDDEN_SIGNUP_PATH_PREFIXES = [
 const STEP_POLL_INTERVAL_MS = 350
 const DEFAULT_STEP_TIMEOUT_MS = 25_000
 const DEFAULT_SHARE_TIMEOUT_MS = 45_000
+const TRANSIENT_NAVIGATION_EVALUATE_ERROR_RE =
+  /execution context was destroyed|cannot find context with specified id|promise was collected/i
+
+function isTransientNavigationEvaluateError(err: unknown): boolean {
+  if (err instanceof InstagramCdpError) return false
+  const message = err instanceof Error ? err.message : String(err ?? "")
+  return TRANSIENT_NAVIGATION_EVALUATE_ERROR_RE.test(message)
+}
+
+async function evaluateSessionProbeDuringNavigation(session: {
+  evaluate: <T>(expression: string) => Promise<T | undefined>
+}): Promise<Partial<InstagramSessionProbe> | undefined> {
+  try {
+    return await session.evaluate<Partial<InstagramSessionProbe>>(
+      PROBE_SESSION_EXPRESSION
+    )
+  } catch (err) {
+    if (isTransientNavigationEvaluateError(err)) {
+      return undefined
+    }
+    throw err
+  }
+}
 
 export type InstagramCdpErrorCode =
   | "disallowed_host"
@@ -721,13 +744,7 @@ export class InstagramCdpDriver {
         const probeDeadline = this.now() + this.stepTimeoutMs
         while (this.now() < probeDeadline) {
           throwIfAborted(input.signal)
-          try {
-            probe = await session.evaluate<Partial<InstagramSessionProbe>>(
-              PROBE_SESSION_EXPRESSION
-            )
-          } catch {
-            probe = undefined
-          }
+          probe = await evaluateSessionProbeDuringNavigation(session)
           if (probe?.signedIn || probe?.onLoginOrChallenge) break
           await sleepAbortable(this.pollIntervalMs, input.signal)
         }
@@ -764,13 +781,7 @@ export class InstagramCdpDriver {
           const usernameDeadline = this.now() + this.stepTimeoutMs
           while (this.now() < usernameDeadline) {
             throwIfAborted(input.signal)
-            try {
-              probe = await session.evaluate<Partial<InstagramSessionProbe>>(
-                PROBE_SESSION_EXPRESSION
-              )
-            } catch {
-              probe = undefined
-            }
+            probe = await evaluateSessionProbeDuringNavigation(session)
             if (probe?.onLoginOrChallenge) {
               throw new InstagramCdpError(
                 "session_expired",

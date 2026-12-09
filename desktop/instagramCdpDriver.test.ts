@@ -720,5 +720,61 @@ describe("InstagramCdpDriver", () => {
         expectedUsername: "studio.ditto",
       })
     ).rejects.toMatchObject({ code: "failed" })
+
+    // Closed CDP session during either post-navigation probe propagates the session failure
+    // instead of spinning to deadline and misreporting session_expired or account_mismatch.
+    for (const initialSignedIn of [false, true]) {
+      let closedProbeCalls = 0
+      const closedRuntime = createMockRuntime(async (method) => {
+        switch (method) {
+          case "Target.getTargets":
+            return {
+              targetInfos: [
+                {
+                  targetId: "ig-tab-1",
+                  type: "page",
+                  url: "https://www.instagram.com/",
+                },
+              ],
+            }
+          case "Target.attachToTarget":
+            return { sessionId: "sess-closed-probe" }
+          case "Page.navigate":
+            return {}
+          case "Runtime.evaluate": {
+            closedProbeCalls += 1
+            if (closedProbeCalls === 1) {
+              return {
+                result: {
+                  value: {
+                    signedIn: initialSignedIn,
+                    onLoginOrChallenge: false,
+                    username: "",
+                    displayName: "",
+                    currentUrl: "https://www.instagram.com/",
+                  },
+                },
+              }
+            }
+            throw new Error("Target closed: CDP session disconnected")
+          }
+          default:
+            return {}
+        }
+      })
+      const closedDriver = new InstagramCdpDriver({
+        getRuntime: () => closedRuntime,
+        pollIntervalMs: 1,
+        stepTimeoutMs: 500,
+      })
+      await expect(
+        closedDriver.publishPost({
+          mediaPaths: ["/tmp/closed.jpg"],
+          caption: "Session closed during probe",
+          expectedUsername: "studio.ditto",
+        })
+      ).rejects.toThrow("Target closed: CDP session disconnected")
+      expect(closedProbeCalls).toBe(2)
+    }
   })
 })

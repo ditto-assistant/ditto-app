@@ -8,6 +8,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { getAPIBaseURL } from "@/lib/apiBase"
 
 const RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 15_000, 30_000]
+const AUTH_TOKEN_TIMEOUT_MS = 5_000
 
 function createSchedulerSyncRunner(
   getAuthToken: () => Promise<string | undefined>
@@ -17,12 +18,42 @@ function createSchedulerSyncRunner(
   let inFlight = false
   let retryAttempt = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let cancelPendingAuthWait: (() => void) | null = null
   let disposed = false
 
   const clearRetryTimer = () => {
     if (retryTimer !== null) {
       clearTimeout(retryTimer)
       retryTimer = null
+    }
+  }
+
+  const resolveAuthTokenBounded = async (): Promise<string | undefined> => {
+    let authTimeout: ReturnType<typeof setTimeout> | undefined
+    let settleCancel: (() => void) | undefined
+    const cancelPromise = new Promise<undefined>((resolve) => {
+      settleCancel = () => resolve(undefined)
+    })
+    cancelPendingAuthWait = settleCancel ?? null
+    const tokenPromise = Promise.resolve()
+      .then(() => getAuthToken())
+      .catch(() => undefined)
+    try {
+      return await Promise.race([
+        tokenPromise,
+        cancelPromise,
+        new Promise<undefined>((resolve) => {
+          authTimeout = setTimeout(
+            () => resolve(undefined),
+            AUTH_TOKEN_TIMEOUT_MS
+          )
+        }),
+      ])
+    } finally {
+      if (authTimeout !== undefined) clearTimeout(authTimeout)
+      if (cancelPendingAuthWait === settleCancel) {
+        cancelPendingAuthWait = null
+      }
     }
   }
 
@@ -34,7 +65,7 @@ function createSchedulerSyncRunner(
     if (!bridge) return true
     try {
       if (targetEnabled) {
-        const bearerToken = await getAuthToken()
+        const bearerToken = await resolveAuthTokenBounded()
         // If desired state flipped before IPC dispatch, skip sending stale enable.
         if (generation !== syncGeneration || targetEnabled !== desiredEnabled) {
           return false
@@ -102,6 +133,7 @@ function createSchedulerSyncRunner(
       syncGeneration += 1
       retryAttempt = 0
       clearRetryTimer()
+      cancelPendingAuthWait?.()
       void drain()
     },
     dispose() {
@@ -110,6 +142,7 @@ function createSchedulerSyncRunner(
       syncGeneration += 1
       retryAttempt = 0
       clearRetryTimer()
+      cancelPendingAuthWait?.()
       void drain()
     },
   }
