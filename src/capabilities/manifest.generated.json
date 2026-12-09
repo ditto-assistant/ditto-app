@@ -2041,7 +2041,7 @@
     {
       "id": "discovery.whats-new",
       "title": "What's new",
-      "summary": "Release notes and feature announcements, shown when Ditto updates.",
+      "summary": "Release notes and feature announcements available on demand in Settings.",
       "availability": "shipped",
       "constraints": [],
       "category": "discovery",
@@ -2052,7 +2052,7 @@
         "what changed recently"
       ],
       "howTo": [
-        "Open What's New from the menu, or it appears automatically after an update"
+        "Open Settings → Help & feedback → About to read release notes for current and past versions"
       ],
       "keywords": [
         "release notes",

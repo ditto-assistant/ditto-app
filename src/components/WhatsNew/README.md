@@ -1,10 +1,10 @@
 # Release notes and app updates
 
-Update required and opted-in What's New notifications use the V2 notification store and shared top drawer. `UpdateNotification.tsx` publishes the events; the notification drawer performs `applyUpdate()` so composer drafts still flush before activation. Required updates stay actionable until applied regardless of notification preferences.
+Required stale-chunk recovery updates use the V2 notification store and shared top drawer. `UpdateNotification.tsx` publishes only required recovery and active/failed activation states (`outdated`, `applying`, `applyError`); the notification drawer performs `applyUpdate()` so composer drafts still flush before activation. Required updates stay actionable until applied.
 
-App update notifications (`app_updates`) are disabled by default and opt-in under Settings → Notifications. When opted in, Ditto notifies only once a release's What's New JSON is available, showing a short blurb extracted from `versions/<version>.json` (`releaseNotesBlurb.ts`) alongside the "See what changed" action that opens that exact version. Generic pre-reload "Update available" and no-notes notices are skipped; if a release ships before its notes merge, the version is remembered until its notes arrive. Publishing a notification does not mark its release notes read. Opening the notes acknowledges the version locally and through the existing preferences API.
+Routine app update notifications and the `app_updates` notification category have been removed. Ditto ships updates frequently, so release notes are read on demand in Settings -> Help & feedback -> About (or by opening `WhatsNew.tsx` directly) rather than pushed through update notifications. Any legacy `app_updates` preference row stored for existing accounts is safely ignored, and any stale `whats-new-pending-version` localStorage entry is cleared on mount.
 
-`WhatsNew.tsx` is a single `DialogContent` host mounted beside the notification host. It has its own loading and error boundaries. Settings → About uses the same `VersionSection` renderer for historical notes.
+`WhatsNew.tsx` is a single `DialogContent` host mounted beside the notification host. It has its own loading and error boundaries. Settings -> About uses the same `VersionSection` renderer for historical notes.
 
 Release notes are plain JSON data files, one per version, in `versions/` (e.g. `versions/0.42.0.json`). `versionsList.ts` discovers them with a non-eager `import.meta.glob`, so each version stays its own lazy chunk. `versions/VersionNotesView.tsx` loads a version's JSON, validates it against `versions/schema.ts` in dev/test builds, and renders it with `versions/VersionTemplate.tsx`.
 
@@ -24,8 +24,8 @@ import { openWhatsNewVersion } from "@/components/WhatsNew/whatsNewState"
 openWhatsNewVersion("0.42.0")
 ```
 
-This user-initiated action opens the selected release in the top drawer. Do not trigger the drawer automatically on app startup; publish an update notification instead.
+This user-initiated action opens the selected release in the top drawer. Do not trigger the drawer automatically on app startup or publish routine app update notifications.
 
 ## Check the flow
 
-Verify ready → Later → reopen → Update now, required updates, and update completion after reload. Confirm one installed-version notification, preserved drafts, correct historical version content, keyboard close and focus return, and readable narrow-screen scrolling. The shared renderer must not contain decorative emoji, and release-note loading must never replace the app shell.
+Verify required stale-chunk updates (`Update required`), update activation and failure recovery, preserved drafts, Settings -> About historical version content, keyboard close and focus return, and readable narrow-screen scrolling. Confirm routine `update-ready` and `update-completed` events publish no notifications. The shared renderer must not contain decorative emoji, and release-note loading must never replace the app shell.

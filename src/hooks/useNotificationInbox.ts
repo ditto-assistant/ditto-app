@@ -54,7 +54,28 @@ export const notificationInboxKey = ["notifications", "inbox"] as const
 export const decidableApprovalsKey = ["toolApprovals", "decidable"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
-export const PREF_APP_UPDATES = "app_updates" as const
+/**
+ * Retired preference keys that may still exist in stored backend rows from
+ * older clients. Ignored on read and never treated as enabled.
+ */
+export const RETIRED_NOTIFICATION_PREFERENCE_KINDS: ReadonlySet<string> =
+  new Set(["app_updates"])
+
+/**
+ * Strip retired preference keys so stored rows from older releases never leak
+ * into client state or break settings rendering.
+ */
+export function normalizeNotificationPreferences(
+  preferences: Record<string, boolean> | undefined
+): Record<string, boolean> {
+  if (!preferences) return {}
+  const cleaned: Record<string, boolean> = {}
+  for (const [kind, value] of Object.entries(preferences)) {
+    if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) continue
+    cleaned[kind] = value
+  }
+  return cleaned
+}
 
 /** The kinds the settings UI exposes, in the order it lists them. */
 export const NOTIFICATION_KINDS = [
@@ -146,16 +167,6 @@ export const NOTIFICATION_KINDS = [
     kind: "agent_transfer_requested",
     label: "Agent transfers",
     hint: "Someone offered you ownership of an agent.",
-  },
-  {
-    // An OPT-IN preference rather than a server kind: UpdateNotification reads
-    // it with an absent-row default of OFF, so routine What's New update
-    // notices only appear once turned on. Required stale-chunk recovery updates
-    // still appear regardless of this setting.
-    kind: PREF_APP_UPDATES,
-    label: "App updates",
-    hint: "When Ditto updates with new release notes. Off unless you turn it on.",
-    defaultEnabled: false,
   },
   {
     kind: "error",
@@ -521,6 +532,7 @@ export function resolveNotificationPreference(
   preferences: Record<string, boolean>,
   kind: string
 ): boolean {
+  if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) return false
   const explicit = preferences[kind]
   if (explicit !== undefined) return explicit
   const entry = NOTIFICATION_KINDS.find((item) => item.kind === kind)
@@ -546,8 +558,8 @@ export function useNotificationPreferences() {
   // Guarded at the source: a derived accessor reading `.data` suspends at the
   // CONSUMER's call site, inheriting whatever boundary it sits under. Guarding
   // here means every consumer is safe without knowing to be.
-  const preferences = createMemo<Record<string, boolean>>(
-    () => queryData(query)?.preferences ?? {}
+  const preferences = createMemo<Record<string, boolean>>(() =>
+    normalizeNotificationPreferences(queryData(query)?.preferences)
   )
 
   const isEnabled = (kind: string): boolean =>
