@@ -64,11 +64,13 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Desktop typecheck and policy tests
+        shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           bun run desktop:typecheck
           bun run test:desktop-policy
-          bun run test:desktop-release
-          node --test scripts/tests/desktop-update-metadata.test.mjs
+          node scripts/tests/desktop-release-audit.mjs
+          node --test scripts/tests/desktop-update-metadata.test.mjs scripts/tests/desktop-verify-release.test.cjs
 
       - name: Windows native runtime tests
         shell: pwsh

@@ -310,13 +310,23 @@ jobs:
           if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
             assets+=(release/desktop/latest-mac.yml)
           fi
-          gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
-            "${assets[@]}"
-          echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          if release_json="$(gh release view "$TAG" -R ditto-assistant/ditto-desktop-releases --json isPrerelease 2>/dev/null)"; then
+            if ! jq -e --argjson expected "$PRERELEASE" '.isPrerelease == $expected' <<< "$release_json" > /dev/null; then
+              echo "::error::Release $TAG does not match the requested prerelease channel; refusing to overwrite its assets." >&2
+              exit 1
+            fi
+            gh release upload "$TAG" -R ditto-assistant/ditto-desktop-releases \
+              "${assets[@]}" --clobber
+            echo "Uploaded macOS assets to canonical release $TAG on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
+              "${assets[@]}"
+            echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   dispatch_publisher:
-    needs: build
-    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && inputs.platform == 'macos' }}
+    needs: [build, attach-windows-release]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') && needs.build.result == 'success' && (inputs.platform == 'macos' || needs.attach-windows-release.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -564,6 +574,7 @@ jobs:
           TAG: ${{ needs.build-windows.outputs.tag }}
           VERSION: ${{ needs.build-windows.outputs.version }}
           SOURCE_SHA: ${{ needs.build-windows.outputs.source }}
+          PLATFORM: ${{ inputs.platform }}
           SIGNED: ${{ inputs.signed }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
@@ -579,10 +590,18 @@ jobs:
           if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
             assets+=("windows-release/latest.yml")
           fi
-          if gh release view "$TAG" -R ditto-assistant/ditto-desktop-releases > /dev/null 2>&1; then
+          if release_json="$(gh release view "$TAG" -R ditto-assistant/ditto-desktop-releases --json isPrerelease 2>/dev/null)"; then
+            if ! jq -e --argjson expected "$PRERELEASE" '.isPrerelease == $expected' <<< "$release_json" > /dev/null; then
+              echo "::error::Release $TAG does not match the requested prerelease channel; refusing to overwrite its assets." >&2
+              exit 1
+            fi
             gh release upload "$TAG" -R ditto-assistant/ditto-desktop-releases "${assets[@]}" --clobber
             echo "Uploaded Windows assets to canonical release $TAG on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
           else
+            if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ] && [ "$PLATFORM" = "windows" ]; then
+              echo "::error::Stable Windows-only runs require an existing canonical release $TAG (with macOS assets) so publishing cannot orphan macOS updaters. Run platform=macos or platform=all first." >&2
+              exit 1
+            fi
             notes="$RUNNER_TEMP/win-notes.md"
             {
               echo "Ditto for Windows (x64) $VERSION."

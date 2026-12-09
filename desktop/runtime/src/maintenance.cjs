@@ -130,13 +130,57 @@ function updatePlan(provider, binary) {
   return { supported: false, detail: "Update this installation through its original installer." };
 }
 
+function quoteCmdToken(value) {
+  const text = String(value);
+  if (/[\r\n\0]/.test(text)) {
+    throw new Error("Command arguments may not contain control characters.");
+  }
+  // Escape backslashes preceding quotes and quotes per Windows CommandLineToArgvW,
+  // then break out of quotes for literal `%` so cmd.exe does not expand env vars.
+  const escaped = text
+    .replace(/(\\*)"/g, "$1$1\\\"")
+    .replace(/(\\+)$/, "$1$1")
+    .replace(/%/g, '"^%"');
+  return `"${escaped}"`;
+}
+
+function resolveCommandInvocation(
+  executable,
+  args,
+  platform = process.platform,
+  env = processEnv(),
+) {
+  if (platform === "win32" && /\.(?:cmd|bat)$/i.test(executable)) {
+    const comspec = env.ComSpec || env.COMSPEC || "cmd.exe";
+    const inner = [executable, ...args].map(quoteCmdToken).join(" ");
+    // With /s, cmd.exe strips only the outermost pair of quotes and parses the
+    // interior command line with every executable and argument boundary intact.
+    return {
+      command: comspec,
+      args: ["/d", "/s", "/c", `"${inner}"`],
+      options: {
+        shell: false,
+        windowsVerbatimArguments: true,
+        windowsHide: true,
+      },
+    };
+  }
+  return {
+    command: executable,
+    args,
+    options: {},
+  };
+}
+
 function runCommand(executable, args, { timeoutMs = 300000 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawnLocalTask(executable, args, {
+    const env = processEnv();
+    const invocation = resolveCommandInvocation(executable, args, process.platform, env);
+    const child = spawnLocalTask(invocation.command, invocation.args, {
       cwd: os.homedir(),
-      env: processEnv(),
+      env,
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32" && /\.(?:cmd|bat)$/i.test(executable),
+      ...invocation.options,
     });
     let output = "";
     let expired = false;
@@ -242,4 +286,4 @@ class EngineMaintenance {
   }
 }
 
-module.exports = { updatePlan, EngineMaintenance };
+module.exports = { updatePlan, EngineMaintenance, resolveCommandInvocation };

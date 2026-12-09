@@ -135,10 +135,11 @@ declare const __DITTO_DESKTOP_SIGNED_RELEASE__: boolean | undefined
 installUserDataDirOverride()
 app.setAppUserModelId("ai.omniaura.ditto.desktop")
 
+let hasSingleInstanceLock = true
 if (!areSmokeHooksEnabled()) {
-  const gotSingleInstanceLock = app.requestSingleInstanceLock()
-  if (!gotSingleInstanceLock) {
-    app.quit()
+  hasSingleInstanceLock = app.requestSingleInstanceLock()
+  if (!hasSingleInstanceLock) {
+    app.exit(0)
   } else {
     app.on("second-instance", (_event, commandLine) => {
       const launchUrl = extractDittoBrowserLaunchUrlFromArgv(commandLine)
@@ -1939,55 +1940,57 @@ function installBundledRendererProtocol(): void {
   })
 }
 
-app.whenReady().then(async () => {
-  app.setAppUserModelId("ai.omniaura.ditto.desktop")
-  app.setName("Ditto")
-  app.setAppLogsPath(join(app.getPath("userData"), "logs"))
-  if (
-    process.platform === "win32" &&
-    app.isPackaged &&
-    !app.isDefaultProtocolClient("ditto")
-  ) {
-    app.setAsDefaultProtocolClient("ditto")
-  }
-
-  const initialBrowserLaunchUrl = extractDittoBrowserLaunchUrlFromArgv(
-    process.argv
-  )
-  if (initialBrowserLaunchUrl) {
-    forwardBrowserLaunchUrl(initialBrowserLaunchUrl)
-  }
-
-  installCrashLogging()
-  powerMonitor.on("suspend", () => {
-    channelRuntime?.stopRelayForSuspend?.()
-  })
-  // Before any window can start a local runtime that opens these databases.
-  await legacyImport.runPending()
-  installBundledRendererProtocol()
-  installSessionGuards()
-  const updater = installDesktopUpdater({
-    nativeRequire,
-    releaseChannel:
-      typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
-        ? __DITTO_DESKTOP_RELEASE_CHANNEL__
-        : "",
-    signedBuild:
-      typeof __DITTO_DESKTOP_SIGNED_RELEASE__ === "boolean" &&
-      __DITTO_DESKTOP_SIGNED_RELEASE__,
-    appOrigin: desktopAppOrigin,
-    logError: logDesktopError,
-  })
-  desktopUpdater = updater
-  createAppMenu(updater?.check)
-  createMainWindow()
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow()
+if (hasSingleInstanceLock) {
+  app.whenReady().then(async () => {
+    app.setAppUserModelId("ai.omniaura.ditto.desktop")
+    app.setName("Ditto")
+    app.setAppLogsPath(join(app.getPath("userData"), "logs"))
+    if (
+      process.platform === "win32" &&
+      app.isPackaged &&
+      !app.isDefaultProtocolClient("ditto")
+    ) {
+      app.setAsDefaultProtocolClient("ditto")
     }
+
+    const initialBrowserLaunchUrl = extractDittoBrowserLaunchUrlFromArgv(
+      process.argv
+    )
+    if (initialBrowserLaunchUrl) {
+      forwardBrowserLaunchUrl(initialBrowserLaunchUrl)
+    }
+
+    installCrashLogging()
+    powerMonitor.on("suspend", () => {
+      channelRuntime?.stopRelayForSuspend?.()
+    })
+    // Before any window can start a local runtime that opens these databases.
+    await legacyImport.runPending()
+    installBundledRendererProtocol()
+    installSessionGuards()
+    const updater = installDesktopUpdater({
+      nativeRequire,
+      releaseChannel:
+        typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
+          ? __DITTO_DESKTOP_RELEASE_CHANNEL__
+          : "",
+      signedBuild:
+        typeof __DITTO_DESKTOP_SIGNED_RELEASE__ === "boolean" &&
+        __DITTO_DESKTOP_SIGNED_RELEASE__,
+      appOrigin: desktopAppOrigin,
+      logError: logDesktopError,
+    })
+    desktopUpdater = updater
+    createAppMenu(updater?.check)
+    createMainWindow()
+
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow()
+      }
+    })
   })
-})
+}
 
 app.on("will-quit", () => {
   desktopLogger.flush()

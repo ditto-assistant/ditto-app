@@ -412,11 +412,23 @@ check(
   "desktop-release.yml must provide a build-windows job on windows-2025"
 )
 const attachWinJob = workflow.jobs?.["attach-windows-release"]
+const attachWinScript = (attachWinJob?.steps ?? [])
+  .map((step) => step.run ?? "")
+  .join("\n")
 check(
   Boolean(attachWinJob) &&
     String(attachWinJob.if ?? "").includes("inputs.platform == 'windows'") &&
-    String(attachWinJob.if ?? "").includes("inputs.platform == 'all'"),
-  "desktop-release.yml must attach Windows assets to the canonical release for both windows and all platform runs"
+    String(attachWinJob.if ?? "").includes("inputs.platform == 'all'") &&
+    attachWinScript.includes("--json isPrerelease") &&
+    attachWinScript.includes('"$PLATFORM" = "windows"') &&
+    steps.includes("--json isPrerelease"),
+  "desktop-release.yml must guard channel mismatches on both macOS and Windows uploads and refuse creating Windows-only stable releases"
+)
+check(
+  Array.isArray(workflow.jobs?.dispatch_publisher?.needs) &&
+    workflow.jobs.dispatch_publisher.needs.includes("build") &&
+    workflow.jobs.dispatch_publisher.needs.includes("attach-windows-release"),
+  "desktop-release.yml must dispatch desktop-publish.yml after both build and attach-windows-release for all-platform stable runs"
 )
 
 if (failures.length) {
