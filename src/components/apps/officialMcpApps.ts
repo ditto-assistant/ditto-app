@@ -73,7 +73,7 @@ export function officialMcpKeyHelpURL(
 /**
  * The config that sends `key` to the app: the server's URL (the app's for a
  * new server), its other headers, and the key in the connector's header,
- * replacing any earlier value. No `auth_type`: static headers.
+ * replacing any earlier value, sent as static headers.
  */
 export function officialMcpKeyConfig(
   app: OfficialMcpApp,
@@ -87,6 +87,9 @@ export function officialMcpKeyConfig(
   )
   return {
     url: server?.config.url || app.url,
+    // Explicit, so a row once saved for OAuth (a connector that changed its
+    // sign-in, or a hand-added server at the same URL) sends the key.
+    auth_type: "headers",
     headers: {
       ...Object.fromEntries(kept),
       [spec.header]: officialMcpKeyHeaderValue(spec, key.trim()),

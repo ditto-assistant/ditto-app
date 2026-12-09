@@ -116,7 +116,10 @@ const BrandedConnectorKeyForm: Component<{
           disabled={props.busy}
           aria-invalid={problem() ? "true" : undefined}
           aria-describedby={
-            [problem() ? errorId : "", props.spec.help ? helpId : ""]
+            [
+              problem() ? errorId : "",
+              props.spec.help || helpURL() ? helpId : "",
+            ]
               .filter(Boolean)
               .join(" ") || undefined
           }

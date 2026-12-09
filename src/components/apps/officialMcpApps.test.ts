@@ -159,6 +159,7 @@ describe("official MCP apps", () => {
         name: optia.name,
         config: {
           url: optia.url,
+          auth_type: "headers",
           headers: { Authorization: "Bearer optia_live_abc" },
         },
         oauth_status: undefined,
@@ -172,6 +173,7 @@ describe("official MCP apps", () => {
         transport: "sse",
         config: {
           url: optia.url,
+          auth_type: "headers",
           headers: { Authorization: "Bearer optia_live_abc" },
         },
         enabled: true,
@@ -183,6 +185,7 @@ describe("official MCP apps", () => {
       const bare = { ...optia, api_key: { header: "X-API-Key", help: "" } }
       expect(officialMcpServerRequest(bare, "k1").config).toEqual({
         url: optia.url,
+        auth_type: "headers",
         headers: { "X-API-Key": "k1" },
       })
     })
@@ -212,7 +215,7 @@ describe("official MCP apps", () => {
       )
     })
 
-    it("replaces the key, keeping the URL and the other headers", () => {
+    it("replaces the key, keeping the URL and the other headers, and leaves OAuth", () => {
       const existing = keyServer({
         config: {
           url: "https://www.tryoptia.com/api/mcp",
@@ -224,6 +227,7 @@ describe("official MCP apps", () => {
         officialMcpKeyConfig(optia, spec, " optia_live_new ", existing)
       ).toEqual({
         url: "https://www.tryoptia.com/api/mcp",
+        auth_type: "headers",
         headers: { "X-Trace": "1", Authorization: "Bearer optia_live_new" },
       })
     })

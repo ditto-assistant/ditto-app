@@ -244,12 +244,11 @@ export function useOfficialMcpApps(options: {
       return
     }
     const existing = request.server ?? findOfficialMcpServer(app, servers())
-    // An API-key app has no sign-in window: its manager asks for the key. A
-    // disabled server is turned on there first.
+    // An API-key app has no sign-in window: its manager asks for the key.
+    // Saving a key also turns a disabled server back on.
     if (officialMcpAPIKey(app)) {
       request.popup?.close()
-      if (!existing || existing.enabled)
-        setKeyEntry({ appId: app.id, serverId: existing?.id })
+      setKeyEntry({ appId: app.id, serverId: existing?.id })
       options.onManage(app)
       return
     }

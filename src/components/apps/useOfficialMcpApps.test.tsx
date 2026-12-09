@@ -775,6 +775,7 @@ describe("useOfficialMcpApps", () => {
         transport: "sse",
         config: {
           url: optia.url,
+          auth_type: "headers",
           headers: { [spec.header]: `${spec.scheme} ${KEY}` },
         },
         enabled: true,
@@ -846,6 +847,7 @@ describe("useOfficialMcpApps", () => {
         request: {
           config: {
             url: "https://www.tryoptia.com/api/mcp",
+            auth_type: "headers",
             headers: { "X-Trace": "keep", Authorization: `Bearer ${KEY}` },
           },
           enabled: true,
@@ -884,8 +886,9 @@ describe("useOfficialMcpApps", () => {
       )
     })
 
-    it("sends a disabled server to its manager to be turned on", async () => {
-      mocks.servers = [keyServer({ enabled: false })]
+    it("asks a disabled server for a key, and saving it turns the server on", async () => {
+      const server = keyServer({ enabled: false })
+      mocks.servers = [server]
       render(() => <Harness />)
       expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
         "attention"
@@ -894,8 +897,46 @@ describe("useOfficialMcpApps", () => {
         screen.getByRole("button", { name: `Connect ${optia.name}` })
       )
       expect(mocks.onManage).toHaveBeenCalledWith(optia)
-      expect(screen.getByTestId("key-entry").textContent).toBe("")
-      expect(mocks.updateServer).not.toHaveBeenCalled()
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).toBe(
+          `${optia.id}:replace`
+        )
+      )
+      expect(await official.submitKey(optia, KEY)).toBe(true)
+      expect(mocks.updateServer).toHaveBeenCalledWith({
+        id: server.id,
+        request: expect.objectContaining({ enabled: true }),
+      })
+    })
+
+    it("moves a row saved for OAuth onto the key", async () => {
+      const server = keyServer({
+        config: { url: optia.url, auth_type: "oauth" },
+        oauth_status: "connected",
+      })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      expect(screen.getByTestId(`mcp-${optia.id}`).dataset.status).toBe(
+        "attention"
+      )
+      await official.connect(optia, { server })
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("key-entry").textContent).not.toBe("")
+      )
+      expect(await official.submitKey(optia, KEY)).toBe(true)
+      expect(mocks.updateServer).toHaveBeenCalledWith({
+        id: server.id,
+        request: {
+          config: {
+            url: optia.url,
+            auth_type: "headers",
+            headers: { Authorization: `Bearer ${KEY}` },
+          },
+          enabled: true,
+        },
+      })
+      expect(mocks.startOAuth).not.toHaveBeenCalled()
+      expectKeyNowhere(KEY)
     })
   })
 

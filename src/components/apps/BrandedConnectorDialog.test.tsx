@@ -235,6 +235,20 @@ describe("BrandedConnectorDialog", () => {
       expect(link.getAttribute("target")).toBe("_blank")
     })
 
+    it("describes the field by its help link when there is no help text", () => {
+      renderDialog(
+        { ...optia, api_key: { ...optia.api_key!, help: undefined } },
+        [],
+        false,
+        { replacing: false }
+      )
+      const link = screen.getByRole("link", { name: `Open ${optia.name}` })
+      const describedBy = keyField().getAttribute("aria-describedby") ?? ""
+      const help = link.closest("p")
+      expect(help?.id).toBeTruthy()
+      expect(describedBy.split(" ")).toContain(help!.id)
+    })
+
     it("links nowhere when the help page is not https", () => {
       renderDialog(
         {
