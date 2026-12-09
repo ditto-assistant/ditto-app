@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -101,10 +102,13 @@
             android:name=".DittoLiveAudioService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
-        <service
-            android:name=".DittoMobileEgressService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+        <!--
+            The Android mobile cloud-browser network relay (DittoMobileEgressService,
+            a dataSync foreground service) is deferred until its Play foreground
+            service declaration and reviewer video are approved (DITTO-3595).
+            It is intentionally not declared here, and its plugin is not
+            registered in MainActivity, so this app cannot start it.
+        -->
     </application>
 
     <!-- Permissions -->
@@ -118,5 +122,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Deferred with the Android mobile cloud-browser relay (DITTO-3595). Keep it
+         out of the merged manifest even if a dependency declares it. -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        tools:node="remove" />
 </manifest>
