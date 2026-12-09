@@ -4,6 +4,14 @@ import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
 import { msg, T, useT, Var } from "@/i18n"
 import type { JSX } from "@solidjs/web"
 
+function isSafeHttpsUrl(raw: string): boolean {
+  try {
+    return new URL(raw).protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
 export function effectiveTaskStatusLabel(
   job: Pick<AgentJob, "status" | "publishSummary">,
   defaultLabels: Record<AgentJobStatus, string>
@@ -48,15 +56,24 @@ export function JobPublishStatus(props: { job: AgentJob }): JSX.Element {
                 <For each={pub().live}>
                   {(item) => (
                     <li class="flex flex-wrap items-center gap-1.5">
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+                      <Show
+                        when={isSafeHttpsUrl(item.url)}
+                        fallback={
+                          <span class="font-mono text-xs">
+                            {item.hostname || item.url}
+                          </span>
+                        }
                       >
-                        {item.hostname || item.url}
-                        <ExternalLink class="h-3 w-3 shrink-0" />
-                      </a>
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+                        >
+                          {item.hostname || item.url}
+                          <ExternalLink class="h-3 w-3 shrink-0" />
+                        </a>
+                      </Show>
                       <Show when={item.fileCount && item.fileCount > 0}>
                         <span class="text-[11px] text-muted-foreground">
                           <T>

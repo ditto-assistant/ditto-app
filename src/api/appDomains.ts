@@ -4,9 +4,6 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 /** Feature flag that gates app domains end to end (DITTO-3548). */
 export const APP_CUSTOM_DOMAINS_FLAG = "app_custom_domains"
 
-/** Feature flag that gates unified Sites/Artifacts domains and multi-file publishing. */
-export const UNIFIED_SITE_PUBLISHING_FLAG = "unified_site_publishing"
-
 export const AppDomainRecordSchema = z.object({
   type: z.enum(["CNAME", "TXT"]),
   name: z.string(),

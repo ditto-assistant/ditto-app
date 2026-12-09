@@ -221,8 +221,7 @@ export default function FilePreview(props: {
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
-  const [domainsTarget, setDomainsTarget] =
-    createSignal<AppDomainTarget | null>(null)
+  const [domainsOpen, setDomainsOpen] = createSignal(false)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
   const [assistantPrompt, setAssistantPrompt] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
@@ -368,6 +367,32 @@ export default function FilePreview(props: {
     const kind = displayKind()
     return kind === "html" || kind === "markdown"
   })
+  // Derive the domains dialog target from live scope state so switching graphs
+  // or losing write access immediately closes the dialog instead of keeping a
+  // stale captured target.
+  const activeDomainsTarget = createMemo<AppDomainTarget | null>(() => {
+    if (!domainsOpen() || !canManageArtifactDomains()) return null
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return null
+    // The v2 domains routes enforce path user_id == caller uid and resolve
+    // shared-graph storage ownership from kg server-side (matching
+    // FilesDirectory.appProjectTarget).
+    return {
+      kind: "artifact",
+      userId: uid,
+      artifactId: file.id,
+      agentId: file.agentId,
+      kgID: kg,
+    }
+  })
+  createEffect(
+    () => [authUser()?.uid, activeKgID(), props.target.artifactId],
+    () => {
+      setDomainsOpen(false)
+    }
+  )
   const isPlainText = createMemo(() => {
     const current = artifact()
     if (!current) return false
@@ -2317,24 +2342,13 @@ export default function FilePreview(props: {
                 class="preview-ribbon-action preview-secondary"
                 data-testid="artifact-domains-button"
                 aria-haspopup="dialog"
-                aria-expanded={domainsTarget() !== null ? "true" : "false"}
+                aria-expanded={
+                  activeDomainsTarget() !== null ? "true" : "false"
+                }
                 onClick={() => {
-                  const file = artifact()
-                  const uid = authUser()?.uid
-                  const kg = activeKgID()
-                  if (!file || !uid || kg === undefined) return
                   setActionsOpen(false)
                   setShareOpen(false)
-                  // The v2 domains routes enforce path user_id == caller uid
-                  // and resolve shared-graph storage ownership from kg server-side
-                  // (matching FilesDirectory.appProjectTarget).
-                  setDomainsTarget({
-                    kind: "artifact",
-                    userId: uid,
-                    artifactId: file.id,
-                    agentId: file.agentId,
-                    kgID: kg,
-                  })
+                  setDomainsOpen(true)
                 }}
               >
                 <Globe class="h-3.5 w-3.5" />
@@ -2942,18 +2956,20 @@ export default function FilePreview(props: {
         )}
       </Show>
 
-      <Show when={domainsTarget() !== null}>
-        <Loading>
-          <AppDomainsDialog
-            open={domainsTarget() !== null}
-            target={domainsTarget()}
-            projectName={title()}
-            onClose={() => {
-              setDomainsTarget(null)
-              restoreDialogFocus()
-            }}
-          />
-        </Loading>
+      <Show when={activeDomainsTarget()}>
+        {(target) => (
+          <Loading>
+            <AppDomainsDialog
+              open={activeDomainsTarget() !== null}
+              target={target()}
+              projectName={title()}
+              onClose={() => {
+                setDomainsOpen(false)
+                restoreDialogFocus()
+              }}
+            />
+          </Loading>
+        )}
       </Show>
 
       <ArtifactDetailsDialog

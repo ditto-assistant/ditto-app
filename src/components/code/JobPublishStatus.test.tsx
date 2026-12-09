@@ -110,9 +110,37 @@ describe("JobPublishStatus", () => {
     const liveList = screen.getByTestId("job-publish-live-list")
     expect(liveList.textContent).toContain("aging-in-place-guide.heyditto.app")
     expect(liveList.textContent).toContain("8 files")
+    const link = liveList.querySelector("a")
+    expect(link?.getAttribute("href")).toBe(
+      "https://aging-in-place-guide.heyditto.app"
+    )
     expect(
       screen.getByTestId("job-publish-pending-list").textContent
     ).toContain("guide.example.com")
+  })
+
+  it("renders non-HTTPS publish URLs as plain text rather than clickable links", () => {
+    const job = makeJob({
+      status: "completed",
+      publishSummary: {
+        state: "live",
+        summary: "1 live",
+        live: [
+          {
+            targetKind: "static_bundle",
+            hostname: "evil.example",
+            url: "javascript:alert(1)",
+          },
+        ],
+        staged: [],
+        pendingApprovals: [],
+      },
+    })
+
+    render(() => <JobPublishStatus job={job} />)
+    const liveList = screen.getByTestId("job-publish-live-list")
+    expect(liveList.querySelector("a")).toBeNull()
+    expect(liveList.textContent).toContain("evil.example")
   })
 
   it("renders nothing when publishSummary is absent", () => {
