@@ -7,8 +7,13 @@ import { AgentPanelWorkflows } from "./AgentPanelWorkflows"
 const mocks = vi.hoisted(() => ({
   recipes: [] as Recipe[],
   automations: [] as Automation[],
+  mainAutomations: undefined as Automation[] | undefined,
   recipesPending: false,
   recipesError: false,
+  automationsPending: false,
+  automationsError: false,
+  mainAutomationsPending: false,
+  mainAutomationsError: false,
   openWorkflowTarget: vi.fn(),
 }))
 
@@ -34,21 +39,37 @@ vi.mock("@/hooks/useRecipes", () => ({
 
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationsList: () => ({
-    isPending: false,
-    isError: false,
-    isSuccess: true,
+    get isPending() {
+      return mocks.automationsPending
+    },
+    get isError() {
+      return mocks.automationsError
+    },
+    get isSuccess() {
+      return !mocks.automationsPending && !mocks.automationsError
+    },
     isRefetchError: false,
     get data() {
-      return { automations: mocks.automations }
+      return mocks.automationsPending || mocks.automationsError
+        ? undefined
+        : { automations: mocks.automations }
     },
   }),
   useMainAutomationsList: () => ({
-    isPending: false,
-    isError: false,
-    isSuccess: true,
+    get isPending() {
+      return mocks.mainAutomationsPending
+    },
+    get isError() {
+      return mocks.mainAutomationsError
+    },
+    get isSuccess() {
+      return !mocks.mainAutomationsPending && !mocks.mainAutomationsError
+    },
     isRefetchError: false,
     get data() {
-      return { automations: mocks.automations }
+      return mocks.mainAutomationsPending || mocks.mainAutomationsError
+        ? undefined
+        : { automations: mocks.mainAutomations ?? mocks.automations }
     },
   }),
 }))
@@ -128,8 +149,13 @@ describe("AgentPanelWorkflows", () => {
   beforeEach(() => {
     mocks.recipes = []
     mocks.automations = []
+    mocks.mainAutomations = undefined
     mocks.recipesPending = false
     mocks.recipesError = false
+    mocks.automationsPending = false
+    mocks.automationsError = false
+    mocks.mainAutomationsPending = false
+    mocks.mainAutomationsError = false
     mocks.openWorkflowTarget.mockReset()
   })
 
@@ -241,7 +267,32 @@ describe("AgentPanelWorkflows", () => {
 
     mocks.recipesPending = false
     mocks.recipesError = true
+    const errorView = render(() => (
+      <AgentPanelWorkflows agentId="agent-research" />
+    ))
+    expect(screen.getByText("Workflows could not be loaded")).toBeVisible()
+    errorView.unmount()
+
+    mocks.recipesError = false
+    mocks.recipes = [
+      recipeFixture({
+        id: "rec-wait",
+        name: "Daily summary",
+        owner: { agentUserId: "user-1", agentId: "agent-research" },
+      }),
+    ]
+    mocks.mainAutomationsPending = true
+    const autoPendingView = render(() => (
+      <AgentPanelWorkflows agentId="agent-research" />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent("Loading workflows...")
+    expect(screen.queryByText("Daily summary")).not.toBeInTheDocument()
+    autoPendingView.unmount()
+
+    mocks.mainAutomationsPending = false
+    mocks.automationsError = true
     render(() => <AgentPanelWorkflows agentId="agent-research" />)
     expect(screen.getByText("Workflows could not be loaded")).toBeVisible()
+    expect(screen.queryByText("Daily summary")).not.toBeInTheDocument()
   })
 })

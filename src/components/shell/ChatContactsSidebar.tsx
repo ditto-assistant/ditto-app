@@ -1,5 +1,5 @@
 import { FLAG_AGENT_PANEL_WORKFLOWS, FLAG_FOLD_THREADS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
 import { localServices, localServiceName } from "@/desktop/local-chat-state"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
@@ -175,6 +175,7 @@ export default function ChatContactsSidebar(props: {
   // One chat per agent under `fold_threads` (DITTO-2110): no "New chat".
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const agentPanelWorkflowsEnabled = useFeature(FLAG_AGENT_PANEL_WORKFLOWS)
+  const featuresAnswer = useFeaturesAnswer()
   // Configure opens the agent's settings, which wait for setup to finish
   // (DITTO-2778), like every other way into Settings.
   const chrome = useShellChrome()
@@ -1140,12 +1141,16 @@ export default function ChatContactsSidebar(props: {
   createEffect(
     () => ({
       tab: selectedTab(),
+      answer: featuresAnswer(),
       enabled: agentPanelWorkflowsEnabled(),
       contact: selectedContact(),
     }),
-    ({ tab, enabled, contact }) => {
-      if (tab === "workflows" && (!enabled || !isWorkflowAgentContact(contact)))
+    ({ tab, answer, enabled, contact }) => {
+      if (tab !== "workflows") return
+      if (answer === "waiting" || !contact) return
+      if (!enabled || !isWorkflowAgentContact(contact)) {
         setSelectedTab("chats")
+      }
     }
   )
   return (

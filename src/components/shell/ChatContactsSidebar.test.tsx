@@ -19,16 +19,22 @@ import type { Automation } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
 import type { Session } from "@/api/sessions"
 import ChatContactsSidebar from "./ChatContactsSidebar"
-import type { MobileChatNavigationRequest } from "./mobileChatNavigation"
+import { saveContactNavigation } from "./contactNavigation"
+import {
+  type MobileChatNavigationRequest,
+  mobileChatNavigationScope,
+} from "./mobileChatNavigation"
 import type { JSX } from "@solidjs/web"
 
 function render(
   component: () => JSX.Element,
-  options?: { features?: Record<string, boolean> }
+  options?: { features?: Record<string, boolean>; client?: QueryClient }
 ) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+  const client =
+    options?.client ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
   if (options?.features) {
     client.setQueryData(featuresQueryKey("user"), {
       features: options.features,
@@ -3195,5 +3201,87 @@ describe("ChatContactsSidebar", () => {
     expect(link).toHaveTextContent("Weekly brief")
     expect(link).toHaveTextContent("Runs on demand")
     expect(link).toHaveTextContent("Not run yet")
+  })
+
+  it("preserves a restored workflows tab while feature flags and contact lookup are still pending, and resets once resolved ineligible", async () => {
+    const [agentRows, setAgentRows] = createSignal<ChatAgent[]>([])
+    mocks.agentRows = agentRows
+    mocks.recipes = [
+      {
+        id: "rec-restored",
+        userId: "user",
+        name: "Restored brief",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunOutcome: null,
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "agent-research" },
+      },
+    ]
+    saveContactNavigation(
+      mobileChatNavigationScope("user", ""),
+      "agent:agent-research",
+      "workflows"
+    )
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(() => <ChatContactsSidebar />, { client })
+    flush()
+
+    // Both features and the contact resolve after mount.
+    setAgentRows([
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ])
+    client.setQueryData(featuresQueryKey("user"), {
+      features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
+    })
+    flush()
+
+    const workflowsTab = await screen.findByRole("tab", { name: "Workflows" })
+    expect(workflowsTab).toHaveAttribute("aria-selected", "true")
+    expect(
+      await screen.findByTestId("agent-panel-workflow-rec-restored")
+    ).toHaveTextContent("Restored brief")
+
+    // Once resolved with the flag disabled, the tab falls back to Chats.
+    client.setQueryData(featuresQueryKey("user"), {
+      features: { companies: true },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Chats" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+    )
+    expect(
+      screen.queryByRole("tab", { name: "Workflows" })
+    ).not.toBeInTheDocument()
   })
 })

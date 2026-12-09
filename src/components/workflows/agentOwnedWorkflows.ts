@@ -85,34 +85,42 @@ function parseTimeMs(value: string | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed
 }
 
+type PrimaryScheduleResult =
+  | { known: false; schedule?: undefined }
+  | { known: true; schedule?: Automation }
+
 function primaryScheduleForRecipe(
   recipeId: string,
   mainAutomations: readonly Automation[] | undefined,
   activeAutomations: readonly Automation[] | undefined
-): Automation | undefined {
-  const linked = recipeSchedules(
-    recipeId,
-    mainAutomations ?? [],
-    activeAutomations
-  )
-  if (!linked || linked.length === 0) return undefined
+): PrimaryScheduleResult {
+  const linked = recipeSchedules(recipeId, mainAutomations, activeAutomations)
+  if (linked === undefined) return { known: false }
+  if (linked.length === 0) return { known: true, schedule: undefined }
   const live = linked.filter((item) => item.status !== "draft")
-  if (live.length === 0) return undefined
-  return [...live].sort((a, b) => {
-    const enabledDiff = Number(b.enabled) - Number(a.enabled)
-    if (enabledDiff !== 0) return enabledDiff
-    const activeDiff =
-      Number(b.status === "active") - Number(a.status === "active")
-    if (activeDiff !== 0) return activeDiff
-    return parseTimeMs(b.updatedAt) - parseTimeMs(a.updatedAt)
-  })[0]
+  if (live.length === 0) return { known: true, schedule: undefined }
+  return {
+    known: true,
+    schedule: [...live].sort((a, b) => {
+      const enabledDiff = Number(b.enabled) - Number(a.enabled)
+      if (enabledDiff !== 0) return enabledDiff
+      const activeDiff =
+        Number(b.status === "active") - Number(a.status === "active")
+      if (activeDiff !== 0) return activeDiff
+      return parseTimeMs(b.updatedAt) - parseTimeMs(a.updatedAt)
+    })[0],
+  }
 }
 
 function formatScheduleText(
   recipe: Recipe,
-  schedule: Automation | undefined,
+  scheduleResult: PrimaryScheduleResult,
   t: TranslateFn
 ): string {
+  if (!scheduleResult.known) {
+    return t(msg("Schedule unavailable"))
+  }
+  const schedule = scheduleResult.schedule
   if (!schedule) {
     return recipe.runsInChat ? t(msg("Runs in chat")) : t(msg("Runs on demand"))
   }
@@ -129,9 +137,15 @@ function formatScheduleText(
 
 function resolveWorkflowState(
   recipe: Recipe,
-  schedule: Automation | undefined,
+  scheduleResult: PrimaryScheduleResult,
   t: TranslateFn
 ): { label: string; tone: AgentWorkflowStateTone } {
+  if (!scheduleResult.known) {
+    return !recipe.enabled
+      ? { label: t(msg("Disabled")), tone: "disabled" }
+      : { label: t(msg("Status unavailable")), tone: "disabled" }
+  }
+  const schedule = scheduleResult.schedule
   if (schedule) {
     if (isCompletedByLimit(schedule)) {
       return { label: t(msg("Completed")), tone: "completed" }
@@ -178,12 +192,13 @@ export function buildAgentOwnedWorkflows(input: {
 
   for (const recipe of recipes) {
     if (!isWorkflowOwnedByAgent(recipe, { agentId, isMain })) continue
-    const schedule = primaryScheduleForRecipe(
+    const scheduleResult = primaryScheduleForRecipe(
       recipe.id,
-      mainAutomations ?? automations,
+      mainAutomations,
       automations
     )
-    const state = resolveWorkflowState(recipe, schedule, t)
+    const schedule = scheduleResult.schedule
+    const state = resolveWorkflowState(recipe, scheduleResult, t)
     const runState = schedule
       ? runStateForAutomation(schedule, recipe)
       : runStateForRecipe(recipe)
@@ -202,7 +217,7 @@ export function buildAgentOwnedWorkflows(input: {
       name,
       stateLabel: state.label,
       stateTone: state.tone,
-      scheduleLabel: formatScheduleText(recipe, schedule, t),
+      scheduleLabel: formatScheduleText(recipe, scheduleResult, t),
       runState,
       foundNothing: lastRunFoundNothing(runState),
       needsApproval: needsApproval(runState),

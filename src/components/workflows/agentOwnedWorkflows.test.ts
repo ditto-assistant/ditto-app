@@ -278,4 +278,28 @@ describe("buildAgentOwnedWorkflows", () => {
       href: "/settings/workflows?r=rec-manual",
     })
   })
+
+  it("renders neutral placeholders instead of Active / Runs on demand when main automations have not loaded", () => {
+    const recipe = makeRecipe({
+      id: "rec-unknown-schedule",
+      name: "Scheduled digest",
+      enabled: true,
+      owner: { agentUserId: "u1", agentId: "agent-ops" },
+    })
+
+    const items = buildAgentOwnedWorkflows({
+      agentId: "agent-ops",
+      recipes: [recipe],
+      automations: [],
+      mainAutomations: undefined,
+      t: identityT,
+    })
+
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      stateLabel: "Status unavailable",
+      stateTone: "disabled",
+      scheduleLabel: "Schedule unavailable",
+    })
+  })
 })

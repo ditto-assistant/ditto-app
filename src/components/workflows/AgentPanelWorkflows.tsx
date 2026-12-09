@@ -60,19 +60,27 @@ export const AgentPanelWorkflows: Component<{
 
   const workflows = createMemo(() => {
     const recipes = recipesList()
-    if (!recipes) return []
+    const automations = automationsList()
+    const mainAutomations = mainAutomationsList()
+    if (!recipes || !automations || !mainAutomations) return []
     return buildAgentOwnedWorkflows({
       agentId: props.agentId,
       isMain: props.isMain,
       recipes,
-      automations: automationsList(),
-      mainAutomations: mainAutomationsList(),
+      automations,
+      mainAutomations,
       t,
     })
   })
 
-  const isLoading = () => recipesQ.isPending && recipesList() === undefined
-  const isError = () => recipesQ.isError && recipesList() === undefined
+  const isLoading = () =>
+    (recipesQ.isPending && recipesList() === undefined) ||
+    (automationsQ.isPending && automationsList() === undefined) ||
+    (mainAutomationsQ.isPending && mainAutomationsList() === undefined)
+  const isError = () =>
+    (recipesQ.isError && recipesList() === undefined) ||
+    (automationsQ.isError && automationsList() === undefined) ||
+    (mainAutomationsQ.isError && mainAutomationsList() === undefined)
 
   return (
     <div data-testid="agent-panel-workflows">
