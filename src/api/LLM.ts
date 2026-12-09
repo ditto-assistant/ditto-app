@@ -119,6 +119,7 @@ export interface PromptContextMention {
     | "workflow"
     | "agent"
     | "user"
+    | "space"
   id: string
   token: string
 }

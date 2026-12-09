@@ -122,6 +122,10 @@ export const FLAG_OBSIDIAN = "obsidian"
 // routing, and bounded agent-to-agent follow-ups. Ships off globally
 // (omniaura.ai override); fails closed.
 export const FLAG_AGENT_MENTIONS = "agent_mentions"
+// @space mentions in composer autocomplete (e.g. @crm, @ditto/crm), visible
+// space scope chip, and turn-scoped memory search, space tools, and workflows.
+// Ships off globally; fails closed while unresolved.
+export const FLAG_SPACE_MENTIONS = "space_mentions"
 // Multi-agent + multi-human group chats (Track 3). Ships off globally
 // (omniaura.ai domain override); fails closed while unresolved.
 export const FLAG_AGENT_GROUP_CHATS = "agent_group_chats"
