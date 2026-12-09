@@ -124,7 +124,11 @@ import {
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   setSimulatorCardFields,
+  listSimulatorMutedThreads,
+  listSimulatorThreadMuteAudit,
+  muteSimulatorThread,
   setSimulatorSessionMemorySaving,
+  unmuteSimulatorThread,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -5177,11 +5181,119 @@ const handleSimulatorRequest = (
         body: { error: "Connected chat not found" },
       }
     }
+    if (saved.mutedConflict) {
+      return {
+        handled: true,
+        status: 409,
+        body: { error: "Unmute this thread before enabling memory saving" },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: { sessionId, ...saved },
+      body: {
+        sessionId,
+        memorySaving: saved.memorySaving,
+        catchUpQueued: saved.catchUpQueued,
+      },
       delayMs: 250,
+    }
+  }
+  const mutedThreadsAuditMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads\/audit(?:\?|$)/
+  )
+  if (method === "GET" && mutedThreadsAuditMatch) {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const entries = listSimulatorThreadMuteAudit({
+      sessionId: query.get("session_id") ?? undefined,
+      limit: Number(query.get("limit") ?? "50") || 50,
+    })
+    return {
+      handled: true,
+      status: 200,
+      body: { entries },
+    }
+  }
+  const mutedThreadsDeleteMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "DELETE" && mutedThreadsDeleteMatch) {
+    const sessionId = decodeURIComponent(mutedThreadsDeleteMatch[1])
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const result = unmuteSimulatorThread(
+      sessionId,
+      query.get("reason") ?? undefined
+    )
+    if (!result) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Muted thread not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: result,
+    }
+  }
+  const mutedThreadsListMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads(?:\?|$)/
+  )
+  if (mutedThreadsListMatch && method === "GET") {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const mutedThreads = listSimulatorMutedThreads({
+      source: query.get("source") ?? undefined,
+      includeExpired: query.get("include_expired") === "true",
+    })
+    return {
+      handled: true,
+      status: 200,
+      body: { mutedThreads },
+    }
+  }
+  if (mutedThreadsListMatch && method === "POST") {
+    let body: Record<string, unknown> = {}
+    try {
+      const rawBody: unknown =
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body
+      if (rawBody !== null && typeof rawBody === "object") {
+        body = rawBody as Record<string, unknown>
+      }
+    } catch {
+      // handled below
+    }
+    const result = muteSimulatorThread({
+      sessionId:
+        typeof body.sessionId === "string" ? body.sessionId : undefined,
+      source: typeof body.source === "string" ? body.source : undefined,
+      sourceThreadId:
+        typeof body.sourceThreadId === "string"
+          ? body.sourceThreadId
+          : undefined,
+      scope: body.scope === "until_time" ? "until_time" : "until_revoked",
+      mutedUntil:
+        typeof body.mutedUntil === "string" ? body.mutedUntil : undefined,
+      durationMinutes:
+        typeof body.durationMinutes === "number"
+          ? body.durationMinutes
+          : undefined,
+      label: typeof body.label === "string" ? body.label : undefined,
+      reason: typeof body.reason === "string" ? body.reason : undefined,
+    })
+    if (!result) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "invalid mute scope or expiry" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: result,
     }
   }
   // --- Per-message operations: react, edit, delete, and the mention roster ---

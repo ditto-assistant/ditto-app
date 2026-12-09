@@ -74,6 +74,7 @@ import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
+import { AgentMutedThreadsSection } from "./AgentMutedThreadsSection"
 import { AgentOwnedWorkflowsSection } from "@/components/workflows/AgentOwnedWorkflowsSection"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
@@ -2119,6 +2120,7 @@ function BotThreads(props: {
           isMain={agent()!.kind === "main"}
           onNavigate={props.onNavigate}
         />
+        <AgentMutedThreadsSection isMain={agent()!.kind === "main"} />
       </Show>
       <Show
         when={!lane.isPending() || rows().length}
