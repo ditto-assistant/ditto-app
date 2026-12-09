@@ -309,6 +309,26 @@ export function approveComposioActionProposal(
   )
 }
 
+/**
+ * Updates a held GMAIL_SEND_DRAFT proposal's underlying Gmail draft in place
+ * without sending it. The proposal remains pending and still requires a
+ * separate approve call to send.
+ */
+export function editComposioActionDraft(
+  userId: string,
+  proposalId: string,
+  edits: SendEdits
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/edit-draft`,
+    ComposioActionProposalResponseSchema,
+    {
+      method: "POST",
+      body: { edits },
+    }
+  )
+}
+
 export function denyComposioActionProposal(
   userId: string,
   proposalId: string

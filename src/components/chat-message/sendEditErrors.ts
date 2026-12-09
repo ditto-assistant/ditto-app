@@ -73,6 +73,77 @@ export function sendEditRefusalText(
           "Discord messages can't mention @everyone or @here. Edit the message and try again."
         )
       )
+    case "approval_draft_unavailable":
+      return t(
+        msg(
+          "Ditto couldn't load this Gmail draft, so nothing was sent. Check that the draft still exists and try again."
+        )
+      )
+    case "approval_draft_edit_required":
+      return t(
+        msg("Save your changes to the draft first, then approve sending it.")
+      )
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Copy for refusals when saving edits back to a Gmail draft in place (before
+ * sending). Keeps copy focused on saving the draft rather than sending;
+ * unrelated codes return undefined so the caller shows its generic save error.
+ */
+export function draftSaveRefusalText(
+  t: Translate,
+  code: string | undefined
+): string | undefined {
+  switch (code) {
+    case "approval_draft_unavailable":
+      return t(
+        msg(
+          "Ditto couldn't load this Gmail draft, so your edits weren't saved. Your changes are kept. Check that the draft still exists and try again."
+        )
+      )
+    case "approval_edit_sender_changed":
+      return t(
+        msg(
+          "The account for this draft changed, so your edits weren't saved. Ask Ditto for a new draft."
+        )
+      )
+    case "approval_edit_review_changed":
+      return t(
+        msg(
+          "Your edits weren't saved. Ask Ditto for a new draft of this email."
+        )
+      )
+    case "approval_edit_empty":
+      return t(msg("Write a subject or message before saving this draft."))
+    case "approval_edit_too_long":
+      return t(
+        msg("This message is too long to save. Shorten it and try again.")
+      )
+    case "approval_edit_not_allowed":
+      return t(
+        msg("This draft can't be edited here. Your changes weren't saved.")
+      )
+    case "approval_edit_invalid_recipient":
+      return t(
+        msg(
+          "One of the addresses isn't valid. Check the recipients and try saving again."
+        )
+      )
+    case "approval_edit_no_recipient":
+      return t(
+        msg("Add at least one recipient in To before saving this draft.")
+      )
+    case "approval_edit_too_many_recipients":
+      return t(msg("Too many recipients. Remove some and try saving again."))
+    case "approval_edit_invalid_subject":
+      return t(
+        msg(
+          "The subject can't have line breaks or be that long. Fix it and try saving again."
+        )
+      )
     default:
       return undefined
   }
