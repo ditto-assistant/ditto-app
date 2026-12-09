@@ -136,6 +136,12 @@ export const FLAG_SHARED_AGENTS = "shared_agents"
 // lasts up to 30 days, and the consent screen says so.
 export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
   "oauth_connections_until_revoked"
+// Gates Ditto Code T3-parity features: workspace-preserving follow-ups, thread
+// settle/unsettle, and automatic GitHub PR tracking. Ships OFF by default.
+export const FLAG_DITTO_CODE_T3_PARITY = "ditto_code_t3_parity"
+// Gates end-to-end Teleport handoff (cloud-to-local, local-to-cloud, Cloud Local,
+// and Pi harness handoff). Ships OFF by default.
+export const FLAG_TELEPORT_SESSION_HANDOFF = "teleport_session_handoff"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 // Pay with TAO (DITTO-2803): the Settings → Usage card that mints SN118

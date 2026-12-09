@@ -35,6 +35,7 @@ import {
   teleportMirrorLabel,
   teleportSessionGraphAlias,
 } from "@/api/teleport"
+import { FLAG_TELEPORT_SESSION_HANDOFF } from "@/api/features"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -50,6 +51,7 @@ import { ThemedSelect } from "@/components/ui/themed-select"
 import { SettingsPage } from "@/components/shell/SettingsPrimitives"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   mainSurface,
   returnFromSettings,
@@ -77,9 +79,14 @@ const DesktopTeleport = lazy(
   () => import("@/components/desktop/DesktopTeleport")
 )
 
-const HARNESSES: { value: TeleportHarness; label: string }[] = [
+const BASE_HARNESSES: { value: TeleportHarness; label: string }[] = [
   { value: "claude-code", label: "Claude Code" },
   { value: "codex", label: "Codex" },
+]
+
+const HANDOFF_HARNESSES: { value: TeleportHarness; label: string }[] = [
+  ...BASE_HARNESSES,
+  { value: "pi", label: "Ditto Code (Pi)" },
 ]
 
 function formatDate(value: Date | string | null | undefined): string {
@@ -311,6 +318,10 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const targetsQuery = useTeleportTargets()
   const endpointsQuery = useInferenceEndpoints()
   const userQuery = useUser()
+  const handoffEnabled = useFeature(FLAG_TELEPORT_SESSION_HANDOFF)
+  const harnesses = createMemo(() =>
+    handoffEnabled() ? HANDOFF_HARNESSES : BASE_HARNESSES
+  )
   const tierName = usePlanTierName(TELEPORT_TIER)
   const verifyMutation = useVerifyTeleportCapsule()
   const deleteMutation = useDeleteTeleportCapsule()
@@ -365,7 +376,11 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   const openCloudDialog = (capsule: TeleportCapsule) => {
     setHarness(
-      capsule.harnessKind === "codex" ? "codex" : ("claude-code" as const)
+      capsule.harnessKind === "codex"
+        ? "codex"
+        : handoffEnabled() && capsule.harnessKind === "pi"
+          ? "pi"
+          : ("claude-code" as const)
     )
     setEndpointId(endpoints()[0]?.id ?? "")
     setPrompt("")
@@ -643,7 +658,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 <T>Harness</T>
               </span>
               <div class="mt-2 flex gap-2" role="radiogroup">
-                <For each={HARNESSES}>
+                <For each={harnesses()}>
                   {(option) => (
                     <button
                       type="button"

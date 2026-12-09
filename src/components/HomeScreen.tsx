@@ -27,6 +27,7 @@ import {
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import SendMessage from "@/components/SendMessage"
+import CodeThreadStatusBar from "@/components/CodeThreadStatusBar"
 import { Eye } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
@@ -275,6 +276,9 @@ export default function HomeScreen() {
           landOnMobileHome
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
+              <Show when={activeThreadId()}>
+                {(threadId) => <CodeThreadStatusBar threadId={threadId()} />}
+              </Show>
               {/* Each one links to /onboarding, out of the setup chat:
                   not while it holds (DITTO-2778). */}
               <Show
