@@ -3,7 +3,8 @@ import { FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
 
-const RETRY_DELAYS_MS = [2_000, 5_000, 15_000]
+const FAST_RETRY_DELAYS_MS = [2_000, 5_000, 15_000]
+const STEADY_RETRY_DELAY_MS = 60_000
 
 /**
  * Syncs the resolved `desktop_preserve_sessions_on_update` feature flag to the
@@ -41,7 +42,13 @@ export default function DesktopSessionPersistenceController() {
   })
 
   createEffect(desiredTarget, (target) => {
-    if (!target) return
+    if (!target) {
+      // Cancel any pending retry or in-flight sync so sign-out or unresolved
+      // features can never flush a stale target to the main process.
+      syncGeneration += 1
+      clearRetryTimer()
+      return
+    }
     const syncFn = window.dittoDesktop?.identity?.setSessionPersistenceEnabled
     if (!syncFn) return
     const key = `${target.uid}:${target.enabled ? "1" : "0"}`
@@ -50,7 +57,20 @@ export default function DesktopSessionPersistenceController() {
     const generation = ++syncGeneration
     clearRetryTimer()
 
+    const scheduleRetry = (retryIndex: number) => {
+      if (generation !== syncGeneration) return
+      const delay =
+        retryIndex < FAST_RETRY_DELAYS_MS.length
+          ? FAST_RETRY_DELAYS_MS[retryIndex]
+          : STEADY_RETRY_DELAY_MS
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        attempt(retryIndex + 1)
+      }, delay)
+    }
+
     const attempt = (retryIndex: number) => {
+      if (generation !== syncGeneration) return
       void syncFn(target.enabled)
         .then((res) => {
           if (generation !== syncGeneration) return
@@ -59,21 +79,10 @@ export default function DesktopSessionPersistenceController() {
             clearRetryTimer()
             return
           }
-          if (retryIndex < RETRY_DELAYS_MS.length) {
-            retryTimer = setTimeout(
-              () => attempt(retryIndex + 1),
-              RETRY_DELAYS_MS[retryIndex]
-            )
-          }
+          scheduleRetry(retryIndex)
         })
         .catch(() => {
-          if (generation !== syncGeneration) return
-          if (retryIndex < RETRY_DELAYS_MS.length) {
-            retryTimer = setTimeout(
-              () => attempt(retryIndex + 1),
-              RETRY_DELAYS_MS[retryIndex]
-            )
-          }
+          scheduleRetry(retryIndex)
         })
     }
 

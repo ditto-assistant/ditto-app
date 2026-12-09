@@ -385,8 +385,12 @@ describe("DesktopIdentity session persistence hooks", () => {
 
       // In-session switch uid-a -> uid-b STILL calls onAccountSwitch.
       await h.identity.dispatch("account.set-active", ["uid-b"])
-      // Explicit sign-out of active uid-b calls onAccountSwitch and onAccountSignedOut.
-      await h.identity.dispatch("account.sign-out", ["uid-b"])
+      // Deactivating active uid-b via set-active(null) clears active owner and fires onAccountSwitch + onAccountSignedOut,
+      // and re-activating uid-a in the same process must NOT skip onAccountSwitch (startup-only exception).
+      await h.identity.dispatch("account.set-active", [null])
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      // Explicit sign-out of active uid-a calls onAccountSwitch and onAccountSignedOut.
+      await h.identity.dispatch("account.sign-out", ["uid-a"])
 
       expect(events).toEqual([
         "activated:uid-a",
@@ -395,6 +399,11 @@ describe("DesktopIdentity session persistence hooks", () => {
         "activated:uid-b",
         "switch",
         "signed-out:uid-b",
+        "activated:null",
+        "switch",
+        "activated:uid-a",
+        "switch",
+        "signed-out:uid-a",
       ])
     } finally {
       dir.remove()

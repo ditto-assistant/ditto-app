@@ -70,6 +70,7 @@ export type GoogleMessagesVaultInvalidReason =
   | "corrupt_envelope"
   | "owner_mismatch"
   | "unsafe_path"
+  | "io_error"
 
 export type GoogleMessagesVaultInspection =
   | { readonly state: "absent" }
@@ -200,7 +201,7 @@ export class GoogleMessagesVault {
       raw = readFileSync(targetFile, "utf8")
     } catch (error) {
       if (isEnoent(error)) return { state: "absent" }
-      return { state: "invalid", reason: "corrupt_envelope" }
+      return { state: "invalid", reason: "io_error" }
     }
 
     let parsed: unknown
@@ -281,18 +282,6 @@ export class GoogleMessagesVault {
         parsed.v === 2 && typeof parsed.ownerAccountHash === "string"
           ? parsed.ownerAccountHash
           : null
-      if (
-        expectedOwner &&
-        ownerAccountHash &&
-        ownerAccountHash !== expectedOwner
-      ) {
-        return {
-          state: "invalid",
-          reason: "owner_mismatch",
-          accountId: parsed.accountId,
-          displayName,
-        }
-      }
       return {
         state: "valid",
         record: {
@@ -448,6 +437,17 @@ export class GoogleMessagesVault {
       expectedOwnerAccountHash: requestedOwner,
     })
     if (current.state === "valid") {
+      if (
+        current.ownerAccountHash &&
+        requestedOwner &&
+        current.ownerAccountHash !== requestedOwner
+      ) {
+        return {
+          status: "failed",
+          reason: "owner_mismatch",
+          preservedExisting: true,
+        }
+      }
       const ownerMatches =
         !requestedOwner || current.ownerAccountHash === requestedOwner
       if (current.version === 2 && ownerMatches) {

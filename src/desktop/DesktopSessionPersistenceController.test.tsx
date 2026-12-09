@@ -4,15 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE } from "@/api/features"
 import { setTestFlags } from "@/test/featureFlags"
 
-const { authUid, featuresCurrent, setSessionPersistenceEnabled } = vi.hoisted(
-  () => ({
-    authUid: { current: null as string | null },
-    featuresCurrent: { current: false },
-    setSessionPersistenceEnabled: vi
-      .fn()
-      .mockResolvedValue({ ok: true, value: { enabled: true } }),
-  })
-)
+const { setSessionPersistenceEnabled } = vi.hoisted(() => ({
+  setSessionPersistenceEnabled: vi
+    .fn()
+    .mockResolvedValue({ ok: true, value: { enabled: true } }),
+}))
 
 const [uidSignal, setUidSignal] = createSignal<string | null>(null)
 const [currentSignal, setCurrentSignal] = createSignal(false)
@@ -38,13 +34,16 @@ import DesktopSessionPersistenceController from "./DesktopSessionPersistenceCont
 
 describe("DesktopSessionPersistenceController", () => {
   afterEach(() => {
+    vi.useRealTimers()
     cleanup()
     setUidSignal(null)
     setCurrentSignal(false)
-    authUid.current = null
-    featuresCurrent.current = false
     setTestFlags({})
-    setSessionPersistenceEnabled.mockClear()
+    setSessionPersistenceEnabled.mockReset()
+    setSessionPersistenceEnabled.mockResolvedValue({
+      ok: true,
+      value: { enabled: true },
+    })
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
   })
 
@@ -79,5 +78,39 @@ describe("DesktopSessionPersistenceController", () => {
       expect(setSessionPersistenceEnabled).toHaveBeenCalledWith(false)
     })
     expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(2)
+  })
+
+  it("cancels pending retries when the user signs out and keeps retrying on slow cadence while signed in", async () => {
+    vi.useFakeTimers()
+    setSessionPersistenceEnabled.mockResolvedValue({ ok: false, code: "busy" })
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      identity: {
+        setSessionPersistenceEnabled,
+      },
+    }
+
+    setUidSignal("uid-1")
+    setTestFlags({ [FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE]: true })
+    setCurrentSignal(true)
+
+    render(() => <DesktopSessionPersistenceController />)
+    await Promise.resolve()
+    expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(1)
+
+    // Fast retries (2s, 5s, 15s) plus slow steady retry (60s).
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(5)
+
+    // Signing out cancels pending retries so no stale sync fires later.
+    setUidSignal(null)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(setSessionPersistenceEnabled).toHaveBeenCalledTimes(5)
   })
 })

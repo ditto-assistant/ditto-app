@@ -166,12 +166,14 @@ export class DesktopSessionPersistence {
     appVersion: string
   ): DesktopSessionPersistenceState {
     const current = this.readState()
-    const nextAccountHash =
-      enabled && activeUid && isAccountId(activeUid)
-        ? hashDesktopAccountUid(activeUid)
-        : enabled
-          ? current.lastActiveAccountHash
-          : null
+    let nextAccountHash: string | null = null
+    if (enabled) {
+      if (activeUid && isAccountId(activeUid)) {
+        nextAccountHash = hashDesktopAccountUid(activeUid)
+      } else {
+        nextAccountHash = current.lastActiveAccountHash
+      }
+    }
     const next: DesktopSessionPersistenceState = {
       v: 1,
       enabled,

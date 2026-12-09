@@ -2252,12 +2252,93 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     assert.equal((await channels.status("discord")).connected, true);
     assert.equal((await channels.status("telegram")).connected, true);
 
-    // Re-pairing clears reconnectRequired and restores connected state.
+    // Re-pairing clears reconnectRequired and restores connected state; stale-generation 401 is ignored.
+    const oldGeneration = channels.googleMessages.sessionGeneration;
     syncUnauthorized = false;
     await channels.googleMessages.completePairing("fresh-session-token", "Pixel 9");
+    const staleErr = new Error("HTTP 401: stale");
+    staleErr.httpStatus = 401;
+    channels.googleMessages.recordSyncError(staleErr, oldGeneration);
     const gmRecovered = await channels.status("googlemessages");
     assert.equal(gmRecovered.connected, true);
     assert.equal(gmRecovered.reconnectRequired, undefined);
+
+    // Owner mismatch blocks both status() and syncNow() so another account's session is never used.
+    channels.googleMessages.getOwnerAccountHash = () => "fedcba9876543210fedcba9876543210";
+    const origInspect = vault.inspect;
+    vault.inspect = ({ expectedOwnerAccountHash } = {}) => {
+      if (
+        expectedOwnerAccountHash &&
+        expectedOwnerAccountHash !== "0123456789abcdef0123456789abcdef"
+      ) {
+        return {
+          state: "invalid",
+          reason: "owner_mismatch",
+          accountId: savedRecord.accountId,
+          displayName: savedRecord.displayName,
+        };
+      }
+      return origInspect();
+    };
+    const gmMismatch = await channels.status("googlemessages");
+    assert.equal(gmMismatch.connected, false);
+    assert.equal(gmMismatch.reconnectRequired, true);
+    assert.equal(gmMismatch.reconnectReason, "owner_mismatch");
+    await assert.rejects(
+      () => channels.googleMessages.syncNow({ force: true }),
+      /No connected Google Messages account/,
+    );
+  } finally {
+    await channels.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Discord restore failure persists reconnectRequired across subsequent settled status polls without touching Telegram", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-restore-"));
+  const { LocalChannels } = require("../src/channels.cjs");
+  const channels = new LocalChannels(home, home, () => {}, {
+    isSessionPersistenceEnabled: () => true,
+  });
+  let restoreCalls = 0;
+  channels.clients.discord = {
+    child: { pid: 301 },
+    request: async (method) => {
+      if (method === "connection.restore") {
+        restoreCalls += 1;
+        const err = new Error("keychain decrypt failed for discord vault");
+        err.code = "decryption_failed";
+        throw err;
+      }
+      return {
+        connected: false,
+        configured: true,
+        loginPending: false,
+        detail: "Not connected.",
+      };
+    },
+    close: () => {},
+  };
+  channels.clients.telegram = {
+    child: { pid: 302 },
+    request: async () => ({
+      connected: true,
+      configured: true,
+      user: { id: "t-1", displayName: "Telegram User" },
+    }),
+    close: () => {},
+  };
+  try {
+    const first = await channels.status("discord");
+    const second = await channels.status("discord");
+    const telegram = await channels.status("telegram");
+    assert.equal(restoreCalls, 1);
+    assert.equal(first.reconnectRequired, true);
+    assert.equal(first.reconnectReason, "decryption_failed");
+    assert.equal(second.reconnectRequired, true);
+    assert.equal(second.reconnectReason, "decryption_failed");
+    assert.equal(telegram.connected, true);
+    assert.equal(telegram.reconnectRequired, undefined);
   } finally {
     await channels.close();
     fs.rmSync(home, { recursive: true, force: true });

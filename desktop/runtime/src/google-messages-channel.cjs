@@ -482,16 +482,44 @@ class GoogleMessagesChannel {
     this.lastSyncError = ""
   }
 
+  readSavedSession() {
+    if (!this.vault) return null
+    if (this.isSessionPersistenceEnabled()) {
+      const expectedOwnerAccountHash = this.getOwnerAccountHash() || undefined
+      if (typeof this.vault.inspect === "function") {
+        const inspected = this.vault.inspect({ expectedOwnerAccountHash })
+        return inspected && inspected.state === "valid" ? inspected.record : null
+      }
+      if (typeof this.vault.read === "function") {
+        return this.vault.read({ expectedOwnerAccountHash }) || null
+      }
+      return null
+    }
+    return typeof this.vault.read === "function" ? this.vault.read() || null : null
+  }
+
   isAuthInvalidationError(error) {
     const httpStatus =
       error && typeof error === "object" && typeof error.httpStatus === "number"
         ? error.httpStatus
         : 0
     if (httpStatus === 401) return true
-    const msg = error instanceof Error ? error.message : String(error || "")
-    return /unpaired|not paired|session expired|invalid session|authentication_failed|session revoked|signed out/i.test(
-      msg,
-    )
+    const code =
+      error && typeof error === "object" && typeof error.code === "string"
+        ? error.code.trim().toLowerCase()
+        : ""
+    if (
+      [
+        "authentication_failed",
+        "session_expired",
+        "invalid_session",
+        "unpaired",
+        "not_paired",
+      ].includes(code)
+    ) {
+      return true
+    }
+    return false
   }
 
   vaultInvalidDetail(reason) {
@@ -502,12 +530,14 @@ class GoogleMessagesChannel {
         return "Your saved Google Messages session could not be unlocked after this update. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected."
       case "owner_mismatch":
         return "Your saved Google Messages session belongs to a different Ditto account. Reconnect Google Messages for this account."
+      case "io_error":
+        return "Your saved Google Messages session file could not be read due to a local file permission or disk error. Check file access or reconnect Google Messages."
       default:
         return "Your saved Google Messages session is no longer valid. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected."
     }
   }
 
-  recordSyncError(error) {
+  recordSyncError(error, sessionGen = undefined) {
     const httpStatus =
       error && typeof error === "object" && typeof error.httpStatus === "number"
         ? error.httpStatus
@@ -521,7 +551,13 @@ class GoogleMessagesChannel {
         ? error.retryAfterSeconds
         : 0
     const msg = error instanceof Error ? error.message : String(error || "")
-    if (this.isSessionPersistenceEnabled() && this.isAuthInvalidationError(error)) {
+    const staleGeneration =
+      typeof sessionGen === "number" && sessionGen !== this.sessionGeneration
+    if (
+      !staleGeneration &&
+      this.isSessionPersistenceEnabled() &&
+      this.isAuthInvalidationError(error)
+    ) {
       const detail =
         "Your Google Messages session expired or was unpaired. Reconnect Google Messages to resume syncing. Other connected chat apps are unaffected."
       const wasInvalidated = Boolean(this.sessionInvalidated)
@@ -588,13 +624,13 @@ class GoogleMessagesChannel {
     if (
       this.closed ||
       this.bgSyncTimer ||
-      this.sessionInvalidated ||
+      (this.isSessionPersistenceEnabled() && this.sessionInvalidated) ||
       !this.backgroundSyncIntervalMs ||
       this.backgroundSyncIntervalMs <= 0
     ) {
       return
     }
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) return
     const rateLimitDelay = Math.max(0, this.rateLimitedUntil - this.now())
     const delay = Math.max(
@@ -606,7 +642,7 @@ class GoogleMessagesChannel {
     this.bgSyncTimer = setTimeout(() => {
       this.bgSyncTimer = null
       if (this.closed || sessionGen !== this.sessionGeneration) return
-      if (!this.vault?.read?.()) return
+      if (!this.readSavedSession()) return
       // Yield to any active P0 tap-to-fetch request so user-opened threads win bandwidth.
       if (this.threadFlights.size > 0) {
         this.ensureBackgroundSyncScheduled()
@@ -664,7 +700,7 @@ class GoogleMessagesChannel {
       const staleRecord =
         inspection && inspection.state === "valid"
           ? inspection.record
-          : this.vault?.read?.() || null
+          : this.readSavedSession() || null
       return {
         connected: false,
         configured: true,
@@ -707,7 +743,7 @@ class GoogleMessagesChannel {
     const saved =
       inspection && inspection.state === "valid"
         ? inspection.record
-        : this.vault?.read?.() || null
+        : this.readSavedSession() || null
     if (saved) {
       const rateLimited = this.rateLimitedUntil > this.now()
       return {
@@ -1067,7 +1103,7 @@ class GoogleMessagesChannel {
     this.abortPendingLogin()
     this.onEvent({
       event: "connection.status",
-      data: { connected: Boolean(this.vault?.read?.()), loginPending: false },
+      data: { connected: Boolean(this.readSavedSession()), loginPending: false },
     })
     return this.status()
   }
@@ -1091,7 +1127,7 @@ class GoogleMessagesChannel {
 
   async syncNow({ force = false, mode = "" } = {}) {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1138,7 +1174,7 @@ class GoogleMessagesChannel {
           }
         }
       } catch (error) {
-        this.recordSyncError(error)
+        this.recordSyncError(error, sessionGen)
         throw error
       }
       // If logout, re-pairing, or close happened while /v1/sync was in flight,
@@ -1146,7 +1182,7 @@ class GoogleMessagesChannel {
       if (
         this.closed ||
         sessionGen !== this.sessionGeneration ||
-        this.vault?.read?.()?.accountId !== accountId
+        this.readSavedSession()?.accountId !== accountId
       ) {
         return { synced: false }
       }
@@ -1362,7 +1398,7 @@ class GoogleMessagesChannel {
     { cursor = "", limit = DEFAULT_THREAD_PAGE_LIMIT, force = false } = {},
   ) {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1421,14 +1457,14 @@ class GoogleMessagesChannel {
           }
           return { fetched: false, unsupported: true }
         }
-        this.recordSyncError(error)
+        this.recordSyncError(error, sessionGen)
         throw error
       }
 
       if (
         this.closed ||
         sessionGen !== this.sessionGeneration ||
-        this.vault?.read?.()?.accountId !== accountId
+        this.readSavedSession()?.accountId !== accountId
       ) {
         return { fetched: false }
       }
@@ -1692,7 +1728,7 @@ class GoogleMessagesChannel {
 
   async conversations(expectedAccountId = "") {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       if (expectedAccountId) {
         throw new Error(
@@ -1720,7 +1756,7 @@ class GoogleMessagesChannel {
         mode: "catalog",
       })
     }
-    const current = this.vault?.read?.()
+    const current = this.readSavedSession()
     if (!current || current.accountId !== saved.accountId) {
       throw new Error(
         "This local account changed or is not connected. Refresh before continuing.",
@@ -1743,7 +1779,7 @@ class GoogleMessagesChannel {
 
   async messages(conversationId, limit = 80, beforeId = "", expectedAccountId = "") {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1780,7 +1816,7 @@ class GoogleMessagesChannel {
         }
       }
     }
-    const current = this.vault?.read?.()
+    const current = this.readSavedSession()
     if (!current || current.accountId !== saved.accountId) {
       throw new Error(
         "This local account changed or is not connected. Refresh before continuing.",
@@ -1843,7 +1879,7 @@ class GoogleMessagesChannel {
             limit: Math.min(100, safeLimit),
             force: true,
           })
-          const after = this.vault?.read?.()
+          const after = this.readSavedSession()
           if (!after || after.accountId !== saved.accountId) {
             throw new Error(
               "This local account changed or is not connected. Refresh before continuing.",
@@ -1868,7 +1904,7 @@ class GoogleMessagesChannel {
             break
           }
         } catch (error) {
-          const after = this.vault?.read?.()
+          const after = this.readSavedSession()
           if (
             !after ||
             after.accountId !== saved.accountId ||
@@ -1930,7 +1966,7 @@ class GoogleMessagesChannel {
               limit: Math.min(100, safeLimit - rows.length),
               force: true,
             })
-            const after = this.vault?.read?.()
+            const after = this.readSavedSession()
             if (!after || after.accountId !== saved.accountId) {
               throw new Error(
                 "This local account changed or is not connected. Refresh before continuing.",
@@ -1952,7 +1988,7 @@ class GoogleMessagesChannel {
               break
             }
           } catch (error) {
-            const after = this.vault?.read?.()
+            const after = this.readSavedSession()
             if (
               !after ||
               after.accountId !== saved.accountId ||
@@ -2157,7 +2193,7 @@ class GoogleMessagesChannel {
 
   async fetchAttachment(conversationId, messageId, attachmentId, expectedAccountId = "") {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -2289,7 +2325,7 @@ class GoogleMessagesChannel {
    */
   async ensureReadyForSend() {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -2299,7 +2335,7 @@ class GoogleMessagesChannel {
   }
 
   async send(conversationId, text, actionId, options = {}) {
-    const saved = this.vault?.read?.()
+    const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -2366,7 +2402,7 @@ class GoogleMessagesChannel {
     if (
       this.closed ||
       sessionGen !== this.sessionGeneration ||
-      this.vault?.read?.()?.accountId !== accountId
+      this.readSavedSession()?.accountId !== accountId
     ) {
       throw new Error(
         "Local chats connection changed; the send result was discarded.",

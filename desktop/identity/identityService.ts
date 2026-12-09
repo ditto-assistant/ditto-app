@@ -224,6 +224,7 @@ export class IdentityError extends Error {}
  */
 export class DesktopIdentity {
   private active: string | null = null
+  private hasActivatedOnce = false
   private pending: PendingLink | null = null
   private devices: DevicesLike | null = null
   private computerUseCapabilities: ComputerUseCapabilitiesSnapshot | null = null
@@ -369,19 +370,25 @@ export class DesktopIdentity {
     if (uid !== null && !isAccountId(uid))
       throw new IdentityError("Invalid Ditto account.")
     if (uid === this.active) return this.status()
+    const previousUid = this.active
     const preserveOnColdStart =
-      this.active === null &&
+      !this.hasActivatedOnce &&
+      previousUid === null &&
       uid !== null &&
       this.deps.shouldSkipInitialAccountSwitch?.(uid) === true
+    this.hasActivatedOnce = true
     // Everything running belongs to the previous account; stop it before any
-    // state of the next account is read. Skip wiping local vaults only when the
-    // same Ditto account is restoring on cold start / after a desktop update.
+    // state of the next account is read. Skip wiping local vaults only on the
+    // initial startup activation when the same Ditto account is restoring.
     await this.stopAccountServices()
     if (!preserveOnColdStart) {
       await this.notifyAccountSwitch()
     }
     this.pending = null
     this.active = uid
+    if (uid === null && previousUid !== null) {
+      await this.deps.onAccountSignedOut?.(previousUid)
+    }
     await this.deps.onAccountActivated?.(uid)
     if (uid && this.deps.vault.hasKey(uid)) {
       const settings = this.deps.vault.readSettings(uid)

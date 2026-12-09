@@ -1091,7 +1091,15 @@ desktopIdentityHandle = registerDesktopIdentity({
     ),
   onAccountActivated: (uid) => {
     const persistence = getDesktopSessionPersistence()
-    if (!persistence.isEnabled() || !uid) return
+    if (!uid) {
+      try {
+        persistence.clearActiveAccount()
+      } catch (error) {
+        logDesktopError("Failed to clear active desktop account state", error)
+      }
+      return
+    }
+    if (!persistence.isEnabled()) return
     try {
       persistence.recordActiveAccount(uid, app.getVersion())
     } catch (error) {

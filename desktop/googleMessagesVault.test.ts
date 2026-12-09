@@ -251,10 +251,11 @@ describe("GoogleMessagesVault", () => {
       displayName: "Pixel 9",
       session: "tachyon-session-v1",
     })
-    // Owner mismatch is detected without deleting the file.
+    // Owner mismatch is detected without deleting the file, and migrate() never adopts another account's v2 vault.
+    const otherOwnerHash = "fedcba9876543210fedcba9876543210"
     expect(
       vault.inspect({
-        expectedOwnerAccountHash: "fedcba9876543210fedcba9876543210",
+        expectedOwnerAccountHash: otherOwnerHash,
       })
     ).toEqual({
       state: "invalid",
@@ -262,6 +263,17 @@ describe("GoogleMessagesVault", () => {
       accountId: "gm-pixel-9",
       displayName: "Pixel 9",
     })
+    expect(
+      vault.migrate({
+        ownerAccountHash: otherOwnerHash,
+        appVersion: "3.301.0",
+      })
+    ).toEqual({
+      status: "failed",
+      reason: "owner_mismatch",
+      preservedExisting: true,
+    })
+    expect(readFileSync(filePath, "utf8")).toBe(rawAfterFirst)
 
     // Legacy file migration when canonical file is absent.
     const legacyDir = makeDir()

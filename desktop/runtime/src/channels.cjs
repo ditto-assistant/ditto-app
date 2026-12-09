@@ -461,6 +461,7 @@ class LocalChannels {
     this.serviceAuthVersions = new Map();
     this.discordRestoreSettled = false;
     this.discordRestoreChild = null;
+    this.discordRestoreError = null;
     this.telegramRestore = null;
     this.telegramRestoreSettled = false;
     this.telegramRestoreChild = null;
@@ -614,13 +615,23 @@ class LocalChannels {
         : typeof restoreError === "string"
           ? restoreError
           : "";
+    const structuredCode = String(status.code || restoreError?.code || "")
+      .trim()
+      .toLowerCase();
     const combined = `${detailText} ${errText}`.trim();
+    const isDecryptionError =
+      [
+        "decryption_failed",
+        "keychain_unavailable",
+        "vault_corrupt",
+        "vault_unreadable",
+      ].includes(structuredCode) ||
+      /keychain|decrypt|vault/i.test(errText);
     const isInvalid =
-      classifyDiagnosticError(status.code || restoreError?.code, combined) ===
+      isDecryptionError ||
+      classifyDiagnosticError(structuredCode, combined) ===
         "authentication_failed" ||
-      /vault|keychain|decrypt|session expired|was signed out|corrupt|invalid session|unpaired/i.test(
-        combined,
-      );
+      /session expired|was signed out|invalid session|unpaired/i.test(combined);
     if (!isInvalid) return status;
     const serviceLabel =
       service === "discord"
@@ -631,7 +642,7 @@ class LocalChannels {
     return {
       ...status,
       reconnectRequired: true,
-      reconnectReason: /keychain|decrypt|vault/i.test(combined)
+      reconnectReason: isDecryptionError
         ? "decryption_failed"
         : "session_expired",
       detail:
@@ -680,15 +691,29 @@ class LocalChannels {
       if (this.discordRestoreChild !== client.child) {
         this.discordRestoreChild = client.child;
         this.discordRestoreSettled = false;
+        this.discordRestoreError = null;
+      }
+      if (current.connected) {
+        this.discordRestoreError = null;
       }
       if (current.connected || current.loginPending || this.discordRestoreSettled) {
-        return this.annotateInvalidSessionStatus(service, current);
+        return this.annotateInvalidSessionStatus(
+          service,
+          current,
+          this.discordRestoreError,
+        );
       }
       const child = client.child;
       try {
         const restored = await client.request("connection.restore", undefined, 30000);
+        if (this.discordRestoreChild === child) {
+          this.discordRestoreError = null;
+        }
         return this.annotateInvalidSessionStatus(service, restored);
       } catch (restoreError) {
+        if (this.discordRestoreChild === child) {
+          this.discordRestoreError = restoreError;
+        }
         return this.annotateInvalidSessionStatus(service, current, restoreError);
       } finally {
         if (this.discordRestoreChild === child) {
