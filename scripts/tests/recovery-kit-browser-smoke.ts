@@ -73,10 +73,8 @@ try {
     firstTimeURL.pathname = "/"
     firstTimeURL.searchParams.set("scenario", "new-user")
     await page.goto(firstTimeURL.toString())
-    // This fixture has already accepted Terms/AI consent, so the welcome
-    // modal only offers optional setup. Dismiss it, not any legal or vault
-    // acknowledgement.
-    await page.getByTestId("welcome-start-chatting").click()
+    // This fixture has already accepted Terms/AI consent, so no welcome
+    // modal opens (chat-first onboarding has nothing to consent to).
     await page.getByTestId("welcome-modal").waitFor({ state: "detached" })
     await page.waitForFunction(() => Boolean(window.__dittoSimulator))
     await page.evaluate(() =>

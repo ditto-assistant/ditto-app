@@ -247,7 +247,6 @@ for (const [name, viewport] of [
   await page.evaluate(() =>
     (window as any).__dittoSimulator.setFlags({
       conversational_onboarding: true,
-      chat_onboarding: true,
       // The setup chat (its inbox question and keys card) ships behind this.
       inbox_first_setup: true,
       // With the agents offered, setup lasts until their answer.

@@ -24,7 +24,7 @@ const NEW_UID = "user-new"
 
 const [uid, setUID] = createSignal<string | undefined>(NEW_UID)
 const { fetchFlags } = vi.hoisted(() => ({
-  fetchFlags: vi.fn(async () => ({ features: { apps: true } })),
+  fetchFlags: vi.fn(async () => ({ features: { example_flag: true } })),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -38,7 +38,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 const Probe = () => {
-  const appsOn = useFeature("apps")
+  const appsOn = useFeature("example_flag")
   return <div data-testid="flag">{String(appsOn())}</div>
 }
 
@@ -73,7 +73,7 @@ describe("useFeature reactivity", () => {
     })
     fetchFlags.mockImplementationOnce(async () => {
       await pending
-      return { features: { apps: true } }
+      return { features: { example_flag: true } }
     })
     const reset = client.resetQueries({ queryKey: featuresQueryKey(NEW_UID) })
     try {
@@ -94,7 +94,9 @@ describe("useFeature reactivity", () => {
       defaultOptions: { queries: { retry: false } },
     })
     const key = featuresQueryKey(NEW_UID)
-    client.setQueryData(key, { features: { apps: true, multi_harness: false } })
+    client.setQueryData(key, {
+      features: { example_flag: true, other_flag: false },
+    })
     flush()
     let mounts = 0
     let listBuilds = 0
@@ -112,11 +114,11 @@ describe("useFeature reactivity", () => {
     })
     const Card = () => {
       mounts++
-      const multiHarness = useFeature("multi_harness")
+      const multiHarness = useFeature("other_flag")
       return <div data-testid="card-flag">{String(multiHarness())}</div>
     }
     const Feed = () => {
-      const apps = useFeature("apps")
+      const apps = useFeature("example_flag")
       // MessagePartsRenderer likewise builds fresh list-item objects from a
       // flag accessor, then mounts cards that have their own feature hooks.
       const items = createMemo(() => {
@@ -143,7 +145,7 @@ describe("useFeature reactivity", () => {
       // A real write must update the card's flag without invalidating the
       // parent's unchanged flag and remounting the card.
       client.setQueryData(key, {
-        features: { apps: true, multi_harness: true },
+        features: { example_flag: true, other_flag: true },
       })
       flush()
       await waitFor(() =>
@@ -155,7 +157,7 @@ describe("useFeature reactivity", () => {
         fuseTrips: 0,
       })
 
-      client.setQueryData(key, { features: { apps: false } })
+      client.setQueryData(key, { features: { example_flag: false } })
       flush()
       await waitFor(() => expect(screen.queryByTestId("card-flag")).toBeNull())
     } finally {
@@ -175,7 +177,7 @@ describe("useFeature reactivity", () => {
     const key = featuresQueryKey(NEW_UID)
     client.setQueryData(
       key,
-      { features: { apps: false } },
+      { features: { example_flag: false } },
       { updatedAt: pinned }
     )
     flush()
@@ -187,7 +189,7 @@ describe("useFeature reactivity", () => {
     // this entirely.
     client.setQueryData(
       key,
-      { features: { apps: true } },
+      { features: { example_flag: true } },
       { updatedAt: pinned }
     )
     flush()
@@ -206,11 +208,11 @@ describe("useFeature account scoping", () => {
     // The PREVIOUS account's entry goes in FIRST, so it is the one a prefix
     // lookup would return, and it carries the OPPOSITE flag value.
     client.setQueryData(featuresQueryKey(OLD_UID), {
-      features: { apps: true },
+      features: { example_flag: true },
     })
     flush()
     client.setQueryData(featuresQueryKey(NEW_UID), {
-      features: { apps: false },
+      features: { example_flag: false },
     })
     flush()
 
@@ -231,7 +233,7 @@ describe("useFeature account scoping", () => {
     expect(
       client.getQueryData<{ features: Record<string, boolean> }>(
         featuresQueryKey(OLD_UID)
-      )?.features.apps
+      )?.features.example_flag
     ).toBe(true)
   })
 
@@ -240,11 +242,11 @@ describe("useFeature account scoping", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(featuresQueryKey(OLD_UID), {
-      features: { apps: true },
+      features: { example_flag: true },
     })
     flush()
     client.setQueryData(featuresQueryKey(NEW_UID), {
-      features: { apps: false },
+      features: { example_flag: false },
     })
     flush()
 

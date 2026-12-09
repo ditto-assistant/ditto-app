@@ -130,7 +130,7 @@ describe("OnboardingGate when the flags request fails first", () => {
     const flagCalls = serve(async () => {
       if (failures-- > 0) throw new Error("Failed to fetch")
       return {
-        features: { conversational_onboarding: true, chat_onboarding: true },
+        features: { conversational_onboarding: true },
       }
     })
     mountGate()
@@ -196,7 +196,7 @@ describe("OnboardingGate when the flags request fails first", () => {
       serve(async () => {
         if (!online) throw new Error("Failed to fetch")
         return {
-          features: { conversational_onboarding: true, chat_onboarding: true },
+          features: { conversational_onboarding: true },
         }
       })
       const client = mountGate()
@@ -232,7 +232,7 @@ describe("OnboardingGate when the flags request fails first", () => {
     // first run.
     useAccount("gate-fresh-2")
     const flagCalls = serve(async () => ({
-      features: { conversational_onboarding: false, chat_onboarding: true },
+      features: { conversational_onboarding: false },
     }))
     mountGate()
 
@@ -258,7 +258,6 @@ describe("OnboardingGate when the flags request fails first", () => {
     serve(async (account) => ({
       features: {
         conversational_onboarding: account !== a,
-        chat_onboarding: true,
       },
     }))
     mountGate()

@@ -137,21 +137,10 @@ async function runCell(
         ["checkbox", dialog.querySelector("#welcome-consent")],
         ["consent-label", dialog.querySelector('label[for="welcome-consent"]')],
       ]
-      const continueButton = dialog.querySelector(
-        '[data-testid="welcome-continue"]'
-      )
-      if (continueButton) required.push(["continue", continueButton])
-      else
-        required.push(
-          [
-            "connect-apps",
-            dialog.querySelector('[data-testid="welcome-connect-apps"]'),
-          ],
-          [
-            "start-chatting",
-            dialog.querySelector('[data-testid="welcome-start-chatting"]'),
-          ]
-        )
+      required.push([
+        "continue",
+        dialog.querySelector('[data-testid="welcome-continue"]'),
+      ])
       for (const [name, element] of required) {
         if (!element) {
           failures.push(`missing-structure:${name}`)

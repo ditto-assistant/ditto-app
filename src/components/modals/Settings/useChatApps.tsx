@@ -11,11 +11,7 @@ import {
   listConnections,
   listConnectors,
 } from "@/api/connectors"
-import {
-  FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH,
-  FLAG_DISCORD,
-  FLAG_SLACK,
-} from "@/api/features"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH, FLAG_DISCORD } from "@/api/features"
 import { connectorProjectionRevision } from "@/api/chatSocket"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
@@ -73,7 +69,6 @@ export function useChatApps(
   const requiresPaidPlan = () =>
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
-  const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
@@ -202,8 +197,9 @@ export function useChatApps(
     return status.data?.installs?.length ?? 0
   }
 
+  // The Slack bot is always on; Discord's still rolls out behind its flag.
   const botEnabled = (kind: BotKind): boolean =>
-    kind === "slack" ? slackEnabled() : discordEnabled()
+    kind === "slack" || discordEnabled()
 
   /**
    * One entry per chat app, each merging the app's bot half and its

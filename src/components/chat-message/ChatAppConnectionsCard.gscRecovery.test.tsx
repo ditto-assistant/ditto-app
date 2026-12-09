@@ -130,7 +130,6 @@ describe("Google Search Console connector recovery in ChatAppConnectionsCard", (
     localStorage.clear()
     vi.clearAllMocks()
     setTestFlags({
-      chat_app_discovery: true,
       gsc_connector_recovery: true,
     })
     client = new QueryClient({
@@ -344,7 +343,6 @@ describe("Google Search Console connector recovery in ChatAppConnectionsCard", (
 
   it("stays completely dark when gsc_connector_recovery flag is off", async () => {
     setTestFlags({
-      chat_app_discovery: true,
       gsc_connector_recovery: false,
     })
     mount()

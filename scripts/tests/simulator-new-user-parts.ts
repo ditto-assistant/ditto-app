@@ -51,10 +51,7 @@ try {
         if (shown) {
           const consent = page.locator("#welcome-consent")
           if (await consent.count()) await consent.check()
-          const start = page.getByTestId("welcome-start-chatting")
-          await (
-            (await start.count()) ? start : page.getByTestId("welcome-continue")
-          ).click()
+          await page.getByTestId("welcome-continue").click()
           await welcome.waitFor({ state: "detached" })
         }
         await page.evaluate((text) => {

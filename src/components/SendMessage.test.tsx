@@ -87,7 +87,7 @@ vi.mock("@/api/chatAgents", async (importOriginal) => ({
   ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
 
-const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
+const localCards = vi.hoisted(() => ({ codeFollowups: false }))
 const mockPromptAutocomplete = createSignal(false)
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   usePromptAutocomplete: () => mockPromptAutocomplete[0],
@@ -109,8 +109,7 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
       ? localCards.codeFollowups
-      : (key === "gen_ui" && localCards.enabled) ||
-        (key === "chat_placement" && homePlacement.enabled) ||
+      : (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
         (key === "space_mentions" && spaceMentionsFeature.enabled) ||
@@ -1969,7 +1968,6 @@ beforeEach(() => {
   agentThreads.create.mockReset().mockResolvedValue({
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
-  localCards.enabled = false
   localCards.codeFollowups = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
@@ -17713,7 +17711,6 @@ describe("local card submission", () => {
     expect(mockPrompt).not.toHaveBeenCalled()
   })
   it("reuses a single optimistic user turn for a settings answer", async () => {
-    localCards.enabled = true
     mockAddOptimisticMessage.mockReturnValue("local-pair")
     renderSendMessage()
     fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
@@ -17730,7 +17727,6 @@ describe("local card submission", () => {
 
 describe("local provider context races", () => {
   it("recovers a consumed prompt and removes its pending row when stopped during lookup", async () => {
-    localCards.enabled = true
     const lookupResult = createDeferred<null>()
     const lookup = vi.fn(() => lookupResult.promise)
     const unregister = registerCardProvider(lookup)
@@ -17768,7 +17764,6 @@ describe("local provider context races", () => {
   })
 
   it("replaces Stop with Send when a newer draft is typed during local lookup", async () => {
-    localCards.enabled = true
     const lookupResult = createDeferred<null>()
     const lookup = vi.fn(() => lookupResult.promise)
     const unregister = registerCardProvider(lookup)
@@ -17799,7 +17794,6 @@ describe("local provider context races", () => {
   it.each(["stop", "workspace"])(
     "does not publish a local answer after %s during lookup",
     async (change) => {
-      localCards.enabled = true
       const deferred = createDeferred<{
         card: NonNullable<ReturnType<typeof settingsCard>>
         text: string
@@ -18015,7 +18009,6 @@ describe("sending from Home without a draft", () => {
     previousSurface = mainSurface()
     // Card lookup is awaited between drawing the row and dispatching, which
     // is the window in which ChatFeed's surface change lands.
-    localCards.enabled = true
   })
   afterEach(() => {
     resetRowMocks()

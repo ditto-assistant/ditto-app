@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Loading, Show } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { FLAG_DEDICATED_GRAPHS, FLAG_SPACE_TEMPLATES } from "@/api/features"
+import { FLAG_SPACE_TEMPLATES } from "@/api/features"
 import {
   companyGraphDepth,
   companyGraphParentPath,
@@ -94,7 +94,6 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
-  const canCreateSpace = useFeature(FLAG_DEDICATED_GRAPHS)
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -314,26 +313,24 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               </DropdownMenuItem>
             </div>
           </Show>
-          <Show when={canCreateSpace()}>
-            <div class="workspace-menu-actions">
+          <div class="workspace-menu-actions">
+            <DropdownMenuItem
+              class="workspace-menu-action"
+              onSelect={openCreateDialog}
+            >
+              <BrandIcon name="plus" />
+              <T>New Space</T>
+            </DropdownMenuItem>
+            <Show when={canSeeTemplates()}>
               <DropdownMenuItem
                 class="workspace-menu-action"
-                onSelect={openCreateDialog}
+                onSelect={openTemplates}
               >
-                <BrandIcon name="plus" />
-                <T>New Space</T>
+                <BrandIcon name="copy" />
+                <T>From a template</T>
               </DropdownMenuItem>
-              <Show when={canSeeTemplates()}>
-                <DropdownMenuItem
-                  class="workspace-menu-action"
-                  onSelect={openTemplates}
-                >
-                  <BrandIcon name="copy" />
-                  <T>From a template</T>
-                </DropdownMenuItem>
-              </Show>
-            </div>
-          </Show>
+            </Show>
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
       <Show when={createOpen()}>

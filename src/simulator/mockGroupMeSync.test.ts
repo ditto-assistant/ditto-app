@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { ConnectOutcomeSchema } from "@/api/connectors"
-import { FeaturesResponseSchema } from "@/api/features"
 
 let simulator: typeof import("./mockFetchDittoAPI")
 const originalURL = window.location.href
@@ -52,20 +51,5 @@ describe("GroupMe shared-account simulator contract", () => {
     expect(result.ok?.challenge?.options?.[0]?.id).toBe(
       "groupme-native-synthetic"
     )
-  })
-
-  it("can pause history sync independently of the personal-account flag", async () => {
-    const enabled = await simulator.fetchDittoAPI(
-      "/api/v5/features",
-      FeaturesResponseSchema
-    )
-    expect(enabled.ok?.features.groupme_history_sync).toBe(true)
-    window.history.replaceState({}, "", "/?groupmeQA=1&groupmeSyncPaused=1")
-    const paused = await simulator.fetchDittoAPI(
-      "/api/v5/features",
-      FeaturesResponseSchema
-    )
-    expect(paused.ok?.features.groupme_history_sync).toBe(false)
-    expect(paused.ok?.features.groupme_integration).toBe(true)
   })
 })
