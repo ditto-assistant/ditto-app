@@ -11,6 +11,10 @@ const TOOL_ACTIONS: Record<string, string> = {
   search_subjects: msg("looks up topics"),
   save_memory: msg("saves a memory"),
   save_artifact: msg("saves a file"),
+  publish_artifact: msg("publishes a file with a public share link"),
+  stage_site: msg("stages a multi-file site without publishing it"),
+  publish_site: msg("publishes a site or artifact to a live Ditto domain"),
+  attach_custom_domain: msg("attaches a custom domain to a site or artifact"),
   search_web: msg("searches the web"),
   search_x: msg("searches X"),
   read_links: msg("reads web pages"),
@@ -34,6 +38,10 @@ const TOOL_ABILITIES: Record<string, string> = {
   search_subjects: msg("look up topics"),
   save_memory: msg("save a memory"),
   save_artifact: msg("save a file"),
+  publish_artifact: msg("publish a file with a public share link"),
+  stage_site: msg("stage a multi-file site without publishing it"),
+  publish_site: msg("publish a site or artifact to a live Ditto domain"),
+  attach_custom_domain: msg("attach a custom domain to a site or artifact"),
   search_web: msg("search the web"),
   search_x: msg("search X"),
   read_links: msg("read web pages"),
@@ -48,7 +56,12 @@ const TOOL_ABILITIES: Record<string, string> = {
 }
 
 // Built-in tools whose effect reaches other people or can't be taken back.
-const OUTWARD_TOOLS = new Set(["send_email"])
+const OUTWARD_TOOLS = new Set([
+  "send_email",
+  "publish_artifact",
+  "publish_site",
+  "attach_custom_domain",
+])
 
 // Connected apps by their tool prefix ("slack__send_message"), as people
 // write them. Anything else is capitalized as-is.
