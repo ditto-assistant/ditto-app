@@ -835,8 +835,8 @@ const simulatorFeatureFlagSeedKeys = [
   "video_studio",
 ]
 
-let simulatorFeatureFlags: SimulatorFeatureFlag[] =
-  simulatorFeatureFlagSeedKeys.map((key, index) => ({
+let simulatorFeatureFlags: SimulatorFeatureFlag[] = [
+  ...simulatorFeatureFlagSeedKeys.map((key, index) => ({
     key,
     description: `Simulator rollout flag ${index + 1}`,
     enabled: true,
@@ -854,7 +854,17 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] =
             },
           ]
         : [],
-  }))
+  })),
+  {
+    key: "collapse_cross_agent_messages",
+    description:
+      "Collapse cross-agent mention handoff replies into a preview with an inline expand control",
+    enabled: false,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
+]
 
 // A populated notification inbox so the bell, the popover, the full surface
 // and the per-kind settings all render real content in the simulator rather
@@ -921,7 +931,9 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
 ]
 
 const resolvedSimulatorFeatures = () => ({
-  ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  ...Object.fromEntries(
+    simulatorFeatureFlags.map((flag) => [flag.key, flag.enabled])
+  ),
   ...(typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).has("groupmeQA")
     ? {

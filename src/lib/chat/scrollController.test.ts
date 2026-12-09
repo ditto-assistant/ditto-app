@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   activeChatScrollController,
+  clampColumnReverseScrollTop,
   clearChatSurfaceReturn,
+  columnReverseMaxScroll,
   createChatScrollController,
+  isColumnReverseShrinkClamp,
   planPendingMessageSlide,
   readChatScroll,
   rememberChatSurfaceDeparture,
   revealElement,
   setActiveChatFeedKey,
+  shiftColumnReverseScrollTop,
   takeChatSurfaceReturn,
 } from "./scrollController"
 
@@ -676,5 +680,344 @@ describe("WebKit fallback (no native scroll anchoring)", () => {
     resize()
     expect(state.top).toBe(0)
     expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBeUndefined()
+  })
+})
+
+describe("column-reverse coordinate helpers and shrink-clamp recovery (DITTO-3698)", () => {
+  const withResizeObserver = (nativeAnchoring: boolean) => {
+    const callbacks: Array<() => void> = []
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.stubGlobal("CSS", { supports: () => nativeAnchoring })
+    return () => {
+      for (const callback of callbacks) callback()
+    }
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("clamps and shifts column-reverse scrollTop cleanly and detects shrink clamps", () => {
+    expect(columnReverseMaxScroll(2723, 790)).toBe(1933)
+    expect(columnReverseMaxScroll(400, 790)).toBe(0)
+    expect(clampColumnReverseScrollTop(45, 1933)).toBe(0)
+    expect(clampColumnReverseScrollTop(-2500, 1933)).toBe(-1933)
+    expect(clampColumnReverseScrollTop(-1400, 1933)).toBe(-1400)
+    expect(shiftColumnReverseScrollTop(-1932, 532, 1933)).toBe(-1400)
+    expect(shiftColumnReverseScrollTop(0, 288, 1933)).toBe(0)
+    // Content shrink clamps live scrollTop to -nextMaxScroll (exact or 1px subpixel).
+    expect(isColumnReverseShrinkClamp(2780, 1933, -1933)).toBe(true)
+    expect(isColumnReverseShrinkClamp(2780, 1933, -1932)).toBe(true)
+    // Viewport growth clamps live scrollTop to -nextMaxScroll.
+    expect(isColumnReverseShrinkClamp(1500, 1156, -1156)).toBe(true)
+    // In-bounds shrink (including concurrent user scroll toward latest) does not clamp.
+    expect(isColumnReverseShrinkClamp(4210, 3363, -1400)).toBe(false)
+    expect(isColumnReverseShrinkClamp(2780, 1933, -1000)).toBe(false)
+    // Non-scrollable feed at scrollTop === 0 is not a shrink clamp.
+    expect(isColumnReverseShrinkClamp(500, 0, 0)).toBe(false)
+    // Growth never shrink-clamps.
+    expect(isColumnReverseShrinkClamp(1933, 2780, -1400)).toBe(false)
+    // WebKit/iOS rubber-band overscroll (unchanged maxScroll) is not a shrink clamp.
+    expect(isColumnReverseShrinkClamp(2400, 2400, -2440)).toBe(false)
+  })
+
+  for (const engine of [
+    { name: "Chromium (native overflow-anchor)", native: true },
+    { name: "WebKit (fallback anchoring)", native: false },
+  ]) {
+    it(`keeps the reader's visible anchor across a near-top shrink clamp on ${engine.name} even when scroll fires before ResizeObserver`, () => {
+      const resize = withResizeObserver(engine.native)
+      // Matches W5-1 geometry: viewport=790, content grows 2723 -> 3570 (+847),
+      // then shrinks back to 2723 while scrolled at fromTop=533 (raw=-2247).
+      const { el, content, state } = feed({ height: 3570, viewport: 790 })
+      // Anchor row's top sits 254px above the viewport bottom (y=536) at raw=-2247,
+      // i.e. distance from top of content is 533 + 536 = 1069.
+      const rowOffsetFromContentTop = 1069
+      const row = document.createElement("div")
+      row.dataset.messageId = "w5-pair-5"
+      const formChild = document.createElement("div")
+      row.getBoundingClientRect = () => {
+        const max = Math.max(0, state.height - state.viewport)
+        const fromOldest = max - Math.min(max, Math.max(0, -state.top))
+        const top = rowOffsetFromContentTop - fromOldest
+        return { top, bottom: top + 900, height: 900 } as DOMRect
+      }
+      formChild.getBoundingClientRect = () => {
+        const rr = row.getBoundingClientRect()
+        return { top: rr.top + 100, bottom: rr.bottom, height: 800 } as DOMRect
+      }
+      row.appendChild(formChild)
+      content.appendChild(row)
+
+      const controller = createChatScrollController(el, content)
+      state.top = -2247
+      el.dispatchEvent(new Event("scroll"))
+      const beforeTop = row.getBoundingClientRect().top
+
+      // Content below shrinks by 847px -> browser clamps scrollTop to -1933
+      // (fromTop=0, Prompt #1) and dispatches `scroll` BEFORE ResizeObserver.
+      formChild.remove()
+      state.height = 2723
+      state.top = -1933
+      el.dispatchEvent(new Event("scroll"))
+      resize()
+
+      expect(state.top).toBe(-1400)
+      expect(row.getBoundingClientRect().top).toBe(beforeTop)
+      expect(readChatScroll(el).fromOldest).toBe(533)
+      expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBe(1)
+      controller.dispose()
+    })
+  }
+
+  it("never double-corrects in-bounds growth or in-bounds shrink on Chromium (zero anchor-fallback writes)", () => {
+    const resize = withResizeObserver(true)
+    const { el, content, state } = feed({ height: 5000, viewport: 600 })
+    const rowOffsetFromContentTop = 2600
+    const row = document.createElement("div")
+    row.dataset.messageId = "mid-row"
+    row.getBoundingClientRect = () => {
+      const max = Math.max(0, state.height - state.viewport)
+      const fromOldest = max - Math.min(max, Math.max(0, -state.top))
+      const top = rowOffsetFromContentTop - fromOldest
+      return { top, bottom: top + 120, height: 120 } as DOMRect
+    }
+    content.appendChild(row)
+
+    const controller = createChatScrollController(el, content)
+    // Reader sits mid-history (fromOldest = 2600, raw = -1800).
+    state.top = -1800
+    el.dispatchEvent(new Event("scroll"))
+
+    const rectSpy = vi.spyOn(row, "getBoundingClientRect")
+
+    // 1. In-bounds growth below the fold (5000 -> 5400): native overflow-anchor
+    // adjusts scrollTop by -growth with 0 JS anchor-fallback writes and 0 layout reads.
+    state.height = 5400
+    state.top = -2200
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+    expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBeUndefined()
+    expect(rectSpy).not.toHaveBeenCalled()
+    expect(state.top).toBe(-2200)
+
+    // 1b. If user scrolling overlaps stream growth in the same frame, scrollTop
+    // diverges from `-growth`, so the anchor refreshes instead of going stale.
+    state.height = 5600
+    state.top = -2650
+    el.dispatchEvent(new Event("scroll"))
+    expect(rectSpy).toHaveBeenCalled()
+    rectSpy.mockClear()
+
+    // 2. In-bounds shrink below the fold (5600 -> 4600, newMax=4000 >= 2650):
+    // scrollTop stays in bounds, so native anchoring handles it with 0 writes.
+    state.height = 4600
+    state.top = -1400
+    resize()
+    expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBeUndefined()
+    expect(rectSpy).not.toHaveBeenCalled()
+    expect(state.top).toBe(-1400)
+
+    // 3. Even if scroll fires before ResizeObserver on an in-bounds shrink,
+    // no anchor-fallback write occurs.
+    state.height = 4200
+    state.top = -1000
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+    expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBeUndefined()
+    expect(state.top).toBe(-1000)
+
+    controller.dispose()
+  })
+
+  it("keeps syncing scroll state when ResizeObserver is unavailable", () => {
+    vi.stubGlobal("ResizeObserver", undefined)
+    vi.stubGlobal("CSS", { supports: () => true })
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const controller = createChatScrollController(el, content)
+
+    // Reader starts pinned at latest, then scrolls up and content shrinks past
+    // |scrollTop| without a ResizeObserver to run recovery.
+    state.top = -2200
+    el.dispatchEvent(new Event("scroll"))
+    state.height = 2000
+    state.top = -1400
+    el.dispatchEvent(new Event("scroll"))
+
+    // Subsequent user scroll remains mid-history; a later viewport shrink must
+    // not treat pinnedToLatest as stale true and jump to 0.
+    state.top = -500
+    el.dispatchEvent(new Event("scroll"))
+    state.viewport = 300
+    el.dispatchEvent(new Event("scroll"))
+    expect(state.top).toBe(-500)
+    expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
+    controller.dispose()
+  })
+
+  for (const engine of [
+    { name: "Chromium (native overflow-anchor)", native: true },
+    { name: "WebKit (fallback anchoring)", native: false },
+  ]) {
+    it(`anchors on the top-most visible row so a lower card's Suspense shrink -> expand -> cancel clamp lands with 0px drift on ${engine.name}`, () => {
+      const resize = withResizeObserver(engine.native)
+      const { el, content, state } = feed({ height: 2723, viewport: 790 })
+      // Models W5-1 multi-row geometry: pair-3/4 sit above pair-5, pair-6 sits below.
+      let pair5Height = 464
+      const rowDefs = [
+        { id: "w5-pair-3", top: () => 524, height: () => 225 },
+        { id: "w5-pair-4", top: () => 749, height: () => 226 },
+        { id: "w5-pair-5", top: () => 975, height: () => pair5Height },
+        { id: "w5-pair-6", top: () => 975 + pair5Height, height: () => 225 },
+      ]
+      const rows = rowDefs.map((def) => {
+        const r = document.createElement("div")
+        r.dataset.messageId = def.id
+        r.getBoundingClientRect = () => {
+          const max = Math.max(0, state.height - state.viewport)
+          const fromOldest = max - Math.min(max, Math.max(0, -state.top))
+          const top = def.top() - fromOldest
+          const h = def.height()
+          return { top, bottom: top + h, height: h } as DOMRect
+        }
+        content.appendChild(r)
+        return r
+      })
+
+      const controller = createChatScrollController(el, content)
+      // Reader scrolled near top (fromOldest = 623, scrollTop = -1310).
+      state.top = -1310
+      el.dispatchEvent(new Event("scroll"))
+      const beforeTop3 = rows[0].getBoundingClientRect().top
+
+      // Frame 1 (Edit clicked -> Suspense fallback): pair-5 shrinks -151px,
+      // pulling pair-6 into the bottom of the viewport while pair-3 stays fixed.
+      pair5Height = 313
+      state.height = 2572
+      if (engine.native) {
+        state.top = -1159
+        el.dispatchEvent(new Event("scroll"))
+      }
+      resize()
+
+      // Frame 2 (AutomationForm mounts): pair-5 grows +998px, pushing pair-6 offscreen.
+      pair5Height = 1311
+      state.height = 3570
+      if (engine.native) {
+        state.top = -2157
+        el.dispatchEvent(new Event("scroll"))
+      }
+      resize()
+
+      // Frame 3 (Cancel clicked): pair-5 shrinks -847px back to 464px ->
+      // browser clamps scrollTop to -1933 (fromOldest = 0) before ResizeObserver.
+      pair5Height = 464
+      state.height = 2723
+      state.top = -1933
+      el.dispatchEvent(new Event("scroll"))
+      resize()
+
+      expect(state.top).toBe(-1310)
+      expect(readChatScroll(el).fromOldest).toBe(623)
+      expect(rows[0].getBoundingClientRect().top).toBe(beforeTop3)
+      controller.dispose()
+    })
+  }
+
+  it("holds a lifted turn at its top inset when an expanded tool card collapses at stream end without writing during growth", () => {
+    const resize = withResizeObserver(true)
+    const { el, content, state } = feed({ height: 2600, viewport: 600 })
+    let turnHeight = 588
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.dataset.messageId = "pending-1"
+    row.setAttribute("data-latest-turn", "")
+    row.getBoundingClientRect = () => {
+      const bottom = state.viewport - state.top
+      return {
+        top: bottom - turnHeight,
+        bottom,
+        height: turnHeight,
+      } as DOMRect
+    }
+    content.appendChild(row)
+
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Reply grows past viewport: 1 lift write places prompt at 12px.
+    turnHeight = 1200
+    state.height = 3212
+    resize()
+    expect(state.top).toBe(-612)
+    expect(row.getBoundingClientRect().top).toBe(12)
+    expect(window.__dittoChatScrollWrites?.lift).toBe(1)
+
+    // Tool card inside the lifted turn collapses by 350px at stream end:
+    // 1 lift write brings prompt back from y=362 to y=12, even if a
+    // non-clamping scroll event fires before ResizeObserver.
+    turnHeight = 850
+    state.height = 2862
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+    expect(state.top).toBe(-262)
+    expect(row.getBoundingClientRect().top).toBe(12)
+    expect(window.__dittoChatScrollWrites?.lift).toBe(2)
+
+    controller.dispose()
+  })
+
+  it("uses live scrollTop when user scrolling and content shrink occur in the same frame", () => {
+    const resize = withResizeObserver(true)
+    const { el, content, state } = feed({ height: 3570, viewport: 790 })
+    const rowOffsetFromContentTop = 1500
+    const row = document.createElement("div")
+    row.dataset.messageId = "concurrent-row"
+    row.getBoundingClientRect = () => {
+      const max = Math.max(0, state.height - state.viewport)
+      const fromOldest = max - Math.min(max, Math.max(0, -state.top))
+      const top = rowOffsetFromContentTop - fromOldest
+      return { top, bottom: top + 200, height: 200 } as DOMRect
+    }
+    content.appendChild(row)
+
+    const controller = createChatScrollController(el, content)
+
+    // Case A: reader was near top (-2247), then content shrinks (max 2780 -> 1933)
+    // in the same frame the user scrolls toward latest to -1000 (in bounds).
+    // Must NOT defer or overwrite the user's scroll back to the old anchor.
+    state.top = -2247
+    el.dispatchEvent(new Event("scroll"))
+    state.height = 2723
+    state.top = -1000
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+    expect(state.top).toBe(-1000)
+    expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBeUndefined()
+
+    // Case B: reader was in bounds (-1500, fromOldest=1280, row visible at y=220),
+    // then content shrinks (max 2780 -> 1933) in the same frame a user scroll hits
+    // the new oldest edge (-1933). Live scrollTop catches the clamp and recovers.
+    state.height = 3570
+    state.top = -1500
+    el.dispatchEvent(new Event("scroll"))
+    const beforeTop = row.getBoundingClientRect().top
+    expect(beforeTop).toBe(220)
+    state.height = 2723
+    state.top = -1933
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+    expect(row.getBoundingClientRect().top).toBe(beforeTop)
+    expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBe(1)
+
+    controller.dispose()
   })
 })

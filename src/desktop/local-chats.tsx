@@ -2327,6 +2327,9 @@ export function LocalChatRows(props: {
   }
   const connectionLabel = () => {
     if (!state()?.status?.connected) {
+      if (state()?.status?.reconnectRequired && service()) {
+        return `Reconnect ${localServiceName(service()!)}`
+      }
       if (service() === "discord") return "Connect your Discord account"
       if (service() === "googlemessages") return "Connect Google Messages"
       return "Connect on this Mac"
@@ -2577,17 +2580,24 @@ export function LocalChatRows(props: {
         <div
           class="ditto-discord-empty ditto-discord-empty--compact"
           data-testid="discord-sidebar-disconnected"
+          data-reconnect-required={
+            state()?.status?.reconnectRequired ? "true" : undefined
+          }
         >
           <p class="ditto-discord-empty-copy">
-            Connect Discord to browse your servers, channels, and direct
-            messages here.
+            {state()?.status?.reconnectRequired
+              ? state()?.status?.detail ||
+                "Your Discord session is no longer valid. Reconnect Discord to resume syncing."
+              : "Connect Discord to browse your servers, channels, and direct messages here."}
           </p>
           <button
             type="button"
             class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
             onClick={() => open()}
           >
-            Connect Discord
+            {state()?.status?.reconnectRequired
+              ? "Reconnect Discord"
+              : "Connect Discord"}
           </button>
         </div>
       </Show>
@@ -2617,17 +2627,24 @@ export function LocalChatRows(props: {
                 <div
                   class="ditto-discord-empty ditto-discord-empty--compact"
                   data-testid="googlemessages-sidebar-disconnected"
+                  data-reconnect-required={
+                    state()?.status?.reconnectRequired ? "true" : undefined
+                  }
                 >
                   <p class="ditto-discord-empty-copy">
-                    Connect Google Messages to read and reply to your SMS and
-                    RCS chats here.
+                    {state()?.status?.reconnectRequired
+                      ? state()?.status?.detail ||
+                        "Your Google Messages session is no longer valid. Reconnect Google Messages to resume syncing."
+                      : "Connect Google Messages to read and reply to your SMS and RCS chats here."}
                   </p>
                   <button
                     type="button"
                     class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
                     onClick={() => open()}
                   >
-                    Connect Google Messages
+                    {state()?.status?.reconnectRequired
+                      ? "Reconnect Google Messages"
+                      : "Connect Google Messages"}
                   </button>
                 </div>
               </Show>
@@ -4490,6 +4507,25 @@ function LocalChatSurfaceInner(props: {
                 </p>
               </div>
             </Show>
+            <Show
+              when={
+                Boolean(state()?.status?.reconnectRequired) &&
+                !state()?.status?.connected &&
+                !state()?.status?.loginPending
+              }
+            >
+              <div
+                class="ditto-local-update-callout"
+                role="alert"
+                data-testid="local-session-reconnect-notice"
+              >
+                <strong>Reconnect {localServiceName(service())}</strong>
+                <p>
+                  {state()?.status?.detail ||
+                    `Your saved ${localServiceName(service())} session is no longer valid. Reconnect ${localServiceName(service())} to resume syncing. Other connected chat apps are unaffected.`}
+                </p>
+              </div>
+            </Show>
             <div class="ditto-local-setup-actions">
               <Show
                 when={
@@ -4512,11 +4548,17 @@ function LocalChatSurfaceInner(props: {
                 >
                   {busy()
                     ? "Waiting for sign-in…"
-                    : service() === "discord"
-                      ? "Connect Discord account (QR code)"
-                      : service() === "googlemessages"
-                        ? "Sign in with Google"
-                        : "Connect on this Mac"}
+                    : state()?.status?.reconnectRequired
+                      ? service() === "discord"
+                        ? "Reconnect Discord account (QR code)"
+                        : service() === "googlemessages"
+                          ? "Reconnect with Google"
+                          : `Reconnect ${localServiceName(service())}`
+                      : service() === "discord"
+                        ? "Connect Discord account (QR code)"
+                        : service() === "googlemessages"
+                          ? "Sign in with Google"
+                          : "Connect on this Mac"}
                 </button>
               </Show>
               <Show

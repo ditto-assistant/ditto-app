@@ -103,16 +103,17 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     const away = metrics.maxScroll > 0 && !metrics.atLatest
     if (wasAwayFromLatest && !away) props.onReturnedToLatest?.()
     wasAwayFromLatest = away
+    // The pill needs a real distance to appear and hides only back at the
+    // live edge, so a few pixels of drift while a reply streams cannot flash
+    // it over the thinking row (FB-105).
     setAwayFromLatest((current) =>
-      androidRenderingStability()
-        ? nextJumpToLatestVisible({
-            currentlyVisible: current,
-            fromLatest: metrics.fromLatest,
-            maxScroll: metrics.maxScroll,
-            clientHeight: metrics.clientHeight,
-            isStreaming: !!props.isStreaming,
-          })
-        : away
+      nextJumpToLatestVisible({
+        currentlyVisible: current,
+        fromLatest: metrics.fromLatest,
+        maxScroll: metrics.maxScroll,
+        clientHeight: metrics.clientHeight,
+        isStreaming: !!props.isStreaming,
+      })
     )
     const underfilled =
       metrics.maxScroll === 0 &&
@@ -177,7 +178,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       lastFromLatest = 0
       // Opening another feed at its latest message is not a return to it.
       wasAwayFromLatest = false
-      if (androidRenderingStability()) setAwayFromLatest(false)
+      setAwayFromLatest(false)
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
       queueMicrotask(flushOpen)

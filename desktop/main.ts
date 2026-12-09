@@ -56,6 +56,10 @@ import {
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
+import {
+  DesktopSessionPersistence,
+  hashDesktopAccountUid,
+} from "./desktopSessionPersistence"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
@@ -82,6 +86,8 @@ import {
 } from "./bundledRenderer"
 import {
   type DesktopOAuthAuthorizeHandle,
+  extractDesktopOAuthCallbackUrlFromArgv,
+  parseDesktopOAuthCallbackUrl,
   startDesktopOAuthAuthorize,
 } from "./oauthConnect"
 import {
@@ -144,6 +150,11 @@ if (!areSmokeHooksEnabled()) {
     app.exit(0)
   } else {
     app.on("second-instance", (_event, commandLine) => {
+      const oauthCallbackUrl =
+        extractDesktopOAuthCallbackUrlFromArgv(commandLine)
+      if (oauthCallbackUrl) {
+        pendingDesktopOAuth?.handle.handleCallbackUrl?.(oauthCallbackUrl)
+      }
       const launchUrl = extractDittoBrowserLaunchUrlFromArgv(commandLine)
       if (launchUrl) {
         forwardBrowserLaunchUrl(launchUrl)
@@ -202,6 +213,40 @@ let localRuntime:
       close(): Promise<void>
     }
   | undefined
+let desktopSessionPersistence: DesktopSessionPersistence | undefined
+let desktopSessionPersistenceDir = ""
+function getDesktopSessionPersistence(): DesktopSessionPersistence {
+  const userDataDir = app.getPath("userData")
+  if (
+    !desktopSessionPersistence ||
+    desktopSessionPersistenceDir !== userDataDir
+  ) {
+    desktopSessionPersistence = new DesktopSessionPersistence(userDataDir)
+    desktopSessionPersistenceDir = userDataDir
+  }
+  return desktopSessionPersistence
+}
+
+function getLocalChannelsDir(): string {
+  return join(app.getPath("userData"), "local-channels")
+}
+
+function migrateDesktopSessionsForAccount(uid: string): void {
+  try {
+    const ownerAccountHash = hashDesktopAccountUid(uid)
+    const vault = new GoogleMessagesVault(getLocalChannelsDir(), safeStorage)
+    vault.migrate({
+      ownerAccountHash,
+      appVersion: app.getVersion(),
+    })
+  } catch (error) {
+    logDesktopError(
+      "Failed to migrate local desktop chat sessions (existing credentials preserved)",
+      error
+    )
+  }
+}
+
 let channelRuntime:
   | {
       call(
@@ -245,7 +290,7 @@ function getChannelRuntime() {
         )
       binaryDir = fixture
     }
-    const localChannelsHome = join(app.getPath("userData"), "local-channels")
+    const localChannelsHome = getLocalChannelsDir()
     const googleMessagesSidecar = new GoogleMessagesSidecarManager({
       userDataDir: app.getPath("userData"),
       isPackaged: app.isPackaged,
@@ -261,6 +306,8 @@ function getChannelRuntime() {
       home: localChannelsHome,
       binaryDir,
       allowLocal: !app.isPackaged,
+      isSessionPersistenceEnabled: () =>
+        getDesktopSessionPersistence().isEnabled(),
       discordDeps: {
         solveCaptcha: async (
           challenge: DiscordCaptchaChallenge,
@@ -302,6 +349,11 @@ function getChannelRuntime() {
       googleMessagesDeps: {
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
+        isSessionPersistenceEnabled: () =>
+          getDesktopSessionPersistence().isEnabled(),
+        getOwnerAccountHash: () =>
+          getDesktopSessionPersistence().lastActiveAccountHash(),
+        getAppVersion: () => app.getVersion(),
         signIn: async () => {
           const focused = BrowserWindow.getFocusedWindow()
           const parent =
@@ -1034,12 +1086,38 @@ desktopIdentityHandle = registerDesktopIdentity({
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  shouldSkipInitialAccountSwitch: (incomingUid) =>
+    getDesktopSessionPersistence().shouldPreserveOnInitialActivation(
+      incomingUid
+    ),
+  onAccountActivated: (uid) => {
+    const persistence = getDesktopSessionPersistence()
+    if (!uid || !persistence.isEnabled()) return
+    try {
+      persistence.recordActiveAccount(uid, app.getVersion())
+    } catch (error) {
+      logDesktopError("Failed to record active desktop account state", error)
+    }
+    migrateDesktopSessionsForAccount(uid)
+  },
+  onAccountSignedOut: () => {
+    try {
+      getDesktopSessionPersistence().clearActiveAccount()
+    } catch (error) {
+      logDesktopError("Failed to clear active desktop account state", error)
+    }
+  },
+  setSessionPersistenceEnabled: (enabled, activeUid) => {
+    const persistence = getDesktopSessionPersistence()
+    const next = persistence.setEnabled(enabled, activeUid, app.getVersion())
+    if (next.enabled && activeUid) {
+      migrateDesktopSessionsForAccount(activeUid)
+    }
+    return { enabled: next.enabled }
+  },
   onAccountSwitch: async () => {
     const clearGoogleMessagesVault = () => {
-      new GoogleMessagesVault(
-        join(app.getPath("userData"), "local-channels"),
-        safeStorage
-      ).clear()
+      new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear()
     }
     try {
       if (quitting) {
@@ -1659,13 +1737,11 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     return { error: "Unauthorized desktop auth session cleanup", ok: false }
   }
 
+  let authSessionCleared = false
   try {
     await clearDesktopAuthProviderSessionData()
     const clearGoogleMessagesVault = () => {
-      new GoogleMessagesVault(
-        join(app.getPath("userData"), "local-channels"),
-        safeStorage
-      ).clear()
+      new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear()
     }
     if (!quitting && channelRuntime) {
       const runtime = channelRuntime
@@ -1681,11 +1757,19 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     } else {
       clearGoogleMessagesVault()
     }
+    authSessionCleared = true
     return { ok: true }
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
   } finally {
+    if (authSessionCleared) {
+      try {
+        getDesktopSessionPersistence().clearActiveAccount()
+      } catch (error) {
+        logDesktopError("Failed to clear active desktop account state", error)
+      }
+    }
     await clearPlaidLocalForSignOut()
     await clearXLocalAuthForSignOut()
     await clearInstagramLocalForSignOut()
@@ -1709,6 +1793,8 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
           authorizationUrl?: unknown
           redirectUri?: unknown
           flowId?: unknown
+          mode?: unknown
+          fallbackToPopup?: unknown
         })
       : {}
   if (
@@ -1721,6 +1807,8 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
     typeof request.flowId === "string" && request.flowId.trim()
       ? request.flowId.trim()
       : null
+  const mode = request.mode === "system-browser" ? "system-browser" : "popup"
+  const fallbackToPopup = request.fallbackToPopup === true
 
   pendingDesktopOAuth?.handle.cancel()
   const parent = BrowserWindow.fromWebContents(event.sender)
@@ -1730,7 +1818,12 @@ ipcMain.handle("desktop:oauth-authorize", async (event, options: unknown) => {
     desktopAppOrigin,
     isPackaged: app.isPackaged,
     allowLoopbackRedirect: !app.isPackaged || areSmokeHooksEnabled(),
+    mode,
+    fallbackToPopup,
     parent,
+    openExternal: async (url) => {
+      if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
+    },
     registerWebContents: (contents) => {
       connectionPopupWebContents.add(contents)
     },
@@ -1966,6 +2059,11 @@ function forwardBrowserLaunchUrl(rawUrl: string): void {
 }
 
 app.on("open-url", (event, url) => {
+  if (parseDesktopOAuthCallbackUrl(url).ok) {
+    event.preventDefault()
+    pendingDesktopOAuth?.handle.handleCallbackUrl?.(url)
+    return
+  }
   if (!parseDittoBrowserLaunchUrl(url).ok) return
   event.preventDefault()
   forwardBrowserLaunchUrl(url)
@@ -2010,6 +2108,16 @@ if (hasSingleInstanceLock) {
     )
     if (initialBrowserLaunchUrl) {
       forwardBrowserLaunchUrl(initialBrowserLaunchUrl)
+    }
+
+    // A cold-start ditto://oauth/callback cannot match an in-memory pending
+    // desktop OAuth flow (expected state and redirect URI are bound to the
+    // initiating process). Refuse unsolicited cold-start callbacks rather than
+    // accepting unverified OAuth codes across process restarts.
+    if (extractDesktopOAuthCallbackUrlFromArgv(process.argv)) {
+      logDesktopError(
+        "Ignored cold-start ditto://oauth/callback because no OAuth flow is active in this process"
+      )
     }
 
     installCrashLogging()

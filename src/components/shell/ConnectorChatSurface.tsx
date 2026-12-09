@@ -137,6 +137,10 @@ import {
 } from "@/hooks/useConnectorMessages"
 import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
 import {
+  connectorReplyProgress,
+  replyWaitDeadline,
+} from "@/lib/connectorReplyProgress"
+import {
   activeConnectorMentions,
   addConnectorFiles,
   applyConnectorMention,
@@ -392,6 +396,12 @@ interface ConnectorChatSurfaceProps {
   privateMode?: boolean
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
+  /**
+   * A Ditto turn is in flight for this thread: this device's send, or a
+   * stream started elsewhere. The surface draws its own rows, so without this
+   * the main feed's pending row never shows here (FB-116).
+   */
+  dittoReplying?: boolean
   hasOlderPrivateMessages?: boolean
   isLoadingOlderPrivateMessages?: boolean
   onLoadOlderPrivateMessages?: () => Promise<unknown>
@@ -5601,9 +5611,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // ------------------------------------------------------------- @mentions
 
+  // A clock for the "waiting for a bot" line: it only needs to tick when that
+  // line is due to expire, so it is re-armed to that moment, not polled.
+  const [replyClock, setReplyClock] = createSignal(Date.now())
+  // The participant list says which senders are bots. It loads for the
+  // mention picker, and also right after the user writes, so the thread can
+  // tell that it is waiting on a bot (FB-116).
+  const userJustWrote = createMemo(
+    () => replyWaitDeadline(thread.messages()) > replyClock()
+  )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
-    mentionsRequested
+    () => mentionsRequested() || userJustWrote()
   )
   const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
     ConnectorParticipant[]
@@ -6018,6 +6037,70 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const typingLabel = createMemo(() =>
     connectorTypingLabel(connectorTypingFor(props.session.id))
   )
+
+  const botIds = createMemo(() => {
+    const ids = new Set<string>()
+    if (local()) {
+      for (const row of localChannels().discord?.rows ?? []) {
+        for (const p of row.participants ?? []) {
+          if (p.id && p.isBot) ids.add(p.id)
+        }
+      }
+      return ids
+    }
+    // Local Discord reads the desktop channel roster above instead.
+    const people = participants.isSuccess
+      ? (untrackedQueryData(participants) ?? [])
+      : []
+    for (const person of people) if (person.isBot) ids.add(person.id)
+    return ids
+  })
+  const replyProgress = createMemo(() =>
+    connectorReplyProgress({
+      typingLabel: typingLabel(),
+      dittoReplying: !!props.dittoReplying,
+      // A private turn draws its own pending row through the main feed's
+      // MessageRow once it has a pending id; do not show a second line.
+      dittoRowVisible: !!props.privatePendingMessageId,
+      messages: thread.messages(),
+      botIds: botIds(),
+      now: replyClock(),
+    })
+  )
+  // End the wait on time, whether or not a bot was ever identified, so the
+  // participant lookup it enabled turns off with it.
+  createEffect(
+    () => (userJustWrote() ? replyWaitDeadline(thread.messages()) : 0),
+    (until) => {
+      if (!until) return
+      const timer = setTimeout(
+        () => setReplyClock(Date.now()),
+        Math.max(0, until - Date.now()) + 50
+      )
+      return () => clearTimeout(timer)
+    }
+  )
+  // A message the user sends restarts the wait from now.
+  createEffect(
+    () => thread.messages().length,
+    () => {
+      setReplyClock(Date.now())
+    }
+  )
+  const replyProgressLabel = createMemo(() => {
+    const progress = replyProgress()
+    if (!progress) return ""
+    switch (progress.kind) {
+      case "typing":
+        return progress.label
+      case "ditto":
+        return t(msg("Ditto is replying…"))
+      case "bot":
+        return progress.name
+          ? t(msg("Waiting for {{name}} to reply…"), { name: progress.name })
+          : t(msg("Waiting for a reply…"))
+    }
+  })
 
   const autoGrow = (el: HTMLTextAreaElement): void => {
     el.style.height = "auto"
@@ -6501,13 +6584,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         </ol>
       </div>
 
-      <Show when={typingLabel()}>
+      <Show when={replyProgressLabel()}>
         {(label) => (
           <p
             class="connector-typing"
             role="status"
             aria-live="polite"
             data-testid="connector-typing"
+            data-progress-kind={replyProgress()?.kind}
           >
             <span class="connector-typing-dots" aria-hidden="true">
               <span />

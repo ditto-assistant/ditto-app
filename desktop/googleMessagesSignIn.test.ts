@@ -58,6 +58,7 @@ const { FakeBrowserWindow, state } = vi.hoisted(() => {
     >,
     clearStorageData: vi.fn().mockResolvedValue(undefined),
     clearCache: vi.fn().mockResolvedValue(undefined),
+    openExternal: vi.fn().mockResolvedValue(undefined),
   }
 
   class MockBrowserWindow extends TinyEmitter {
@@ -90,6 +91,9 @@ vi.mock("electron", () => ({
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/1.0.0 Chrome/130.0.0.0 Electron/33.0.0 Safari/537.36",
   },
   BrowserWindow: FakeBrowserWindow,
+  shell: {
+    openExternal: state.openExternal,
+  },
   session: {
     fromPartition: vi.fn((partition: string) => {
       state.partitions.push(partition)
@@ -139,6 +143,7 @@ describe("signInToGoogleMessages", () => {
     state.beforeSendHandlers = []
     state.clearStorageData.mockClear()
     state.clearCache.mockClear()
+    state.openExternal.mockClear()
   })
 
   it("prefers an installed desktop browser and does not open an Electron window when it completes", async () => {
@@ -265,6 +270,50 @@ describe("signInToGoogleMessages", () => {
         SAPISID: "sapisid",
         OSID: "osid",
       },
+    })
+  })
+
+  it("keeps its dedicated isolated-browser and Electron cookie-capture path untouched and never uses shell.openExternal", async () => {
+    const runIsolatedBrowser = vi.fn().mockResolvedValue({
+      status: "completed" as const,
+      result: {
+        ok: true as const,
+        cookies: {
+          SID: "sid",
+          HSID: "hsid",
+          SSID: "ssid",
+          APISID: "apisid",
+          SAPISID: "sapisid",
+          OSID: "osid",
+        },
+      },
+    })
+
+    const isolatedResult = await signInToGoogleMessages({
+      findBrowsers: () => ["/Applications/Google Chrome.app/.../Google Chrome"],
+      runIsolatedBrowser,
+    })
+    expect(isolatedResult.ok).toBe(true)
+    expect(runIsolatedBrowser).toHaveBeenCalledTimes(1)
+    expect(state.openExternal).not.toHaveBeenCalled()
+
+    const nextWindow = waitForNextWindow()
+    const fallbackPromise = signInToGoogleMessages({
+      findBrowsers: () => [],
+    })
+    const win = await nextWindow
+    expect(win.loadURL).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"
+      )
+    )
+    expect(state.partitions[0]).toMatch(/^ditto-google-messages-sign-in-/)
+    expect(state.openExternal).not.toHaveBeenCalled()
+
+    win.close()
+    await expect(fallbackPromise).resolves.toEqual({
+      ok: false,
+      code: "closed",
     })
   })
 })

@@ -54,6 +54,30 @@ type AddMode = "platform" | "custom"
 
 const formatMonthlyUSD = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
+function isCustomPlanLocked(a?: AppDomainAllowance): boolean {
+  if (!a) return false
+  if (a.customDomainsAllowed !== undefined) {
+    return !a.customDomainsAllowed
+  }
+  return a.customIncluded === 0 && !a.canPayExtra
+}
+
+function hasStaticPlatformPair(a?: AppDomainAllowance): boolean {
+  return (
+    a !== undefined &&
+    a.staticPlatformUsed !== undefined &&
+    a.staticPlatformLimit !== undefined
+  )
+}
+
+function hasDynamicPlatformPair(a?: AppDomainAllowance): boolean {
+  return (
+    a !== undefined &&
+    a.dynamicPlatformUsed !== undefined &&
+    a.dynamicPlatformLimit !== undefined
+  )
+}
+
 /**
  * Publish a Ditto Code app on <name>.heyditto.app or a domain the person
  * owns (DITTO-3548). Only rendered behind the app_custom_domains flag.
@@ -144,11 +168,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     () => {
       const target = props.target
       const loaded = data()
-      const a = loaded?.allowance
-      const customLocked =
-        a !== undefined &&
-        (a.customDomainsAllowed === false ||
-          (a.customIncluded === 0 && !a.canPayExtra))
+      const customLocked = isCustomPlanLocked(loaded?.allowance)
       return {
         open: props.open,
         key: target ? appDomainTargetKey(target) : "",
@@ -222,19 +242,25 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const effectivePlatformUsed = () => {
     const a = allowance()
     if (!a) return 0
-    if (isStaticTarget()) {
-      return a.staticPlatformUsed ?? a.platformUsed
+    if (isStaticTarget() && hasStaticPlatformPair(a)) {
+      return a.staticPlatformUsed!
     }
-    return a.dynamicPlatformUsed ?? a.platformUsed
+    if (!isStaticTarget() && hasDynamicPlatformPair(a)) {
+      return a.dynamicPlatformUsed!
+    }
+    return a.platformUsed
   }
 
   const effectivePlatformLimit = () => {
     const a = allowance()
     if (!a) return 0
-    if (isStaticTarget()) {
-      return a.staticPlatformLimit ?? a.platformLimit
+    if (isStaticTarget() && hasStaticPlatformPair(a)) {
+      return a.staticPlatformLimit!
     }
-    return a.dynamicPlatformLimit ?? a.platformLimit
+    if (!isStaticTarget() && hasDynamicPlatformPair(a)) {
+      return a.dynamicPlatformLimit!
+    }
+    return a.platformLimit
   }
 
   const platformAtLimit = () => {
@@ -244,14 +270,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     )
   }
 
-  const customRequiresPaidPlan = () => {
-    const a = allowance()
-    return (
-      a !== undefined &&
-      (a.customDomainsAllowed === false ||
-        (a.customIncluded === 0 && !a.canPayExtra))
-    )
-  }
+  const customRequiresPaidPlan = () => isCustomPlanLocked(allowance())
 
   const customAtHardLimit = () => {
     const a = allowance()
@@ -676,15 +695,12 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                     fallback={
                       <p>
                         <Show
-                          when={
-                            isStaticTarget() &&
-                            al().staticPlatformLimit !== undefined
-                          }
+                          when={isStaticTarget() && hasStaticPlatformPair(al())}
                           fallback={
                             <Show
                               when={
                                 !isStaticTarget() &&
-                                al().dynamicPlatformLimit !== undefined
+                                hasDynamicPlatformPair(al())
                               }
                               fallback={
                                 <T>

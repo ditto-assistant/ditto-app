@@ -99,8 +99,47 @@ export interface ChatScrollMetrics {
   atOldest: boolean
 }
 
+/** Maximum scrollable distance for a scroller. */
+export const columnReverseMaxScroll = (
+  scrollHeight: number,
+  clientHeight: number
+): number => Math.max(0, scrollHeight - clientHeight)
+
+/** Clamp a native column-reverse scrollTop into [-maxScroll, 0]. */
+export const clampColumnReverseScrollTop = (
+  nativeTop: number,
+  maxScroll: number
+): number => Math.min(0, Math.max(-Math.max(0, maxScroll), nativeTop))
+
+/**
+ * Shift a column-reverse scrollTop by `delta` px (positive moves content up /
+ * toward the latest message; negative moves content down / toward older
+ * messages), clamped to [-maxScroll, 0].
+ */
+export const shiftColumnReverseScrollTop = (
+  currentTop: number,
+  delta: number,
+  maxScroll: number
+): number => clampColumnReverseScrollTop(currentTop + delta, maxScroll)
+
+/**
+ * True when `maxScroll` shrank (content shrank and/or viewport grew) and the
+ * live column-reverse `scrollTop` is clamped at the new oldest edge
+ * (`-nextMaxScroll`, within 1px for subpixel layout rounding). Requiring
+ * `nextMaxScroll < prevMaxScroll` and `liveScrollTop < 0` rejects unchanged-
+ * `maxScroll` WebKit/iOS rubber-band overscroll and non-scrollable feeds.
+ */
+export const isColumnReverseShrinkClamp = (
+  prevMaxScroll: number,
+  nextMaxScroll: number,
+  liveScrollTop: number
+): boolean =>
+  nextMaxScroll < prevMaxScroll &&
+  liveScrollTop < 0 &&
+  -liveScrollTop >= nextMaxScroll - 1
+
 export const readChatScroll = (el: HTMLElement): ChatScrollMetrics => {
-  const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+  const maxScroll = columnReverseMaxScroll(el.scrollHeight, el.clientHeight)
   const fromLatest = Math.min(maxScroll, Math.max(0, -el.scrollTop))
   const fromOldest = Math.max(0, maxScroll - fromLatest)
   return {
@@ -116,10 +155,11 @@ export const readChatScroll = (el: HTMLElement): ChatScrollMetrics => {
 }
 
 /** Native scrollTop that puts `fromLatest` px of content below the viewport. */
-const nativeTopFor = (el: HTMLElement, fromLatest: number) => {
-  const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
-  return -Math.min(maxScroll, Math.max(0, fromLatest))
-}
+const nativeTopFor = (el: HTMLElement, fromLatest: number) =>
+  clampColumnReverseScrollTop(
+    -fromLatest,
+    columnReverseMaxScroll(el.scrollHeight, el.clientHeight)
+  )
 
 /* ------------------------------------------------------------------------ *
  * Saved positions: a row id plus where its bottom edge sat above the bottom
@@ -153,8 +193,7 @@ const bottomAnchorRow = (el: HTMLElement): HTMLElement | undefined => {
   const box = el.getBoundingClientRect()
   const rows = el.querySelectorAll<HTMLElement>(ROW_SELECTOR)
   // Rows run oldest to newest down the page, so the last one starting above
-  // the bottom edge is found by bisection: the WebKit fallback asks on every
-  // scroll event, and a reader deep in a long thread has many rows below.
+  // the bottom edge is found by bisection.
   let low = 0
   let high = rows.length - 1
   let found = -1
@@ -169,6 +208,32 @@ const bottomAnchorRow = (el: HTMLElement): HTMLElement | undefined => {
   }
   const row = found >= 0 ? rows[found] : undefined
   return row && row.getBoundingClientRect().bottom > box.top + 1
+    ? row
+    : undefined
+}
+
+/**
+ * The first (top-most) row intersecting the viewport, matching CSS Scroll
+ * Anchoring so an expanding/collapsing card lower in the viewport cannot
+ * shift or push the anchor row offscreen.
+ */
+const topAnchorRow = (el: HTMLElement): HTMLElement | undefined => {
+  const box = el.getBoundingClientRect()
+  const rows = el.querySelectorAll<HTMLElement>(ROW_SELECTOR)
+  let low = 0
+  let high = rows.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (rows[middle].getBoundingClientRect().bottom > box.top + 1) {
+      found = middle
+      high = middle - 1
+    } else {
+      low = middle + 1
+    }
+  }
+  const row = found >= 0 ? rows[found] : undefined
+  return row && row.getBoundingClientRect().top < box.bottom - 1
     ? row
     : undefined
 }
@@ -318,6 +383,29 @@ export function createChatScrollController(
   let restoreRun = 0
   const reduced = () => options.reducedMotion?.() === true
 
+  let lastClientHeight = element.clientHeight
+  let lastScrollHeight = element.scrollHeight
+  let lastMaxScroll = columnReverseMaxScroll(lastScrollHeight, lastClientHeight)
+  let lastScrollTop = element.scrollTop
+  let pinnedToLatest = readChatScroll(element).atLatest
+  const syncPinnedToLatest = () => {
+    pinnedToLatest = readChatScroll(element).atLatest
+  }
+  const syncGeometry = () => {
+    lastScrollHeight = element.scrollHeight
+    lastMaxScroll = columnReverseMaxScroll(
+      lastScrollHeight,
+      element.clientHeight
+    )
+    lastScrollTop = element.scrollTop
+  }
+  const shiftTop = (delta: number) =>
+    shiftColumnReverseScrollTop(
+      element.scrollTop,
+      delta,
+      columnReverseMaxScroll(element.scrollHeight, element.clientHeight)
+    )
+
   const write = (
     top: number,
     reason: ChatScrollWriteReason,
@@ -329,6 +417,7 @@ export function createChatScrollController(
     } else {
       element.scrollTop = top
     }
+    syncGeometry()
   }
 
   const shouldSmooth = (target: number, requested?: boolean) =>
@@ -337,32 +426,42 @@ export function createChatScrollController(
     Math.abs(element.scrollTop - target) <=
       element.clientHeight * SMOOTH_MAX_VIEWPORTS
 
-  let lastClientHeight = element.clientHeight
-  let pinnedToLatest = readChatScroll(element).atLatest
-  const syncPinnedToLatest = () => {
-    pinnedToLatest = readChatScroll(element).atLatest
-  }
-
   /* Lifted. A send gives its turn a compact CSS buffer so short replies sit
      comfortably in context without emptying the viewport. The scroller's
      origin is the bottom, so once a longer reply outgrows the viewport,
      staying at the origin would carry the prompt up and out of view: the feed
      would follow the stream. While lifted, a growth that moves the turn's top
-     above its inset is answered here, before paint, by scrolling up by
-     exactly that much. A finger, wheel, key or pointer on the feed ends it,
-     as does any other request (Jump to latest, a thread opening, a restore),
-     or a viewport shrink (such as opening a mobile keyboard) while pinned to
-     the latest message. */
+     above its inset is answered here, before paint, by scrolling up the same
+     amount via the shared column-reverse clamp. A finger, wheel, key or
+     pointer on the feed ends it, as does any other request (Jump to latest, a
+     thread opening, a restore), or a viewport shrink (such as opening a mobile
+     keyboard) while pinned to the latest message. */
   let lifted: { row: HTMLElement | null; turnKey?: string } | null = null
-  let liftObserver: ResizeObserver | undefined
+  let liftListenersAttached = false
   let cumulativeKeyboardShrinkPx = 0
   let lastShrinkAt = 0
+  const userMoves = ["wheel", "touchstart", "pointerdown", "keydown"] as const
+  const onUserMove = (event: Event) => {
+    // Typing in a field inside the feed is not a request to scroll it.
+    if (
+      event.type === "keydown" &&
+      event.target instanceof HTMLElement &&
+      event.target.closest("input, textarea, [contenteditable]")
+    )
+      return
+    endLift()
+  }
   const endLift = () => {
     lifted = null
     cumulativeKeyboardShrinkPx = 0
     lastShrinkAt = 0
+    if (liftListenersAttached) {
+      liftListenersAttached = false
+      for (const type of userMoves)
+        element.removeEventListener(type, onUserMove)
+    }
   }
-  const holdLift = () => {
+  const holdLift = (contentShrank = false) => {
     if (!lifted) return
     const row =
       lifted.row && lifted.row.isConnected
@@ -377,66 +476,91 @@ export function createChatScrollController(
     if (lifted.row && row !== lifted.row) return endLift()
     if (!row.matches(LATEST_TURN_SELECTOR)) return endLift()
     lifted.row = row
-    const top =
-      row.getBoundingClientRect().top - element.getBoundingClientRect().top
-    const drift = LIFT_TOP_INSET_PX - top
-    if (drift > 0.5) {
-      write(element.scrollTop - drift, "lift")
-      syncPinnedToLatest()
+    const drift =
+      LIFT_TOP_INSET_PX -
+      (row.getBoundingClientRect().top - element.getBoundingClientRect().top)
+    // Hold the lifted prompt at its top inset as the reply grows, and also
+    // when content inside the lifted turn shrinks (e.g. a tool card collapsing
+    // at stream end) while already scrolled up — never during growth chunks,
+    // where native overflow-anchor already holds the prompt.
+    if (
+      drift > 0.5 ||
+      (contentShrank && drift < -0.5 && element.scrollTop < 0)
+    ) {
+      const target = shiftTop(-drift)
+      if (Math.abs(target - element.scrollTop) > 0.5) {
+        write(target, "lift")
+        syncPinnedToLatest()
+      }
     }
   }
-  const userMoves = ["wheel", "touchstart", "pointerdown", "keydown"] as const
-  const onUserMove = (event: Event) => {
-    // Typing in a field inside the feed is not a request to scroll it.
-    if (
-      event.type === "keydown" &&
-      event.target instanceof HTMLElement &&
-      event.target.closest("input, textarea, [contenteditable]")
-    )
-      return
-    endLift()
-  }
 
-  /* WebKit fallback: no native scroll anchoring, so a reader above the
-     origin would see the bottom's growth push their rows up. Keep the block
-     being read (inside the row nearest the viewport's bottom edge) at the same
-     distance from that edge. The block, not the row: when the reader is inside
-     the turn that is streaming, that row's bottom never moves. If the block is
-     re-rendered away, the row's top edge stands in for it.
+  /* Anchoring: WebKit has no native scroll anchoring, so a reader above the
+     origin needs every content resize anchored here; Chromium handles
+     in-bounds resizes via `overflow-anchor: auto`, EXCEPT when content shrinks
+     past |scrollTop| (`isColumnReverseShrinkClamp`), which forces both engines
+     to clamp scrollTop to `-newMaxScroll` (the top of loaded history) and
+     aborts native anchoring. Keep the block being read (inside the top-most
+     visible row) at the same distance from the viewport's bottom edge.
 
-     Only the observer corrects; the scroll handler only re-records. A
-     scrollTop write while iOS is coasting cancels the fling (measured in the
-     simulator: a flick that coasts 530px stopped dead at the first write), so
-     growth during a finger or a coast is left to move the text and the hold
-     resumes once the feed is still. */
-  let fallbackAnchor: {
+     Only the ResizeObserver corrects; the scroll handler only re-records (and
+     leaves the pre-clamp anchor untouched when a shrink-clamp scroll event
+     arrives before the observer). A scrollTop write while iOS is coasting
+     cancels the fling (measured in the simulator: a flick that coasts 530px
+     stopped dead at the first write), so growth during a finger or a coast is
+     left to move the text and the hold resumes once the feed is still. */
+  const hasNativeAnchoring = supportsNativeAnchoring()
+  let scrollAnchor: {
     row: HTMLElement
     rowTop: number
     node: HTMLElement
     nodeTop: number
   } | null = null
-  let fallbackObserver: ResizeObserver | undefined
-  let viewportObserver: ResizeObserver | undefined
-  const useFallbackAnchoring =
-    !supportsNativeAnchoring() && typeof ResizeObserver !== "undefined"
-  const rememberFallbackAnchor = () => {
-    if (!useFallbackAnchoring) return
+  let resizeObserver: ResizeObserver | undefined
+  const rememberScrollAnchor = () => {
     if (readChatScroll(element).atLatest) {
-      fallbackAnchor = null
+      scrollAnchor = null
       return
     }
-    const row = bottomAnchorRow(element)
+    const row = topAnchorRow(element)
     if (!row) {
-      fallbackAnchor = null
+      scrollAnchor = null
       return
     }
-    const node = fallbackAnchorNode(element, row)
-    fallbackAnchor = {
+    const rowTop = topFromBottom(element, row)
+    // Native-anchoring engines (Chromium) only need the row top for shrink-clamp
+    // recovery, avoiding inner-node DOM traversal on scroll.
+    const node = hasNativeAnchoring ? row : fallbackAnchorNode(element, row)
+    scrollAnchor = {
       row,
-      rowTop: topFromBottom(element, row),
+      rowTop,
       node,
-      nodeTop: topFromBottom(element, node),
+      nodeTop: node === row ? rowTop : topFromBottom(element, node),
     }
+  }
+  const restoreScrollAnchor = (shrinkClamped: boolean) => {
+    // Lifted owns the position while the turn grows or collapses.
+    if (lifted) return
+    const anchor = scrollAnchor
+    if (!anchor || !anchor.row.isConnected) {
+      rememberScrollAnchor()
+      return
+    }
+    if (!shrinkClamped && readChatScroll(element).atLatest) {
+      scrollAnchor = null
+      return
+    }
+    // On a shrink clamp, anchor on the row's top edge so a collapsed card
+    // inside the same row cannot drag an inner block below it.
+    const drift =
+      !shrinkClamped && anchor.node.isConnected
+        ? anchor.nodeTop - topFromBottom(element, anchor.node)
+        : anchor.rowTop - topFromBottom(element, anchor.row)
+    const target = shiftTop(drift)
+    if (Math.abs(target - element.scrollTop) > 0.5) {
+      write(target, "anchor-fallback")
+    }
+    rememberScrollAnchor()
   }
 
   /* Viewport shrink (e.g. mobile soft keyboard opening): when the reader was
@@ -478,7 +602,7 @@ export function createChatScrollController(
         }
       }
       if (!lifted) {
-        fallbackAnchor = null
+        scrollAnchor = null
         if (element.scrollTop !== 0) write(0, "latest")
         pinnedToLatest = true
         return true
@@ -493,47 +617,77 @@ export function createChatScrollController(
     if (
       lastClientHeight > 0 &&
       element.clientHeight > 0 &&
-      element.clientHeight < lastClientHeight
+      element.clientHeight < lastClientHeight &&
+      handleViewportResize()
     ) {
-      if (handleViewportResize()) return
-    } else {
-      syncPinnedToLatest()
+      return
     }
-    rememberFallbackAnchor()
+    const nextMaxScroll = columnReverseMaxScroll(
+      element.scrollHeight,
+      element.clientHeight
+    )
+    // Preserve the pre-clamp anchor and geometry when a shrink or viewport
+    // growth clamps the live scrollTop to `-nextMaxScroll` and fires `scroll`
+    // before ResizeObserver. Only defer when an observer exists to recover.
+    if (
+      resizeObserver &&
+      isColumnReverseShrinkClamp(
+        lastMaxScroll,
+        nextMaxScroll,
+        element.scrollTop
+      )
+    ) {
+      return
+    }
+    // On native-anchoring engines, pure streaming growth below the fold shifts
+    // scrollTop by `-growth` while keeping the remembered anchor row at the
+    // same viewport offset, so skip layout reads. If the user also scrolled in
+    // the same frame, the deltas will not match and the anchor refreshes.
+    const growth = element.scrollHeight - lastScrollHeight
+    const anchoredGrowth =
+      growth > 0 && Math.abs(lastScrollTop - element.scrollTop - growth) <= 1
+    const streamingGrowthOnNative =
+      hasNativeAnchoring &&
+      anchoredGrowth &&
+      scrollAnchor?.row.isConnected === true
+    const previousScrollHeight = lastScrollHeight
+    syncPinnedToLatest()
+    syncGeometry()
+    // If a lifted turn shrinks and a non-clamping scroll event fires before
+    // ResizeObserver, keep the prior height until the observer runs holdLift.
+    if (lifted && resizeObserver && element.scrollHeight < previousScrollHeight)
+      lastScrollHeight = previousScrollHeight
+    if (!streamingGrowthOnNative) rememberScrollAnchor()
   }
   element.addEventListener("scroll", onScroll, { passive: true })
   if (typeof ResizeObserver !== "undefined") {
-    viewportObserver = new ResizeObserver(() => {
-      handleViewportResize()
+    resizeObserver = new ResizeObserver(() => {
+      const viewportShrank =
+        lastClientHeight > 0 &&
+        element.clientHeight > 0 &&
+        element.clientHeight < lastClientHeight
+      const contentShrank = element.scrollHeight < lastScrollHeight
+      if (!handleViewportResize()) {
+        if (lifted) {
+          // Shrinking the viewport (e.g. opening the mobile keyboard) must not
+          // trigger lift to pull the reader away from the bottom.
+          if (!viewportShrank) holdLift(contentShrank)
+        } else {
+          const shrinkClamped = isColumnReverseShrinkClamp(
+            lastMaxScroll,
+            columnReverseMaxScroll(element.scrollHeight, element.clientHeight),
+            element.scrollTop
+          )
+          if (!hasNativeAnchoring || shrinkClamped) {
+            restoreScrollAnchor(shrinkClamped)
+          }
+        }
+        syncPinnedToLatest()
+      }
+      syncGeometry()
     })
-    viewportObserver.observe(element)
-  }
-  if (useFallbackAnchoring) {
-    fallbackObserver = new ResizeObserver(() => {
-      // Lifted owns the position while the turn grows.
-      if (lifted) return
-      const anchor = fallbackAnchor
-      if (!anchor || !anchor.row.isConnected) {
-        rememberFallbackAnchor()
-        return
-      }
-      if (readChatScroll(element).atLatest) {
-        fallbackAnchor = null
-        return
-      }
-      // Content moved up on screen when the bottom grew (its distance from the
-      // bottom edge increased): scroll up by the same amount, i.e. make
-      // scrollTop more negative by (current - remembered).
-      const drift = anchor.node.isConnected
-        ? anchor.nodeTop - topFromBottom(element, anchor.node)
-        : anchor.rowTop - topFromBottom(element, anchor.row)
-      if (Math.abs(drift) > 0.5) {
-        write(element.scrollTop + drift, "anchor-fallback")
-      }
-      rememberFallbackAnchor()
-    })
-    fallbackObserver.observe(content)
-    fallbackObserver.observe(element)
+    resizeObserver.observe(content)
+    resizeObserver.observe(element)
   }
 
   const controller: ChatScrollController = {
@@ -542,7 +696,7 @@ export function createChatScrollController(
     toLatest: ({ smooth, reason = "latest" } = {}) => {
       restoreRun += 1
       endLift()
-      fallbackAnchor = null
+      scrollAnchor = null
       pinnedToLatest = true
       if (element.scrollTop === 0) return
       write(0, reason, shouldSmooth(0, smooth))
@@ -553,7 +707,7 @@ export function createChatScrollController(
       const target = nativeTopFor(element, -nativeTop)
       write(target, "offset", shouldSmooth(target, smooth))
       syncPinnedToLatest()
-      rememberFallbackAnchor()
+      rememberScrollAnchor()
     },
     reveal: (target, { block = "nearest", smooth } = {}) => {
       if (!element.contains(target)) return
@@ -569,26 +723,21 @@ export function createChatScrollController(
       else if (rect.bottom > box.bottom)
         delta = Math.min(rect.bottom - box.bottom, rect.top - box.top)
       if (Math.abs(delta) < 1) return
-      const max = Math.max(0, element.scrollHeight - element.clientHeight)
-      const top = Math.min(0, Math.max(-max, element.scrollTop + delta))
+      const top = shiftTop(delta)
       if (top === element.scrollTop) return
       write(top, "reveal", shouldSmooth(top, smooth))
       syncPinnedToLatest()
-      rememberFallbackAnchor()
+      rememberScrollAnchor()
     },
     liftLatest: (turnKey) => {
       lifted = { row: null, turnKey }
       cumulativeKeyboardShrinkPx = 0
-      if (!liftObserver && typeof ResizeObserver !== "undefined") {
-        liftObserver = new ResizeObserver(holdLift)
-        // Observe content growth only: shrinking the viewport (e.g. opening
-        // the mobile keyboard) must not trigger lift to pull the reader away
-        // from the bottom.
-        liftObserver.observe(content)
+      if (!liftListenersAttached) {
+        liftListenersAttached = true
         for (const type of userMoves)
           element.addEventListener(type, onUserMove, { passive: true })
       }
-      holdLift()
+      holdLift(false)
     },
     isLifted: () => lifted !== null,
     capture: () => captureChatScrollPosition(element),
@@ -608,12 +757,13 @@ export function createChatScrollController(
           if (row && position.anchor) {
             // Scrolling up (more negative) moves rows down toward the
             // bottom edge, so close the gap by the target minus the current.
-            const drift =
+            const target = shiftTop(
               position.anchor.fromBottom - rowFromBottom(element, row)
-            if (Math.abs(drift) > 0.5)
-              write(element.scrollTop + drift, "restore")
+            )
+            if (Math.abs(target - element.scrollTop) > 0.5)
+              write(target, "restore")
             syncPinnedToLatest()
-            rememberFallbackAnchor()
+            rememberScrollAnchor()
             return resolve(true)
           }
           frames += 1
@@ -634,11 +784,7 @@ export function createChatScrollController(
       restoreRun += 1
       endLift()
       element.removeEventListener("scroll", onScroll)
-      viewportObserver?.disconnect()
-      fallbackObserver?.disconnect()
-      liftObserver?.disconnect()
-      for (const type of userMoves)
-        element.removeEventListener(type, onUserMove)
+      resizeObserver?.disconnect()
       liveControllers.delete(controller)
       if (primaryController === controller) primaryController = null
     },

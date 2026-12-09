@@ -293,6 +293,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       authorizationUrl: string
       redirectUri: string
       flowId?: string
+      mode?: "popup" | "system-browser"
+      fallbackToPopup?: boolean
     }) => ipcRenderer.invoke("desktop:oauth-authorize", options),
     cancel: (flowId?: string) =>
       ipcRenderer.invoke("desktop:oauth-authorize-cancel", flowId),

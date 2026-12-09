@@ -344,3 +344,117 @@ describe("DesktopIdentity unlink", () => {
     }
   })
 })
+
+describe("DesktopIdentity session persistence hooks", () => {
+  it("skips onAccountSwitch only on cold start when shouldSkipInitialAccountSwitch returns true, and validates session-persistence.set-enabled", async () => {
+    const dir = tempDir("ditto-identity-")
+    try {
+      const events: string[] = []
+      let enabledState = false
+      const h = harness({
+        dir: dir.path,
+        shouldSkipInitialAccountSwitch: (uid) => uid === "uid-a",
+        onAccountSwitch: () => {
+          events.push("switch")
+        },
+        onAccountActivated: (uid) => {
+          events.push(`activated:${uid}`)
+        },
+        onAccountSignedOut: (uid) => {
+          events.push(`signed-out:${uid}`)
+        },
+        setSessionPersistenceEnabled: (enabled, activeUid) => {
+          enabledState = enabled
+          events.push(`flag:${enabled}:${activeUid}`)
+          return { enabled }
+        },
+      })
+
+      // Cold start for uid-a skips onAccountSwitch and calls onAccountActivated.
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      expect(events).toEqual(["activated:uid-a"])
+
+      // session-persistence.set-enabled rejects non-boolean and forwards boolean + activeUid.
+      await expect(
+        h.identity.dispatch("session-persistence.set-enabled", ["yes"])
+      ).rejects.toThrow(/boolean/)
+      expect(
+        await h.identity.dispatch("session-persistence.set-enabled", [true])
+      ).toEqual({ enabled: true })
+      expect(enabledState).toBe(true)
+
+      // In-session switch uid-a -> uid-b STILL calls onAccountSwitch.
+      await h.identity.dispatch("account.set-active", ["uid-b"])
+      // Deactivating active uid-b via set-active(null) clears active owner and fires onAccountSwitch + onAccountSignedOut,
+      // and re-activating uid-a in the same process must NOT skip onAccountSwitch (startup-only exception).
+      await h.identity.dispatch("account.set-active", [null])
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      // Explicit sign-out of active uid-a calls onAccountSwitch and onAccountSignedOut.
+      await h.identity.dispatch("account.sign-out", ["uid-a"])
+
+      expect(events).toEqual([
+        "activated:uid-a",
+        "flag:true:uid-a",
+        "switch",
+        "activated:uid-b",
+        "switch",
+        "signed-out:uid-b",
+        "switch",
+        "activated:uid-a",
+        "switch",
+        "signed-out:uid-a",
+      ])
+    } finally {
+      dir.remove()
+    }
+  })
+
+  it("completes sign-out cleanup when onAccountSignedOut rejects and leaves identity signed out if activation hook rejects", async () => {
+    const dir = tempDir("ditto-identity-")
+    try {
+      let rejectActivation = false
+      const h = harness({
+        dir: dir.path,
+        onAccountActivated: async () => {
+          if (rejectActivation) throw new Error("activation hook failed")
+        },
+        onAccountSignedOut: async () => {
+          throw new Error("sign-out hook failed")
+        },
+      })
+      h.vault.saveKey("uid-a", KEY_A, "https://api.heyditto.test")
+      h.vault.saveKey("uid-b", KEY_B, "https://api.heyditto.test")
+
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      await h.identity.dispatch("devices.start", [])
+
+      // If switching to uid-b fails in onAccountActivated after stopping uid-a's services,
+      // identity stays signed out instead of claiming uid-a is still active.
+      rejectActivation = true
+      await expect(
+        h.identity.dispatch("account.set-active", ["uid-b"])
+      ).rejects.toThrow(/activation hook failed/)
+      expect(await h.identity.dispatch("account.status", [])).toMatchObject({
+        account: "none",
+      })
+      expect(h.devices[0].stopped).toBe(1)
+
+      // Retry activation succeeds once hook recovers.
+      rejectActivation = false
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      expect(await h.identity.dispatch("account.status", [])).toMatchObject({
+        account: "signed-in",
+        linked: true,
+      })
+
+      // Even if onAccountSignedOut rejects, signOut still clears active account and vault key.
+      const afterSignOut = await h.identity.dispatch("account.sign-out", [
+        "uid-a",
+      ])
+      expect(afterSignOut).toMatchObject({ account: "none", linked: false })
+      expect(h.vault.readKey("uid-a")).toBeNull()
+    } finally {
+      dir.remove()
+    }
+  })
+})

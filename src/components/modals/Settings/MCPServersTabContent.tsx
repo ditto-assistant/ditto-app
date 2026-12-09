@@ -25,6 +25,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -38,6 +39,7 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import {
   useCreateMCPServer,
@@ -53,6 +55,7 @@ import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
+  isDesktopExternalSignInPopup,
   openSignInPopup,
   requireSafeAuthorizationURL,
   severOpener,
@@ -753,6 +756,9 @@ const ServerForm: Component<{
 const MCPServersTabContent: Component = () => {
   const t = useT()
   const auth = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const queryClient = useQueryClient()
   const serversQuery = useMCPServersList()
   // Silent: a partner's server is announced as its app, not as a server.
@@ -971,7 +977,21 @@ const MCPServersTabContent: Component = () => {
     existingPopup?: Window | null
   ) => {
     const popup =
-      existingPopup === undefined ? openSignInPopup() : existingPopup
+      existingPopup === undefined
+        ? openSignInPopup("width=600,height=720", {
+            useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+            onOpenFailed: () => {
+              forgetOAuthServer(serverId)
+              toast.error(
+                t(
+                  msg(
+                    "Couldn't open your browser or sign-in window. Try again."
+                  )
+                )
+              )
+            },
+          })
+        : existingPopup
     // A handed-in window may have been opened without this.
     severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
@@ -983,10 +1003,12 @@ const MCPServersTabContent: Component = () => {
       )
       if (popup && !popup.closed) {
         popup.location.href = authorizationURL
-      } else {
+      } else if (!isDesktopExternalSignInPopup(popup)) {
         window.location.assign(authorizationURL)
       }
-      if (popup) watchOAuthServer(serverId)
+      if (popup && !(isDesktopExternalSignInPopup(popup) && popup.closed)) {
+        watchOAuthServer(serverId)
+      }
     } catch (error) {
       // Mutation errors are shown by the mutation hook; an unsafe sign-in
       // URL never reaches it (DITTO-3203).
@@ -1077,10 +1099,22 @@ const MCPServersTabContent: Component = () => {
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     const isOAuth = request.config.auth_type === "oauth"
     // Open the popup inside the submit gesture so it isn't blocked.
-    const popup = isOAuth ? (openSignInPopup() ?? undefined) : undefined
+    let createdServerId: string | undefined
+    const popup = isOAuth
+      ? (openSignInPopup("width=600,height=720", {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            if (createdServerId) forgetOAuthServer(createdServerId)
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
+        }) ?? undefined)
+      : undefined
     try {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)
+      createdServerId = created.id
       setShowCreateForm(false)
       // A partner's own server is that partner's app: it lives on Connectors,
       // and its sign-in runs from there.
