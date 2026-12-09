@@ -337,7 +337,12 @@ export const ComposioActionApprovalCard: Component<{
           targetProposalId
         )
         if (response.err) throw response.err
-        if (spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT") {
+        if (
+          spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
+          (response.ok.status !== "pending" ||
+            (response.ok.presentation != null &&
+              !response.ok.presentation.draftFetchFailed))
+        ) {
           const currentHydrated = hydratedCardState(
             userId,
             composioActionCardKey(targetProposalId)
@@ -434,8 +439,16 @@ export const ComposioActionApprovalCard: Component<{
     const prePresentation = emailPresentation()
     const key = composioActionProposalQueryKey(userId, proposalId)
     const flightKey = inFlightKey(userId, proposalId)
-    // Another copy of this card already sent a decision; wait for it.
-    if (inFlightDecisions()[flightKey]) return
+    // Another copy of this card already sent a decision or draft save; wait for it.
+    const active = inFlightDecisions()[flightKey]
+    if (active) {
+      if (active === "save_draft") {
+        setEditError(
+          t(msg("Another action is already in progress for this draft."))
+        )
+      }
+      return
+    }
     setOverride(null)
     setEditError("")
     setDraftSavedMessage("")
@@ -633,6 +646,7 @@ export const ComposioActionApprovalCard: Component<{
     return key ? emailDraftFromFields(genUIDraftFor(key)?.fields) : {}
   }
   const setEmailDraft = (next: EmailDraft) => {
+    setDraftSavedMessage("")
     const key = draftKey()
     if (!key) return
     if (Object.keys(next).length === 0) clearGenUIDraft(key)
