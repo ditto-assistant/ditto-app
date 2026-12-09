@@ -2150,6 +2150,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   privatePendingMessageId={
                     streamingAssistant()?.pendingMessageId
                   }
+                  dittoReplying={conversationHistory.isSessionStreaming(
+                    mountedConnectorSession().id
+                  )}
                   hasOlderPrivateMessages={conversationHistory.hasNextPage()}
                   isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
                   onLoadOlderPrivateMessages={
