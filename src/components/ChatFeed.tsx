@@ -732,7 +732,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!view || !view.isConnected) return
     const runId = ++replyJumpRunId
     const scope = feedKey()
-    resumeReplyJumpTarget = undefined
+    if (resumeReplyJumpTarget?.scope === scope) {
+      resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
+    }
 
     let targetEl = findReplyTargetElement(view, target)
     let pagesLoaded = 0
