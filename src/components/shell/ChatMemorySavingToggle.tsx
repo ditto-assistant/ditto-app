@@ -1,14 +1,39 @@
+import { BellOff, Volume2 } from "lucide-solid"
 import { createMemo, Show } from "solid-js"
+import { FLAG_THREAD_MUTE } from "@/api/features"
 import { Switch } from "@/components/ui/switch"
 import { useChatMemorySaving } from "@/hooks/useChatMemorySaving"
+import { useFeature } from "@/hooks/useFeatures"
+import { useMutedThreads, useThreadMuteActions } from "@/hooks/useThreadMutes"
 import { useThreads } from "@/hooks/useThreads"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { SettingsRow } from "./SettingsPrimitives"
 
+function isActiveMute(mutedUntil?: string | null): boolean {
+  if (!mutedUntil) return true
+  const ms = Date.parse(mutedUntil)
+  return Number.isNaN(ms) ? true : ms > Date.now()
+}
+
+function formatSnoozeUntil(mutedUntil?: string | null): string {
+  if (!mutedUntil) return "Muted until you unmute it."
+  const parsed = new Date(mutedUntil)
+  if (Number.isNaN(parsed.getTime())) return "Muted."
+  return `Snoozed until ${parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })}.`
+}
+
 /**
- * Chat details switch for a connected chat (Slack, Telegram, ...): whether
- * the chat saves to Ditto memories, which is what lets agents search it.
- * Renders nothing for Ditto's own chats.
+ * Chat details controls for the active thread:
+ * - For connected chats (Slack, Telegram, ...): the "Save to Ditto memories" switch.
+ * - When the `thread_mute` feature flag is enabled: Mute / Snooze 24h / Unmute
+ *   controls for both connected chat threads and Ditto agent/chat threads
+ *   (excluding the user's primary main thread).
  */
 export default function ChatMemorySavingToggle() {
   const t = useT()
@@ -19,37 +44,154 @@ export default function ChatMemorySavingToggle() {
     return sessions().find((entry) => entry.id === id) ?? null
   })
   const memorySaving = useChatMemorySaving(session)
+  const threadMuteEnabled = useFeature(FLAG_THREAD_MUTE)
+  const canMuteCurrent = createMemo(() => {
+    const current = session()
+    if (!current || !threadMuteEnabled()) return false
+    if (memorySaving.available()) return true
+    if (current.type === "chat") {
+      return current.id !== "main" && !current.id.startsWith("main:")
+    }
+    return false
+  })
+  const mutedQ = useMutedThreads(canMuteCurrent)
+  const muteActions = useThreadMuteActions()
+
+  const activeMuteRecord = createMemo(() => {
+    const current = session()
+    if (!current || !canMuteCurrent()) return null
+    const fromList = (queryData(mutedQ) ?? []).find(
+      (entry) => entry.sessionId === current.id && entry.active
+    )
+    if (fromList) return fromList
+    if (current.memorySaving === false && isActiveMute(current.mutedUntil)) {
+      return {
+        sessionId: current.id,
+        mutedUntil: current.mutedUntil ?? null,
+      }
+    }
+    return null
+  })
+
+  const muteCurrent = (hours?: number) => {
+    const current = session()
+    if (!current) return
+    const provider =
+      typeof current.metadata?.provider === "string"
+        ? current.metadata.provider
+        : "ditto"
+    if (hours && hours > 0) {
+      muteActions.mute({
+        sessionId: current.id,
+        source: provider,
+        label: current.title?.trim() || undefined,
+        scope: "until_time",
+        mutedUntil: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+      })
+      return
+    }
+    muteActions.mute({
+      sessionId: current.id,
+      source: provider,
+      label: current.title?.trim() || undefined,
+      scope: "until_revoked",
+    })
+  }
 
   return (
-    <Show when={memorySaving.available()}>
-      <SettingsRow
-        class="chat-memory-saving"
-        title={t(msg("Save to Ditto memories"))}
-        description={
-          memorySaving.enabled()
-            ? t(
-                msg(
-                  "This chat is saving to Ditto memories, and your agents can query its contents."
+    <>
+      <Show when={memorySaving.available()}>
+        <SettingsRow
+          class="chat-memory-saving"
+          title={t(msg("Save to Ditto memories"))}
+          description={
+            memorySaving.enabled()
+              ? t(
+                  msg(
+                    "This chat is saving to Ditto memories, and your agents can query its contents."
+                  )
                 )
-              )
-            : t(
-                msg(
-                  "You can read this chat, but your agents can't search anything in it."
+              : t(
+                  msg(
+                    "You can read this chat, but your agents can't search anything in it."
+                  )
                 )
-              )
-        }
-        action={
-          <Switch
-            aria-label={t(msg("Save to Ditto memories"))}
-            checked={memorySaving.enabled()}
-            disabled={memorySaving.isPending()}
-            class="min-h-11 min-w-11 justify-center"
-            onChange={(enabled) => {
-              void memorySaving.setEnabled(enabled)
-            }}
-          />
-        }
-      />
-    </Show>
+          }
+          action={
+            <Switch
+              aria-label={t(msg("Save to Ditto memories"))}
+              checked={memorySaving.enabled()}
+              disabled={memorySaving.isPending()}
+              class="min-h-11 min-w-11 justify-center"
+              onChange={(enabled) => {
+                void memorySaving.setEnabled(enabled)
+              }}
+            />
+          }
+        />
+      </Show>
+      <Show when={canMuteCurrent()}>
+        <SettingsRow
+          class="chat-thread-mute"
+          title={t(msg("Mute thread"))}
+          description={
+            activeMuteRecord()
+              ? t(
+                  msg(
+                    "{{status}} Excluded from memory, while-you-were-away summaries, and notifications."
+                  ),
+                  { status: formatSnoozeUntil(activeMuteRecord()?.mutedUntil) }
+                )
+              : t(
+                  msg(
+                    "Silence this thread so it stops producing memories, while-you-were-away summaries, and alerts."
+                  )
+                )
+          }
+          action={
+            <Show
+              when={activeMuteRecord()}
+              fallback={
+                <div class="flex flex-wrap items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    disabled={muteActions.isMuting()}
+                    class="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    onClick={() => muteCurrent()}
+                  >
+                    <BellOff size={12} aria-hidden="true" />
+                    <span>
+                      <T>Mute</T>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={muteActions.isMuting()}
+                    class="rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    onClick={() => muteCurrent(24)}
+                  >
+                    <T>Snooze 24h</T>
+                  </button>
+                </div>
+              }
+            >
+              {(record) => (
+                <button
+                  type="button"
+                  disabled={muteActions.isUnmuting()}
+                  class="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  onClick={() => muteActions.unmute(record().sessionId)}
+                >
+                  <Volume2 size={12} aria-hidden="true" />
+                  <span>
+                    <T>Unmute</T>
+                  </span>
+                </button>
+              )}
+            </Show>
+          }
+        />
+      </Show>
+    </>
   )
 }

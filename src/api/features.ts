@@ -78,6 +78,10 @@ export const FLAG_FOLD_THREADS = "fold_threads"
 // keyboard closed. Fails closed while flags are unresolved.
 export const FLAG_AWAY_DIGEST = "away_digest"
 
+// Mute or snooze noisy threads across chat, memory capture, memory search,
+// while-you-were-away summaries, and workflow notifications. Ships off by default.
+export const FLAG_THREAD_MUTE = "thread_mute"
+
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.
 export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"

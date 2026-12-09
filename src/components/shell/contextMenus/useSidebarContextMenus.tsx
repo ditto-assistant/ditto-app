@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { ArrowRightLeft, EyeOff } from "lucide-solid"
+import { ArrowRightLeft, BellOff, EyeOff, Volume2 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import { FLAG_FOLD_THREADS, FLAG_THREAD_MUTE } from "@/api/features"
+import { muteThread, unmuteThread } from "@/api/threadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
   canMoveChatAgent,
@@ -85,6 +86,7 @@ export function useSidebarContextMenus() {
     modal: ReturnType<typeof useModal>
     confirm: ReturnType<typeof useConfirmationDialog>
     threadsFolded: ReturnType<typeof useFeature>
+    threadMuteEnabled: ReturnType<typeof useFeature>
     auth: ReturnType<typeof useAuth>
     activeKgID: ReturnType<typeof useActiveGraphKgID>
     canWriteSpace: () => boolean
@@ -125,6 +127,7 @@ export function useSidebarContextMenus() {
         modal: useModal(),
         confirm: useConfirmationDialog(),
         threadsFolded: useFeature(FLAG_FOLD_THREADS),
+        threadMuteEnabled: useFeature(FLAG_THREAD_MUTE),
         auth,
         activeKgID,
         canWriteSpace: () => (graphState ? graphState().canWrite : true),
@@ -722,6 +725,46 @@ export function useSidebarContextMenus() {
         onSelect: () => editAgent(agent, name),
       },
       ...moveEntries,
+      ...(!isMain && deps.threadMuteEnabled()
+        ? [
+            {
+              kind: "item" as const,
+              id: "mute-agent",
+              label: t(msg("Mute agent")),
+              icon: () => <BellOff size={15} />,
+              onSelect: async () => {
+                const principal = deps.auth.user()
+                if (!principal) return
+                try {
+                  const res = await muteThread(
+                    {
+                      source: "ditto",
+                      sourceThreadId: agentId,
+                      label: name,
+                      scope: "until_revoked",
+                    },
+                    principal
+                  )
+                  if (res.err) throw res.err
+                  toast.success(
+                    t(
+                      msg(
+                        "Agent muted. Excluded from memory, summaries, and notifications until unmuted."
+                      )
+                    )
+                  )
+                  void deps.queryClient.invalidateQueries({
+                    queryKey: ["muted-threads", principal.uid],
+                  })
+                } catch (error) {
+                  notifyError(error, t, {
+                    operation: t(msg("Could not mute this agent")),
+                  })
+                }
+              },
+            },
+          ]
+        : []),
       { kind: "separator" },
       {
         kind: "item",
@@ -906,6 +949,93 @@ export function useSidebarContextMenus() {
               icon: () => <BrandIcon name="memory-settings" />,
               checked: session.memorySaving ?? true,
               onSelect: () => toggleMemorySaving(session),
+            },
+          ]
+        : []),
+      ...((connected ||
+        (session.type === "chat" &&
+          session.id !== "main" &&
+          !session.id.startsWith("main:"))) &&
+      deps.threadMuteEnabled()
+        ? [
+            {
+              kind: "item" as const,
+              id: "toggle-thread-mute",
+              label:
+                session.memorySaving === false
+                  ? t(msg("Unmute thread"))
+                  : t(msg("Mute thread")),
+              icon: () =>
+                session.memorySaving === false ? (
+                  <Volume2 size={15} />
+                ) : (
+                  <BellOff size={15} />
+                ),
+              onSelect: async () => {
+                const principal = deps.auth.user()
+                const scope = deps.threads.captureThreadWriteScope()
+                if (!principal || !scope) return
+                const isMuted = session.memorySaving === false
+                try {
+                  if (isMuted) {
+                    const res = await unmuteThread(
+                      session.id,
+                      undefined,
+                      principal
+                    )
+                    if (res.err) throw res.err
+                    scope.patch(session.id, {
+                      memorySaving: true,
+                      mutedUntil: null,
+                    })
+                    toast.success(
+                      t(
+                        msg(
+                          "Thread unmuted. Future messages and notifications will resume immediately."
+                        )
+                      )
+                    )
+                  } else {
+                    const provider =
+                      typeof session.metadata?.provider === "string"
+                        ? session.metadata.provider
+                        : "ditto"
+                    const res = await muteThread(
+                      {
+                        sessionId: session.id,
+                        source: provider,
+                        label: session.title?.trim() || undefined,
+                        scope: "until_revoked",
+                      },
+                      principal
+                    )
+                    if (res.err) throw res.err
+                    scope.patch(session.id, {
+                      memorySaving: false,
+                      mutedUntil: null,
+                    })
+                    toast.success(
+                      t(
+                        msg(
+                          "Thread muted. Excluded from memory, summaries, and notifications until unmuted."
+                        )
+                      )
+                    )
+                  }
+                  void deps.queryClient.invalidateQueries({
+                    queryKey: ["muted-threads", principal.uid],
+                  })
+                  void deps.queryClient.invalidateQueries({
+                    queryKey: ["sessions", scope.kgID, scope.uid],
+                  })
+                } catch (error) {
+                  notifyError(error, t, {
+                    operation: isMuted
+                      ? t(msg("Could not unmute this thread"))
+                      : t(msg("Could not mute this thread")),
+                  })
+                }
+              },
             },
           ]
         : []),

@@ -2215,6 +2215,163 @@ export const setSimulatorSessionMemorySaving = (
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
 }
 
+type SimulatorMutedThread = {
+  sessionId: string
+  source: string
+  sourceThreadId?: string
+  label: string
+  reason?: string
+  scope: "until_revoked" | "until_time"
+  mutedUntil: string | null
+  active: boolean
+  mutedBy: string
+  changedAt: string
+  revokedAt?: string | null
+}
+
+type SimulatorMuteAuditEntry = {
+  id: string
+  sessionId: string
+  source?: string
+  sourceThreadId?: string
+  label?: string
+  action: "muted" | "snoozed" | "unmuted" | "expired"
+  scope: "until_revoked" | "until_time"
+  mutedUntil?: string | null
+  reason?: string
+  actor: "user" | "agent" | "system"
+  createdAt: string
+}
+
+const simulatorMutedThreads = new Map<string, SimulatorMutedThread>()
+const simulatorMuteAudit: SimulatorMuteAuditEntry[] = []
+let simulatorMuteAuditSeq = 0
+
+export const listSimulatorMutedThreads = (options?: {
+  source?: string
+  includeExpired?: boolean
+}): SimulatorMutedThread[] => {
+  const now = Date.now()
+  const rows: SimulatorMutedThread[] = []
+  for (const row of simulatorMutedThreads.values()) {
+    const expired =
+      row.mutedUntil != null &&
+      !Number.isNaN(Date.parse(row.mutedUntil)) &&
+      Date.parse(row.mutedUntil) <= now
+    const active = row.active && !expired && !row.revokedAt
+    if (!options?.includeExpired && !active) continue
+    if (options?.source && row.source !== options.source) continue
+    rows.push({ ...row, active })
+  }
+  return rows
+}
+
+export const muteSimulatorThread = (input: {
+  sessionId?: string
+  source?: string
+  sourceThreadId?: string
+  scope?: "until_revoked" | "until_time"
+  mutedUntil?: string
+  label?: string
+  reason?: string
+}): { mutedThread: SimulatorMutedThread; auditId: string } => {
+  const now = new Date().toISOString()
+  const source = input.source?.trim().toLowerCase() || ""
+  const sourceThreadId = input.sourceThreadId?.trim() || ""
+  const sessionId =
+    input.sessionId?.trim() ||
+    `muted:${source || "external"}:${sourceThreadId || "thread"}`
+  const scope = input.scope === "until_time" ? "until_time" : "until_revoked"
+  const mutedUntil = scope === "until_time" ? (input.mutedUntil ?? null) : null
+  const label = input.label?.trim() || sourceThreadId || sessionId
+  const record: SimulatorMutedThread = {
+    sessionId,
+    source,
+    sourceThreadId,
+    label,
+    reason: input.reason?.trim() || "",
+    scope,
+    mutedUntil,
+    active: true,
+    mutedBy: "user",
+    changedAt: now,
+    revokedAt: null,
+  }
+  simulatorMutedThreads.set(sessionId, record)
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  if (idx !== -1) {
+    simulatorSessions[idx] = {
+      ...simulatorSessions[idx],
+      memorySaving: false,
+      mutedUntil,
+    }
+  }
+  const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+  simulatorMuteAudit.unshift({
+    id: auditId,
+    sessionId,
+    source,
+    sourceThreadId,
+    label,
+    action: scope === "until_time" ? "snoozed" : "muted",
+    scope,
+    mutedUntil,
+    reason: record.reason,
+    actor: "user",
+    createdAt: now,
+  })
+  return { mutedThread: record, auditId }
+}
+
+export const unmuteSimulatorThread = (
+  sessionId: string,
+  reason?: string
+): { sessionId: string; unmuted: boolean; auditId: string } => {
+  const now = new Date().toISOString()
+  const existing = simulatorMutedThreads.get(sessionId)
+  if (existing) {
+    simulatorMutedThreads.set(sessionId, {
+      ...existing,
+      active: false,
+      mutedUntil: null,
+      revokedAt: now,
+      changedAt: now,
+    })
+  }
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  if (idx !== -1) {
+    simulatorSessions[idx] = {
+      ...simulatorSessions[idx],
+      memorySaving: true,
+      mutedUntil: null,
+    }
+  }
+  const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+  simulatorMuteAudit.unshift({
+    id: auditId,
+    sessionId,
+    source: existing?.source,
+    sourceThreadId: existing?.sourceThreadId,
+    label: existing?.label,
+    action: "unmuted",
+    scope: "until_revoked",
+    reason: reason?.trim() || "",
+    actor: "user",
+    createdAt: now,
+  })
+  return { sessionId, unmuted: true, auditId }
+}
+
+export const listSimulatorThreadMuteAudit = (options?: {
+  sessionId?: string
+  limit?: number
+}): SimulatorMuteAuditEntry[] => {
+  const filtered = options?.sessionId
+    ? simulatorMuteAudit.filter((row) => row.sessionId === options.sessionId)
+    : simulatorMuteAudit
+  return filtered.slice(0, options?.limit ?? 50)
+}
+
 // State kept elsewhere per chat (a guide's questions left, in
 // streams/guideInChat.ts) registers here to be cleared with the chat, so this
 // module needs no import of it.
