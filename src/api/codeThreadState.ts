@@ -155,7 +155,7 @@ export async function linkCodeThreadPullRequest(
 ): Promise<TrackedPullRequest | CodeThreadPullRequestsResponse> {
   return fetchDittoAPIOrThrow(
     `/api/v5/threads/${encodeURIComponent(threadId)}/pull-requests${threadQuery(kg)}`,
-    z.union([CodeThreadPullRequestsResponseSchema, TrackedPullRequestSchema]),
+    z.union([TrackedPullRequestSchema, CodeThreadPullRequestsResponseSchema]),
     { method: "POST", body: input }
   )
 }

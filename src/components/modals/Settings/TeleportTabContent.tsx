@@ -319,9 +319,6 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const endpointsQuery = useInferenceEndpoints()
   const userQuery = useUser()
   const handoffEnabled = useFeature(FLAG_TELEPORT_SESSION_HANDOFF)
-  const harnesses = createMemo(() =>
-    handoffEnabled() ? HANDOFF_HARNESSES : BASE_HARNESSES
-  )
   const tierName = usePlanTierName(TELEPORT_TIER)
   const verifyMutation = useVerifyTeleportCapsule()
   const deleteMutation = useDeleteTeleportCapsule()
@@ -369,6 +366,11 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [cloudCapsule, setCloudCapsule] = createSignal<TeleportCapsule | null>(
     null
   )
+  const harnesses = createMemo(() =>
+    handoffEnabled() || cloudCapsule()?.harnessKind === "pi"
+      ? HANDOFF_HARNESSES
+      : BASE_HARNESSES
+  )
   const [harness, setHarness] = createSignal<TeleportHarness>("claude-code")
   const [endpointId, setEndpointId] = createSignal("")
   const [prompt, setPrompt] = createSignal("")
@@ -378,7 +380,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
     setHarness(
       capsule.harnessKind === "codex"
         ? "codex"
-        : handoffEnabled() && capsule.harnessKind === "pi"
+        : capsule.harnessKind === "pi"
           ? "pi"
           : ("claude-code" as const)
     )
@@ -409,10 +411,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
     const capsule = cloudCapsule()
     if (!capsule) return
     try {
+      const selectedHarness =
+        harness() === "pi" && !handoffEnabled() && capsule.harnessKind !== "pi"
+          ? "claude-code"
+          : harness()
       const session = await launchMutation.mutate({
         id: capsule.id,
         session: {
-          harness: harness(),
+          harness: selectedHarness,
           endpointId: endpointId() || undefined,
           prompt: prompt(),
         },

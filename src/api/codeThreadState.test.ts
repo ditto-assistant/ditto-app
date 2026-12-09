@@ -179,4 +179,40 @@ describe("codeThreadState, followUpAgentJob, and teleport handoff API", () => {
       expect.objectContaining({ method: "POST" })
     )
   })
+
+  it("parses single-PR response with threadId before list response and bare handoff with extra handoff field", async () => {
+    fetchMocks.fetchDittoAPIOrThrow.mockImplementationOnce(
+      async (_path: string, schema: { parse: (v: unknown) => unknown }) =>
+        schema.parse({
+          id: "pr-9",
+          threadId: "t-9",
+          repository: "ditto-assistant/backend",
+          number: 5650,
+          url: "https://github.com/ditto-assistant/backend/pull/5650",
+          state: "open",
+        })
+    )
+    const { linkCodeThreadPullRequest } = await import("./codeThreadState")
+    const linked = await linkCodeThreadPullRequest("t-9", {
+      repository: "ditto-assistant/backend",
+      number: 5650,
+    })
+    expect("number" in linked && linked.number).toBe(5650)
+
+    fetchMocks.fetchDittoAPI.mockImplementationOnce(
+      async (_path: string, schema: { parse: (v: unknown) => unknown }) => ({
+        ok: schema.parse({
+          id: "ho-outer",
+          status: "completed",
+          handoff: { id: "ho-nested", status: "failed" },
+        }),
+      })
+    )
+    const handoffRes = await createTeleportHandoff({
+      sourceKind: "agent_job",
+      sourceId: "job-1",
+      targetKind: "cloud",
+    })
+    expect(handoffRes.ok?.id).toBe("ho-outer")
+  })
 })

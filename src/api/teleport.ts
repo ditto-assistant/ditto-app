@@ -294,7 +294,7 @@ export function launchTeleportCloudSession(
 export const teleportHandoffsUrl = "/api/v5/teleport/handoffs"
 
 const TeleportHandoffEnvelopeSchema = z
-  .union([z.object({ handoff: TeleportHandoffSchema }), TeleportHandoffSchema])
+  .union([TeleportHandoffSchema, z.object({ handoff: TeleportHandoffSchema })])
   .transform((v) => ("handoff" in v ? v.handoff : v))
 
 export function createTeleportHandoff(

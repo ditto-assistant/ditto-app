@@ -82,5 +82,8 @@ export function useRefreshCodeThreadPRs() {
         queryKey: [CODE_THREAD_STATE_QUERY_KEY, threadId],
       })
     },
+    onError: (error: Error) => {
+      toast.error(error.message || "Could not refresh pull requests")
+    },
   }))
 }
