@@ -67,13 +67,19 @@ import {
   type ObsidianConnection,
 } from "@/api/obsidian"
 import {
+  FLAG_INSTAGRAM_LOCAL_AUTH,
   FLAG_OBSIDIAN,
   FLAG_PLAID_LOCAL_FIRST,
   FLAG_X_LOCAL_AUTH,
 } from "@/api/features"
 import { PlaidLocalPanel } from "./PlaidLocalPanel"
 import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
-import { SiTwitter } from "@/lib/brand-icons"
+import { SiInstagram, SiTwitter } from "@/lib/brand-icons"
+import {
+  instagramLocalAuthClient,
+  type InstagramLocalStatus,
+} from "@/lib/instagramLocalAuth"
+import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
 import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
@@ -288,6 +294,22 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     let active = true
     void xLocalAuthClient.status().then((res) => {
       if (active && res.ok) setXLocalStatus(res.value)
+    })
+    return () => {
+      active = false
+    }
+  })
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const [instagramLocalStatus, setInstagramLocalStatus] =
+    createSignal<InstagramLocalStatus | null>(null)
+  createEffect(instagramLocalAuthEnabled, (enabled) => {
+    if (!enabled) {
+      setInstagramLocalStatus(null)
+      return
+    }
+    let active = true
+    void instagramLocalAuthClient.status().then((res) => {
+      if (active && res.ok) setInstagramLocalStatus(res.value)
     })
     return () => {
       active = false
@@ -636,6 +658,28 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         connected: Boolean(xState?.connected),
         status: xState?.connected ? "connected" : "available",
         onManage: () => setOpenAppId(X_LOCAL_APP_ID),
+      })
+    }
+    if (instagramLocalAuthEnabled()) {
+      const igState = instagramLocalStatus()
+      apps.push({
+        slug: INSTAGRAM_LOCAL_APP_ID,
+        name: "Instagram",
+        description:
+          igState?.connected && igState.account
+            ? t(msg("Connected locally as @{{username}}"), {
+                username: igState.account.username,
+              })
+            : t(
+                msg(
+                  "Connect Instagram inside Ditto Desktop's local Chrome profile to post and schedule (credentials stay in browser)."
+                )
+              ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
+        connected: Boolean(igState?.connected),
+        status: igState?.connected ? "connected" : "available",
+        onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
       })
     }
     apps.push(...officialMcp.apps())
@@ -1037,6 +1081,38 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         </SettingsAppDialog>
       </Show>
 
+      <Show when={instagramLocalAuthEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === INSTAGRAM_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />}
+          name="Instagram"
+          description={
+            <T>
+              Sign in to instagram.com inside Ditto Desktop&apos;s dedicated
+              local Chrome profile. Credentials and cookies never leave the
+              local profile.
+            </T>
+          }
+          status={instagramLocalStatus()?.connected ? "connected" : "available"}
+        >
+          <SettingsAppSection
+            title={<T>Local Chrome Instagram session</T>}
+            description={
+              <T>
+                Create single-image or carousel posts and schedule them from
+                chat. Approval cards are on by default and can be configured
+                below.
+              </T>
+            }
+          >
+            <InstagramLocalAuthPanel onStatusChange={setInstagramLocalStatus} />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -1071,6 +1147,7 @@ const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 const PLAID_LOCAL_APP_ID = "__plaid_local"
 const X_LOCAL_APP_ID = "__x_local"
+const INSTAGRAM_LOCAL_APP_ID = "__instagram_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */

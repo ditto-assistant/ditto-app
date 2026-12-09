@@ -1,0 +1,1322 @@
+/**
+ * Electron main-process executor & local scheduler for device-local Instagram
+ * posts (single image and carousel, with caption) and scheduled publishing
+ * backed strictly by Ditto Desktop's dedicated Chrome profile (DITTO-3681).
+ *
+ * Mirrors `desktop/xWriteService.ts`:
+ * - Zero credentials or cookies stored or logged outside Chrome's local profile.
+ * - Under `writeApprovalMode: "always_ask"` (default), approval is owned by
+ *   Electron main process via a native OS confirmation dialog showing account,
+ *   action (Post now vs Schedule), image count (single vs carousel), and full
+ *   caption. The renderer CANNOT self-assert approval over IPC.
+ * - Durable proposal-ID dedupe ledger prevents duplicate posting when outcomes
+ *   are uncertain.
+ * - Durable local scheduler stages verified image copies with SHA-256 digests,
+ *   handles timers > 24.8 days safely without 32-bit `setTimeout` overflow,
+ *   and marks overdue missed posts honestly on restart instead of blasting
+ *   stale posts unexpectedly.
+ */
+import { app, BrowserWindow, dialog, ipcMain } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import {
+  InstagramCdpError,
+  type InstagramPublishPostInput,
+  type InstagramPublishPostResult,
+} from "./instagramCdpDriver"
+import {
+  InstagramLocalAuthError,
+  type InstagramLocalAuthErrorCode,
+  type InstagramLocalSessionManager,
+} from "./instagramLocalAuth"
+import {
+  containsForbiddenInstagramSecretKey,
+  INSTAGRAM_LOCAL_DIR,
+} from "./instagramLocalState"
+import {
+  FileInstagramScheduleStore,
+  INSTAGRAM_MAX_CAROUSEL_ITEMS,
+  type InstagramScheduledPostRecord,
+  type InstagramScheduledPostSummary,
+  type InstagramScheduleStore,
+  MemoryInstagramScheduleStore,
+  toScheduledPostSummary,
+  validateConfinedLocalImage,
+  type ValidatedLocalImage,
+  verifyStagedImageIntegrity,
+} from "./instagramScheduleStore"
+
+export const INSTAGRAM_WRITE_CHANNEL = "desktop:instagram-write"
+export const INSTAGRAM_SCHEDULE_EVENT_CHANNEL =
+  "desktop:instagram-schedule-event"
+
+export const INSTAGRAM_CAPTION_MAX_LENGTH = 2_200
+const MIN_SCHEDULE_LEAD_MS = 60_000
+const MAX_SCHEDULE_HORIZON_MS = 75 * 24 * 60 * 60 * 1000
+const MISSED_GRACE_WINDOW_MS = 15 * 60 * 1000
+const MAX_TIMEOUT_CHUNK_MS = 24 * 60 * 60 * 1000 // Safe below 2^31-1 ms
+const LEDGER_MAX_ENTRIES = 500
+const PROPOSAL_ID_REGEX = /^[A-Za-z0-9_.:-]{1,128}$/
+
+export type InstagramWriteActionType =
+  | "create_post"
+  | "schedule_post"
+  | "cancel_scheduled_post"
+
+export interface InstagramWriteMediaInput {
+  readonly filePath: string
+  readonly altText?: string
+}
+
+export interface InstagramWriteExecuteRequest {
+  readonly proposalId?: string
+  readonly action: InstagramWriteActionType
+  readonly caption?: string
+  readonly location?: string
+  readonly mediaFiles?: readonly InstagramWriteMediaInput[]
+  readonly scheduledFor?: string
+  readonly timezone?: string
+  readonly scheduledPostId?: string
+}
+
+export interface InstagramWriteReceipt {
+  readonly action: InstagramWriteActionType
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly profileUrl?: string
+  readonly mediaCount?: number
+  readonly isCarousel?: boolean
+  readonly scheduledPostId?: string
+  readonly scheduledFor?: string
+  readonly cancelled?: boolean
+}
+
+export type InstagramWriteProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
+export interface InstagramWriteProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly outcome: InstagramWriteProposalOutcome
+  readonly receipt?: InstagramWriteReceipt
+  readonly executedAt?: string
+}
+
+export interface InstagramPickedMediaFile {
+  readonly filePath: string
+  readonly fileName: string
+  readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
+  readonly sizeBytes: number
+}
+
+export interface InstagramWriteConfirmationSummary {
+  readonly action: InstagramWriteActionType
+  readonly accountUsername?: string
+  readonly caption?: string
+  readonly location?: string
+  readonly mediaCount: number
+  readonly mediaNames: readonly string[]
+  readonly isCarousel: boolean
+  readonly scheduledFor?: string
+  readonly timezone?: string
+  readonly scheduledPostId?: string
+}
+
+export type InstagramWriteServiceErrorCode =
+  | InstagramLocalAuthErrorCode
+  | "invalid_request"
+  | "already_executed"
+  | "outcome_uncertain"
+  | "session_expired"
+  | "composer_unavailable"
+  | "upload_failed"
+  | "schedule_not_found"
+  | "browser_unavailable"
+  | "unauthorized"
+
+export class InstagramWriteServiceError extends Error {
+  constructor(
+    readonly code: InstagramWriteServiceErrorCode,
+    message: string,
+    readonly explicitRejection = false
+  ) {
+    super(message)
+    this.name = "InstagramWriteServiceError"
+  }
+}
+
+export interface InstagramWriteLedgerEntry {
+  readonly proposalId: string
+  readonly outcome: "uncertain" | "confirmed"
+  readonly receipt: InstagramWriteReceipt
+  readonly executedAt: string
+}
+
+export interface InstagramWriteProposalLedger {
+  get(proposalId: string): InstagramWriteLedgerEntry | null
+  record(entry: InstagramWriteLedgerEntry): void
+  remove?(proposalId: string): void
+}
+
+const VALID_ACTIONS = new Set<string>([
+  "create_post",
+  "schedule_post",
+  "cancel_scheduled_post",
+])
+
+function sanitizeReceipt(raw: Record<string, unknown>): InstagramWriteReceipt {
+  const action = raw.action as InstagramWriteActionType
+  return {
+    action,
+    ...(typeof raw.postId === "string" ? { postId: raw.postId } : {}),
+    ...(typeof raw.postUrl === "string" ? { postUrl: raw.postUrl } : {}),
+    ...(typeof raw.profileUrl === "string"
+      ? { profileUrl: raw.profileUrl }
+      : {}),
+    ...(typeof raw.mediaCount === "number"
+      ? { mediaCount: raw.mediaCount }
+      : {}),
+    ...(typeof raw.isCarousel === "boolean"
+      ? { isCarousel: raw.isCarousel }
+      : {}),
+    ...(typeof raw.scheduledPostId === "string"
+      ? { scheduledPostId: raw.scheduledPostId }
+      : {}),
+    ...(typeof raw.scheduledFor === "string"
+      ? { scheduledFor: raw.scheduledFor }
+      : {}),
+    ...(typeof raw.cancelled === "boolean" ? { cancelled: raw.cancelled } : {}),
+  }
+}
+
+export class MemoryInstagramWriteProposalLedger implements InstagramWriteProposalLedger {
+  private readonly entries = new Map<string, InstagramWriteLedgerEntry>()
+
+  get(proposalId: string): InstagramWriteLedgerEntry | null {
+    return this.entries.get(proposalId) ?? null
+  }
+
+  record(entry: InstagramWriteLedgerEntry): void {
+    this.entries.set(entry.proposalId, entry)
+    if (this.entries.size > LEDGER_MAX_ENTRIES) {
+      const oldest = this.entries.keys().next().value
+      if (oldest) this.entries.delete(oldest)
+    }
+  }
+
+  remove(proposalId: string): void {
+    this.entries.delete(proposalId)
+  }
+}
+
+export class FileInstagramWriteProposalLedger implements InstagramWriteProposalLedger {
+  private readonly cache = new Map<string, InstagramWriteLedgerEntry>()
+  private loaded = false
+
+  constructor(
+    private readonly filePath: string,
+    private readonly logError: (
+      message: string,
+      error?: unknown
+    ) => void = () => undefined
+  ) {}
+
+  private ensureLoaded(): void {
+    if (this.loaded) return
+    this.loaded = true
+    try {
+      if (!fs.existsSync(this.filePath)) return
+      const info = fs.lstatSync(this.filePath)
+      if (info.isSymbolicLink() || !info.isFile()) return
+      const parsed = JSON.parse(
+        fs.readFileSync(this.filePath, "utf8")
+      ) as unknown
+      if (!Array.isArray(parsed)) return
+      for (const item of parsed) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue
+        const rec = item as Record<string, unknown>
+        if (
+          typeof rec.proposalId === "string" &&
+          PROPOSAL_ID_REGEX.test(rec.proposalId) &&
+          typeof rec.executedAt === "string" &&
+          rec.receipt &&
+          typeof rec.receipt === "object"
+        ) {
+          const r = rec.receipt as Record<string, unknown>
+          if (typeof r.action === "string" && VALID_ACTIONS.has(r.action)) {
+            const receipt = sanitizeReceipt(r)
+            const outcome: "uncertain" | "confirmed" =
+              rec.outcome === "confirmed" ? "confirmed" : "uncertain"
+            this.cache.set(rec.proposalId, {
+              proposalId: rec.proposalId,
+              outcome,
+              executedAt: rec.executedAt,
+              receipt,
+            })
+          }
+        }
+      }
+    } catch (err) {
+      this.logError(
+        `Failed to read Instagram write proposal ledger from ${this.filePath}`,
+        err
+      )
+    }
+  }
+
+  private flush(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.filePath), {
+        recursive: true,
+        mode: 0o700,
+      })
+      const tmp = `${this.filePath}.${randomUUID()}.tmp`
+      fs.writeFileSync(
+        tmp,
+        JSON.stringify(Array.from(this.cache.values()), null, 2),
+        { encoding: "utf8", mode: 0o600, flag: "wx" }
+      )
+      fs.renameSync(tmp, this.filePath)
+    } catch (err) {
+      this.logError(
+        `Failed to persist Instagram write proposal ledger to ${this.filePath}`,
+        err
+      )
+    }
+  }
+
+  get(proposalId: string): InstagramWriteLedgerEntry | null {
+    this.ensureLoaded()
+    return this.cache.get(proposalId) ?? null
+  }
+
+  record(entry: InstagramWriteLedgerEntry): void {
+    this.ensureLoaded()
+    this.cache.set(entry.proposalId, {
+      proposalId: entry.proposalId,
+      outcome: entry.outcome,
+      executedAt: entry.executedAt,
+      receipt: sanitizeReceipt(
+        entry.receipt as unknown as Record<string, unknown>
+      ),
+    })
+    while (this.cache.size > LEDGER_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value
+      if (!oldest) break
+      this.cache.delete(oldest)
+    }
+    this.flush()
+  }
+
+  remove(proposalId: string): void {
+    this.ensureLoaded()
+    if (!this.cache.delete(proposalId)) return
+    this.flush()
+  }
+}
+
+export interface InstagramPublisherLike {
+  publishPost(
+    input: InstagramPublishPostInput
+  ): Promise<InstagramPublishPostResult>
+}
+
+export interface InstagramWriteServiceOptions {
+  readonly authManager: Pick<
+    InstagramLocalSessionManager,
+    | "status"
+    | "getSessionPolicy"
+    | "verifyWriteAuthorization"
+    | "getAbortSignal"
+    | "isStopped"
+  >
+  readonly publisher: InstagramPublisherLike
+  readonly confirmWriteAction?: (
+    summary: InstagramWriteConfirmationSummary
+  ) => Promise<boolean>
+  readonly ledger?: InstagramWriteProposalLedger
+  readonly scheduleStore?: InstagramScheduleStore
+  readonly allowedMediaRoots?: readonly string[]
+  readonly onScheduleChange?: (
+    posts: readonly InstagramScheduledPostSummary[]
+  ) => void
+  readonly logError?: (message: string, error?: unknown) => void
+  readonly now?: () => number
+}
+
+const PRE_DISPATCH_ERRORS = new Set<InstagramWriteServiceErrorCode>([
+  "approval_required",
+  "not_connected",
+  "stopped",
+  "unavailable",
+  "user_presence_denied",
+  "user_presence_unavailable",
+  "invalid_request",
+  "session_expired",
+  "browser_unavailable",
+  "schedule_not_found",
+])
+
+function formatConfirmDetail(
+  summary: InstagramWriteConfirmationSummary
+): string {
+  const lines: string[] = []
+  if (summary.accountUsername) {
+    lines.push(`Account: @${summary.accountUsername.replace(/^@/, "")}`)
+  }
+  if (summary.action === "cancel_scheduled_post") {
+    if (summary.scheduledPostId) {
+      lines.push(`Scheduled post ID: ${summary.scheduledPostId}`)
+    }
+    if (summary.caption) {
+      lines.push("", summary.caption)
+    }
+    return lines.join("\n")
+  }
+  const kindLabel = summary.isCarousel
+    ? `Carousel (${summary.mediaCount} images)`
+    : "Single image"
+  lines.push(`Format: ${kindLabel}`)
+  if (summary.mediaNames.length > 0) {
+    lines.push(`Files: ${summary.mediaNames.join(", ")}`)
+  }
+  if (summary.scheduledFor) {
+    lines.push(
+      `Scheduled for: ${summary.scheduledFor}${summary.timezone ? ` (${summary.timezone})` : ""}`
+    )
+  }
+  if (summary.location) {
+    lines.push(`Location: ${summary.location}`)
+  }
+  if (summary.caption) {
+    lines.push("", summary.caption)
+  }
+  return lines.join("\n")
+}
+
+function confirmLabelsForAction(action: InstagramWriteActionType): {
+  title: string
+  message: string
+  button: string
+} {
+  switch (action) {
+    case "create_post":
+      return {
+        title: "Confirm Instagram Post",
+        message:
+          "Publish this post to Instagram through your local Ditto Desktop Chrome session?",
+        button: "Post",
+      }
+    case "schedule_post":
+      return {
+        title: "Confirm Scheduled Instagram Post",
+        message:
+          "Schedule this Instagram post to publish from your local Ditto Desktop Chrome session?",
+        button: "Schedule",
+      }
+    case "cancel_scheduled_post":
+      return {
+        title: "Cancel Scheduled Instagram Post",
+        message: "Cancel this scheduled Instagram post?",
+        button: "Cancel Post",
+      }
+  }
+}
+
+export class InstagramWriteService {
+  private readonly authManager: InstagramWriteServiceOptions["authManager"]
+  private readonly publisher: InstagramPublisherLike
+  private readonly confirmWriteAction?: InstagramWriteServiceOptions["confirmWriteAction"]
+  private readonly ledger: InstagramWriteProposalLedger
+  private readonly scheduleStore: InstagramScheduleStore
+  private readonly allowedMediaRoots: readonly string[]
+  private readonly onScheduleChange?: (
+    posts: readonly InstagramScheduledPostSummary[]
+  ) => void
+  private readonly logError: (message: string, error?: unknown) => void
+  private readonly now: () => number
+
+  private readonly inFlightProposals = new Set<string>()
+  private readonly publishingScheduleIds = new Set<string>()
+  private readonly userPickedPaths = new Set<string>()
+  private nextTimer: ReturnType<typeof setTimeout> | null = null
+  private disposed = false
+
+  constructor(options: InstagramWriteServiceOptions) {
+    this.authManager = options.authManager
+    this.publisher = options.publisher
+    this.confirmWriteAction = options.confirmWriteAction
+    this.ledger = options.ledger ?? new MemoryInstagramWriteProposalLedger()
+    this.scheduleStore =
+      options.scheduleStore ?? new MemoryInstagramScheduleStore()
+    this.allowedMediaRoots = options.allowedMediaRoots ?? []
+    this.onScheduleChange = options.onScheduleChange
+    this.logError = options.logError ?? (() => undefined)
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  /**
+   * Registers an explicit native-dialog-picked file path so the user can pick
+   * an image anywhere on disk without widening `allowedMediaRoots`.
+   */
+  allowPickedPath(realPath: string): void {
+    this.userPickedPaths.add(realPath)
+  }
+
+  private effectiveAllowedRoots(): string[] {
+    const roots = [...this.allowedMediaRoots]
+    for (const picked of this.userPickedPaths) {
+      roots.push(path.dirname(picked))
+    }
+    return roots
+  }
+
+  /**
+   * Initializes the durable local scheduler on startup: marks overdue posts
+   * older than the grace window as `missed` and arms the timer for the next due
+   * post.
+   */
+  startScheduler(): void {
+    if (this.disposed) return
+    const nowMs = this.now()
+    let changed = false
+    for (const rec of this.scheduleStore.list()) {
+      if (rec.status === "publishing") {
+        // App quit/crashed mid-publish; mark failed so we never double-post.
+        this.scheduleStore.upsert({
+          ...rec,
+          status: "failed",
+          updatedAt: new Date(nowMs).toISOString(),
+          errorMessage:
+            "Ditto Desktop closed while publishing this scheduled post. Check Instagram before retrying.",
+        })
+        changed = true
+        continue
+      }
+      if (rec.status !== "scheduled") continue
+      const dueMs = Date.parse(rec.scheduledFor)
+      if (!Number.isFinite(dueMs)) continue
+      if (nowMs - dueMs > MISSED_GRACE_WINDOW_MS) {
+        this.scheduleStore.upsert({
+          ...rec,
+          status: "missed",
+          updatedAt: new Date(nowMs).toISOString(),
+          errorMessage:
+            "Scheduled time passed while Ditto Desktop was closed. Click Publish now or Cancel.",
+        })
+        changed = true
+      }
+    }
+    if (changed) {
+      this.emitScheduleChange()
+    }
+    this.armNextTimer()
+  }
+
+  stopScheduler(): void {
+    if (this.nextTimer !== null) {
+      clearTimeout(this.nextTimer)
+      this.nextTimer = null
+    }
+  }
+
+  shutdown(): void {
+    this.disposed = true
+    this.stopScheduler()
+  }
+
+  clearForSignOut(): void {
+    this.stopScheduler()
+    this.scheduleStore.clearAll()
+    this.userPickedPaths.clear()
+    this.emitScheduleChange()
+  }
+
+  private emitScheduleChange(): void {
+    try {
+      this.onScheduleChange?.(this.listScheduledPosts())
+    } catch {
+      // Never throw from schedule listeners.
+    }
+  }
+
+  listScheduledPosts(): InstagramScheduledPostSummary[] {
+    return this.scheduleStore.list().map(toScheduledPostSummary)
+  }
+
+  getProposalStatus(proposalId: string): InstagramWriteProposalStatus {
+    const trimmed = proposalId.trim()
+    if (!trimmed || !PROPOSAL_ID_REGEX.test(trimmed)) {
+      return { proposalId: trimmed, executed: false, outcome: "pending" }
+    }
+    if (this.inFlightProposals.has(trimmed)) {
+      return { proposalId: trimmed, executed: false, outcome: "in_flight" }
+    }
+    const existing = this.ledger.get(trimmed)
+    if (!existing) {
+      return { proposalId: trimmed, executed: false, outcome: "pending" }
+    }
+    return {
+      proposalId: trimmed,
+      executed: existing.outcome === "confirmed",
+      outcome: existing.outcome,
+      receipt: existing.receipt,
+      executedAt: existing.executedAt,
+    }
+  }
+
+  private armNextTimer(): void {
+    this.stopScheduler()
+    if (this.disposed || this.authManager.isStopped()) return
+    const nowMs = this.now()
+    let earliestDue: number | null = null
+    for (const rec of this.scheduleStore.list()) {
+      if (rec.status !== "scheduled") continue
+      const dueMs = Date.parse(rec.scheduledFor)
+      if (!Number.isFinite(dueMs)) continue
+      if (earliestDue === null || dueMs < earliestDue) {
+        earliestDue = dueMs
+      }
+    }
+    if (earliestDue === null) return
+    const delayMs = Math.max(
+      0,
+      Math.min(earliestDue - nowMs, MAX_TIMEOUT_CHUNK_MS)
+    )
+    this.nextTimer = setTimeout(() => {
+      this.nextTimer = null
+      void this.runDueScheduledPosts()
+    }, delayMs)
+    this.nextTimer.unref?.()
+  }
+
+  async runDueScheduledPosts(): Promise<void> {
+    if (this.disposed || this.authManager.isStopped()) return
+    const nowMs = this.now()
+    const due = this.scheduleStore
+      .list()
+      .filter(
+        (rec) =>
+          rec.status === "scheduled" &&
+          Date.parse(rec.scheduledFor) <= nowMs &&
+          !this.publishingScheduleIds.has(rec.id)
+      )
+    for (const rec of due) {
+      if (this.disposed || this.authManager.isStopped()) break
+      await this.executeScheduledRecord(rec, { isManualTrigger: false })
+    }
+    this.armNextTimer()
+  }
+
+  async publishScheduledNow(
+    scheduleId: string
+  ): Promise<InstagramScheduledPostSummary> {
+    const trimmed = scheduleId.trim()
+    const rec = this.scheduleStore.get(trimmed)
+    if (!rec) {
+      throw new InstagramWriteServiceError(
+        "schedule_not_found",
+        "Scheduled Instagram post not found.",
+        true
+      )
+    }
+    if (
+      rec.status !== "scheduled" &&
+      rec.status !== "missed" &&
+      rec.status !== "failed"
+    ) {
+      throw new InstagramWriteServiceError(
+        "already_executed",
+        `Scheduled post is already ${rec.status}.`,
+        true
+      )
+    }
+    const userApproved = await this.authorizeInMainProcess({
+      action: "create_post",
+      accountUsername: rec.accountUsername,
+      caption: rec.caption,
+      location: rec.location,
+      mediaCount: rec.mediaFiles.length,
+      mediaNames: rec.mediaFiles.map((m) => m.fileName),
+      isCarousel: rec.isCarousel,
+    })
+    await this.authManager.verifyWriteAuthorization({
+      userApproved,
+      presenceReason: "publish scheduled Instagram post now",
+    })
+    const updated = await this.executeScheduledRecord(rec, {
+      isManualTrigger: true,
+    })
+    this.armNextTimer()
+    return toScheduledPostSummary(updated)
+  }
+
+  async cancelScheduledPost(
+    scheduleId: string,
+    options: { skipConfirm?: boolean } = {}
+  ): Promise<InstagramScheduledPostSummary> {
+    const trimmed = scheduleId.trim()
+    const rec = this.scheduleStore.get(trimmed)
+    if (!rec) {
+      throw new InstagramWriteServiceError(
+        "schedule_not_found",
+        "Scheduled Instagram post not found.",
+        true
+      )
+    }
+    if (rec.status === "published") {
+      throw new InstagramWriteServiceError(
+        "already_executed",
+        "This Instagram post was already published.",
+        true
+      )
+    }
+    if (!options.skipConfirm) {
+      await this.authorizeInMainProcess({
+        action: "cancel_scheduled_post",
+        accountUsername: rec.accountUsername,
+        caption: rec.caption,
+        mediaCount: rec.mediaFiles.length,
+        mediaNames: rec.mediaFiles.map((m) => m.fileName),
+        isCarousel: rec.isCarousel,
+        scheduledPostId: rec.id,
+      })
+    }
+    const updated: InstagramScheduledPostRecord = {
+      ...rec,
+      status: "cancelled",
+      updatedAt: new Date(this.now()).toISOString(),
+    }
+    this.scheduleStore.upsert(updated)
+    this.scheduleStore.cleanupStagedMedia(rec.id)
+    this.emitScheduleChange()
+    this.armNextTimer()
+    return toScheduledPostSummary(updated)
+  }
+
+  private async executeScheduledRecord(
+    rec: InstagramScheduledPostRecord,
+    opts: { isManualTrigger: boolean }
+  ): Promise<InstagramScheduledPostRecord> {
+    if (this.publishingScheduleIds.has(rec.id)) {
+      return rec
+    }
+    this.publishingScheduleIds.add(rec.id)
+    const nowIso = () => new Date(this.now()).toISOString()
+
+    try {
+      // Re-verify staged media SHA-256 before publishing.
+      for (const item of rec.mediaFiles) {
+        verifyStagedImageIntegrity(item)
+      }
+
+      // Check session still connected & enforce optional Touch ID.
+      const { signal } = await this.authManager.verifyWriteAuthorization({
+        // Scheduled posts were explicitly approved by the user when scheduled
+        // (or right now when manually triggered).
+        userApproved: true,
+        presenceReason: "publish scheduled Instagram post",
+        skipPresencePrompt: opts.isManualTrigger,
+      })
+
+      const publishing: InstagramScheduledPostRecord = {
+        ...rec,
+        status: "publishing",
+        updatedAt: nowIso(),
+        errorMessage: undefined,
+      }
+      this.scheduleStore.upsert(publishing)
+      this.emitScheduleChange()
+
+      const result = await this.publisher.publishPost({
+        mediaPaths: rec.mediaFiles.map((m) => m.path),
+        caption: rec.caption,
+        altTexts: rec.mediaFiles.map((m) => m.altText),
+        location: rec.location,
+        signal,
+      })
+
+      const published: InstagramScheduledPostRecord = {
+        ...publishing,
+        status: "published",
+        updatedAt: nowIso(),
+        publishedAt: result.publishedAt,
+        ...(result.postId ? { postId: result.postId } : {}),
+        ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+      }
+      this.scheduleStore.upsert(published)
+      this.scheduleStore.cleanupStagedMedia(rec.id)
+      this.emitScheduleChange()
+      return published
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Could not publish scheduled Instagram post."
+      const failed: InstagramScheduledPostRecord = {
+        ...rec,
+        status: "failed",
+        updatedAt: nowIso(),
+        errorMessage: message,
+      }
+      this.scheduleStore.upsert(failed)
+      this.emitScheduleChange()
+      if (opts.isManualTrigger) {
+        throw this.mapError(err)
+      }
+      this.logError(`Scheduled Instagram post ${rec.id} failed`, err)
+      return failed
+    } finally {
+      this.publishingScheduleIds.delete(rec.id)
+    }
+  }
+
+  private async authorizeInMainProcess(
+    summary: InstagramWriteConfirmationSummary
+  ): Promise<boolean> {
+    const status = this.authManager.status()
+    if (!status.connected) {
+      throw new InstagramWriteServiceError(
+        "not_connected",
+        "Connect your Instagram account in Ditto Desktop first.",
+        true
+      )
+    }
+    const policy = this.authManager.getSessionPolicy()
+    if (policy.writeApprovalMode === "allow_autonomous") {
+      return false
+    }
+    if (!this.confirmWriteAction) {
+      throw new InstagramWriteServiceError(
+        "approval_required",
+        "Native Instagram confirmation is required under always_ask mode.",
+        true
+      )
+    }
+    let confirmed = false
+    try {
+      confirmed = await this.confirmWriteAction({
+        ...summary,
+        accountUsername: status.account?.username ?? summary.accountUsername,
+      })
+    } catch {
+      confirmed = false
+    }
+    if (!confirmed) {
+      throw new InstagramWriteServiceError(
+        "approval_required",
+        "Instagram action was cancelled — nothing was posted or scheduled.",
+        true
+      )
+    }
+    return true
+  }
+
+  private mapError(err: unknown): InstagramWriteServiceError {
+    if (err instanceof InstagramWriteServiceError) return err
+    if (err instanceof InstagramLocalAuthError) {
+      return new InstagramWriteServiceError(
+        err.code,
+        err.message,
+        PRE_DISPATCH_ERRORS.has(err.code)
+      )
+    }
+    if (err instanceof InstagramCdpError) {
+      const codeMap: Record<string, InstagramWriteServiceErrorCode> = {
+        session_expired: "session_expired",
+        not_connected: "not_connected",
+        browser_unavailable: "browser_unavailable",
+        composer_unavailable: "composer_unavailable",
+        upload_failed: "upload_failed",
+        cancelled: "cancelled",
+        share_timeout: "outcome_uncertain",
+      }
+      const mapped = codeMap[err.code] ?? "failed"
+      return new InstagramWriteServiceError(
+        mapped,
+        err.message,
+        PRE_DISPATCH_ERRORS.has(mapped)
+      )
+    }
+    return new InstagramWriteServiceError(
+      "failed",
+      err instanceof Error
+        ? err.message
+        : "Could not complete Instagram action."
+    )
+  }
+
+  private validateMediaList(
+    mediaFiles?: readonly InstagramWriteMediaInput[]
+  ): { validated: ValidatedLocalImage; altText?: string }[] {
+    if (!Array.isArray(mediaFiles) || mediaFiles.length === 0) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Attach at least 1 image (or 2–10 images for a carousel) before posting to Instagram.",
+        true
+      )
+    }
+    if (mediaFiles.length > INSTAGRAM_MAX_CAROUSEL_ITEMS) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        `Instagram carousels support at most ${INSTAGRAM_MAX_CAROUSEL_ITEMS} images.`,
+        true
+      )
+    }
+    const roots = this.effectiveAllowedRoots()
+    const out: { validated: ValidatedLocalImage; altText?: string }[] = []
+    for (const item of mediaFiles) {
+      try {
+        const validated = validateConfinedLocalImage(item.filePath, roots)
+        out.push({
+          validated,
+          ...(item.altText?.trim() ? { altText: item.altText.trim() } : {}),
+        })
+      } catch (err) {
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          err instanceof Error ? err.message : "Invalid Instagram media file.",
+          true
+        )
+      }
+    }
+    return out
+  }
+
+  async execute(
+    request: InstagramWriteExecuteRequest
+  ): Promise<InstagramWriteReceipt> {
+    if (containsForbiddenInstagramSecretKey(request)) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Credentials and cookies must never be passed over IPC; Instagram stays inside Ditto Desktop's local Chrome profile.",
+        true
+      )
+    }
+
+    const proposalId = request.proposalId?.trim() || ""
+    if (proposalId && !PROPOSAL_ID_REGEX.test(proposalId)) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Invalid proposalId.",
+        true
+      )
+    }
+    if (proposalId) {
+      if (this.inFlightProposals.has(proposalId)) {
+        throw new InstagramWriteServiceError(
+          "already_executed",
+          "This Instagram action is already in progress.",
+          true
+        )
+      }
+      const prev = this.ledger.get(proposalId)
+      if (prev) {
+        if (prev.outcome === "confirmed") {
+          throw new InstagramWriteServiceError(
+            "already_executed",
+            "This Instagram action was already completed.",
+            true
+          )
+        }
+        throw new InstagramWriteServiceError(
+          "outcome_uncertain",
+          "This Instagram action was already dispatched and its outcome could not be confirmed. Check Instagram before retrying.",
+          true
+        )
+      }
+      this.inFlightProposals.add(proposalId)
+    }
+
+    let dispatched = false
+    try {
+      const result = await this.executeInner(request, () => {
+        dispatched = true
+        if (proposalId) {
+          this.ledger.record({
+            proposalId,
+            outcome: "uncertain",
+            executedAt: new Date(this.now()).toISOString(),
+            receipt: { action: request.action },
+          })
+        }
+      })
+      if (proposalId) {
+        this.ledger.record({
+          proposalId,
+          outcome: "confirmed",
+          executedAt: new Date(this.now()).toISOString(),
+          receipt: result,
+        })
+      }
+      return result
+    } catch (err) {
+      const mapped = this.mapError(err)
+      if (proposalId && dispatched && mapped.explicitRejection) {
+        this.ledger.remove?.(proposalId)
+      }
+      throw mapped
+    } finally {
+      if (proposalId) {
+        this.inFlightProposals.delete(proposalId)
+      }
+    }
+  }
+
+  private async executeInner(
+    request: InstagramWriteExecuteRequest,
+    markDispatched: () => void
+  ): Promise<InstagramWriteReceipt> {
+    if (!VALID_ACTIONS.has(request.action)) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Unsupported Instagram action.",
+        true
+      )
+    }
+
+    if (request.action === "cancel_scheduled_post") {
+      const id = request.scheduledPostId?.trim() || ""
+      if (!id) {
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          "Missing scheduledPostId to cancel.",
+          true
+        )
+      }
+      const cancelled = await this.cancelScheduledPost(id)
+      return {
+        action: "cancel_scheduled_post",
+        scheduledPostId: cancelled.id,
+        cancelled: true,
+      }
+    }
+
+    const caption = (request.caption ?? "").trim()
+    if (Array.from(caption).length > INSTAGRAM_CAPTION_MAX_LENGTH) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        `Instagram caption exceeds ${INSTAGRAM_CAPTION_MAX_LENGTH} characters.`,
+        true
+      )
+    }
+    const location = request.location?.trim() || undefined
+    const validatedMedia = this.validateMediaList(request.mediaFiles)
+    const isCarousel = validatedMedia.length >= 2
+
+    if (request.action === "schedule_post") {
+      const rawTime = (request.scheduledFor ?? "").trim()
+      const scheduledMs = Date.parse(rawTime)
+      if (!rawTime || !Number.isFinite(scheduledMs)) {
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          "A valid future ISO-8601 timestamp is required to schedule an Instagram post.",
+          true
+        )
+      }
+      const nowMs = this.now()
+      if (scheduledMs < nowMs + MIN_SCHEDULE_LEAD_MS) {
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          "Scheduled time must be at least 1 minute in the future.",
+          true
+        )
+      }
+      if (scheduledMs > nowMs + MAX_SCHEDULE_HORIZON_MS) {
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          "Scheduled time must be within 75 days from now.",
+          true
+        )
+      }
+      const scheduledIso = new Date(scheduledMs).toISOString()
+
+      const userApproved = await this.authorizeInMainProcess({
+        action: "schedule_post",
+        caption,
+        location,
+        mediaCount: validatedMedia.length,
+        mediaNames: validatedMedia.map((m) => m.validated.fileName),
+        isCarousel,
+        scheduledFor: scheduledIso,
+        timezone: request.timezone,
+      })
+      await this.authManager.verifyWriteAuthorization({
+        userApproved,
+        presenceReason: "schedule an Instagram post from Ditto",
+      })
+
+      const scheduleId = `ig_sched_${randomUUID().replace(/-/g, "").slice(0, 16)}`
+      const staged = this.scheduleStore.stageMediaFiles(
+        scheduleId,
+        validatedMedia
+      )
+      const nowIso = new Date(this.now()).toISOString()
+      const status = this.authManager.status()
+      const record: InstagramScheduledPostRecord = {
+        id: scheduleId,
+        proposalId: request.proposalId?.trim() || scheduleId,
+        status: "scheduled",
+        scheduledFor: scheduledIso,
+        ...(request.timezone?.trim()
+          ? { timezone: request.timezone.trim() }
+          : {}),
+        caption,
+        ...(location ? { location } : {}),
+        ...(status.account?.username
+          ? { accountUsername: status.account.username }
+          : {}),
+        mediaFiles: staged,
+        isCarousel,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+      this.scheduleStore.upsert(record)
+      this.emitScheduleChange()
+      this.armNextTimer()
+      return {
+        action: "schedule_post",
+        scheduledPostId: scheduleId,
+        scheduledFor: scheduledIso,
+        mediaCount: staged.length,
+        isCarousel,
+      }
+    }
+
+    // Immediate create_post (single image or carousel)
+    const userApproved = await this.authorizeInMainProcess({
+      action: "create_post",
+      caption,
+      location,
+      mediaCount: validatedMedia.length,
+      mediaNames: validatedMedia.map((m) => m.validated.fileName),
+      isCarousel,
+    })
+    const { signal } = await this.authManager.verifyWriteAuthorization({
+      userApproved,
+      presenceReason: isCarousel
+        ? "publish an Instagram carousel from Ditto"
+        : "publish an Instagram post from Ditto",
+    })
+
+    markDispatched()
+    const published = await this.publisher.publishPost({
+      mediaPaths: validatedMedia.map((m) => m.validated.realPath),
+      caption,
+      altTexts: validatedMedia.map((m) => m.altText),
+      location,
+      signal,
+    })
+
+    return {
+      action: "create_post",
+      ...(published.postId ? { postId: published.postId } : {}),
+      ...(published.postUrl ? { postUrl: published.postUrl } : {}),
+      ...(published.profileUrl ? { profileUrl: published.profileUrl } : {}),
+      mediaCount: published.mediaCount,
+      isCarousel: published.isCarousel,
+    }
+  }
+}
+
+export type InstagramWriteIpcResult =
+  | { ok: true; value: InstagramWriteReceipt }
+  | { ok: true; status: InstagramWriteProposalStatus }
+  | { ok: true; posts: InstagramScheduledPostSummary[] }
+  | { ok: true; post: InstagramScheduledPostSummary }
+  | { ok: true; files: InstagramPickedMediaFile[] }
+  | { ok: false; code: InstagramWriteServiceErrorCode; message?: string }
+
+export interface RegisterInstagramWriteServiceOptions {
+  readonly authManager: InstagramLocalSessionManager
+  readonly publisher: InstagramPublisherLike
+  readonly trustedSender: (event: IpcMainInvokeEvent) => boolean
+  readonly isAppContents: (contents: WebContents) => boolean
+  readonly isQuitting: () => boolean
+  readonly logError: (message: string, error?: unknown) => void
+  readonly getParentWindow?: () => BrowserWindow | null
+}
+
+export function registerInstagramWriteService(
+  options: RegisterInstagramWriteServiceOptions
+): InstagramWriteService {
+  const baseDir = path.join(app.getPath("userData"), INSTAGRAM_LOCAL_DIR)
+  const home = os.homedir()
+  const allowedMediaRoots = [
+    baseDir,
+    path.join(home, "Downloads"),
+    path.join(home, "Desktop"),
+    path.join(home, "Pictures"),
+    path.join(home, "Documents"),
+  ]
+
+  const confirmWriteAction = async (
+    summary: InstagramWriteConfirmationSummary
+  ): Promise<boolean> => {
+    const parent = options.getParentWindow?.() ?? null
+    const labels = confirmLabelsForAction(summary.action)
+    const dialogOpts = {
+      type: "question" as const,
+      title: labels.title,
+      message: labels.message,
+      detail: formatConfirmDetail(summary),
+      buttons: ["Cancel", labels.button],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }
+    const result =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, dialogOpts)
+        : await dialog.showMessageBox(dialogOpts)
+    return result.response === 1
+  }
+
+  const emitScheduleUpdate = (
+    posts: readonly InstagramScheduledPostSummary[]
+  ) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
+        win.webContents.send(INSTAGRAM_SCHEDULE_EVENT_CHANNEL, posts)
+      }
+    }
+  }
+
+  const service = new InstagramWriteService({
+    authManager: options.authManager,
+    publisher: options.publisher,
+    confirmWriteAction,
+    ledger: new FileInstagramWriteProposalLedger(
+      path.join(baseDir, "instagram-write-ledger.json"),
+      options.logError
+    ),
+    scheduleStore: new FileInstagramScheduleStore(baseDir, options.logError),
+    allowedMediaRoots,
+    onScheduleChange: emitScheduleUpdate,
+    logError: options.logError,
+  })
+
+  if (app.isReady()) {
+    service.startScheduler()
+  } else {
+    void app.whenReady().then(() => service.startScheduler())
+  }
+
+  ipcMain.handle(
+    INSTAGRAM_WRITE_CHANNEL,
+    async (
+      event,
+      operation: unknown,
+      payload?: unknown
+    ): Promise<InstagramWriteIpcResult> => {
+      if (options.isQuitting() || !options.trustedSender(event)) {
+        return {
+          ok: false,
+          code: "unauthorized",
+          message: "Unauthorized Instagram write request.",
+        }
+      }
+      try {
+        switch (operation) {
+          case "execute": {
+            const req =
+              payload && typeof payload === "object" && !Array.isArray(payload)
+                ? (payload as InstagramWriteExecuteRequest)
+                : null
+            if (!req) {
+              return {
+                ok: false,
+                code: "invalid_request",
+                message: "Invalid Instagram write request.",
+              }
+            }
+            const receipt = await service.execute(req)
+            return { ok: true, value: receipt }
+          }
+          case "proposal-status": {
+            const id = typeof payload === "string" ? payload : ""
+            return { ok: true, status: service.getProposalStatus(id) }
+          }
+          case "list-scheduled": {
+            return { ok: true, posts: service.listScheduledPosts() }
+          }
+          case "cancel-scheduled": {
+            const id = typeof payload === "string" ? payload : ""
+            const post = await service.cancelScheduledPost(id)
+            return { ok: true, post }
+          }
+          case "publish-scheduled-now": {
+            const id = typeof payload === "string" ? payload : ""
+            const post = await service.publishScheduledNow(id)
+            return { ok: true, post }
+          }
+          case "pick-media-files": {
+            const parent = options.getParentWindow?.() ?? null
+            const openOpts: Electron.OpenDialogOptions = {
+              title:
+                "Select images for Instagram (1 for post, 2–10 for carousel)",
+              properties: ["openFile", "multiSelections"],
+              filters: [
+                {
+                  name: "Images",
+                  extensions: ["jpg", "jpeg", "png", "webp"],
+                },
+              ],
+            }
+            const res =
+              parent && !parent.isDestroyed()
+                ? await dialog.showOpenDialog(parent, openOpts)
+                : await dialog.showOpenDialog(openOpts)
+            if (res.canceled || res.filePaths.length === 0) {
+              return { ok: true, files: [] }
+            }
+            const picked: InstagramPickedMediaFile[] = []
+            for (const rawPath of res.filePaths.slice(
+              0,
+              INSTAGRAM_MAX_CAROUSEL_ITEMS
+            )) {
+              service.allowPickedPath(rawPath)
+              const validated = validateConfinedLocalImage(rawPath, [
+                path.dirname(rawPath),
+              ])
+              picked.push({
+                filePath: validated.realPath,
+                fileName: validated.fileName,
+                mimeType: validated.mimeType,
+                sizeBytes: validated.sizeBytes,
+              })
+            }
+            return { ok: true, files: picked }
+          }
+          default:
+            return {
+              ok: false,
+              code: "invalid_request",
+              message: "Unknown Instagram write operation.",
+            }
+        }
+      } catch (err) {
+        if (err instanceof InstagramWriteServiceError) {
+          return { ok: false, code: err.code, message: err.message }
+        }
+        options.logError("Instagram write IPC error", err)
+        return {
+          ok: false,
+          code: "failed",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Could not complete Instagram action.",
+        }
+      }
+    }
+  )
+
+  return service
+}

@@ -5,6 +5,8 @@ import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
   FLAG_CHAT_LINK_PREVIEWS,
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
@@ -138,6 +140,8 @@ import {
 } from "./ArtifactDeleteApprovalCard"
 import { XWriteApprovalCard } from "./XWriteApprovalCard"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
+import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
+import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
 import {
   FeedbackApprovalCard,
   parseFeedbackApprovalProposal,
@@ -453,6 +457,21 @@ const TOOL_META: Record<
     icon: Camera,
     activeLabel: msg("Searching Instagram..."),
     doneLabel: msg("Searched Instagram"),
+  },
+  instagram_create_post: {
+    icon: Camera,
+    activeLabel: msg("Drafting Instagram post..."),
+    doneLabel: msg("Drafted Instagram post"),
+  },
+  instagram_schedule_post: {
+    icon: Camera,
+    activeLabel: msg("Preparing scheduled Instagram post..."),
+    doneLabel: msg("Prepared scheduled Instagram post"),
+  },
+  instagram_cancel_scheduled_post: {
+    icon: Camera,
+    activeLabel: msg("Preparing Instagram cancel request..."),
+    doneLabel: msg("Prepared Instagram cancel request"),
   },
   search_facebook: {
     icon: Megaphone,
@@ -1176,6 +1195,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const suggestAgentsEnabled = useFeature("suggest_agents")
   const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
   const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -3119,6 +3140,29 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 }}
               >
                 <XWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
+        if (
+          interactiveOutput?.kind === "instagram_write_proposal" &&
+          instagramLocalAuthEnabled() &&
+          instagramWriteToolsEnabled()
+        ) {
+          const proposal = parseInstagramWriteProposal(interactiveOutput)
+          if (proposal?.status === "awaiting_confirmation") {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "instagram_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <InstagramWriteApprovalCard
                   proposal={proposal}
                   toolCallId={part.toolCallResponse?.id}
                 />

@@ -295,6 +295,8 @@ export interface DittoDesktopAPI {
   plaidLocal?: DittoDesktopPlaidLocalAPI
   xLocalAuth?: DittoDesktopXLocalAuthAPI
   xWrite?: DittoDesktopXWriteAPI
+  instagramLocalAuth?: DittoDesktopInstagramLocalAuthAPI
+  instagramWrite?: DittoDesktopInstagramWriteAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -1538,6 +1540,192 @@ export interface DittoDesktopXWriteAPI {
     | { ok: true; capabilities: DesktopXWriteCapabilities }
     | { ok: false; code: string }
   >
+}
+
+export type DesktopInstagramLocalAuthErrorCode =
+  | "unavailable"
+  | "cancelled"
+  | "timeout"
+  | "not_connected"
+  | "already_in_progress"
+  | "approval_required"
+  | "user_presence_unavailable"
+  | "user_presence_denied"
+  | "stopped"
+  | "unauthorized"
+  | "failed"
+
+export type DesktopInstagramStorageBackend =
+  | "local_chrome_profile"
+  | "unavailable"
+
+export type DesktopInstagramWriteApprovalMode =
+  | "always_ask"
+  | "allow_autonomous"
+
+export interface DesktopInstagramLocalPolicy {
+  readonly requireUserPresence: boolean
+  readonly writeApprovalMode: DesktopInstagramWriteApprovalMode
+}
+
+export interface DesktopInstagramLocalAccount {
+  readonly username: string
+  readonly name: string
+  readonly profileUrl?: string
+}
+
+export interface DesktopInstagramLocalStatus {
+  readonly connected: boolean
+  readonly browserAvailable: boolean
+  readonly storageBackend: DesktopInstagramStorageBackend
+  readonly pendingAuth: boolean
+  readonly userPresenceSupported: boolean
+  readonly account: DesktopInstagramLocalAccount | null
+  readonly connectedAt: string | null
+  readonly policy: DesktopInstagramLocalPolicy
+}
+
+export interface DesktopInstagramLocalDisconnect {
+  readonly disconnected: true
+  readonly clearedBrowserSession: boolean
+}
+
+export type DesktopInstagramLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DesktopInstagramLocalAuthErrorCode }
+
+export interface DittoDesktopInstagramLocalAuthAPI {
+  status(): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>
+  connect(): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>
+  cancel(): Promise<DesktopInstagramLocalResult<boolean>>
+  openSession(): Promise<DesktopInstagramLocalResult<boolean>>
+  disconnect(): Promise<
+    DesktopInstagramLocalResult<DesktopInstagramLocalDisconnect>
+  >
+  updatePolicy(patch: {
+    requireUserPresence?: boolean
+    writeApprovalMode?: DesktopInstagramWriteApprovalMode
+  }): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>
+}
+
+export type DesktopInstagramWriteAction =
+  | "create_post"
+  | "schedule_post"
+  | "cancel_scheduled_post"
+
+export interface DesktopInstagramMediaFileInput {
+  readonly filePath: string
+  readonly altText?: string
+}
+
+export interface DesktopInstagramWriteRequest {
+  readonly proposalId?: string
+  readonly action: DesktopInstagramWriteAction
+  readonly caption?: string
+  readonly location?: string
+  readonly mediaFiles?: readonly DesktopInstagramMediaFileInput[]
+  readonly scheduledFor?: string
+  readonly timezone?: string
+  readonly scheduledPostId?: string
+}
+
+export interface DesktopInstagramWriteReceipt {
+  readonly action: DesktopInstagramWriteAction
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly profileUrl?: string
+  readonly mediaCount?: number
+  readonly isCarousel?: boolean
+  readonly scheduledPostId?: string
+  readonly scheduledFor?: string
+  readonly cancelled?: boolean
+}
+
+export type DesktopInstagramProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
+export interface DesktopInstagramProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly outcome?: DesktopInstagramProposalOutcome
+  readonly receipt?: DesktopInstagramWriteReceipt
+  readonly executedAt?: string
+}
+
+export type DesktopInstagramScheduledPostStatus =
+  | "scheduled"
+  | "publishing"
+  | "published"
+  | "failed"
+  | "cancelled"
+  | "missed"
+
+export interface DesktopInstagramScheduledPost {
+  readonly id: string
+  readonly proposalId: string
+  readonly status: DesktopInstagramScheduledPostStatus
+  readonly scheduledFor: string
+  readonly timezone?: string
+  readonly caption: string
+  readonly location?: string
+  readonly accountUsername?: string
+  readonly mediaCount: number
+  readonly mediaNames: readonly string[]
+  readonly isCarousel: boolean
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly publishedAt?: string
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly errorMessage?: string
+}
+
+export interface DesktopInstagramPickedMediaFile {
+  readonly filePath: string
+  readonly fileName: string
+  readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
+  readonly sizeBytes: number
+}
+
+export interface DittoDesktopInstagramWriteAPI {
+  execute(
+    request: DesktopInstagramWriteRequest
+  ): Promise<
+    | { ok: true; value: DesktopInstagramWriteReceipt }
+    | { ok: false; code: string; message?: string }
+  >
+  getProposalStatus?(
+    proposalId: string
+  ): Promise<
+    | { ok: true; status: DesktopInstagramProposalStatus }
+    | { ok: false; code: string; message?: string }
+  >
+  listScheduled?(): Promise<
+    | { ok: true; posts: DesktopInstagramScheduledPost[] }
+    | { ok: false; code: string; message?: string }
+  >
+  cancelScheduled?(
+    scheduleId: string
+  ): Promise<
+    | { ok: true; post: DesktopInstagramScheduledPost }
+    | { ok: false; code: string; message?: string }
+  >
+  publishScheduledNow?(
+    scheduleId: string
+  ): Promise<
+    | { ok: true; post: DesktopInstagramScheduledPost }
+    | { ok: false; code: string; message?: string }
+  >
+  pickMediaFiles?(): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
+  onScheduleChange?(
+    callback: (posts: DesktopInstagramScheduledPost[]) => void
+  ): () => void
 }
 
 declare global {

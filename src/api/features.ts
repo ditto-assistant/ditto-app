@@ -225,6 +225,18 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Device-only local instagram.com browser session inside Ditto Desktop's
+// dedicated Chrome profile (DITTO-3681). Credentials and cookies stay strictly
+// inside the local Chrome profile and never touch Ditto cloud. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_LOCAL_AUTH = "instagram_local_auth"
+
+// Approval-gated Instagram post and scheduling tools (single image and
+// carousel with caption, DITTO-3681) executed locally via Ditto Desktop's
+// Chrome session. Requires instagram_local_auth. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_INSTAGRAM_WRITE_TOOLS = "instagram_write_tools"
+
 // Android rendering stability fixes: recoverable image/file previews with
 // broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
 // tracking and native keyboard geometry cleanup, plus hysteresis for the
