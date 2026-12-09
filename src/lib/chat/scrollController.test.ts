@@ -270,16 +270,56 @@ describe("reveal (DITTO-2108)", () => {
     controller.dispose()
   })
 
-  it("falls back to scrollIntoView outside the feed", () => {
+  it("aligns a row at top inset in column-reverse when block is start", () => {
+    const { el, content, state, addRow } = feed({ height: 3000, viewport: 600 })
+    const controller = createChatScrollController(el, content)
+    // Content-fixed row 1000px above content bottom: at scrollTop 0, top = 600 - 1000 - 100 = -500.
+    const row = addRow("match", () => 1000 + state.top)
+    revealElement(row, { block: "start", insetPx: 16 })
+    // Moving rect.top (-500) to box.top (0) + insetPx (16) needs delta = -516 -> scrollTop = -516.
+    expect(el.scrollTop).toBe(-516)
+    expect(row.getBoundingClientRect().top).toBe(16)
+    expect(window.__dittoChatScrollWrites?.reveal).toBe(1)
+
+    // From higher up in history, revealing a newer row moves toward 0 without clamping positive.
+    el.scrollTop = -1500
+    // At scrollTop -1500, row.top = 600 - (1000 - 1500) - 100 = 1000; delta = 1000 - 16 = +984 -> -516.
+    revealElement(row, { block: "start", insetPx: 16 })
+    expect(el.scrollTop).toBe(-516)
+    expect(row.getBoundingClientRect().top).toBe(16)
+    expect(window.__dittoChatScrollWrites?.reveal).toBe(2)
+
+    // Near the latest message, block:"start" clamps cleanly at 0 (never positive).
+    const newest = addRow("newest", () => 20 + state.top)
+    el.scrollTop = -100
+    revealElement(newest, { block: "start", insetPx: 16 })
+    expect(el.scrollTop).toBe(0)
+    controller.dispose()
+  })
+
+  it("falls back to scrollIntoView outside the feed and honors start insetPx", () => {
     const outside = document.createElement("div")
+    outside.style.scrollMarginTop = "4px"
     document.body.appendChild(outside)
-    const scrollIntoView = vi.fn()
+    const seenMargins: string[] = []
+    const scrollIntoView = vi.fn(() => {
+      seenMargins.push(outside.style.scrollMarginTop)
+    })
     outside.scrollIntoView = scrollIntoView
     revealElement(outside, { block: "center", smooth: true })
     expect(scrollIntoView).toHaveBeenCalledWith({
       block: "center",
       behavior: "smooth",
     })
+    expect(seenMargins[0]).toBe("4px")
+
+    revealElement(outside, { block: "start", insetPx: 16 })
+    expect(scrollIntoView).toHaveBeenLastCalledWith({
+      block: "start",
+      behavior: "auto",
+    })
+    expect(seenMargins[1]).toBe("16px")
+    expect(outside.style.scrollMarginTop).toBe("4px")
     expect(window.__dittoChatScrollWrites?.reveal).toBeUndefined()
   })
 })
