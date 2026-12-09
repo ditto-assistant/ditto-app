@@ -142,7 +142,11 @@ export default function StudioSidebar(props: {
           </div>
         </Show>
         <div class="mobile-home__actions">
-          <Launcher onNavigate={props.onNavigate} placement="bottom-end" />
+          <Launcher
+            mobileHome
+            onNavigate={props.onNavigate}
+            placement="bottom-end"
+          />
           <Show when={chrome.shows("settings")}>
             <button
               type="button"
@@ -751,7 +755,11 @@ function StudioAccount(props: {
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        class="floating-menu portal-scope studio-account-menu"
+        class={
+          props.compact
+            ? "floating-menu portal-scope studio-account-menu is-mobile-home-menu"
+            : "floating-menu portal-scope studio-account-menu"
+        }
         onCloseAutoFocus={(event: Event) => {
           if (!focusingComposer) return
           focusingComposer = false

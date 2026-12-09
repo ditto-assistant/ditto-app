@@ -68,6 +68,7 @@ export function observeTopDrawerGeometry(): () => void {
       root.style.removeProperty(property)
   }
   let header: HTMLElement | null = null
+  let composer: HTMLElement | null = null
   let frame = 0
   const measure = () => {
     frame = 0
@@ -77,11 +78,32 @@ export function observeTopDrawerGeometry(): () => void {
       header = next
       if (header) resize.observe(header)
     }
+    const nextComposer = document.querySelector<HTMLElement>(
+      ".composer-shell-root"
+    )
+    if (composer !== nextComposer) {
+      if (composer) resize.unobserve(composer)
+      composer = nextComposer
+      if (composer) resize.observe(composer)
+    }
     const rect = header?.getBoundingClientRect()
     const viewport = window.visualViewport
+    const viewportHeight = viewport?.height ?? window.innerHeight
     const left = rect ? rect.left : 12
     const top = rect ? rect.bottom - 1 : (viewport?.offsetTop ?? 0) + 12
     const width = rect?.width ?? window.innerWidth - 24
+    const composerRect = composer?.getBoundingClientRect()
+    const composerBottomDocked =
+      !!composerRect &&
+      composerRect.height > 0 &&
+      viewportHeight - composerRect.bottom < 160 &&
+      composerRect.bottom > 0 &&
+      composerRect.top < viewportHeight &&
+      composerRect.right > left &&
+      composerRect.left < left + width
+    const availableBottom = composerBottomDocked
+      ? Math.min(viewportHeight - 16, composerRect.top - 12)
+      : viewportHeight - 16
     root.style.setProperty("--drawer-left", `${left}px`)
     root.style.setProperty("--drawer-top", `${top}px`)
     root.style.setProperty("--drawer-width", `${width}px`)
@@ -89,7 +111,7 @@ export function observeTopDrawerGeometry(): () => void {
     root.dataset.layout = width >= 640 ? "wide" : "stacked"
     root.style.setProperty(
       "--drawer-available-height",
-      `${Math.max(120, (viewport?.height ?? window.innerHeight) - top - 16)}px`
+      `${Math.max(120, Math.round(availableBottom - top))}px`
     )
     root.dataset.attached = rect ? "true" : "false"
   }

@@ -2106,6 +2106,61 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("keeps mobile header drawers above the composer on short viewports", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "chat"
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 420,
+    })
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("shell-header")) return box(0, 0, 390, 60)
+        if (this.classList.contains("composer-shell-root"))
+          return box(16, 360, 358, 52)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => <Shell chatFeed={<div class="composer-shell-root" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      toggleNotificationsPopover(true)
+      flush()
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe(`${360 - 12 - 55}px`)
+      )
+      toggleNotificationsPopover(false)
+      flush()
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("")
+      )
+    } finally {
+      rects.mockRestore()
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalInnerHeight,
+      })
+    }
+  })
+
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
     async (desktop) => {
