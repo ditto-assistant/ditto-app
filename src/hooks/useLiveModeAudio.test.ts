@@ -991,6 +991,26 @@ describe("useLiveModeAudio", () => {
     now.mockRestore()
   })
 
+  it("keeps a chunk that lands exactly on the scheduled end contiguous", () => {
+    const audio = renderLiveModeAudio()
+    const samples = new Array(2400).fill(1000) // 100 ms
+
+    audio().playPCM(pcmBase64(samples)) // 10.12 to 10.22
+    const end = MockAudioBufferSourceNode.instances[0].start.mock
+      .calls[0][0] as number
+    MockAudioContext.instances[0].currentTime = end + 0.1
+    audio().playPCM(pcmBase64(samples)) // underrun: re-anchors with a lead
+    const secondEnd =
+      (MockAudioBufferSourceNode.instances[1].start.mock
+        .calls[0][0] as number) + 0.1
+    MockAudioContext.instances[0].currentTime = secondEnd
+    audio().playPCM(pcmBase64(samples))
+
+    expect(
+      MockAudioBufferSourceNode.instances[2].start.mock.calls[0][0]
+    ).toBeCloseTo(secondEnd, 6)
+  })
+
   it("fades in only the chunk that starts after a gap", () => {
     const audio = renderLiveModeAudio()
     const samples = new Array(240).fill(16384)

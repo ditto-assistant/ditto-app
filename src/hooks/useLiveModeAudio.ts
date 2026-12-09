@@ -814,9 +814,11 @@ export function useLiveModeAudio(
     }
 
     const now = ctx.currentTime
-    // <=: a fresh, still-suspended context reports currentTime 0, the same as
-    // the reset nextPlayTime, and its first chunk must be buffered too.
-    const startsRun = nextPlayTime <= now
+    // nextPlayTime 0 is the reset sentinel (first chunk or after a flush): it
+    // starts a run even when a fresh, still-suspended context reports
+    // currentTime 0. A chunk landing exactly on a nonzero scheduled end is
+    // still a seamless continuation.
+    const startsRun = nextPlayTime === 0 || nextPlayTime < now
     if (startsRun) {
       // nextPlayTime is 0 only before the first chunk or after a flush; any
       // other drained queue means this chunk is late within a reply.
