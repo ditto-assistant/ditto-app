@@ -3,10 +3,14 @@ import type { ChatSocketEvent } from "@/api/chatSocket"
 import type { ChatQueueState } from "@/lib/chatSocketBridge"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { createQueryProjection } from "@/lib/createQueryProjection"
+import { queryData } from "@/lib/queryData"
 
 type Query<T> = {
   isLoading: boolean
   isPending: boolean
+  isSuccess: boolean
+  isError?: boolean
+  isRefetchError: boolean
   status: string
   data: T | undefined
 }
@@ -56,17 +60,18 @@ export function createChatFeedModeration(
   return createQueryProjection(() => {
     if (
       accessibleGraphs.isPending ||
-      accessibleGraphs.status !== "success" ||
+      (accessibleGraphs.status !== "success" &&
+        !accessibleGraphs.isRefetchError) ||
       companies.isPending ||
-      companies.status !== "success"
+      (companies.status !== "success" && !companies.isRefetchError)
     ) {
       return false
     }
-    const graph = (accessibleGraphs.data?.knowledgeGraphs ?? []).find(
-      (candidate) => candidate.kgID === activeKgID()
-    )
+    const graphList = queryData(accessibleGraphs)?.knowledgeGraphs ?? []
+    const graph = graphList.find((candidate) => candidate.kgID === activeKgID())
     if (!graph?.companyID) return false
-    const company = (companies.data?.companies ?? []).find(
+    const companyList = queryData(companies)?.companies ?? []
+    const company = companyList.find(
       (candidate) => candidate.id === graph.companyID
     )
     return company?.role === "owner" || company?.role === "admin"

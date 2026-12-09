@@ -922,6 +922,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           const sessionID = event.agentID || event.threadID
           const progressSessionID = streamSessionIDForEvent(event) || sessionID
           const completedTurnKeys = progressTurnKeys(event)
+          const completedTurnID =
+            event.turnID || event.messageID || event.id || undefined
+          const resultPairID =
+            typeof (event.metadata as { resultPairID?: unknown } | null)
+              ?.resultPairID === "string"
+              ? (event.metadata as { resultPairID: string }).resultPairID
+              : ""
           if (progressSessionID) {
             clearChatProgress(progressSessionID, event.graphID, {
               suppressUntilStart: true,
@@ -929,13 +936,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             })
           }
           if (sessionID) {
+            if (completedTurnID && resultPairID) {
+              conversation.adoptQueuedTurnPair(
+                sessionID,
+                event.graphID,
+                completedTurnID,
+                resultPairID
+              )
+            }
             conversation.confirmRemoteStreamCompletion(
               sessionID,
               event.graphID,
               {
                 streamID: event.streamID || undefined,
-                turnID:
-                  event.turnID || event.messageID || event.id || undefined,
+                turnID: completedTurnID,
               }
             )
           }
