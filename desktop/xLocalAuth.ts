@@ -61,13 +61,28 @@ export const X_WEB_PUBLIC_BEARER =
   "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 
 /**
- * Account lookups tried in order after sign-in. X no longer routes
- * `x.com/i/api/1.1/account/verify_credentials.json` (it answers 404 for a
- * valid session), so the lookup must not depend on a single web route: the
- * `api.x.com` host still serves verify_credentials, the account switcher's
- * `multi/list` and `settings` are what the x.com web client itself calls, and
- * the numeric id always comes from the `twid` cookie when present.
+ * Account lookups tried in order after sign-in.
+ *
+ * On 2026-12-10 every REST 1.1 account route answered 404 (code 34) for a
+ * freshly signed-in session on Ditto 3.306.0: `api.x.com` verify_credentials,
+ * `x.com/i/api` multi/list and settings. The current x.com web client (the
+ * `x-web` bundle) reads the signed-in account through the Relay persisted
+ * query `viewerQuery`, so that is tried first. Persisted query ids rotate
+ * with x.com deploys, so the REST routes stay as later fallbacks and, when
+ * every lookup fails without X rejecting the session, `connect()` falls back
+ * to the numeric id in the `twid` cookie X set at sign-in (see
+ * `twidFallbackAccount`), so connecting never again depends on one private
+ * route.
  */
+export const X_VIEWER_QUERY_ID = "HcYiSYyoBzhBjXZILa031w"
+export const X_VIEWER_QUERY_URL = `https://x.com/i/api/graphql/${X_VIEWER_QUERY_ID}/viewerQuery?variables=${encodeURIComponent(
+  JSON.stringify({
+    // Relay "provided variables" the query declares; the server rejects the
+    // request (422) unless both are present.
+    __relay_internal__pv__groktabeducationenabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+  })
+)}`
 export const X_VERIFY_CREDENTIALS_URL =
   "https://api.x.com/1.1/account/verify_credentials.json?skip_status=true&include_entities=false"
 export const X_ACCOUNT_MULTI_LIST_URL =
@@ -75,6 +90,7 @@ export const X_ACCOUNT_MULTI_LIST_URL =
 export const X_ACCOUNT_SETTINGS_URL =
   "https://x.com/i/api/1.1/account/settings.json"
 export const X_PROFILE_LOOKUP_URLS: readonly string[] = [
+  X_VIEWER_QUERY_URL,
   X_VERIFY_CREDENTIALS_URL,
   X_ACCOUNT_MULTI_LIST_URL,
   X_ACCOUNT_SETTINGS_URL,
@@ -241,8 +257,52 @@ function idString(value: unknown): string {
   return ""
 }
 
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
 /**
- * Reads account metadata from any of the profile lookup shapes:
+ * Flattens the GraphQL `viewerQuery` shape
+ * (`data.viewer_v2.user_results.result` with `rest_id`, `core.screen_name`,
+ * `core.name`, `avatar.image_url`; older payloads keep these under `legacy`)
+ * into the REST field names. Returns null for any other body.
+ */
+function viewerQueryUser(
+  root: Record<string, unknown>
+): Record<string, unknown> | null {
+  const data = plainRecord(root.data)
+  if (!data) return null
+  const viewer = plainRecord(data.viewer_v2) ?? plainRecord(data.viewer)
+  const result = plainRecord(plainRecord(viewer?.user_results)?.result)
+  if (!result) return {}
+  const core = plainRecord(result.core) ?? {}
+  const legacy = plainRecord(result.legacy) ?? {}
+  return {
+    id_str: result.rest_id,
+    screen_name: core.screen_name ?? legacy.screen_name,
+    name: core.name ?? legacy.name,
+    profile_image_url_https:
+      plainRecord(result.avatar)?.image_url ?? legacy.profile_image_url_https,
+  }
+}
+
+/**
+ * Last-resort account for a session X did not reject: the numeric id from the
+ * `twid` cookie X set at sign-in, with that id standing in for the handle
+ * until a profile lookup succeeds again.
+ */
+export function twidFallbackAccount(
+  twidUserId: string | null
+): XLocalAccountMetadata | null {
+  if (!twidUserId) return null
+  return { id: twidUserId, username: twidUserId, name: "X account" }
+}
+
+/**
+ * Reads account metadata from any of the profile lookup shapes: GraphQL
+ * `viewerQuery` (see `viewerQueryUser`),
  * verify_credentials (`id_str`, `screen_name`, `name`,
  * `profile_image_url_https`), multi/list (`users[]` with `user_id`,
  * `screen_name`, `name`, `avatar_image_url`) and settings (`screen_name`
@@ -255,6 +315,10 @@ export function parseXProfileLookup(
 ): XLocalAccountMetadata | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null
   const root = body as Record<string, unknown>
+  const viewer = viewerQueryUser(root)
+  if (viewer) {
+    return parseXProfileLookup(viewer, twidUserId)
+  }
   let record: Record<string, unknown> = root
   if (Array.isArray(root.users)) {
     const users = root.users.filter(
@@ -573,6 +637,10 @@ export class XLocalAuthManager {
     // and no further route may receive the captured cookies after that.
     const signal = this.activeAbortController.signal
     let sawAuthRejection = false
+    // The twid fallback needs X to have answered at least once, and nothing
+    // it answered may contradict the session it just issued.
+    let sawHttpResponse = false
+    let sawContradictingAccount = false
     for (const url of this.profileLookupUrls) {
       if (signal.aborted) throw new XLocalAuthError("cancelled")
       const endpoint = assertAllowedXWebUrl(url)
@@ -597,6 +665,7 @@ export class XLocalAuthManager {
         this.logError(`X local profile lookup failed (${route})`)
         continue
       }
+      sawHttpResponse = true
       if (!response.ok) {
         // Never log raw response body or cookies.
         this.logError(
@@ -620,6 +689,10 @@ export class XLocalAuthManager {
       }
       const account = parseXProfileLookup(body, twidUserId)
       if (account) return account
+      // A readable account for someone other than twid means the session is
+      // not what sign-in captured; never paper over that with the fallback.
+      const unbound = parseXProfileLookup(body, null)
+      if (unbound && unbound.id !== twidUserId) sawContradictingAccount = true
       this.logError(`X local profile lookup had no usable account (${route})`)
     }
 
@@ -628,6 +701,21 @@ export class XLocalAuthManager {
         "failed",
         "X rejected the captured session cookies; sign in again."
       )
+    }
+    // Every lookup route is gone or erroring, but X neither rejected the
+    // session nor returned an account that disagrees with twid. The cookies
+    // were issued by X moments ago in a real sign-in, so keep the session
+    // under the twid id rather than failing the whole connection.
+    const fallback =
+      sawHttpResponse && !sawContradictingAccount
+        ? twidFallbackAccount(twidUserId)
+        : null
+    if (fallback) {
+      if (signal.aborted) throw new XLocalAuthError("cancelled")
+      this.logError(
+        "X local profile lookups all failed; connected with the twid account id"
+      )
+      return fallback
     }
     throw new XLocalAuthError(
       "failed",
