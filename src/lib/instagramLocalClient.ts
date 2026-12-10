@@ -40,6 +40,15 @@ export function parseInstagramPostProposal(
   return result.success ? result.data : null
 }
 
+export function instagramCatalogConnection(signedIn: boolean): {
+  connected: boolean
+  status: "connected" | "available"
+} {
+  return signedIn
+    ? { connected: true, status: "connected" }
+    : { connected: false, status: "available" }
+}
+
 export function instagramLocalBridge() {
   if (typeof window === "undefined") return null
   return window.dittoDesktop?.instagramLocal ?? null

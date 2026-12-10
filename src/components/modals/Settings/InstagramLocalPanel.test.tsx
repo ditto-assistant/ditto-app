@@ -9,11 +9,25 @@ vi.mock("@/hooks/useFeatures", async () => {
   return featuresMock
 })
 
+import { instagramCatalogConnection } from "@/lib/instagramLocalClient"
 import { InstagramLocalPanel } from "./InstagramLocalPanel"
 
 function desktop(api: Record<string, unknown>) {
   Object.assign(window, { dittoDesktop: { instagramLocal: api } })
 }
+
+describe("instagram catalog connection", () => {
+  it("marks the apps row connected only after sign-in", () => {
+    expect(instagramCatalogConnection(false)).toEqual({
+      connected: false,
+      status: "available",
+    })
+    expect(instagramCatalogConnection(true)).toEqual({
+      connected: true,
+      status: "connected",
+    })
+  })
+})
 
 describe("InstagramLocalPanel", () => {
   afterEach(() => {
@@ -75,5 +89,47 @@ describe("InstagramLocalPanel", () => {
       )
     })
     expect(screen.getByText(/local schedules waiting/)).toBeTruthy()
+  })
+
+  it("tells the apps row when sign-in and disconnect settle", async () => {
+    setTestFlags({ [FLAG_INSTAGRAM_LOCAL]: true })
+    const onSignedInChange = vi.fn()
+    desktop({
+      status: async () => ({
+        ok: true,
+        value: {
+          supported: true,
+          profileScope: "ditto-browser-profile",
+          browserRunning: true,
+          scheduledCount: 0,
+          jobs: [],
+        },
+      }),
+      openSignIn: async () => ({
+        ok: true,
+        value: { ok: true, code: "signed_in", signedIn: true, username: "ada" },
+      }),
+      disconnect: async () => ({
+        ok: true,
+        value: {
+          supported: true,
+          profileScope: "ditto-browser-profile",
+          browserRunning: true,
+          scheduledCount: 0,
+          jobs: [],
+        },
+      }),
+    })
+    render(() => <InstagramLocalPanel onSignedInChange={onSignedInChange} />)
+    fireEvent.click(screen.getByRole("button", { name: "Open Instagram" }))
+    await waitFor(() => {
+      expect(onSignedInChange).toHaveBeenCalledWith(true)
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop driving Instagram" })
+    )
+    await waitFor(() => {
+      expect(onSignedInChange).toHaveBeenLastCalledWith(false)
+    })
   })
 })

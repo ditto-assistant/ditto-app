@@ -190,6 +190,7 @@ export class InstagramLocalController {
         imagePaths: paths,
         publishAt: new Date(scheduleUnix * 1000).toISOString(),
         status: "pending",
+        ...(native.uploadIds?.length ? { uploadIds: native.uploadIds } : {}),
       })
       return {
         receipt: { ok: true, code: "queued_locally", scheduled: true },
@@ -208,9 +209,9 @@ export class InstagramLocalController {
     for (const job of due) {
       this.publishing = true
       try {
-        const receipt = await this.publishPaths(job.caption, [
-          ...job.imagePaths,
-        ])
+        const receipt = job.uploadIds?.length
+          ? await this.publishPaths(job.caption, [], undefined, job.uploadIds)
+          : await this.publishPaths(job.caption, [...job.imagePaths])
         this.saveJob({
           ...job,
           status: receipt.ok ? "posted" : "failed",
@@ -270,8 +271,16 @@ export class InstagramLocalController {
   private async publishPaths(
     caption: string,
     imagePaths: readonly string[],
-    scheduledPublishTime?: number
+    scheduledPublishTime?: number,
+    reuseUploadIds?: readonly string[]
   ): Promise<InstagramPageResult> {
+    if (reuseUploadIds && reuseUploadIds.length > 0) {
+      return this.evaluate("publish", {
+        caption,
+        images: [],
+        reuseUploadIds,
+      })
+    }
     const images: InstagramPublishPayload["images"] = imagePaths.map(
       (imagePath) => {
         const bytes = fs.readFileSync(imagePath)

@@ -6,7 +6,9 @@ import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { instagramLocalBridge } from "@/lib/instagramLocalClient"
 
-export const InstagramLocalPanel: Component = () => {
+export const InstagramLocalPanel: Component<{
+  onSignedInChange?: (signedIn: boolean) => void
+}> = (props) => {
   const t = useT()
   const enabled = useFeature(FLAG_INSTAGRAM_LOCAL)
   const [username, setUsername] = createSignal<string | null>(null)
@@ -33,9 +35,13 @@ export const InstagramLocalPanel: Component = () => {
     if (!on) {
       setUsername(null)
       setSignedIn(false)
+      props.onSignedInChange?.(false)
       return
     }
     void refresh()
+  })
+  createEffect(signedIn, (value) => {
+    props.onSignedInChange?.(value)
   })
 
   const openSignIn = async () => {

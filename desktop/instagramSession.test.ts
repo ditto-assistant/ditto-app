@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
   buildInstagramExpression,
+  emptyScheduleFile,
   runInstagramPageCall,
   sanitizeInstagramResult,
+  upsertScheduleJob,
   validateScheduleAt,
+  type InstagramScheduleJob,
 } from "./instagramSession"
 
 const TINY_PNG =
@@ -163,6 +166,63 @@ describe("instagram page session", () => {
     expect(
       sanitizeInstagramResult({ ok: true, code: "posted", cookie: "x" }).code
     ).toBe("unsafe_response")
+  })
+
+  it("gives overlapping publishes different upload ids", async () => {
+    const ids: string[] = []
+    const fetchImpl = (async (
+      _input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      const headers = new Headers(init?.headers)
+      const params = headers.get("X-Instagram-Rupload-Params")
+      if (params) ids.push(JSON.parse(params).upload_id as string)
+      if (String(_input).includes("rupload"))
+        return new Response("{}", { status: 200 })
+      return Response.json({ status: "ok", media: { pk: "1", code: "Ab" } })
+    }) as unknown as typeof fetch
+    const now = Date.now
+    Date.now = () => 1_700_000_000_000
+    try {
+      const payload = {
+        caption: "same instant",
+        images: [
+          { name: "a.png", mimeType: "image/png" as const, base64: TINY_PNG },
+        ],
+      }
+      await runInstagramPageCall("publish", payload, env(fetchImpl))
+      await runInstagramPageCall("publish", payload, env(fetchImpl))
+    } finally {
+      Date.now = now
+    }
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
+  it("keeps pending schedules when terminal history is trimmed", () => {
+    const pending: InstagramScheduleJob = {
+      id: "active",
+      proposalId: "active",
+      caption: "still waiting",
+      imagePaths: ["/tmp/a.png"],
+      publishAt: "2026-12-10T12:00:00.000Z",
+      status: "pending",
+    }
+    let file = emptyScheduleFile()
+    file = upsertScheduleJob(file, pending)
+    for (let index = 0; index < 200; index += 1) {
+      file = upsertScheduleJob(file, {
+        id: `done-${index}`,
+        proposalId: `done-${index}`,
+        caption: "",
+        imagePaths: [],
+        publishAt: "2026-12-01T00:00:00.000Z",
+        status: "posted",
+      })
+    }
+    expect(file.jobs.some((job) => job.id === "active")).toBe(true)
+    expect(file.jobs.some((job) => job.id === "done-0")).toBe(false)
+    expect(file.jobs.filter((job) => job.status === "posted").length).toBe(199)
   })
 
   it("bounds schedule times", () => {

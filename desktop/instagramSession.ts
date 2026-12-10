@@ -57,6 +57,7 @@ export interface InstagramPublishPayload {
   readonly caption: string
   readonly images: readonly InstagramImagePayload[]
   readonly scheduledPublishTime?: number
+  readonly reuseUploadIds?: readonly string[]
 }
 
 export interface InstagramPageResult {
@@ -67,6 +68,7 @@ export interface InstagramPageResult {
   readonly mediaId?: string
   readonly permalink?: string
   readonly scheduled?: boolean
+  readonly uploadIds?: readonly string[]
 }
 
 /**
@@ -99,6 +101,22 @@ function dittoSafeId(value) {
   if (typeof value === "number" && Number.isFinite(value)) return String(Math.trunc(value));
   if (typeof value === "string" && /^[0-9]{1,24}$/.test(value)) return value;
   return "";
+}
+
+function dittoUploadId(index) {
+  var n = 0;
+  try {
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      var buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      n = buf[0];
+    } else {
+      n = Math.floor(Math.random() * 4294967296);
+    }
+  } catch (e) {
+    n = Math.floor(Math.random() * 4294967296);
+  }
+  return String(Date.now()) + String(index) + String(n);
 }
 
 function dittoDecodeBase64(value) {
@@ -148,14 +166,22 @@ async function dittoInstagramCall(op, payload, env) {
   if (op !== "publish") return { ok: false, code: "unknown_op" };
   if (!csrf) return { ok: false, code: "needs_sign_in" };
   const images = payload && Array.isArray(payload.images) ? payload.images : [];
-  if (images.length < 1 || images.length > 10) return { ok: false, code: "invalid_media" };
+  const reuse = payload && Array.isArray(payload.reuseUploadIds)
+    ? payload.reuseUploadIds.filter((id) => /^[0-9]{1,32}$/.test(String(id))).map(String)
+    : [];
+  if (reuse.length < 1 && (images.length < 1 || images.length > 10)) {
+    return { ok: false, code: "invalid_media" };
+  }
   const caption = typeof payload.caption === "string" ? payload.caption : "";
   const uploads = [];
-  for (let i = 0; i < images.length; i++) {
+  if (reuse.length > 0) {
+    for (const id of reuse) uploads.push(String(id));
+  }
+  for (let i = 0; reuse.length === 0 && i < images.length; i++) {
     const image = images[i] || {};
     const bytes = dittoDecodeBase64(image.base64);
     if (!bytes) return { ok: false, code: "invalid_media" };
-    const uploadId = String(Date.now()) + String(i);
+    const uploadId = dittoUploadId(i);
     const name = "ditto_" + uploadId + ".jpg";
     const params = {
       media_type: 1,
@@ -218,7 +244,9 @@ async function dittoInstagramCall(op, payload, env) {
       scheduled: Boolean(payload.scheduledPublishTime),
     };
   }
-  if (message.indexOf("schedule") !== -1) return { ok: false, code: "schedule_unavailable" };
+  if (message.indexOf("schedule") !== -1) {
+    return { ok: false, code: "schedule_unavailable", uploadIds: uploads };
+  }
   return { ok: false, code: "configure_failed" };
 }
 `
@@ -289,6 +317,7 @@ export function sanitizeInstagramResult(value: unknown): InstagramPageResult {
     )
       ? record.permalink
       : undefined
+  const uploadIds = numericIds(record.uploadIds)
   return {
     ok: record.ok === true,
     code,
@@ -299,7 +328,16 @@ export function sanitizeInstagramResult(value: unknown): InstagramPageResult {
     ...(mediaId ? { mediaId } : {}),
     ...(permalink ? { permalink } : {}),
     ...(record.scheduled === true ? { scheduled: true } : {}),
+    ...(uploadIds.length > 0 ? { uploadIds } : {}),
   }
+}
+
+function numericIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (item): item is string =>
+      typeof item === "string" && /^[0-9]{1,32}$/.test(item)
+  )
 }
 
 export function buildInstagramExpression(
@@ -394,6 +432,7 @@ export interface InstagramScheduleJob {
   readonly mediaId?: string
   readonly permalink?: string
   readonly errorCode?: string
+  readonly uploadIds?: readonly string[]
 }
 
 export interface InstagramScheduleFile {
@@ -411,7 +450,19 @@ export function upsertScheduleJob(
   const jobs = file.jobs.filter(
     (row) => row.id !== job.id && row.proposalId !== job.proposalId
   )
-  return { jobs: [...jobs, job].slice(-200) }
+  const next = [...jobs, job]
+  const active = next.filter(
+    (row) => row.status === "pending" || row.status === "scheduled_on_instagram"
+  )
+  const terminal = next.filter(
+    (row) => row.status !== "pending" && row.status !== "scheduled_on_instagram"
+  )
+  const terminalLimit = Math.max(0, 200 - active.length)
+  const kept = new Set([
+    ...active,
+    ...terminal.slice(Math.max(0, terminal.length - terminalLimit)),
+  ])
+  return { jobs: next.filter((row) => kept.has(row)) }
 }
 
 export function publicScheduleView(job: InstagramScheduleJob) {

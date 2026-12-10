@@ -20,6 +20,7 @@ class FakeBrowser implements InstagramBrowser {
   configureOk = true
   mediaCode = "Post01"
   running = false
+  uploads = 0
 
   isRunning() {
     return this.running
@@ -54,8 +55,10 @@ class FakeBrowser implements InstagramBrowser {
       const value = await vm.runInNewContext(expression, {
         fetch: async (input: string) => {
           const url = String(input)
-          if (url.includes("rupload"))
+          if (url.includes("rupload")) {
+            this.uploads += 1
             return { ok: true, json: async () => ({}) }
+          }
           return {
             ok: this.configureOk,
             json: async () =>
@@ -84,7 +87,9 @@ describe("InstagramLocalController", () => {
     dirs.length = 0
   })
 
-  function setup() {
+  function setup(
+    now: () => number = () => Date.parse("2026-12-09T12:00:00.000Z")
+  ) {
     const dir = mkdtempSync(path.join(tmpdir(), "ig-local-"))
     dirs.push(dir)
     const photo = path.join(dir, "cat.png")
@@ -96,7 +101,7 @@ describe("InstagramLocalController", () => {
       runtime: browser,
       userDataDir: dir,
       allowedRoots: [dir],
-      now: () => Date.parse("2026-12-09T12:00:00.000Z"),
+      now,
       confirm: async () => true,
     })
     return { dir, photo, photo2, browser, controller }
@@ -154,6 +159,24 @@ describe("InstagramLocalController", () => {
       "utf8"
     )
     expect(stillPending).toContain("pending")
+  })
+
+  it("uploads a locally queued photo once", async () => {
+    let now = Date.parse("2026-12-09T12:00:00.000Z")
+    const { photo, browser, controller } = setup(() => now)
+    browser.configureOk = false
+    browser.configureMessage = "schedule not available for this account"
+    await controller.execute({
+      proposalId: "sched-once",
+      caption: "later",
+      imagePaths: [photo],
+      scheduleAt: "2026-12-09T18:00:00.000Z",
+    })
+    expect(browser.uploads).toBe(1)
+    browser.configureOk = true
+    now = Date.parse("2026-12-09T18:00:00.000Z")
+    await controller.publishDueJobs()
+    expect(browser.uploads).toBe(1)
   })
 
   it("refuses photos outside the allowed folders", async () => {

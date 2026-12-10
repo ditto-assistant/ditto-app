@@ -77,6 +77,7 @@ import { PlaidLocalPanel } from "./PlaidLocalPanel"
 import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
 import { SiTwitter } from "@/lib/brand-icons"
 import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import { instagramCatalogConnection } from "@/lib/instagramLocalClient"
 import { InstagramLocalPanel } from "./InstagramLocalPanel"
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
@@ -284,6 +285,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const [xLocalStatus, setXLocalStatus] = createSignal<XLocalStatus | null>(
     null
   )
+  const [instagramSignedIn, setInstagramSignedIn] = createSignal(false)
   createEffect(xLocalAuthEnabled, (enabled) => {
     if (!enabled) {
       setXLocalStatus(null)
@@ -653,8 +655,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         ),
         categories: ["Communication"],
         icon: <AppRowIcon icon={<Camera class="h-4 w-4" />} />,
-        connected: false,
-        status: "available",
+        ...instagramCatalogConnection(instagramSignedIn()),
         onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
       })
     }
@@ -1071,7 +1072,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               this computer's session.
             </T>
           }
-          status="available"
+          status={instagramCatalogConnection(instagramSignedIn()).status}
         >
           <SettingsAppSection
             title={<T>Local Instagram session</T>}
@@ -1082,7 +1083,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               </T>
             }
           >
-            <InstagramLocalPanel />
+            <InstagramLocalPanel onSignedInChange={setInstagramSignedIn} />
           </SettingsAppSection>
         </SettingsAppDialog>
       </Show>
