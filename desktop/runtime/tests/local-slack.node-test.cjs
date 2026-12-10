@@ -25,6 +25,27 @@ function removeTree(dir) {
   })
 }
 
+// node:test runs after hooks in registration order. A directory delete
+// registered before its owner closes still sees the SQLite file locked on
+// Windows. Record cleanups as resources are created and run them in reverse
+// so every handle closes before its directory is removed.
+function deferCleanup(t) {
+  const steps = []
+  t.after(async () => {
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      await steps[i]()
+    }
+  })
+  return {
+    close(fn) {
+      steps.push(fn)
+    },
+    dir(directory) {
+      steps.push(() => removeTree(directory))
+    },
+  }
+}
+
 function encodeVarint(value) {
   const bytes = []
   let v = value
@@ -467,8 +488,9 @@ test("LocalSlackReader reports macOS permission_denied cleanly when directory is
 })
 
 test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sends", async (t) => {
+  const cleanup = deferCleanup(t)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-host-"))
-  t.after(() => removeTree(root))
+  cleanup.dir(root)
   const { slackDir } = createSyntheticSlackFixture(root)
 
   const runtime = new ChannelRuntime({
@@ -476,7 +498,7 @@ test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sen
     binaryDir: path.join(root, "bin"),
     slackDataDirs: [slackDir],
   })
-  t.after(async () => runtime.close())
+  cleanup.close(() => runtime.close())
 
   const status = await runtime.call("status", "slack")
   assert.equal(status.connected, true)
@@ -501,7 +523,7 @@ test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sen
     channelRuntime: runtime,
     services: ["slack"],
   })
-  t.after(() => bridge.close())
+  cleanup.close(() => bridge.close())
 
   const callBridge = async (body) => {
     const res = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
@@ -600,8 +622,9 @@ test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest s
 
 test("Slack channel-agent strips localPath while preserving attachment metadata and sizes, and packets confine Slack downloads to explicit/default approved roots", async (t) => {
   const { createKnowledgePacket } = require("../src/packets.cjs")
+  const cleanup = deferCleanup(t)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-pkt-"))
-  t.after(() => removeTree(root))
+  cleanup.dir(root)
   const customDownloadDir = path.join(root, "custom-slack-saves")
   const { slackDir } = createSyntheticSlackFixture(root, { downloadDir: customDownloadDir })
 
@@ -612,10 +635,10 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
     slackDataDirs: [slackDir],
     slackDownloadDirs: [customDownloadDir],
   })
-  t.after(async () => runtime.close())
+  cleanup.close(() => runtime.close())
 
   const bridge = await startChannelAgent({ channelRuntime: runtime, services: ["slack"] })
-  t.after(() => bridge.close())
+  cleanup.close(() => bridge.close())
 
   const callBridge = async (body) => {
     const res = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
@@ -660,14 +683,14 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
 
   // Sibling Downloads/ next to a custom Slack data dir is NOT implicitly approved.
   const siblingRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-sibling-"))
-  t.after(() => removeTree(siblingRoot))
+  cleanup.dir(siblingRoot)
   const { slackDir: siblingSlackDir } = createSyntheticSlackFixture(siblingRoot)
   const unconfiguredRuntime = new ChannelRuntime({
     home: path.join(siblingRoot, "state"),
     binaryDir: path.join(siblingRoot, "bin"),
     slackDataDirs: [siblingSlackDir],
   })
-  t.after(async () => unconfiguredRuntime.close())
+  cleanup.close(() => unconfiguredRuntime.close())
   const siblingPacket = await unconfiguredRuntime.call("packet", "slack", "C0ENG00001", "T0DEMO0001")
   const siblingManifest = JSON.parse(
     fs.readFileSync(path.join(siblingPacket.folder, "manifest.json"), "utf8")
@@ -678,7 +701,7 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
   // Default App Store Slack candidate approves its container Data/Downloads directory
   // while still rejecting arbitrary outside files.
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-appstore-"))
-  t.after(() => removeTree(fakeHome))
+  cleanup.dir(fakeHome)
   const appStoreDownloads = path.join(
     fakeHome,
     "Library",
