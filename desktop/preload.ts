@@ -397,6 +397,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       apiBase: string
     ): Promise<{ ok: true; port: number } | { error: string; ok: false }> =>
       ipcRenderer.invoke("desktop:oauth-loopback-start", apiBase),
+    expect: (
+      port: number,
+      state: string
+    ): Promise<{ ok: true } | { error: string; ok: false }> =>
+      ipcRenderer.invoke("desktop:oauth-loopback-expect", port, state),
     stop: (port: number): Promise<unknown> =>
       ipcRenderer.invoke("desktop:oauth-loopback-stop", port),
   },

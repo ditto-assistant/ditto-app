@@ -103,7 +103,10 @@ export default function MCPOAuthPasteHost() {
               spellcheck={false}
               placeholder={mcpOAuthPasteRequest()?.redirectURI ?? ""}
               value={address()}
-              onInput={(e) => setAddress(e.currentTarget.value)}
+              onInput={(e) => {
+                setAddress(e.currentTarget.value)
+                if (failed()) setFailed(false)
+              }}
               disabled={submitting()}
               aria-invalid={failed() ? "true" : undefined}
               aria-describedby={failed() ? "mcp-oauth-paste-error" : undefined}

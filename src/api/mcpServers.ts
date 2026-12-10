@@ -115,17 +115,26 @@ export const UpdateMCPServerRequestSchema = z.object({
   metadata: z.record(z.string(), z.any()).optional(),
 })
 
-export const StartMCPServerOAuthResponseSchema = z.object({
-  authorization_url: z.string(),
-  // MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md):
-  // "web" is the usual callback, "loopback" means the desktop relay catches
-  // the redirect, "paste" means the person pastes the page address back.
-  redirect_mode: z
-    .enum(["web", "loopback", "paste"])
-    .catch("web")
-    .default("web"),
-  redirect_uri: z.string().optional(),
-})
+export const StartMCPServerOAuthResponseSchema = z
+  .object({
+    authorization_url: z.string(),
+    // MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md):
+    // "web" is the usual callback, "loopback" means the desktop relay catches
+    // the redirect, "paste" means the person pastes the page address back.
+    // A mode this build does not know is refused rather than treated as "web":
+    // its sign-in would wait on a callback that never comes.
+    redirect_mode: z.enum(["web", "loopback", "paste"]).default("web"),
+    redirect_uri: z.string().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.redirect_mode !== "web" && !value.redirect_uri) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["redirect_uri"],
+        message: "redirect_uri is required for loopback and paste mode",
+      })
+    }
+  })
 
 export const CompleteMCPServerOAuthResponseSchema = z.object({
   success: z.boolean(),

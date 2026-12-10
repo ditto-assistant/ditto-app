@@ -1098,12 +1098,23 @@ describe("startMCPServerOAuth", () => {
       redirect_mode: "paste",
       redirect_uri: "http://127.0.0.1:53682/callback",
     })
+    // An unknown mode is refused, not treated as web.
     expect(
-      StartMCPServerOAuthResponseSchema.parse({
+      StartMCPServerOAuthResponseSchema.safeParse({
         authorization_url: "x",
         redirect_mode: "something-new",
-      }).redirect_mode
-    ).toBe("web")
+      }).success
+    ).toBe(false)
+    // A relay mode without the address to listen on or paste is refused.
+    for (const mode of ["loopback", "paste"])
+      for (const redirect_uri of [undefined, ""])
+        expect(
+          StartMCPServerOAuthResponseSchema.safeParse({
+            authorization_url: "x",
+            redirect_mode: mode,
+            redirect_uri,
+          }).success
+        ).toBe(false)
   })
 })
 

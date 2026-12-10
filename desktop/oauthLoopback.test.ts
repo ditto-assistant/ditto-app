@@ -1,6 +1,7 @@
 import http from "node:http"
 import { describe, expect, it } from "vitest"
 import {
+  expectOAuthLoopbackState,
   oauthLoopbackAPIBase,
   oauthLoopbackLocation,
   startOAuthLoopback,
@@ -71,6 +72,11 @@ describe("startOAuthLoopback", () => {
     })
     if (!started.ok) throw new Error(started.error)
     expect((await get(started.port, "/other")).status).toBe(404)
+    // Not armed yet: even the right shape is refused.
+    expect((await get(started.port, "/callback?code=c&state=s")).status).toBe(
+      404
+    )
+    expect(expectOAuthLoopbackState(started.port, "s")).toBe(true)
     const res = await get(started.port, "/callback?code=c&state=s")
     expect(res.status).toBe(302)
     expect(res.location).toBe(
@@ -80,6 +86,38 @@ describe("startOAuthLoopback", () => {
     await expect(
       get(started.port, "/callback?code=c&state=s")
     ).rejects.toThrow()
+  })
+
+  it("refuses forged and malformed callbacks without stopping", async () => {
+    const started = await startOAuthLoopback("https://api.example.test", {
+      preferredPort: 0,
+    })
+    if (!started.ok) throw new Error(started.error)
+    expect(expectOAuthLoopbackState(started.port, "real")).toBe(true)
+    for (const path of [
+      "/callback?code=evil&state=forged",
+      "/callback?code=evil",
+      "/callback?error=access_denied",
+    ])
+      expect((await get(started.port, path)).status).toBe(404)
+    expect((await get(started.port, "//[")).status).toBe(400)
+    const res = await get(started.port, "/callback?code=c&state=real")
+    expect(res.status).toBe(302)
+    expect(res.location).toBe(
+      "https://api.example.test/api/v2/mcp/oauth/callback?code=c&state=real"
+    )
+  })
+
+  it("arms only a running relay with a usable state", async () => {
+    expect(expectOAuthLoopbackState(1, "s")).toBe(false)
+    const started = await startOAuthLoopback("https://api.example.test", {
+      preferredPort: 0,
+    })
+    if (!started.ok) throw new Error(started.error)
+    expect(expectOAuthLoopbackState(started.port, "")).toBe(false)
+    expect(expectOAuthLoopbackState(started.port, "x".repeat(513))).toBe(false)
+    expect(expectOAuthLoopbackState(started.port, 7)).toBe(false)
+    stopOAuthLoopback(started.port)
   })
 
   it("can be stopped before anything arrives", async () => {

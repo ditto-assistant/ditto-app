@@ -107,7 +107,11 @@ import {
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
-import { startOAuthLoopback, stopOAuthLoopback } from "./oauthLoopback"
+import {
+  expectOAuthLoopbackState,
+  startOAuthLoopback,
+  stopOAuthLoopback,
+} from "./oauthLoopback"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
@@ -1739,6 +1743,16 @@ ipcMain.handle(
   async (event, apiBase: unknown) => {
     if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
     return startOAuthLoopback(apiBase)
+  }
+)
+
+ipcMain.handle(
+  "desktop:oauth-loopback-expect",
+  (event, port: unknown, state: unknown) => {
+    if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+    return expectOAuthLoopbackState(port, state)
+      ? { ok: true }
+      : { error: "No relay for that port", ok: false }
   }
 )
 

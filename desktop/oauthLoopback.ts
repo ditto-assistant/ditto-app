@@ -9,7 +9,10 @@ import type { AddressInfo } from "node:net"
  * (Backroom flags, per connector), the authorization server sends the browser
  * to http://127.0.0.1:<port>/callback. This one-shot listener answers that
  * request with a redirect to Ditto's normal callback, carrying the
- * authorization response unchanged. The backend still validates the state and
+ * authorization response unchanged. It relays only a /callback whose `state`
+ * is the one the renderer armed it with (expectOAuthLoopbackState) once the
+ * backend answered; anything else gets a 404 and the relay keeps waiting, so
+ * a forged local request cannot use it up. The backend still validates the state and
  * issuer and exchanges the code; this process never reads the code.
  */
 
@@ -59,7 +62,11 @@ interface Relay {
   server: http.Server
   timer: NodeJS.Timeout
   onStop?: () => void
+  /** The flow's OAuth state; until set, every /callback is refused. */
+  expectedState?: string
 }
+
+const MAX_STATE_LENGTH = 512
 
 const relays = new Map<number, Relay>()
 
@@ -71,7 +78,11 @@ function listen(server: http.Server, port: number): Promise<number> {
     }
     const onListening = () => {
       server.off("error", onError)
-      resolve((server.address() as AddressInfo).port)
+      const bound = (server.address() as AddressInfo).port
+      // A listening server with no error listener crashes the process on a
+      // later socket error; stop the relay instead.
+      server.on("error", () => stopOAuthLoopback(bound))
+      resolve(bound)
     }
     server.once("error", onError)
     server.once("listening", onListening)
@@ -88,6 +99,22 @@ export function stopOAuthLoopback(port: unknown): void {
   clearTimeout(relay.timer)
   relay.server.close(() => relay.onStop?.())
   relay.server.closeAllConnections()
+}
+
+/**
+ * Arms the relay on port with the flow's OAuth state, taken from the
+ * authorization URL the backend returned. Returns whether a relay took it.
+ */
+export function expectOAuthLoopbackState(
+  port: unknown,
+  state: unknown
+): boolean {
+  if (typeof port !== "number" || typeof state !== "string") return false
+  if (!state || state.length > MAX_STATE_LENGTH) return false
+  const relay = relays.get(port)
+  if (!relay) return false
+  relay.expectedState = state
+  return true
 }
 
 /**
@@ -108,8 +135,21 @@ export async function startOAuthLoopback(
   if (!apiOrigin) return { ok: false, error: "Invalid API base" }
   let port = 0
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1")
-    if (req.method !== "GET" || url.pathname !== "/callback") {
+    let url: URL
+    try {
+      url = new URL(req.url ?? "/", "http://127.0.0.1")
+    } catch {
+      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
+      res.end("Bad request")
+      return
+    }
+    const expected = relays.get(port)?.expectedState
+    if (
+      req.method !== "GET" ||
+      url.pathname !== "/callback" ||
+      !expected ||
+      url.searchParams.get("state") !== expected
+    ) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" })
       res.end("Not found")
       return

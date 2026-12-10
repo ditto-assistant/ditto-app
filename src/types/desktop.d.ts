@@ -14,6 +14,14 @@ export interface DittoDesktopOAuthLoopbackAPI {
   start(
     apiBase: string
   ): Promise<{ ok: true; port: number } | { error: string; ok: false }>
+  /**
+   * Arms the relay with the flow's OAuth state; it relays only a callback
+   * carrying it. Absent on desktop builds older than the state check.
+   */
+  expect?(
+    port: number,
+    state: string
+  ): Promise<{ ok: true } | { error: string; ok: false }>
   stop(port: number): Promise<unknown>
 }
 

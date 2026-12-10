@@ -28,18 +28,67 @@ export interface MCPOAuthPasteRequest {
   companyId?: string
 }
 
+// The authorization URL may be opened in this same tab, and a full page load
+// on return would lose an in-memory request: keep it in sessionStorage (this
+// tab only) for as long as the backend's sign-in state lives.
+const PASTE_REQUEST_KEY = "ditto.mcpOAuthPasteRequest"
+export const MCP_OAUTH_PASTE_TTL_MS = 10 * 60 * 1000
+
+function readStoredPasteRequest(): MCPOAuthPasteRequest | undefined {
+  try {
+    const raw = sessionStorage.getItem(PASTE_REQUEST_KEY)
+    if (!raw) return undefined
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== "object" || parsed === null) return undefined
+    const stored = parsed as Record<string, unknown>
+    if (
+      typeof stored.redirectURI !== "string" ||
+      typeof stored.savedAt !== "number" ||
+      Date.now() - stored.savedAt > MCP_OAUTH_PASTE_TTL_MS
+    ) {
+      sessionStorage.removeItem(PASTE_REQUEST_KEY)
+      return undefined
+    }
+    return {
+      redirectURI: stored.redirectURI,
+      companyId:
+        typeof stored.companyId === "string" ? stored.companyId : undefined,
+    }
+  } catch {
+    return undefined
+  }
+}
+
 const [pasteRequest, setPasteRequest] = createSignal<
   MCPOAuthPasteRequest | undefined
->()
+>(readStoredPasteRequest())
 
 export { pasteRequest as mcpOAuthPasteRequest }
 
 export function openMCPOAuthPaste(request: MCPOAuthPasteRequest): void {
+  try {
+    sessionStorage.setItem(
+      PASTE_REQUEST_KEY,
+      JSON.stringify({ ...request, savedAt: Date.now() })
+    )
+  } catch {
+    // The in-memory dialog still works without storage.
+  }
   setPasteRequest(request)
 }
 
 export function closeMCPOAuthPaste(): void {
   setPasteRequest(undefined)
+  try {
+    sessionStorage.removeItem(PASTE_REQUEST_KEY)
+  } catch {
+    // Nothing stored, or storage unavailable.
+  }
+}
+
+/** Re-reads a stored paste request (on module load, and for tests). */
+export function restoreMCPOAuthPaste(): void {
+  setPasteRequest(readStoredPasteRequest())
 }
 
 /** Starts a desktop relay, or returns undefined where none can run. */
@@ -54,6 +103,35 @@ async function offerLoopbackPort(): Promise<number | undefined> {
     return started.ok ? started.port : undefined
   } catch {
     return undefined
+  }
+}
+
+/** The OAuth state in an authorization URL, if it has one. */
+function authorizationState(authorizationURL: string): string | undefined {
+  try {
+    return new URL(authorizationURL).searchParams.get("state") || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Arms the desktop relay with the flow's state so it relays only that
+ * callback. A desktop build without the check (no expect) relays as before.
+ */
+async function armLoopbackPort(
+  port: number,
+  authorizationURL: string
+): Promise<boolean> {
+  const relay = window.dittoDesktop?.oauthLoopback
+  if (!relay?.expect) return true
+  const state = authorizationState(authorizationURL)
+  if (!state) return false
+  try {
+    const armed = await relay.expect(port, state)
+    return armed.ok
+  } catch {
+    return false
   }
 }
 
@@ -80,8 +158,19 @@ export async function startMCPServerOAuthWithRelay(
     releaseLoopbackPort(port)
     throw error
   }
-  if (result.err || !result.ok || result.ok.redirect_mode !== "loopback")
+  if (result.err || !result.ok || result.ok.redirect_mode !== "loopback") {
     releaseLoopbackPort(port)
+  } else if (
+    port !== undefined &&
+    !(await armLoopbackPort(port, result.ok.authorization_url))
+  ) {
+    // The relay would refuse every callback: say so now rather than leave the
+    // person waiting on a sign-in that cannot finish.
+    releaseLoopbackPort(port)
+    return {
+      err: new Error("Couldn't prepare this device to finish signing in"),
+    }
+  }
   if (result.ok?.redirect_mode === "paste" && result.ok.redirect_uri)
     openMCPOAuthPaste({
       redirectURI: result.ok.redirect_uri,
