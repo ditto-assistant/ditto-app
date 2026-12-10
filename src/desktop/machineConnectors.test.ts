@@ -64,4 +64,20 @@ describe("machine connector grants mirror", () => {
       "discord",
     ])
   })
+
+  it("marks the mirror unconfirmed when no read can start", async () => {
+    const channels: Record<string, unknown> = {
+      connectorGrantsList: vi.fn().mockResolvedValue({
+        enabled: true,
+        grants: { "account-a": ["discord"] },
+      }),
+    }
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = { channels }
+    const mod = await import("./machineConnectors")
+    await mod.refreshMachineConnectorGrants(["account-a"])
+    expect(mod.machineConnectorGrantsFresh()).toBe(true)
+    delete channels.connectorGrantsList
+    expect(await mod.refreshMachineConnectorGrants(["account-a"])).toBeNull()
+    expect(mod.machineConnectorGrantsFresh()).toBe(false)
+  })
 })

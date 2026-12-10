@@ -88,7 +88,13 @@ export async function refreshMachineConnectorGrants(
   const next = [...new Set(uids.filter(Boolean))].slice(0, 64)
   // While auth is still restoring, an empty account set says nothing: keep
   // the last answer rather than treating every account as ungranted.
-  if (next.length === 0 || typeof list !== "function") return null
+  if (next.length === 0) return null
+  if (typeof list !== "function") {
+    // No read can confirm the mirror: invalidate in-flight reads and say so.
+    refreshGeneration++
+    setMachineConnectorGrantsFresh(false)
+    return null
+  }
   // Matches MAX_LISTED_ACCOUNTS in the desktop shell.
   lastUids = next
   const generation = ++refreshGeneration

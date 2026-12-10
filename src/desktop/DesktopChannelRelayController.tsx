@@ -170,6 +170,9 @@ export default function DesktopChannelRelayController() {
         // the shell. If it cannot answer, fall back to the legacy unlink;
         // the shell still enforces grants on every relay request.
         void readMachineConnectorGrants([uid]).then((state) => {
+          // Back to this account while the read ran: its new effect owns
+          // the relay now.
+          if (untrack(() => auth.user()?.uid) === uid) return
           if (!state || !keepsGrants(state)) unlink()
         })
       }

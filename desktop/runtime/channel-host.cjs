@@ -343,6 +343,9 @@ class ChannelRuntime {
     this.access = connectorAccess
     // service -> uid of the Ditto account that started the current sign-in.
     this.pendingLoginUid = new Map()
+    // Services whose login call is queued behind other operations or still
+    // running: the connector may not report a pending sign-in yet.
+    this.loginInFlight = new Set()
     this.relayOptions = { allowLocal, localHarness, localHarnessPolicy }
     this.extraRelays = new Map()
     this.renderEmit = emit
@@ -483,15 +486,20 @@ class ChannelRuntime {
    */
   async loginAs(uid, service, args) {
     const current = await this.livePendingOwner(service)
-    if (current && current !== uid)
+    // Re-read after the await: another account may have claimed it meanwhile.
+    const owner = current ?? this.pendingLoginUid.get(service)
+    if (owner && owner !== uid)
       throw new Error("Another Ditto account is signing in to this chat app.")
     this.pendingLoginUid.set(service, uid)
+    this.loginInFlight.add(service)
     try {
       return await this.call("login", service, ...args)
     } catch (error) {
       if (this.pendingLoginUid.get(service) === uid)
         this.pendingLoginUid.delete(service)
       throw error
+    } finally {
+      this.loginInFlight.delete(service)
     }
   }
   /**
@@ -504,6 +512,8 @@ class ChannelRuntime {
   async livePendingOwner(service) {
     const owner = this.pendingLoginUid.get(service)
     if (!owner) return undefined
+    // A queued or running login call owns its claim whatever status says.
+    if (this.loginInFlight.has(service)) return owner
     let pending = true
     try {
       const status = await this.call("status", service)
@@ -511,7 +521,7 @@ class ChannelRuntime {
     } catch {
       // Unknown: keep the claim rather than guess.
     }
-    if (pending) return owner
+    if (pending || this.loginInFlight.has(service)) return owner
     if (this.pendingLoginUid.get(service) === owner)
       this.pendingLoginUid.delete(service)
     return undefined

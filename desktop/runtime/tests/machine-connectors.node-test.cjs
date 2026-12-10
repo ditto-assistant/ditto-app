@@ -480,3 +480,40 @@ test("a sign-in that ended without a terminal event no longer blocks other accou
   host.forwardEmit({ service: "googlemessages", event: "login.completed" })
   assert.equal(access.isGranted("googlemessages", ACCOUNT_B), false, "the stale owner is not granted")
 })
+
+test("a login still queued or running keeps its claim even if status says idle", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  let releaseLogin
+  gm.startLogin = () =>
+    new Promise((resolve) => {
+      // The sidecar has not reached the sign-in yet: status still idle.
+      releaseLogin = () => {
+        gm.state.loginPending = true
+        resolve({ loginPending: true })
+      }
+    })
+  access.state.active = ACCOUNT_B
+  const bLogin = host.callAs(ACCOUNT_B, "login", "googlemessages")
+  await new Promise((resolve) => setImmediate(resolve))
+  access.state.active = ACCOUNT_A
+  await assert.rejects(host.callAs(ACCOUNT_A, "login", "googlemessages"), /Another Ditto account/)
+  releaseLogin()
+  await bLogin
+  host.forwardEmit({ service: "googlemessages", event: "login.completed" })
+  assert.equal(access.isGranted("googlemessages", ACCOUNT_B), true)
+})
+
+test("two accounts starting a sign-in at once: exactly one owns it", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.grant("googlemessages", ACCOUNT_B)
+  const results = await Promise.allSettled([
+    host.callAs(ACCOUNT_A, "login", "googlemessages"),
+    host.callAs(ACCOUNT_B, "login", "googlemessages"),
+  ])
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1)
+  assert.match(results.find((r) => r.status === "rejected").reason.message, /Another Ditto account/)
+})

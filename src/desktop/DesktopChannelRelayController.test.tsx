@@ -240,6 +240,28 @@ describe("DesktopChannelRelayController", () => {
       view.unmount()
     })
 
+    it("does not unlink an account that became active again while the shell answered", async () => {
+      let answer!: (value: unknown) => void
+      const { unlink } = setup(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve
+          })
+      )
+      const owner = { uid: "owner-1", getIdToken: async () => "token-1" }
+      setUser(owner)
+      const view = render(() => <DesktopChannelRelayController />)
+      await settle()
+      setUser(null)
+      await settle()
+      setUser(owner)
+      await settle()
+      answer({ enabled: true, grants: {} })
+      await settle()
+      expect(unlink).not.toHaveBeenCalled()
+      view.unmount()
+    })
+
     it("falls back to unlinking when the shell cannot answer", async () => {
       const { unlink } = setup(async () => {
         throw new Error("shell busy")
