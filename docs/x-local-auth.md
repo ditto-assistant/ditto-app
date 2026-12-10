@@ -56,8 +56,10 @@ Electron Main Process (desktop/xLocalAuth.ts + desktop/xLocalSignIn.ts)
   │     Fallback: isolated in-memory Electron BrowserWindow (allowXSignIn allowlist, zero permissions)
   ├─ 3. Watch cookies strictly for `auth_token` + `ct0` on `x.com` (`desktop/xLocalCookies.ts`)
   ├─ 4. Immediately close and wipe the temporary browser/partition
-  ├─ 5. Verify connected `@handle` directly against `https://x.com/i/api/1.1/account/verify_credentials.json`
-  │     (strict X-only HTTPS host allowlist; falls back to `twid` user ID if needed)
+  ├─ 5. Resolve the connected `@handle` from x.com's GraphQL `viewerQuery`, then the REST 1.1
+  │     account routes (all answer 404 as of 2026-12-10); if every lookup fails without X
+  │     rejecting the session, connect under the numeric `twid` cookie id
+  │     (strict X-only HTTPS host allowlist)
   ├─ 6. Seal `{ cookies }` + metadata + policy in `XLocalVault` (safeStorage)
   └─ 7. Return sanitized `XLocalConnectionStatus` (NO cookies) to Renderer
 ```
