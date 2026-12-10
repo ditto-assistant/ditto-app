@@ -23,7 +23,6 @@ import {
   SpacePrivacySettingsSchema,
   SpaceSharedMCPServerListSchema,
   SpaceSharedMCPToolsResponseSchema,
-  StoreAppsResponseSchema,
   updateGraphKeyTools,
   updateSpacePrivacySettings,
 } from "@/api/appStore"
@@ -31,16 +30,6 @@ import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-// The public app-store catalog (approved, listed apps).
-export function useStoreApps() {
-  return useDittoQuery({
-    queryKey: "storeApps",
-    url: "/api/v5/apps",
-    schema: StoreAppsResponseSchema,
-    staleTime: 60 * 1000,
-  })
-}
 
 // Tryout invites addressed to the current user (with requesting admin email).
 export function useMyAppInvites() {

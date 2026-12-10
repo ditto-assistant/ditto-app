@@ -161,13 +161,6 @@ const setMainSurface = (value: string): void => {
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
-// The menu reaches useAuth/useUser through its preference hook; the shell
-// tests only care that the header renders it.
-vi.mock("@/components/shell/ChatsSidebarMenu", () => ({
-  ChatsSidebarMenu: () => <button aria-label="Chats sidebar options" />,
-  default: () => <button aria-label="Chats sidebar options" />,
-}))
-
 vi.mock("@/lib/hotkeys", () => ({
   createHotkey: mocks.createHotkey,
 }))
@@ -320,20 +313,6 @@ vi.mock("@/components/shell/ContextRightPane", () => ({
   ),
 }))
 
-vi.mock("@/components/shell/SettingsButton", () => ({
-  default: (props: { onNavigate?: () => void }) => (
-    <button
-      type="button"
-      onClick={() => {
-        mocks.openSettings()
-        props.onNavigate?.()
-      }}
-    >
-      Settings control
-    </button>
-  ),
-}))
-
 vi.mock("@/components/shell/SidebarContext", () => ({
   default: (props: { forceDestination?: "chats"; forceSettings?: boolean }) => (
     <section
@@ -413,16 +392,6 @@ vi.mock("@/components/shell/WorkspaceStrip", () => ({
 
 vi.mock("@/components/modals/Settings/Settings", () => ({
   SettingsSurfaceContent: () => <div>Account settings detail</div>,
-}))
-
-vi.mock("@/components/shell/ThreadList", () => ({
-  default: (props: { onNavigate?: () => void }) => (
-    <section aria-label="Chats">
-      <button type="button" onClick={props.onNavigate}>
-        Saved chat
-      </button>
-    </section>
-  ),
 }))
 
 vi.mock("@/components/shell/ChatContactsSidebar", () => ({

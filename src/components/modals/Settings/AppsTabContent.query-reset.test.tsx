@@ -109,15 +109,6 @@ vi.mock("@/components/apps/useOfficialMcpApps", async () => {
     }),
   }
 })
-vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/AppDataSharing", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/CrossAppInterop", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
   GitHubLinkedAccounts: () => null,
 }))
@@ -211,7 +202,6 @@ vi.mock("@/hooks/useAppStore", () => ({
     error: null,
   }),
   useAcceptAppInvite: () => ({ isPending: false, mutate: vi.fn() }),
-  useStoreApps: () => ({ isSuccess: true, data: { apps: [] }, error: null }),
 }))
 vi.mock("@/hooks/useCodeModePreference", () => ({
   useCodeModePreference: () => ({

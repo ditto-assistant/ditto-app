@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   Archive,
   AtSign,
@@ -12,17 +11,7 @@ import {
   Trash2,
   User,
 } from "@/components/shell/AppIcons"
-import { toast } from "@/lib/toast"
 import type { Component } from "solid-js"
-import {
-  AppGrantsResponseSchema,
-  approveAppGrants,
-  declineAppGrants,
-  revokeAppGrants,
-} from "@/api/appGrants"
-import { useAuth } from "@/hooks/useAuth"
-import { msg, useT } from "@/i18n"
-import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export {
   scopeLabel,
@@ -60,57 +49,4 @@ export function scopeIcon(scope: string): Component<DittoAppIconProps> {
     default:
       return Shield
   }
-}
-
-export function useAppGrants() {
-  return useDittoQuery({
-    // Array form to match the mutations' invalidateQueries(["appGrants"]). It is
-    // functionally identical (useDittoQuery wraps a string key and appends userId
-    // either way, so the prefix match already worked) — this is for consistency.
-    queryKey: ["appGrants"],
-    url: "/api/v5/app-grants",
-    schema: AppGrantsResponseSchema,
-    staleTime: 30 * 1000,
-  })
-}
-
-function useAppGrantMutation(
-  fn: (
-    appID: string,
-    scopes: string[]
-  ) => Promise<{ ok?: unknown; err?: unknown }>,
-  successMsg: string
-) {
-  const t = useT()
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  return useMutation(() => ({
-    mutationFn: async (input: { appID: string; scopes?: string[] }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await fn(input.appID, input.scopes ?? [])
-      if (result.err || !result.ok) {
-        throw result.err ?? new Error("Request failed")
-      }
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["appGrants"] })
-      toast.success(t(successMsg))
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || t(msg("Request failed")))
-    },
-  }))
-}
-
-export function useApproveAppGrants() {
-  return useAppGrantMutation(approveAppGrants, msg("Access approved"))
-}
-
-export function useDeclineAppGrants() {
-  return useAppGrantMutation(declineAppGrants, msg("Request declined"))
-}
-
-export function useRevokeAppGrants() {
-  return useAppGrantMutation(revokeAppGrants, msg("Access revoked"))
 }
