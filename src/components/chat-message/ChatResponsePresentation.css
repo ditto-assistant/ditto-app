@@ -28,6 +28,19 @@ html:not(.dark) .chat-assistant-who {
   animation: chat-typing-dot 1s ease-in-out infinite;
 }
 
+/* FB-116: the same dots, inline in a one-line folded agent row. */
+.chat-typing-dots.chat-typing-dots-inline {
+  display: inline-flex;
+  gap: 3px;
+  height: auto;
+  padding: 0;
+}
+
+.chat-typing-dots.chat-typing-dots-inline > span {
+  width: 4px;
+  height: 4px;
+}
+
 .chat-typing-dots > span:nth-child(2) {
   animation-delay: 0.15s;
 }

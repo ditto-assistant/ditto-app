@@ -4,6 +4,8 @@ import type { JSX } from "@solidjs/web"
 import { Bot, ChevronRight } from "@/components/shell/AppIcons"
 import { msg, T, useT, Var } from "@/i18n"
 
+import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
+
 /**
  * Compact collapsed preview with an inline expand control for a cross-agent
  * mention handoff reply (for example, Main Agent replying inside another
@@ -33,12 +35,13 @@ export function CrossAgentReplyPreview(props: {
   const actionLabel = () =>
     props.expanded ? t(msg("Collapse")) : t(msg("Expand"))
   const ariaLabel = () => {
-    const base = props.triggeredByAgentName
+    const who = props.triggeredByAgentName
       ? t(msg("{{agent}}, mentioned by {{by}}"), {
           agent: props.agentName,
           by: props.triggeredByAgentName,
         })
       : props.agentName
+    const base = props.live ? `${who}. ${t(msg("Ditto is replying"))}` : who
     const verb = props.expanded
       ? t(msg("Collapse message from {{agent}}"), { agent: props.agentName })
       : t(msg("Expand message from {{agent}}"), { agent: props.agentName })
@@ -79,9 +82,7 @@ export function CrossAgentReplyPreview(props: {
             )}
           </Show>
           <Show when={props.live}>
-            <span class="agent-activity-note-live" aria-hidden="true">
-              <T>replying…</T>
-            </span>
+            <AgentReplyingIndicator />
           </Show>
           <span class="cross-agent-reply-action" aria-hidden="true">
             <span>{actionLabel()}</span>
