@@ -415,7 +415,11 @@ export function useConnectorSurfaceDecision(
         messageCount: flattenConnectorPages(cached?.pages).length,
         nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
       })
-      if (value === "pending" && previous?.scope === scope) return previous
+      if (
+        previous?.scope === scope &&
+        (value === "pending" || value === previous.value)
+      )
+        return previous
       return { scope, value }
     }
   )

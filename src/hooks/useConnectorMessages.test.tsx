@@ -1171,7 +1171,9 @@ describe("connector message list is derived once per change", () => {
     await reset
     flush()
     expect(result()).toBe("native")
-    expect(seen).not.toContain("pending")
+    // Neither the reset nor the refill changed the answer, so nothing that
+    // branches on it re-ran.
+    expect(seen).toEqual([])
   })
 
   it("still adopts an authoritative answer after a reset", async () => {
