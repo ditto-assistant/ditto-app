@@ -264,6 +264,39 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     return handle || currentHandle() ? validateDittoHandle(handle, t) : ""
   })
   const handleMessage = () => handleError() || handleValidation()
+  // What a save would write, judged against the saved profile with the same
+  // rules saveProfile applies. An auth display name that prefills an empty
+  // backend name counts, because saving persists it.
+  const pendingChanges = createMemo(() => {
+    const saved = baseline()
+    return {
+      name:
+        profileForm.firstName.trim() !== (saved.firstName ?? "").trim() ||
+        profileForm.lastName.trim() !== (saved.lastName ?? "").trim(),
+      handle: profileForm.handle.trim() !== currentHandle(),
+      details:
+        profileForm.profileDescription !== saved.profileDescription ||
+        !profileLinksEqual(profileForm.profileLinks, saved.profileLinks),
+    }
+  })
+  const canSave = () => {
+    const changes = pendingChanges()
+    return changes.name || changes.handle || changes.details
+  }
+  // Whether the fields differ from what a reset would put back: the saved
+  // profile as the form first showed it.
+  const canReset = createMemo(() => {
+    const saved = baseline()
+    return (
+      profileForm.firstName.trim() !==
+        displayFirstName(saved, props.authDisplayName).trim() ||
+      profileForm.lastName.trim() !==
+        displayLastName(saved, props.authDisplayName).trim() ||
+      profileForm.handle.trim() !== currentHandle() ||
+      profileForm.profileDescription !== saved.profileDescription ||
+      !profileLinksEqual(profileForm.profileLinks, saved.profileLinks)
+    )
+  })
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
@@ -315,13 +348,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
 
-    const nameChanged =
-      firstName !== (baseline().firstName ?? "").trim() ||
-      lastName !== (baseline().lastName ?? "").trim()
-    const handleChanged = handle !== currentHandle()
-    const profileDetailsChanged =
-      profileDescription !== baseline().profileDescription ||
-      !profileLinksEqual(profileLinks, baseline().profileLinks)
+    const {
+      name: nameChanged,
+      handle: handleChanged,
+      details: profileDetailsChanged,
+    } = pendingChanges()
 
     setPending(true)
     try {
@@ -639,7 +670,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       </div>
 
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={pending()}>
+        <Button type="submit" size="sm" disabled={pending() || !canSave()}>
           <Show
             when={pending()}
             fallback={
@@ -657,7 +688,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           type="button"
           variant="outline"
           size="sm"
-          disabled={pending()}
+          disabled={pending() || (!!props.embedded && !canReset())}
           onClick={props.onCancel}
         >
           <X class="h-4 w-4" />
