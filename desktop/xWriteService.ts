@@ -805,8 +805,10 @@ export class XWriteService {
     auth: { readonly userApproved: boolean; readonly presenceReason: string },
     secretsToRedact: readonly string[]
   ): Promise<unknown> {
+    let sentUrl = ""
     const send = () => {
       const url = this.operationIds.url(name)
+      sentUrl = url
       return this.requestJson(
         url,
         {
@@ -826,9 +828,14 @@ export class XWriteService {
       if (!(err instanceof XWriteServiceError) || err.httpStatus !== 404) {
         throw err
       }
-      let changed: boolean
+      // Another write may already have rotated this id while ours was in
+      // flight: retry with it without another bundle walk.
+      if (this.operationIds.url(name) !== sentUrl) {
+        this.logError(`X ${name} id rotated; retrying with x.com's current id`)
+        return send()
+      }
       try {
-        changed = await this.operationIds.refresh(name)
+        await this.operationIds.refresh(name)
       } catch {
         this.logError(`X ${name} id could not be re-read from x.com`)
         throw new XWriteServiceError(
@@ -837,7 +844,7 @@ export class XWriteService {
           true
         )
       }
-      if (!changed) throw err
+      if (this.operationIds.url(name) === sentUrl) throw err
       this.logError(`X ${name} id rotated; retrying with x.com's current id`)
       return send()
     }
