@@ -130,7 +130,11 @@ describe("agentHandoffFromApproval", () => {
     expect(
       agentHandoffFromApproval(
         applied(
-          { status: "completed", space_name: "Borealis team" },
+          {
+            status: "completed",
+            space_kg_id: "app_borealis_owner",
+            space_name: "Borealis team",
+          },
           { arguments: asked }
         )
       )?.spaceName
@@ -144,6 +148,20 @@ describe("agentHandoffFromApproval", () => {
         )
       )
     ).not.toHaveProperty("spaceName")
+    // A shared Space can be named "Personal": its graph id, not its name,
+    // says it is not the person's own, so the thread still names it.
+    expect(
+      agentHandoffFromApproval(
+        applied(
+          {
+            status: "completed",
+            space_kg_id: "app_shared_owner",
+            space_name: "Personal",
+          },
+          { arguments: asked }
+        )
+      )?.spaceName
+    ).toBe("Personal")
     // While sending there is no result yet, so the call's Space stands.
     expect(
       agentHandoffFromApproval(

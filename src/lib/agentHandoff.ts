@@ -15,9 +15,6 @@ import { z } from "zod"
 
 export const MESSAGE_AGENT_TOOL = "message_agent"
 
-/** The Space name the backend's result gives the person's own Space. */
-const PERSONAL_SPACE_NAME = "Personal"
-
 const nonEmpty = (value: unknown): string =>
   typeof value === "string" ? value.trim() : ""
 
@@ -30,6 +27,9 @@ const DirectAgentMessageResultSchema = z
     agent_id: z.string().nullish(),
     agent_name: z.string().nullish(),
     thread_id: z.string().nullish(),
+    // The resolved target's Space graph id; the backend omits it for the
+    // person's own Space (ReachableAgent.SpaceKGID is "" there).
+    space_kg_id: z.string().nullish(),
     space_name: z.string().nullish(),
     answer: z.string().nullish(),
   })
@@ -131,15 +131,17 @@ export function agentHandoffFromApproval(
     nonEmpty(result?.agent_name) || nonEmpty(args.agent_name) || ""
   if (!targetName) return null
 
-  // The Space the target actually lives in. The server's result names the
-  // resolved target's Space ("Personal" for the person's own, which the thread
-  // leaves unnamed); before it exists, the call arguments name a Space only
-  // outside the personal one (`space` is its graph id, empty for personal).
+  // The Space the target actually lives in, named only outside the person's
+  // own Space. Which Space that is comes from its graph id, never its name: a
+  // shared Space can be called "Personal" too. The server's result carries the
+  // resolved target's `space_kg_id`, omitted for the personal Space; before the
+  // result exists, the call arguments' `space` is the graph id, empty for
+  // personal.
   const resultSpaceName = nonEmpty(result?.space_name)
   const spaceName = resultSpaceName
-    ? resultSpaceName === PERSONAL_SPACE_NAME
-      ? ""
-      : resultSpaceName
+    ? nonEmpty(result?.space_kg_id)
+      ? resultSpaceName
+      : ""
     : nonEmpty(args.space)
       ? nonEmpty(args.space_name)
       : ""

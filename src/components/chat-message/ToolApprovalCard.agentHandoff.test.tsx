@@ -438,6 +438,96 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
   })
 
+  // Records whether the thread was ever drawn, including for a single frame
+  // between two assertions.
+  const watchThread = () => {
+    const seen = { opened: false }
+    const observer = new MutationObserver(() => {
+      if (thread()) seen.opened = true
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return { seen, stop: () => observer.disconnect() }
+  }
+
+  it("keeps the thread closed through the passkey retry, and for good when it fails", async () => {
+    // The row did not say a passkey was needed; Approve answers 428.
+    api.approve.mockResolvedValueOnce({
+      ok: undefined,
+      err: new DittoHTTPError(428, "HTTP 428", {
+        payload: { status: 428, code: "passkey_required" },
+      }),
+    })
+    // The person proves the passkey; the retry is then held open.
+    api.passkeyPrompt.mockResolvedValueOnce({ ok: "proof-1", err: undefined })
+    let settleRetry!: (value: unknown) => void
+    api.approve.mockReturnValueOnce(
+      new Promise((resolve) => (settleRetry = resolve))
+    )
+    api.get.mockResolvedValue(row("pending"))
+    renderCard()
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    const watch = watchThread()
+    fireEvent.click(approve)
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(2))
+    expect(api.approve.mock.calls[1]?.[1]).toMatchObject({
+      passkeyProof: "proof-1",
+    })
+    flush()
+    // The retry is out and the row still reads pending: nothing is sending.
+    expect(thread()).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
+    expect(document.body.textContent).not.toContain("sending…")
+
+    settleRetry({
+      ok: undefined,
+      err: new DittoHTTPError(500, "HTTP 500", {
+        payload: { status: 500, code: "internal" },
+      }),
+    })
+    await waitFor(() => expect(approve).toBeEnabled())
+    flush()
+    watch.stop()
+    expect(watch.seen.opened).toBe(false)
+    expect(thread()).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
+  })
+
+  it("keeps the thread closed while a failed approval's row is re-read", async () => {
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(500, "HTTP 500", {
+        payload: { status: 500, code: "internal" },
+      }),
+    })
+    api.get.mockResolvedValue(row("pending"))
+    renderCard()
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    // The re-read after the failure is held open.
+    let settleRefetch!: (value: unknown) => void
+    const refetchCalls = api.get.mock.calls.length
+    api.get.mockReturnValue(new Promise((resolve) => (settleRefetch = resolve)))
+    const watch = watchThread()
+    fireEvent.click(approve)
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(api.get.mock.calls.length).toBeGreaterThan(refetchCalls)
+    )
+    flush()
+    expect(thread()).toBeNull()
+    expect(document.body.textContent).not.toContain("sending…")
+
+    settleRefetch(row("pending"))
+    await waitFor(() => expect(approve).toBeEnabled())
+    flush()
+    watch.stop()
+    expect(watch.seen.opened).toBe(false)
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
+  })
+
   it("keeps the approval card when the person rejected the message", async () => {
     api.get.mockResolvedValue(row("rejected"))
     renderCard()

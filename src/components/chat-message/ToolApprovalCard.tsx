@@ -400,9 +400,11 @@ export const ToolApprovalCard: Component<{
   const [decidedHere, setDecidedHere] = createSignal(false)
   // A passkey proof is being asked for: the person is still approving.
   const [provingPasskey, setProvingPasskey] = createSignal(false)
-  // The first Approve request went out without a passkey proof and has not
-  // answered yet: the server may still ask for one (a passkey added after the
-  // card loaded), so the decision has not landed.
+  // An Approve sent without a passkey proof has not landed yet: the first
+  // request has not answered (the server may still ask for a passkey added
+  // after the card loaded), a passkey retry is still out, or a failed
+  // request's row is still being re-read. Cleared only once the decision has
+  // settled, never when a request merely answers.
   const [awaitingServerGate, setAwaitingServerGate] = createSignal(false)
   const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
@@ -472,6 +474,7 @@ export const ToolApprovalCard: Component<{
       setRefused(false)
       setDecidedHere(false)
       setProvingPasskey(false)
+      setAwaitingServerGate(false)
       setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
@@ -918,19 +921,22 @@ export const ToolApprovalCard: Component<{
 
     const prePresentation = emailPresentation()
     const gated = decision !== "reject" && !passkeyProof
+    // The gate stays closed until this decision settles below: a 428 leads to
+    // a passkey retry, and a failed request to a re-read of the row, and the
+    // thread must not open on either while the row still reads pending.
+    const releaseGate = () => {
+      if (gated && generation === decisionGeneration)
+        setAwaitingServerGate(false)
+    }
     if (gated) setAwaitingServerGate(true)
-    let response = await (
-      decision === "reject"
-        ? rejectToolApproval(id)
-        : approveToolApproval(id, {
-            always: decision === "always" && !passkeyProof,
-            edits: send.edits,
-            expectedSender: send.expectedSender,
-            passkeyProof,
-          })
-    ).finally(() => {
-      if (gated) setAwaitingServerGate(false)
-    })
+    let response = await (decision === "reject"
+      ? rejectToolApproval(id)
+      : approveToolApproval(id, {
+          always: decision === "always" && !passkeyProof,
+          edits: send.edits,
+          expectedSender: send.expectedSender,
+          passkeyProof,
+        }))
 
     // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
     // (e.g. a passkey was added after the card loaded), prompt for passkey
@@ -952,6 +958,7 @@ export const ToolApprovalCard: Component<{
                 msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
               )
         )
+        releaseGate()
         setDeciding(null)
         return
       }
@@ -968,6 +975,7 @@ export const ToolApprovalCard: Component<{
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
         setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        releaseGate()
         setDeciding(null)
         return
       }
@@ -1005,6 +1013,8 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
+      // The server answered with the decision it recorded: it has landed.
+      releaseGate()
       const downgradedFromAlways =
         decision === "always" && Boolean(passkeyProof)
       setAlwaysAllowed(decision === "always" && !passkeyProof)
@@ -1101,6 +1111,7 @@ export const ToolApprovalCard: Component<{
         setApprovedHere(true)
       }
     }
+    releaseGate()
     setDeciding(null)
   }
 
