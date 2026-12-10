@@ -310,12 +310,29 @@ export const DiscordBYOBPanel: Component<{
       ? toUserFacingError(connect.error, t)
       : null
 
+  // What Discord itself has saved as the bot's Interactions Endpoint URL,
+  // as the backend read it with the bot's token. Authoritative wherever the
+  // backend reports it: a flag one browser remembers is lost on every other
+  // device and after storage is cleared, and step 4 then came back for a bot
+  // whose URL Discord had saved long before.
+  const endpointReported = () => queryData(guilds)?.interactionsEndpoint
   const endpointSaved = () => {
+    const reported = endpointReported()
+    if (reported !== undefined) return reported === "ok"
     savedTick()
     return readEndpointSaved(appId())
   }
-  // Self-attested, so it can be taken back: "Show step 4 again" reopens it.
+  // Set once "I saved it" asked Discord and the answer was not yet "ok".
+  const [endpointChecked, setEndpointChecked] = createSignal(false)
+  // On a backend that reports the URL, "I saved it" asks Discord again; on
+  // an older one it is self-attested and can be taken back ("Show step 4
+  // again").
   const setEndpointSaved = (saved: boolean) => {
+    if (endpointReported() !== undefined) {
+      if (!saved || guilds.isFetching) return
+      void guilds.refetch().then(() => setEndpointChecked(true))
+      return
+    }
     writeEndpointSaved(appId(), saved)
     setSavedTick((n) => n + 1)
   }
@@ -579,14 +596,16 @@ export const DiscordBYOBPanel: Component<{
                     { bot: botLabel(), command: activeCommand() }
                   )}
                 </p>
-                <Button
-                  variant="link"
-                  size="sm"
-                  class="min-h-11 px-0"
-                  onClick={() => setEndpointSaved(false)}
-                >
-                  <T>Show step 4 again</T>
-                </Button>
+                <Show when={endpointReported() === undefined}>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    class="min-h-11 px-0"
+                    onClick={() => setEndpointSaved(false)}
+                  >
+                    <T>Show step 4 again</T>
+                  </Button>
+                </Show>
               </div>
             </div>
           </Show>
@@ -926,13 +945,50 @@ export const DiscordBYOBPanel: Component<{
                 <Button
                   variant="default"
                   size="sm"
-                  class="min-h-11 gap-2"
+                  class={cn(
+                    "min-h-11 gap-2",
+                    endpointReported() !== undefined &&
+                      guilds.isFetching &&
+                      PENDING
+                  )}
+                  aria-disabled={
+                    endpointReported() !== undefined && guilds.isFetching
+                      ? "true"
+                      : "false"
+                  }
                   onClick={() => setEndpointSaved(true)}
                 >
                   <Check class="h-4 w-4" aria-hidden="true" />
                   <T>I saved it</T>
                 </Button>
               </div>
+              <Show
+                when={
+                  endpointChecked() &&
+                  !guilds.isFetching &&
+                  endpointReported() !== undefined &&
+                  endpointReported() !== "ok"
+                }
+              >
+                <p
+                  role="status"
+                  class="text-sm"
+                  data-testid="discord-own-bot-endpoint-not-saved"
+                >
+                  {endpointReported() === "other" ? (
+                    <T>
+                      Discord has a different Interactions Endpoint URL saved
+                      for this bot. Replace it with the URL above and choose
+                      Save Changes.
+                    </T>
+                  ) : (
+                    <T>
+                      Discord doesn't have this URL saved yet. Paste it into
+                      Interactions Endpoint URL and choose Save Changes.
+                    </T>
+                  )}
+                </p>
+              </Show>
               <p class="text-xs text-muted-foreground">
                 <T>
                   If Discord says it can't verify the URL, check that you copied

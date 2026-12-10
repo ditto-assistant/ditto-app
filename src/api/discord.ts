@@ -38,6 +38,12 @@ export const DiscordBYOBGuildsSchema = z.object({
   commandName: z.string().optional(),
   /** A valid name from the bot's display name, offered, never applied. */
   suggestedCommandName: z.string().optional(),
+  /**
+   * Whether Discord has this backend's Interactions Endpoint URL saved for
+   * the bot, read from Discord on every request: "ok", "unset" or "other".
+   * Absent on a backend that predates it.
+   */
+  interactionsEndpoint: z.string().optional(),
 })
 export type DiscordBYOBGuilds = z.infer<typeof DiscordBYOBGuildsSchema>
 

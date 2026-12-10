@@ -332,6 +332,81 @@ describe("Discord own-bot setup", () => {
     expect(screen.getByTestId("discord-own-bot-endpoint")).toBeInTheDocument()
   })
 
+  describe("when the backend reports Discord's saved endpoint", () => {
+    const install = {
+      id: "i1",
+      provider: "discord",
+      teamId: guild.id,
+      teamName: guild.name,
+      status: "active",
+      createdAt: "",
+      botIdentity: "byob",
+      botApplicationId: APP,
+    }
+    const guildsWith = (interactionsEndpoint: string) => ({
+      ok: {
+        bot: "Northstar Bot",
+        inviteUrl: INVITE,
+        guilds: [guild],
+        interactionsEndpoint,
+      },
+    })
+
+    // The regression: a URL saved in Discord long ago, opened on a device
+    // that never pressed "I saved it", showed step 4 again.
+    it("is ready on a device that never confirmed it, without asking", async () => {
+      state.bots = [bot]
+      state.installs = [install]
+      api.guilds.mockResolvedValue(guildsWith("ok"))
+      mount()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Northstar Bot is ready")
+      expect(screen.queryByTestId("discord-own-bot-endpoint")).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: /Show step 4 again/ })
+      ).toBeNull()
+    })
+
+    it("asks Discord again on I saved it, and says why when it is not saved", async () => {
+      state.bots = [bot]
+      state.installs = [install]
+      // A stale self-attestation does not outrank Discord's answer.
+      localStorage.setItem(`ditto.discordOwnBot.endpointSaved.${APP}`, "1")
+      api.guilds.mockResolvedValue(guildsWith("unset"))
+      mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+        "Step 4 of 4"
+      )
+      const calls = api.guilds.mock.calls.length
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await vi.waitFor(() =>
+        expect(api.guilds.mock.calls.length).toBe(calls + 1)
+      )
+      expect(
+        await screen.findByTestId("discord-own-bot-endpoint-not-saved")
+      ).toHaveTextContent("doesn't have this URL saved yet")
+
+      api.guilds.mockResolvedValue(guildsWith("other"))
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await vi.waitFor(() =>
+        expect(
+          screen.getByTestId("discord-own-bot-endpoint-not-saved")
+        ).toHaveTextContent("different Interactions Endpoint URL")
+      )
+
+      api.guilds.mockResolvedValue(guildsWith("ok"))
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Northstar Bot is ready")
+    })
+  })
+
   it("does not count a server connected through the Ditto bot", async () => {
     state.bots = [bot]
     state.installs = [
