@@ -4,6 +4,7 @@ import {
   PINNED_X_GRAPHQL_OPERATION_IDS,
   resolveXGraphqlOperationIds,
   X_WEB_BUNDLE_BASE_URL,
+  X_RESOLUTION_REUSE_MS,
   X_WEB_LANDING_URL,
   XGraphqlOperationIds,
 } from "./xGraphqlOperations"
@@ -161,6 +162,56 @@ describe("x.com persisted GraphQL operation ids", () => {
         maxTotalBytes: 100,
       })
     ).rejects.toThrow(/exceeded 100 bytes/)
+  })
+
+  it("counts UTF-8 bytes, not UTF-16 units, toward the total budget", async () => {
+    // 40 three-byte characters: 40 string units but 120 bytes.
+    const wide = {
+      ...SITE,
+      [`${X_WEB_BUNDLE_BASE_URL}entry-client-logged-out-AbC123.js`]:
+        SITE[`${X_WEB_BUNDLE_BASE_URL}entry-client-logged-out-AbC123.js`] +
+        "\u20ac".repeat(40),
+    }
+    const entryUnits =
+      wide[`${X_WEB_BUNDLE_BASE_URL}entry-client-logged-out-AbC123.js`]!.length
+    await expect(
+      resolveXGraphqlOperationIds(["CreateRetweet"], {
+        fetchImpl: siteFetch(wide),
+        maxTotalBytes: entryUnits + 10,
+      })
+    ).rejects.toThrow(/exceeded .* bytes/)
+  })
+
+  it("stops the walk when x.com refuses a chunk (429/5xx), but skips a missing one", async () => {
+    for (const status of [403, 429, 503]) {
+      const fetchImpl = vi.fn(async (input: string) => {
+        if (input.endsWith("assets/Index_01.js")) {
+          return new Response("slow down", { status })
+        }
+        const body = SITE[input]
+        return body === undefined
+          ? new Response("missing", { status: 404 })
+          : new Response(body, { status: 200 })
+      })
+      await expect(
+        resolveXGraphqlOperationIds(["CreateRetweet"], { fetchImpl })
+      ).rejects.toThrow(new RegExp(`walk stopped.*HTTP ${status}`))
+      // Landing, entry, then the batch holding Index_01: no further chunks.
+      expect(fetchImpl.mock.calls.length).toBeLessThanOrEqual(4)
+    }
+  })
+
+  it("reuses a recent resolution instead of re-walking the bundle on repeated 404s", async () => {
+    let now = 1_000
+    const resolve = vi.fn(async () => ({ ...PINNED_X_GRAPHQL_OPERATION_IDS }))
+    const ids = new XGraphqlOperationIds({ resolve, now: () => now })
+    await expect(ids.refresh("CreateTweet")).resolves.toBe(false)
+    now += X_RESOLUTION_REUSE_MS - 1
+    await expect(ids.refresh("CreateTweet")).resolves.toBe(false)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    now += 2
+    await ids.refresh("CreateTweet")
+    expect(resolve).toHaveBeenCalledTimes(2)
   })
 
   it("starts from the pinned ids, refreshes single-flight, and reports whether an id changed", async () => {
