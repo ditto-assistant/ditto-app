@@ -38,8 +38,13 @@ import { toast } from "@/lib/toast"
 import {
   findOfficialMcpServer,
   forgetOfficialMcpRedirect,
+  hasOfficialMcpKey,
+  officialMcpAPIKey,
   type OfficialMcpApp,
   officialMcpAppStatus,
+  officialMcpDeclaresAPIKey,
+  officialMcpKeyConfig,
+  officialMcpKeyProblem,
   officialMcpServerRequest,
   officialMcpServers,
   pendingOfficialMcpRedirect,
@@ -62,7 +67,8 @@ export type OfficialMcpApps = {
   /**
    * Signs in: to `server` when given, else to the app's existing server, else
    * to a new one. Pass `popup` when the click that asked for it opened a
-   * window already (a notification's, say).
+   * window already (a notification's, say). An API-key app has no sign-in:
+   * this opens its manager asking for the key instead.
    */
   connect: (
     app: OfficialMcpApp,
@@ -80,6 +86,18 @@ export type OfficialMcpApps = {
   /** The entries are not known yet: the server list has not loaded. */
   isPending: Accessor<boolean>
   retry: () => void
+  /**
+   * The manager of this API-key app is asking for a key: for a new
+   * connection, or to replace the key of an existing one.
+   */
+  keyEntry: (app: OfficialMcpApp) => { replacing: boolean } | undefined
+  /**
+   * Saves a pasted key on the connection the key entry is for (a new server
+   * when there is none) and connects it. Resolves whether it was saved. The
+   * key is used for this request only: never stored, logged or tracked.
+   */
+  submitKey: (app: OfficialMcpApp, key: string) => Promise<boolean>
+  closeKeyEntry: () => void
   /** The app whose bundled skills are being reviewed, if any. */
   skillsReview: Accessor<OfficialMcpApp | undefined>
   closeSkillsReview: () => void
@@ -133,6 +151,12 @@ export function useOfficialMcpApps(options: {
   // missing list only hides the offer; connecting never waits on it.
   const plugins = usePluginList(() => ACCOUNT_PLUGIN_SCOPE)
   const [skillsReview, setSkillsReview] = createSignal<OfficialMcpApp>()
+  // Which API-key app's manager is asking for a key, and for which of its
+  // servers (none: a new connection). Never the key itself.
+  const [keyEntry, setKeyEntry] = createSignal<{
+    appId: string
+    serverId?: string
+  }>()
   const stops = new Map<string, () => void>()
   onCleanup(() => {
     for (const stop of stops.values()) stop()
@@ -175,7 +199,8 @@ export function useOfficialMcpApps(options: {
       refresh: () => void serversQuery.refetch(),
       isComplete: () =>
         officialMcpAppStatus(
-          servers().find((server) => server.id === serverId)
+          servers().find((server) => server.id === serverId),
+          app
         ) === "connected",
       onComplete: () => {
         stops.delete(app.id)
@@ -197,7 +222,7 @@ export function useOfficialMcpApps(options: {
       const app = catalog().find((each) => each.id === redirectedSlug)
       if (!app) return { app: undefined, connected: false }
       const connected =
-        officialMcpAppStatus(findOfficialMcpServer(app, servers())) ===
+        officialMcpAppStatus(findOfficialMcpServer(app, servers()), app) ===
         "connected"
       return { app, connected }
     },
@@ -221,6 +246,21 @@ export function useOfficialMcpApps(options: {
       return
     }
     const existing = request.server ?? findOfficialMcpServer(app, servers())
+    // A connector that declares API-key sign-in but whose key description
+    // could not be read can be neither signed in to nor given a key here.
+    if (officialMcpDeclaresAPIKey(app) && !officialMcpAPIKey(app)) {
+      request.popup?.close()
+      options.onManage(app)
+      return
+    }
+    // An API-key app has no sign-in window: its manager asks for the key.
+    // Saving a key also turns a disabled server back on.
+    if (officialMcpAPIKey(app)) {
+      request.popup?.close()
+      setKeyEntry({ appId: app.id, serverId: existing?.id })
+      options.onManage(app)
+      return
+    }
     // A server saved without OAuth cannot be signed in to, and signing in to
     // a disabled one would never finish; the app's manager is where either
     // can be turned on or removed.
@@ -252,7 +292,7 @@ export function useOfficialMcpApps(options: {
     // A caller's window may have been opened without this.
     severOpener(popup)
     setBusy(app.id, "connecting")
-    const wasConnected = officialMcpAppStatus(existing) === "connected"
+    const wasConnected = officialMcpAppStatus(existing, app) === "connected"
     try {
       track("apps", { action: "official_mcp_connect", app: app.id })
       let server = existing
@@ -291,6 +331,60 @@ export function useOfficialMcpApps(options: {
     }
   }
 
+  const submitKey: OfficialMcpApps["submitKey"] = async (app, key) => {
+    const spec = officialMcpAPIKey(app)
+    const entry = keyEntry()
+    if (!spec || entry?.appId !== app.id || busy.has(app.id)) return false
+    if (officialMcpKeyProblem(spec, key)) return false
+    // Without the person's real list, an existing connection looks absent
+    // and saving would add a duplicate (as connect() refuses to).
+    if (!entry.serverId && !loaded()) return false
+    setBusy(app.id, "connecting")
+    try {
+      // The app's id only: the key never reaches analytics.
+      track("apps", { action: "official_mcp_connect_key", app: app.id })
+      // The key goes to the connection the form was opened for. If that one
+      // was removed meanwhile, save nothing rather than another connection.
+      const server = entry.serverId
+        ? servers().find((each) => each.id === entry.serverId)
+        : findOfficialMcpServer(app, servers())
+      if (entry.serverId && !server) {
+        // Nothing to retry against: close the form and say so.
+        setKeyEntry(undefined)
+        toast.error(
+          t(
+            msg(
+              "That {{name}} connection was removed. Connect {{name}} again to add a key."
+            ),
+            { name: app.name }
+          )
+        )
+        return false
+      }
+      if (server)
+        await updateServer.mutate({
+          id: server.id,
+          request: {
+            config: officialMcpKeyConfig(app, spec, key, server),
+            enabled: true,
+          },
+        })
+      else await createServer.mutate(officialMcpServerRequest(app, key))
+      // The key is saved: a failed list refresh must not report it as lost.
+      await serversQuery.refetch().catch(() => undefined)
+      setKeyEntry(undefined)
+      // Saved, not yet proven: the partner may still refuse the key, which
+      // the connection's status then shows.
+      toast.success(t(msg("{{name}} key saved"), { name: app.name }))
+      return true
+    } catch {
+      // The mutation hooks already showed their errors.
+      return false
+    } finally {
+      setBusy(app.id, undefined)
+    }
+  }
+
   const setEnabled: OfficialMcpApps["setEnabled"] = async (
     app,
     server,
@@ -320,6 +414,7 @@ export function useOfficialMcpApps(options: {
     try {
       track("apps", { action: "official_mcp_disconnect", app: app.id })
       stops.get(app.id)?.()
+      if (keyEntry()?.serverId === server.id) setKeyEntry(undefined)
       await deleteServer.mutate(server.id)
       toast.success(t(msg("{{name}} disconnected"), { name: app.name }))
     } catch {
@@ -330,7 +425,7 @@ export function useOfficialMcpApps(options: {
   }
 
   const status = (app: OfficialMcpApp) =>
-    officialMcpAppStatus(findOfficialMcpServer(app, servers()))
+    officialMcpAppStatus(findOfficialMcpServer(app, servers()), app)
 
   const apps = createMemo<NativeCatalogApp[]>(() => {
     if (!loaded()) return []
@@ -351,8 +446,9 @@ export function useOfficialMcpApps(options: {
         onConnect:
           appStatus === "connected" ? undefined : () => void connect(app),
         onManage: () => options.onManage(app),
-        // A chat "Connect" link for this app starts its sign-in rather than
-        // opening its manager (DITTO-2357).
+        // A chat "Connect" link for this app starts its sign-in (asks for its
+        // key, for an API-key app) rather than opening its manager
+        // (DITTO-2357).
         onLinkConnect:
           appStatus === "available" ? () => void connect(app) : undefined,
         skills: bundle
@@ -384,6 +480,20 @@ export function useOfficialMcpApps(options: {
       void serversQuery.refetch()
       void catalogQuery.refetch()
     },
+    keyEntry: (app) => {
+      const entry = keyEntry()
+      if (entry?.appId !== app.id) return undefined
+      // "Replace" only when the server already sends a key.
+      const spec = officialMcpAPIKey(app)
+      const server = entry.serverId
+        ? servers().find((each) => each.id === entry.serverId)
+        : undefined
+      return {
+        replacing: !!spec && !!server && hasOfficialMcpKey(server, spec),
+      }
+    },
+    submitKey,
+    closeKeyEntry: () => setKeyEntry(undefined),
     skillsReview,
     closeSkillsReview: () => setSkillsReview(undefined),
   }
