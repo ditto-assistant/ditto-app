@@ -9,7 +9,9 @@ export type RestartCloseResult = "closed" | "declined" | "timeout"
  * guarded close without a dialog, which left Restart now looking dead
  * (FB-136): the update quit waits for every window to close, and none did.
  *
- * `confirm` is asked once per attempt, synchronously, inside Electron's
+ * Windows close one after another, in the order given (put the windows that
+ * can hold guarded work first), so a Cancel stops the attempt before any
+ * later window closes. `confirm` is asked once per attempt, synchronously, inside Electron's
  * `will-prevent-unload`; true unloads anyway. `onAllClosed` runs synchronously
  * in the last window's `closed` event, which Electron emits before
  * `window-all-closed`, so the restart starts before anything else can quit
@@ -52,23 +54,34 @@ export function closeWindowsForRestart(options: {
       timer = setTimeout(() => finish("timeout"), timeoutMs)
     }
 
-    for (const window of open) {
+    // One window at a time: a guarded window that is declined stops the
+    // attempt before any window after it closes.
+    const closeNext = (index: number): void => {
+      if (settled) return
+      const window = open[index]
+      if (!window) return
+      if (window.isDestroyed()) {
+        remaining.delete(window)
+        if (remaining.size === 0) allClosed()
+        else closeNext(index + 1)
+        return
+      }
       const contents = window.webContents
       const onClosed = () => {
         remaining.delete(window)
-        if (remaining.size > 0 || settled) return
-        try {
-          options.onAllClosed()
-        } catch (error) {
-          finish(error instanceof Error ? error : new Error("Restart failed"))
-          return
-        }
-        finish("closed")
+        if (settled) return
+        if (remaining.size === 0) allClosed()
+        else closeNext(index + 1)
       }
       const onPreventUnload = (event: Electron.Event) => {
         if (settled) return
         if (consent === undefined) {
-          consent = options.confirm(window)
+          try {
+            consent = options.confirm(window)
+          } catch (error) {
+            finish(error instanceof Error ? error : new Error("Restart failed"))
+            return
+          }
           arm()
         }
         if (consent) event.preventDefault()
@@ -81,11 +94,19 @@ export function closeWindowsForRestart(options: {
         if (!contents.isDestroyed())
           contents.removeListener("will-prevent-unload", onPreventUnload)
       })
+      window.close()
+    }
+    const allClosed = () => {
+      try {
+        options.onAllClosed()
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error("Restart failed"))
+        return
+      }
+      finish("closed")
     }
 
     arm()
-    for (const window of open) {
-      if (!window.isDestroyed()) window.close()
-    }
+    closeNext(0)
   })
 }

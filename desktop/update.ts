@@ -457,7 +457,10 @@ export function installDesktopUpdater(options: {
     if (!(kind === "ready" && staged) && kind !== "uncertain")
       return Promise.resolve(snapshot())
     restarting ??= closeWindowsForRestart({
-      windows: BrowserWindow.getAllWindows(),
+      // App windows first: they hold the pages that guard unsaved work.
+      windows: BrowserWindow.getAllWindows().sort(
+        (a, b) => Number(isAppWindow(b)) - Number(isAppWindow(a))
+      ),
       confirm: (window) =>
         dialog.showMessageBoxSync(window, {
           type: "warning",
@@ -470,7 +473,15 @@ export function installDesktopUpdater(options: {
         }) === 1,
       onAllClosed: () => {
         if (kind === "ready" && staged) {
-          staged.quitAndInstall()
+          try {
+            staged.quitAndInstall()
+          } catch (error) {
+            // Every window is already gone. Reopen Ditto rather than leave it
+            // running without one; the staged update installs as it quits.
+            app.relaunch()
+            app.quit()
+            throw error
+          }
         } else {
           app.relaunch()
           app.quit()
@@ -492,6 +503,18 @@ export function installDesktopUpdater(options: {
         restarting = undefined
       })
     return restarting
+  }
+
+  function isAppWindow(window: BrowserWindow) {
+    // Not URL.origin: a custom scheme's origin reads "null".
+    try {
+      const url = window.webContents.getURL()
+      return (
+        url === options.appOrigin || url.startsWith(`${options.appOrigin}/`)
+      )
+    } catch {
+      return false
+    }
   }
 
   function logCheck(error: unknown) {
