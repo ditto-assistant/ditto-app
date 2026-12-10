@@ -184,7 +184,8 @@ export default function DesktopChannelRelayController() {
       return (next ? next.split("\n") : []).includes(uid)
     }
     const scheduleRetry = () => {
-      if (disposed || retry !== undefined) return
+      // Offline: the online listener starts the next pass instead.
+      if (disposed || retry !== undefined || navigator.onLine === false) return
       const delay = retryDelay
       retryDelay = Math.min(retryDelay * 2, MAX_BACKOFF_MS)
       retry = setTimeout(() => {

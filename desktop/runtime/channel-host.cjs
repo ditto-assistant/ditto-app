@@ -95,14 +95,9 @@ const MACHINE_CONNECTOR_SERVICES = new Set([
 const UNGRANTED_METHODS = new Set(["status", "login", "cancel-login"])
 // Renderer events an ungranted active account may see: enough to follow its
 // own first sign-in, never message content or account details.
-const UNGRANTED_EVENTS = new Set([
-  "login.qr",
-  "login.scanned",
-  "login.captcha",
-  "login.completed",
-  "login.failed",
-  "connection.status",
-])
+// (Sign-in events follow the sign-in's owner instead; see
+// eventVisibilityForActiveAccount.)
+const UNGRANTED_EVENTS = new Set(["connection.status"])
 class ConnectorNotSharedError extends Error {
   constructor(service) {
     const name =
@@ -543,7 +538,7 @@ class ChannelRuntime {
       const current = await this.call("status", service)
       if (current && current.connected === true) {
         try {
-          this.access.claim(service, account)
+          if (this.access.claim(service, account)) this.onAccessChanged()
         } catch {
           // Treated as ungranted below.
         }
@@ -558,7 +553,7 @@ class ChannelRuntime {
           throw new Error(
             "Another Ditto account is signing in to this chat app."
           )
-        this.pendingLoginUid.delete(service)
+        return this.cancelLoginAs(account, service, args)
       }
       return this.call(method, service, ...args)
     }
@@ -566,25 +561,29 @@ class ChannelRuntime {
       throw new ConnectorNotSharedError(service)
     if (method === "status") {
       const current = await this.call("status", service)
-      const heldByComputer = Boolean(
-        current && (current.connected || current.loginPending)
-      )
       const ownLogin = this.pendingLoginUid.get(service) === account
       if (ownLogin) return current
+      const signedIn = Boolean(current?.connected)
+      const otherSignIn = !signedIn && Boolean(current?.loginPending)
       return {
         connected: false,
         configured: current?.configured,
         loginPending: false,
-        grantRequired: heldByComputer,
+        grantRequired: signedIn,
         multiAccountSupported: current?.multiAccountSupported,
         multiAccountEnabled: current?.multiAccountEnabled,
         accounts: [],
-        ...(heldByComputer
+        ...(signedIn
           ? {
               detail:
                 "Signed in on this computer. Share it with this Ditto account to use it here.",
             }
-          : {}),
+          : otherSignIn
+            ? {
+                detail:
+                  "Another Ditto account on this computer is signing in to it.",
+              }
+            : {}),
       }
     }
     if (method === "login") {
@@ -596,8 +595,14 @@ class ChannelRuntime {
     // cancel-login: only the account that started the sign-in.
     if (this.pendingLoginUid.get(service) !== account)
       throw new ConnectorNotSharedError(service)
-    this.pendingLoginUid.delete(service)
-    return this.call("cancel-login", service, ...args)
+    return this.cancelLoginAs(account, service, args)
+  }
+  /** Releases the sign-in's owner only once the cancel has gone through. */
+  async cancelLoginAs(uid, service, args) {
+    const result = await this.call("cancel-login", service, ...args)
+    if (this.pendingLoginUid.get(service) === uid)
+      this.pendingLoginUid.delete(service)
+    return result
   }
   setLocalHarnessBridge({
     localHarness = null,

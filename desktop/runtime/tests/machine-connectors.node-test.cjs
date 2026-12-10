@@ -434,3 +434,28 @@ test("an ungranted account cannot sign in over a live session nobody has claimed
   assert.equal(access.isGranted("discord", ACCOUNT_B), false)
   assert.equal(access.isClaimed("discord"), false, "a refused login claims nothing")
 })
+
+test("another account's pending sign-in is not reported as a signed-in session", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  gm.status = async () => ({ connected: false, loginPending: true })
+  access.claim("googlemessages", ACCOUNT_A)
+  const status = await host.callAs(ACCOUNT_B, "status", "googlemessages")
+  assert.equal(status.grantRequired, false)
+  assert.match(status.detail, /signing in/)
+  await assert.rejects(host.callAs(ACCOUNT_B, "login", "googlemessages"), /not shared/)
+})
+
+test("a failed cancel keeps the sign-in's owner", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  gm.cancelLogin = async () => {
+    throw new Error("bridge busy")
+  }
+  await assert.rejects(host.callAs(ACCOUNT_B, "cancel-login", "googlemessages"), /bridge busy/)
+  host.forwardEmit({ service: "googlemessages", event: "login.completed" })
+  assert.equal(access.isGranted("googlemessages", ACCOUNT_B), true)
+})

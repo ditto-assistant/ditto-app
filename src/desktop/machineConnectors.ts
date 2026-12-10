@@ -53,22 +53,24 @@ export async function refreshMachineConnectorGrants(
   uids: readonly string[] = lastUids
 ): Promise<MachineConnectorGrantsList | null> {
   const list = bridge()?.connectorGrantsList
+  const next = [...new Set(uids.filter(Boolean))].slice(0, 64)
+  // While auth is still restoring, an empty account set says nothing: keep
+  // the last answer rather than treating every account as ungranted.
+  if (next.length === 0 || typeof list !== "function") return null
   // Matches MAX_LISTED_ACCOUNTS in the desktop shell.
-  lastUids = [...new Set(uids.filter(Boolean))].slice(0, 64)
-  if (typeof list !== "function") {
-    setMachineConnectorGrants(EMPTY)
-    return EMPTY
-  }
+  lastUids = next
   const generation = ++refreshGeneration
   try {
     const value = await list(lastUids)
-    const next: MachineConnectorGrantsList = {
+    const answer: MachineConnectorGrantsList = {
       enabled: value?.enabled === true,
       grants:
         value?.grants && typeof value.grants === "object" ? value.grants : {},
     }
-    if (generation === refreshGeneration) setMachineConnectorGrants(next)
-    return next
+    // A newer read is in flight; this answer is not what the mirror shows.
+    if (generation !== refreshGeneration) return null
+    setMachineConnectorGrants(answer)
+    return answer
   } catch (error) {
     // Keep the last answer on screen, but tell callers it is not fresh.
     console.warn("[desktop] could not read connector sharing", error)
@@ -98,7 +100,9 @@ export async function setMachineConnectorShared(
   if (typeof call !== "function")
     throw new Error("Update Ditto Desktop to change connector sharing.")
   try {
-    await call(service, uid)
+    const result = await call(service, uid)
+    if (result && result.granted !== shared)
+      throw new Error("Connector sharing did not change.")
   } finally {
     setMachineConnectorGrantsFresh(
       (await refreshMachineConnectorGrants()) !== null
