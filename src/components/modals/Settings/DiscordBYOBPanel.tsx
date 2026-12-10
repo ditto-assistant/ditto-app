@@ -329,15 +329,18 @@ export const DiscordBYOBPanel: Component<{
     savedTick()
     return readEndpointSaved(appId())
   }
-  // Set once "I saved it" asked Discord and the answer was not yet "ok".
-  const [endpointChecked, setEndpointChecked] = createSignal(false)
+  // The bot (scopeKey) "I saved it" last asked Discord about, so the answer
+  // is never shown for another account or bot.
+  const [endpointCheckedFor, setEndpointCheckedFor] = createSignal("")
+  const endpointChecked = () => endpointCheckedFor() === scopeKey()
   // On a backend that reports the URL, "I saved it" asks Discord again; on
   // an older one it is self-attested and can be taken back ("Show step 4
   // again").
   const setEndpointSaved = (saved: boolean) => {
     if (endpointReported() !== undefined) {
       if (!saved || guilds.isFetching) return
-      void guilds.refetch().then(() => setEndpointChecked(true))
+      const checkedFor = scopeKey()
+      void guilds.refetch().then(() => setEndpointCheckedFor(checkedFor))
       return
     }
     writeEndpointSaved(appId(), saved)

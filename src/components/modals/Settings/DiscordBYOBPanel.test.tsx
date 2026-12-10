@@ -381,6 +381,51 @@ describe("Discord own-bot setup", () => {
       ).toBeInTheDocument()
     })
 
+    it("keeps a check's answer to the bot it was asked about", async () => {
+      const OTHER = "333333333333333333"
+      const other = {
+        ...bot,
+        scope: "team",
+        name: "TEAM_BOT",
+        updatedAt: "2026-11-01T00:00:00Z",
+        providerAccount: { id: OTHER, label: "Team Bot" },
+      }
+      state.bots = [bot, other]
+      state.installs = [
+        install,
+        { ...install, id: "i2", botApplicationId: OTHER },
+      ]
+      api.guilds.mockImplementation(async (_u: unknown, name: string) =>
+        name === "TEAM_BOT"
+          ? {
+              ok: {
+                ...guildsWith("unset").ok,
+                bot: "Team Bot",
+                inviteUrl: INVITE.replace(APP, OTHER),
+              },
+            }
+          : guildsWith("unset")
+      )
+      mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await screen.findByTestId("discord-own-bot-endpoint-not-saved")
+
+      fireEvent.change(screen.getByLabelText("Bot"), {
+        target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+      })
+      flush()
+      await vi.waitFor(() =>
+        expect(
+          screen.getByTestId("discord-own-bot-endpoint")
+        ).toHaveTextContent(OTHER)
+      )
+      expect(
+        screen.queryByTestId("discord-own-bot-endpoint-not-saved")
+      ).toBeNull()
+    })
+
     it("asks Discord again on I saved it, and says why when it is not saved", async () => {
       state.bots = [bot]
       state.installs = [install]
