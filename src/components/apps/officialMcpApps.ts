@@ -95,8 +95,14 @@ export function officialMcpKeyConfig(
   const kept = Object.entries(server?.config.headers ?? {}).filter(
     ([name]) => name.toLowerCase() !== wanted
   )
+  // A key is a bearer credential: never send it over plain http. A matched
+  // row saved with an http:// (or unparsable) URL is moved to the
+  // connector's own https URL.
+  const existingURL = server?.config.url
+    ? parseURL(server.config.url)
+    : undefined
   return {
-    url: server?.config.url || app.url,
+    url: existingURL?.protocol === "https:" ? server!.config.url! : app.url,
     // Explicit, so a row once saved for OAuth (a connector that changed its
     // sign-in, or a hand-added server at the same URL) sends the key.
     auth_type: "headers",

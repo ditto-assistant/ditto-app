@@ -232,6 +232,19 @@ describe("official MCP apps", () => {
       })
     })
 
+    it("never writes a key to a plain http URL", () => {
+      const insecure = keyServer({
+        config: {
+          url: "http://tryoptia.com/api/mcp",
+          headers: { Authorization: "Bearer old" },
+        },
+      })
+      expect(
+        officialMcpKeyConfig(optia, spec, "optia_live_new", insecure).url
+      ).toBe(optia.url)
+      expect(optia.url.startsWith("https://")).toBe(true)
+    })
+
     it("links only to an https help page", () => {
       expect(officialMcpKeyHelpURL(spec)).toBe("https://tryoptia.com/")
       for (const help_url of [
