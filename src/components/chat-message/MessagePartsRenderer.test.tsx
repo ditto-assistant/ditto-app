@@ -6835,3 +6835,120 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(container.querySelector(".chat-typing-dots")).toBeNull()
   })
 })
+
+// FB-113 sweep: every tool-result shape a browser, computer or Code Mode tool
+// hands back must reach a consumer chat reply as a card or nothing — never as
+// its raw envelope (view ticket, session id, console, /results listing).
+describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-113)", () => {
+  afterEach(cleanup)
+
+  const SESSION_ID = "ditto-c-sweep113"
+  const TICKET = "SWEEPTICKET113"
+  const CONSOLE = "console-line-sweep113"
+  const session = (mode?: string) => ({
+    id: SESSION_ID,
+    viewUrl: `/api/v5/browser/sessions/${SESSION_ID}/view/?ticket=${TICKET}`,
+    ...(mode ? { mode } : {}),
+    page: { title: "Example Domain", url: "https://example.com" },
+  })
+  const envelope = (extra: Record<string, unknown>) => ({
+    console: CONSOLE,
+    files: [{ path: "/results/page.html", bytes: 9000 }],
+    tool_calls: 2,
+    ...extra,
+  })
+
+  const shapes: Array<[string, string, unknown, string | undefined]> = [
+    [
+      "direct computer_browser session",
+      "computer_browser",
+      session(),
+      undefined,
+    ],
+    [
+      "direct desktop session",
+      "computer_browser",
+      session("desktop"),
+      undefined,
+    ],
+    [
+      "browser_snapshot with snapshot text",
+      "browser_snapshot",
+      { ...session(), snapshot: `${CONSOLE} /results/snap.txt` },
+      undefined,
+    ],
+    [
+      "run_code envelope with browser",
+      "run_code",
+      envelope({ browser: session(), return: "ok" }),
+      undefined,
+    ],
+    [
+      "run_code envelope with browser in return only",
+      "run_code",
+      envelope({ return: { first: session() } }),
+      undefined,
+    ],
+    [
+      "run_code envelope without browser",
+      "run_code",
+      envelope({ return: { saved: "/results/out.json" } }),
+      undefined,
+    ],
+    [
+      "double-encoded run_code envelope",
+      "run_code",
+      JSON.stringify(envelope({ browser: session(), return: "ok" })),
+      undefined,
+    ],
+    [
+      "nested Code Mode browser call",
+      "run_code",
+      session(),
+      "computer_browser",
+    ],
+  ]
+
+  for (const withText of [true, false]) {
+    for (const [label, toolName, output, originToolName] of shapes) {
+      it(`${label} (${withText ? "with" : "without"} answer text)`, () => {
+        const parts: ContentV2[] = [
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "sweep-1", name: toolName, args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: originToolName ? "code:sweep-1:1" : "sweep-1",
+              output:
+                typeof output === "string" ? output : JSON.stringify(output),
+              ...(originToolName ? { originToolName } : {}),
+            },
+          },
+          ...(withText
+            ? [{ type: "text" as const, content: "Here is what I found." }]
+            : []),
+        ]
+        const { container } = render(() => (
+          <MessagePartsRenderer
+            parts={parts}
+            keyPrefix={`sweep-${label}`}
+            compactAssistant
+            hideToolDetails
+          />
+        ))
+        const text = container.textContent ?? ""
+        const html = container.innerHTML
+        expect(text).not.toContain(TICKET)
+        expect(html).not.toContain(TICKET)
+        expect(text).not.toContain(SESSION_ID)
+        expect(text).not.toContain(CONSOLE)
+        expect(text).not.toContain("/results/")
+        expect(text).not.toContain('"viewUrl"')
+      })
+    }
+  }
+})
