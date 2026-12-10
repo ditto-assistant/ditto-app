@@ -3,7 +3,16 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   FLAG_APPROVALS_PAGE_REDESIGN,
   FLAG_MULTI_LEVEL_ALWAYS_APPROVE,
+  FLAG_SPACE_CHAT_APP_READ_GATE,
 } from "@/api/features"
+import {
+  listSpaceChatAppPermissions,
+  listSpaceChatAppReadAudit,
+  revokeSpaceChatAppPermission,
+  type SpaceChatAppReadPermission,
+  spaceChatAppPermissionsQueryKey,
+  spaceChatAppReadAuditQueryKey,
+} from "@/api/spaceChatAppPermissions"
 import {
   consolidateStandingApprovals,
   formatStandingExpiry,
@@ -55,6 +64,21 @@ function tryUseFeatureFlag(key: string): Accessor<boolean> {
     return useCachedFeature(key)
   } catch {
     return () => false
+  }
+}
+
+function readKindLabel(kind: string): string {
+  switch (kind) {
+    case "tool":
+      return "Chat app read"
+    case "memory_search":
+      return "Memory search"
+    case "memory_fetch":
+      return "Memory fetch"
+    case "seed_recall":
+      return "Seed recall"
+    default:
+      return kind
   }
 }
 
@@ -121,7 +145,13 @@ export default function StandingApprovalsTabContent() {
   const queryClient = useQueryClient()
   const multiLevelEnabled = tryUseFeatureFlag(FLAG_MULTI_LEVEL_ALWAYS_APPROVE)
   const redesignEnabled = tryUseFeatureFlag(FLAG_APPROVALS_PAGE_REDESIGN)
+  const spaceChatReadGateEnabled = tryUseFeatureFlag(
+    FLAG_SPACE_CHAT_APP_READ_GATE
+  )
   const [revokingId, setRevokingId] = createSignal<string | null>(null)
+  const [revokingChatReadId, setRevokingChatReadId] = createSignal<
+    string | null
+  >(null)
   const [actionError, setActionError] = createSignal("")
   const [expandedOverrides, setExpandedOverrides] = createSignal<
     Record<string, boolean>
@@ -153,9 +183,104 @@ export default function StandingApprovalsTabContent() {
     },
   }))
 
+  const chatReadPermsQuery = useQuery(() => ({
+    queryKey: spaceChatAppPermissionsQueryKey(auth.user()?.uid),
+    enabled: Boolean(auth.user()?.uid && spaceChatReadGateEnabled()),
+    staleTime: 0,
+    queryFn: async () => {
+      const res = await listSpaceChatAppPermissions()
+      if (res.err) throw res.err
+      return res.ok
+    },
+  }))
+
+  const chatReadAuditQuery = useQuery(() => ({
+    queryKey: spaceChatAppReadAuditQueryKey(auth.user()?.uid),
+    enabled: Boolean(auth.user()?.uid && spaceChatReadGateEnabled()),
+    staleTime: 0,
+    queryFn: async () => {
+      const res = await listSpaceChatAppReadAudit(50)
+      if (res.err) throw res.err
+      return res.ok
+    },
+  }))
+
   const grants = () => queryData(grantsQuery) ?? []
   const auditEntries = () => queryData(auditQuery) ?? []
   const toolGroups = createMemo(() => groupStandingApprovalsByTool(grants()))
+  const chatReadPermissions = () => queryData(chatReadPermsQuery) ?? []
+  const chatReadAuditEntries = () => queryData(chatReadAuditQuery) ?? []
+
+  const handleRevokeChatRead = async (perm: SpaceChatAppReadPermission) => {
+    if (revokingChatReadId()) return
+    const uid = auth.user()?.uid
+    setRevokingChatReadId(perm.id)
+    setActionError("")
+    let res: Awaited<ReturnType<typeof revokeSpaceChatAppPermission>>
+    try {
+      res = await revokeSpaceChatAppPermission(perm.id)
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : t(msg("Couldn't revoke this chat-app read permission. Try again."))
+      )
+      if (uid) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+      }
+      return
+    } finally {
+      setRevokingChatReadId(null)
+    }
+    if (res.err) {
+      setActionError(
+        res.err.message ||
+          t(msg("Couldn't revoke this chat-app read permission. Try again."))
+      )
+      if (uid) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+      }
+      return
+    }
+    if (!res.ok?.revoked) {
+      setActionError(
+        t(msg("Couldn't revoke this chat-app read permission. Try again."))
+      )
+      if (uid) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+      }
+      return
+    }
+    if (uid) {
+      queryClient.setQueryData<SpaceChatAppReadPermission[]>(
+        spaceChatAppPermissionsQueryKey(uid),
+        (prev) => (prev ?? []).filter((item) => item.id !== perm.id)
+      )
+      void queryClient
+        .invalidateQueries({ queryKey: spaceChatAppPermissionsQueryKey(uid) })
+        .catch(() => {})
+    }
+    toast.success(
+      t(
+        msg(
+          "Chat-app read permission revoked. This space will ask again before reading {{appName}}."
+        ),
+        { appName: perm.appName }
+      )
+    )
+  }
 
   const isGroupExpanded = (group: StandingApprovalToolGroup): boolean => {
     const overrides = expandedOverrides()
@@ -921,6 +1046,224 @@ export default function StandingApprovalsTabContent() {
           </Show>
         </DialogContent>
       </Dialog>
+
+      <Show when={spaceChatReadGateEnabled()}>
+        <SettingsGroup title={<T>Space chat-app read permissions</T>}>
+          <Show
+            when={!chatReadPermsQuery.isPending}
+            fallback={
+              <div
+                class="space-y-2 p-4"
+                data-testid="space-chat-read-perms-loading"
+              >
+                <Skeleton class="h-12 w-full" />
+              </div>
+            }
+          >
+            <Show
+              when={!chatReadPermsQuery.isError}
+              fallback={
+                <div class="flex items-center justify-between gap-3 p-4">
+                  <p class="text-sm text-muted-foreground">
+                    <T>Couldn't load your space chat-app read permissions.</T>
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void chatReadPermsQuery.refetch()}
+                  >
+                    <T>Try again</T>
+                  </Button>
+                </div>
+              }
+            >
+              <Show
+                when={chatReadPermissions().length > 0}
+                fallback={
+                  <div
+                    class="flex flex-col items-start gap-1.5 p-4 text-sm text-muted-foreground"
+                    data-testid="space-chat-read-perms-empty"
+                  >
+                    <div class="flex items-center gap-2 font-medium text-foreground">
+                      <ShieldCheck size={16} aria-hidden="true" />
+                      <T>No shared-space chat-app read permissions</T>
+                    </div>
+                    <p>
+                      <T>
+                        When you allow a shared space to read messages from a
+                        chat app (WhatsApp, Telegram, Discord, Slack, Google
+                        Messages, or GroupMe), it appears here so you can revoke
+                        access immediately.
+                      </T>
+                    </p>
+                  </div>
+                }
+              >
+                <For each={chatReadPermissions()}>
+                  {(perm) => {
+                    const isBusy = () => revokingChatReadId() === perm.id
+                    const metaLine = () => {
+                      const parts: string[] = []
+                      const created = formatGrantDate(perm.createdAt)
+                      if (created) {
+                        parts.push(
+                          t(msg("Granted {{date}}"), { date: created })
+                        )
+                      }
+                      parts.push(
+                        perm.grantMode === "always"
+                          ? t(msg("Until revoked"))
+                          : t(msg("Current conversation"))
+                      )
+                      if (perm.useCount > 0) {
+                        parts.push(
+                          perm.useCount === 1
+                            ? t(msg("Used once"))
+                            : t(msg("Used {{count}} times"), {
+                                count: perm.useCount,
+                              })
+                        )
+                      }
+                      return parts.join(" · ")
+                    }
+
+                    return (
+                      <SettingsRow
+                        data-space-chat-read-perm-id={perm.id}
+                        title={
+                          <span class="flex flex-wrap items-center gap-2">
+                            <span>{perm.spaceName}</span>
+                            <Badge variant="secondary" class="text-[11px]">
+                              {perm.appName}
+                            </Badge>
+                            <Badge variant="outline" class="text-[11px]">
+                              {perm.grantMode === "always" ? (
+                                <T>Always allow</T>
+                              ) : (
+                                <T>Allow once</T>
+                              )}
+                            </Badge>
+                          </span>
+                        }
+                        description={
+                          <span class="block text-xs text-muted-foreground">
+                            {metaLine()}
+                          </span>
+                        }
+                        action={
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={revokingChatReadId() !== null}
+                            onClick={() => void handleRevokeChatRead(perm)}
+                            data-revoke-chat-read-perm={perm.id}
+                          >
+                            <Show
+                              when={isBusy()}
+                              fallback={
+                                <>
+                                  <Trash2 size={14} aria-hidden="true" />{" "}
+                                  <T>Revoke</T>
+                                </>
+                              }
+                            >
+                              <Loader2
+                                size={14}
+                                class="animate-spin"
+                                aria-hidden="true"
+                              />{" "}
+                              <T>Revoking…</T>
+                            </Show>
+                          </Button>
+                        }
+                      />
+                    )
+                  }}
+                </For>
+              </Show>
+            </Show>
+          </Show>
+        </SettingsGroup>
+
+        <SettingsGroup title={<T>Recent chat-app reads in shared spaces</T>}>
+          <Show
+            when={!chatReadAuditQuery.isPending}
+            fallback={
+              <div
+                class="space-y-2 p-4"
+                data-testid="space-chat-read-audit-loading"
+              >
+                <Skeleton class="h-10 w-full" />
+              </div>
+            }
+          >
+            <Show
+              when={!chatReadAuditQuery.isError}
+              fallback={
+                <div class="flex items-center justify-between gap-3 p-4">
+                  <p class="text-sm text-muted-foreground">
+                    <T>Couldn't load recent chat-app read activity.</T>
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void chatReadAuditQuery.refetch()}
+                  >
+                    <T>Try again</T>
+                  </Button>
+                </div>
+              }
+            >
+              <Show
+                when={chatReadAuditEntries().length > 0}
+                fallback={
+                  <p
+                    class="p-4 text-sm text-muted-foreground"
+                    data-testid="space-chat-read-audit-empty"
+                  >
+                    <T>
+                      No shared-space chat-app reads recorded yet. Every read
+                      under a permission logs the space, app, actor, and time
+                      without message content.
+                    </T>
+                  </p>
+                }
+              >
+                <For each={chatReadAuditEntries()}>
+                  {(entry) => (
+                    <SettingsRow
+                      data-space-chat-read-audit-id={entry.id}
+                      title={
+                        <span class="flex flex-wrap items-center gap-2">
+                          <span>{entry.spaceName}</span>
+                          <Badge variant="secondary" class="text-[11px]">
+                            {entry.appName}
+                          </Badge>
+                        </span>
+                      }
+                      description={
+                        <span class="block text-xs text-muted-foreground">
+                          {[
+                            entry.actorName ||
+                              (entry.actorUid === auth.user()?.uid
+                                ? t(msg("You"))
+                                : entry.actorUid),
+                            readKindLabel(entry.readKind),
+                            entry.toolName || undefined,
+                            formatAuditTime(entry.createdAt),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      }
+                    />
+                  )}
+                </For>
+              </Show>
+            </Show>
+          </Show>
+        </SettingsGroup>
+      </Show>
 
       <Show when={multiLevelEnabled()}>
         <SettingsGroup title={<T>Recent auto-approved actions</T>}>

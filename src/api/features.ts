@@ -275,6 +275,12 @@ export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
   "collapse_cross_agent_messages"
 
+// Per-space, per-app read approval gate for personal chat apps (WhatsApp,
+// Telegram, Discord, Slack, Google Messages, GroupMe) outside single-member
+// personal spaces, with Allow once / Always allow and Settings revocation.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_SPACE_CHAT_APP_READ_GATE = "space_chat_app_read_gate"
+
 // Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
 // domains under app_domains, Ditto Code jobs can stage and publish multi-file
 // sites behind approval cards, and job results report live vs staged vs pending
