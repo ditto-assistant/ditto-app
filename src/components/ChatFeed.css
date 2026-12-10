@@ -1326,17 +1326,18 @@ body.platform-native .settings-apps-content {
   background: var(--files-surface-canvas);
 }
 
-@media (max-width: 767px) {
-  /* Tuck the floating Pixel mascot away whenever Jump to latest is visible on
-     mobile so the two overlays never collide on narrow phones or cover
-     scrolled transcript text and action buttons. */
-  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
-  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
+/* Tuck the floating Pixel mascot away whenever Jump to latest is visible so
+   it never covers scrolled transcript text, bubbles near the composer or
+   their action buttons. Phones always did this; web now matches
+   (DITTO-3713). */
+.chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
+.chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 
+@media (max-width: 767px) {
   /* Keep the latest message cleanly above the floating Pixel mascot even when
      a multiline draft grows the mobile composer upward over the feed. */
   .product-shell.studio-shell .messages-container .messages-list {

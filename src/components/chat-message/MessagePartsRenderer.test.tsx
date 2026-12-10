@@ -2944,6 +2944,47 @@ describe("MessagePartsRenderer attachments", () => {
     }
   )
 
+  it("routes materialized PDF chat parts to viewArtifact only when artifact_link_refresh is enabled", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "application/pdf",
+        content:
+          "https://s3.hippius.com/ditto/u1/report.pdf?X-Amz-Signature=expired",
+        originalFilename: "report.pdf",
+        artifactId: "art-pdf-42",
+      },
+    ]
+
+    setTestFlags({})
+    mockHandleImageClick.mockClear()
+    mockViewArtifact.mockClear()
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pdf-artifact-off" />
+    ))
+    fireEvent.click(screen.getByLabelText("Open PDF: report.pdf"))
+    flush()
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+    expect(mockHandleImageClick).toHaveBeenCalledWith(parts[0]!.content, {
+      contentType: "application/pdf",
+      filename: "report.pdf",
+    })
+
+    cleanup()
+    setTestFlags({ artifact_link_refresh: true })
+    mockHandleImageClick.mockClear()
+    mockViewArtifact.mockClear()
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pdf-artifact-on" />
+    ))
+    fireEvent.click(screen.getByLabelText("Open PDF: report.pdf"))
+    flush()
+    expect(mockViewArtifact).toHaveBeenCalledExactlyOnceWith("art-pdf-42")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+    setTestFlags({})
+  })
+
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
       {
@@ -5412,7 +5453,8 @@ describe("chat app connection actions", () => {
       content: "Outlook is available. Use the button to connect.",
     },
   ]
-  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  // chat_app_discovery is retired: every case runs with an empty feature map.
+  beforeEach(() => setTestFlags({}))
   afterEach(() => setTestFlags({}))
 
   it.each(["search_tools", "discover_apps"])(
@@ -5453,10 +5495,9 @@ describe("chat app connection actions", () => {
     ).toBeVisible()
   })
 
-  it.each(["search_tools", "mcp__other__search_tools"])(
+  it.each(["mcp__other__search_tools"])(
     "retains generic result details when no card is admitted for %s",
     (tool) => {
-      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
       render(() => (
         <MessagePartsRenderer
           parts={parts(tool)}
@@ -5475,24 +5516,13 @@ describe("chat app connection actions", () => {
     }
   )
 
-  it("hides a replayed action immediately when the flag turns off", () => {
+  it("shows the action with an empty feature map", () => {
     render(() => (
       <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
     ))
     expect(
       screen.getByRole("button", { name: "Connect Outlook" })
     ).toBeVisible()
-    setTestFlags({})
-    flush()
-    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
-  })
-
-  it("does not show the action with the flag off initially", () => {
-    setTestFlags({})
-    render(() => (
-      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
-    ))
-    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it("does not trust a lookalike tool or its claimed origin", () => {
@@ -5854,7 +5884,7 @@ describe("chat app connection actions", () => {
     expect(screen.queryByTestId("chat-account-connection")).toBeNull()
   })
 
-  it("requires the presentation tool's real provenance and flag", () => {
+  it("requires the presentation tool's real provenance", () => {
     const forged = lookup("forged", [offer], "present_connector_panel")
     forged[0].toolCall!.name = "mcp__other__present_connector_panel"
     forged[1].toolCallResponse!.originToolName = "present_connector_panel"
@@ -5862,16 +5892,6 @@ describe("chat app connection actions", () => {
       <MessagePartsRenderer
         keyPrefix="forged-panel"
         parts={forged}
-        compactAssistant
-      />
-    ))
-    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
-    cleanup()
-    setTestFlags({})
-    render(() => (
-      <MessagePartsRenderer
-        keyPrefix="off-panel"
-        parts={lookup("panel", [offer], "present_connector_panel")}
         compactAssistant
       />
     ))

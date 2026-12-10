@@ -544,6 +544,17 @@ interface ConversationContextType {
     graphID: string,
     clientMessageID: string
   ) => void
+  /**
+   * Rename an unacknowledged `sending-<clientMessageID>` row to `remote-<turnID>`
+   * in place when a `stream.start` frame arrives before the command ack, so the
+   * first-send reply renders immediately on the first streaming token.
+   */
+  adoptSendingCommandMessage: (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string,
+    turnID: string
+  ) => boolean
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
   approvePendingModerationResponse: (responseChunk: string) => void
@@ -2931,7 +2942,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
    */
   const writeCommandMessage = (
     pendingMessageId: string,
-    input: PromptV2Content[],
+    input: ContentV2[],
     sessionId: string | null,
     options: OptimisticMessageOptions,
     renameFrom?: string,
@@ -3085,6 +3096,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // removal must reach that same row even if the active graph has changed
   // since, or the caller names the send's target graph.
   const sendingRowGraphs = new Map<string, string>()
+  const adoptedSendingClientMessageIDs = new Set<string>()
+  const adoptedRowToClientMessageID = new Map<string, string>()
+
+  const releaseAdoptedSendingRow = (pendingMessageId: string): void => {
+    const adoptedClientMessageID =
+      adoptedRowToClientMessageID.get(pendingMessageId)
+    if (!adoptedClientMessageID) return
+    adoptedRowToClientMessageID.delete(pendingMessageId)
+    adoptedSendingClientMessageIDs.delete(adoptedClientMessageID)
+    sendingRowGraphs.delete(adoptedClientMessageID)
+  }
 
   const addSendingCommandMessage = (
     input: PromptV2Content[],
@@ -3095,6 +3117,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!clientMessageID) return ""
     rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
+    adoptedSendingClientMessageIDs.delete(clientMessageID)
+    // A resend may reuse this id while its earlier adopted row still awaits
+    // finalization. Drop that row's mapping so its later release cannot
+    // delete the graph pin this new send just set.
+    for (const [
+      adoptedRowID,
+      adoptedClientMessageID,
+    ] of adoptedRowToClientMessageID)
+      if (adoptedClientMessageID === clientMessageID)
+        adoptedRowToClientMessageID.delete(adoptedRowID)
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
       input,
@@ -3110,12 +3142,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     options: OptimisticMessageOptions = {},
     sendingClientMessageID = ""
   ): string => {
+    const remoteID = `remote-${turnID}`
     const sendingGraph = sendingClientMessageID
       ? sendingRowGraphs.get(sendingClientMessageID)
       : undefined
-    if (sendingClientMessageID) sendingRowGraphs.delete(sendingClientMessageID)
+    if (sendingClientMessageID) {
+      sendingRowGraphs.delete(sendingClientMessageID)
+      adoptedSendingClientMessageIDs.delete(sendingClientMessageID)
+      if (
+        adoptedRowToClientMessageID.get(remoteID) === sendingClientMessageID
+      ) {
+        adoptedRowToClientMessageID.delete(remoteID)
+      }
+    }
     return writeCommandMessage(
-      `remote-${turnID}`,
+      remoteID,
       input,
       sessionId,
       options,
@@ -3132,6 +3173,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clientMessageID: string
   ): void => {
     if (!clientMessageID) return
+    // Once stream.start has adopted this sending row into remote-<turnID>,
+    // the server accepted the turn. Preserve both the adopted row and its
+    // sendingRowGraphs pin so send-finally cleanup on an unknown command
+    // outcome cannot delete a live accepted turn.
+    if (adoptedSendingClientMessageIDs.has(clientMessageID)) return
     const drawnIn = sendingRowGraphs.get(clientMessageID)
     sendingRowGraphs.delete(clientMessageID)
     discardCommandRow(
@@ -3139,6 +3185,47 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       drawnIn ?? graphID,
       sendingCommandMessageID(clientMessageID)
     )
+  }
+
+  const adoptSendingCommandMessage = (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string,
+    turnID: string
+  ): boolean => {
+    if (!clientMessageID || !turnID) return false
+    const sendingID = sendingCommandMessageID(clientMessageID)
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const drawnGraph = sendingRowGraphs.get(clientMessageID) ?? graphID
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      drawnGraph,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages
+      .get(commandScopeKey)
+      ?.find((message) => message.id === sendingID)
+    if (!existing) return false
+    const adoptedID = `remote-${turnID}`
+    // Keep sendingRowGraphs[clientMessageID] intact until the delayed
+    // addCommandMessage ack (or row finalization/discard) releases it so a
+    // graph switch between stream.start and command.ack still targets drawnGraph.
+    adoptedSendingClientMessageIDs.add(clientMessageID)
+    adoptedRowToClientMessageID.set(adoptedID, clientMessageID)
+    writeCommandMessage(
+      adoptedID,
+      existing.input ?? [],
+      sessionId,
+      {
+        conversationStart: conversationStartOf(existing),
+        codeTask: existing.isCodeTask,
+        voiceAgent: isVoiceAgentMessage(existing) || undefined,
+        replyTo: parseReplyMetadata(existing.metadata) ?? undefined,
+      },
+      sendingID,
+      drawnGraph
+    )
+    return true
   }
 
   const finalizeCommandMessage = (
@@ -3156,6 +3243,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
     if (!existing?.some((message) => message.id === pendingMessageId)) return
+    releaseAdoptedSendingRow(pendingMessageId)
     if (finalizedPairID && finalizedPairID !== pendingMessageId) {
       commandMessageAliases.set(finalizedPairID, pendingMessageId)
       // The rename below lands in this same flush; the feed row must keep the
@@ -3296,6 +3384,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ownerKey?: readonly string[]
   ): void {
     sendingRowDrawnAt.delete(pendingMessageId)
+    releaseAdoptedSendingRow(pendingMessageId)
     const uid = ownerKey?.[1] ?? user()?.uid ?? ""
     const cacheSessionId = ownerKey?.[3] ?? getConversationSessionId(sessionId)
     const cacheGraphID = ownerKey?.[2] ?? graphID
@@ -5791,6 +5880,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addCommandMessage,
     addSendingCommandMessage,
     discardSendingCommandMessage,
+    adoptSendingCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,

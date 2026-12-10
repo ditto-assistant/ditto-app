@@ -18,6 +18,7 @@ import {
   type AppDomainRecord,
   appDomainsQueryKey,
   type AppDomainTarget,
+  appDomainTargetKey,
   applyCloudflareDomainDNS,
   checkAppDomain,
   listAppDomains,
@@ -52,6 +53,30 @@ interface AppDomainsDialogProps {
 type AddMode = "platform" | "custom"
 
 const formatMonthlyUSD = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+function isCustomPlanLocked(a?: AppDomainAllowance): boolean {
+  if (!a) return false
+  if (a.customDomainsAllowed !== undefined) {
+    return !a.customDomainsAllowed
+  }
+  return a.customIncluded === 0 && !a.canPayExtra
+}
+
+function hasStaticPlatformPair(a?: AppDomainAllowance): boolean {
+  return (
+    a !== undefined &&
+    a.staticPlatformUsed !== undefined &&
+    a.staticPlatformLimit !== undefined
+  )
+}
+
+function hasDynamicPlatformPair(a?: AppDomainAllowance): boolean {
+  return (
+    a !== undefined &&
+    a.dynamicPlatformUsed !== undefined &&
+    a.dynamicPlatformLimit !== undefined
+  )
+}
 
 /**
  * Publish a Ditto Code app on <name>.heyditto.app or a domain the person
@@ -135,25 +160,26 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const allowance = (): AppDomainAllowance | undefined => data()?.allowance
 
   // Default to the free heyditto.app tab when this app doesn't have one yet,
-  // or to Custom domain when a free address is already claimed (only once per
-  // open/target so switching tabs manually is never overwritten).
+  // or to Custom domain when a free address is already claimed and custom
+  // domains are available on the account's plan (only once per open/target so
+  // switching tabs manually is never overwritten).
   let initializedFor = ""
   createEffect(
     () => {
       const target = props.target
       const loaded = data()
+      const customLocked = isCustomPlanLocked(loaded?.allowance)
       return {
         open: props.open,
-        key: target
-          ? `${target.userId}:${target.kgID}:${target.projectDir}`
-          : "",
+        key: target ? appDomainTargetKey(target) : "",
         ready: loaded !== undefined,
         hasPlatform:
           loaded?.domains.some((d) => d.kind === "platform") ?? false,
+        customLocked,
         picked: userPickedMode(),
       }
     },
-    ({ open, key, ready, hasPlatform, picked }) => {
+    ({ open, key, ready, hasPlatform, customLocked, picked }) => {
       if (!open) {
         initializedFor = ""
         resetOnClose()
@@ -162,7 +188,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
       if (!key || !ready || initializedFor === key) return
       initializedFor = key
       if (!picked) {
-        setMode(hasPlatform ? "custom" : "platform")
+        setMode(hasPlatform && !customLocked ? "custom" : "platform")
       }
     }
   )
@@ -211,10 +237,40 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     return slug
   }
 
+  const isStaticTarget = () => props.target?.kind === "artifact"
+
+  const effectivePlatformUsed = () => {
+    const a = allowance()
+    if (!a) return 0
+    if (isStaticTarget() && hasStaticPlatformPair(a)) {
+      return a.staticPlatformUsed!
+    }
+    if (!isStaticTarget() && hasDynamicPlatformPair(a)) {
+      return a.dynamicPlatformUsed!
+    }
+    return a.platformUsed
+  }
+
+  const effectivePlatformLimit = () => {
+    const a = allowance()
+    if (!a) return 0
+    if (isStaticTarget() && hasStaticPlatformPair(a)) {
+      return a.staticPlatformLimit!
+    }
+    if (!isStaticTarget() && hasDynamicPlatformPair(a)) {
+      return a.dynamicPlatformLimit!
+    }
+    return a.platformLimit
+  }
+
   const platformAtLimit = () => {
     const a = allowance()
-    return a !== undefined && a.platformUsed >= a.platformLimit
+    return (
+      a !== undefined && effectivePlatformUsed() >= effectivePlatformLimit()
+    )
   }
+
+  const customRequiresPaidPlan = () => isCustomPlanLocked(allowance())
 
   const customAtHardLimit = () => {
     const a = allowance()
@@ -223,7 +279,11 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
 
   const customNeedsExtraCharge = () => {
     const a = allowance()
-    return a !== undefined && a.customUsed >= a.customIncluded
+    return (
+      a !== undefined &&
+      !customRequiresPaidPlan() &&
+      a.customUsed >= a.customIncluded
+    )
   }
 
   const extraPriceLabel = () =>
@@ -251,7 +311,14 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     event.preventDefault()
     const target = props.target
     const hostname = parsedCustom()
-    if (!target || !hostname || customAtHardLimit()) return
+    if (
+      !target ||
+      !hostname ||
+      customRequiresPaidPlan() ||
+      customAtHardLimit()
+    ) {
+      return
+    }
     const acceptExtraCharge = customNeedsExtraCharge()
     void run("add-custom", t(msg("Couldn't add the domain")), async () => {
       const added = await addAppDomain(target, {
@@ -460,7 +527,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                   placeholder={t(msg("app.example.com or example.com"))}
                   autocomplete="off"
                   spellcheck={false}
-                  disabled={customAtHardLimit()}
+                  disabled={customRequiresPaidPlan() || customAtHardLimit()}
                   aria-describedby="app-custom-domain-hint"
                 />
                 <Button
@@ -468,6 +535,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                   disabled={
                     !parsedCustom() ||
                     busy() !== null ||
+                    customRequiresPaidPlan() ||
                     customAtHardLimit() ||
                     (customNeedsExtraCharge() &&
                       allowance()?.canPayExtra === false)
@@ -491,39 +559,53 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                 <Show when={allowance()}>
                   {(al) => (
                     <Show
-                      when={customAtHardLimit()}
+                      when={customRequiresPaidPlan()}
                       fallback={
                         <Show
-                          when={customNeedsExtraCharge()}
+                          when={customAtHardLimit()}
                           fallback={
-                            <p>
-                              <T>
-                                <Var>{al().customUsed}</Var> of{" "}
-                                <Var>{al().customIncluded}</Var> included custom
-                                domains used on <Var>{al().planName}</Var>.
-                                Extra custom domains are{" "}
-                                <Var>{extraPriceLabel()}</Var>/month from Ditto
-                                credits.
-                              </T>
-                            </p>
+                            <Show
+                              when={customNeedsExtraCharge()}
+                              fallback={
+                                <p>
+                                  <T>
+                                    <Var>{al().customUsed}</Var> of{" "}
+                                    <Var>{al().customIncluded}</Var> included
+                                    custom domains used on{" "}
+                                    <Var>{al().planName}</Var>. Extra custom
+                                    domains are <Var>{extraPriceLabel()}</Var>
+                                    /month from Ditto credits.
+                                  </T>
+                                </p>
+                              }
+                            >
+                              <p class="rounded-md border border-border bg-muted/40 p-2 text-foreground">
+                                <T>
+                                  All <Var>{al().customIncluded}</Var> included
+                                  custom domains on <Var>{al().planName}</Var>{" "}
+                                  are used. Adding another costs{" "}
+                                  <Var>{extraPriceLabel()}</Var>/month from your
+                                  Ditto credits.
+                                </T>
+                              </p>
+                            </Show>
                           }
                         >
-                          <p class="rounded-md border border-border bg-muted/40 p-2 text-foreground">
+                          <p>
                             <T>
-                              All <Var>{al().customIncluded}</Var> included
-                              custom domains on <Var>{al().planName}</Var> are
-                              used. Adding another costs{" "}
-                              <Var>{extraPriceLabel()}</Var>/month from your
-                              Ditto credits.
+                              Account limit of <Var>{al().customHardLimit}</Var>{" "}
+                              custom domains reached. Remove an unused domain
+                              first.
                             </T>
                           </p>
                         </Show>
                       }
                     >
-                      <p>
+                      <p class="rounded-md border border-border bg-muted/40 p-2 text-foreground">
                         <T>
-                          Account limit of <Var>{al().customHardLimit}</Var>{" "}
-                          custom domains reached. Remove an unused domain first.
+                          Custom domains require a paid Ditto plan. Upgrade your
+                          plan or use a free <Var>{platformDomain()}</Var>{" "}
+                          address.
                         </T>
                       </p>
                     </Show>
@@ -612,21 +694,48 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                     when={platformAtLimit()}
                     fallback={
                       <p>
-                        <T>
-                          Free with HTTPS — live immediately.{" "}
-                          <Var>{al().platformUsed}</Var> of{" "}
-                          <Var>{al().platformLimit}</Var> free addresses used on{" "}
-                          <Var>{al().planName}</Var>.
-                        </T>
+                        <Show
+                          when={isStaticTarget() && hasStaticPlatformPair(al())}
+                          fallback={
+                            <Show
+                              when={
+                                !isStaticTarget() &&
+                                hasDynamicPlatformPair(al())
+                              }
+                              fallback={
+                                <T>
+                                  Free with HTTPS, live immediately.{" "}
+                                  <Var>{effectivePlatformUsed()}</Var> of{" "}
+                                  <Var>{effectivePlatformLimit()}</Var> free
+                                  addresses used on <Var>{al().planName}</Var>.
+                                </T>
+                              }
+                            >
+                              <T>
+                                Free with HTTPS, live immediately.{" "}
+                                <Var>{effectivePlatformUsed()}</Var> of{" "}
+                                <Var>{effectivePlatformLimit()}</Var> free app
+                                addresses used on <Var>{al().planName}</Var>.
+                              </T>
+                            </Show>
+                          }
+                        >
+                          <T>
+                            Free with HTTPS, live immediately.{" "}
+                            <Var>{effectivePlatformUsed()}</Var> of{" "}
+                            <Var>{effectivePlatformLimit()}</Var> free static
+                            addresses used on <Var>{al().planName}</Var>.
+                          </T>
+                        </Show>
                       </p>
                     }
                   >
                     <p>
                       <T>
-                        You've used all <Var>{al().platformLimit}</Var> free{" "}
-                        <Var>{platformDomain()}</Var> addresses on{" "}
-                        <Var>{al().planName}</Var>. Remove one or upgrade your
-                        plan.
+                        You've used all <Var>{effectivePlatformLimit()}</Var>{" "}
+                        free <Var>{platformDomain()}</Var> addresses for this
+                        type on <Var>{al().planName}</Var>. Remove one or
+                        upgrade your plan.
                       </T>
                     </p>
                   </Show>

@@ -30,10 +30,14 @@ export const isDittoAPIURL = (url: string): boolean => {
   }
 }
 
-export const fetchPdfPreviewBlob = async (url: string) => {
+export const fetchPdfPreviewBlob = async (
+  url: string,
+  signal?: AbortSignal
+) => {
+  const init = signal ? { signal } : undefined
   const response = isDittoAPIURL(url)
-    ? await fetchWithDittoHeaders(url)
-    : await fetch(url)
+    ? await fetchWithDittoHeaders(url, init)
+    : await fetch(url, init)
 
   if (!response.ok) {
     throw new Error(`PDF request failed with ${response.status}`)

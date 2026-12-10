@@ -29,7 +29,6 @@ import {
 
 const mocks = vi.hoisted(() => ({
   currentUID: "u1",
-  groupMeSyncEnabled: true,
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
@@ -67,10 +66,6 @@ vi.mock("@/hooks/useAuth", () => ({
       return auth.principal
     },
   }),
-}))
-
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.groupMeSyncEnabled,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -119,7 +114,6 @@ describe("useConnectorAutoSync", () => {
       .mockImplementation(() => (visible ? "visible" : "hidden"))
     const queryClient = new QueryClient()
     mocks.connectionsPending = false
-    mocks.groupMeSyncEnabled = true
     mocks.connections = [
       {
         id: "groupme-activity",
@@ -161,47 +155,6 @@ describe("useConnectorAutoSync", () => {
     await tick()
     expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
-    hook.cleanup()
-    visibility.mockRestore()
-    queryClient.clear()
-  })
-
-  it("keeps foreground GroupMe refresh disabled when the cache flag is off", async () => {
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("visible")
-    const queryClient = new QueryClient()
-    mocks.connectionsPending = false
-    mocks.groupMeSyncEnabled = false
-    mocks.connections = [
-      {
-        id: "groupme-disabled",
-        provider: "groupme",
-        status: "active",
-        lastSyncedAt: null,
-      },
-    ]
-    mocks.syncConnection.mockReset()
-    mocks.loadGroupMePage.mockReset()
-    const wrapper = (props: { children: JSX.Element }) => (
-      <QueryClientProvider client={queryClient}>
-        {props.children}
-      </QueryClientProvider>
-    )
-    const hook = renderHook(
-      () =>
-        useConnectorAutoSync(
-          () =>
-            ({
-              id: "groupme-activity-disabled",
-              metadata: { provider: "GroupMe" },
-            }) as never
-        ),
-      { wrapper }
-    )
-    await tick()
-    expect(mocks.syncConnection).not.toHaveBeenCalled()
-    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
     hook.cleanup()
     visibility.mockRestore()
     queryClient.clear()

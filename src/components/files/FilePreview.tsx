@@ -13,6 +13,7 @@ import {
   onSettled,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { queryData } from "@/lib/queryData"
@@ -26,6 +27,7 @@ import {
   Eye,
   FileText,
   FolderOpen,
+  Globe,
   Loader2,
   Pencil,
   WandSparkles,
@@ -36,11 +38,19 @@ import type {
   AgentArtifactAttachment,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
 import type { ShareVisibility } from "@/api/artifactShares"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import {
+  FLAG_ARTIFACT_LINK_REFRESH,
+  FLAG_DOCX_ARTIFACTS,
+  FLAG_UNIFIED_SITE_PUBLISHING,
+} from "@/api/features"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
@@ -99,7 +109,11 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
-import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import { useUser } from "@/hooks/useUser"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
@@ -148,6 +162,7 @@ import type { JSX } from "@solidjs/web"
 
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+const AppDomainsDialog = lazy(() => import("@/components/AppDomainsDialog"))
 export const DOCUMENT_AUTOSAVE_DELAY_MS = 800
 const artifactImageURLCacheKey = (
   kgID: string,
@@ -211,6 +226,7 @@ export default function FilePreview(props: {
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
+  const [domainsOpen, setDomainsOpen] = createSignal(false)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
   const [assistantPrompt, setAssistantPrompt] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
@@ -293,6 +309,9 @@ export default function FilePreview(props: {
   const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const appCustomDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
+  const linkRefreshEnabled = useFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const allAgentIds = () => sessions().map((session) => session.id)
 
   const readQuery = useAgentArtifactRead(
@@ -325,6 +344,28 @@ export default function FilePreview(props: {
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
   )
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled()) return undefined
+    const file = artifact()
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (!file || kg === undefined || !uid) return undefined
+    const agentId = file.agentId || "main"
+    const artifactId = file.id
+
+    return async (signal: AbortSignal): Promise<Blob> => {
+      if (authUser()?.uid !== uid || activeKgID() !== kg) {
+        throw new DOMException("The file workspace changed", "AbortError")
+      }
+      const response = await fetchAgentArtifactContent(agentId, artifactId, {
+        kg,
+        signal,
+      })
+      return response.blob()
+    }
+  })
   const shareURL = createMemo(() => queryData(shareQuery)?.publicUrl || "")
 
   const displayKind = createMemo(() => {
@@ -342,6 +383,46 @@ export default function FilePreview(props: {
     }
     return detected
   })
+  const canManageArtifactDomains = createMemo(() => {
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return false
+    if (!writableActiveGraphTarget(activeGraph())) return false
+    if (!appCustomDomainsEnabled() || !unifiedSitePublishingEnabled()) {
+      return false
+    }
+    const kind = displayKind()
+    return kind === "html" || kind === "markdown"
+  })
+  // Derive the domains dialog target from live scope state so switching graphs
+  // or losing write access immediately closes the dialog instead of keeping a
+  // stale captured target.
+  const activeDomainsTarget = createMemo<AppDomainTarget | null>(() => {
+    if (!domainsOpen() || !canManageArtifactDomains()) return null
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return null
+    // The v2 domains routes enforce path user_id == caller uid and resolve
+    // shared-graph storage ownership from kg server-side (matching
+    // FilesDirectory.appProjectTarget).
+    return {
+      kind: "artifact",
+      userId: uid,
+      artifactId: file.id,
+      agentId: file.agentId,
+      kgID: kg,
+    }
+  })
+  createEffect(
+    () => [authUser()?.uid, activeKgID(), props.target.artifactId],
+    () => {
+      if (!untrack(domainsOpen)) return
+      setDomainsOpen(false)
+      restoreDialogFocus()
+    }
+  )
   const isPlainText = createMemo(() => {
     const current = artifact()
     if (!current) return false
@@ -812,6 +893,14 @@ export default function FilePreview(props: {
       })
     }
   }
+  createEffect(
+    () => domainsOpen() && !canManageArtifactDomains(),
+    (shouldClose) => {
+      if (!shouldClose) return
+      setDomainsOpen(false)
+      restoreDialogFocus()
+    }
+  )
 
   createEffect(fullscreen, (isFullscreen) => {
     props.onFullscreenChange?.(isFullscreen)
@@ -2285,6 +2374,27 @@ export default function FilePreview(props: {
                 <T>Share</T>
               </span>
             </button>
+            <Show when={canManageArtifactDomains()}>
+              <button
+                type="button"
+                class="preview-ribbon-action preview-secondary"
+                data-testid="artifact-domains-button"
+                aria-haspopup="dialog"
+                aria-expanded={
+                  activeDomainsTarget() !== null ? "true" : "false"
+                }
+                onClick={() => {
+                  setActionsOpen(false)
+                  setShareOpen(false)
+                  setDomainsOpen(true)
+                }}
+              >
+                <Globe class="h-3.5 w-3.5" />
+                <span>
+                  <T>Domains</T>
+                </span>
+              </button>
+            </Show>
             <Show when={displayKind() !== "markdown"}>
               <button
                 type="button"
@@ -2812,6 +2922,10 @@ export default function FilePreview(props: {
                 onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
+                linkRefreshEnabled={linkRefreshEnabled()}
+                loadPdfFallback={loadPdfFallback()}
+                downloading={fileDownload.downloading(file().id)}
+                onDownload={() => void download()}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2881,6 +2995,22 @@ export default function FilePreview(props: {
               else restoreDialogFocus()
             }}
           />
+        )}
+      </Show>
+
+      <Show when={activeDomainsTarget()}>
+        {(target) => (
+          <Loading>
+            <AppDomainsDialog
+              open={activeDomainsTarget() !== null}
+              target={target()}
+              projectName={title()}
+              onClose={() => {
+                setDomainsOpen(false)
+                restoreDialogFocus()
+              }}
+            />
+          </Loading>
         )}
       </Show>
 
@@ -2970,11 +3100,19 @@ function ArtifactPreview(props: {
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
+  linkRefreshEnabled?: boolean
+  loadPdfFallback?: (signal: AbortSignal) => Promise<Blob>
+  downloading?: boolean
+  onDownload?: () => void
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
   const androidRenderingStability = useAndroidRenderingStability()
   const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const pdfOpenURL = () =>
+    artifactOpenURL(props.artifact, props.attachment, {
+      preferSigned: props.linkRefreshEnabled,
+    })
   const storedHtml = () =>
     props.displayKind === "html" && props.content.trim()
       ? extractHtmlDocument(props.content)
@@ -3199,7 +3337,13 @@ function ArtifactPreview(props: {
           </Show>
         </div>
       </Match>
-      <Match when={props.displayKind === "pdf" && !!openURL()}>
+      <Match
+        when={
+          props.displayKind === "pdf" &&
+          (!!pdfOpenURL() ||
+            (props.linkRefreshEnabled && !!props.loadPdfFallback))
+        }
+      >
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
         <Loading
@@ -3209,11 +3353,23 @@ function ArtifactPreview(props: {
             </div>
           }
         >
-          <PdfPreview
-            url={openURL()}
-            filename={props.artifact.title || props.artifact.path}
-            class="pdf-preview"
-          />
+          <Show
+            when={`${props.artifact.agentId || "main"}:${props.artifact.id}:${props.kg ?? ""}`}
+            keyed
+          >
+            {(previewKey) => (
+              <PdfPreview
+                sourceKey={previewKey}
+                url={pdfOpenURL()}
+                filename={props.artifact.title || props.artifact.path}
+                loadFallback={props.loadPdfFallback}
+                downloading={props.downloading}
+                onDownload={props.onDownload}
+                preferDownloadRecovery={props.linkRefreshEnabled}
+                class="pdf-preview"
+              />
+            )}
+          </Show>
         </Loading>
       </Match>
       <Match when={props.plainText}>

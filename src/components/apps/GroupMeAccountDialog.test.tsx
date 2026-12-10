@@ -11,16 +11,12 @@ import GroupMeAccountDialog from "./GroupMeAccountDialog"
 
 const mocks = vi.hoisted(() => ({
   app: undefined as NativeApp | undefined,
-  syncEnabled: false,
   historyError: false,
   history: [] as import("@/api/connectors").Connection[],
   connect: vi.fn(async () => ({ ok: { connection: { id: "history" } } })),
   disconnect: vi.fn(async () => ({ ok: undefined })),
   refetch: vi.fn(),
   notify: vi.fn(),
-}))
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.syncEnabled,
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
@@ -38,7 +34,6 @@ vi.mock("@/api/connectors", async (importOriginal) => ({
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 beforeEach(() => {
-  mocks.syncEnabled = false
   mocks.historyError = false
   mocks.history = []
   vi.clearAllMocks()
@@ -117,9 +112,12 @@ describe("unified GroupMe connection", () => {
     expect(
       screen.queryByRole("button", { name: "Manage GroupMe account" })
     ).toBeNull()
-    expect(
-      screen.getByRole("checkbox", { name: /Sync group messages to memory/ })
-    ).toBeDisabled()
+    // groupme_history_sync is retired: the switch only waits for an account.
+    const sync = screen.getByRole("checkbox", {
+      name: /Sync group messages to memory/,
+    })
+    if (connected) expect(sync).toBeEnabled()
+    else expect(sync).toBeDisabled()
     if (connected) expect(screen.getByText("Synthetic owner")).toBeVisible()
     else
       expect(
@@ -130,7 +128,6 @@ describe("unified GroupMe connection", () => {
 
 it("uses the same personal account to enable sync when the sync flag is on", async () => {
   mocks.app = makeApp(true)
-  mocks.syncEnabled = true
   render(() => <GroupMeAccountDialog onClose={() => {}} />)
   const toggle = screen.getByRole("checkbox", {
     name: /Sync group messages to memory/,
@@ -147,7 +144,6 @@ it("uses the same personal account to enable sync when the sync flag is on", asy
 })
 it("turns off only the history connection and keeps the personal account", async () => {
   mocks.app = makeApp(true)
-  mocks.syncEnabled = true
   mocks.history = [
     {
       id: "history",
@@ -175,7 +171,6 @@ it("turns off only the history connection and keeps the personal account", async
 })
 it("keeps the sync toggle disabled before the personal account is connected", () => {
   mocks.app = makeApp(false)
-  mocks.syncEnabled = true
   render(() => <GroupMeAccountDialog onClose={() => {}} />)
   expect(
     screen.getByRole("checkbox", { name: /Sync group messages to memory/ })
@@ -185,7 +180,6 @@ it("keeps the sync toggle disabled before the personal account is connected", ()
 
 it("restores the saved sync state when enabling fails", async () => {
   mocks.app = makeApp(true)
-  mocks.syncEnabled = true
   mocks.connect.mockRejectedValueOnce(new Error("Synthetic connect failure"))
   render(() => <GroupMeAccountDialog onClose={() => {}} />)
   const toggle = screen.getByRole("checkbox", {
@@ -199,7 +193,6 @@ it("restores the saved sync state when enabling fails", async () => {
 
 it("offers retry when sync settings cannot be loaded", () => {
   mocks.app = makeApp(true)
-  mocks.syncEnabled = true
   mocks.historyError = true
   render(() => <GroupMeAccountDialog onClose={() => {}} />)
   expect(screen.getByRole("alert")).toHaveTextContent(

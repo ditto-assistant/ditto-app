@@ -189,22 +189,26 @@ describe("mobile Settings section picker", () => {
     await waitFor(() => expect(first).toHaveFocus())
     const account = screen.getByRole("menuitemradio", { name: "Account" })
     expect(account).toHaveAttribute("aria-checked", "true")
-    // With Apps on, Connectors opens on Apps; gated off, it opens on MCP
-    // servers instead, so the Apps-backed row is removed.
+    // A page whose entry goes away (here Connectors, dropped by hand: no
+    // retained page is behind a flag on the web any more) loses its row.
     const appsConnectors = screen.getByRole("menuitemradio", {
       name: "Connectors",
     })
     expect(appsConnectors).toBeVisible()
     setItems(
-      visibleSettingsTabItems(() => false).map((item) =>
-        item.id === "general" ? { ...item, label: msg("Zebra account") } : item
-      )
+      visibleSettingsTabItems(() => false)
+        .filter((item) => item.id !== "apps")
+        .map((item) =>
+          item.id === "general"
+            ? { ...item, label: msg("Zebra account") }
+            : item
+        )
     )
     flush()
     expect(appsConnectors).not.toBeInTheDocument()
-    expect(screen.getByRole("menuitemradio", { name: "Connectors" })).not.toBe(
-      appsConnectors
-    )
+    expect(
+      screen.queryByRole("menuitemradio", { name: "Connectors" })
+    ).toBeNull()
     expect(screen.getByRole("menuitemradio", { name: "Zebra account" })).toBe(
       account
     )

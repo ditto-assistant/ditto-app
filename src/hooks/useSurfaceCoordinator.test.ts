@@ -29,7 +29,6 @@ const mocks = vi.hoisted(() => ({
     mainThreadId?: string
   }>,
   kgID: "" as string | undefined,
-  genUIEnabled: true,
   requestAgentTasks: vi.fn(),
   requestArchive: vi.fn(),
   requestBrowser: vi.fn(),
@@ -63,7 +62,7 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isLoading: false,
     isPending: false,
-    data: { features: { gen_ui: mocks.genUIEnabled } },
+    data: { features: {} },
   }),
 }))
 
@@ -240,7 +239,6 @@ describe("useSurfaceCoordinator", () => {
     mocks.sessions = []
     mocks.agents = []
     mocks.kgID = ""
-    mocks.genUIEnabled = true
     sessionStorage.clear()
     setCardSurfaceScope(`reset:${crypto.randomUUID()}`)
     flush()

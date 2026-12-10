@@ -1,16 +1,9 @@
-import {
-  FLAG_CHAT_CONNECTORS,
-  FLAG_DISCORD,
-  FLAG_SLACK,
-  FLAG_TELEGRAM,
-  FLAG_WHATSAPP,
-} from "@/api/features"
+import { FLAG_DISCORD } from "@/api/features"
 
+// WhatsApp, Slack and Telegram (and the chat_connectors surface) are retired
+// rollout flags: always on. Discord still rolls out behind its own flag.
 const REQUIRED_FLAGS_BY_APP: Partial<Record<string, readonly string[]>> = {
-  whatsapp: [FLAG_CHAT_CONNECTORS, FLAG_WHATSAPP],
-  slack: [FLAG_CHAT_CONNECTORS, FLAG_SLACK],
-  discord: [FLAG_CHAT_CONNECTORS, FLAG_DISCORD],
-  telegram: [FLAG_CHAT_CONNECTORS, FLAG_TELEGRAM],
+  discord: [FLAG_DISCORD],
 }
 
 export function isNativeAppVisible(

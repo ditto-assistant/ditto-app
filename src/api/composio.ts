@@ -297,14 +297,37 @@ export function getComposioActionProposal(
 export function approveComposioActionProposal(
   userId: string,
   proposalId: string,
-  edits?: SendEdits
+  edits?: SendEdits,
+  draftVersion?: string
 ): Promise<Result<ComposioActionProposalResponse>> {
+  const body: { edits?: SendEdits; draftVersion?: string } = {}
+  if (edits && Object.keys(edits).length > 0) body.edits = edits
+  // A Gmail send-draft card names the draft version it showed, so the server
+  // sends only that reviewed content.
+  if (draftVersion) body.draftVersion = draftVersion
   return fetchDittoAPI(
     `${actionBase(userId, proposalId)}/approve`,
     ComposioActionProposalResponseSchema,
+    { method: "POST", body }
+  )
+}
+
+/**
+ * Updates a held GMAIL_SEND_DRAFT proposal's underlying Gmail draft in place
+ * without sending it. The proposal remains pending and still requires a
+ * separate approve call to send.
+ */
+export function editComposioActionDraft(
+  userId: string,
+  proposalId: string,
+  edits: SendEdits
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/edit-draft`,
+    ComposioActionProposalResponseSchema,
     {
       method: "POST",
-      body: edits && Object.keys(edits).length > 0 ? { edits } : {},
+      body: { edits },
     }
   )
 }

@@ -113,8 +113,8 @@ export function isChatConnectorPanelTool(name: string | undefined): boolean {
 export function ChatAppConnectionsCard(props: {
   apps: ChatAppDiscoveryApp[]
   /**
-   * The flag that admits this card. Defaults to chat_app_discovery, which owns
-   * tiles Ditto presents in a reply; chat-first onboarding passes its own.
+   * A rollout flag that admits this card. Tiles Ditto presents in a reply are
+   * always admitted (chat_app_discovery is retired); setup passes its own.
    */
   flag?: string
   /** The card's heading; defaults to "Apps for this request". */
@@ -125,7 +125,8 @@ export function ChatAppConnectionsCard(props: {
    */
   footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {
-  const enabled = useFeature(props.flag ?? "chat_app_discovery")
+  const flag = props.flag
+  const enabled = flag ? useFeature(flag) : () => true
   // During conversational onboarding nothing leaves the chat (DITTO-2778): a
   // chat app connects inside this card, never in a dialog or in Settings.
   const onboardingPhase = useConversationalOnboarding()

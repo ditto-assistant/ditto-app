@@ -163,7 +163,7 @@ import {
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
-import { FLAG_TWEET_CARD } from "@/api/features"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
   type TweetDraftCardProposal,
@@ -937,7 +937,10 @@ interface MessagePartsRendererProps {
   footer?: import("@solidjs/web").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
-  /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
+  /**
+   * This surface renders Gen UI cards (the chat feed passes it). Omitted is
+   * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
@@ -1107,7 +1110,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return map
   })
 
-  const chatDiscoveryEnabled = useFeature("chat_app_discovery")
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
   const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
@@ -1120,7 +1122,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts: new Set<string>(),
       apps: [] as ChatAppDiscoveryApp[],
     }
-    if (!chatDiscoveryEnabled()) return result
     const apps = new Map<string, ChatAppDiscoveryApp>()
     for (const [index, part] of props.parts
       .filter((part) => part.type !== "image")
@@ -1247,6 +1248,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const androidRenderingStability = useAndroidRenderingStability()
   const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
   const imageRecoveryAgentId = () => props.agentId
+  const artifactLinkRefreshEnabled = useCachedFeature(
+    FLAG_ARTIFACT_LINK_REFRESH
+  )
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file
@@ -4088,10 +4092,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? "document.csv"
             : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
-        // when the backend links it (part.artifactId), open it in the artifact
-        // editor rather than the download-only media viewer.
-        const editableArtifactId =
-          (isMarkdownDocument || isCsvDocument) && part.artifactId
+        // when artifact_link_refresh is enabled, materialized PDFs also open
+        // in the artifact previewer so previews and downloads use authenticated
+        // content instead of a presigned URL that can expire in chat history.
+        const resolveArtifactTargetId = () =>
+          part.artifactId &&
+          (isMarkdownDocument ||
+            isCsvDocument ||
+            (part.type === "application/pdf" && artifactLinkRefreshEnabled()))
             ? part.artifactId
             : null
         return (
@@ -4101,8 +4109,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              if (editableArtifactId) {
-                viewArtifact(editableArtifactId)
+              const targetId = resolveArtifactTargetId()
+              if (targetId) {
+                viewArtifact(targetId)
               } else {
                 handleImageClick(part.content, {
                   contentType: part.type,

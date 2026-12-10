@@ -32,9 +32,7 @@ import {
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useFeature } from "@/hooks/useFeatures"
 import {
-  FLAG_COMPANIES,
   FLAG_COMPANY_CREATION_WHITELIST,
-  FLAG_DEDICATED_GRAPHS,
   FLAG_SPACE_TEMPLATES,
 } from "@/api/features"
 import { useCreateSpace } from "@/hooks/useAppStore"
@@ -119,9 +117,7 @@ export default function GraphSwitcher(props: {
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
-  const canSeeNewGraph = useFeature(FLAG_DEDICATED_GRAPHS)
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
-  const canSeeNewCompany = useFeature(FLAG_COMPANIES)
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
   )
@@ -218,14 +214,12 @@ export default function GraphSwitcher(props: {
     )
     const q = query().trim().toLowerCase()
     const createItems: PaletteItem[] = []
-    // Hide the create actions while actively filtering to existing graphs, and
-    // behind their rollout flags (the backend also 403s the create).
+    // Hide the create actions while actively filtering to existing graphs.
+    // Templates stay behind their rollout flag (the backend also 403s it).
     if (!q) {
-      if (canSeeNewGraph()) createItems.push({ kind: "new-graph" })
-      if (canSeeNewGraph() && canSeeTemplates())
-        createItems.push({ kind: "from-template" })
-      if (canSeeNewCompany())
-        createItems.push({ kind: "new-company", locked: !canCreateCompany() })
+      createItems.push({ kind: "new-graph" })
+      if (canSeeTemplates()) createItems.push({ kind: "from-template" })
+      createItems.push({ kind: "new-company", locked: !canCreateCompany() })
     }
     return [...graphItems, ...createItems]
   })

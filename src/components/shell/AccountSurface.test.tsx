@@ -55,11 +55,7 @@ const mocks = vi.hoisted(() => ({
     subscriptionStatus?: string
   },
   isDesktop: true,
-  featureFlags: {
-    apps: true,
-    chat_connectors: true,
-    companies: true,
-  } as Record<string, boolean>,
+  featureFlags: {} as Record<string, boolean>,
   addAccount: vi.fn(),
   switchAccount: vi.fn(),
   accountSessions: [

@@ -76,7 +76,6 @@ import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
@@ -126,7 +125,6 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
@@ -3118,8 +3116,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const { hasAudioInput } = useAudioInputAvailability()
   // "Camera" must open a camera on a laptop too, not a file dialog.
   const camera = useComposerCamera((file) => attachFiles([file]))
-  const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
 
   // Composer draft, declared ahead of the hooks and the stream because the
   // failed-send restores below and the live `@ditto` prefix detection both
@@ -4381,8 +4377,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   )
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: local() || connectorsEnabled(),
-      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||

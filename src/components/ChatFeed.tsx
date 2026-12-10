@@ -87,11 +87,8 @@ import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_AGENT_GROUP_CHATS,
-  FLAG_CHAT_CONNECTORS,
   FLAG_COLLAPSE_CROSS_AGENT_MESSAGES,
   FLAG_FOLD_THREADS,
-  FLAG_GEN_UI,
-  FLAG_NOTIFICATIONS,
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
 } from "@/api/features"
@@ -220,7 +217,7 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   type ChatScrollController,
   planPendingMessageSlide,
@@ -396,8 +393,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
-  const featuresQuery = useFeatures()
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
   const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
   createEffect(
     () => groupChatsEnabled(),
@@ -436,14 +431,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     FLAG_COLLAPSE_CROSS_AGENT_MESSAGES
   )
   const cardCollectorMountedAt = Date.now()
-  const hasGenUICardSurface = () => genUIEnabled()
-  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
-  // The full-screen Notifications pane serves BOTH features, so it must render
-  // whenever either can put something in it. Gating it on gen_ui alone left the
-  // durable-inbox user with a working bell and popover whose "View all" opened
-  // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
-  // Gen UI's.
-  const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -510,7 +497,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // hook here and the one inside ConnectorChatSurface share a query key, so
   // this branch decision costs no extra fetch — and it `select`s down to a
   // count, so it does not also keep the whole transcript in a second store.
-  const chatConnectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const activeConnectorSession = createMemo(() => {
     if (mainSurface() !== "chat") return null
     const id = activeThreadId()
@@ -521,8 +507,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       : null
   })
   const connectorDecision = useConnectorSurfaceDecision(
-    () =>
-      chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
+    () => activeConnectorSession()?.id ?? null,
     () => {
       const session = activeConnectorSession()
       const provider = session?.metadata?.provider?.toLowerCase() ?? ""
@@ -536,17 +521,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // The provider owns this projection's request and every imperative cache write.
   // Pending connector decisions retain the ordinary feed until native/legacy is known.
   createRenderEffect(
-    () =>
-      [
-        activeConnectorSession()?.id,
-        connectorDecision(),
-        chatConnectorsEnabled(),
-      ] as const,
-    ([sessionID, decision, enabled]) => {
-      if (!sessionID || (enabled && decision === "pending")) return
+    () => [activeConnectorSession()?.id, connectorDecision()] as const,
+    ([sessionID, decision]) => {
+      if (!sessionID || decision === "pending") return
       conversationHistory.setConnectorPrivateHistory(
         sessionID,
-        enabled && decision === "native"
+        decision === "native"
       )
     }
   )
@@ -571,11 +551,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   )
   // Session to hand the native surface: non-null while the decision is
   // "native" (render it) or still "pending" (hold a skeleton rather than
-  // flashing the legacy cards and swapping). "legacy" — including flag off,
-  // empty thread, or endpoint error — falls through to the normal feed.
+  // flashing the legacy cards and swapping). "legacy" — including an empty
+  // thread or endpoint error — falls through to the normal feed.
   const connectorChatSession = createMemo(() => {
     const session = activeConnectorSession()
-    if (!session || !chatConnectorsEnabled()) return null
+    if (!session) return null
     return connectorDecision() === "legacy" ? null : session
   })
   // The session the mounted surface reads: the last non-null one. A non-keyed
@@ -1713,8 +1693,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
-    if (!hasGenUICardSurface())
-      return { cards: [], freshCardIDs: [], answers: [], notices: [] }
     const cards: AttentionCard[] = []
     const freshCardIDs: string[] = []
     // A memo may not write reactive state: upserting the notification here
@@ -1893,29 +1871,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
 
-  // Backroom can revoke the experiment while the app is open. Return to the
-  // stable chat surface immediately so a stale module-level Cards selection
-  // cannot leave the conversation hidden.
-  //
-  // The pane is now shared: it holds Gen UI cards AND the full-screen
-  // notification inbox. Revoking gen_ui must therefore only reclaim it when
-  // nothing else can fill it — gated on gen_ui alone, this effect slammed the
-  // pane shut on every render for a notifications-only user, so "View all"
-  // opened and closed in the same tick and the surface never appeared.
-  createEffect(
-    () =>
-      [
-        featuresQuery.status === "success" && !hasNotificationsSurface(),
-        cardSurfaceView(),
-      ] as const,
-    ([reclaimChat, surfaceView]) => {
-      if (reclaimChat) {
-        if (surfaceView === "cards") returnToRegularConversation()
-        else showChat()
-      }
-    }
-  )
-
   // Main surfaces are first-class views, not side effects of the chat feed.
   // A cold reload starts on "new-chat", but durable failed prompts must win over
   // that empty surface so a refresh can never hide the user's retry controls.
@@ -1938,10 +1893,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // the other surfaces unmount the scroller; the notification cards keep it
   // mounted under their stage, and Home renders in place of its rows.
   const transcriptShown = createMemo(
-    () =>
-      feedScrollReady() &&
-      !showHome() &&
-      !(hasNotificationsSurface() && cardSurfaceView() === "cards")
+    () => feedScrollReady() && !showHome() && cardSurfaceView() !== "cards"
   )
   // Asked when a page would start, so a background tab or a pane laid out
   // with no box (display: none) does not page either.
@@ -2402,7 +2354,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           actorUID={authUser()?.uid}
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
-                          genUIEnabled={genUIEnabled()}
                           workflowFromChat={false}
                           workflowSuggestions={false}
                           latestMessageId={chatDisplayMessages().at(-1)?.id}
@@ -2416,9 +2367,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={true}>
-            <div
-              class={hasNotificationsSurface() ? "chat-card-stage" : "contents"}
-            >
+            <div class="chat-card-stage">
               {/*
                 One expression owns the whole class string. A dynamic `class`
                 compiles to `el.className = …`, which wipes anything `classList`
@@ -2431,26 +2380,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               <FeedCardChat>
                 <div
                   class={
-                    // The stage and this layer must use the SAME predicate as the
-                    // surface's own <Show>: they are what makes the pane a stack
-                    // rather than a column. Gated on gen_ui alone, a
-                    // notifications-only user got the surface rendered UNDER a
-                    // still-active transcript, so "View all" hid the composer and
-                    // otherwise appeared to do nothing.
-                    !hasNotificationsSurface()
-                      ? "contents"
-                      : cardSurfaceView() === "chat"
-                        ? "chat-transcript-layer is-active"
-                        : "chat-transcript-layer"
+                    // The stage and this layer are what makes the pane a stack
+                    // rather than a column.
+                    cardSurfaceView() === "chat"
+                      ? "chat-transcript-layer is-active"
+                      : "chat-transcript-layer"
                   }
-                  aria-hidden={
-                    hasNotificationsSurface() && cardSurfaceView() === "cards"
-                      ? "true"
-                      : "false"
-                  }
-                  inert={
-                    hasNotificationsSurface() && cardSurfaceView() === "cards"
-                  }
+                  aria-hidden={cardSurfaceView() === "cards" ? "true" : "false"}
+                  inert={cardSurfaceView() === "cards"}
                 >
                   <Show when={connectorDittoSession()}>
                     {(session) => (
@@ -2478,11 +2415,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
-                    jumpHidden={
-                      showHome() ||
-                      (hasNotificationsSurface() &&
-                        cardSurfaceView() === "cards")
-                    }
+                    jumpHidden={showHome() || cardSurfaceView() === "cards"}
                     onController={(controller) => {
                       feedScroll = controller
                       setFeedScrollReady(!!controller)
@@ -2588,7 +2521,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                               actorUID={authUser()?.uid}
                               kgID={activeKgID()}
                               canModerate={canModerateActiveGraph()}
-                              genUIEnabled={genUIEnabled()}
                               workflowFromChat={workflowFromChatEnabled()}
                               workflowSuggestions={
                                 workflowFromChatEnabled() &&
@@ -2636,11 +2568,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   </ChatScroller>
                 </div>
               </FeedCardChat>
-              <Show
-                when={
-                  hasNotificationsSurface() && cardSurfaceView() === "cards"
-                }
-              >
+              <Show when={cardSurfaceView() === "cards"}>
                 {/* The old Cards drawer slot, repurposed: full-screen
                     Notifications (Aug 28 redesign — swipe deck removed). The
                     same inner Suspense keeps any cold read here off the
@@ -2654,9 +2582,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               {/* Gen UI renders as a modal over the live conversation — a
                   chip, a provenance chip, or a notification row opens the one
                   card it points at without leaving the chat. */}
-              <Show when={genUIEnabled()}>
-                <GenUICardModal cards={attentionCards()} />
-              </Show>
+              <GenUICardModal cards={attentionCards()} />
             </div>
           </Match>
         </Switch>
@@ -2852,7 +2778,6 @@ interface MessagesListProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   /** "Save as workflow" is switched on (the workflow_from_chat flag). */
   workflowFromChat: boolean
   /**
@@ -2992,7 +2917,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         actorUID={props.actorUID}
         kgID={props.kgID}
         canModerate={props.canModerate}
-        genUIEnabled={props.genUIEnabled}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
         collapseCrossAgentMessages={props.collapseCrossAgentMessages}
@@ -3070,7 +2994,6 @@ interface ServerMessagesProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
@@ -3114,7 +3037,6 @@ interface MessageRowProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
@@ -3502,7 +3424,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       kgID={props.kgID}
       sessionId={props.sessionId}
       canModerate={props.canModerate}
-      genUIEnabled={props.genUIEnabled}
+      genUIEnabled
       saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
       canForwardToAgent
       canReplyToMessage
@@ -3633,7 +3555,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           kgID={props.kgID}
           sessionId={props.sessionId}
           canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
+          genUIEnabled
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
           canReplyToMessage
@@ -3972,7 +3894,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       actorUID={props.actorUID}
                       kgID={props.kgID}
                       canModerate={props.canModerate}
-                      genUIEnabled={props.genUIEnabled}
                       workflowFromChat={props.workflowFromChat}
                       workflowSuggestions={props.workflowSuggestions}
                       collapseCrossAgentMessages={

@@ -188,6 +188,120 @@ describe("ChatScroller", () => {
     expect(approach).toHaveBeenCalledTimes(1)
   })
 
+  it("asks for older history when a wheel or key gesture lands at the oldest edge", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: -4500 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    // Parked at the top: the browser cannot scroll further, so no scroll
+    // event follows the gesture.
+    fireEvent.wheel(view, { deltaY: -100 })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+    fireEvent.keyDown(view, { key: "Home" })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(2))
+    // Toward the latest message is not a request for history.
+    fireEvent.wheel(view, { deltaY: 100 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).toHaveBeenCalledTimes(2)
+  })
+
+  it("asks for the next page when a page lands while the reader is still near the top", async () => {
+    let resize: (() => void) | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    let scrollHeight = 5000
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: -4500 },
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    fireEvent.wheel(view, { deltaY: -100 })
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+    // The page prepends above the reader (column-reverse keeps scrollTop), so
+    // the reader is now 600px from the oldest edge with no scroll event.
+    scrollHeight = 5600
+    resize?.()
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(2))
+    // A page landing once the reader is far from the top asks for nothing.
+    view.scrollTop = -1000
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    scrollHeight = 6200
+    resize?.()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not treat unrelated content growth near the top as a page landing", async () => {
+    let resize: (() => void) | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    let scrollHeight = 5000
+    Object.defineProperties(view, {
+      // 900px from the oldest edge: near it, but not at it.
+      scrollTop: { configurable: true, writable: true, value: -3600 },
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    // A gesture opens the intent window but asks for nothing yet.
+    fireEvent.wheel(view, { deltaY: -100 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+    // A streaming reply or an image grows the content: no page was requested.
+    scrollHeight = 5050
+    resize?.()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+  })
+
   // DITTO-2802: the feed releases older history only after a real return.
   it("reports a return to the latest message, not an open at it", async () => {
     vi.stubGlobal(

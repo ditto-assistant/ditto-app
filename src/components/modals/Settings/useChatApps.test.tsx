@@ -85,6 +85,7 @@ vi.mock("@/hooks/useSlack", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@capacitor/inappbrowser", () => ({
@@ -275,12 +276,20 @@ describe("useChatApps error handling", () => {
     expect(mocks.listConnections).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps apps renderable (empty) after a failed load", async () => {
+  it("keeps apps renderable after a failed load", async () => {
     let chatApps: ReturnType<typeof useChatApps> | undefined
 
     const Probe = () => {
       chatApps = useChatApps()
-      return <p>apps: {chatApps.apps().length}</p>
+      return (
+        <p>
+          apps:{" "}
+          {chatApps
+            .apps()
+            .map((app) => app.id)
+            .join(",")}
+        </p>
+      )
     }
 
     render(() => (
@@ -291,7 +300,9 @@ describe("useChatApps error handling", () => {
     flush()
 
     await waitFor(() => expect(chatApps?.loading()).toBe(false))
-    expect(screen.getByText("apps: 0")).toBeTruthy()
+    // Only the Slack bot, which leads the list without a catalog entry now
+    // that its rollout flag is retired; Discord's bot is still flagged off.
+    expect(screen.getByText("apps: slack")).toBeTruthy()
   })
 })
 
@@ -329,14 +340,20 @@ describe("useChatApps diagnostics refresh", () => {
       })
 
     let chatApps: ReturnType<typeof useChatApps> | undefined
+    const telegram = (
+      apps: ReturnType<ReturnType<typeof useChatApps>["apps"]>
+    ) => apps.find((app) => app.id === "telegram")
     const Probe = () => {
       chatApps = useChatApps()
       return (
         <>
           <p>
-            status: {chatApps.apps()[0]?.connection?.status ?? "not connected"}
+            status:{" "}
+            {telegram(chatApps.apps())?.connection?.status ?? "not connected"}
           </p>
-          <p>messages: {chatApps.apps()[0]?.connection?.messageCount ?? 0}</p>
+          <p>
+            messages: {telegram(chatApps.apps())?.connection?.messageCount ?? 0}
+          </p>
           <p>error: {chatApps.error()?.message ?? "none"}</p>
         </>
       )

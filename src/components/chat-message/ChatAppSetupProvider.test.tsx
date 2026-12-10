@@ -138,7 +138,7 @@ beforeAll(async () => {
 }, 60_000)
 
 beforeEach(() => {
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
   setApps([chatApp("telegram", "Telegram"), chatApp("slack", "Slack")])
   setPaid(false)
   handleConnect.mockReset()
@@ -410,7 +410,7 @@ describe("connecting a chat app during setup", () => {
 
   it("hands its footer what is connected, and connects Gmail with no reply in another chat", async () => {
     // The setup chat (DITTO-2778) ships behind its flag.
-    setTestFlags({ chat_app_discovery: true, inbox_first_setup: true })
+    setTestFlags({ inbox_first_setup: true })
     const gmail: ChatAppDiscoveryApp = {
       slug: "gmail",
       name: "Gmail",
