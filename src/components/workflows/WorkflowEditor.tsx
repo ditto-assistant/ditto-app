@@ -3086,7 +3086,11 @@ export const WorkflowEditor: Component<{
             tabindex={-1}
             role="group"
             aria-label={t(msg("Trying it once"))}
-            class="rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            // Empty until a try (or what one needs) has something to say.
+            // Out of the flow while empty so it adds no gap under the title,
+            // but still rendered: a try started from the action row focuses
+            // it before its first line paints.
+            class="rounded-md empty:absolute focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <RehearsalStatus
               phase={rehearsal.phase()}
@@ -3143,7 +3147,13 @@ export const WorkflowEditor: Component<{
         {/* Draft autosave notice (create only; a chat draft skips the
           reassurance to keep the page to the draft itself) + failure warning. */}
         <Show when={!isEdit() && !fromChat()}>
-          <p class={helperText} role="status" aria-live="polite">
+          {/* The live region stays mounted so the first "Saving draft…" is
+              announced; while it is empty it sits out of the flow. */}
+          <p
+            class={cn(helperText, "empty:absolute")}
+            role="status"
+            aria-live="polite"
+          >
             {draft.lastError() ? null : draft.pending() ? (
               <T>Saving draft…</T>
             ) : draft.draftId() ? (
