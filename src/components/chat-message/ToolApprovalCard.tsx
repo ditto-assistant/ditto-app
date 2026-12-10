@@ -1324,8 +1324,13 @@ export const ToolApprovalCard: Component<{
   )
   const agentHandoff = createMemo(() => {
     if (!agentDirectMessagingEnabled()) return null
+    // A passkey-gated approval is still asking the person while "approving",
+    // so its thread waits for the decision to land.
     const sending =
-      state() === "approving" && deciding() !== "reject" && !!row()
+      state() === "approving" &&
+      deciding() !== "reject" &&
+      !!row() &&
+      !row()?.requiresPasskey
     return agentHandoffFromApproval(row(), { sending })
   })
 

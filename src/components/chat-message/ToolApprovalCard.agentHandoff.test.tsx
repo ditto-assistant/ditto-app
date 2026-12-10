@@ -71,6 +71,16 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
   }
 })
 
+// The passkey prompt stays open: the person has not finished approving.
+vi.mock("@/api/passkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/passkeys")>()
+  return {
+    ...actual,
+    isBundledDesktopPasskeyUnsupported: () => false,
+    requestPasskeyApprovalProof: () => new Promise(() => {}),
+  }
+})
+
 vi.mock("@/hooks/useFeatures", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useFeatures")>()
   return {
@@ -325,6 +335,21 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     expect(api.approve).toHaveBeenCalledTimes(1)
     // Focus lands on the thread, not on the removed Approve button.
     await waitFor(() => expect(document.activeElement).toBe(thread()))
+  })
+
+  it("waits for the decision on a passkey-gated approval before opening the thread", async () => {
+    api.approve.mockReturnValue(new Promise(() => {}))
+    api.get.mockResolvedValue(row("pending", { requiresPasskey: true }))
+    renderCard()
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    fireEvent.click(approve)
+    flush()
+    // The card is approving (waiting on the passkey) ...
+    await waitFor(() => expect(approve).toBeDisabled())
+    // ... and the thread has not opened as if the message were on its way.
+    expect(thread()).toBeNull()
+    expect(api.approve).not.toHaveBeenCalled()
   })
 
   it("keeps the approval card when the person rejected the message", async () => {
