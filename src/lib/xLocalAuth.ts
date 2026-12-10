@@ -78,6 +78,26 @@ export type XLocalClientResult<T> =
  * Guard preventing any code from routing X session credentials through Ditto
  * cloud or any non-X host.
  */
+/**
+ * Desktop stores `id:<n>` as the username when it connected through the
+ * `twid` fallback without learning the handle (desktop/xLocalAuth.ts). That
+ * value is an account id, never an @handle.
+ */
+const X_ID_PLACEHOLDER_PREFIX = "id:"
+
+/** The numeric account id behind a placeholder username, else null. */
+export function xPlaceholderAccountId(username: string): string | null {
+  return username.startsWith(X_ID_PLACEHOLDER_PREFIX)
+    ? username.slice(X_ID_PLACEHOLDER_PREFIX.length)
+    : null
+}
+
+/** `@handle`, or `X account ID <n>` for a placeholder username. */
+export function formatXAccountLabel(username: string): string {
+  const id = xPlaceholderAccountId(username)
+  return id !== null ? `X account ID ${id}` : `@${username.replace(/^@/, "")}`
+}
+
 export function assertXWebEndpoint(rawUrl: string): URL {
   let parsed: URL
   try {

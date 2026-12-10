@@ -81,7 +81,11 @@ import {
   type InstagramLocalStatus,
 } from "@/lib/instagramLocalAuth"
 import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
-import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import {
+  xLocalAuthClient,
+  type XLocalStatus,
+  xPlaceholderAccountId,
+} from "@/lib/xLocalAuth"
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -698,14 +702,21 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
     if (xLocalAuthEnabled()) {
       const xState = xLocalStatus()
+      const xPlaceholderId = xState?.account
+        ? xPlaceholderAccountId(xState.account.username)
+        : null
       apps.push({
         slug: X_LOCAL_APP_ID,
         name: "X",
         description:
           xState?.connected && xState.account
-            ? t(msg("Connected locally as @{{username}}"), {
-                username: xState.account.username,
-              })
+            ? xPlaceholderId !== null
+              ? t(msg("Connected locally as X account ID {{id}}"), {
+                  id: xPlaceholderId,
+                })
+              : t(msg("Connected locally as @{{username}}"), {
+                  username: xState.account.username,
+                })
             : t(
                 msg(
                   "Connect your X account locally in device Keychain (never stored on Ditto servers)."
