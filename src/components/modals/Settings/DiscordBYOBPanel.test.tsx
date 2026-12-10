@@ -368,6 +368,19 @@ describe("Discord own-bot setup", () => {
       ).toBeNull()
     })
 
+    it("treats a state it does not know like an older backend", async () => {
+      state.bots = [bot]
+      state.installs = [install]
+      api.guilds.mockResolvedValue(guildsWith("pending_review"))
+      mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toBeInTheDocument()
+    })
+
     it("asks Discord again on I saved it, and says why when it is not saved", async () => {
       state.bots = [bot]
       state.installs = [install]
@@ -397,6 +410,26 @@ describe("Discord own-bot setup", () => {
           screen.getByTestId("discord-own-bot-endpoint-not-saved")
         ).toHaveTextContent("different Interactions Endpoint URL")
       )
+
+      // A failed check says so; it does not repeat the last answer.
+      api.guilds.mockResolvedValue({
+        err: parseDittoErrorResponse(
+          new Response(null, { status: 502 }),
+          JSON.stringify({ code: "discord_byob_failed", ref: "r1" })
+        ),
+      })
+      const checks = api.guilds.mock.calls.length
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await vi.waitFor(() => {
+        expect(api.guilds.mock.calls.length).toBe(checks + 1)
+        expect(
+          screen.getByRole("button", { name: /I saved it/ })
+        ).toHaveAttribute("aria-disabled", "false")
+      })
+      expect(
+        screen.queryByTestId("discord-own-bot-endpoint-not-saved")
+      ).toBeNull()
 
       api.guilds.mockResolvedValue(guildsWith("ok"))
       fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))

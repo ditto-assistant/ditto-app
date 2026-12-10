@@ -315,7 +315,14 @@ export const DiscordBYOBPanel: Component<{
   // backend reports it: a flag one browser remembers is lost on every other
   // device and after storage is cleared, and step 4 then came back for a bot
   // whose URL Discord had saved long before.
-  const endpointReported = () => queryData(guilds)?.interactionsEndpoint
+  // A state this app does not know reads like an older backend, so it never
+  // shows the wrong instructions.
+  const endpointReported = () => {
+    const reported = queryData(guilds)?.interactionsEndpoint
+    return reported === "ok" || reported === "unset" || reported === "other"
+      ? reported
+      : undefined
+  }
   const endpointSaved = () => {
     const reported = endpointReported()
     if (reported !== undefined) return reported === "ok"
@@ -963,9 +970,15 @@ export const DiscordBYOBPanel: Component<{
                 </Button>
               </div>
               <Show
+                when={endpointChecked() && !guilds.isFetching && guildsError()}
+              >
+                {(err) => <ErrorNote error={err()} />}
+              </Show>
+              <Show
                 when={
                   endpointChecked() &&
                   !guilds.isFetching &&
+                  !guilds.isError &&
                   endpointReported() !== undefined &&
                   endpointReported() !== "ok"
                 }

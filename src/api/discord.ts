@@ -41,9 +41,13 @@ export const DiscordBYOBGuildsSchema = z.object({
   /**
    * Whether Discord has this backend's Interactions Endpoint URL saved for
    * the bot, read from Discord on every request: "ok", "unset" or "other".
-   * Absent on a backend that predates it.
+   * Absent on a backend that predates it; a state this app does not know is
+   * treated the same way, so it never shows the wrong instructions.
    */
-  interactionsEndpoint: z.string().optional(),
+  interactionsEndpoint: z
+    .enum(["ok", "unset", "other"])
+    .optional()
+    .catch(undefined),
 })
 export type DiscordBYOBGuilds = z.infer<typeof DiscordBYOBGuildsSchema>
 
