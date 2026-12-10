@@ -116,7 +116,11 @@ const turn = (h: HandoffFixture): Memory => {
     {
       type: "tool_call",
       content: "",
-      toolCall: { id: callId, name: "message_agent", args: "{}" },
+      toolCall: {
+        id: callId,
+        name: "message_agent",
+        args: JSON.stringify(args(h)),
+      },
     },
     {
       type: "tool_result",
