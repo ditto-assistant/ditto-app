@@ -49,6 +49,10 @@ export const InstagramLocalPanel: Component = () => {
         setMessage(t(msg("Could not open Instagram in the Ditto browser.")))
         return
       }
+      if (!result.value.ok && result.value.code !== "needs_sign_in") {
+        setMessage(t(msg("Could not check the Instagram session. Try again.")))
+        return
+      }
       setSignedIn(result.value.signedIn === true)
       setUsername(result.value.username ?? null)
       if (result.value.signedIn !== true) {
@@ -70,7 +74,13 @@ export const InstagramLocalPanel: Component = () => {
     if (!bridge) return
     setBusy(true)
     try {
-      await bridge.disconnect()
+      const result = await bridge.disconnect()
+      if (!result.ok) {
+        setMessage(
+          t(msg("Could not stop Instagram or cancel local schedules."))
+        )
+        return
+      }
       setSignedIn(false)
       setUsername(null)
       setScheduledCount(0)

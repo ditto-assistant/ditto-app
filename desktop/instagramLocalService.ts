@@ -335,16 +335,24 @@ export class InstagramLocalController {
       isRecord(attached) && typeof attached.sessionId === "string"
         ? attached.sessionId
         : ""
-    const evaluated = await this.guardedCdp(
-      "Runtime.evaluate",
-      { expression, awaitPromise: true, returnByValue: true },
-      sessionId ? { sessionId } : undefined
-    )
-    if (!isRecord(evaluated) || !isRecord(evaluated.result)) {
-      return { ok: false, code: "page_error" }
+    try {
+      const evaluated = await this.guardedCdp(
+        "Runtime.evaluate",
+        { expression, awaitPromise: true, returnByValue: true },
+        sessionId ? { sessionId } : undefined
+      )
+      if (!isRecord(evaluated) || !isRecord(evaluated.result)) {
+        return { ok: false, code: "page_error" }
+      }
+      if (evaluated.exceptionDetails) return { ok: false, code: "page_error" }
+      return sanitizeInstagramResult(evaluated.result.value)
+    } finally {
+      if (sessionId) {
+        await this.guardedCdp("Target.detachFromTarget", { sessionId }).catch(
+          () => undefined
+        )
+      }
     }
-    if (evaluated.exceptionDetails) return { ok: false, code: "page_error" }
-    return sanitizeInstagramResult(evaluated.result.value)
   }
 
   private async guardedCdp(

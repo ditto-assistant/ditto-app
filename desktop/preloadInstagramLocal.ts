@@ -1,4 +1,4 @@
-import { ipcRenderer } from "electron"
+import { ipcRenderer, webUtils } from "electron"
 
 const CHANNEL = "desktop:instagram-local"
 
@@ -93,6 +93,14 @@ async function invoke<T>(
  * Sanitized preload bridge. Session cookies never cross IPC.
  */
 export const instagramLocalPreload = Object.freeze({
+  pathForFile(file: File): string {
+    try {
+      const resolved = webUtils.getPathForFile(file)
+      return typeof resolved === "string" ? resolved : ""
+    } catch {
+      return ""
+    }
+  },
   status(): Promise<DesktopInstagramResult<DesktopInstagramStatus>> {
     return invoke("status", {}, (value) => {
       if (!value || typeof value !== "object" || Array.isArray(value))

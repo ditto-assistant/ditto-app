@@ -8,10 +8,8 @@ import {
   type InstagramPostProposal,
 } from "@/lib/instagramLocalClient"
 
-type LocalImageFile = File & { path?: string }
-
-function filesFromInput(input: HTMLInputElement): LocalImageFile[] {
-  return Array.from(input.files ?? []) as LocalImageFile[]
+function filesFromInput(input: HTMLInputElement): File[] {
+  return Array.from(input.files ?? [])
 }
 
 export const InstagramPostApprovalCard: Component<{
@@ -19,7 +17,7 @@ export const InstagramPostApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const [caption, setCaption] = createSignal(props.proposal.spec.caption)
-  const [files, setFiles] = createSignal<LocalImageFile[]>([])
+  const [files, setFiles] = createSignal<File[]>([])
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string | null>(null)
   const [permalink, setPermalink] = createSignal<string | null>(null)
@@ -28,7 +26,7 @@ export const InstagramPostApprovalCard: Component<{
   const scheduled = () => props.proposal.spec.action === "schedule_post"
 
   const onPick = (event: Event) => {
-    const input = event.currentTarget
+    const input = event.target
     if (!(input instanceof HTMLInputElement)) return
     setFiles(filesFromInput(input))
     setError(null)
@@ -36,9 +34,10 @@ export const InstagramPostApprovalCard: Component<{
 
   const publish = async () => {
     const picked = files()
+    const bridge = instagramLocalBridge()
     const paths = picked
-      .map((file) => file.path)
-      .filter((value): value is string => Boolean(value))
+      .map((file) => bridge?.pathForFile(file) ?? "")
+      .filter((value) => value.length > 0)
     if (paths.length !== picked.length || paths.length < 1) {
       setError(
         t(
@@ -53,7 +52,6 @@ export const InstagramPostApprovalCard: Component<{
       setError(t(msg("Instagram carousels can include up to 10 photos.")))
       return
     }
-    const bridge = instagramLocalBridge()
     if (!bridge) {
       setError(
         t(

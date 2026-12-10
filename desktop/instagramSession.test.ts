@@ -117,6 +117,34 @@ describe("instagram page session", () => {
     expect(wrongHost.code).toBe("wrong_host")
   })
 
+  it("reports auth failures as signed out and other status errors as unavailable", async () => {
+    const status = async (statusCode: number) => {
+      const fetchImpl = (async () =>
+        new Response("no", { status: statusCode })) as unknown as typeof fetch
+      return sanitizeInstagramResult(
+        await runInstagramPageCall("status", {}, env(fetchImpl))
+      )
+    }
+    expect(await status(401)).toMatchObject({
+      ok: true,
+      signedIn: false,
+      code: "needs_sign_in",
+    })
+    expect(await status(429)).toEqual({
+      ok: false,
+      code: "status_unavailable",
+    })
+  })
+
+  it("allows captions that mention cookie field names", () => {
+    const expression = buildInstagramExpression("publish", {
+      caption: "the word sessionid and csrftoken can appear in a caption",
+      images: [{ name: "a.png", mimeType: "image/png", base64: TINY_PNG }],
+    })
+    expect(expression).toContain("sessionid")
+    expect(expression).toContain("csrftoken")
+  })
+
   it("does not embed the session cookie in the desktop expression", () => {
     const expression = buildInstagramExpression("status", {})
     expect(expression).toContain("document.cookie")

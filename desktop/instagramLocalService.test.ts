@@ -48,6 +48,7 @@ class FakeBrowser implements InstagramBrowser {
       }
     }
     if (method === "Target.attachToTarget") return { sessionId: "sess-1" }
+    if (method === "Target.detachFromTarget") return {}
     if (method === "Runtime.evaluate") {
       const expression = String(params?.expression ?? "")
       const value = await vm.runInNewContext(expression, {
@@ -118,6 +119,14 @@ describe("InstagramLocalController", () => {
     expect(browser.methods).not.toContain("Storage.getCookies")
     expect(JSON.stringify(result)).not.toContain("csrf-secret-value")
     expect(JSON.stringify(result)).not.toContain("session-secret-value")
+    await controller.execute({
+      proposalId: "p1b",
+      caption: "again",
+      imagePaths: [photo],
+    })
+    expect(
+      browser.methods.filter((method) => method === "Target.detachFromTarget")
+    ).toHaveLength(2)
   })
 
   it("queues a local schedule when Instagram will not hold it, without storing cookies", async () => {

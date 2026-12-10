@@ -128,7 +128,12 @@ async function dittoInstagramCall(op, payload, env) {
       credentials: "include",
       headers: Object.assign({}, headers, { "X-CSRFToken": csrf }),
     });
-    if (!res.ok) return { ok: true, signedIn: false, code: "needs_sign_in" };
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return { ok: true, signedIn: false, code: "needs_sign_in" };
+      }
+      return { ok: false, code: "status_unavailable" };
+    }
     let json = {};
     try { json = await res.json(); } catch { json = {}; }
     const rawName = json && json.user && typeof json.user.username === "string" ? json.user.username : "";
@@ -303,9 +308,6 @@ export function buildInstagramExpression(
 ): string {
   assertNoSecretFields(payload)
   const json = JSON.stringify(payload)
-  if (json.includes("csrftoken") || json.includes("sessionid")) {
-    throw new Error("refusing to embed session material in the page script")
-  }
   return `(async () => {
 ${INSTAGRAM_PAGE_RUNTIME}
 return dittoInstagramCall(${JSON.stringify(op)}, ${json}, {

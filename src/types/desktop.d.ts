@@ -301,6 +301,7 @@ export interface DittoDesktopInstagramStatus {
 }
 
 export interface DittoDesktopInstagramLocalAPI {
+  pathForFile(file: File): string
   status(): Promise<
     | { ok: true; value: DittoDesktopInstagramStatus }
     | { ok: false; code: string }

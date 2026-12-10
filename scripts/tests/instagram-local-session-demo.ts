@@ -18,7 +18,9 @@ const CSRF = "csrf-secret-value-do-not-leak"
 const SESSION = "session-secret-value-do-not-leak"
 const TINY_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-const OUT = "/opt/cursor/artifacts"
+const OUT =
+  process.env.INSTAGRAM_DEMO_OUT ??
+  path.join(process.cwd(), "artifacts", "instagram-local-session")
 
 function fixtureFetch(kind: "single" | "carousel" | "scheduled"): typeof fetch {
   return (async (input: RequestInfo | URL) => {
