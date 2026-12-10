@@ -24,7 +24,7 @@
  * Usage:
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-scroll-regression-matrix.ts
  *   bun scripts/tests/simulator-scroll-regression-matrix.ts --url http://127.0.0.1:3001/ \
- *     --engines chromium,webkit --concurrency 3 --strict --json /tmp/matrix.json
+ *     --engines chromium,webkit --concurrency 3 --json /tmp/matrix.json
  */
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -113,8 +113,7 @@ interface MatrixRow {
   engine: EngineName
   viewport: string
   throttle: number
-  status: "PASS" | "FAIL" | "KNOWN_FAIL"
-  knownIssue?: string
+  status: "PASS" | "FAIL"
   durationMs: number
   frames: number
   jumps: number
@@ -137,24 +136,12 @@ interface PositiveControlSummary {
 interface MatrixReport {
   timestamp: string
   simUrl: string
-  strict: boolean
   engines: EngineName[]
   positiveControls: PositiveControlSummary[]
   totalRuns: number
   passed: number
-  knownFailed: number
   failed: number
   rows: MatrixRow[]
-}
-
-// Known open bugs cleared one PR at a time:
-//   - PR 1 (DITTO-3698): fixes column-reverse shrink clamp + lifted shrink drift
-//   - PR 2 (DITTO-3699): fixes in-chat search reveal (W4-3a / W4-3b now enforced)
-//   - PR 3 (DITTO-3700): removes W1-s4c-* / W2-6a-* and deletes this map
-const KNOWN_OPEN_ISSUES: Record<string, string> = {
-  "W1-s4c-connector-desktop": "DITTO-3700",
-  "W1-s4c-connector-mobile": "DITTO-3700",
-  "W2-6a-connector-mid-reset": "DITTO-3700",
 }
 
 const LONG_SCRIPTED_REPLY = [
@@ -171,7 +158,6 @@ interface CliOptions {
   simUrl: string
   engines: EngineName[]
   concurrency: number
-  strict: boolean
   only: Set<string>
   jsonOut: string
   pwaA: string
@@ -190,7 +176,6 @@ function parseCli(argv: string[]): CliOptions {
     .map((s) => s.trim())
     .filter((s): s is EngineName => s === "chromium" || s === "webkit")
   const concurrency = Math.max(1, Number(get("--concurrency", "1")) || 1)
-  const strict = argv.includes("--strict") || process.env.MATRIX_STRICT === "1"
   const onlyRaw = get("--only", "")
   const only = new Set(
     onlyRaw
@@ -205,7 +190,6 @@ function parseCli(argv: string[]): CliOptions {
     simUrl,
     engines: engines.length > 0 ? engines : ["chromium"],
     concurrency,
-    strict,
     only,
     jsonOut,
     pwaA,
@@ -953,6 +937,25 @@ async function readProbe(page: Page): Promise<ProbeSnapshot> {
   )
 }
 
+/**
+ * Waits until the post-paint probe has sampled `count` more frames. A fixed
+ * sleep let WebKit on a GPU-less box paint 0-1 frames around an injection,
+ * so a positive control missed the jump or blur it had just caused.
+ */
+async function waitProbeFrames(page: Page, count = 2): Promise<void> {
+  const start = (await readProbe(page)).frames
+  await page.waitForFunction(
+    (target) =>
+      (
+        window as unknown as {
+          __matrixProbe: { snapshot: () => { frames: number } }
+        }
+      ).__matrixProbe.snapshot().frames >= target,
+    start + count,
+    { timeout: 5000 }
+  )
+}
+
 async function readSample(page: Page): Promise<FrameSample> {
   return page.evaluate(() =>
     (
@@ -1222,12 +1225,12 @@ async function runPositiveControls(
 
     // PC1: Programmatic scrollTop = -max on column-reverse main scroller
     await resetProbe(page, { armed: true, watchFocus: false })
-    await page.waitForTimeout(100)
+    await waitProbeFrames(page)
     await page.evaluate(function injectMainScrollTopToTop() {
       const el = document.querySelector<HTMLElement>(".messages-scroll-view")!
       el.scrollTop = -(el.scrollHeight - el.clientHeight)
     })
-    await page.waitForTimeout(160)
+    await waitProbeFrames(page)
     const s1 = await readProbe(page)
     const j1 = s1.flagged.find((f) => f.kind === "JUMP_TO_TOP")
     const pc1 =
@@ -1245,14 +1248,14 @@ async function runPositiveControls(
 
     // PC2: scrollIntoView on oldest message row
     await resetProbe(page, { armed: true, watchFocus: false })
-    await page.waitForTimeout(100)
+    await waitProbeFrames(page)
     await page.evaluate(function injectOldestScrollIntoView() {
       const oldest = document.querySelector<HTMLElement>(
         ".messages-scroll-view .message-pair[data-message-id]"
       )!
       oldest.scrollIntoView({ block: "start" })
     })
-    await page.waitForTimeout(160)
+    await waitProbeFrames(page)
     const s2 = await readProbe(page)
     const j2 = s2.flagged.find((f) => f.kind === "JUMP_TO_TOP")
     const pc2 =
@@ -1283,7 +1286,7 @@ async function runPositiveControls(
       { timeout: 3000 }
     )
     await resetProbe(page, { armed: true, watchFocus: true })
-    await page.waitForTimeout(100)
+    await waitProbeFrames(page)
     await page.evaluate(function injectDetachAndBlur() {
       const list = document.querySelector<HTMLElement>(".messages-list")!
       const parent = list.parentElement!
@@ -1291,7 +1294,7 @@ async function runPositiveControls(
       queueMicrotask(() => parent.appendChild(list))
       ;(document.activeElement as HTMLElement | null)?.blur?.()
     })
-    await page.waitForTimeout(160)
+    await waitProbeFrames(page)
     const s3 = await readProbe(page)
     const pc3 =
       s3.mutations.some(
@@ -4206,20 +4209,14 @@ async function main(): Promise<number> {
             90_000,
             `${s.id} (${engine})`
           )
-          const knownIssue = !opts.strict ? KNOWN_OPEN_ISSUES[s.id] : undefined
           const status: MatrixRow["status"] =
-            out.failures.length === 0
-              ? "PASS"
-              : knownIssue
-                ? "KNOWN_FAIL"
-                : "FAIL"
+            out.failures.length === 0 ? "PASS" : "FAIL"
           const row: MatrixRow = {
             id: s.id,
             engine,
             viewport: s.viewport,
             throttle: s.throttle ?? 1,
             status,
-            ...(knownIssue ? { knownIssue } : {}),
             durationMs: Date.now() - started,
             frames: out.frames,
             jumps: out.jumps,
@@ -4318,7 +4315,6 @@ async function main(): Promise<number> {
       "--json",
       tmpOut,
     ]
-    if (opts.strict) childArgs.push("--strict")
     if (opts.only.size > 0)
       childArgs.push("--only", Array.from(opts.only).join(","))
     try {
@@ -4397,17 +4393,14 @@ async function main(): Promise<number> {
 
   const pcFailed = positiveControls.filter((pc) => !pc.pass).length
   const passed = rows.filter((r) => r.status === "PASS").length
-  const knownFailed = rows.filter((r) => r.status === "KNOWN_FAIL").length
   const failed = rows.filter((r) => r.status === "FAIL").length
   const report: MatrixReport = {
     timestamp: new Date().toISOString(),
     simUrl: opts.simUrl,
-    strict: opts.strict,
     engines: opts.engines,
     positiveControls,
     totalRuns: rows.length + positiveControls.length * 4,
     passed,
-    knownFailed,
     failed,
     rows,
   }
@@ -4422,7 +4415,7 @@ async function main(): Promise<number> {
   }
 
   console.log(
-    `\nMatrix summary: totalRuns=${report.totalRuns} scenarios=${rows.length} passed=${passed} knownFailed=${knownFailed} failed=${failed} pcPassed=${positiveControls.every((p) => p.pass)}`
+    `\nMatrix summary: totalRuns=${report.totalRuns} scenarios=${rows.length} passed=${passed} failed=${failed} pcPassed=${positiveControls.every((p) => p.pass)}`
   )
   return failed > 0 || pcFailed > 0 ? 1 : 0
 }
