@@ -694,6 +694,63 @@ describe("AccountTabContent", () => {
     })
   })
 
+  it("enables Save Profile and Reset changes only while the profile has unsaved edits", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const save = screen.getByRole("button", { name: "Save Profile" })
+    const reset = screen.getByRole("button", { name: "Reset changes" })
+    expect(save).toBeDisabled()
+    expect(reset).toBeDisabled()
+
+    const description = screen.getByRole("textbox", { name: "Description" })
+    await fireEvent.input(description, { target: { value: "Something new." } })
+    expect(save).not.toBeDisabled()
+    expect(reset).not.toBeDisabled()
+
+    // Typing the saved value back is not an edit.
+    await fireEvent.input(description, {
+      target: { value: "Building useful tools." },
+    })
+    expect(save).toBeDisabled()
+    expect(reset).toBeDisabled()
+
+    // Whitespace around a name and an empty link row save nothing either.
+    await fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: " Test " },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    expect(save).toBeDisabled()
+    expect(reset).toBeDisabled()
+
+    await fireEvent.input(screen.getByLabelText("Link 1 URL"), {
+      target: { value: "https://example.org" },
+    })
+    expect(save).not.toBeDisabled()
+    await fireEvent.click(reset)
+    await waitFor(() =>
+      expect(screen.getByLabelText("Link 1 URL")).toHaveValue(
+        "https://example.com"
+      )
+    )
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
+  })
+
+  it("keeps Cancel available in the standalone editor while Save waits for an edit", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    expect(cancel).not.toBeDisabled()
+    await fireEvent.click(cancel)
+    expect(
+      screen.getByRole("button", { name: "Edit profile" })
+    ).toBeInTheDocument()
+  })
+
   it("uses the saved profile as the next baseline without remounting an embedded editor", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
@@ -703,19 +760,19 @@ describe("AccountTabContent", () => {
     const firstName = screen.getByLabelText("First name")
     await fireEvent.input(firstName, { target: { value: "Updated" } })
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
-    await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Save Profile" })
-      ).not.toBeDisabled()
+      expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+        firstName: "Updated",
+      })
     )
+    // Wait for the save to settle: the button reads "Saving" while pending.
+    await screen.findByRole("button", { name: "Save Profile" })
     expect(screen.getByLabelText("First name")).toBe(firstName)
+    // The saved name is the new baseline, so there is nothing left to save
+    // or reset until the person edits again.
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Save Profile" })
-      ).not.toBeDisabled()
-    )
     expect(mocks.updateUserName).toHaveBeenCalledOnce()
     expect(mocks.setDittoHandle).not.toHaveBeenCalled()
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
@@ -809,6 +866,9 @@ describe("AccountTabContent", () => {
     ))
     expect(screen.getByLabelText("First name")).toHaveValue("Peyton")
     expect(screen.getByLabelText("Last name")).toHaveValue("Spencer")
+    // Saving would persist the prefilled name, but resetting would show the
+    // same fields again.
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
     await waitFor(() =>
       expect(mocks.updateUserName).toHaveBeenCalledWith({
