@@ -120,6 +120,39 @@ describe("agentHandoffFromApproval", () => {
     ).toBeNull()
   })
 
+  it("names the resolved target's Space, not the one the call asked for", () => {
+    const asked = {
+      ...args,
+      space: "app_aurora_owner",
+      space_name: "Aurora team",
+    }
+    // The server resolved the target in a different shared Space.
+    expect(
+      agentHandoffFromApproval(
+        applied(
+          { status: "completed", space_name: "Borealis team" },
+          { arguments: asked }
+        )
+      )?.spaceName
+    ).toBe("Borealis team")
+    // ...or in the person's own Space, which the thread leaves unnamed.
+    expect(
+      agentHandoffFromApproval(
+        applied(
+          { status: "completed", space_name: "Personal" },
+          { arguments: asked }
+        )
+      )
+    ).not.toHaveProperty("spaceName")
+    // While sending there is no result yet, so the call's Space stands.
+    expect(
+      agentHandoffFromApproval(
+        { toolName: "message_agent", status: "pending", arguments: asked },
+        { sending: true }
+      )?.spaceName
+    ).toBe("Aurora team")
+  })
+
   it("prefers the server's resolved target over the call's arguments", () => {
     const handoff = agentHandoffFromApproval(
       applied({
