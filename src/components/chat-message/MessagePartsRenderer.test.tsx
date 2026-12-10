@@ -6890,7 +6890,7 @@ describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-
       "run_code",
       envelope({
         browser: session(),
-        console: `${CONSOLE}\n${"x".repeat(64 * 1024)}`,
+        console: `${CONSOLE}\n${"x".repeat(MAX_INLINE_TOOL_RESULT_CHARS)}`,
         return: "ok",
       }),
       undefined,
