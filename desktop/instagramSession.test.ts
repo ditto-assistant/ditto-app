@@ -225,6 +225,33 @@ describe("instagram page session", () => {
     expect(file.jobs.filter((job) => job.status === "posted").length).toBe(199)
   })
 
+  it("keeps a finished job when 200 other schedules are still active", () => {
+    let file = emptyScheduleFile()
+    const first: InstagramScheduleJob = {
+      id: "first",
+      proposalId: "first",
+      caption: "done",
+      imagePaths: ["/tmp/a.png"],
+      publishAt: "2026-12-10T12:00:00.000Z",
+      status: "pending",
+    }
+    file = upsertScheduleJob(file, first)
+    for (let index = 0; index < 200; index += 1) {
+      file = upsertScheduleJob(file, {
+        id: `wait-${index}`,
+        proposalId: `wait-${index}`,
+        caption: "",
+        imagePaths: [],
+        publishAt: "2026-12-11T00:00:00.000Z",
+        status: "pending",
+      })
+    }
+    file = upsertScheduleJob(file, { ...first, status: "posted" })
+    expect(
+      file.jobs.some((job) => job.id === "first" && job.status === "posted")
+    ).toBe(true)
+  })
+
   it("bounds schedule times", () => {
     const now = Date.parse("2026-12-09T12:00:00.000Z")
     expect(() => validateScheduleAt("2026-12-09T12:05:00.000Z", now)).toThrow(

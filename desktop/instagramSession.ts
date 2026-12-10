@@ -457,7 +457,7 @@ export function upsertScheduleJob(
   const terminal = next.filter(
     (row) => row.status !== "pending" && row.status !== "scheduled_on_instagram"
   )
-  const terminalLimit = Math.max(0, 200 - active.length)
+  const terminalLimit = Math.max(1, 200 - active.length)
   const kept = new Set([
     ...active,
     ...terminal.slice(Math.max(0, terminal.length - terminalLimit)),

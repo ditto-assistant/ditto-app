@@ -26,10 +26,10 @@ export interface DesktopInstagramStatus {
   readonly supported: boolean
   readonly profileScope: "ditto-browser-profile"
   readonly browserRunning: boolean
+  readonly signedIn: boolean
+  readonly username?: string
   readonly scheduledCount: number
   readonly jobs: readonly DesktopInstagramSchedule[]
-  readonly signedIn?: boolean
-  readonly username?: string
 }
 
 export type DesktopInstagramResult<T> =
@@ -135,6 +135,14 @@ export const instagramLocalPreload = Object.freeze({
         supported: record.supported === true,
         profileScope: "ditto-browser-profile",
         browserRunning: record.browserRunning === true,
+        signedIn: record.signedIn === true,
+        ...(typeof record.username === "string" && record.username
+          ? {
+              username: record.username
+                .replace(/[^A-Za-z0-9._]/g, "")
+                .slice(0, 30),
+            }
+          : {}),
         scheduledCount:
           typeof record.scheduledCount === "number" ? record.scheduledCount : 0,
         jobs,
@@ -153,6 +161,7 @@ export const instagramLocalPreload = Object.freeze({
         supported: true,
         profileScope: "ditto-browser-profile" as const,
         browserRunning: record.browserRunning === true,
+        signedIn: record.signedIn === true,
         scheduledCount:
           typeof record.scheduledCount === "number" ? record.scheduledCount : 0,
         jobs: [],

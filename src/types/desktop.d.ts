@@ -296,6 +296,8 @@ export interface DittoDesktopInstagramStatus {
   supported: boolean
   profileScope: "ditto-browser-profile"
   browserRunning: boolean
+  signedIn: boolean
+  username?: string
   scheduledCount: number
   jobs: readonly DittoDesktopInstagramSchedule[]
 }

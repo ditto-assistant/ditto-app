@@ -21,6 +21,7 @@ class FakeBrowser implements InstagramBrowser {
   mediaCode = "Post01"
   running = false
   uploads = 0
+  failNextConfigure = false
 
   isRunning() {
     return this.running
@@ -58,6 +59,13 @@ class FakeBrowser implements InstagramBrowser {
           if (url.includes("rupload")) {
             this.uploads += 1
             return { ok: true, json: async () => ({}) }
+          }
+          if (this.failNextConfigure) {
+            this.failNextConfigure = false
+            return {
+              ok: false,
+              json: async () => ({ status: "fail", message: "media expired" }),
+            }
           }
           return {
             ok: this.configureOk,
@@ -177,6 +185,30 @@ describe("InstagramLocalController", () => {
     now = Date.parse("2026-12-09T18:00:00.000Z")
     await controller.publishDueJobs()
     expect(browser.uploads).toBe(1)
+  })
+
+  it("publishes from the saved photo when a stored upload has expired", async () => {
+    let now = Date.parse("2026-12-09T12:00:00.000Z")
+    const { dir, photo, browser, controller } = setup(() => now)
+    browser.configureOk = false
+    browser.configureMessage = "schedule not available for this account"
+    await controller.execute({
+      proposalId: "sched-expire",
+      caption: "later",
+      imagePaths: [photo],
+      scheduleAt: "2026-12-09T18:00:00.000Z",
+    })
+    expect(browser.uploads).toBe(1)
+    browser.configureOk = true
+    browser.failNextConfigure = true
+    now = Date.parse("2026-12-09T18:00:00.000Z")
+    await controller.publishDueJobs()
+    expect(browser.uploads).toBe(2)
+    const saved = readFileSync(
+      path.join(dir, "instagram-local-schedule.json"),
+      "utf8"
+    )
+    expect(saved).toContain("posted")
   })
 
   it("refuses photos outside the allowed folders", async () => {

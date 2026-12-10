@@ -28,7 +28,11 @@ export const InstagramLocalPanel: Component<{
       setMessage(t(msg("Could not read the local Instagram session.")))
       return
     }
+    const signed = status.value.signedIn === true
+    setSignedIn(signed)
+    setUsername(status.value.username ?? null)
     setScheduledCount(status.value.scheduledCount)
+    props.onSignedInChange?.(signed)
   }
 
   createEffect(enabled, (on) => {
@@ -39,9 +43,6 @@ export const InstagramLocalPanel: Component<{
       return
     }
     void refresh()
-  })
-  createEffect(signedIn, (value) => {
-    props.onSignedInChange?.(value)
   })
 
   const openSignIn = async () => {
@@ -59,8 +60,10 @@ export const InstagramLocalPanel: Component<{
         setMessage(t(msg("Could not check the Instagram session. Try again.")))
         return
       }
-      setSignedIn(result.value.signedIn === true)
+      const signed = result.value.signedIn === true
+      setSignedIn(signed)
       setUsername(result.value.username ?? null)
+      props.onSignedInChange?.(signed)
       if (result.value.signedIn !== true) {
         setMessage(
           t(
@@ -90,6 +93,7 @@ export const InstagramLocalPanel: Component<{
       setSignedIn(false)
       setUsername(null)
       setScheduledCount(0)
+      props.onSignedInChange?.(false)
       setMessage(
         t(
           msg(

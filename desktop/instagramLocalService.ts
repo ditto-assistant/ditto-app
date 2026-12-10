@@ -128,12 +128,25 @@ export class InstagramLocalController {
     })
   }
 
-  status() {
+  async status() {
     const jobs = this.readSchedule().jobs
+    let signedIn = false
+    let username: string | undefined
+    if (this.runtime.isRunning()) {
+      try {
+        const session = await this.evaluate("status", {})
+        signedIn = session.signedIn === true
+        username = session.username
+      } catch {
+        signedIn = false
+      }
+    }
     return {
       supported: true,
-      profileScope: "ditto-browser-profile",
+      profileScope: "ditto-browser-profile" as const,
       browserRunning: this.runtime.isRunning(),
+      signedIn,
+      ...(username ? { username } : {}),
       scheduledCount: jobs.filter((job) => job.status === "pending").length,
       jobs: jobs.map(publicScheduleView),
     }
@@ -209,9 +222,16 @@ export class InstagramLocalController {
     for (const job of due) {
       this.publishing = true
       try {
-        const receipt = job.uploadIds?.length
+        let receipt = job.uploadIds?.length
           ? await this.publishPaths(job.caption, [], undefined, job.uploadIds)
           : await this.publishPaths(job.caption, [...job.imagePaths])
+        if (
+          job.uploadIds?.length &&
+          !receipt.ok &&
+          receipt.code === "configure_failed"
+        ) {
+          receipt = await this.publishPaths(job.caption, [...job.imagePaths])
+        }
         this.saveJob({
           ...job,
           status: receipt.ok ? "posted" : "failed",
@@ -484,13 +504,15 @@ export function registerInstagramLocalService(options: {
         return { ok: false, code: "unauthorized" }
       }
       try {
-        if (action === "status") return { ok: true, value: controller.status() }
+        if (action === "status") {
+          return { ok: true, value: await controller.status() }
+        }
         if (action === "open-sign-in") {
           return { ok: true, value: await controller.openSignIn() }
         }
         if (action === "disconnect") {
           controller.cancelAll()
-          return { ok: true, value: controller.status() }
+          return { ok: true, value: await controller.status() }
         }
         if (action === "execute") {
           if (!isRecord(payload)) return { ok: false, code: "invalid_request" }

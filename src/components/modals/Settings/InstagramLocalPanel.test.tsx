@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { FLAG_INSTAGRAM_LOCAL } from "@/api/features"
 import { setTestFlags } from "@/test/featureFlags"
@@ -30,6 +36,42 @@ describe("instagram catalog connection", () => {
 })
 
 describe("InstagramLocalPanel", () => {
+  it("keeps a signed-in session when the panel mounts again", async () => {
+    setTestFlags({ [FLAG_INSTAGRAM_LOCAL]: true })
+    const calls: boolean[] = []
+    desktop({
+      status: async () => ({
+        ok: true,
+        value: {
+          supported: true,
+          profileScope: "ditto-browser-profile",
+          browserRunning: true,
+          signedIn: true,
+          username: "ada",
+          scheduledCount: 0,
+          jobs: [],
+        },
+      }),
+    })
+    render(() => (
+      <InstagramLocalPanel
+        onSignedInChange={(signedIn) => calls.push(signedIn)}
+      />
+    ))
+    await waitFor(() => {
+      expect(calls).toEqual([true])
+    })
+    cleanup()
+    render(() => (
+      <InstagramLocalPanel
+        onSignedInChange={(signedIn) => calls.push(signedIn)}
+      />
+    ))
+    await waitFor(() => {
+      expect(calls).toEqual([true, true])
+    })
+  })
+
   afterEach(() => {
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
   })
