@@ -274,8 +274,11 @@ function viewerQueryUser(
 ): Record<string, unknown> | null {
   const data = plainRecord(root.data)
   if (!data) return null
-  const viewer = plainRecord(data.viewer_v2) ?? plainRecord(data.viewer)
-  const result = plainRecord(plainRecord(viewer?.user_results)?.result)
+  const result =
+    plainRecord(
+      plainRecord(plainRecord(data.viewer_v2)?.user_results)?.result
+    ) ??
+    plainRecord(plainRecord(plainRecord(data.viewer)?.user_results)?.result)
   if (!result) return {}
   const core = plainRecord(result.core) ?? {}
   const legacy = plainRecord(result.legacy) ?? {}
@@ -289,15 +292,53 @@ function viewerQueryUser(
 }
 
 /**
+ * Prefix marking a stored `username` that is not a real X handle (the twid
+ * fallback). `:` can never appear in an X handle, so handle normalizers reject
+ * it instead of rendering `@<id>` or linking `x.com/<id>`.
+ */
+export const X_ID_PLACEHOLDER_USERNAME_PREFIX = "id:"
+
+export function isXIdPlaceholderUsername(username: string): boolean {
+  return username.startsWith(X_ID_PLACEHOLDER_USERNAME_PREFIX)
+}
+
+/**
  * Last-resort account for a session X did not reject: the numeric id from the
- * `twid` cookie X set at sign-in, with that id standing in for the handle
- * until a profile lookup succeeds again.
+ * `twid` cookie X set at sign-in. The handle is unknown, so the stored
+ * username is an explicit `id:<n>` placeholder, never the bare id.
  */
 export function twidFallbackAccount(
   twidUserId: string | null
 ): XLocalAccountMetadata | null {
   if (!twidUserId) return null
-  return { id: twidUserId, username: twidUserId, name: "X account" }
+  return {
+    id: twidUserId,
+    username: `${X_ID_PLACEHOLDER_USERNAME_PREFIX}${twidUserId}`,
+    name: "X account",
+  }
+}
+
+/** Account id a lookup body names, even when it carries no handle. */
+function lookupBodyAccountId(body: unknown): string {
+  const root = plainRecord(body)
+  if (!root) return ""
+  const viewer = viewerQueryUser(root)
+  const record = viewer ?? root
+  return (
+    idString(record.id_str) || idString(record.user_id) || idString(record.id)
+  )
+}
+
+/** GraphQL/REST error codes X uses for a rejected session (32, 89, 215). */
+function hasXAuthErrorCode(body: unknown): boolean {
+  const errors = plainRecord(body)?.errors
+  return (
+    Array.isArray(errors) &&
+    errors.some((error) => {
+      const code = plainRecord(error)?.code
+      return code === 32 || code === 89 || code === 215
+    })
+  )
 }
 
 /**
@@ -641,6 +682,9 @@ export class XLocalAuthManager {
     // it answered may contradict the session it just issued.
     let sawHttpResponse = false
     let sawContradictingAccount = false
+    // 429/5xx/network failures say nothing about whether the routes are gone;
+    // only fall back when every failure was a route-level refusal.
+    let sawTransientFailure = false
     for (const url of this.profileLookupUrls) {
       if (signal.aborted) throw new XLocalAuthError("cancelled")
       const endpoint = assertAllowedXWebUrl(url)
@@ -663,6 +707,7 @@ export class XLocalAuthManager {
         }
         // Never log raw errors: they can echo request headers.
         this.logError(`X local profile lookup failed (${route})`)
+        sawTransientFailure = true
         continue
       }
       sawHttpResponse = true
@@ -676,6 +721,9 @@ export class XLocalAuthManager {
         if (response.status === 401 || response.status === 403) {
           sawAuthRejection = true
         }
+        if (response.status === 429 || response.status >= 500) {
+          sawTransientFailure = true
+        }
         // One host or route refusing (401/403/404) does not mean the
         // session is bad; the next lookup decides.
         continue
@@ -687,12 +735,14 @@ export class XLocalAuthManager {
         this.logError(`X local profile lookup returned non-JSON (${route})`)
         continue
       }
+      if (hasXAuthErrorCode(body)) sawAuthRejection = true
       const account = parseXProfileLookup(body, twidUserId)
       if (account) return account
-      // A readable account for someone other than twid means the session is
-      // not what sign-in captured; never paper over that with the fallback.
-      const unbound = parseXProfileLookup(body, null)
-      if (unbound && unbound.id !== twidUserId) sawContradictingAccount = true
+      // An account id other than twid (with or without a handle) means the
+      // session is not what sign-in captured; never paper over that with the
+      // fallback.
+      const namedId = lookupBodyAccountId(body)
+      if (namedId && namedId !== twidUserId) sawContradictingAccount = true
       this.logError(`X local profile lookup had no usable account (${route})`)
     }
 
@@ -707,7 +757,7 @@ export class XLocalAuthManager {
     // were issued by X moments ago in a real sign-in, so keep the session
     // under the twid id rather than failing the whole connection.
     const fallback =
-      sawHttpResponse && !sawContradictingAccount
+      sawHttpResponse && !sawContradictingAccount && !sawTransientFailure
         ? twidFallbackAccount(twidUserId)
         : null
     if (fallback) {

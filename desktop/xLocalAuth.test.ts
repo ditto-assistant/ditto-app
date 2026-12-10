@@ -453,9 +453,11 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     const status = await manager.connect()
     expect(requested).toEqual([...X_PROFILE_LOOKUP_URLS])
     expect(status.connected).toBe(true)
+    // The handle is unknown: store an explicit placeholder, never "9001",
+    // so nothing renders it as @9001 or links x.com/9001.
     expect(status.account).toEqual({
       id: "9001",
-      username: "9001",
+      username: "id:9001",
       name: "X account",
     })
     expect(vault.read()?.cookies.auth_token).toBe(AUTH_TOKEN_SECRET)
@@ -500,6 +502,56 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
             : ROUTE_GONE(),
       },
     ]
+    const twid9001 = {
+      auth_token: AUTH_TOKEN_SECRET,
+      ct0: CT0_SECRET,
+      twid: "u%3D9001",
+    }
+    cases.push(
+      // Rate limited / server errors: the routes may well still exist.
+      {
+        cookies: twid9001,
+        respond: (url) =>
+          url.includes("multi/list")
+            ? new Response("{}", { status: 429 })
+            : ROUTE_GONE(),
+      },
+      {
+        cookies: twid9001,
+        respond: (url) =>
+          url.includes("settings.json")
+            ? new Response("{}", { status: 503 })
+            : ROUTE_GONE(),
+      },
+      // HTTP 200 carrying an explicit GraphQL authentication error.
+      {
+        cookies: twid9001,
+        respond: (url) =>
+          url.startsWith("https://x.com/i/api/graphql/")
+            ? new Response(
+                JSON.stringify({
+                  errors: [{ code: 32, message: "Could not authenticate" }],
+                }),
+                { status: 200 }
+              )
+            : ROUTE_GONE(),
+      },
+      // A viewer naming another account by id only, with no handle.
+      {
+        cookies: twid9001,
+        respond: (url) =>
+          url.startsWith("https://x.com/i/api/graphql/")
+            ? new Response(
+                JSON.stringify({
+                  data: {
+                    viewer_v2: { user_results: { result: { rest_id: "42" } } },
+                  },
+                }),
+                { status: 200 }
+              )
+            : ROUTE_GONE(),
+      }
+    )
     for (const { cookies, respond } of cases) {
       const { vault, manager } = connectWith(cookies, respond)
       await expect(manager.connect()).rejects.toMatchObject({ code: "failed" })
@@ -537,6 +589,25 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
       parseXProfileLookup({ data: { viewer_v2: { user_results: {} } } }, "9001")
     ).toBeNull()
     expect(twidFallbackAccount(null)).toBeNull()
+    // An empty viewer_v2 does not hide a usable legacy viewer.
+    expect(
+      parseXProfileLookup(
+        {
+          data: {
+            viewer_v2: {},
+            viewer: {
+              user_results: {
+                result: {
+                  rest_id: "9001",
+                  legacy: { screen_name: "localfirst", name: "Local First" },
+                },
+              },
+            },
+          },
+        },
+        "9001"
+      )
+    ).toMatchObject({ id: "9001", username: "localfirst" })
   })
 
   it("stops profile lookups and keeps nothing when disconnect lands mid-lookup", async () => {
