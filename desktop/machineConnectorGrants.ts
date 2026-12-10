@@ -57,6 +57,8 @@ export type MachineConnectorService =
 
 const ACCOUNT_HASH_RE = /^[a-f0-9]{32}$/
 const MAX_GRANTS_PER_SERVICE = 64
+/** Accounts one list call answers for; matches the renderer and preload. */
+export const MAX_LISTED_ACCOUNTS = 64
 
 export function isMachineConnectorService(
   value: unknown
@@ -142,6 +144,7 @@ function accountHash(uid: unknown): string | null {
 export class MachineConnectorGrants {
   readonly file: string
   private cached: MachineConnectorGrantsState | null = null
+  private unsavedRevoke = false
 
   constructor(
     readonly dir: string,
@@ -239,7 +242,10 @@ export class MachineConnectorGrants {
       {
         ...current,
         grants: { ...current.grants, [service]: remaining },
-        claimed: { ...current.claimed, [service]: true },
+        claimed: {
+          ...current.claimed,
+          [service]: had || current.claimed[service],
+        },
       },
       false
     )
@@ -254,6 +260,16 @@ export class MachineConnectorGrants {
         revoked.push(service)
     }
     return revoked
+  }
+
+  /**
+   * True once after a revoke was applied in memory but could not be saved:
+   * it holds until restart, when the stored grant would return.
+   */
+  takeUnsavedRevoke(): boolean {
+    const unsaved = this.unsavedRevoke
+    this.unsavedRevoke = false
+    return unsaved
   }
 
   grantedServices(uid: unknown): MachineConnectorService[] {
@@ -279,6 +295,7 @@ export class MachineConnectorGrants {
         this.cached = previous
         throw error
       }
+      this.unsavedRevoke = true
       this.log("Failed to persist machine connector grants", error)
     }
   }
@@ -356,7 +373,9 @@ export function handleMachineConnectorGrantsCall(
       return result
     }
     case "list": {
-      const uids = Array.isArray(args[0]) ? args[0].slice(0, 32) : []
+      const uids = Array.isArray(args[0])
+        ? args[0].slice(0, MAX_LISTED_ACCOUNTS)
+        : []
       const grants: Record<string, MachineConnectorService[]> = {}
       for (const uid of uids) {
         if (typeof uid === "string" && isAccountId(uid))
@@ -377,7 +396,11 @@ export function handleMachineConnectorGrantsCall(
           : store.revoke(service, uid)
       if (method === "grant" && !changed)
         throw new Error("Couldn't share this chat app with that account.")
-      onChange(uid)
+      if (changed) onChange(uid)
+      if (method === "revoke" && store.takeUnsavedRevoke())
+        throw new Error(
+          "Stopped sharing on this computer, but couldn't save it. Try again before restarting Ditto."
+        )
       return { service, granted: store.isGranted(service, uid) }
     }
     default:

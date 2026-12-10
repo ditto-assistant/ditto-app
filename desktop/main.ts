@@ -1214,13 +1214,14 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountForgotten: async (uid) => {
     // Signing an account out of this computer removes its access, not the
-    // computer's connector sessions. Its relay link is closed immediately.
-    if (!machineChatConnectorsEnabled()) return
+    // computer's connector sessions. Stored grants are revoked even while
+    // machine mode is off, so turning it back on cannot revive them.
     try {
       getMachineConnectorGrants().revokeAccount(uid)
     } catch (error) {
       logDesktopError("Failed to revoke connector access on sign-out", error)
     }
+    if (!machineChatConnectorsEnabled()) return
     notifyConnectorAccessChanged()
     if (channelRuntime) {
       await channelRuntime.relayCall("unlink", uid).catch((error) => {

@@ -152,7 +152,9 @@ export interface IdentityDeps {
   /**
    * Optional hook invoked when any account (active or not) is signed out of
    * this computer, after its key and link are removed. Machine-level chat
-   * connectors revoke that account's grants here.
+   * connectors revoke that account's grants here. Not called by `unlink`,
+   * which removes only this computer's device link while the person stays
+   * signed in to that Ditto account here.
    */
   onAccountForgotten?: (uid: string) => Promise<void> | void
   /** Optional handler invoked when the renderer syncs `desktop_preserve_sessions_on_update`. */

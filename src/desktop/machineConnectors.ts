@@ -49,7 +49,8 @@ export async function refreshMachineConnectorGrants(
   uids: readonly string[] = lastUids
 ): Promise<MachineConnectorGrantsList> {
   const list = bridge()?.connectorGrantsList
-  lastUids = [...new Set(uids.filter(Boolean))].slice(0, 32)
+  // Matches MAX_LISTED_ACCOUNTS in the desktop shell.
+  lastUids = [...new Set(uids.filter(Boolean))].slice(0, 64)
   if (typeof list !== "function") {
     setMachineConnectorGrants(EMPTY)
     return EMPTY

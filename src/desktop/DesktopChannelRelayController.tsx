@@ -148,9 +148,11 @@ export default function DesktopChannelRelayController() {
       window.removeEventListener("online", onOnline)
       window.removeEventListener("offline", onOffline)
       offChannelEvent?.()
-      // Only this account's relay: with machine-level connectors, other
-      // granted accounts keep theirs across the switch.
-      void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
+      // Only this account's relay, and not when it still holds machine
+      // connector grants: the granted-accounts effect keeps it linked.
+      const grants = untrack(machineConnectorGrants)
+      if (!grants.enabled || !(grants.grants[user.uid] ?? []).length)
+        void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
     }
   })
 
@@ -174,6 +176,11 @@ export default function DesktopChannelRelayController() {
     const wanted = new Set(joined ? joined.split("\n") : [])
     if (wanted.size === 0) return
     let disposed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const stillWanted = (uid: string) => {
+      const next = untrack(otherGrantedUids)
+      return (next ? next.split("\n") : []).includes(uid)
+    }
     const reconcile = async () => {
       if (disposed || navigator.onLine === false) return
       let users: Awaited<ReturnType<typeof listSignedInUsers>> = []
@@ -189,8 +196,20 @@ export default function DesktopChannelRelayController() {
           const token = await user.getIdToken()
           if (disposed) return
           await api!.channelRelayLink!(user.uid, token, base)
+          // A revoke can land while the link is in flight, after cleanup
+          // already ran; close the late link if nobody wants it.
+          if (
+            disposed &&
+            !stillWanted(user.uid) &&
+            untrack(() => auth.user()?.uid) !== user.uid
+          )
+            void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
         } catch {
-          // Retried on the next reconcile tick.
+          if (!disposed && retry === undefined)
+            retry = setTimeout(() => {
+              retry = undefined
+              void reconcile()
+            }, INITIAL_BACKOFF_MS)
         }
       }
     }
@@ -201,6 +220,7 @@ export default function DesktopChannelRelayController() {
     return () => {
       disposed = true
       clearInterval(timer)
+      clearTimeout(retry)
       window.removeEventListener("online", onOnline)
       const next = untrack(otherGrantedUids)
       const stillWanted = new Set(next ? next.split("\n") : [])

@@ -84,6 +84,13 @@ describe("MachineConnectorGrants", () => {
     expect(store.isEnabled()).toBe(false)
   })
 
+  it("a no-op revoke does not block first-use claiming", () => {
+    const store = new MachineConnectorGrants(dir())
+    expect(store.revoke("telegram", ACCOUNT_A)).toBe(false)
+    expect(store.isClaimed("telegram")).toBe(false)
+    expect(store.claim("telegram", ACCOUNT_A)).toBe(true)
+  })
+
   it("claims a pre-existing session once, and never after a revoke", () => {
     const store = new MachineConnectorGrants(dir())
     expect(store.isClaimed("discord")).toBe(false)
@@ -167,6 +174,36 @@ describe("handleMachineConnectorGrantsCall", () => {
       ).toEqual({ service: "discord", granted: false })
       expect(store.isGranted("discord", ACCOUNT_A)).toBe(false)
       expect(changes).toEqual([null, ACCOUNT_A, ACCOUNT_A])
+
+      // A no-op revoke changes nothing and notifies nobody.
+      handleMachineConnectorGrantsCall(
+        store,
+        "revoke",
+        ["telegram", ACCOUNT_B],
+        onChange
+      )
+      expect(changes).toEqual([null, ACCOUNT_A, ACCOUNT_A])
+
+      // A revoke that cannot be saved still applies now but is reported.
+      handleMachineConnectorGrantsCall(
+        store,
+        "grant",
+        ["telegram", ACCOUNT_B],
+        onChange
+      )
+      const file = join(path, MACHINE_CONNECTOR_GRANTS_FILE)
+      unlinkSync(file)
+      writeFileSync(join(path, "elsewhere.json"), "{}")
+      symlinkSync(join(path, "elsewhere.json"), file)
+      expect(() =>
+        handleMachineConnectorGrantsCall(
+          store,
+          "revoke",
+          ["telegram", ACCOUNT_B],
+          onChange
+        )
+      ).toThrow(/couldn't save/)
+      expect(store.isGranted("telegram", ACCOUNT_B)).toBe(false)
 
       expect(() =>
         handleMachineConnectorGrantsCall(

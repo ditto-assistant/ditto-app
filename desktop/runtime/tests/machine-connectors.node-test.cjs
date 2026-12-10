@@ -387,3 +387,30 @@ test("an ungranted account receives connection status only as a data-free hint",
   })
   assert.deepEqual(events, [{ service: "discord", event: "connection.status" }])
 })
+
+test("a sign-in call that rejects releases its owner", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  gm.startLogin = async () => {
+    throw new Error("bridge unavailable")
+  }
+  await assert.rejects(host.callAs(ACCOUNT_A, "login", "googlemessages"), /bridge unavailable/)
+  gm.startLogin = async () => ({ loginPending: true })
+  access.state.active = ACCOUNT_B
+  // B (ungranted, no session on the computer) is not blocked by A's dead claim.
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+})
+
+test("sign-in progress is shown only to the account that started it", async (t) => {
+  const { host, gm, access, events } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  // The user switches to A, who is granted, while B's QR code is up.
+  access.state.active = ACCOUNT_A
+  events.length = 0
+  host.forwardEmit({ service: "googlemessages", event: "login.qr", data: { qr: "secret" } })
+  assert.equal(events.length, 0)
+})

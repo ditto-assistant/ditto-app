@@ -276,7 +276,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     connectorGrantsSetEnabled: (enabled: boolean) =>
       grantsCall("set-enabled", Boolean(enabled)),
     connectorGrantsList: (uids: string[]) =>
-      grantsCall("list", Array.isArray(uids) ? uids.slice(0, 32) : []),
+      grantsCall("list", Array.isArray(uids) ? uids.slice(0, 64) : []),
     connectorGrant: (service: string, uid: string) =>
       grantsCall("grant", service, uid),
     connectorRevoke: (service: string, uid: string) =>

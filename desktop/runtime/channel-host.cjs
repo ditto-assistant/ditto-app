@@ -459,13 +459,14 @@ class ChannelRuntime {
     if (!event || !MACHINE_CONNECTOR_SERVICES.has(event.service)) return "full"
     if (!this.machineMode()) return "full"
     const uid = this.activeUid()
+    const loginOwner = this.pendingLoginUid.get(event.service)
+    // Sign-in progress (QR codes, captchas) belongs to whoever started it,
+    // even when the active account also holds a grant.
+    if (event.event.startsWith("login.") && loginOwner)
+      return uid && loginOwner === uid ? "full" : "none"
     if (this.accountMayUse(event.service, uid)) return "full"
     if (!UNGRANTED_EVENTS.has(event.event)) return "none"
-    // Sign-in progress belongs to whoever started it.
-    if (event.event.startsWith("login."))
-      return uid && this.pendingLoginUid.get(event.service) === uid
-        ? "full"
-        : "none"
+    if (event.event.startsWith("login.")) return "none"
     // Connection status is reduced to a "something changed" hint with no
     // account details.
     return "hint"
@@ -480,12 +481,23 @@ class ChannelRuntime {
       // Persisting failed; the account can share it again from settings.
     }
   }
-  /** Records who started a sign-in; refuses while another account's is open. */
-  claimPendingLogin(service, uid) {
+  /**
+   * Starts a sign-in owned by `uid`; refuses while another account's is
+   * open. The claim is released if the call itself rejects (a failure that
+   * arrives later as `login.failed` releases it in forwardEmit).
+   */
+  async loginAs(uid, service, args) {
     const current = this.pendingLoginUid.get(service)
     if (current && current !== uid)
       throw new Error("Another Ditto account is signing in to this chat app.")
     this.pendingLoginUid.set(service, uid)
+    try {
+      return await this.call("login", service, ...args)
+    } catch (error) {
+      if (this.pendingLoginUid.get(service) === uid)
+        this.pendingLoginUid.delete(service)
+      throw error
+    }
   }
   /**
    * Re-evaluates every running consumer after a grant changes or the active
@@ -520,7 +532,9 @@ class ChannelRuntime {
     if (
       account &&
       !this.accountMayUse(service, account) &&
-      !this.access.isClaimed?.(service)
+      !this.access.isClaimed?.(service) &&
+      // Never claim a session another account is signing in right now.
+      !this.pendingLoginUid.has(service)
     ) {
       // A session that predates machine mode goes to the first account that
       // uses it while it is connected; once claimed this never runs again.
@@ -534,7 +548,7 @@ class ChannelRuntime {
       }
     }
     if (account && this.accountMayUse(service, account)) {
-      if (method === "login") this.claimPendingLogin(service, account)
+      if (method === "login") return this.loginAs(account, service, args)
       if (
         method === "cancel-login" &&
         this.pendingLoginUid.get(service) === account
@@ -571,8 +585,7 @@ class ChannelRuntime {
       const current = await this.call("status", service)
       if (current && (current.connected || current.loginPending))
         throw new ConnectorNotSharedError(service)
-      this.claimPendingLogin(service, account)
-      return this.call("login", service, ...args)
+      return this.loginAs(account, service, args)
     }
     // cancel-login: only the account that started the sign-in.
     if (this.pendingLoginUid.get(service) !== account)
@@ -1431,7 +1444,7 @@ class ChannelRuntime {
         }
         // Machine mode: one relay per Ditto account, each answering only for
         // the connectors that account has been granted.
-        let relay = this.relayForUid(uid)
+        let relay = this.relayForUid(uid) ?? this.extraRelays.get(uid)
         if (!relay) {
           if (!this.relay.uid) relay = this.relay
           else {

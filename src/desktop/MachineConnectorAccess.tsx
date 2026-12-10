@@ -39,7 +39,19 @@ export default function MachineConnectorAccess(props: {
   const activeUid = () => user()?.uid ?? null
   const accounts = () => {
     const seen = new Set<string>()
-    return accountSessions().filter((account) => {
+    const all = [...accountSessions()]
+    const active = user()
+    // The active account may not be in the session list yet.
+    if (active?.uid && !all.some((account) => account.uid === active.uid))
+      all.push({
+        id: active.uid,
+        uid: active.uid,
+        email: active.email ?? null,
+        displayName: active.displayName ?? null,
+        photoURL: active.photoURL ?? null,
+        lastActiveAt: 0,
+      })
+    return all.filter((account) => {
       if (!account.uid || seen.has(account.uid)) return false
       seen.add(account.uid)
       return true
@@ -63,7 +75,9 @@ export default function MachineConnectorAccess(props: {
   }
 
   return (
-    <Show when={enabled()}>
+    <>
+      {/* grantRequired only comes from an enforcing shell, so the callout
+          does not wait for the grants mirror to load. */}
       <Show when={props.status?.grantRequired && activeUid()}>
         <div
           class="ditto-local-update-callout"
@@ -91,6 +105,7 @@ export default function MachineConnectorAccess(props: {
       </Show>
       <Show
         when={
+          enabled() &&
           props.status?.connected &&
           accountMayUseMachineConnector(activeUid(), props.service)
         }
@@ -119,9 +134,14 @@ export default function MachineConnectorAccess(props: {
                     type="checkbox"
                     checked={shared()}
                     disabled={pending() !== null}
-                    onChange={(event) =>
-                      void toggle(uid(), event.currentTarget.checked)
-                    }
+                    onChange={(event) => {
+                      const input = event.currentTarget
+                      // Re-sync with the real grant once the update settles,
+                      // including when it failed.
+                      void toggle(uid(), input.checked).finally(() => {
+                        input.checked = shared()
+                      })
+                    }}
                   />
                   <span>
                     {accountLabel(account)}
@@ -135,6 +155,6 @@ export default function MachineConnectorAccess(props: {
           </For>
         </fieldset>
       </Show>
-    </Show>
+    </>
   )
 }
