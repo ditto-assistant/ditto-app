@@ -31,6 +31,10 @@ import type { SecretCipher } from "./localWallet"
 import { type XLocalAuthFetch, XLocalAuthManager } from "./xLocalAuth"
 import { DEFAULT_X_LOCAL_POLICY, XLocalVault } from "./xLocalVault"
 import {
+  PINNED_X_GRAPHQL_OPERATION_IDS,
+  XGraphqlOperationIds,
+} from "./xGraphqlOperations"
+import {
   FileXWriteProposalLedger,
   registerXWriteService,
   X_CREATE_NOTE_TWEET_QUERY_ID,
@@ -181,6 +185,99 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     for (const call of calls) {
       expect(JSON.stringify(call.body)).not.toContain("dark_request")
       expect(call.body).not.toHaveProperty("features")
+    }
+  })
+
+  it("re-reads rotated mutation ids from x.com once when X answers 404, and posts with the new id", async () => {
+    const urls: string[] = []
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      urls.push(url)
+      bodies.push(JSON.parse(String(init?.body)))
+      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+        return new Response("", { status: 404 })
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "77" } } },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: "NewRotatedCreateTweetId1",
+    }))
+    const ledger = new FileXWriteProposalLedger(
+      join(makeTempDir(), "ledger.json")
+    )
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+      ledger,
+      operationIds: new XGraphqlOperationIds({ resolve }),
+    })
+    const receipt = await service.execute({
+      proposalId: "prop-rotated-1",
+      action: "create_post",
+      text: "after an x.com deploy",
+    })
+    expect(receipt.postId).toBe("77")
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(urls).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      "https://x.com/i/api/graphql/NewRotatedCreateTweetId1/CreateTweet",
+    ])
+    expect(bodies[1]!.queryId).toBe("NewRotatedCreateTweetId1")
+    expect(ledger.get("prop-rotated-1")?.outcome).toBe("confirmed")
+
+    // Later posts reuse the resolved id without another resolution.
+    await service.execute({ action: "create_post", text: "second" })
+    expect(urls.at(-1)).toContain("/NewRotatedCreateTweetId1/CreateTweet")
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("surfaces a failed id re-read as an explicit rejection: one request, nothing posted, proposal released", async () => {
+    const urls: string[] = []
+    const fetchImpl: XLocalAuthFetch = async (input) => {
+      urls.push(typeof input === "string" ? input : input.toString())
+      return new Response("", { status: 404 })
+    }
+    for (const resolve of [
+      async () => {
+        throw new Error("x.com unreachable")
+      },
+      // x.com still defines the same id: the 404 is X's own answer.
+      async () => ({ ...PINNED_X_GRAPHQL_OPERATION_IDS }),
+    ]) {
+      urls.length = 0
+      const ledger = new FileXWriteProposalLedger(
+        join(makeTempDir(), "ledger.json")
+      )
+      const service = new XWriteService({
+        authManager: makeSeededAuthManager({
+          fetchImpl,
+          writeApprovalMode: "allow_autonomous",
+        }),
+        ledger,
+        operationIds: new XGraphqlOperationIds({ resolve }),
+      })
+      const failure = service.execute({
+        proposalId: "prop-unresolved-1",
+        action: "repost",
+        targetPostId: "222333444",
+      })
+      await expect(failure).rejects.toMatchObject({
+        code: "x_api_error",
+        explicitRejection: true,
+      })
+      expect(urls).toEqual([X_WEB_CREATE_RETWEET_URL])
+      expect(ledger.get("prop-unresolved-1")).toBeNull()
     }
   })
 

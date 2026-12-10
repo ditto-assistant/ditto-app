@@ -31,6 +31,11 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import {
+  PINNED_X_GRAPHQL_OPERATION_IDS,
+  XGraphqlOperationIds,
+  type XGraphqlOperationName,
+} from "./xGraphqlOperations"
+import {
   XLocalAuthError,
   type XLocalAuthErrorCode,
   type XLocalAuthManager,
@@ -38,16 +43,19 @@ import {
 
 export const X_WRITE_CHANNEL = "desktop:x-write"
 
-// Live x.com Relay persisted mutations, read from the x-web client bundle on
-// 2026-12-10. The web client POSTs `{ queryId, variables }` to
-// `/i/api/graphql/<id>/<name>` (no `features` payload); the server checks the
-// variables against the persisted operation, so they must match its argument
-// list exactly (`dark_request` and `tweet_id` are gone) and include the Relay
-// "provided variables" the operation declares. Ids rotate with x.com deploys:
-// when X answers 404 for one of these, re-read the ids from the bundle.
-export const X_CREATE_TWEET_QUERY_ID = "r2zHGqOuTq7pBQryDaETVA"
-export const X_CREATE_NOTE_TWEET_QUERY_ID = "k1-hWverdCAFbrv3nGzp4w"
-export const X_CREATE_RETWEET_QUERY_ID = "lBRHQaQKWQwF0eaGzH209w"
+// x.com Relay persisted mutations. The web client POSTs `{ queryId,
+// variables }` to `/i/api/graphql/<id>/<name>` (no `features` payload); the
+// server checks the variables against the persisted operation, so they must
+// match its argument list exactly (`dark_request` and `tweet_id` are gone) and
+// include the Relay "provided variables" it declares. The ids rotate with
+// x.com deploys: `XGraphqlOperationIds` starts from the pinned ids and
+// re-reads them from x.com's public bundle when X says an id is unknown.
+export const X_CREATE_TWEET_QUERY_ID =
+  PINNED_X_GRAPHQL_OPERATION_IDS.CreateTweet
+export const X_CREATE_NOTE_TWEET_QUERY_ID =
+  PINNED_X_GRAPHQL_OPERATION_IDS.createTweetNoteTweetMutation
+export const X_CREATE_RETWEET_QUERY_ID =
+  PINNED_X_GRAPHQL_OPERATION_IDS.CreateRetweet
 export const X_WEB_CREATE_TWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
 /** Posts longer than the standard limit (X Premium long posts). */
 export const X_WEB_CREATE_NOTE_TWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_NOTE_TWEET_QUERY_ID}/createTweetNoteTweetMutation`
@@ -204,7 +212,9 @@ export class XWriteServiceError extends Error {
   constructor(
     readonly code: XWriteServiceErrorCode,
     message: string,
-    readonly explicitRejection = false
+    readonly explicitRejection = false,
+    /** HTTP status X answered with, when it answered at all. */
+    readonly httpStatus?: number
   ) {
     super(message)
     this.name = "XWriteServiceError"
@@ -428,9 +438,8 @@ export interface XWriteServiceOptions {
   ) => Promise<boolean>
   readonly ledger?: XWriteProposalLedger
   readonly encryptedDmExecutor?: XEncryptedDMExecutor
-  readonly createTweetUrl?: string
-  readonly createRetweetUrl?: string
-  readonly createNoteTweetUrl?: string
+  /** Current x.com persisted mutation ids (defaults resolve from x.com). */
+  readonly operationIds?: XGraphqlOperationIds
   readonly userShowUrl?: string
   readonly dmNewUrl?: string
   readonly logError?: (message: string) => void
@@ -658,9 +667,7 @@ export class XWriteService {
   private readonly confirmWriteAction?: XWriteServiceOptions["confirmWriteAction"]
   private readonly ledger: XWriteProposalLedger
   private readonly encryptedDmExecutor?: XEncryptedDMExecutor
-  private readonly createTweetUrl: string
-  private readonly createRetweetUrl: string
-  private readonly createNoteTweetUrl: string
+  private readonly operationIds: XGraphqlOperationIds
   private readonly userShowUrl: string
   private readonly dmNewUrl: string
   private readonly logError: (message: string) => void
@@ -672,10 +679,7 @@ export class XWriteService {
     this.confirmWriteAction = options.confirmWriteAction
     this.ledger = options.ledger ?? new MemoryXWriteProposalLedger()
     this.encryptedDmExecutor = options.encryptedDmExecutor
-    this.createTweetUrl = options.createTweetUrl ?? X_WEB_CREATE_TWEET_URL
-    this.createRetweetUrl = options.createRetweetUrl ?? X_WEB_CREATE_RETWEET_URL
-    this.createNoteTweetUrl =
-      options.createNoteTweetUrl ?? X_WEB_CREATE_NOTE_TWEET_URL
+    this.operationIds = options.operationIds ?? new XGraphqlOperationIds()
     this.userShowUrl = options.userShowUrl ?? X_WEB_USER_SHOW_URL
     this.dmNewUrl = options.dmNewUrl ?? X_WEB_DM_NEW_URL
     this.logError = options.logError ?? (() => {})
@@ -775,10 +779,62 @@ export class XWriteService {
   }
 
   /** Standard posts use CreateTweet; longer (Premium) posts the note mutation. */
-  private tweetMutationUrl(text: string): string {
+  private tweetMutationName(text: string): XGraphqlOperationName {
     return countXWeightedPostLength(text) > X_STANDARD_POST_LIMIT
-      ? this.createNoteTweetUrl
-      : this.createTweetUrl
+      ? "createTweetNoteTweetMutation"
+      : "CreateTweet"
+  }
+
+  /**
+   * Sends one persisted mutation. X answers 404 for a persisted id it no
+   * longer defines, before executing anything; then the current ids are
+   * re-read from x.com's bundle and the mutation is sent once more with the
+   * new id. A failed re-read is surfaced as an explicit rejection, so the
+   * proposal is released and nothing was posted.
+   */
+  private async postMutation(
+    name: XGraphqlOperationName,
+    variables: Record<string, unknown>,
+    providedVariables: Readonly<Record<string, unknown>>,
+    auth: { readonly userApproved: boolean; readonly presenceReason: string },
+    secretsToRedact: readonly string[]
+  ): Promise<unknown> {
+    const send = () => {
+      const url = this.operationIds.url(name)
+      return this.requestJson(
+        url,
+        {
+          method: "POST",
+          mutating: true,
+          userApproved: auth.userApproved,
+          presenceReason: auth.presenceReason,
+          isDM: false,
+          body: xGraphqlMutationBody(url, variables, providedVariables),
+        },
+        secretsToRedact
+      )
+    }
+    try {
+      return await send()
+    } catch (err) {
+      if (!(err instanceof XWriteServiceError) || err.httpStatus !== 404) {
+        throw err
+      }
+      let changed: boolean
+      try {
+        changed = await this.operationIds.refresh(name)
+      } catch {
+        this.logError(`X ${name} id could not be re-read from x.com`)
+        throw new XWriteServiceError(
+          "x_api_error",
+          "X changed how posting works and Ditto could not read the update from x.com. Nothing was posted; try again later.",
+          true
+        )
+      }
+      if (!changed) throw err
+      this.logError(`X ${name} id rotated; retrying with x.com's current id`)
+      return send()
+    }
   }
 
   private async requestJson(
@@ -854,7 +910,8 @@ export class XWriteService {
         ),
         // Explicit 4xx or GraphQL error rejection means X refused the write;
         // 5xx responses are uncertain and must not be automatically replayed.
-        response.status < 500
+        response.status < 500,
+        response.status
       )
     }
 
@@ -1012,21 +1069,11 @@ export class XWriteService {
           variables.conversation_control = { mode: request.replySettings }
         }
         markDispatched()
-        const url = this.tweetMutationUrl(text)
-        const parsed = await this.requestJson(
-          url,
-          {
-            method: "POST",
-            mutating: true,
-            userApproved,
-            presenceReason,
-            isDM: false,
-            body: xGraphqlMutationBody(
-              url,
-              variables,
-              X_TWEET_MUTATION_PROVIDED_VARIABLES
-            ),
-          },
+        const parsed = await this.postMutation(
+          this.tweetMutationName(text),
+          variables,
+          X_TWEET_MUTATION_PROVIDED_VARIABLES,
+          { userApproved, presenceReason },
           secretsToRedact
         )
         const postId = extractCreatedTweetId(parsed)
@@ -1076,32 +1123,22 @@ export class XWriteService {
           mediaCount: mediaEntities.length,
         })
         markDispatched()
-        const url = this.tweetMutationUrl(text)
-        const parsed = await this.requestJson(
-          url,
+        const parsed = await this.postMutation(
+          this.tweetMutationName(text),
           {
-            method: "POST",
-            mutating: true,
-            userApproved,
-            presenceReason,
-            isDM: false,
-            body: xGraphqlMutationBody(
-              url,
-              {
-                tweet_text: text,
-                reply: {
-                  in_reply_to_tweet_id: targetPostId,
-                  exclude_reply_user_ids: [],
-                },
-                media: {
-                  media_entities: mediaEntities,
-                  possibly_sensitive: false,
-                },
-                semantic_annotation_ids: [],
-              },
-              X_TWEET_MUTATION_PROVIDED_VARIABLES
-            ),
+            tweet_text: text,
+            reply: {
+              in_reply_to_tweet_id: targetPostId,
+              exclude_reply_user_ids: [],
+            },
+            media: {
+              media_entities: mediaEntities,
+              possibly_sensitive: false,
+            },
+            semantic_annotation_ids: [],
           },
+          X_TWEET_MUTATION_PROVIDED_VARIABLES,
+          { userApproved, presenceReason },
           secretsToRedact
         )
         const postId = extractCreatedTweetId(parsed)
@@ -1136,19 +1173,12 @@ export class XWriteService {
           mediaCount: 0,
         })
         markDispatched()
-        await this.requestJson(
-          this.createRetweetUrl,
-          {
-            method: "POST",
-            mutating: true,
-            userApproved,
-            presenceReason,
-            isDM: false,
-            // CreateRetweet's variables are camelCase (`tweetId`).
-            body: xGraphqlMutationBody(this.createRetweetUrl, {
-              tweetId: targetPostId,
-            }),
-          },
+        // CreateRetweet's variables are camelCase (`tweetId`).
+        await this.postMutation(
+          "CreateRetweet",
+          { tweetId: targetPostId },
+          {},
+          { userApproved, presenceReason },
           secretsToRedact
         )
         return {
@@ -1192,29 +1222,19 @@ export class XWriteService {
           mediaCount: mediaEntities.length,
         })
         markDispatched()
-        const url = this.tweetMutationUrl(text)
-        const parsed = await this.requestJson(
-          url,
+        const parsed = await this.postMutation(
+          this.tweetMutationName(text),
           {
-            method: "POST",
-            mutating: true,
-            userApproved,
-            presenceReason,
-            isDM: false,
-            body: xGraphqlMutationBody(
-              url,
-              {
-                tweet_text: text,
-                attachment_url: targetUrl,
-                media: {
-                  media_entities: mediaEntities,
-                  possibly_sensitive: false,
-                },
-                semantic_annotation_ids: [],
-              },
-              X_TWEET_MUTATION_PROVIDED_VARIABLES
-            ),
+            tweet_text: text,
+            attachment_url: targetUrl,
+            media: {
+              media_entities: mediaEntities,
+              possibly_sensitive: false,
+            },
+            semantic_annotation_ids: [],
           },
+          X_TWEET_MUTATION_PROVIDED_VARIABLES,
+          { userApproved, presenceReason },
           secretsToRedact
         )
         const postId = extractCreatedTweetId(parsed)
