@@ -503,6 +503,9 @@ body.kb-open
 
 .agent-activity-note-live {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-style: italic;
 }
 
