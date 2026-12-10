@@ -1021,8 +1021,19 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           openBrandedApp() ? officialMcp.status(openBrandedApp()!) : "available"
         }
         busy={openBrandedApp() ? officialMcp.busy(openBrandedApp()!) : false}
+        keyEntry={
+          openBrandedApp() ? officialMcp.keyEntry(openBrandedApp()!) : undefined
+        }
+        onSubmitKey={async (key) => {
+          const app = openBrandedApp()
+          return app ? officialMcp.submitKey(app, key) : false
+        }}
+        onCancelKey={officialMcp.closeKeyEntry}
         onOpenChange={(open) => {
-          if (!open) setOpenAppId(null)
+          if (!open) {
+            officialMcp.closeKeyEntry()
+            setOpenAppId(null)
+          }
         }}
         onConnect={(server) => {
           const app = openBrandedApp()
