@@ -517,3 +517,54 @@ test("two accounts starting a sign-in at once: exactly one owns it", async (t) =
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1)
   assert.match(results.find((r) => r.status === "rejected").reason.message, /Another Ditto account/)
 })
+
+test("a stale claim check never overrides a claim taken while it waited", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.grant("googlemessages", ACCOUNT_B)
+  // A's earlier sign-in died without a terminal event: a stale claim.
+  await host.callAs(ACCOUNT_A, "login", "googlemessages")
+  gm.state.loginPending = false
+  // A's re-check probes status slowly...
+  let releaseSlow
+  const fastStatus = gm.status
+  gm.status = async () => {
+    await new Promise((resolve) => {
+      releaseSlow = resolve
+    })
+    return fastStatus()
+  }
+  const aLogin = host.callAs(ACCOUNT_A, "login", "googlemessages")
+  await new Promise((resolve) => setImmediate(resolve))
+  // ...and meanwhile B replaced the stale claim and its login is running.
+  host.pendingLoginUid.set("googlemessages", ACCOUNT_B)
+  host.loginsInFlight.set("googlemessages", 1)
+  releaseSlow()
+  await assert.rejects(aLogin, /Another Ditto account/)
+  assert.equal(host.pendingLoginUid.get("googlemessages"), ACCOUNT_B)
+  host.loginsInFlight.delete("googlemessages")
+})
+
+test("overlapping sign-ins by one account keep the guard until the last settles", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.grant("googlemessages", ACCOUNT_B)
+  const releases = []
+  gm.startLogin = () =>
+    new Promise((resolve) => {
+      releases.push(() => resolve({ loginPending: true }))
+    })
+  const first = host.callAs(ACCOUNT_A, "login", "googlemessages")
+  const second = host.callAs(ACCOUNT_A, "login", "googlemessages")
+  await new Promise((resolve) => setImmediate(resolve))
+  releases.shift()?.()
+  await first
+  // The connector still reports idle; the second call is queued or running.
+  await assert.rejects(host.callAs(ACCOUNT_B, "login", "googlemessages"), /Another Ditto account/)
+  while (releases.length) releases.shift()()
+  await new Promise((resolve) => setImmediate(resolve))
+  releases.shift()?.()
+  await second
+})
