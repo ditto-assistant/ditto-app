@@ -400,6 +400,10 @@ export const ToolApprovalCard: Component<{
   const [decidedHere, setDecidedHere] = createSignal(false)
   // A passkey proof is being asked for: the person is still approving.
   const [provingPasskey, setProvingPasskey] = createSignal(false)
+  // The first Approve request went out without a passkey proof and has not
+  // answered yet: the server may still ask for one (a passkey added after the
+  // card loaded), so the decision has not landed.
+  const [awaitingServerGate, setAwaitingServerGate] = createSignal(false)
   const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
@@ -913,14 +917,20 @@ export const ToolApprovalCard: Component<{
     }
 
     const prePresentation = emailPresentation()
-    let response = await (decision === "reject"
-      ? rejectToolApproval(id)
-      : approveToolApproval(id, {
-          always: decision === "always" && !passkeyProof,
-          edits: send.edits,
-          expectedSender: send.expectedSender,
-          passkeyProof,
-        }))
+    const gated = decision !== "reject" && !passkeyProof
+    if (gated) setAwaitingServerGate(true)
+    let response = await (
+      decision === "reject"
+        ? rejectToolApproval(id)
+        : approveToolApproval(id, {
+            always: decision === "always" && !passkeyProof,
+            edits: send.edits,
+            expectedSender: send.expectedSender,
+            passkeyProof,
+          })
+    ).finally(() => {
+      if (gated) setAwaitingServerGate(false)
+    })
 
     // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
     // (e.g. a passkey was added after the card loaded), prompt for passkey
@@ -1335,13 +1345,22 @@ export const ToolApprovalCard: Component<{
     if (!agentDirectMessagingEnabled()) return null
     // A passkey-gated approval is still asking the person while "approving"
     // (known from the row, or a passkey the server asked for on Approve), so
-    // its thread waits for the decision to land.
+    // its thread waits for the decision to land. Until the first Approve
+    // request answers, the server may still ask for a passkey; it checks that
+    // before it claims the row, so the thread opens once the server says the
+    // row is applying (chat.card.updated, mirrored into the row) or the
+    // request answers, never on the tap alone.
+    const serverClaimed =
+      row()?.status === "applying" ||
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status === "applying"
     const sending =
       state() === "approving" &&
       deciding() !== "reject" &&
       !!row() &&
       !row()?.requiresPasskey &&
-      !provingPasskey()
+      !provingPasskey() &&
+      (!awaitingServerGate() || serverClaimed)
     return agentHandoffFromApproval(row(), { sending })
   })
 

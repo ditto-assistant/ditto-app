@@ -9,7 +9,11 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
-import { clearHydratedChatCardStates } from "@/lib/chatCardState"
+import {
+  applyChatCardRealtimeEvent,
+  clearHydratedChatCardStates,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { DittoHTTPError } from "@/types/errors"
 import {
   parseToolApprovalProposal,
@@ -155,8 +159,10 @@ function row(
   }
 }
 
+let client: QueryClient
+
 function renderCard() {
-  const client = new QueryClient({
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
@@ -315,7 +321,26 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     expect(thread()?.textContent).not.toContain("upstream 502")
   })
 
-  it("opens the thread the moment Approve is tapped", async () => {
+  // The server checks for a passkey before it claims the row and mirrors the
+  // claim (`applying`) to every client at once, long before the target agent
+  // answers and the Approve request returns.
+  const serverClaims = () =>
+    applyChatCardRealtimeEvent(
+      {
+        type: "chat.card.updated",
+        data: {
+          cardKey: toolApprovalCardKey("approval-1"),
+          kind: "tool_approval_proposal",
+          cardId: "approval-1",
+          status: "applying",
+          toolApproval: row("applying"),
+        },
+      } as Parameters<typeof applyChatCardRealtimeEvent>[0],
+      "user-1",
+      client
+    )
+
+  it("opens the thread as soon as the server claims the approval", async () => {
     let settle!: (value: unknown) => void
     api.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     api.get.mockResolvedValue(row("pending"))
@@ -323,6 +348,13 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     const approve = await screen.findByRole("button", { name: /^approve$/i })
     await waitFor(() => expect(approve).toBeEnabled())
     fireEvent.click(approve)
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    // The request is out but the server has not said the message is going.
+    expect(thread()).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
+
+    serverClaims()
     flush()
     await waitFor(() =>
       expect(thread()?.getAttribute("data-reply-state")).toBe("sending")
@@ -352,6 +384,36 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     // ... and the thread has not opened as if the message were on its way.
     expect(thread()).toBeNull()
     expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("keeps the approval card while the first Approve may still be asked for a passkey", async () => {
+    // The row did not say a passkey was needed; Approve is held, then 428.
+    let settle!: (value: unknown) => void
+    api.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)))
+    api.get.mockResolvedValue(row("pending"))
+    renderCard()
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    fireEvent.click(approve)
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    flush()
+    // In flight: the card stays, and nothing says the message is sending.
+    expect(thread()).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
+    expect(document.body.textContent).not.toContain("sending…")
+
+    settle({
+      ok: undefined,
+      err: new DittoHTTPError(428, "HTTP 428", {
+        payload: { status: 428, code: "passkey_required" },
+      }),
+    })
+    await waitFor(() => expect(api.passkeyPrompt).toHaveBeenCalledTimes(1))
+    flush()
+    expect(thread()).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
+    expect(document.body.textContent).not.toContain("sending…")
   })
 
   it("closes the thread while a passkey the server asked for is being proved", async () => {
