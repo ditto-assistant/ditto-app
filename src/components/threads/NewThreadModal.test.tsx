@@ -1,6 +1,6 @@
 import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
@@ -618,6 +618,25 @@ describe("NewThreadModal", () => {
         })
       )
     )
+  })
+
+  it("does not count picking an avatar and then the original back as an edit", () => {
+    mockEditingSession = { ...editableAgent(), agentId: "main" }
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const colors = within(
+      screen.getByRole("radiogroup", { name: "Avatar color" })
+    ).getAllByRole("radio")
+    const original = colors.find(
+      (radio) => radio.getAttribute("aria-checked") === "true"
+    )!
+    const other = colors.find((radio) => radio !== original)!
+    fireEvent.click(other)
+    flush()
+    expect(save).not.toBeDisabled()
+    fireEvent.click(original)
+    flush()
+    expect(save).toBeDisabled()
   })
 
   it("lets a still-unnamed chat stay unnamed until the person types one", () => {

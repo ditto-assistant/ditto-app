@@ -150,6 +150,16 @@ export function NewThreadModal() {
   const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
   const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
   const [avatarCustomized, setAvatarCustomized] = createSignal(false)
+  // The look the editor loaded, so picking a different avatar and then
+  // picking the original back is not an edit.
+  const [loadedAvatar, setLoadedAvatar] = createSignal<{
+    color: PixelColor
+    shape: PixelShape
+  }>({ color: "sky", shape: "round" })
+  const avatarChanged = () =>
+    avatarCustomized() &&
+    (avatarColor() !== loadedAvatar().color ||
+      avatarShape() !== loadedAvatar().shape)
   const [matchedAgentId, setMatchedAgentId] = createSignal<string | null>(null)
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -202,7 +212,7 @@ export function NewThreadModal() {
     if (isEditingChat()) return false
     if (details() !== saved.details) return true
     if (!sameSet(currentTools(), saved.tools)) return true
-    if (avatarCustomized()) return true
+    if (avatarChanged()) return true
     const session = editingSession()
     if (thoughtTrainId() !== (session?.metadata?.thought_train_id ?? null))
       return true
@@ -252,6 +262,7 @@ export function NewThreadModal() {
       // main-agent pick never leaks into a subsequent child-chat rename.
       setAvatarColor("sky")
       setAvatarShape("round")
+      setLoadedAvatar({ color: "sky", shape: "round" })
       setAvatarCustomized(false)
       setMatchedAgentId(null)
       setCapabilityDialog(null)
@@ -334,6 +345,7 @@ export function NewThreadModal() {
         pixelLook: storedPixelLook(existingAvatarMeta),
       })
       setAvatarColor(initialLook.color)
+      setLoadedAvatar({ color: initialLook.color, shape: initialLook.shape })
       setAvatarShape(initialLook.shape)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
@@ -565,7 +577,7 @@ export function NewThreadModal() {
         })
         let avatarSaveFailed = false
         const targetAgentId = matchedAgentId()
-        if (avatarCustomized() && targetAgentId) {
+        if (avatarChanged() && targetAgentId) {
           try {
             // Backend PATCH /api/v5/chat-agents/{id} materializes virtual Main
             // (personal and owned Spaces) idempotently, and updateThread above
