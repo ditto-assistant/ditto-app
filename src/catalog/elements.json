@@ -3869,6 +3869,70 @@
     "contextDepth": 1
   },
   {
+    "id": "element-modals-settings-app-data-sharing-pending-request-card",
+    "label": "Pending Request Card",
+    "group": "Settings",
+    "source": "src/components/modals/Settings/AppDataSharing.tsx",
+    "kind": "composite",
+    "states": [
+      "Enabled",
+      "Disabled",
+      "Default",
+      "Selected",
+      "Loading",
+      "Ready",
+      "Error"
+    ],
+    "fixture": "{\"localComponent\":\"PendingRequestCard\"}",
+    "line": 48,
+    "endLine": 195,
+    "route": "/connections/apps",
+    "screenId": "connections-apps",
+    "contextDepth": 1
+  },
+  {
+    "id": "element-modals-settings-app-data-sharing-connected-app-card",
+    "label": "Connected App Card",
+    "group": "Settings",
+    "source": "src/components/modals/Settings/AppDataSharing.tsx",
+    "kind": "composite",
+    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
+    "fixture": "{\"localComponent\":\"ConnectedAppCard\"}",
+    "line": 200,
+    "endLine": 294,
+    "route": "/connections/apps",
+    "screenId": "connections-apps",
+    "contextDepth": 1
+  },
+  {
+    "id": "element-modals-settings-app-data-sharing-app-data-sharing",
+    "label": "App Data Sharing",
+    "group": "Settings",
+    "source": "src/components/modals/Settings/AppDataSharing.tsx",
+    "kind": "composite",
+    "exportName": "default",
+    "states": ["Loading", "Ready", "Error"],
+    "line": 296,
+    "endLine": 441,
+    "route": "/connections/apps",
+    "screenId": "connections-apps",
+    "contextDepth": 1
+  },
+  {
+    "id": "element-modals-settings-app-spending-grants-app-spending-grants",
+    "label": "App Spending Grants",
+    "group": "Settings",
+    "source": "src/components/modals/Settings/AppSpendingGrants.tsx",
+    "kind": "composite",
+    "exportName": "default",
+    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
+    "line": 13,
+    "endLine": 146,
+    "route": "/connections/apps",
+    "screenId": "connections-apps",
+    "contextDepth": 1
+  },
+  {
     "id": "element-modals-settings-apps-tab-content-my-invites",
     "label": "My Invites",
     "group": "Settings",
@@ -4225,6 +4289,20 @@
     "route": "/settings/usage",
     "screenId": "settings-usage",
     "contextDepth": 2
+  },
+  {
+    "id": "element-modals-settings-cross-app-interop-cross-app-interop",
+    "label": "Cross App Interop",
+    "group": "Settings",
+    "source": "src/components/modals/Settings/CrossAppInterop.tsx",
+    "kind": "composite",
+    "exportName": "default",
+    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
+    "line": 45,
+    "endLine": 405,
+    "route": "/connections/apps",
+    "screenId": "connections-apps",
+    "contextDepth": 1
   },
   {
     "id": "element-modals-settings-dev-tab-content-dev-tab-content",

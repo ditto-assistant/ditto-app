@@ -38,8 +38,41 @@ export type AppConn = z.infer<typeof AppConnSchema>
 export type AppGrant = z.infer<typeof AppGrantSchema>
 export type AppGrantsResponse = z.infer<typeof AppGrantsResponseSchema>
 
+const OkSchema = z.object({ ok: z.boolean().default(true) })
+
 export function getAppGrants(): Promise<Result<AppGrantsResponse>> {
   return fetchDittoAPI("/api/v5/app-grants", AppGrantsResponseSchema)
+}
+
+export function approveAppGrants(
+  appID: string,
+  scopes: string[]
+): Promise<Result<z.infer<typeof OkSchema>>> {
+  return fetchDittoAPI("/api/v5/app-grants/approve", OkSchema, {
+    method: "POST",
+    body: { appID, scopes },
+  })
+}
+
+export function declineAppGrants(
+  appID: string,
+  scopes: string[]
+): Promise<Result<z.infer<typeof OkSchema>>> {
+  return fetchDittoAPI("/api/v5/app-grants/decline", OkSchema, {
+    method: "POST",
+    body: { appID, scopes },
+  })
+}
+
+/** Revoke specific scopes, or the whole app when scopes is empty. */
+export function revokeAppGrants(
+  appID: string,
+  scopes: string[] = []
+): Promise<Result<z.infer<typeof OkSchema>>> {
+  return fetchDittoAPI("/api/v5/app-grants/revoke", OkSchema, {
+    method: "POST",
+    body: { appID, scopes },
+  })
 }
 
 // ===========================================================================
