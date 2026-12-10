@@ -113,6 +113,7 @@ const mount = (disabled = false) => {
     </QueryClientProvider>
   ))
   flush()
+  return client
 }
 
 const stateOf = (n: number) =>
@@ -424,6 +425,71 @@ describe("Discord own-bot setup", () => {
       expect(
         screen.queryByTestId("discord-own-bot-endpoint-not-saved")
       ).toBeNull()
+    })
+
+    it("does not let a late check for one bot hide another bot's answer", async () => {
+      const OTHER = "333333333333333333"
+      const other = {
+        ...bot,
+        scope: "team",
+        name: "TEAM_BOT",
+        updatedAt: "2026-11-01T00:00:00Z",
+        providerAccount: { id: OTHER, label: "Team Bot" },
+      }
+      state.bots = [bot, other]
+      state.installs = [
+        install,
+        { ...install, id: "i2", botApplicationId: OTHER },
+      ]
+      const team = {
+        ok: {
+          ...guildsWith("unset").ok,
+          bot: "Team Bot",
+          inviteUrl: INVITE.replace(APP, OTHER),
+        },
+      }
+      let holdFirst = false
+      let releaseFirst: (v: unknown) => void = () => {}
+      api.guilds.mockImplementation((_u: unknown, name: string) => {
+        if (name === "TEAM_BOT") return Promise.resolve(team)
+        if (!holdFirst) return Promise.resolve(guildsWith("unset"))
+        return new Promise((r) => (releaseFirst = r))
+      })
+      const client = mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      // Bot A's check stays in flight while the person moves to bot B.
+      holdFirst = true
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      fireEvent.change(screen.getByLabelText("Bot"), {
+        target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+      })
+      flush()
+      await vi.waitFor(() =>
+        expect(
+          screen.getByTestId("discord-own-bot-endpoint")
+        ).toHaveTextContent(OTHER)
+      )
+      await vi.waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /I saved it/ })
+        ).toHaveAttribute("aria-disabled", "false")
+      )
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await screen.findByTestId("discord-own-bot-endpoint-not-saved")
+      // A's check ends last; B's answer stays.
+      releaseFirst(guildsWith("unset"))
+      const first = ["discord-byob-guilds", owner.uid, "", "MY_BOT"]
+      await vi.waitFor(() =>
+        expect(client.getQueryState(first)?.fetchStatus).toBe("idle")
+      )
+      // Let the settled refetch's own continuation run.
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      flush()
+      expect(
+        screen.getByTestId("discord-own-bot-endpoint-not-saved")
+      ).toBeInTheDocument()
     })
 
     it("asks Discord again on I saved it, and says why when it is not saved", async () => {

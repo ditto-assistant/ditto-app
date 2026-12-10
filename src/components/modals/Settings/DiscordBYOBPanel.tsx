@@ -340,7 +340,11 @@ export const DiscordBYOBPanel: Component<{
     if (endpointReported() !== undefined) {
       if (!saved || guilds.isFetching) return
       const checkedFor = scopeKey()
-      void guilds.refetch().then(() => setEndpointCheckedFor(checkedFor))
+      // A check that ends after the bot changed says nothing about the new
+      // one, and must not replace that bot's own answer.
+      void guilds.refetch().then(() => {
+        if (scopeKey() === checkedFor) setEndpointCheckedFor(checkedFor)
+      })
       return
     }
     writeEndpointSaved(appId(), saved)
