@@ -12,7 +12,7 @@
  *   through Ditto servers.
  */
 
-import type { TranslateFn } from "@/i18n"
+import { msg, type TranslateFn } from "@/i18n"
 
 const identityT: TranslateFn = (key) => key
 
@@ -92,10 +92,15 @@ export function xPlaceholderAccountId(username: string): string | null {
     : null
 }
 
-/** `@handle`, or `X account ID <n>` for a placeholder username. */
-export function formatXAccountLabel(username: string): string {
+/**
+ * `@handle` (a stored leading `@` is not doubled), or the localized
+ * `X account ID <n>` for a placeholder username.
+ */
+export function formatXAccountLabel(username: string, t: TranslateFn): string {
   const id = xPlaceholderAccountId(username)
-  return id !== null ? `X account ID ${id}` : `@${username.replace(/^@/, "")}`
+  return id !== null
+    ? t(msg("X account ID {{id}}"), { id })
+    : `@${username.replace(/^@/, "")}`
 }
 
 export function assertXWebEndpoint(rawUrl: string): URL {

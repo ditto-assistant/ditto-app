@@ -24,10 +24,10 @@ import { SiTwitter } from "@/lib/brand-icons"
 import {
   describeStorageBackend,
   describeXCapabilities,
+  formatXAccountLabel,
   xLocalAuthClient,
   type XLocalDisconnectOutcome,
   type XLocalStatus,
-  xPlaceholderAccountId,
   type XWriteApprovalMode,
 } from "@/lib/xLocalAuth"
 
@@ -361,11 +361,10 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                             {/* The twid fallback stores `id:<n>` when X
                                 would not say the handle; never show it as
                                 an @handle. */}
-                            {xPlaceholderAccountId(
-                              current().account!.username
-                            ) !== null
-                              ? `${t("X account ID")} ${xPlaceholderAccountId(current().account!.username)}`
-                              : `@${current().account!.username}`}
+                            {formatXAccountLabel(
+                              current().account!.username,
+                              t
+                            )}
                           </span>
                           <Badge variant="secondary" class="text-[11px]">
                             <T>Local Keychain</T>
