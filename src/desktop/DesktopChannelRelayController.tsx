@@ -2,7 +2,13 @@ import { createEffect, createMemo, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { listSignedInUsers } from "@/lib/firebase"
-import { machineConnectorGrants } from "./machineConnectors"
+import type { MachineConnectorGrantsList } from "@/types/desktopChannels"
+import {
+  machineConnectorGrants,
+  machineConnectorGrantsAvailable,
+  machineConnectorGrantsLoaded,
+  readMachineConnectorGrants,
+} from "./machineConnectors"
 
 const INITIAL_BACKOFF_MS = 2_000
 const MAX_BACKOFF_MS = 60_000
@@ -150,9 +156,23 @@ export default function DesktopChannelRelayController() {
       offChannelEvent?.()
       // Only this account's relay, and not when it still holds machine
       // connector grants: the granted-accounts effect keeps it linked.
-      const grants = untrack(machineConnectorGrants)
-      if (!grants.enabled || !(grants.grants[user.uid] ?? []).length)
-        void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
+      const uid = user.uid
+      const unlink = () => void api!.channelRelayUnlink?.(uid)?.catch(() => {})
+      const keepsGrants = (state: MachineConnectorGrantsList) =>
+        state.enabled && (state.grants[uid] ?? []).length > 0
+      if (!machineConnectorGrantsAvailable()) {
+        // A shell without machine connectors: one relay, legacy behavior.
+        unlink()
+      } else if (machineConnectorGrantsLoaded()) {
+        if (!keepsGrants(untrack(machineConnectorGrants))) unlink()
+      } else {
+        // The mirror has not answered yet, so "disabled" is not known: ask
+        // the shell. If it cannot answer, fall back to the legacy unlink;
+        // the shell still enforces grants on every relay request.
+        void readMachineConnectorGrants([uid]).then((state) => {
+          if (!state || !keepsGrants(state)) unlink()
+        })
+      }
     }
   })
 

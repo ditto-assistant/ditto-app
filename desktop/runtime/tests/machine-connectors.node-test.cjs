@@ -58,7 +58,7 @@ class TestRelay extends ChannelRelay {
 }
 
 function fakeGoogleMessages() {
-  const state = { connected: true, logouts: 0 }
+  const state = { connected: true, logouts: 0, loginPending: false }
   return {
     state,
     async status() {
@@ -74,7 +74,7 @@ function fakeGoogleMessages() {
               },
             ],
           }
-        : { connected: false }
+        : { connected: false, loginPending: state.loginPending }
     },
     async conversations() {
       return [{ id: "gm-chat", title: "Sam", kind: "dm" }]
@@ -85,12 +85,15 @@ function fakeGoogleMessages() {
     async logout() {
       state.logouts += 1
       state.connected = false
+      state.loginPending = false
       return { connected: false }
     },
     async startLogin() {
+      state.loginPending = true
       return { loginPending: true }
     },
     async cancelLogin() {
+      state.loginPending = false
       return { connected: false }
     },
     async stopSidecar() {},
@@ -367,6 +370,8 @@ test("a failed sign-in releases the pending owner and is still reported to it", 
   access.state.active = ACCOUNT_B
   await host.callAs(ACCOUNT_B, "login", "googlemessages")
   events.length = 0
+  // The bridge reports the sign-in over, then emits the failure.
+  gm.state.loginPending = false
   host.forwardEmit({ service: "googlemessages", event: "login.failed" })
   assert.equal(events.filter((e) => e.event === "login.failed").length, 1)
   assert.equal(access.isGranted("googlemessages", ACCOUNT_B), false)
@@ -458,4 +463,20 @@ test("a failed cancel keeps the sign-in's owner", async (t) => {
   await assert.rejects(host.callAs(ACCOUNT_B, "cancel-login", "googlemessages"), /bridge busy/)
   host.forwardEmit({ service: "googlemessages", event: "login.completed" })
   assert.equal(access.isGranted("googlemessages", ACCOUNT_B), true)
+})
+
+test("a sign-in that ended without a terminal event no longer blocks other accounts", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  // While the connector still reports the sign-in, the claim holds.
+  access.state.active = ACCOUNT_A
+  await assert.rejects(host.callAs(ACCOUNT_A, "login", "googlemessages"), /Another Ditto account/)
+  // The bridge dies mid sign-in: no login.completed or login.failed arrives.
+  gm.state.loginPending = false
+  await host.callAs(ACCOUNT_A, "login", "googlemessages")
+  host.forwardEmit({ service: "googlemessages", event: "login.completed" })
+  assert.equal(access.isGranted("googlemessages", ACCOUNT_B), false, "the stale owner is not granted")
 })

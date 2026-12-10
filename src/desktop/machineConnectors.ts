@@ -48,6 +48,38 @@ function bridge(): DesktopChannelBridge | undefined {
 let lastUids: string[] = []
 let refreshGeneration = 0
 
+/**
+ * Asks the shell for grants without touching the mirror; null when the shell
+ * cannot answer. For one-off decisions made before the mirror has loaded.
+ */
+export async function readMachineConnectorGrants(
+  uids: readonly string[]
+): Promise<MachineConnectorGrantsList | null> {
+  const list = bridge()?.connectorGrantsList
+  if (typeof list !== "function" || uids.length === 0) return null
+  try {
+    const value = await list([...uids].slice(0, 64))
+    return {
+      enabled: value?.enabled === true,
+      grants:
+        value?.grants && typeof value.grants === "object" ? value.grants : {},
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Whether this shell can answer grant questions at all. */
+export function machineConnectorGrantsAvailable(): boolean {
+  return typeof bridge()?.connectorGrantsList === "function"
+}
+
+let mirrorLoaded = false
+/** Whether the mirror holds an answer from the shell yet. */
+export function machineConnectorGrantsLoaded(): boolean {
+  return mirrorLoaded
+}
+
 /** Re-reads grants for the given signed-in accounts (or the last set asked). */
 export async function refreshMachineConnectorGrants(
   uids: readonly string[] = lastUids
@@ -67,13 +99,18 @@ export async function refreshMachineConnectorGrants(
       grants:
         value?.grants && typeof value.grants === "object" ? value.grants : {},
     }
-    // A newer read is in flight; this answer is not what the mirror shows.
+    // A newer read is in flight; it, not this one, decides the mirror and
+    // its freshness.
     if (generation !== refreshGeneration) return null
     setMachineConnectorGrants(answer)
+    mirrorLoaded = true
+    setMachineConnectorGrantsFresh(true)
     return answer
   } catch (error) {
-    // Keep the last answer on screen, but tell callers it is not fresh.
+    // Keep the last answer on screen, but mark it unconfirmed, unless a
+    // newer read has already replaced it.
     console.warn("[desktop] could not read connector sharing", error)
+    if (generation === refreshGeneration) setMachineConnectorGrantsFresh(false)
     return null
   }
 }
@@ -104,9 +141,8 @@ export async function setMachineConnectorShared(
     if (result && result.granted !== shared)
       throw new Error("Connector sharing did not change.")
   } finally {
-    setMachineConnectorGrantsFresh(
-      (await refreshMachineConnectorGrants()) !== null
-    )
+    // Freshness is set by whichever read completes last.
+    await refreshMachineConnectorGrants()
   }
 }
 

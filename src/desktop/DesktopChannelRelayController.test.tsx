@@ -191,4 +191,66 @@ describe("DesktopChannelRelayController", () => {
       vi.useRealTimers()
     }
   })
+
+  describe("machine-level connectors, before the grants mirror has loaded", () => {
+    const setup = (list: () => Promise<unknown>) => {
+      const link = vi
+        .fn()
+        .mockResolvedValue({ connected: true, leaseID: "lease-1" })
+      const unlink = vi
+        .fn()
+        .mockResolvedValue({ connected: false, leaseID: "" })
+      const connectorGrantsList = vi.fn(list)
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: {
+          channelRelayLink: link,
+          channelRelayUnlink: unlink,
+          connectorGrantsList,
+        },
+      }
+      return { link, unlink, connectorGrantsList }
+    }
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve()
+    }
+
+    it("keeps a granted account's relay when it stops being active", async () => {
+      const { unlink, connectorGrantsList } = setup(async () => ({
+        enabled: true,
+        grants: { "owner-1": ["discord"] },
+      }))
+      setUser({ uid: "owner-1", getIdToken: async () => "token-1" })
+      const view = render(() => <DesktopChannelRelayController />)
+      await settle()
+      setUser(null)
+      await settle()
+      expect(connectorGrantsList).toHaveBeenCalledWith(["owner-1"])
+      expect(unlink).not.toHaveBeenCalled()
+      view.unmount()
+    })
+
+    it("unlinks when the shell confirms the account has no grants", async () => {
+      const { unlink } = setup(async () => ({ enabled: true, grants: {} }))
+      setUser({ uid: "owner-1", getIdToken: async () => "token-1" })
+      const view = render(() => <DesktopChannelRelayController />)
+      await settle()
+      setUser(null)
+      await settle()
+      expect(unlink).toHaveBeenCalledWith("owner-1")
+      view.unmount()
+    })
+
+    it("falls back to unlinking when the shell cannot answer", async () => {
+      const { unlink } = setup(async () => {
+        throw new Error("shell busy")
+      })
+      setUser({ uid: "owner-1", getIdToken: async () => "token-1" })
+      const view = render(() => <DesktopChannelRelayController />)
+      await settle()
+      setUser(null)
+      await settle()
+      expect(unlink).toHaveBeenCalledWith("owner-1")
+      view.unmount()
+    })
+  })
 })

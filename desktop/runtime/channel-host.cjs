@@ -482,7 +482,7 @@ class ChannelRuntime {
    * arrives later as `login.failed` releases it in forwardEmit).
    */
   async loginAs(uid, service, args) {
-    const current = this.pendingLoginUid.get(service)
+    const current = await this.livePendingOwner(service)
     if (current && current !== uid)
       throw new Error("Another Ditto account is signing in to this chat app.")
     this.pendingLoginUid.set(service, uid)
@@ -493,6 +493,28 @@ class ChannelRuntime {
         this.pendingLoginUid.delete(service)
       throw error
     }
+  }
+  /**
+   * The account that owns the sign-in still running for `service`, if any.
+   * A claim whose sign-in ended without a terminal event (a sidecar that
+   * died, say) is released here, so it cannot block other accounts forever;
+   * a claim is never dropped while the connector still reports a pending
+   * sign-in.
+   */
+  async livePendingOwner(service) {
+    const owner = this.pendingLoginUid.get(service)
+    if (!owner) return undefined
+    let pending = true
+    try {
+      const status = await this.call("status", service)
+      pending = Boolean(status?.loginPending)
+    } catch {
+      // Unknown: keep the claim rather than guess.
+    }
+    if (pending) return owner
+    if (this.pendingLoginUid.get(service) === owner)
+      this.pendingLoginUid.delete(service)
+    return undefined
   }
   /**
    * Re-evaluates every running consumer after a grant changes or the active
@@ -530,8 +552,8 @@ class ChannelRuntime {
       !this.access.isClaimed?.(service) &&
       // Never claim a session another account is signing in right now, and
       // never through `login`, which must stay refused over a live session.
-      !this.pendingLoginUid.has(service) &&
-      method !== "login"
+      method !== "login" &&
+      !(await this.livePendingOwner(service))
     ) {
       // A session that predates machine mode goes to the first account that
       // uses it while it is connected; once claimed this never runs again.
@@ -547,7 +569,7 @@ class ChannelRuntime {
     if (account && this.accountMayUse(service, account)) {
       if (method === "login") return this.loginAs(account, service, args)
       if (method === "cancel-login") {
-        const owner = this.pendingLoginUid.get(service)
+        const owner = await this.livePendingOwner(service)
         // Only the account that started a sign-in may cancel it.
         if (owner && owner !== account)
           throw new Error(
