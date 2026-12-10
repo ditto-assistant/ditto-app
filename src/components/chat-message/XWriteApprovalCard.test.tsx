@@ -186,6 +186,30 @@ describe("XWriteApprovalCard", () => {
     expect(executeSpy).toHaveBeenCalledTimes(1)
   })
 
+  it("labels a twid-fallback account as an account ID, never @id:<n>", async () => {
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () =>
+        makeStatus({
+          account: {
+            id: "123456789",
+            username: "id:123456789",
+            name: "X account",
+          },
+        }),
+      execute: vi.fn(),
+    }
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({ proposalId: "prop-id-label-1" })}
+        executeOptions={{ adapter }}
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByText(/X account ID 123456789/)).toBeTruthy()
+    )
+    expect(screen.queryByText(/@id:123456789/)).toBeNull()
+  })
+
   it("blocks approval for unuploaded media attachments, makes non-editable drafts read-only, and shows exact Post ID", async () => {
     const adapter: XWriteBridgeAdapter = {
       getStatus: async () => makeStatus(),

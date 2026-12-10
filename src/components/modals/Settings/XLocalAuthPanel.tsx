@@ -27,6 +27,7 @@ import {
   xLocalAuthClient,
   type XLocalDisconnectOutcome,
   type XLocalStatus,
+  xPlaceholderAccountId,
   type XWriteApprovalMode,
 } from "@/lib/xLocalAuth"
 
@@ -360,8 +361,10 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                             {/* The twid fallback stores `id:<n>` when X
                                 would not say the handle; never show it as
                                 an @handle. */}
-                            {current().account!.username.startsWith("id:")
-                              ? `${t("X account ID")} ${current().account!.username.slice(3)}`
+                            {xPlaceholderAccountId(
+                              current().account!.username
+                            ) !== null
+                              ? `${t("X account ID")} ${xPlaceholderAccountId(current().account!.username)}`
                               : `@${current().account!.username}`}
                           </span>
                           <Badge variant="secondary" class="text-[11px]">
