@@ -1,3 +1,7 @@
+import {
+  AGENT_HANDOFF_THREAD_ID,
+  agentHandoffConversation,
+} from "./agentHandoffFixture"
 import { peerMessageFixture } from "./peerMessageFixture"
 import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -676,6 +680,20 @@ export const simulatorSessions: Session[] = [
     threadKind: "normal",
     createdAt: "2026-04-30T02:00:00.000Z",
     updatedAt: "2026-04-30T02:30:00.000Z",
+  },
+  {
+    // FB-128: Main Ditto hands work to other agents with message_agent; each
+    // decided handoff renders as a thread under the turn that asked for it.
+    id: AGENT_HANDOFF_THREAD_ID,
+    type: "chat",
+    title: "Agent Handoff QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T02:39:00.000Z",
+    updatedAt: "2026-04-30T02:44:00.000Z",
   },
   {
     // FB-128: Travel chat with a Main Agent A2A mention handoff turn and a
@@ -1844,6 +1862,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
+  [AGENT_HANDOFF_THREAD_ID, agentHandoffConversation()],
   [
     "sim-cross-agent-reply",
     [

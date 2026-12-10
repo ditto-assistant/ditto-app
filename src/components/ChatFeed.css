@@ -748,6 +748,179 @@ body.kb-open
   min-width: 0;
 }
 
+/* FB-128: an agent-to-agent handoff hangs off the turn that asked for it as a
+   thread (Slack/Discord style). The row is the shared cross-agent preview with
+   the messaged agent's face; the body is the two-message exchange. */
+.agent-handoff {
+  min-width: 0;
+  margin: 6px 0;
+  border-radius: 10px;
+}
+
+/* After Approve, focus moves here from the button that went away; keyboard
+   users see where it landed. */
+.agent-handoff:focus {
+  outline: none;
+}
+
+.agent-handoff:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* "couldn't reply" is the one state that needs the person; it reads as such
+   even collapsed (the words carry it, the colour only reinforces). */
+.agent-handoff[data-reply-state="failed"] .cross-agent-reply-via {
+  color: var(--destructive);
+}
+
+.agent-handoff .cross-agent-reply {
+  margin: 0;
+}
+
+.agent-handoff .agent-avatar {
+  flex: none;
+}
+
+/* The preview lines up under the name, past the face. */
+.agent-handoff .cross-agent-reply-preview {
+  padding-left: 26px;
+}
+
+.agent-handoff-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0 4px;
+}
+
+.agent-handoff-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-handoff-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Both messages read at the chat's prose size, which follows the person's
+   Appearance text size (the reply's Markdown is pinned to 1rem in
+   ChatResponsePresentation.css); only the author line is compact. */
+.agent-handoff-message-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.agent-handoff-author {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.agent-handoff-author-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.agent-handoff-author-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+
+.agent-handoff-request {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+
+.agent-handoff-reply {
+  margin-top: 2px;
+}
+
+/* The reply's Markdown starts and ends flush with the request, so both
+   messages sit the same distance from their author lines and the thread's
+   action stays close to the last message. */
+.agent-handoff-reply .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.agent-handoff-reply .markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-handoff-reply > :first-child {
+  margin-top: 0;
+}
+
+.agent-handoff-reply > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-handoff-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--muted-foreground);
+}
+
+.agent-handoff-open {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  min-height: 44px;
+  margin-left: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.agent-handoff-open:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  color: var(--foreground);
+}
+
+.agent-handoff-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Compact only where a mouse aims; touch keeps the 44px target. */
+@media (min-width: 640px) and (pointer: fine) {
+  .agent-handoff-open {
+    min-height: 32px;
+  }
+}
+
 @media (max-width: 480px) {
   /* The preview gives up its width first; provenance and the action stay. */
   .agent-activity-note-preview {

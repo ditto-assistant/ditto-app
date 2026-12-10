@@ -1,3 +1,4 @@
+import { agentHandoffApprovalRow } from "./agentHandoffFixture"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -835,6 +836,15 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] = [
           ]
         : [],
   })),
+  {
+    key: "agent_direct_messaging",
+    description:
+      "Agents message other agents with message_agent; an approved handoff draws as a thread under the turn that asked for it",
+    enabled: true,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
   {
     key: "collapse_cross_agent_messages",
     description:
@@ -3559,6 +3569,17 @@ const handleSimulatorRequest = (
         },
       }
     }
+  }
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/tool-approvals/sim-agent-handoff-")
+  ) {
+    const row = agentHandoffApprovalRow(
+      decodeURIComponent(
+        path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
+      )
+    )
+    if (row) return { handled: true, status: 200, body: row }
   }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {

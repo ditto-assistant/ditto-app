@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { children, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 
 import { Bot, ChevronRight } from "@/components/shell/AppIcons"
@@ -7,16 +7,26 @@ import { msg, T, useT, Var } from "@/i18n"
 import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
 
 /**
- * Compact collapsed preview with an inline expand control for a cross-agent
- * mention handoff reply (for example, Main Agent replying inside another
- * agent's chat). Keeps the full message body available on demand without
- * cluttering the host agent's transcript.
+ * Compact collapsed preview with an inline expand control for another agent's
+ * reply inside this chat: a cross-agent mention handoff reply (Main Agent
+ * replying inside the Travel chat), or the thread of a `message_agent`
+ * handoff this chat's agent started (AgentHandoffThread). Keeps the full body
+ * available on demand without cluttering the host agent's transcript.
  */
 export function CrossAgentReplyPreview(props: {
   /** Responding agent display name (for example, "Main Agent"). */
   agentName: string
   /** Optional host or peer agent that mentioned this responder. */
   triggeredByAgentName?: string
+  /**
+   * Optional status after the name when there is no mention ("1 reply",
+   * "working on it"). Read out with the name.
+   */
+  detail?: string
+  /** The agent's face; a generic bot mark when absent. */
+  leading?: JSX.Element
+  /** The body is a thread with this agent, not one message from it. */
+  thread?: boolean
   /** Single-line clipped preview of the reply text. */
   preview: string
   /** Optional hop-cap notice kept visible even while collapsed. */
@@ -31,6 +41,8 @@ export function CrossAgentReplyPreview(props: {
   children: () => JSX.Element
 }) {
   const t = useT()
+  // Resolved once: a JSX prop read twice would build the face twice.
+  const leading = children(() => props.leading)
   const panelId = () => `cross-agent-reply-body-${props.pairId}`
   const actionLabel = () =>
     props.expanded ? t(msg("Collapse")) : t(msg("Expand"))
@@ -40,11 +52,18 @@ export function CrossAgentReplyPreview(props: {
           agent: props.agentName,
           by: props.triggeredByAgentName,
         })
-      : props.agentName
+      : props.detail
+        ? `${props.agentName}, ${props.detail}`
+        : props.agentName
     const base = props.live ? `${who}. ${t(msg("Ditto is replying"))}` : who
-    const verb = props.expanded
-      ? t(msg("Collapse message from {{agent}}"), { agent: props.agentName })
-      : t(msg("Expand message from {{agent}}"), { agent: props.agentName })
+    const agent = { agent: props.agentName }
+    const verb = props.thread
+      ? props.expanded
+        ? t(msg("Collapse thread with {{agent}}"), agent)
+        : t(msg("Expand thread with {{agent}}"), agent)
+      : props.expanded
+        ? t(msg("Collapse message from {{agent}}"), agent)
+        : t(msg("Expand message from {{agent}}"), agent)
     return !props.expanded && props.preview
       ? `${base}. ${props.preview}. ${verb}`
       : `${base}. ${verb}`
@@ -67,7 +86,12 @@ export function CrossAgentReplyPreview(props: {
         onClick={() => props.onToggle()}
       >
         <div class="cross-agent-reply-header">
-          <Bot size={14} aria-hidden="true" class="shrink-0" />
+          <Show
+            when={leading()}
+            fallback={<Bot size={14} aria-hidden="true" class="shrink-0" />}
+          >
+            {leading()}
+          </Show>
           <span class="cross-agent-reply-agent" aria-hidden="true">
             {props.agentName}
           </span>
@@ -78,6 +102,13 @@ export function CrossAgentReplyPreview(props: {
                 <T>
                   mentioned by <Var>{by()}</Var>
                 </T>
+              </span>
+            )}
+          </Show>
+          <Show when={!props.triggeredByAgentName && props.detail}>
+            {(detail) => (
+              <span class="cross-agent-reply-via" aria-hidden="true">
+                · {detail()}
               </span>
             )}
           </Show>
