@@ -521,11 +521,15 @@ describe("NewThreadModal", () => {
       expect(
         screen.getByPlaceholderText("Search subjects or memories...")
       ).toBeInTheDocument()
+      fireEvent.input(screen.getByRole("textbox", { name: "Ditto name" }), {
+        target: { value: "Coding agent v2" },
+      })
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
       flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
-        title: "Coding agent",
+        title: "Coding agent v2",
         allowedTools: ["search_web"],
       })
     }
@@ -558,6 +562,80 @@ describe("NewThreadModal", () => {
     metadata,
     createdAt: "2026-09-16T12:00:00Z",
     updatedAt: "2026-09-16T12:00:00Z",
+  })
+
+  it("enables Save Changes only for a real edit and requires a name the agent already had (DITTO-3726)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ description: "Finds papers" })
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    expect(save).toBeDisabled()
+
+    fireEvent.input(name, { target: { value: "Research team" } })
+    flush()
+    expect(save).not.toBeDisabled()
+
+    // Typing the saved value back, or only padding it, is not an edit.
+    fireEvent.input(name, { target: { value: " Research " } })
+    flush()
+    expect(save).toBeDisabled()
+
+    // Clearing the name is caught inline instead of saving the old name.
+    fireEvent.input(name, { target: { value: "   " } })
+    flush()
+    expect(save).toBeDisabled()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Give this agent a name."
+    )
+    fireEvent.click(save)
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    fireEvent.input(name, { target: { value: "Research" } })
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(name).not.toHaveAttribute("aria-invalid")
+
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Finds and summarizes papers" },
+    })
+    flush()
+    expect(save).not.toBeDisabled()
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith(
+        "research-main",
+        expect.objectContaining({
+          title: "Research",
+          metadata: expect.objectContaining({
+            description: "Finds and summarizes papers",
+          }),
+        })
+      )
+    )
+  })
+
+  it("lets a still-unnamed chat stay unnamed until the person types one", () => {
+    mockEditingSession = {
+      ...editableAgent(),
+      id: "child-chat",
+      threadKind: "normal",
+      title: "New Thread",
+    }
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const name = screen.getByRole("textbox", { name: "Chat name" })
+    expect(name).toHaveValue("")
+    expect(save).toBeDisabled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    fireEvent.input(name, { target: { value: "Latency" } })
+    flush()
+    expect(save).not.toBeDisabled()
   })
 
   it("shows the agent's model and space only when editing an existing agent", () => {
@@ -675,11 +753,17 @@ describe("NewThreadModal", () => {
     )
     flush()
     await vi.waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    )
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited after retry" },
+    })
+    flush()
+    await vi.waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Save Changes" })
       ).not.toBeDisabled()
     )
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("does not replace a missing existing train with a new empty configuration", async () => {
@@ -758,6 +842,10 @@ describe("NewThreadModal", () => {
       })
     )
     render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited before save" },
+    })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
     flush()
     expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
