@@ -2123,24 +2123,31 @@ const MessageActions: Component<{
                   role="group"
                   aria-label={t(msg("Add a reaction"))}
                 >
-                  <For each={quickReactionChoices()}>
-                    {(choice) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), {
-                          emoji: choice.emoji,
-                        })}
-                        onClick={() => {
-                          close()
-                          triggerGestureHaptic("reaction-added")
-                          props.actions.onReact(props.message, choice.emoji)
-                        }}
-                      >
-                        {choice.emoji}
-                      </button>
-                    )}
-                  </For>
+                  {/* Only the emoji scroll. "More" sits OUTSIDE this list so
+                      it can never be scrolled out of view: eight 44px quick
+                      reactions are wider than the menu on every phone, and as
+                      the last child of the scroller "More" rendered past its
+                      clipped edge — invisible and untappable (FB-132). */}
+                  <div class="connector-menu-reactions-list">
+                    <For each={quickReactionChoices()}>
+                      {(choice) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          aria-label={t(msg("React with {{emoji}}"), {
+                            emoji: choice.emoji,
+                          })}
+                          onClick={() => {
+                            close()
+                            triggerGestureHaptic("reaction-added")
+                            props.actions.onReact(props.message, choice.emoji)
+                          }}
+                        >
+                          {choice.emoji}
+                        </button>
+                      )}
+                    </For>
+                  </div>
                   <button
                     type="button"
                     role="menuitem"

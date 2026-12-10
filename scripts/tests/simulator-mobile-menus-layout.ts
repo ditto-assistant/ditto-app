@@ -14,6 +14,8 @@
  *    .composer-shell-root with 0px overlap, including on 390x420.
  * 5. MobileAgentMenu opens on the first tap with visible expanded feedback and
  *    0px overlap with .composer-shell-root.
+ * 6. Connector chat tap menu (phones): the "More" reactions button sits inside
+ *    the visible reaction bar, receives the tap and opens the full picker.
  *
  * Usage against a built simulator (`bun run build:simulator`):
  *   SIMULATOR_URL=http://127.0.0.1:3001 bun scripts/tests/simulator-mobile-menus-layout.ts
@@ -416,6 +418,93 @@ try {
       )
       await bookmarkItem.tap()
       await page.waitForTimeout(200)
+    }
+
+    // 6. Connector chat tap menu: "More" (reactions) is on screen, hit-testable
+    //    and opens the full picker on the first tap. The eight quick reactions
+    //    overflow the phone-width menu, and a "More" inside the hidden-scrollbar
+    //    emoji scroller rendered past its clipped edge (FB-132, DITTO-3784).
+    if (vp.width < 768) {
+      await page.evaluate(() =>
+        window.__dittoSimulator!.openThread("external:telegram-sim-1")
+      )
+      await page
+        .getByTestId("connector-chat")
+        .locator("textarea")
+        .waitFor({ state: "visible", timeout: 30_000 })
+      await page.waitForTimeout(500)
+      const bubbles = page.locator(
+        ".connector-message:not(.is-own) .connector-bubble"
+      )
+      const bubbleCount = await bubbles.count()
+      assert.ok(bubbleCount > 0, `${vp.name}: expected inbound connector rows`)
+      const bubble = bubbles.nth(bubbleCount - 1)
+      await bubble.scrollIntoViewIfNeeded()
+      await bubble.tap()
+      const connectorMenu = page.getByTestId("message-menu")
+      await connectorMenu.waitFor({ state: "visible", timeout: 5_000 })
+      await page.waitForTimeout(250)
+      const moreGeom = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>(
+          '[data-testid="message-menu"] .connector-menu-reactions'
+        )
+        const more = bar?.querySelector<HTMLElement>(
+          ".connector-menu-reactions-more"
+        )
+        if (!bar || !more) return null
+        const b = bar.getBoundingClientRect()
+        const m = more.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          m.left + m.width / 2,
+          m.top + m.height / 2
+        )
+        return {
+          barLeft: b.left,
+          barRight: b.right,
+          moreLeft: m.left,
+          moreRight: m.right,
+          moreWidth: m.width,
+          hitMore: !!hit && more.contains(hit),
+          hitDesc: hit ? `${hit.tagName}.${hit.className}` : "none",
+        }
+      })
+      assert.ok(moreGeom, `${vp.name}: connector menu must render More`)
+      assert.ok(
+        moreGeom.moreWidth > 0 &&
+          moreGeom.moreLeft >= moreGeom.barLeft - 1 &&
+          moreGeom.moreRight <= moreGeom.barRight + 1 &&
+          moreGeom.moreRight <= vp.width + 1,
+        `${vp.name}: connector More (${moreGeom.moreLeft.toFixed(0)}-${moreGeom.moreRight.toFixed(0)}) must sit inside the visible reaction bar (${moreGeom.barLeft.toFixed(0)}-${moreGeom.barRight.toFixed(0)})`
+      )
+      assert.equal(
+        moreGeom.hitMore,
+        true,
+        `${vp.name}: connector More must receive taps (hit=${moreGeom.hitDesc})`
+      )
+      await connectorMenu.locator(".connector-menu-reactions-more").tap()
+      const fullPicker = page.locator(
+        '[data-testid="reaction-picker"].is-expanded'
+      )
+      await fullPicker.waitFor({ state: "visible", timeout: 5_000 })
+      const pickerHit = await page.evaluate(() => {
+        const picker = document.querySelector<HTMLElement>(
+          '[data-testid="reaction-picker"].is-expanded'
+        )
+        const r = picker?.getBoundingClientRect()
+        if (!picker || !r) return "missing"
+        const hit = document.elementFromPoint(
+          r.left + r.width / 2,
+          r.top + r.height / 2
+        )
+        return hit && picker.contains(hit)
+          ? "ok"
+          : `${hit?.tagName}.${hit?.className}`
+      })
+      assert.equal(
+        pickerHit,
+        "ok",
+        `${vp.name}: full reaction picker must paint on top after More`
+      )
     }
 
     console.log(`PASS ${vp.name} (${vp.width}x${vp.height})`)
