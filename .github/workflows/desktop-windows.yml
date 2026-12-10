@@ -38,7 +38,7 @@ permissions:
 jobs:
   windows-installer:
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -76,7 +76,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          node --test desktop/runtime/tests/chromium-discovery.node-test.cjs desktop/runtime/tests/browser-import-crypto.node-test.cjs desktop/runtime/tests/browser-importer.node-test.cjs desktop/runtime/tests/local-slack.node-test.cjs desktop/runtime/tests/windows-compat.node-test.cjs
+          $files = @(
+            "desktop/runtime/tests/chromium-discovery.node-test.cjs",
+            "desktop/runtime/tests/browser-import-crypto.node-test.cjs",
+            "desktop/runtime/tests/browser-importer.node-test.cjs",
+            "desktop/runtime/tests/local-slack.node-test.cjs",
+            "desktop/runtime/tests/windows-compat.node-test.cjs"
+          )
+          foreach ($file in $files) {
+            Write-Host "RUN $file"
+            node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit $file
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Go sidecar tests on Windows
         shell: pwsh

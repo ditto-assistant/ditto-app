@@ -7,6 +7,23 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+
+function closeAndRemove(dir, ...handles) {
+  for (const handle of handles) {
+    try {
+      handle?.close?.();
+    } catch {
+      // The handle may already be closed.
+    }
+  }
+  // Windows keeps a SQLite file locked for a moment after close().
+  fs.rmSync(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 100,
+  });
+}
 const {
   deriveChromiumAesKey,
   encryptChromiumV10Value,
@@ -425,7 +442,8 @@ test("discoverImportProfiles finds Chrome/Brave/Arc/Edge profiles, avatars, emai
 
 test("full import handles WAL-locked DB, v24 cookies, re-encrypted passwords, zero secret leaks, idempotency, and undo", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-imp-full-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  let openCookiesDb = null;
+  t.after(() => closeAndRemove(tmpDir, openCookiesDb));
 
   const cookieSecret = "TOP_SECRET_COOKIE_VAL_DO_NOT_LEAK_778899";
   const passwordSecret = "TOP_SECRET_PASSWD_VAL_DO_NOT_LEAK_445566";
@@ -438,13 +456,7 @@ test("full import handles WAL-locked DB, v24 cookies, re-encrypted passwords, ze
     passwordSecret,
     useWalMode: true,
   });
-  t.after(() => {
-    try {
-      srcFixture.openCookiesDb?.close();
-    } catch {
-      // Ignore.
-    }
-  });
+  openCookiesDb = srcFixture.openCookiesDb;
 
   const targetProfileDir = path.join(tmpDir, "ditto-browser-profile");
   const tempBaseDir = path.join(tmpDir, "temp-stage");
