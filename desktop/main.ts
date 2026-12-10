@@ -1217,7 +1217,13 @@ desktopIdentityHandle = registerDesktopIdentity({
     // computer's connector sessions. Stored grants are revoked even while
     // machine mode is off, so turning it back on cannot revive them.
     try {
-      getMachineConnectorGrants().revokeAccount(uid)
+      const grants = getMachineConnectorGrants()
+      grants.revokeAccount(uid)
+      if (grants.takeUnsavedRevoke())
+        logDesktopError(
+          "Revoked connector access on sign-out, but could not save it",
+          new Error("machine connector grants write failed")
+        )
     } catch (error) {
       logDesktopError("Failed to revoke connector access on sign-out", error)
     }

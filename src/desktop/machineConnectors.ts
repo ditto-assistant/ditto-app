@@ -87,7 +87,8 @@ export async function setMachineConnectorShared(
 ): Promise<void> {
   const api = bridge()
   const call = shared ? api?.connectorGrant : api?.connectorRevoke
-  if (typeof call !== "function") return
+  if (typeof call !== "function")
+    throw new Error("Update Ditto Desktop to change connector sharing.")
   try {
     await call(service, uid)
   } finally {

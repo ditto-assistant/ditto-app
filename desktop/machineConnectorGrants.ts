@@ -235,21 +235,18 @@ export class MachineConnectorGrants {
     const hash = accountHash(uid)
     if (!hash) return false
     const current = this.state()
+    if (!current.grants[service][hash]) return false
     const remaining = { ...current.grants[service] }
-    const had = Boolean(remaining[hash])
     delete remaining[hash]
     this.commit(
       {
         ...current,
         grants: { ...current.grants, [service]: remaining },
-        claimed: {
-          ...current.claimed,
-          [service]: had || current.claimed[service],
-        },
+        claimed: { ...current.claimed, [service]: true },
       },
       false
     )
-    return had
+    return true
   }
 
   /** Revokes every grant `uid` holds, for when it signs out of this computer. */
@@ -290,6 +287,8 @@ export class MachineConnectorGrants {
     this.cached = stamped
     try {
       this.writeState(stamped)
+      // The whole cached state is on disk now, earlier revokes included.
+      this.unsavedRevoke = false
     } catch (error) {
       if (mustPersist) {
         this.cached = previous

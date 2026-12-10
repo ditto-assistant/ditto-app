@@ -414,3 +414,15 @@ test("sign-in progress is shown only to the account that started it", async (t) 
   host.forwardEmit({ service: "googlemessages", event: "login.qr", data: { qr: "secret" } })
   assert.equal(events.length, 0)
 })
+
+test("a granted account cannot cancel another account's sign-in", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  access.state.active = ACCOUNT_A
+  await assert.rejects(host.callAs(ACCOUNT_A, "cancel-login", "googlemessages"), /Another Ditto account/)
+  access.state.active = ACCOUNT_B
+  await host.callAs(ACCOUNT_B, "cancel-login", "googlemessages")
+})

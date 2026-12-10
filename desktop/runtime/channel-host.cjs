@@ -549,11 +549,15 @@ class ChannelRuntime {
     }
     if (account && this.accountMayUse(service, account)) {
       if (method === "login") return this.loginAs(account, service, args)
-      if (
-        method === "cancel-login" &&
-        this.pendingLoginUid.get(service) === account
-      )
+      if (method === "cancel-login") {
+        const owner = this.pendingLoginUid.get(service)
+        // Only the account that started a sign-in may cancel it.
+        if (owner && owner !== account)
+          throw new Error(
+            "Another Ditto account is signing in to this chat app."
+          )
         this.pendingLoginUid.delete(service)
+      }
       return this.call(method, service, ...args)
     }
     if (!account || !UNGRANTED_METHODS.has(method))
@@ -1445,6 +1449,7 @@ class ChannelRuntime {
         // Machine mode: one relay per Ditto account, each answering only for
         // the connectors that account has been granted.
         let relay = this.relayForUid(uid) ?? this.extraRelays.get(uid)
+        let created = false
         if (!relay) {
           if (!this.relay.uid) relay = this.relay
           else {
@@ -1452,13 +1457,16 @@ class ChannelRuntime {
               throw new Error("Too many Ditto accounts linked to local chats.")
             relay = this.createRelay()
             this.extraRelays.set(uid, relay)
+            created = true
           }
         }
         try {
           return await relay.link(uid, token, apiBase)
         } catch (error) {
           // A failed link must not hold one of the per-account relay slots.
-          if (relay !== this.relay && this.extraRelays.get(uid) === relay)
+          // Only a relay this call created; an existing one may still hold
+          // its live connection and must stay reachable for unlink.
+          if (created && this.extraRelays.get(uid) === relay)
             this.extraRelays.delete(uid)
           throw error
         }
@@ -1469,7 +1477,7 @@ class ChannelRuntime {
           this.stopExtraRelays()
           return this.relay.stop()
         }
-        const relay = this.relayForUid(uid)
+        const relay = this.relayForUid(uid) ?? this.extraRelays.get(uid)
         if (!relay) return { connected: false, leaseID: "" }
         for (const [key, value] of this.extraRelays)
           if (value === relay) this.extraRelays.delete(key)

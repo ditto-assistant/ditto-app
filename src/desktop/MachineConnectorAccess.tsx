@@ -64,10 +64,15 @@ export default function MachineConnectorAccess(props: {
       await setMachineConnectorShared(props.service, uid, shared)
       if (uid === activeUid()) await refreshChannel(props.service)
     } catch {
+      // A revoke can apply now yet fail to save; the refreshed mirror tells
+      // the two apart without reading the error text.
+      const stillShared = accountMayUseMachineConnector(uid, props.service)
       toast.error(
         shared
           ? `Couldn't share ${props.serviceName} with that account.`
-          : `Couldn't stop sharing ${props.serviceName}.`
+          : stillShared
+            ? `Couldn't stop sharing ${props.serviceName}.`
+            : `Stopped sharing ${props.serviceName}, but couldn't save it. Try again before restarting Ditto.`
       )
     } finally {
       setPending(null)

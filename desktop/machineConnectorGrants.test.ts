@@ -84,6 +84,35 @@ describe("MachineConnectorGrants", () => {
     expect(store.isEnabled()).toBe(false)
   })
 
+  it("reports an unsaved revoke once, and not after a later save succeeds", () => {
+    const path = dir()
+    const store = new MachineConnectorGrants(path)
+    store.grant("discord", ACCOUNT_A)
+    store.grant("discord", ACCOUNT_B)
+    const file = join(path, MACHINE_CONNECTOR_GRANTS_FILE)
+    unlinkSync(file)
+    writeFileSync(join(path, "elsewhere.json"), "{}")
+    symlinkSync(join(path, "elsewhere.json"), file)
+    store.revoke("discord", ACCOUNT_A)
+    // The disk recovers; the next write saves the whole state.
+    unlinkSync(file)
+    store.revoke("discord", ACCOUNT_B)
+    expect(store.takeUnsavedRevoke()).toBe(false)
+    const relaunched = new MachineConnectorGrants(path)
+    expect(relaunched.isGranted("discord", ACCOUNT_A)).toBe(false)
+    expect(relaunched.isGranted("discord", ACCOUNT_B)).toBe(false)
+  })
+
+  it("a no-op revoke does not write or report a failure", () => {
+    const path = dir()
+    const store = new MachineConnectorGrants(path)
+    expect(store.revoke("discord", ACCOUNT_A)).toBe(false)
+    expect(() =>
+      readFileSync(join(path, MACHINE_CONNECTOR_GRANTS_FILE))
+    ).toThrow()
+    expect(store.takeUnsavedRevoke()).toBe(false)
+  })
+
   it("a no-op revoke does not block first-use claiming", () => {
     const store = new MachineConnectorGrants(dir())
     expect(store.revoke("telegram", ACCOUNT_A)).toBe(false)

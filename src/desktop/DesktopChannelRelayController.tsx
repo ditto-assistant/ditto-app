@@ -181,12 +181,20 @@ export default function DesktopChannelRelayController() {
       const next = untrack(otherGrantedUids)
       return (next ? next.split("\n") : []).includes(uid)
     }
+    const scheduleRetry = () => {
+      if (disposed || retry !== undefined) return
+      retry = setTimeout(() => {
+        retry = undefined
+        void reconcile()
+      }, INITIAL_BACKOFF_MS)
+    }
     const reconcile = async () => {
       if (disposed || navigator.onLine === false) return
       let users: Awaited<ReturnType<typeof listSignedInUsers>> = []
       try {
         users = await listSignedInUsers()
       } catch {
+        scheduleRetry()
         return
       }
       const base = getAPIBaseURL()
@@ -205,11 +213,7 @@ export default function DesktopChannelRelayController() {
           )
             void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
         } catch {
-          if (!disposed && retry === undefined)
-            retry = setTimeout(() => {
-              retry = undefined
-              void reconcile()
-            }, INITIAL_BACKOFF_MS)
+          scheduleRetry()
         }
       }
     }

@@ -54,8 +54,9 @@ function desktop(machineMode: boolean) {
     onAccountSignedOut: () => {
       active = null
     },
+    // Same as desktop/main.ts: revoked whatever the mode.
     onAccountForgotten: (uid) => {
-      if (grants.isEnabled()) grants.revokeAccount(uid)
+      grants.revokeAccount(uid)
     },
   })
   return {
