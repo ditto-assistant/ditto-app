@@ -23,6 +23,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/api/composio", () => ({
   getComposioActionProposal: mocks.get,
   approveComposioActionProposal: mocks.approve,
+  editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.deny,
 }))
 

@@ -8,6 +8,13 @@ import { z } from "zod"
 // chat_connectors_send, multi_harness, gen_ui, notifications, chat_onboarding,
 // groupme_history_sync, chat_app_discovery, app_recommendations, and the other
 // backend-only keys retired with them.
+
+// Gmail send-draft approval card review: fetches full draft recipients,
+// subject, and body for GMAIL_SEND_DRAFT, shows Draft ID in Details, allows
+// editing the draft in place before a separate send approval, and blocks
+// approval when the draft cannot be fetched. Ships OFF globally; fails closed.
+export const FLAG_GMAIL_SEND_DRAFT_REVIEW = "gmail_send_draft_review"
+
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 // Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
 // and messaging-app pages (/messages/:provider[/:conversationId]), encoding
