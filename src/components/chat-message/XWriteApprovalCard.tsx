@@ -24,7 +24,7 @@ import { getChatCardStatus, setChatCardStatus } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import * as authHooks from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
-import { type XLocalStatus } from "@/lib/xLocalAuth"
+import { formatXAccountLabel, type XLocalStatus } from "@/lib/xLocalAuth"
 import {
   countDmRecipientIdentifiers,
   countXWeightedLength,
@@ -547,7 +547,7 @@ export const XWriteApprovalCard: Component<{
 
   const activeAccountHandle = createMemo(() => {
     const acct = status().account
-    if (acct?.username) return `@${acct.username.replace(/^@/, "")}`
+    if (acct?.username) return formatXAccountLabel(acct.username)
     return spec().targetAccount
   })
 
