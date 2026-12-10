@@ -63,6 +63,9 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
   // and the agent hears about each one (the backend resumes once per login).
   const reportOutcome = useCardOutcome({ repeatable: true })
   const [savedName, setSavedName] = createSignal<string>()
+  // Every name this card saved, so "Save another account" never derives one
+  // of them again while the logins list is still refetching.
+  const [savedNames, setSavedNames] = createSignal<readonly string[]>([])
 
   const vaultReady = () => queryData(keyring)?.configured === true
   const walletOnly = () =>
@@ -84,6 +87,7 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
 
   const onSaved = (name: string) => {
     setSavedName(name)
+    setSavedNames((names) => [...names, name])
     reportOutcome("saved", undefined, {
       host: props.card.host,
       login: name,
@@ -220,6 +224,7 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
             lockSite
             initialLabel={props.card.service}
             showTotp={props.card.totp}
+            reservedNames={savedNames()}
             onSaved={onSaved}
           />
         </Match>

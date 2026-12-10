@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
   keyringPending: false,
   outcomeOptions: undefined as { repeatable?: boolean } | undefined,
+  loginsReady: true,
   logins: [] as Array<{
     name: string
     scope?: string
@@ -29,10 +30,15 @@ vi.mock("@/hooks/useSecrets", () => ({
   usePutBrowserLogin: () => ({ mutate: mocks.putLogin, isPending: false }),
   useBrowserLogins: () => ({
     get data() {
-      return { logins: mocks.logins }
+      return mocks.loginsReady ? { logins: mocks.logins } : undefined
     },
-    isPending: false,
-    isSuccess: true,
+    get isPending() {
+      return !mocks.loginsReady
+    },
+    get isSuccess() {
+      return mocks.loginsReady
+    },
+    isRefetchError: false,
   }),
   useSecretsKeyring: () => ({
     get data() {
@@ -102,6 +108,7 @@ describe("LoginSecretCard", () => {
     mocks.keyring = { configured: true, hasPassphrase: true, wallet: null }
     mocks.keyringPending = false
     mocks.logins = []
+    mocks.loginsReady = true
   })
 
   it("is set up for the site: fixed website, service as the name, 2FA field open", () => {
@@ -208,9 +215,10 @@ describe("LoginSecretCard", () => {
     })
     save()
     await waitFor(() => expect(mocks.report).toHaveBeenCalledTimes(1))
-    mocks.logins = [
-      { name: "PARAMOUNTPLUS_COM_LOGIN", domains: ["paramountplus.com"] },
-    ]
+    // The logins list has NOT caught up with the first save (a refetch still
+    // in flight): the card must not derive the first account's name again,
+    // which would overwrite it.
+    expect(mocks.logins).toEqual([])
     fireEvent.click(
       screen.getByRole("button", { name: "Save another account" })
     )
@@ -226,10 +234,33 @@ describe("LoginSecretCard", () => {
       "PARAMOUNTPLUS_COM_LOGIN",
       "PARAMOUNTPLUS_COM_LOGIN_2",
     ])
+    expect(mocks.putLogin.mock.calls.map((call) => call[0].name)).toEqual([
+      "PARAMOUNTPLUS_COM_LOGIN",
+      "PARAMOUNTPLUS_COM_LOGIN_2",
+    ])
     const reported = JSON.stringify(mocks.report.mock.calls)
     for (const secret of [USERNAME, PASSWORD, PASSPHRASE]) {
       expect(reported).not.toContain(secret)
     }
+  })
+
+  it("refuses to save before the saved logins have loaded, so it cannot reuse a taken name", () => {
+    // Until the list loads, a name derived from the site could be one already
+    // in the vault, and saving under it would overwrite that login.
+    mocks.loginsReady = false
+    render(() => <LoginSecretCard card={card()} />)
+    fill({
+      "Username or email": USERNAME,
+      Password: PASSWORD,
+      "Vault passphrase": PASSPHRASE,
+    })
+    save()
+    flush()
+    expect(mocks.putLogin).not.toHaveBeenCalled()
+    expect(mocks.report).not.toHaveBeenCalled()
+    expect(screen.getByTestId("add-login-error").textContent).toContain(
+      "Couldn't check your saved logins yet"
+    )
   })
 
   it("reports nothing and keeps the person's input when the save fails", async () => {

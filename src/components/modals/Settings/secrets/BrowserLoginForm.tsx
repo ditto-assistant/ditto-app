@@ -47,6 +47,11 @@ export default function BrowserLoginForm(props: {
   initialLabel?: string
   /** Open "More options" with the two-factor setup key field showing. */
   showTotp?: boolean
+  /**
+   * Vault names already taken that the logins list may not show yet, such as
+   * logins this same card saved moments ago while the list refetches.
+   */
+  reservedNames?: readonly string[]
   /** Called with the vault name the login was saved under. */
   onSaved?: (name: string) => void
   /** Shows a Cancel button. */
@@ -76,8 +81,16 @@ export default function BrowserLoginForm(props: {
   const domains = () => loginDomains(site(), parseList(extraSites()))
   const siteInvalid = () => siteTouched() && !!site().trim() && !host()
 
-  const takenNames = () =>
-    (queryData(loginsQuery)?.logins ?? []).map((login) => login.name)
+  // undefined until the logins list has loaded: a name derived without it
+  // could be one already saved, and saving under it overwrites that login.
+  const takenNames = (): string[] | undefined => {
+    const logins = queryData(loginsQuery)?.logins
+    if (!logins) return undefined
+    return [
+      ...logins.map((login) => login.name),
+      ...(props.reservedNames ?? []),
+    ]
+  }
 
   const submit = (e: Event) => {
     e.preventDefault()
@@ -95,9 +108,16 @@ export default function BrowserLoginForm(props: {
       setProblem(t(msg("Enter your vault passphrase to save it.")))
       return
     }
+    const taken = takenNames()
+    if (!props.initialName && !taken) {
+      setProblem(
+        t(msg("Couldn't check your saved logins yet. Try again in a moment."))
+      )
+      return
+    }
     const name =
       props.initialName ||
-      uniqueLoginName(loginNameForHost(host()), takenNames())
+      uniqueLoginName(loginNameForHost(host()), taken ?? [])
     track("secrets", { action: "create_browser_login" })
     void putLogin
       .mutate({
