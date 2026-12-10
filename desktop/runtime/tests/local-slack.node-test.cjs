@@ -32,9 +32,15 @@ function removeTree(dir) {
 function deferCleanup(t) {
   const steps = []
   t.after(async () => {
+    const errors = []
     for (let i = steps.length - 1; i >= 0; i -= 1) {
-      await steps[i]()
+      try {
+        await steps[i]()
+      } catch (error) {
+        errors.push(error)
+      }
     }
+    if (errors.length > 0) throw new AggregateError(errors, "cleanup failed")
   })
   return {
     close(fn) {
