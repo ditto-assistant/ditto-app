@@ -23,6 +23,8 @@ const api = vi.hoisted(() => ({
   reject: vi.fn(),
   flags: {} as Record<string, boolean>,
   openThread: vi.fn(),
+  // The passkey prompt stays open: the person has not finished approving.
+  passkeyPrompt: vi.fn(() => new Promise(() => {})),
   // Undefined: the card is rendered outside the app's ThreadProvider.
   sidebarAgents: undefined as
     | { id: string; name: string; mainThreadId: string }[]
@@ -72,13 +74,12 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
   }
 })
 
-// The passkey prompt stays open: the person has not finished approving.
 vi.mock("@/api/passkeys", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/passkeys")>()
   return {
     ...actual,
     isBundledDesktopPasskeyUnsupported: () => false,
-    requestPasskeyApprovalProof: () => new Promise(() => {}),
+    requestPasskeyApprovalProof: api.passkeyPrompt,
   }
 })
 
@@ -369,7 +370,7 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     flush()
     await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
     // The passkey prompt is open (it never resolves here): no "sending" thread.
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await waitFor(() => expect(api.passkeyPrompt).toHaveBeenCalledTimes(1))
     flush()
     expect(thread()).toBeNull()
     expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
