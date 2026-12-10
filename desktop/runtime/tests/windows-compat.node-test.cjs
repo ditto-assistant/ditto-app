@@ -28,10 +28,14 @@ const {
   NATIVE_MANIFEST_FILENAME,
 } = require("../src/browser-companion-bridge.cjs");
 
-// Registration writes fs.realpathSync of the profile. GitHub's Windows runner
-// gives os.tmpdir() as an 8.3 short path (RUNNER~1) that realpath expands.
+// Registration writes fs.promises.realpath (native). The JavaScript
+// realpathSync keeps an 8.3 short temp path such as RUNNER~1.
 function registeredManifestPath(profileDir) {
-  return path.join(fs.realpathSync(profileDir), NATIVE_HOSTS_DIRNAME, NATIVE_MANIFEST_FILENAME);
+  return path.join(
+    fs.realpathSync.native(profileDir),
+    NATIVE_HOSTS_DIRNAME,
+    NATIVE_MANIFEST_FILENAME,
+  );
 }
 
 test("Windows Chromium 32-byte AES-256-GCM v10 encrypt/decrypt round-trips cookies (v20 & v24) and passwords", () => {
