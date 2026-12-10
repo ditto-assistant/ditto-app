@@ -1,6 +1,6 @@
 /**
  * The greeting a new agent opens its main thread with (backend
- * `core.WelcomeNewChatAgent`, behind `agent_welcome`). Its prompt is an app
+ * `core.WelcomeNewChatAgent`). Its prompt is an app
  * event, not something the person typed, so the feed draws its first line
  * ("Created Marathon training") as a small marker above the agent's greeting
  * instead of a user bubble.

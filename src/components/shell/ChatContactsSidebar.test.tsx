@@ -3292,7 +3292,7 @@ describe("ChatContactsSidebar", () => {
 
     // Once resolved with the flag disabled, the tab falls back to Chats.
     client.setQueryData(featuresQueryKey("user"), {
-      features: { companies: true },
+      features: { example_flag: true },
     })
     flush()
     await waitFor(() =>

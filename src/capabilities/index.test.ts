@@ -26,11 +26,14 @@ describe("capability manifest", () => {
     expect(getCapability("integration.calendar")?.requires).toContain(
       "calendar-connected"
     )
-    expect(getCapability("settings.apps")?.requiresAny).toEqual([
-      "feature:apps",
-      "feature:chat_connectors",
+    // apps / chat_connectors are retired (always on): Apps is ungated.
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([])
+    expect(getCapability("settings.referrals")?.requiresAny).toEqual([
+      "feature:referrals",
     ])
-    expect(getCapability("settings.apps")?.availability).toBe("conditional")
+    expect(getCapability("settings.referrals")?.availability).toBe(
+      "conditional"
+    )
     expect(getCapability("settings.developer")).toBeUndefined()
     expect(getCapability("settings.consoles")?.summary).toContain(
       "admin.heyditto.ai"

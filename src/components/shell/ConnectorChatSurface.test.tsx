@@ -64,7 +64,6 @@ const mocks = vi.hoisted(() => ({
   messagesPending: false,
   messagesError: false,
   threadSending: false,
-  sendFlag: true,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
@@ -310,9 +309,10 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => () => false,
 }))
 
+// chat_connectors / chat_connectors_send are retired; the surface reads no
+// flag itself, and children keep their other flags on.
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "chat_connectors_send" ? mocks.sendFlag : true,
+  useFeature: () => () => true,
 }))
 
 // The surface opens media in the app's viewer (a modal over the thread) rather
@@ -437,7 +437,6 @@ beforeEach(() => {
     ok: new Blob(["photo"], { type: "image/jpeg" }),
   })
   mocks.connection.provider = "telegram"
-  mocks.sendFlag = true
   mocks.threadOnSendError = undefined
 })
 
@@ -2849,19 +2848,6 @@ describe("ConnectorChatSurface thread attachments", () => {
     expect(
       screen.getByTestId("composer-attachments").textContent
     ).not.toContain("first.png")
-  })
-
-  it("keeps Slack Thread sending gated when the send flag is off", () => {
-    mocks.sendFlag = false
-    mocks.connection = { ...mocks.connection, provider: "slack" }
-    render(() => <ConnectorChatSurface session={session()} />)
-    expect(
-      (screen.getByTestId("composer-mode-thread") as HTMLButtonElement).disabled
-    ).toBe(true)
-    pasteFiles([png("flag.png")])
-    type("private question")
-    submitViaEnter()
-    expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
   it("gives the files back when the platform send fails", async () => {

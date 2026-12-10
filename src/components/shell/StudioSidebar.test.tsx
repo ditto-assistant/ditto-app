@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
+import { FLAG_REFERRALS } from "@/api/features"
 import {
   setComputerLiveAvailable,
   setDesktopComputerEnabled,
@@ -778,12 +778,11 @@ describe("Studio sidebar: the agents pane", () => {
     expect(pane).toHaveAccessibleName("Settings")
     expect(pane).toContainElement(navigation)
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
-    // The panel lists pages. Gated tabs stay hidden: with Apps off, the
-    // Connectors page opens on Use Ditto in other apps and no entry leads to Apps.
+    // The panel lists pages. Apps is not behind a flag any more, so the
+    // Connectors page opens on it with an empty feature map.
     expect(
       within(navigation).getByRole("tab", { name: "Connectors" })
-    ).toHaveAttribute("id", "studio-settings-tab-ditto-mcp")
-    expect(document.getElementById("studio-settings-tab-apps")).toBeNull()
+    ).toHaveAttribute("id", "studio-settings-tab-apps")
     // Grouped tabs are not entries of their own.
     for (const name of [
       "Notifications",
@@ -826,25 +825,20 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     const appearance = screen.getByRole("tab", { name: "General" })
     appearance.focus()
-    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
-      "id",
-      "studio-settings-tab-ditto-mcp"
-    )
-    mocks.featureFlags = {
-      [FLAG_APPS]: true,
-      [FLAG_NOTIFICATIONS]: true,
-    }
-    mocks.devVisible = true
-    setVersion(1)
-    flush()
-    // Notifications and Dev are tabs inside General and Developer,
-    // so the panel shows the flag change through Connectors, which now opens
-    // on Apps.
+    // Apps is no longer behind a rollout flag: Connectors opens on it with an
+    // empty feature map.
     expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
       "id",
       "studio-settings-tab-apps"
     )
-    expect(document.getElementById("studio-settings-tab-ditto-mcp")).toBeNull()
+    mocks.featureFlags = { [FLAG_REFERRALS]: true }
+    mocks.devVisible = true
+    setVersion(1)
+    flush()
+    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+      "id",
+      "studio-settings-tab-apps"
+    )
     expect(screen.getByRole("tab", { name: "General" })).toBe(appearance)
     expect(appearance).toHaveFocus()
   })

@@ -39,7 +39,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 beforeEach(() => {
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
 })
 afterEach(() => {
   cleanup()

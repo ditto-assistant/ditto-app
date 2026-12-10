@@ -32,7 +32,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 beforeEach(() => {
   window.history.replaceState(null, "", "/")
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
 })
 afterEach(() => {
   cleanup()
@@ -233,10 +233,30 @@ it("keeps a valid app when its setup instructions are long", () => {
   expect(apps[0].setupInstructions).toBe(instructions)
 })
 
-it("keeps connected-only panels behind the existing flag", () => {
+it("shows connected-only panels with an empty feature map", () => {
   setTestFlags({})
   render(() => (
     <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "slack",
+          name: "Slack",
+          source: "ditto",
+          connectionStatus: "connected",
+        },
+      ]}
+    />
+  ))
+  expect(
+    screen.getByRole("group", { name: "Slack, connected" })
+  ).toBeInTheDocument()
+})
+
+it("still honors a rollout flag a caller passes (setup's own)", () => {
+  setTestFlags({})
+  render(() => (
+    <ChatAppConnectionsCard
+      flag="inbox_first_setup"
       apps={[
         {
           slug: "slack",

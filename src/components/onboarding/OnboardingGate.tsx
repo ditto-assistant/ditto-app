@@ -1,9 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
-import {
-  FLAG_CHAT_ONBOARDING,
-  FLAG_CONVERSATIONAL_ONBOARDING,
-} from "@/api/features"
+import { FLAG_CONVERSATIONAL_ONBOARDING } from "@/api/features"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
@@ -65,7 +62,6 @@ export default function OnboardingGate() {
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
   const flagsAnswer = useFeaturesAnswer()
-  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   const conversational = useFeature(FLAG_CONVERSATIONAL_ONBOARDING)
   // The account this mount met in Ditto's chat (conversational onboarding).
   const [conversationalUid, setConversationalUid] = createSignal<string | null>(
@@ -78,7 +74,7 @@ export default function OnboardingGate() {
   // an in-app switch must neither show one account's welcome (and consent)
   // over another's chat setup, nor throw away the first account's pending
   // welcome, which comes back with it.
-  type WelcomeState = { uid: string; needsTerms: boolean; chat: boolean }
+  type WelcomeState = { uid: string; needsTerms: boolean }
   const [welcomes, setWelcomes] = createSignal<
     Readonly<Record<string, WelcomeState>>
   >({})
@@ -236,7 +232,6 @@ export default function OnboardingGate() {
         const state: WelcomeState = {
           uid: result.uid,
           needsTerms: decision.needsTerms,
-          chat: chatOnboarding(),
         }
         setWelcomes((prev) => ({ ...prev, [state.uid]: state }))
       } else if (decision.kind === "cross-tool") {
@@ -268,7 +263,6 @@ export default function OnboardingGate() {
           <Loading fallback={null}>
             <WelcomeGateModal
               needsTerms={state.needsTerms}
-              chat={state.chat}
               onClosed={() => dropWelcome(state.uid)}
             />
           </Loading>

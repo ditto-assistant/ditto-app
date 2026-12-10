@@ -179,7 +179,7 @@ export interface CreateChatAgentInput {
   kg?: string
   /** Optional explicit Ditto Pixel color/shape override. */
   avatar?: PixelAvatarCustomization
-  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  /** Ask the new agent to speak first. */
   welcome?: boolean
 }
 

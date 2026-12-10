@@ -222,7 +222,10 @@ interface ChatMessageProps {
   sessionId?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
-  /** Backroom-controlled Gen UI capability for tool-result presentation. */
+  /**
+   * This surface renders Gen UI tool results (the chat feed passes it).
+   * Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /**
    * The saved turn a finalized assistant reply belongs to; offers "Save as

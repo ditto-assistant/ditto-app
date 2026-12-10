@@ -5453,7 +5453,8 @@ describe("chat app connection actions", () => {
       content: "Outlook is available. Use the button to connect.",
     },
   ]
-  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  // chat_app_discovery is retired: every case runs with an empty feature map.
+  beforeEach(() => setTestFlags({}))
   afterEach(() => setTestFlags({}))
 
   it.each(["search_tools", "discover_apps"])(
@@ -5494,10 +5495,9 @@ describe("chat app connection actions", () => {
     ).toBeVisible()
   })
 
-  it.each(["search_tools", "mcp__other__search_tools"])(
+  it.each(["mcp__other__search_tools"])(
     "retains generic result details when no card is admitted for %s",
     (tool) => {
-      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
       render(() => (
         <MessagePartsRenderer
           parts={parts(tool)}
@@ -5516,24 +5516,13 @@ describe("chat app connection actions", () => {
     }
   )
 
-  it("hides a replayed action immediately when the flag turns off", () => {
+  it("shows the action with an empty feature map", () => {
     render(() => (
       <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
     ))
     expect(
       screen.getByRole("button", { name: "Connect Outlook" })
     ).toBeVisible()
-    setTestFlags({})
-    flush()
-    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
-  })
-
-  it("does not show the action with the flag off initially", () => {
-    setTestFlags({})
-    render(() => (
-      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
-    ))
-    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it("does not trust a lookalike tool or its claimed origin", () => {
@@ -5895,7 +5884,7 @@ describe("chat app connection actions", () => {
     expect(screen.queryByTestId("chat-account-connection")).toBeNull()
   })
 
-  it("requires the presentation tool's real provenance and flag", () => {
+  it("requires the presentation tool's real provenance", () => {
     const forged = lookup("forged", [offer], "present_connector_panel")
     forged[0].toolCall!.name = "mcp__other__present_connector_panel"
     forged[1].toolCallResponse!.originToolName = "present_connector_panel"
@@ -5903,16 +5892,6 @@ describe("chat app connection actions", () => {
       <MessagePartsRenderer
         keyPrefix="forged-panel"
         parts={forged}
-        compactAssistant
-      />
-    ))
-    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
-    cleanup()
-    setTestFlags({})
-    render(() => (
-      <MessagePartsRenderer
-        keyPrefix="off-panel"
-        parts={lookup("panel", [offer], "present_connector_panel")}
         compactAssistant
       />
     ))

@@ -13,8 +13,6 @@ import {
   listDecidableToolApprovals,
   type ToolApproval,
 } from "@/api/toolApprovals"
-import { FLAG_NOTIFICATIONS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -307,14 +305,12 @@ function toStoreEntry(
  * boundary — which is the documented hazard for an always-mounted reader.
  */
 export function useNotificationInbox() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
     queryFn: () => listNotifications(50),
-    // Off entirely when the flag is off: no request, no cache entry, nothing.
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     // The socket delivers new rows instantly; this poll is the backstop for a
     // dropped frame and the rehydrate after a reload, so it can be lazy.
     staleTime: 60_000,
@@ -330,7 +326,7 @@ export function useNotificationInbox() {
   const decidable = useQuery(() => ({
     queryKey: [...decidableApprovalsKey, authUser()?.uid ?? ""],
     queryFn: () => listDecidableToolApprovals(),
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
@@ -383,23 +379,29 @@ export function useNotificationInbox() {
   let appliedRows: typeof query.data | undefined
   let appliedDecidable: typeof decidable.data | undefined
   let appliedUid = ""
-  createEffect(enabled, (isEnabled) => {
-    if (!isEnabled) {
-      setNotificationReadSync(null)
-      return
-    }
-    setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
-    return () => {
-      setNotificationReadSync(null)
-    }
-  })
-
-  // Errors the app toasts are filed into the durable inbox only while the
-  // rollout is on for this account. Off, they stay in this session's drawer.
+  // Installed by an effect (not during setup) so the store write lands outside
+  // an owned scope, and only while signed in: a signed-out session must not
+  // send read requests for rows still in the store.
   createEffect(
-    () => ({ uid: authUser()?.uid ?? "", isEnabled: enabled() }),
-    ({ uid, isEnabled }) => {
-      if (!isEnabled || !uid) {
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
+        setNotificationReadSync(null)
+        return
+      }
+      setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
+      return () => {
+        setNotificationReadSync(null)
+      }
+    }
+  )
+
+  // Errors the app toasts are filed into the durable inbox for the signed-in
+  // account.
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
         setErrorInboxSink(null)
         return
       }
@@ -419,7 +421,6 @@ export function useNotificationInbox() {
       const uid = authUser()?.uid ?? ""
       const inboxKey = [...notificationInboxKey, uid]
       return {
-        isEnabled: enabled(),
         success: queryClient.getQueryState(inboxKey)?.status === "success",
         uid,
         inboxData: queryClient.getQueryData<typeof query.data>(inboxKey),
@@ -429,13 +430,7 @@ export function useNotificationInbox() {
         ]),
       }
     },
-    ({ isEnabled, success, uid, inboxData, decidableData }) => {
-      if (!isEnabled) {
-        appliedRows = undefined
-        appliedDecidable = undefined
-        appliedUid = ""
-        return
-      }
+    ({ success, uid, inboxData, decidableData }) => {
       if (!success) return
       // Invalidating either query can re-run this effect with the same settled
       // snapshot. Reapplying that old list would erase a socket row and its peek
@@ -545,13 +540,12 @@ export function resolveNotificationPreference(
  * here rather than expecting the server to enumerate every kind.
  */
 export function useNotificationPreferences() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationPreferencesKey, authUser()?.uid ?? ""],
     queryFn: () => getNotificationPreferences(),
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
   }))
 

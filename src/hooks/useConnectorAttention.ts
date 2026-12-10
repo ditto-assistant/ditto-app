@@ -1,8 +1,6 @@
 import { createEffect, onCleanup } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import { type Connection, listConnections } from "@/api/connectors"
-import { FLAG_CHAT_CONNECTORS, FLAG_NOTIFICATIONS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { useGitHubStatus } from "@/hooks/useGitHub"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -99,8 +97,6 @@ export function githubNeedsAttention(
  */
 export function useConnectorAttention() {
   const t = useT()
-  const enabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const durableInbox = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
@@ -112,7 +108,7 @@ export function useConnectorAttention() {
       // error is not evidence that every previously broken connector recovered.
       return result.err ? null : { uid: queryKey[1], connections: result.ok }
     },
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
@@ -128,8 +124,6 @@ export function useConnectorAttention() {
     () =>
       [
         authUser()?.uid,
-        enabled(),
-        durableInbox(),
         query.isSuccess
           ? query.data && {
               ...query.data,
@@ -140,7 +134,7 @@ export function useConnectorAttention() {
           : undefined,
         t,
       ] as const,
-    ([, , , data]) => {
+    ([, data]) => {
       const uid = authUser()?.uid ?? ""
       if (raisedScope !== uid) {
         for (const provider of raised)
@@ -149,22 +143,18 @@ export function useConnectorAttention() {
         raisedScope = uid
         resetAttentionReadState = true
       }
-      if (!enabled() || !uid) {
+      if (!uid) {
         for (const provider of raised)
           removeNotification(notificationID(provider))
         raised = new Set()
         return
       }
       if (!query.isSuccess || !data || data.uid !== uid) return
-      // A revoked WhatsApp session has a durable, preference-gated server alert.
-      // Keep the local fallback only while the durable inbox rollout is off.
+      // A revoked WhatsApp session has a durable, preference-gated server
+      // alert in the notification inbox, so it is not raised locally too.
       const attention = connectionsNeedingAttention(data.connections).filter(
         (connection) =>
-          !(
-            durableInbox() &&
-            connection.provider === "whatsapp" &&
-            connection.needsReconnect
-          )
+          !(connection.provider === "whatsapp" && connection.needsReconnect)
       )
       const { clear } = reconcileAttention(
         raised,
@@ -230,8 +220,7 @@ export function useConnectorAttention() {
   )
 
   // GitHub, whose attention state is reauthorizationRequired rather than a
-  // connection status. NOT gated on chat_connectors — GitHub is not a chat
-  // app, and gating it there is what made the first version miss it.
+  // connection status.
   const github = useGitHubStatus()
   let githubRaised = false
   let githubScope = ""

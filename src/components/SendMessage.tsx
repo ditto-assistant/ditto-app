@@ -127,7 +127,6 @@ import {
   FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
-  FLAG_GEN_UI,
   FLAG_SPACE_MENTIONS,
 } from "@/api/features"
 import {
@@ -981,7 +980,6 @@ export function resetComposerAttachmentModeForTests(): void {
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
@@ -7398,7 +7396,6 @@ export default function SendMessage(props: SendMessageProps) {
         // by nature — the backend never saw the turn, so the card is not in
         // history after a reload.
         const providedCard =
-          genUIEnabled() &&
           !submittedGenUIAction &&
           !submittedReplyRef &&
           input.every((part) => part.type === "text")

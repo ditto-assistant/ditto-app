@@ -1,10 +1,4 @@
-import {
-  FLAG_CHAT_CONNECTORS,
-  FLAG_DISCORD,
-  FLAG_SLACK,
-  FLAG_TELEGRAM,
-  FLAG_WHATSAPP,
-} from "@/api/features"
+import { FLAG_DISCORD } from "@/api/features"
 import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
@@ -217,10 +211,8 @@ function scopedSessions(
   status: SidebarStatus = "active"
 ) {
   // Every sidebar endpoint (list, counts, unread, read and read-all) scopes
-  // through here, so a chat app whose flags are off has no threads anywhere:
-  // with chat_connectors off nobody could have connected a messaging app, and
-  // an app's own flag (telegram, slack, ...) hides just that app, as the app's
-  // gate does.
+  // through here, so a chat app whose flag is off (discord) has no threads
+  // anywhere, as the app's own gate hides it.
   return simulatorSessionsForGraph(kgID).filter(
     (session) => session.status === status && chatAppEnabled(session)
   )
@@ -235,13 +227,7 @@ function isMessagingConnectorSession(session: Session): boolean {
  * (src/components/apps/nativeAppVisibility.ts), so the simulator can't drift
  * from it: an app with no gate entry (Google Messages) is always visible.
  */
-const CHAT_APP_GATE_FLAGS = [
-  FLAG_CHAT_CONNECTORS,
-  FLAG_DISCORD,
-  FLAG_SLACK,
-  FLAG_TELEGRAM,
-  FLAG_WHATSAPP,
-] as const
+const CHAT_APP_GATE_FLAGS = [FLAG_DISCORD] as const
 
 function chatAppEnabled(session: Session): boolean {
   if (!isMessagingConnectorSession(session)) return true
@@ -641,15 +627,8 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     if (threads) threads.push(session)
     else threadsByAgent.set(id, [session])
   }
-  const connectorsOn = simulatorFlagOn("chat_connectors")
   const rows = simulatorChatAgentRows.filter(
-    (row) =>
-      (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID) &&
-      (connectorsOn ||
-        (row.kind !== "connector" &&
-          !MESSAGING_CONNECTOR_PROVIDERS.has(
-            String(row.metadata?.provider ?? "").toLowerCase()
-          )))
+    (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
   const savedCustomizations = readSimulatorAgentCustomizations()

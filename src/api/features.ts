@@ -1,7 +1,13 @@
 import { z } from "zod"
 
 // Feature-flag keys (mirror the backend feature_flags rows / featureflags consts).
-export const FLAG_COMPANIES = "companies"
+//
+// Retired (always on; the backend keeps answering true for shipped clients, and
+// new code must not read them): dedicated_graphs, apps, graph_sharing,
+// companies, company_group_chat, slack, whatsapp, telegram, chat_connectors,
+// chat_connectors_send, multi_harness, gen_ui, notifications, chat_onboarding,
+// groupme_history_sync, chat_app_discovery, app_recommendations, and the other
+// backend-only keys retired with them.
 
 // Gmail send-draft approval card review: fetches full draft recipients,
 // subject, and body for GMAIL_SEND_DRAFT, shows Draft ID in Details, allows
@@ -10,41 +16,14 @@ export const FLAG_COMPANIES = "companies"
 export const FLAG_GMAIL_SEND_DRAFT_REVIEW = "gmail_send_draft_review"
 
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
-export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
-export const FLAG_APPS = "apps"
 // Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
 // and messaging-app pages (/messages/:provider[/:conversationId]), encoding
 // app, connection/account, selected conversation, and sidebar state so refreshes
 // restore the view. Ships OFF by default; fails closed while unresolved.
 export const FLAG_APP_PAGE_URLS = "app_page_urls"
-export const FLAG_GRAPH_SHARING = "graph_sharing"
-export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
-export const FLAG_SLACK = "slack"
 export const FLAG_DISCORD = "discord"
-export const FLAG_WHATSAPP = "whatsapp"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the chat apps in Settings → Apps and every connector route. Ships off
-// and is granted per user, company or domain from Backroom.
-export const FLAG_CHAT_CONNECTORS = "chat_connectors"
-// Gates SENDING from the native connector chat view (composer). Read + the
-// native view itself ride on chat_connectors; this one fails closed so the
-// composer shows its "Sending not enabled" state until rollout flips it.
-export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
-export const FLAG_TELEGRAM = "telegram"
-// Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
-// agent jobs. Off = Ditto Code only (the always-available default).
-export const FLAG_MULTI_HARNESS = "multi_harness"
-// Gates the durable notification inbox: agent jobs, chat turns finished while
-// you were elsewhere, friend requests, merge suggestions, graph transfers.
-// Ships off; with it off the app behaves exactly as it does today (the toasts
-// these events raise stay toasts, and the existing file-share path is
-// untouched — it predates this flag and is deliberately not gated by it).
-export const FLAG_NOTIFICATIONS = "notifications"
-// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
-// carries consent, Ditto's own empty chat asks what to connect with connect
-// tiles, and the backend has Ditto reply in Main as soon as an app connects.
-export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
 // its main chat, which asks for the Terms and AI-processing consent as chat
 // cards instead of the welcome modal. Ships off; with it off the first run is
@@ -55,9 +34,6 @@ export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // apps instead, and the suggested agents come last. Needs conversational
 // onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
 export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
-// Gates the generated in-chat UI tool and the V2 Cards attention surface.
-// Backroom owns rollout; the frontend fails closed while flags are unresolved.
-export const FLAG_GEN_UI = "gen_ui"
 // Gates the referral programme for the inviter: Settings → Referrals and the
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).

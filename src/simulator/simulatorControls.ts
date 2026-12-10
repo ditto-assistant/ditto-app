@@ -1664,7 +1664,7 @@ export function installSimulatorControls(
       // change them, with nothing torn down.
       await queryClient.refetchQueries({ queryKey: ["features"] })
       // The simulated backend answers other endpoints from the flags too
-      // (chat_connectors drops the seeded chat-app threads from the sidebar),
+      // (discord off drops its seeded chat-app threads from the sidebar),
       // so refresh everything else as well; a recorder replays setFlags
       // after the app has already loaded.
       await queryClient.invalidateQueries({

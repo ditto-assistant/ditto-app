@@ -78,7 +78,6 @@ import {
   retireConnectorDeleteIntent,
 } from "@/lib/connectorDeleteIntents"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
@@ -1200,7 +1199,6 @@ export function useConnectorParticipants(
 
 export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const { user } = useAuth()
-  const groupMeSyncEnabled = useFeature("groupme_history_sync")
   const [visible, setVisible] = createSignal(
     document.visibilityState === "visible"
   )
@@ -1218,17 +1216,15 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
       [
         session(),
         visible(),
-        groupMeSyncEnabled(),
         user()?.uid,
         untrackedQueryData(connections),
         connections.isPending,
       ] as const,
-    ([, , , , connectionData]) => {
+    ([, , , connectionData]) => {
       const current = session()
       const provider = current?.metadata?.provider?.toLowerCase()
       if (!current || !provider) return
-      if (provider === "groupme" && (!visible() || !groupMeSyncEnabled()))
-        return
+      if (provider === "groupme" && !visible()) return
       if (provider.toLowerCase() === "groupme") {
         const uid = user()?.uid
         if (!uid) return

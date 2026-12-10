@@ -779,13 +779,8 @@ type SimulatorFeatureFlag = {
 }
 
 const simulatorFeatureFlagSeedKeys = [
-  "apps",
   "memory_facts",
-  "companies",
-  "dedicated_graphs",
-  "graph_sharing",
   "space_shared_mcp",
-  "company_group_chat",
   "automation_recipes",
   "code_mode",
   "native_billing",
@@ -799,22 +794,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
-  "multi_harness",
-  "gen_ui",
-  // The durable notification inbox: the bell's server-backed feed, the
-  // dismiss/read endpoints, and the Settings → Notifications tab.
-  "notifications",
-  // Settings → Apps and the chat-app bots it lists. Seeded so the Apps tab
-  // renders its real content in the simulator instead of the
-  // "not enabled for this account" empty state.
-  "chat_connectors",
-  // Sending from the native connector chat view (composer). On here so the
-  // Telegram/Discord sim threads exercise the live composer; Slack still shows
-  // the read-only bar via its connection's capabilities.canSend=false.
-  "chat_connectors_send",
-  "slack",
   "discord",
-  "whatsapp",
   "google_messages",
   // Demo visitors are on Strong, below the company-creating plan; the
   // temporary creation allowlist lets them reach "Create company" anyway.
@@ -934,15 +914,6 @@ const resolvedSimulatorFeatures = () => ({
   ...Object.fromEntries(
     simulatorFeatureFlags.map((flag) => [flag.key, flag.enabled])
   ),
-  ...(typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).has("groupmeQA")
-    ? {
-        groupme_integration: true,
-        groupme_history_sync: !new URLSearchParams(window.location.search).has(
-          "groupmeSyncPaused"
-        ),
-      }
-    : {}),
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
