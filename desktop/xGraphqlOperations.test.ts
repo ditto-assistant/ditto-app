@@ -95,6 +95,74 @@ describe("x.com persisted GraphQL operation ids", () => {
     ).rejects.toThrow(/no x-web entry script/)
   })
 
+  it("keeps the ids it found when another requested id is missing", async () => {
+    const withoutRetweet = { ...SITE }
+    delete withoutRetweet[`${X_WEB_BUNDLE_BASE_URL}assets/Retweet_1.js`]
+    const options = { fetchImpl: siteFetch(withoutRetweet) }
+    const ids = new XGraphqlOperationIds(options)
+    await expect(ids.refresh("CreateTweet")).resolves.toBe(true)
+    expect(ids.get("CreateTweet")).toBe("NewCreateTweetId000001")
+    expect(ids.get("createTweetNoteTweetMutation")).toBe(
+      "NewNoteTweetId00000001"
+    )
+    // The missing one still fails, and keeps its last known id.
+    await expect(ids.refresh("CreateRetweet")).rejects.toThrow(
+      /did not define CreateRetweet/
+    )
+    expect(ids.get("CreateRetweet")).toBe(
+      PINNED_X_GRAPHQL_OPERATION_IDS.CreateRetweet
+    )
+  })
+
+  it("bounds the whole walk in time and every response in size", async () => {
+    // A server that never answers: the deadline ends the walk.
+    const hanging = vi.fn(
+      (_input: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new Error("aborted"))
+          )
+        })
+    )
+    await expect(
+      resolveXGraphqlOperationIds(["CreateTweet"], {
+        fetchImpl: hanging,
+        timeoutMs: 20,
+      })
+    ).rejects.toThrow(/timed out/)
+
+    // An oversized landing page is refused without buffering it.
+    await expect(
+      resolveXGraphqlOperationIds(["CreateTweet"], {
+        fetchImpl: siteFetch({
+          [X_WEB_LANDING_URL]: "x".repeat(2048),
+        }),
+        maxFileBytes: 1024,
+      })
+    ).rejects.toThrow(/too large/)
+
+    // An oversized chunk is skipped; the walk still finds the others.
+    const bigComposer = {
+      ...SITE,
+      [`${X_WEB_BUNDLE_BASE_URL}assets/Composer_1.js`]:
+        SITE[`${X_WEB_BUNDLE_BASE_URL}assets/Composer_1.js`] + " ".repeat(4096),
+    }
+    await expect(
+      resolveXGraphqlOperationIds(["CreateRetweet"], {
+        fetchImpl: siteFetch(bigComposer),
+        maxFileBytes: 1024,
+      })
+    ).resolves.toEqual({ CreateRetweet: "NewCreateRetweetId0001" })
+
+    // A total byte budget stops a walk that keeps going.
+    await expect(
+      resolveXGraphqlOperationIds(["CreateRetweet"], {
+        fetchImpl: siteFetch(SITE),
+        maxTotalBytes: 100,
+      })
+    ).rejects.toThrow(/exceeded 100 bytes/)
+  })
+
   it("starts from the pinned ids, refreshes single-flight, and reports whether an id changed", async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => {

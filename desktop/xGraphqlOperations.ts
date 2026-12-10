@@ -52,11 +52,27 @@ export interface ResolveXGraphqlOperationIdsOptions {
   readonly signal?: AbortSignal
   /** Upper bound on bundle files fetched (x.com ships ~1,300). */
   readonly maxFiles?: number
+  /** Largest single file read; x.com's largest chunk is ~0.75 MB. */
+  readonly maxFileBytes?: number
+  /** Bytes read across the whole walk (the full bundle is ~45 MB). */
+  readonly maxTotalBytes?: number
+  /** Wall-clock bound on the whole resolution. */
+  readonly timeoutMs?: number
   readonly concurrency?: number
 }
 
+export const DEFAULT_X_RESOLUTION_TIMEOUT_MS = 30_000
+const DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
+const DEFAULT_MAX_TOTAL_BYTES = 96 * 1024 * 1024
+
 export class XGraphqlOperationResolutionError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Ids found before the walk stopped; callers may keep them. */
+    readonly partial: Readonly<
+      Partial<Record<XGraphqlOperationName, string>>
+    > = {}
+  ) {
     super(message)
     this.name = "XGraphqlOperationResolutionError"
   }
@@ -81,11 +97,40 @@ function extractChunkRefs(source: string): string[] {
   return refs
 }
 
+/** Reads a body, refusing (and cancelling) one larger than `maxBytes`. */
+async function readBounded(
+  response: Response,
+  maxBytes: number
+): Promise<string> {
+  const declared = Number(response.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new XGraphqlOperationResolutionError("x.com bundle file too large")
+  }
+  if (!response.body) return ""
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let size = 0
+  let text = ""
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      throw new XGraphqlOperationResolutionError("x.com bundle file too large")
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+  return text + decoder.decode()
+}
+
 async function fetchText(
   fetchImpl: XBundleFetch,
   url: string,
   userAgent: string | undefined,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  maxBytes: number
 ): Promise<string> {
   const response = await fetchImpl(url, {
     method: "GET",
@@ -101,7 +146,7 @@ async function fetchText(
       `x.com bundle file answered HTTP ${response.status}`
     )
   }
-  return response.text()
+  return readBounded(response, maxBytes)
 }
 
 /**
@@ -114,15 +159,30 @@ export async function resolveXGraphqlOperationIds(
 ): Promise<Record<XGraphqlOperationName, string>> {
   const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
   const maxFiles = options.maxFiles ?? 2500
+  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES
+  const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES
   const concurrency = Math.max(1, options.concurrency ?? 8)
-  const { signal, userAgent } = options
+  const { userAgent } = options
+  // One deadline for the whole walk, on top of any caller cancellation.
+  const timeout = AbortSignal.timeout(
+    options.timeoutMs ?? DEFAULT_X_RESOLUTION_TIMEOUT_MS
+  )
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout])
+    : timeout
 
   const landing = await fetchText(
     fetchImpl,
     X_WEB_LANDING_URL,
     userAgent,
-    signal
-  )
+    signal,
+    maxFileBytes
+  ).catch((error: unknown) => {
+    if (signal.aborted) {
+      throw new XGraphqlOperationResolutionError("resolution timed out")
+    }
+    throw error
+  })
   const queue: string[] = []
   for (const match of landing.matchAll(ENTRY_SCRIPT_RE)) queue.push(match[1]!)
   if (queue.length === 0) {
@@ -135,10 +195,18 @@ export async function resolveXGraphqlOperationIds(
   const resolved = new Map<string, string>()
   const seen = new Set<string>()
   let fetched = 0
+  let totalBytes = 0
+  const partial = () =>
+    Object.fromEntries(resolved) as Partial<
+      Record<XGraphqlOperationName, string>
+    >
 
   while (queue.length > 0 && resolved.size < wanted.size) {
-    if (signal?.aborted) {
-      throw new XGraphqlOperationResolutionError("resolution cancelled")
+    if (signal.aborted) {
+      throw new XGraphqlOperationResolutionError(
+        "resolution timed out or was cancelled",
+        partial()
+      )
     }
     const batch: string[] = []
     while (queue.length > 0 && batch.length < concurrency) {
@@ -151,7 +219,8 @@ export async function resolveXGraphqlOperationIds(
     if (batch.length === 0) continue
     if (fetched + batch.length > maxFiles) {
       throw new XGraphqlOperationResolutionError(
-        `x.com bundle exceeded ${maxFiles} files without the needed operations`
+        `x.com bundle exceeded ${maxFiles} files without the needed operations`,
+        partial()
       )
     }
     fetched += batch.length
@@ -161,15 +230,24 @@ export async function resolveXGraphqlOperationIds(
           fetchImpl,
           `${X_WEB_BUNDLE_BASE_URL}${path}`,
           userAgent,
-          signal
-        ).catch((error: unknown) => {
-          if (signal?.aborted) throw error
-          // One missing chunk does not stop the walk.
-          return ""
-        })
+          signal,
+          maxFileBytes
+        ).catch(
+          () =>
+            // One missing or oversized chunk does not stop the walk; an abort
+            // is caught at the top of the next batch.
+            ""
+        )
       )
     )
     for (const source of sources) {
+      totalBytes += source.length
+      if (totalBytes > maxTotalBytes) {
+        throw new XGraphqlOperationResolutionError(
+          `x.com bundle exceeded ${maxTotalBytes} bytes without the needed operations`,
+          partial()
+        )
+      }
       for (const [name, id] of extractXGraphqlOperationIds(source)) {
         if (wanted.has(name) && OPERATION_ID_RE.test(id)) resolved.set(name, id)
       }
@@ -182,7 +260,8 @@ export async function resolveXGraphqlOperationIds(
   const missing = names.filter((name) => !resolved.has(name))
   if (missing.length > 0) {
     throw new XGraphqlOperationResolutionError(
-      `x.com bundle did not define ${missing.join(", ")}`
+      `x.com bundle did not define ${missing.join(", ")}`,
+      partial()
     )
   }
   return Object.fromEntries(resolved) as Record<XGraphqlOperationName, string>
@@ -234,11 +313,29 @@ export class XGraphqlOperationIds {
           this.current = { ...this.current, ...ids }
           return true
         })
+        .catch((error: unknown) => {
+          // Keep whatever ids the walk did find, even if another was missing.
+          if (error instanceof XGraphqlOperationResolutionError) {
+            this.current = { ...this.current, ...error.partial }
+          }
+          throw error
+        })
         .finally(() => {
           this.inFlight = null
         })
     }
-    await this.inFlight
+    try {
+      await this.inFlight
+    } catch (error) {
+      // The id this caller needs was found even though another was not.
+      if (
+        error instanceof XGraphqlOperationResolutionError &&
+        error.partial[name] !== undefined
+      ) {
+        return this.current[name] !== before
+      }
+      throw error
+    }
     return this.current[name] !== before
   }
 }
