@@ -706,3 +706,22 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
   assert.equal(appStoreManifest.attachments[1].status, "unavailable")
   assert.match(appStoreManifest.attachments[1].error, /approved download directories/i)
 })
+
+test("LocalSlackReader looks in Windows APPDATA and rejects Linux", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-slack-win-"))
+  const appData = path.join(home, "Roaming")
+  fs.mkdirSync(path.join(appData, "Slack"), { recursive: true })
+  const reader = new LocalSlackReader({
+    platform: "win32",
+    homeDir: home,
+    env: { APPDATA: appData },
+  })
+  assert.deepEqual(reader.candidates(), [
+    { kind: "direct", dir: path.join(appData, "Slack") },
+  ])
+  const probed = reader.probeLocation()
+  assert.equal(probed.state === "unsupported_platform", false)
+  const linux = new LocalSlackReader({ platform: "linux", homeDir: home, env: {} })
+  assert.equal(linux.probeLocation().state, "unsupported_platform")
+  fs.rmSync(home, { recursive: true, force: true })
+})

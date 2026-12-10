@@ -10,8 +10,11 @@ const { SYNC_DISCLOSURE, ensureSafeProfileDir } = require("./browser-runtime.cjs
 const {
   decryptChromiumValue,
   deriveChromiumAesKey,
-  encryptChromiumV10Value,
+  encryptChromiumSecret,
   readMacKeychainPassword,
+  readOsCryptEncryptedKey,
+  unprotectWindowsDpapi,
+  unwrapWindowsOsCryptKey,
   sha256Hex,
   zeroBuffer,
 } = require("./browser-import-crypto.cjs");
@@ -39,6 +42,7 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Chrome Safe Storage",
     keychainAccount: "Chrome",
     macRelPath: ["Library", "Application Support", "Google", "Chrome"],
+    winRelPath: ["Google", "Chrome", "User Data"],
   },
   {
     id: "brave",
@@ -46,6 +50,7 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Brave Safe Storage",
     keychainAccount: "Brave",
     macRelPath: ["Library", "Application Support", "BraveSoftware", "Brave-Browser"],
+    winRelPath: ["BraveSoftware", "Brave-Browser", "User Data"],
   },
   {
     id: "arc",
@@ -53,6 +58,7 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Arc Safe Storage",
     keychainAccount: "Arc",
     macRelPath: ["Library", "Application Support", "Arc", "User Data"],
+    winRelPath: ["Arc", "User Data"],
   },
   {
     id: "edge",
@@ -60,6 +66,7 @@ const SOURCE_BROWSERS = Object.freeze([
     keychainService: "Microsoft Edge Safe Storage",
     keychainAccount: "Microsoft Edge",
     macRelPath: ["Library", "Application Support", "Microsoft Edge"],
+    winRelPath: ["Microsoft", "Edge", "User Data"],
   },
 ]);
 
@@ -177,14 +184,28 @@ function findCookiesDbPath(profileDir) {
   );
 }
 
-function resolveBrowserUserDataDir(browserDef, { platform, homeDir }) {
+function resolveBrowserUserDataDir(browserDef, { platform, homeDir, env = process.env }) {
   if (typeof browserDef.userDataDir === "string" && browserDef.userDataDir.trim()) {
     return browserDef.userDataDir.trim();
   }
   if (platform === "darwin" && Array.isArray(browserDef.macRelPath)) {
     return path.join(homeDir, ...browserDef.macRelPath);
   }
+  if (platform === "win32" && Array.isArray(browserDef.winRelPath)) {
+    const localAppData =
+      typeof env.LOCALAPPDATA === "string" && env.LOCALAPPDATA.trim()
+        ? env.LOCALAPPDATA.trim()
+        : path.join(homeDir, "AppData", "Local");
+    return path.join(localAppData, ...browserDef.winRelPath);
+  }
   return "";
+}
+
+function readEncryptedOsCryptKey(userDataDir) {
+  if (!userDataDir) return "";
+  const localStatePath = resolveSafeRegularFile(userDataDir, "Local State");
+  if (!localStatePath) return "";
+  return readOsCryptEncryptedKey(readJsonFileSafe(localStatePath));
 }
 
 function buildSourceBrowserList(customBrowsers) {
@@ -212,11 +233,12 @@ function readJsonFileSafe(filePath, maxBytes = 16 * 1024 * 1024) {
 function discoverImportProfiles(deps = {}) {
   const platform = deps.platform ?? process.platform;
   const homeDir = deps.homeDir ?? os.homedir();
+  const env = deps.env ?? process.env;
   const browsers = buildSourceBrowserList(deps.sourceBrowsers);
   const profiles = [];
 
   for (const browser of browsers) {
-    const userDataDir = resolveBrowserUserDataDir(browser, { platform, homeDir });
+    const userDataDir = resolveBrowserUserDataDir(browser, { platform, homeDir, env });
     if (!userDataDir) continue;
     let rootStat;
     try {
@@ -299,6 +321,7 @@ function discoverImportProfiles(deps = {}) {
         keychainService: browser.keychainService,
         keychainAccount: browser.keychainAccount || browser.name,
         profileDirName: entry.dirName,
+        _userDataDir: userDataDir,
         displayName,
         email,
         avatarDataUrl,
@@ -1227,7 +1250,7 @@ function mergeLoginDataDatabases(tempSourceLoginPath, targetLoginPath, sourceKey
       continue;
     }
     encryptedSucceeded += 1;
-    const reencrypted = encryptChromiumV10Value(dec.value, targetKey);
+    const reencrypted = encryptChromiumSecret(dec.value, targetKey);
 
     preparedRows.push({
       keyHash: passwordKeyHash(row),
@@ -1521,6 +1544,7 @@ class BrowserProfileImporter {
     localPolicy = null,
     platform = process.platform,
     homeDir = os.homedir(),
+    env = process.env,
     tempBaseDir = os.tmpdir(),
     sourceBrowsers = null,
     safariDir = null,
@@ -1534,6 +1558,7 @@ class BrowserProfileImporter {
     maxHistoryVisits = MAX_HISTORY_VISITS,
     launchOptions = {},
     isRevoked = () => false,
+    unprotectDpapi = null,
   } = {}) {
     if (!runtime || typeof runtime.getProfileDir !== "function") {
       throw new Error("BrowserProfileImporter requires a BrowserRuntime instance.");
@@ -1541,6 +1566,8 @@ class BrowserProfileImporter {
     this.runtime = runtime;
     this.localPolicy = localPolicy;
     this.platform = platform;
+    this.env = env && typeof env === "object" ? env : process.env;
+    this.unprotectDpapi = typeof unprotectDpapi === "function" ? unprotectDpapi : null;
     this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.homeDir = homeDir;
     this.tempBaseDir = tempBaseDir;
@@ -1604,6 +1631,7 @@ class BrowserProfileImporter {
     const rawProfiles = discoverImportProfiles({
       platform: this.platform,
       homeDir: this.homeDir,
+      env: this.env,
       sourceBrowsers: this.sourceBrowsers,
       safariDir: this.safariDir,
       includeSafari: this.includeSafari,
@@ -1612,6 +1640,7 @@ class BrowserProfileImporter {
     return {
       supported:
         this.platform === "darwin" ||
+        this.platform === "win32" ||
         Boolean(this.sourceBrowsers) ||
         Boolean(this.safariDir),
       platform: this.platform,
@@ -1828,6 +1857,7 @@ class BrowserProfileImporter {
     const discovered = discoverImportProfiles({
       platform: this.platform,
       homeDir: this.homeDir,
+      env: this.env,
       sourceBrowsers: this.sourceBrowsers,
       safariDir: this.safariDir,
       includeSafari: this.includeSafari,
@@ -1920,9 +1950,42 @@ class BrowserProfileImporter {
         }
       }
 
-      // 2. Read macOS Keychain Safe Storage item(s) only when encrypted categories are selected.
+      // 2. Read the source browser's encryption key only when encrypted categories
+      // are selected. macOS uses Keychain + PBKDF2. Windows uses the DPAPI-wrapped
+      // AES-256-GCM key in Local State. v20 app-bound cookies stay skipped.
       const needsSourceKey = Boolean(copied.cookies || copied.passwords);
-      if (needsSourceKey) {
+      if (needsSourceKey && this.platform === "win32") {
+        this._emitProgress("keychain", 18, "Reading the browser key from Windows DPAPI…");
+        const encryptedKey = readEncryptedOsCryptKey(sourceProfile._userDataDir);
+        if (!encryptedKey) {
+          const err = new Error(
+            "This browser profile has no Windows encryption key. Bookmarks and history can still be imported.",
+          );
+          err.code = "os_crypt_unavailable";
+          throw err;
+        }
+        sourceKey = await unwrapWindowsOsCryptKey(encryptedKey, (blob) =>
+          this.unprotectDpapi
+            ? this.unprotectDpapi(blob)
+            : unprotectWindowsDpapi(blob, { platform: this.platform }),
+        );
+        if (copied.passwords) {
+          this._throwIfRevoked();
+          const targetEncrypted = readEncryptedOsCryptKey(safeTargetProfileDir);
+          if (!targetEncrypted) {
+            const err = new Error(
+              "Open Ditto Browser once so it can create its Windows encryption key, then import saved passwords.",
+            );
+            err.code = "windows_password_key_unavailable";
+            throw err;
+          }
+          targetKey = await unwrapWindowsOsCryptKey(targetEncrypted, (blob) =>
+            this.unprotectDpapi
+              ? this.unprotectDpapi(blob)
+              : unprotectWindowsDpapi(blob, { platform: this.platform }),
+          );
+        }
+      } else if (needsSourceKey) {
         this._emitProgress(
           "keychain",
           18,

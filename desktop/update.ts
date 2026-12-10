@@ -56,7 +56,9 @@ export interface DesktopUpdaterHandle {
 }
 
 // This path runs only in packaged Apple-silicon macOS apps. Web, mobile,
-// development, and non-production desktop builds never initialize the updater.
+// development, Windows, Linux, and non-production desktop builds never
+// initialize the updater. Windows installers can be Authenticode-signed, but
+// they do not install from a public feed until a signed NSIS release exists.
 export function installDesktopUpdater(options: {
   nativeRequire: (id: string) => unknown
   releaseChannel: string

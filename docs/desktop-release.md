@@ -203,4 +203,36 @@ Add these repository secrets to ditto-app:
 
 Not configured yet: the passkey platform-authenticator entitlement
 (`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal builds
-(the native helpers are built for the host architecture), and Windows/Linux.
+(the native helpers are built for the host architecture), and Linux.
+
+## Windows installer
+
+`bun run desktop:dist` on Windows builds an x64 NSIS installer
+(`release/desktop/Ditto-<version>-win-x64.exe`) from the same snapshot. On
+macOS that command still builds the Apple silicon DMG and ZIP. Unsigned
+Windows builds set `CSC_IDENTITY_AUTO_DISCOVERY=false` and skip executable
+editing so CI does not pick up a machine certificate.
+
+Discord and Telegram sidecars compile for the host (`ditto-*-sidecar.exe` on
+Windows). Chrome, Edge, Brave, and Arc profile discovery uses
+`%LOCALAPPDATA%`. Cookie decryption uses the DPAPI-wrapped AES-256-GCM key in
+`Local State`. Chrome's newer app-bound `v20` cookies stay skipped. Saved
+password import needs Ditto Browser to have created its own Windows key first.
+
+Windows toasts use AppUserModelID `ai.omniaura.ditto.desktop`, the same id as
+`appId` and the Start Menu shortcut. `ditto://` links are delivered to the
+running instance. Auto-update stays off: a signed Windows feed is not
+published, and only packaged Apple silicon builds check for updates.
+
+**Actions → Desktop Windows** builds the unsigned installer on a Windows
+runner and runs `scripts/tests/desktop-install-smoke.mjs` when desktop
+packaging changes. It does not sign, publish, or flip a production flag.
+
+Signed Windows releases, when an owner adds them later, need:
+
+- `WIN_CSC_LINK`: base64 Authenticode `.pfx` (or `CSC_LINK`)
+- `WIN_CSC_KEY_PASSWORD` (or `CSC_KEY_PASSWORD`)
+- `DITTO_DESKTOP_REQUIRE_SIGNING=true` to fail closed when the certificate is
+  missing
+
+Do not publish `latest.yml` from an unsigned build.

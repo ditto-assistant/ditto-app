@@ -187,12 +187,21 @@ const externalOpenLogPath = join(userDataDir, "external-open.jsonl")
 const channelFixtureDir = join(userDataDir, "channel-fixtures")
 mkdirSync(channelFixtureDir)
 const quoteFixture = (value) => `'${value.replaceAll("'", "'\\''")}'`
+const quoteWindowsFixture = (value) => `"${value.replaceAll('"', '""')}"`
 for (const service of ["discord", "telegram"]) {
-  writeFileSync(
-    join(channelFixtureDir, `ditto-${service}-sidecar`),
-    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(resolve("desktop/runtime/tests/fixtures/channel-sidecar.cjs"))} "$@"\n`,
-    { mode: 0o700 }
-  )
+  const helper = resolve("desktop/runtime/tests/fixtures/channel-sidecar.cjs")
+  if (process.platform === "win32") {
+    writeFileSync(
+      join(channelFixtureDir, `ditto-${service}-sidecar.cmd`),
+      `@echo off\r\nset DITTO_CHANNEL_FIXTURE_SERVICE=${service}\r\n${quoteWindowsFixture(process.execPath)} ${quoteWindowsFixture(helper)} %*\r\n`
+    )
+  } else {
+    writeFileSync(
+      join(channelFixtureDir, `ditto-${service}-sidecar`),
+      `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(helper)} "$@"\n`,
+      { mode: 0o700 }
+    )
+  }
 }
 const env = {
   ...process.env,

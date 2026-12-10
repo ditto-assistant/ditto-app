@@ -21,7 +21,9 @@ extraResources:
     to: channel-sidecars
     filter:
       - ditto-discord-sidecar
+      - ditto-discord-sidecar.exe
       - ditto-telegram-sidecar
+      - ditto-telegram-sidecar.exe
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
       - ditto-harness.node
       - grok
@@ -88,10 +90,30 @@ dmg:
       path: /Applications
 win:
   icon: public/icons/desktop/icon.ico
+  # Start Menu shortcut AppUserModelID follows appId, which desktop/main.ts
+  # sets before any window so Windows toasts are not dropped.
+  # Signing is injected by scripts/stage-desktop-package.mjs when WIN_CSC_LINK
+  # or CSC_LINK is present. Unsigned CI builds disable auto-discovery.
+  verifyUpdateCodeSignature: true
+  protocols:
+    - name: Ditto
+      schemes:
+        - ditto
   target:
     - target: nsis
       arch:
         - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ditto
+  uninstallDisplayName: Ditto
+  # Do not publish Windows update metadata. Auto-update stays macOS-only until
+  # a signed NSIS feed exists. See docs/desktop-release.md.
 linux:
   category: Utility
   icon: public/icons/desktop/icon.png

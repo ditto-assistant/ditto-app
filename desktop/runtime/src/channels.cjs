@@ -56,6 +56,36 @@ function classifyDiagnosticError(code, rawMessage) {
   return "";
 }
 
+function resolveSidecarBinary(binaryDir, name) {
+  const candidates =
+    process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, name] : [name];
+  for (const candidate of candidates) {
+    const full = path.join(binaryDir, candidate);
+    if (fs.existsSync(full)) return full;
+  }
+  return path.join(binaryDir, candidates[0]);
+}
+
+function sidecarProcessEnv() {
+  if (process.platform !== "win32") {
+    return { PATH: process.env.PATH, HOME: process.env.HOME };
+  }
+  // Go networking on Windows needs SystemRoot. Keep the env minimal so the
+  // sidecar does not inherit credentials from the desktop process.
+  return {
+    PATH: process.env.PATH,
+    PATHEXT: process.env.PATHEXT,
+    SystemRoot: process.env.SystemRoot,
+    windir: process.env.windir,
+    ComSpec: process.env.ComSpec,
+    USERPROFILE: process.env.USERPROFILE,
+    APPDATA: process.env.APPDATA,
+    LOCALAPPDATA: process.env.LOCALAPPDATA,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+  };
+}
+
 class Sidecar {
   constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {}, onExit = () => {} } = {}) {
     this.binary = binary;
@@ -75,7 +105,8 @@ class Sidecar {
       throw new Error(`Local channel component is missing: ${path.basename(this.binary)}.`);
     const child = spawn(this.binary, ["--state-dir", this.stateDir], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      env: sidecarProcessEnv(),
+      windowsHide: true,
     });
     this.child = child;
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
@@ -145,7 +176,10 @@ class Sidecar {
       } catch {
         /* Ignore cleanup errors on sidecar exit. */
       }
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      if (child.exitCode === null && child.signalCode === null) {
+        if (process.platform === "win32") child.kill();
+        else child.kill("SIGTERM");
+      }
     };
     child.stdin.on("error", fail);
     child.once("error", fail);
@@ -357,12 +391,12 @@ class LocalChannels {
     this.discordLoginCancelling = 0;
     this.clients = {
       discord: new Sidecar(
-        path.join(binaryDir, "ditto-discord-sidecar"),
+        resolveSidecarBinary(binaryDir, "ditto-discord-sidecar"),
         stateDir,
         hooks("discord"),
       ),
       telegram: new Sidecar(
-        path.join(binaryDir, "ditto-telegram-sidecar"),
+        resolveSidecarBinary(binaryDir, "ditto-telegram-sidecar"),
         stateDir,
         hooks("telegram"),
       ),

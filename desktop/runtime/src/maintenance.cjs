@@ -19,11 +19,14 @@ const NAMES = {
 const processEnv = () => ({
   ...process.env,
   PATH: [
-    path.join(os.homedir(), ".local/bin"),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
+    path.join(os.homedir(), ".local", "bin"),
+    ...(process.platform === "win32"
+      ? []
+      : ["/opt/homebrew/bin", "/usr/local/bin"]),
     process.env.PATH || "",
-  ].join(":"),
+  ]
+    .filter(Boolean)
+    .join(path.delimiter),
 });
 
 // Resolve ownership from the executable's real path. Never replace a vendor
@@ -32,12 +35,16 @@ function updatePlan(provider, binary) {
   if (!Object.hasOwn(NAMES, provider)) throw new Error("Unsupported coding engine.");
   if (provider === "pi")
     return { supported: false, detail: "Ditto Code updates with Ditto Desktop." };
-  if (!binary || !fs.existsSync(binary))
-    return { supported: false, detail: "Not installed on this Mac." };
+  if (!binary || !fs.existsSync(binary)) {
+    const host =
+      process.platform === "win32" ? "Windows PC" : process.platform === "darwin" ? "Mac" : "computer";
+    return { supported: false, detail: `Not installed on this ${host}.` };
+  }
   const real = fs.realpathSync(binary);
+  const normalized = real.replaceAll("\\", "/");
   if (
     real.startsWith(path.resolve(__dirname, "..") + path.sep) ||
-    real.includes("/channel-sidecars/")
+    normalized.includes("/channel-sidecars/")
   ) {
     return { supported: false, detail: "This engine updates with Ditto Desktop." };
   }
@@ -81,10 +88,14 @@ function updatePlan(provider, binary) {
   const home = os.homedir();
   if (
     (provider === "cursor" &&
-      real.startsWith(path.join(home, ".local/share/cursor-agent/versions") + "/")) ||
+      normalized.startsWith(
+        path.join(home, ".local", "share", "cursor-agent", "versions").replaceAll("\\", "/") + "/",
+      )) ||
     (provider === "claude" &&
-      real.startsWith(path.join(home, ".local/share/claude/versions") + "/")) ||
-    (provider === "codex" && real.includes("/packages/standalone/"))
+      normalized.startsWith(
+        path.join(home, ".local", "share", "claude", "versions").replaceAll("\\", "/") + "/",
+      )) ||
+    (provider === "codex" && normalized.includes("/packages/standalone/"))
   ) {
     return {
       supported: true,

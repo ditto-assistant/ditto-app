@@ -381,8 +381,28 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                           "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
                         )
                       )
-                    : res.error ||
-                      t(msg("Browser import did not complete. Try again."))
+                    : code === "os_crypt_unavailable"
+                      ? t(
+                          msg(
+                            "This browser profile has no Windows encryption key. Bookmarks and history can still be imported."
+                          )
+                        )
+                      : code === "windows_password_key_unavailable"
+                        ? t(
+                            msg(
+                              "Open Ditto Browser once so Windows can create its encryption key, then import saved passwords."
+                            )
+                          )
+                        : code === "dpapi_failed"
+                          ? t(
+                              msg(
+                                "Windows could not unlock this browser's saved data. Stay signed in to this Windows account and try again."
+                              )
+                            )
+                          : res.error ||
+                            t(
+                              msg("Browser import did not complete. Try again.")
+                            )
         setErrorMessage(errText)
         toast.error(errText)
         return

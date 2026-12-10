@@ -249,6 +249,71 @@ function isPlausibleDecryptedUtf8(buf) {
   }
 }
 
+const GCM_NONCE_BYTES = 12;
+const GCM_TAG_BYTES = 16;
+const AES_256_KEY_BYTES = 32;
+const DPAPI_PREFIX = Buffer.from("DPAPI");
+
+function decryptRawGcmPayload(ciphertext, keyBuf) {
+  if (!Buffer.isBuffer(keyBuf) || keyBuf.length !== AES_256_KEY_BYTES) {
+    const err = new Error("Windows Chromium AES key must be a 32-byte Buffer.");
+    err.code = "invalid_key";
+    throw err;
+  }
+  if (ciphertext.length < GCM_NONCE_BYTES + GCM_TAG_BYTES) {
+    return { ok: false, skipped: false, reason: "invalid_ciphertext_length" };
+  }
+  const nonce = ciphertext.subarray(0, GCM_NONCE_BYTES);
+  const tag = ciphertext.subarray(ciphertext.length - GCM_TAG_BYTES);
+  const data = ciphertext.subarray(GCM_NONCE_BYTES, ciphertext.length - GCM_TAG_BYTES);
+  try {
+    const decipher = crypto.createDecipheriv("aes-256-gcm", keyBuf, nonce);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(data), decipher.final()]);
+    return { ok: true, buffer: plain };
+  } catch {
+    return { ok: false, skipped: false, reason: "decryption_failed" };
+  }
+}
+
+/**
+ * Encrypts a UTF-8 string into Windows Chromium v10 AES-256-GCM
+ * (`v10` + 12-byte nonce + ciphertext + 16-byte tag).
+ */
+function encryptChromiumV10GcmValue(plaintext, keyBuf, options = {}) {
+  if (!Buffer.isBuffer(keyBuf) || keyBuf.length !== AES_256_KEY_BYTES) {
+    throw new Error("Windows Chromium AES key must be a 32-byte Buffer.");
+  }
+  const nonce = Buffer.isBuffer(options.nonce) ? options.nonce : crypto.randomBytes(GCM_NONCE_BYTES);
+  if (nonce.length !== GCM_NONCE_BYTES) {
+    throw new Error("Windows Chromium nonce must be 12 bytes.");
+  }
+  const valueBuf = Buffer.from(String(plaintext ?? ""), "utf8");
+  let payload = valueBuf;
+  let hashBuf = null;
+  try {
+    if (typeof options.domainHashHost === "string" && options.domainHashHost.length > 0) {
+      hashBuf = sha256Buffer(options.domainHashHost);
+      payload = Buffer.concat([hashBuf, valueBuf]);
+    }
+    const cipher = crypto.createCipheriv("aes-256-gcm", keyBuf, nonce);
+    const enc = Buffer.concat([cipher.update(payload), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return Buffer.concat([PREFIX_V10, nonce, enc, tag]);
+  } finally {
+    zeroBuffer(valueBuf);
+    if (payload !== valueBuf) zeroBuffer(payload);
+    zeroBuffer(hashBuf);
+  }
+}
+
+function encryptChromiumSecret(plaintext, keyBuf) {
+  if (Buffer.isBuffer(keyBuf) && keyBuf.length === AES_256_KEY_BYTES) {
+    return encryptChromiumV10GcmValue(plaintext, keyBuf);
+  }
+  return encryptChromiumV10Value(plaintext, keyBuf);
+}
+
 function decryptRawV10Payload(ciphertext, keyBuf) {
   if (!Buffer.isBuffer(keyBuf) || keyBuf.length !== AES_KEY_BYTES) {
     const err = new Error("Chromium AES key must be a 16-byte Buffer.");
@@ -307,7 +372,10 @@ function decryptChromiumValue(encryptedInput, keyBuf, options = {}) {
     return { ok: false, skipped: true, reason: "unsupported_version" };
   }
 
-  const dec = decryptRawV10Payload(raw.subarray(3), keyBuf);
+  const dec =
+    Buffer.isBuffer(keyBuf) && keyBuf.length === AES_256_KEY_BYTES
+      ? decryptRawGcmPayload(raw.subarray(3), keyBuf)
+      : decryptRawV10Payload(raw.subarray(3), keyBuf);
   if (!dec.ok) {
     return dec;
   }
@@ -357,7 +425,113 @@ function decryptChromiumValue(encryptedInput, keyBuf, options = {}) {
   }
 }
 
+/**
+ * Strips Chromium's `DPAPI` prefix from `Local State` `os_crypt.encrypted_key`
+ * and returns the blob `CryptUnprotectData` expects. Does not decrypt.
+ */
+function extractWindowsOsCryptDpapiBlob(encryptedKeyB64) {
+  let raw;
+  try {
+    raw = Buffer.from(String(encryptedKeyB64 ?? ""), "base64");
+  } catch {
+    raw = Buffer.alloc(0);
+  }
+  if (raw.length <= DPAPI_PREFIX.length || !raw.subarray(0, DPAPI_PREFIX.length).equals(DPAPI_PREFIX)) {
+    zeroBuffer(raw);
+    const err = new Error("Chromium os_crypt key is not DPAPI-wrapped.");
+    err.code = "os_crypt_unsupported";
+    throw err;
+  }
+  const blob = Buffer.from(raw.subarray(DPAPI_PREFIX.length));
+  zeroBuffer(raw);
+  return blob;
+}
+
+/**
+ * Unwraps a Windows Chromium `os_crypt.encrypted_key` into the 32-byte AES-GCM
+ * key. `unprotect` must return the raw DPAPI plaintext and must not log it.
+ */
+async function unwrapWindowsOsCryptKey(encryptedKeyB64, unprotect) {
+  const blob = extractWindowsOsCryptDpapiBlob(encryptedKeyB64);
+  try {
+    const key = await unprotect(blob);
+    if (!Buffer.isBuffer(key) || key.length !== AES_256_KEY_BYTES) {
+      zeroBuffer(key);
+      const err = new Error("Windows Chromium key was not a 32-byte AES key.");
+      err.code = "os_crypt_invalid";
+      throw err;
+    }
+    return key;
+  } finally {
+    zeroBuffer(blob);
+  }
+}
+
+function readOsCryptEncryptedKey(localState) {
+  const value = localState?.os_crypt?.encrypted_key;
+  return typeof value === "string" && value.trim() ? value.trim() : "";
+}
+
+/**
+ * Calls Windows DPAPI for the current user. The blob goes in on stdin and the
+ * plaintext key comes back as base64. Callers must zero the returned buffer.
+ * Nothing from the key is written to an error message.
+ */
+async function unprotectWindowsDpapi(blob, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  if (platform !== "win32" && typeof deps.unprotect !== "function") {
+    const err = new Error("Windows DPAPI is only available on Windows.");
+    err.code = "dpapi_unsupported_platform";
+    throw err;
+  }
+  if (typeof deps.unprotect === "function") {
+    return deps.unprotect(blob);
+  }
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.Security",
+    "$b64 = [Console]::In.ReadToEnd().Trim()",
+    "$enc = [Convert]::FromBase64String($b64)",
+    "$plain = [System.Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
+    "[Console]::Out.Write([Convert]::ToBase64String($plain))",
+  ].join("; ");
+  const stdout = await new Promise((resolve, reject) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", script],
+      {
+        encoding: "buffer",
+        input: blob.toString("base64"),
+        maxBuffer: 8192,
+        timeout: deps.timeoutMs ?? 20_000,
+        windowsHide: true,
+      },
+      (err, out) => {
+        if (err) {
+          zeroBuffer(out);
+          const failure = new Error("Windows DPAPI could not unwrap the browser key.");
+          failure.code = "dpapi_failed";
+          reject(failure);
+          return;
+        }
+        resolve(Buffer.isBuffer(out) ? out : Buffer.from(out || ""));
+      },
+    );
+  });
+  const encoded = stdout.toString("utf8").trim();
+  zeroBuffer(stdout);
+  const key = Buffer.from(encoded, "base64");
+  if (key.length !== AES_256_KEY_BYTES) {
+    zeroBuffer(key);
+    const err = new Error("Windows DPAPI did not return a Chromium key.");
+    err.code = "dpapi_failed";
+    throw err;
+  }
+  return key;
+}
+
 module.exports = {
+  AES_256_KEY_BYTES,
   AES_IV,
   AES_KEY_BYTES,
   CHROME_DOMAIN_HASH_MIN_DB_VERSION,
@@ -366,7 +540,13 @@ module.exports = {
   PBKDF2_SALT,
   decryptChromiumValue,
   deriveChromiumAesKey,
+  encryptChromiumSecret,
+  encryptChromiumV10GcmValue,
   encryptChromiumV10Value,
+  extractWindowsOsCryptDpapiBlob,
+  readOsCryptEncryptedKey,
+  unprotectWindowsDpapi,
+  unwrapWindowsOsCryptKey,
   isPlausibleDecryptedUtf8,
   readMacKeychainPassword,
   sha256Buffer,

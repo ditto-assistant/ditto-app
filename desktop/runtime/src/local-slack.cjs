@@ -1489,6 +1489,14 @@ function isPermissionError(err) {
   return Boolean(err && (err.code === "EPERM" || err.code === "EACCES"))
 }
 
+function defaultWindowsSlackCandidates(homeDir = os.homedir(), env = process.env) {
+  const appData =
+    typeof env.APPDATA === "string" && env.APPDATA.trim()
+      ? env.APPDATA.trim()
+      : path.join(homeDir, "AppData", "Roaming")
+  return [{ kind: "direct", dir: path.join(appData, "Slack") }]
+}
+
 function defaultMacSlackCandidates(homeDir = os.homedir()) {
   return [
     {
@@ -1506,6 +1514,7 @@ class LocalSlackReader {
   constructor(options = {}) {
     this.platform = options.platform ?? process.platform
     this.homeDir = options.homeDir ?? os.homedir()
+    this.env = options.env && typeof options.env === "object" ? options.env : process.env
     this.customDirs = Array.isArray(options.dataDirs)
       ? options.dataDirs.map((dir) => ({ kind: "custom", dir }))
       : typeof options.dataDir === "string" && options.dataDir.trim()
@@ -1531,9 +1540,11 @@ class LocalSlackReader {
 
   approvedDownloadRoots() {
     const roots = [path.join(this.homeDir, "Downloads")]
-    for (const entry of defaultMacSlackCandidates(this.homeDir)) {
-      if (entry.kind === "appstore") {
-        roots.push(path.resolve(entry.dir, "..", "..", "..", "Downloads"))
+    if (this.platform === "darwin") {
+      for (const entry of defaultMacSlackCandidates(this.homeDir)) {
+        if (entry.kind === "appstore") {
+          roots.push(path.resolve(entry.dir, "..", "..", "..", "Downloads"))
+        }
       }
     }
     if (this.customDownloadDirs) {
@@ -1546,7 +1557,9 @@ class LocalSlackReader {
 
   candidates() {
     if (this.customDirs) return this.customDirs
-    return defaultMacSlackCandidates(this.homeDir)
+    if (this.platform === "win32") return defaultWindowsSlackCandidates(this.homeDir, this.env)
+    if (this.platform === "darwin") return defaultMacSlackCandidates(this.homeDir)
+    return []
   }
 
   invalidateCache() {
@@ -1558,12 +1571,12 @@ class LocalSlackReader {
    * availability and macOS TCC permission requirements.
    */
   probeLocation() {
-    if (this.platform !== "darwin" && !this.customDirs) {
+    if (this.candidates().length === 0) {
       return {
         state: "unsupported_platform",
         dir: "",
         installKind: "",
-        detail: "Direct local Slack data access is currently supported on macOS.",
+        detail: "Direct local Slack data access is supported on macOS and Windows.",
       }
     }
 
@@ -1630,7 +1643,9 @@ class LocalSlackReader {
       dir: "",
       installKind: "",
       detail:
-        "Slack Desktop local data was not found on this Mac. Install and open Slack Desktop to read cached workspaces locally.",
+        this.platform === "win32"
+          ? "Slack Desktop local data was not found on this Windows PC. Install and open Slack Desktop to read cached workspaces locally."
+          : "Slack Desktop local data was not found on this Mac. Install and open Slack Desktop to read cached workspaces locally.",
     }
   }
 
@@ -2372,6 +2387,7 @@ module.exports = {
   extractBlockKitText,
   formatSlackText,
   defaultMacSlackCandidates,
+  defaultWindowsSlackCandidates,
   MACOS_DIRECT_RELATIVE,
   MACOS_APPSTORE_RELATIVE,
 }

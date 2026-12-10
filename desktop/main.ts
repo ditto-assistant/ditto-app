@@ -90,7 +90,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { classifyChannelError } from "./channelErrors"
@@ -193,6 +193,16 @@ let channelRuntime:
     }
   | undefined
 
+function isPathInside(child: string, parent: string): boolean {
+  const relativePath = relative(parent, child)
+  return (
+    relativePath !== "" &&
+    relativePath !== ".." &&
+    !relativePath.startsWith(`..${sep}`) &&
+    !isAbsolute(relativePath)
+  )
+}
+
 function getChannelRuntime() {
   if (!channelRuntime) {
     const { ChannelRuntime } = nativeRequire(
@@ -206,7 +216,8 @@ function getChannelRuntime() {
     const fixtureDir = process.env.DITTO_DESKTOP_CHANNEL_FIXTURE_DIR
     if (areSmokeHooksEnabled() && fixtureDir) {
       const fixture = realpathSync(fixtureDir)
-      if (!fixture.startsWith(realpathSync(app.getPath("userData")) + "/"))
+      const userData = realpathSync(app.getPath("userData"))
+      if (!isPathInside(fixture, userData))
         throw new Error(
           "Channel fixture must stay inside the disposable smoke profile."
         )
@@ -1900,8 +1911,32 @@ function installBundledRendererProtocol(): void {
   })
 }
 
+// Windows toasts are dropped unless the AppUserModelID is set before any
+// window, and it must match the Start Menu shortcut the NSIS installer writes.
+app.setAppUserModelId("ai.omniaura.ditto.desktop")
+
+let quitForSecondWindowsInstance = false
+if (process.platform === "win32") {
+  if (app.isPackaged) app.setAsDefaultProtocolClient("ditto")
+  if (!app.requestSingleInstanceLock()) {
+    quitForSecondWindowsInstance = true
+    app.quit()
+  } else {
+    app.on("second-instance", (_event, argv) => {
+      const url = extractDittoBrowserLaunchUrlFromArgv(argv)
+      if (url) forwardBrowserLaunchUrl(url)
+      const window = BrowserWindow.getAllWindows().find(
+        (candidate) => !candidate.isDestroyed()
+      )
+      if (!window) return
+      if (window.isMinimized()) window.restore()
+      window.focus()
+    })
+  }
+}
+
 app.whenReady().then(async () => {
-  app.setAppUserModelId("ai.omniaura.ditto.desktop")
+  if (quitForSecondWindowsInstance) return
   app.setName("Ditto")
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
 

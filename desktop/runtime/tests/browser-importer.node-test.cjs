@@ -1405,3 +1405,31 @@ test("reconciles cookie values by SHA-256, tracks CHIPS partitionKey in readback
   assert.equal(legacyCleared.cleared.cookies, 1, "legacy manifest without partitionKey hashes must still undo partitioned cookies");
   assert.equal(legacyRuntime.storedCookies.length, 0);
 });
+
+test("discoverImportProfiles finds Chrome under Windows LOCALAPPDATA", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-imp-win-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const localAppData = path.join(root, "Local");
+  const userData = path.join(localAppData, "Google", "Chrome", "User Data");
+  const profile = path.join(userData, "Default");
+  fs.mkdirSync(profile, { recursive: true });
+  fs.writeFileSync(
+    path.join(userData, "Local State"),
+    JSON.stringify({
+      profile: { info_cache: { Default: { name: "Windows Chrome", user_name: "win@example.test" } } },
+    }),
+  );
+  fs.writeFileSync(path.join(profile, "Bookmarks"), "{}");
+
+  const profiles = discoverImportProfiles({
+    platform: "win32",
+    homeDir: path.join(root, "Home"),
+    env: { LOCALAPPDATA: localAppData },
+    includeSafari: false,
+  });
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].id, "chrome:Default");
+  assert.equal(profiles[0].displayName, "Windows Chrome");
+  assert.equal(profiles[0].email, "win@example.test");
+  assert.equal(profiles[0].available.bookmarks, true);
+});

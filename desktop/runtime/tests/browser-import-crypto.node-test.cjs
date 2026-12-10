@@ -165,3 +165,41 @@ test("readMacKeychainPassword falls back to service-only lookup, classifies deni
     (err) => err.code === "keychain_unsupported_platform",
   );
 });
+
+test("Windows v10 AES-256-GCM round-trips and DPAPI unwrap rejects a non-32-byte key", async () => {
+  const {
+    encryptChromiumV10GcmValue,
+    extractWindowsOsCryptDpapiBlob,
+    unwrapWindowsOsCryptKey,
+  } = require("../src/browser-import-crypto.cjs");
+  const key = Buffer.alloc(32, 7);
+  const nonce = Buffer.alloc(12, 3);
+  const enc = encryptChromiumV10GcmValue("windows-cookie", key, {
+    nonce,
+    domainHashHost: ".x.com",
+  });
+  const dec = decryptChromiumValue(enc, key, {
+    kind: "cookie",
+    hostKey: ".x.com",
+    dbVersion: CHROME_DOMAIN_HASH_MIN_DB_VERSION,
+  });
+  assert.equal(dec.ok, true);
+  assert.equal(dec.value, "windows-cookie");
+
+  const wrapped = Buffer.concat([Buffer.from("DPAPI"), Buffer.from("blob")]);
+  const extracted = extractWindowsOsCryptDpapiBlob(wrapped.toString("base64"));
+  assert.equal(extracted.toString("utf8"), "blob");
+  zeroBuffer(extracted);
+
+  await assert.rejects(
+    () =>
+      unwrapWindowsOsCryptKey(wrapped.toString("base64"), async () => Buffer.alloc(16)),
+    (err) => err.code === "os_crypt_invalid",
+  );
+  const unwrapped = await unwrapWindowsOsCryptKey(wrapped.toString("base64"), async () =>
+    Buffer.from(key),
+  );
+  assert.equal(unwrapped.length, 32);
+  zeroBuffer(key);
+  zeroBuffer(unwrapped);
+});

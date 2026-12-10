@@ -89,6 +89,7 @@ function buildCandidateEntries({ platform, env, homeDir }) {
       env?.LOCALAPPDATA,
       env?.PROGRAMFILES,
       env?.["PROGRAMFILES(X86)"],
+      env?.ProgramW6432,
     ].filter((value) => typeof value === "string" && value.length > 0);
     const defs = [
       {

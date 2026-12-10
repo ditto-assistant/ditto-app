@@ -24,12 +24,24 @@ const arch =
 const output =
   outputArgumentIndex >= 0
     ? NodePath.resolve(process.argv[outputArgumentIndex + 1])
-    : NodePath.join(desktopRoot, "native", "bin", "ditto-telegram-sidecar")
+    : NodePath.join(
+        desktopRoot,
+        "native",
+        "bin",
+        NodeOS.platform() === "win32"
+          ? "ditto-telegram-sidecar.exe"
+          : "ditto-telegram-sidecar"
+      )
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone native build script.
-if (NodeOS.platform() !== "darwin") process.exit(0)
+const hostPlatform = NodeOS.platform()
+if (hostPlatform !== "darwin" && hostPlatform !== "win32") process.exit(0)
+const goos = hostPlatform === "win32" ? "windows" : "darwin"
 if (arch !== "arm64" && arch !== "x64" && arch !== "universal") {
   throw new Error(`Unsupported Telegram sidecar architecture: ${String(arch)}`)
+}
+if (hostPlatform === "win32" && arch === "universal") {
+  throw new Error("Universal Telegram sidecars are macOS-only")
 }
 
 function build(targetArch, destination) {
@@ -60,7 +72,7 @@ function build(targetArch, destination) {
       env: {
         ...process.env,
         CGO_ENABLED: "0",
-        GOOS: "darwin",
+        GOOS: goos,
         GOARCH: targetArch,
         GOTOOLCHAIN: "local",
       },
@@ -97,4 +109,4 @@ if (arch === "universal") {
 } else {
   build(arch === "x64" ? "amd64" : "arm64", output)
 }
-NodeFS.chmodSync(output, 0o755)
+if (hostPlatform !== "win32") NodeFS.chmodSync(output, 0o755)

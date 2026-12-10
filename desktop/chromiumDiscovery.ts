@@ -116,6 +116,7 @@ function buildCandidates(
       env.LOCALAPPDATA,
       env.PROGRAMFILES,
       env["PROGRAMFILES(X86)"],
+      env.ProgramW6432,
     ].filter((value): value is string => Boolean(value))
     const defs = [
       {

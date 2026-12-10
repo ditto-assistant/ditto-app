@@ -64,17 +64,29 @@ const env = process.env
 // Developer ID signing needs a certificate; notarization needs either an App
 // Store Connect API key or an Apple ID app-specific password.
 const signing = Boolean(env.CSC_LINK || env.CSC_NAME)
+const windowsSigning =
+  process.platform === "win32" && Boolean(env.WIN_CSC_LINK || env.CSC_LINK)
 const notarizing = Boolean(
   (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) ||
   (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
 )
 if (
   release &&
+  process.platform === "darwin" &&
   env.DITTO_DESKTOP_REQUIRE_SIGNING === "true" &&
   !(signing && notarizing)
 )
   throw new Error(
     "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
+  )
+if (
+  release &&
+  process.platform === "win32" &&
+  env.DITTO_DESKTOP_REQUIRE_SIGNING === "true" &&
+  !windowsSigning
+)
+  throw new Error(
+    "Signed Windows release requested, but WIN_CSC_LINK or CSC_LINK is missing."
   )
 mkdirSync(".tmp", { recursive: true })
 const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
@@ -103,10 +115,11 @@ copy("build", join(app, "dist-renderer"), {
   },
 })
 copy("public/icons", join(app, "public/icons"))
+const posixRelative = (from, file) => relative(from, file).replaceAll("\\", "/")
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
     !/^(tests|vendor|native-src)(\/|$)/.test(
-      relative("desktop/runtime", source)
+      posixRelative("desktop/runtime", source)
     ),
 })
 // Google Messages is excluded from the desktop build (its bridge is AGPL through
@@ -134,7 +147,7 @@ for (const service of ["discord", "telegram"]) {
     filter: (file) =>
       statSync(file).isDirectory() ||
       /(^|\/)(LICENSE|NOTICE\.md|THIRD_PARTY_LICENSES\/.*)$/.test(
-        relative(source, file)
+        posixRelative(source, file)
       ),
   })
 }
@@ -300,7 +313,20 @@ if (config.dmg) {
     badgeIcon: join(app, "public/icons/desktop/icon.icns"),
   }
 }
-if (release) {
+if (release && process.platform === "win32") {
+  // Windows installers are x64 NSIS. Unsigned CI builds must not pick up a
+  // machine certificate or download the winCodeSign toolchain. A signed build
+  // (WIN_CSC_LINK or CSC_LINK) edits and signs the executable. Auto-update
+  // metadata is not published; see docs/desktop-release.md.
+  config.win = {
+    ...config.win,
+    target: [{ target: "nsis", arch: ["x64"] }],
+    verifyUpdateCodeSignature: true,
+    signAndEditExecutable: windowsSigning,
+    signDlls: windowsSigning,
+  }
+}
+if (release && process.platform === "darwin") {
   // The native helpers are built for the host architecture only, so a release
   // is Apple silicon only until they are built universal.
   config.mac.target = [
@@ -364,7 +390,9 @@ console.log(
 )
 if (release)
   console.log(
-    `Desktop release: signing=${signing} notarization=${signing && notarizing}`
+    process.platform === "win32"
+      ? `Desktop release: platform=win32 signing=${windowsSigning} autoUpdate=off`
+      : `Desktop release: signing=${signing} notarization=${signing && notarizing}`
   )
 writeFileSync(".tmp/desktop-package-path.txt", snapshot + "\n")
 const require = createRequire(import.meta.url)
@@ -376,6 +404,10 @@ const builderPath = (env.PATH ?? "")
     (dir) => !dir.replace(/[\\/]+$/, "").endsWith(join("node_modules", ".bin"))
   )
   .join(delimiter)
+const builderEnv = { ...env, PATH: builderPath }
+if (process.platform === "win32" && !windowsSigning) {
+  builderEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false"
+}
 const result = spawnSync(
   process.execPath,
   [
@@ -384,9 +416,13 @@ const result = spawnSync(
     configFile,
     "--publish",
     "never",
-    ...(release ? ["--mac", "--arm64"] : ["--dir"]),
+    ...(release
+      ? process.platform === "win32"
+        ? ["--win", "--x64"]
+        : ["--mac", "--arm64"]
+      : ["--dir"]),
   ],
-  { cwd: root, stdio: "inherit", env: { ...env, PATH: builderPath } }
+  { cwd: root, stdio: "inherit", env: builderEnv }
 )
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)

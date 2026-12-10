@@ -98,8 +98,12 @@ for (const [snippet, reason] of [
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
-    "env: { ...env, PATH: builderPath }",
+    "const builderEnv = { ...env, PATH: builderPath }",
     "keep node_modules/.bin (the @heyditto/cli `ditto`) off the notarization PATH",
+  ],
+  [
+    'builderEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false"',
+    "stop unsigned Windows builds from discovering a machine code-signing certificate",
   ],
 ])
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
