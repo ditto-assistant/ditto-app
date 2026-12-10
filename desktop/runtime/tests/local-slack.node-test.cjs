@@ -416,6 +416,32 @@ test("LocalSlackReader resolves active WAL blob, ignores stale blobs, formats mr
   assert.equal(downloadedFiles[0].downloadedOnDisk, true)
 })
 
+test("Windows Slack permission denial does not mention macOS", (t) => {
+  if (process.platform === "win32" || (typeof process.getuid === "function" && process.getuid() === 0)) {
+    return
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-win-deny-"))
+  const slackDir = path.join(root, "Slack")
+  fs.mkdirSync(slackDir, { mode: 0o000 })
+  t.after(() => {
+    try {
+      fs.chmodSync(slackDir, 0o700)
+    } catch {
+      // Ignore cleanup errors.
+    }
+    removeTree(root)
+  })
+  const reader = new LocalSlackReader({
+    platform: "win32",
+    homeDir: root,
+    env: { APPDATA: root },
+  })
+  const probe = reader.probeLocation()
+  assert.equal(probe.state, "permission_denied")
+  assert.match(probe.detail, /Windows/)
+  assert.doesNotMatch(probe.detail, /macOS|Full Disk Access/i)
+})
+
 test("LocalSlackReader reports macOS permission_denied cleanly when directory is unreadable", { skip: process.platform === "win32" }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-perm-"))
   const lockedDir = path.join(root, "Slack")

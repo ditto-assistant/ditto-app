@@ -19,6 +19,7 @@ const { LocalSlackReader } = require("../src/local-slack.cjs");
 const {
   resolveSidecarBinary,
   buildSidecarEnv,
+  windowsBatchCommand,
 } = require("../src/channels.cjs");
 const { signalSpawnedTree } = require("../src/browser-runtime.cjs");
 const { BrowserCompanionBridge } = require("../src/browser-companion-bridge.cjs");
@@ -250,6 +251,15 @@ test("channels resolveSidecarBinary prefers .exe/.cmd on Windows and buildSideca
   assert.equal(env.LOCALAPPDATA, "C:\\Users\\Alice\\AppData\\Local");
   assert.equal(env.TEMP, "C:\\Temp");
   assert.equal("SECRET_TOKEN" in env, false);
+
+  const command = windowsBatchCommand(
+    'C:\\Program Files\\Ditto\\ditto-discord-sidecar.cmd',
+    'C:\\Users\\Alice\\App Data\\state',
+  );
+  assert.equal(
+    command,
+    '""C:\\Program Files\\Ditto\\ditto-discord-sidecar.cmd" --state-dir "C:\\Users\\Alice\\App Data\\state""',
+  );
 });
 
 test("signalSpawnedTree waits for Windows taskkill callback and falls back to child.kill only on failure", () => {

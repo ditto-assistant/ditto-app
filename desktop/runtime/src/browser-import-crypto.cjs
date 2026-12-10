@@ -249,6 +249,8 @@ async function unprotectWindowsDpapi(encryptedBuf, deps = {}) {
         timeout: deps.timeoutMs ?? KEYCHAIN_TIMEOUT_MS,
         maxBuffer: 16 * 1024,
         windowsHide: true,
+        // stdin must be a pipe. execFile does not read an `input` option.
+        stdio: ["pipe", "pipe", "pipe"],
       },
       (err, stdout, stderr) => {
         if (err) {
