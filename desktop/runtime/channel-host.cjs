@@ -343,9 +343,10 @@ class ChannelRuntime {
     this.access = connectorAccess
     // service -> uid of the Ditto account that started the current sign-in.
     this.pendingLoginUid = new Map()
-    // service -> number of login calls queued behind other operations or still
-    // running: the connector may not report a pending sign-in yet.
-    this.loginsInFlight = new Map()
+    // Services with a login call queued behind other operations or still
+    // running (at most one per service): the connector may not report a
+    // pending sign-in yet.
+    this.loginInFlight = new Set()
     this.relayOptions = { allowLocal, localHarness, localHarnessPolicy }
     this.extraRelays = new Map()
     this.renderEmit = emit
@@ -490,12 +491,12 @@ class ChannelRuntime {
     const owner = current ?? this.pendingLoginUid.get(service)
     if (owner && owner !== uid)
       throw new Error("Another Ditto account is signing in to this chat app.")
+    // One login call per service at a time, whoever starts it, so settling
+    // one call can never release a claim or guard another still relies on.
+    if (this.loginInFlight.has(service))
+      throw new Error("A sign-in to this chat app is already in progress.")
     this.pendingLoginUid.set(service, uid)
-    // Counted, so one call settling cannot clear the guard for another.
-    this.loginsInFlight.set(
-      service,
-      (this.loginsInFlight.get(service) ?? 0) + 1
-    )
+    this.loginInFlight.add(service)
     try {
       return await this.call("login", service, ...args)
     } catch (error) {
@@ -503,9 +504,7 @@ class ChannelRuntime {
         this.pendingLoginUid.delete(service)
       throw error
     } finally {
-      const left = (this.loginsInFlight.get(service) ?? 1) - 1
-      if (left > 0) this.loginsInFlight.set(service, left)
-      else this.loginsInFlight.delete(service)
+      this.loginInFlight.delete(service)
     }
   }
   /**
@@ -519,7 +518,7 @@ class ChannelRuntime {
     const owner = this.pendingLoginUid.get(service)
     if (!owner) return undefined
     // A queued or running login call owns its claim whatever status says.
-    if (this.loginsInFlight.has(service)) return owner
+    if (this.loginInFlight.has(service)) return owner
     let pending = true
     try {
       const status = await this.call("status", service)
@@ -529,7 +528,7 @@ class ChannelRuntime {
     }
     // Decide on the claim as it is now: another account may have replaced
     // the one read before the await.
-    if (!pending && !this.loginsInFlight.has(service)) {
+    if (!pending && !this.loginInFlight.has(service)) {
       if (this.pendingLoginUid.get(service) === owner)
         this.pendingLoginUid.delete(service)
     }

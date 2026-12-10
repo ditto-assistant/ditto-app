@@ -539,32 +539,33 @@ test("a stale claim check never overrides a claim taken while it waited", async 
   await new Promise((resolve) => setImmediate(resolve))
   // ...and meanwhile B replaced the stale claim and its login is running.
   host.pendingLoginUid.set("googlemessages", ACCOUNT_B)
-  host.loginsInFlight.set("googlemessages", 1)
+  host.loginInFlight.add("googlemessages")
   releaseSlow()
   await assert.rejects(aLogin, /Another Ditto account/)
   assert.equal(host.pendingLoginUid.get("googlemessages"), ACCOUNT_B)
-  host.loginsInFlight.delete("googlemessages")
+  host.loginInFlight.delete("googlemessages")
 })
 
-test("overlapping sign-ins by one account keep the guard until the last settles", async (t) => {
+test("one login call per service: an overlapping or failing call cannot release another's claim", async (t) => {
   const { host, gm, access } = setup(t)
   gm.state.connected = false
   access.grant("googlemessages", ACCOUNT_A)
   access.grant("googlemessages", ACCOUNT_B)
-  const releases = []
+  let rejectFirst
   gm.startLogin = () =>
-    new Promise((resolve) => {
-      releases.push(() => resolve({ loginPending: true }))
+    new Promise((_resolve, reject) => {
+      rejectFirst = () => reject(new Error("bridge unavailable"))
     })
   const first = host.callAs(ACCOUNT_A, "login", "googlemessages")
-  const second = host.callAs(ACCOUNT_A, "login", "googlemessages")
   await new Promise((resolve) => setImmediate(resolve))
-  releases.shift()?.()
-  await first
-  // The connector still reports idle; the second call is queued or running.
+  // The same account cannot stack a second call on the running one...
+  await assert.rejects(host.callAs(ACCOUNT_A, "login", "googlemessages"), /already in progress/)
+  // ...and another account is refused while it runs, though status is idle.
   await assert.rejects(host.callAs(ACCOUNT_B, "login", "googlemessages"), /Another Ditto account/)
-  while (releases.length) releases.shift()()
-  await new Promise((resolve) => setImmediate(resolve))
-  releases.shift()?.()
-  await second
+  rejectFirst()
+  await assert.rejects(first, /bridge unavailable/)
+  // Once the only call has failed, the claim is free again.
+  gm.startLogin = async () => ({ loginPending: true })
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  assert.equal(host.pendingLoginUid.get("googlemessages"), ACCOUNT_B)
 })
