@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest"
 import {
   buildInstagramExpression,
   emptyScheduleFile,
+  type InstagramScheduleJob,
   runInstagramPageCall,
   sanitizeInstagramResult,
   upsertScheduleJob,
   validateScheduleAt,
-  type InstagramScheduleJob,
 } from "./instagramSession"
 
 const TINY_PNG =
